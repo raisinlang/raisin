@@ -1,8 +1,8 @@
 // The admin's script (serve.rey's /admin): conveniences only; every page
 // works without it. The theme toggle (auto, light, dark), filtering the
 // list of variables, choosing all the rows of a table for an action (and
-// counting them), and a question before leaving a form changed but not
-// saved.
+// counting them), Today and Now beside dates and times, and a question
+// before leaving a form changed but not saved.
 (function () {
   "use strict";
   var root = document.documentElement;
@@ -72,6 +72,24 @@
     });
   });
   update();
+
+  // Today and Now beside a form's dates and times (Django's shortcuts)
+  var two = function (n) { return (n < 10 ? "0" : "") + n; };
+  document.querySelectorAll('#content form input[type="date"], #content form input[type="time"]').forEach(function (input) {
+    var date = input.type === "date";
+    var span = document.createElement("span");
+    span.className = "shortcuts";
+    var b = document.createElement("button");
+    b.type = "button";
+    b.textContent = date ? "Today" : "Now";
+    b.addEventListener("click", function () {
+      var d = new Date();
+      input.value = date ? d.getFullYear() + "-" + two(d.getMonth() + 1) + "-" + two(d.getDate()) : two(d.getHours()) + ":" + two(d.getMinutes());
+      input.dispatchEvent(new Event("input", { bubbles: true }));
+    });
+    span.appendChild(b);
+    input.insertAdjacentElement("afterend", span);
+  });
 
   document.querySelectorAll("form[novalidate]").forEach(function (form) {
     var changed = false;

@@ -321,9 +321,14 @@ button.danger:hover { background: var(--delete-hover); }
 .form-row > label, .form-row > .label { padding-top: .45rem; color: var(--body-quiet); font-weight: 500; }
 .form-row > label.required { color: var(--fg); font-weight: 700; }
 .form-row > label.required::after { content: " *"; color: var(--error); }
-.form-row .field { display: grid; gap: .25rem; justify-items: start; }
+.form-row .field { display: flex; flex-wrap: wrap; align-items: center; gap: .3rem .5rem; }
+.form-row .field .help { flex-basis: 100%; }
 .form-row .field input[type=text], .form-row .field input[type=email], .form-row .field input[type=url], .form-row .field input[type=password] { width: min(100%, 26rem); }
 .help { color: var(--body-quiet); font-size: .8rem; }
+.widget-label { color: var(--fg); }
+.shortcuts { font-size: .8rem; color: var(--body-quiet); }
+.shortcuts button { padding: .2rem .6rem; font-size: .78rem; background: var(--surface-2); color: var(--link); }
+.shortcuts button:hover { background: var(--line-strong); color: var(--link-hover); }
 .help code { background: var(--surface-2); padding: 0 .3rem; border-radius: 3px; }
 .checkbox-row { grid-template-columns: 12rem auto minmax(0, 1fr); }
 .checkbox-row input { grid-column: 1; justify-self: end; margin-top: .3rem; }
@@ -338,6 +343,7 @@ button.danger:hover { background: var(--delete-hover); }
   display: flex; flex-wrap: wrap; justify-content: flex-end; align-items: center; gap: .5rem;
   padding: .8rem 1rem; margin: 0 0 1.25rem; background: var(--surface); border: 1px solid var(--line); border-radius: var(--radius);
 }
+.submit-row.save-row { flex-direction: row-reverse; justify-content: flex-start; }  /* (Save first, for Enter; shown last, as Django's) */
 .submit-row .deletelink {
   margin-right: auto; padding: .45rem 1rem; border-radius: var(--radius); background: var(--delete); color: #fff;
 }

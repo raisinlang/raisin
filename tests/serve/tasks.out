@@ -459,10 +459,10 @@ HTTP/1.1 200 OK
     <div class="form-row field-password"><label for="id_password">Password</label><div class="field"><input type="password" id="id_password" name="password" minlength="8" autocomplete="new-password" placeholder="Leave empty to keep it"><div class="help"><code>str</code></div></div></div>
     <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">2</div></div>
   </fieldset>
-    <div class="submit-row">
+    <div class="submit-row save-row">
       <button type="submit" class="default" name="_save">Save</button>
-      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
       <button type="submit" formaction="/user?next=/admin/user/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
     </div>
   </form>
 </main>
@@ -523,10 +523,10 @@ HTTP/1.1 422 Unprocessable Entity
     <div class="form-row field-password"><label for="id_password">Password</label><div class="field"><input type="password" id="id_password" name="password" minlength="8" autocomplete="new-password" placeholder="Leave empty to keep it"><div class="help"><code>str</code></div></div></div>
     <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">2</div></div>
   </fieldset>
-    <div class="submit-row">
+    <div class="submit-row save-row">
       <button type="submit" class="default" name="_save">Save</button>
-      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
       <button type="submit" formaction="/user?next=/admin/user/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
     </div>
   </form>
 </main>

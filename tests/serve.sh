@@ -266,7 +266,8 @@ fi
 
 # examples/spa/ (a port of an appointment app): the day's times from the
 # sunset (calendar.rey), booking one, taking it again (another contact:
-# refused; the same: moved), the attendants' list, and the day's hours
+# refused; the same: moved), the attendants' list, the admin's form (the
+# widgets of the fields pick_pay.html posts hidden), and the day's hours
 journal=out/serve_spa.journal
 rm -f "$journal" "$journal.history" "$journal.secret" out/serve_spa_*.jar
 bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
@@ -293,8 +294,21 @@ book() { # book <contact> <day> <at>
   req -e $u/admin/day_config -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
   req $a -e $u/signup -H "Origin: $u" -d 'name=admin&password=secret123' "$u/user?next=/attendant"
   req $a $u/attendant
+  req $a $u/admin/appointment_request/new
   req $a -e $u/admin/day_config -H "Origin: $u" -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
   req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000"
+  # a restart replays the journal: the program prints long values (slots)
+  # faster than the server reads them, and they must still come whole
+  stop
+  bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
+  pid=$!
+  for _ in $(seq 100); do
+    curl -s -o /dev/null $u/ && break
+    kill -0 $pid 2> /dev/null || break
+    sleep 0.2
+  done
+  echo "== after a restart"
+  req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000" -o /dev/null -w '%{http_code}\n'
 } > out/serve_spa.raw
 stop
 sed 's/^\(Set-Cookie: [a-z]*=\)[^;]*/\1.../' out/serve_spa.raw > out/serve_spa.got

@@ -30,7 +30,7 @@
 
 load("../compiler/ext/field_template.rey", "expand_field_templates")
 load("../compiler/parser.rey", "parse_file")
-load("../template/template.rey", "USERS", "form_types", "refill", "render", "server_fields")
+load("../template/template.rey", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.rey", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 
 MARK = "%serve "
@@ -260,6 +260,11 @@ def _forms(dir):
         fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
     return forms
 
+def _widgets(dir):
+    """template.rey's input_widgets of the templates in dir: how the site's
+    pages ask for each field (for the admin's forms)."""
+    return input_widgets([(n, read_file(dir + "/" + n)) for n in sorted(list_dir(dir)) if n.endswith(".html") and is_file(dir + "/" + n)])
+
 def _query_names(dir):
     """The names the templates in dir read of `query` ($query.day): a page
     has them, "" when its query hasn't."""
@@ -335,6 +340,7 @@ def start(config):
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
+        "widgets": _widgets(config["templates"]),
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
         "program": path,
@@ -1388,13 +1394,28 @@ def _widget(server, name, f, kind, adding):
         if c.get(a) != None:
             attrs += ' %s="%s"' % (a, _num(c[a]))
     w = c.get("widget")
+    site = server.get("widgets", {}).get(f) if kind == "string" else None  # (how any page asks for it: input_widgets)
+    labels = {v: l for v, l in (site or {}).get("options", [])}
+    if w == None and site != None:  # (the form posts it hidden, or as text: as another page asks for it)
+        if site["widget"] == "checkbox" and len(site["options"]) == 1 and c.get("options") == None:
+            v, label = site["options"][0]
+            # (not checked: the hidden input's "", as the page's would send
+            # nothing; checked, the first of the two is sent)
+            return '<input type="checkbox"%s value="%s"> <span class="widget-label">%s</span><input type="hidden" name="%s" value="">' % (
+                attrs.replace(" required", ""), esc(v), esc(label), f)
+        if site["options"] and site["widget"] in ("radio", "select", "buttons") and c.get("options") == None:
+            c = dict(c, options = [v for v, _ in site["options"]])
+        elif site["widget"] in ("date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color", "textarea"):
+            w = site["widget"]
+    if w == None and kind == "string":
+        w = _guess_widget(server, name, f)
     if name == USERS and f == "password":
         return '<input type="password"%s autocomplete="new-password"%s>' % (attrs.replace(" required", "") + (" required" if adding else ""),
                "" if adding else ' placeholder="Leave empty to keep it"')
     if kind == "bool":
         return '<input type="checkbox"%s>' % attrs
     if c.get("options") != None:
-        opts = "".join(['<option value="%s">%s</option>' % (esc(o), esc(o)) for o in c["options"]])
+        opts = "".join(['<option value="%s">%s</option>' % (esc(o), esc(labels[o] if labels.get(o) and labels[o] != o else o)) for o in c["options"]])
         return '<select%s>%s%s</select>' % (attrs, "" if c.get("required") else '<option value="">---------</option>', opts)
     if kind == "int":
         return '<input type="number" step="1"%s>' % attrs
@@ -1405,6 +1426,20 @@ def _widget(server, name, f, kind, adding):
     if w in ("date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color"):
         return '<input type="%s"%s>' % (w, attrs)
     return '<input type="text"%s>' % attrs
+
+def _guess_widget(server, name, f):
+    """A time's or a date's input for field f of relation name, if every
+    value its members have is one (06:10, 2026-12-14), else None."""
+    values = [m.get(f) for m in _members(server, name) if type(m) == "dict" and m.get(f) not in (None, "")]
+    if not values or [v for v in values if type(v) != "string"]:
+        return None
+    def clock(v):
+        return len(v) == 5 and v[2] == ":" and v[:2].isdigit() and v[3:].isdigit()
+    if not [v for v in values if not clock(v)]:
+        return "time"
+    if not [v for v in values if not (len(v) == 10 and is_time(v))]:
+        return "date"
+    return None
 
 def _type_text(server, name, f, kind):
     opt = server["reactives"][name].get("form", {}).get(f, (kind, False))[1]
@@ -1499,10 +1534,10 @@ def _change_form(server, me, name, id, messages, error):
     if not adding:
         body.append('    <input type="hidden" name="id" value="%s">' % esc(id))
     body += _field_rows(server, name, fields, adding, m or {})
-    body.append('    <div class="submit-row">')
+    body.append('    <div class="submit-row save-row">')
     body.append('      <button type="submit" class="default" name="_save">Save</button>')
-    body.append('      <button type="submit" formaction="/%s?next=%s/new">Save and add another</button>' % (name, quote(base)))
     body.append('      <button type="submit" formaction="/%s?next=%s/{id}">Save and continue editing</button>' % (name, quote(base)))
+    body.append('      <button type="submit" formaction="/%s?next=%s/new">Save and add another</button>' % (name, quote(base)))
     gone = _deletable(server, name, m) if not adding else None
     if gone:
         body.append('      <a class="deletelink" href="%s">Delete</a>' % esc(gone))

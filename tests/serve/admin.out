@@ -414,10 +414,10 @@ HTTP/1.1 200 OK
     <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes"></textarea><div class="help"><code>str</code></div></div></div>
     <div class="form-row field-gone checkbox-row"><input type="checkbox" id="id_gone" name="gone"><label for="id_gone">Gone</label><div class="help"><code>gone=on</code> deletes the product made from it (its <code>del</code>) · <code>bool</code></div></div>
   </fieldset>
-    <div class="submit-row">
+    <div class="submit-row save-row">
       <button type="submit" class="default" name="_save">Save</button>
-      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
       <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
     </div>
   </form>
 </main>
@@ -476,10 +476,10 @@ HTTP/1.1 422 Unprocessable Entity
     <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes"></textarea><div class="help"><code>str</code></div></div></div>
     <div class="form-row field-gone checkbox-row"><input type="checkbox" id="id_gone" name="gone"><label for="id_gone">Gone</label><div class="help"><code>gone=on</code> deletes the product made from it (its <code>del</code>) · <code>bool</code></div></div>
   </fieldset>
-    <div class="submit-row">
+    <div class="submit-row save-row">
       <button type="submit" class="default" name="_save">Save</button>
-      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
       <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
     </div>
   </form>
 </main>
@@ -552,10 +552,10 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
     <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">1</div></div>
     <div class="form-row field-time readonly"><span class="label">Time</span><div class="readonly"><time datetime="2026-11-13T12:00:00Z" title="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></div></div>
   </fieldset>
-    <div class="submit-row">
+    <div class="submit-row save-row">
       <button type="submit" class="default" name="_save">Save</button>
-      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
       <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
       <a class="deletelink" href="/admin/product/1/delete">Delete</a>
     </div>
   </form>

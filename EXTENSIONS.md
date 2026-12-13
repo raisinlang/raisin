@@ -2863,12 +2863,18 @@ reads no other becomes a line of the program's standard input.
     `/admin/order_request/3` changes it. An input per field, as the
     site's forms ask for it: their checks (`required`, `min`, `max`,
     `minlength`, `maxlength`) and their widgets (a select's options, a
-    date, a time, a textarea, an email ...), else by the field's type; the
+    date, a time, a textarea, an email ...). A field a form posts hidden
+    (examples/spa/'s pick_pay.html carries what earlier pages chose) is
+    asked for as any page of the site asks for it, a GET form's too
+    (`slots.prep`'s radio buttons are prep's select, with their labels;
+    a checkbox `value="yes"` sends `yes`, or `""` unchecked); a text
+    whose values are all times (`06:10`) or dates is a time's or a date's
+    input (with Now, Today). Else by the field's type; the
     label in words ("First come first served"), bold if required; the
     field's comment in the program (`name: item.name  # what the shop calls
     it`) and its type under it; `id`, `user`, `owner` and `time` shown,
-    not changed (the server fills them). Save, Save and add another, Save
-    and continue editing (`?next=/admin/x/{id}`). The forms post as a
+    not changed (the server fills them). Save and add another, Save and
+    continue editing (`?next=/admin/x/{id}`), Save (the default: Enter). The forms post as a
     template's form does, so the forms' checks and the program's rules
     apply (an admin can't do what the program forbids), and a failure
     shows the form again, with what was typed and what is wrong. A
@@ -2921,7 +2927,7 @@ reads no other becomes a line of the program's standard input.
   Code: serve.rey (`_admin`, `_admin_post`, `_changelist`, `_filters`,
   `_change_form`, `_detail`, `_delete_page`, `_value_page`, `_log_post`;
   `analyze` finds the comments, `key_of` and the `del` rule), serve/admin.rey
-  (the HTML), template.rey (`_checks`' `widget`). Tests: tests/serve.sh
+  (the HTML), template.rey (`_checks`' `widget`, `input_widgets`). Tests: tests/serve.sh
   (tests/serve/admin/, tests/serve/admin.out; tests/serve/tasks.out).
 - JSON: `/api/<name>` is every reactive variable as JSON, for clients
   other than browsers' pages (a script, a page's own JavaScript, an
