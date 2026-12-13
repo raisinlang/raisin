@@ -1090,10 +1090,10 @@ def _fails(st, fc, why = True):
         fc["def"]["fails"] = why
 
 def _maybe_fails(st, fc, t, pos, iterating = False):
-    """t, the type of what an if, while or for statement tests or iterates
-    over (at pos): if it may be None, the def may fail (_fails); t without
-    the None. (Iterating over an Any may fail too: it may not be
-    iterable.)"""
+    """t, the type of what a for statement iterates over (at pos): if it
+    may be None, the def may fail (_fails); t without the None. (Iterating
+    over an Any may fail too: it may not be iterable.) (What an if or
+    while statement tests may not be None: _not_none.)"""
     if st["contagious"]:
         s = maybe_none(st, t)
         if s != None or (iterating and is_con(resolve(t), "Any")):
@@ -1103,6 +1103,19 @@ def _maybe_fails(st, fc, t, pos, iterating = False):
             # (a type not known yet may turn out to be optional)
             watch(st, [t], ("fails", fc["def"]), _ctx(fc, pos, "a test of it"))
     return t
+
+def _not_none(st, fc, t, pos, what):
+    """With contagious None: t, the type of a value (at pos) that may not
+    be None, `what` (a builtin's argument, a value tested for its truth),
+    without its None. That it isn't is a constraint (NotNone): where t
+    isn't known yet, it is checked once it is, and a def's type parameter
+    gets the bound, which its calls are checked against."""
+    if not st["contagious"]:
+        return t
+    ctx = _ctx(fc, pos, what)
+    add_pred(st, pred("notnone", t, [], ctx), ctx)
+    s = maybe_none(st, t)
+    return s if s != None else t
 
 def infer_stmt(st, fc, s):
     k = s["kind"]
@@ -1132,7 +1145,7 @@ def infer_stmt(st, fc, s):
             t = resolve(t)["args"][0]
         flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
     elif k == "if":
-        _maybe_fails(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"])
+        _not_none(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
         yes, no = cond_narrow(st, fc, s["test"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes)
@@ -1165,7 +1178,7 @@ def infer_stmt(st, fc, s):
         saved = fc["narrow"]
         fc["narrow"] = dict(saved)
         _forget(fc, s["body"])
-        _maybe_fails(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"])
+        _not_none(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"], "the condition of while")
         yes, _ = cond_narrow(st, fc, s["test"])
         fc["narrow"].update(yes)
         infer_block(st, fc, s["body"])
@@ -1469,7 +1482,7 @@ def _infer_on_relation(st, fc, s, b):
         for t0, tt in lone.items():
             stripped = _strip_opt(tt)
             cfc["narrow"][t0] = (stripped if stripped != None else tt) if len(s["on"]) == 1 else mk_opt(tt)
-        infer_expr(st, cfc, s["cond"])
+        _not_none(st, cfc, infer_expr(st, cfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
     for a in s["value"]["args"]:
         if a["name"] == None:
             continue
@@ -1592,7 +1605,7 @@ def _infer_reactive(st, fc, s):
             if a["name"] in ("del", "new"):
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
         if s.get("cond") != None:
-            infer_expr(st, dfc, s["cond"])
+            _not_none(st, dfc, infer_expr(st, dfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
         s = dict(s)
         s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] not in ("del", "new")])
     rfc = dict(fc)
@@ -1766,15 +1779,8 @@ def infer_expr(st, fc, e):
         t = infer_expr(st, fc, e["x"])
         op = e["op"]
         if op == "not":
-            res = con("bool", [], _ctx(fc, pos, "result of not"))
-            if st["contagious"]:
-                # (not None is None)
-                if maybe_none(st, t) != None:
-                    return mk_opt(res)
-                v = _fresh(st, fc)
-                watch(st, [t], ("res", v), _ctx(fc, pos, "result of not"))
-                return v
-            return res
+            _not_none(st, fc, t, e["x"]["pos"], "the operand of not")
+            return con("bool", [], _ctx(fc, pos, "result of not"))
         ctx = _ctx(fc, pos, "operand of unary " + op)
         if op == "~":
             unify_report(st, t, con("int"), ctx)
@@ -1786,7 +1792,7 @@ def infer_expr(st, fc, e):
     if k == "binop":
         return _infer_binop(st, fc, e)
     if k == "cond":
-        tt = infer_expr(st, fc, e["test"])
+        _not_none(st, fc, infer_expr(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
         yes, no = cond_narrow(st, fc, e["test"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes)
@@ -1794,10 +1800,7 @@ def infer_expr(st, fc, e):
         fc["narrow"] = _with({"narrow": saved}, no)
         b = infer_expr(st, fc, e["else_"])
         fc["narrow"] = saved
-        t = join(st, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
-        if st["contagious"] and maybe_none(st, tt) != None:
-            return mk_opt(t)  # (a if None else b is None)
-        return t
+        return join(st, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
     if k == "call":
         return infer_call(st, fc, e)
     if k == "index":
@@ -2009,7 +2012,7 @@ def _infer_binop(st, fc, e):
             unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "a test for None"))
         return con("bool", [], _ctx(fc, pos, "a test for None"))
     if op == "and" or op == "or":
-        a = infer_expr(st, fc, e["x"])
+        a = _not_none(st, fc, infer_expr(st, fc, e["x"]), e["x"]["pos"], "the left operand of " + op)
         yes, no = cond_narrow(st, fc, e["x"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes if op == "and" else no)
@@ -2022,6 +2025,12 @@ def _infer_binop(st, fc, e):
                 a = s
             elif is_con(resolve(a), "None"):
                 return b
+        if st["contagious"]:
+            # (x, which may not be None, joined with y without its None:
+            # else x's type, not known yet, would be made y's, None and all)
+            sb = maybe_none(st, b)
+            if sb != None:
+                return mk_opt(_quiet_join(st, fc, a, sb, op))
         return _quiet_join(st, fc, a, b, op)
     a = infer_expr(st, fc, e["x"])
     b = infer_expr(st, fc, e["y"])
@@ -2267,7 +2276,7 @@ def _infer_comp(st, fc, e):
                 if n["id"] in cfc["narrow"]:
                     cfc["narrow"].pop(n["id"])
     first = True
-    maybe = False  # (contagious None: an iterable or a test that may be None)
+    maybe = False  # (contagious None: an iterable that may be None)
     for c in e["clauses"]:
         if c["kind"] == "for":
             # the first iterable is evaluated outside the comprehension
@@ -2282,9 +2291,7 @@ def _infer_comp(st, fc, e):
             add_pred(st, pred("iter", it, [elem], ctx), ctx)
             assign_target(st, cfc, c["target"], elem, "loop variable")
         else:
-            tt = infer_expr(st, cfc, c["test"])
-            if st["contagious"] and maybe_none(st, tt) != None:
-                maybe = True
+            _not_none(st, cfc, infer_expr(st, cfc, c["test"]), c["test"]["pos"], "the condition of a comprehension")
             yes, _ = cond_narrow(st, cfc, c["test"])
             cfc["narrow"].update(yes)
     if e["comp"] == "dict":
@@ -2474,16 +2481,27 @@ def infer_call(st, fc, e):
         # the argument goes in as it is, and the parameter must take it.
         stores = STORES.get(f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" else "", ())
         builtin = _calls_builtin(fc, f, ft)
+        cname = _callee_name(f)
         i = 0
+        takes = NONE_OK.get(f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" else "", ())
+        if f["kind"] == "name" and f["id"] == "getattr" and len(args) != 3:
+            takes = ()  # (getattr(None, name) fails; with a default, it is the default)
         for a in args:
             positional = a["name"] == None and a["star"] == ""
             kept = stores == "all" or (positional and i in stores) or (not positional and "kw" in stores)
+            took = takes == "all" or (positional and i in takes)
+            s = maybe_none(st, a["type"])
+            if builtin and took and not kept:
+                # (Starlark takes a None here: the call gives None)
+                if s != None:
+                    maybe = True
+                    a["type"] = s
+            elif builtin and not kept and a["star"] == "":
+                # (Starlark would fail on a None here: NotNone)
+                what = "argument " + (str(i + 1) if positional else "'" + a["name"] + "'") + " of " + cname
+                a["type"] = _not_none(st, fc, a["type"], a["pos"], what)
             if positional:
                 i += 1
-            s = maybe_none(st, a["type"])
-            if s != None and not kept and builtin:
-                maybe = True
-                a["type"] = s
         h = resolve(ft)
         if is_con(h, "opt"):
             ft = h["args"][0]  # (a method of a value that may be None)
@@ -2575,6 +2593,33 @@ STORES = {
     "get": (1,),
     "setdefault": (1,),
     "pop": (1,),
+}
+
+# With contagious None, a builtin's argument may not be None (NotNone), but
+# for those it only stores (STORES) and those that Starlark takes a None
+# for: any value (str, repr, type, dir, hasattr; getattr's with a default),
+# a None that means "not given" (a string method's start and end, split's
+# separator), what .format shows, a dict's key. These, by name as STORES,
+# make the call None (the builtin isn't called), as any argument did before.
+NONE_OK = {
+    "str": (0,),
+    "repr": (0,),
+    "type": (0,),
+    "dir": (0,),
+    "hasattr": (0,),
+    "getattr": (0,),  # (with a default)
+    "find": (1, 2),
+    "rfind": (1, 2),
+    "index": (1, 2),
+    "rindex": (1, 2),
+    "count": (1, 2),
+    "startswith": (1, 2),
+    "endswith": (1, 2),
+    "split": (0,),
+    "rsplit": (0,),
+    "format": "all",
+    "get": (0,),
+    "setdefault": (0,),
 }
 
 # builtins and methods that can fail on arguments of the right types

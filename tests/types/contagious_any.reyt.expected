@@ -10,7 +10,7 @@ def counted(name: str) -> int:
     n: int
 def loop(name: str) -> int | None:
     x: Any | None
-def told(name: str) -> Any | None
+def told(name: str) -> Any
 stored: list[int | None]
 shown: str | None
 tick: int

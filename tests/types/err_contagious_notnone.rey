@@ -1,0 +1,58 @@
+# With contagious None (on here: the program has a reactive variable), two
+# kinds of values may not be None (NotNone): an argument of a builtin that
+# Starlark would fail on if it were None (not one it just stores, prints or
+# returns, nor one Starlark takes a None for), and a value tested for its truth
+# (by if, while, or, and, not, a conditional expression, a comprehension's
+# if). Where a def does either to one of its parameters, the parameter's
+# type gets the bound NotNone, and a call that may give it a None is an
+# error too. An Any that may be None (one nothing is known about) is no
+# better. Give a value that isn't None: x ?? default.
+d = {"a": [1]}
+flags = {"on": True}
+names = {1: " "}
+
+def size(x):
+    return len(x)
+
+def test(x):
+    if x:
+        return 1
+    return 2
+
+def first_true(xs):
+    return [x for x in xs if x]
+
+def field(name):
+    return getattr(struct(a = 1), name + "")   # Any | None
+
+def loop():
+    while flags.get("on"):                     # while
+        pass
+
+n = len(d.get("a"))                            # a builtin's argument
+k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
+b = size(d.get("a"))                           # NotNone, in a def's bound
+c = test(flags.get("off"))
+t = first_true([flags.get("x")])               # (inside a list)
+o = d.get("a") or [2]                          # or
+a = flags.get("on") and True                   # and
+x = not flags.get("on")                        # not
+y = 1 if flags.get("on") else 2                # a conditional expression
+z = [1 for _ in [1] if flags.get("on")]        # a comprehension's if
+w = (d.get("a") == [1]) and True               # a comparison that may be None
+u = 1 if field("a") else 2                     # an Any that may be None
+v = abs(field("a"))
+
+if flags.get("on"):                            # if
+    pass
+
+# fine: print, append, get's default only store, print or return it; and
+# Starlark takes a None in str, repr, a split's separator (these give None)
+print(d.get("a"))
+s = str(d.get("b"))
+p = "a b".split(names.get(1))
+l = [d.get("a")]
+l.append(d.get("b"))
+g = flags.get("on", flags.get("q"))
+
+tick : 1

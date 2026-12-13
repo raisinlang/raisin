@@ -48,7 +48,7 @@ def from_iso(text):
     parts = text.strip().split("-")
     if len(parts) != 3 or not all([p.isdigit() for p in parts]):
         return -1
-    return days_from_civil(int(parts[0]), int(parts[1]), int(parts[2])) ?? -1
+    return days_from_civil(int(parts[0] ?? ""), int(parts[1] ?? ""), int(parts[2] ?? "")) ?? -1
 
 def _nth_sunday(y, m, n):
     """The day of the nth Sunday of a month."""
@@ -83,7 +83,7 @@ def from_clock(text):
     h, colon, m = text.strip().partition(":")
     if colon == "" or not h.isdigit() or not m.isdigit():
         return -1
-    return (12 + int(h) % 12) * 60 + int(m)
+    return ((12 + int(h) % 12) * 60 + int(m)) ?? -1
 
 # ---- the zman: the sun 7.3 degrees below the horizon, after sunset (a
 # zenith of 97.3), by NOAA's algorithm, as the zmanim library's
@@ -150,8 +150,8 @@ def zman(day, lat, lon, zenith = 97.3):
     at latitude lat and longitude lon (east positive)."""
     jd = day * 1.0 + 2440587.5
     hours = ((_sunset_minutes(jd, lat, -lon, zenith) / 60.0) % 24) ?? 0.0
-    at = day * 86400 + int(hours * 3600)
-    if hours + (lon * 4) / 60.0 < 6:  # (the UTC date is the next day's)
+    at = day * 86400 + (int((hours * 3600) ?? 0.0) ?? 0)
+    if (hours + (lon * 4) / 60.0 < 6) ?? False:  # (the UTC date is the next day's)
         at += 86400
     d, minute = local(at)
     return int(minute + (d - day) * 1440) ?? 0
@@ -161,7 +161,7 @@ def hhmm(text):
     h, colon, m = text.strip().partition(":")
     if colon == "" or not h.isdigit() or not m.isdigit():
         return -1
-    return int(h) * 60 + int(m)
+    return (int(h) * 60 + int(m)) ?? -1
 
 def from_rfc3339(text):
     """The instant of "2026-12-10T20:00:00Z" (UTC, as raisinserve gives a
@@ -171,4 +171,4 @@ def from_rfc3339(text):
     hms = rest.rstrip("Z").split(":")
     if t == "" or day < 0 or len(hms) != 3 or not all([p.isdigit() for p in hms]):
         return 0
-    return day * 86400 + int(hms[0]) * 3600 + int(hms[1]) * 60 + int(hms[2])
+    return (day * 86400 + int(hms[0] ?? "") * 3600 + int(hms[1] ?? "") * 60 + int(hms[2] ?? "")) ?? 0

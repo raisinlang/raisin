@@ -12,7 +12,7 @@ def size[T: Iterable[U] & Contagious, U](xs: T) -> int:
     n: int
     _: U
 def sized[T, U: Contagious](d: dict[T, list[U]], k: T) -> int
-def counted[T, X: Sized](d: dict[T, X], k: T) -> int | None
+def counted[T, U](d: dict[T, list[U]], k: T) -> int
 def apply[T, U](f: (T) -> U, x: T) -> U
 def applied[T, U: (int, float)](d: dict[T, U], k: T) -> U | None
 inc: (x: int | None) -> int | None

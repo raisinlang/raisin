@@ -1,0 +1,55 @@
+tests/types/err_contagious_notnone.rey:29:16: error: the condition of while may be None (it is bool | None): give a value that isn't None (x ?? default)
+   29 |     while flags.get("on"):                     # while
+      |                ^
+tests/types/err_contagious_notnone.rey:32:10: error: argument 1 of len() may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   32 | n = len(d.get("a"))                            # a builtin's argument
+      |          ^
+tests/types/err_contagious_notnone.rey:33:35: error: argument 'reverse' of sorted() may be None (it is bool | None): give a value that isn't None (x ?? default)
+   33 | k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
+      |                                   ^
+tests/types/err_contagious_notnone.rey:34:11: error: argument 'x' of size(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   34 | b = size(d.get("a"))                           # NotNone, in a def's bound
+      |           ^
+tests/types/err_contagious_notnone.rey:15:16: note: required here (argument 1 of len())
+   15 |     return len(x)
+      |                ^
+tests/types/err_contagious_notnone.rey:35:15: error: argument 'x' of test(): the value may be None (it is bool | None): give a value that isn't None (x ?? default)
+   35 | c = test(flags.get("off"))
+      |               ^
+tests/types/err_contagious_notnone.rey:18:8: note: required here (the condition of if)
+   18 |     if x:
+      |        ^
+tests/types/err_contagious_notnone.rey:36:16: error: argument 'xs' of first_true(): the value may be None (it is bool | None): give a value that isn't None (x ?? default)
+   36 | t = first_true([flags.get("x")])               # (inside a list)
+      |                ^
+tests/types/err_contagious_notnone.rey:23:30: note: required here (the condition of a comprehension)
+   23 |     return [x for x in xs if x]
+      |                              ^
+tests/types/err_contagious_notnone.rey:37:6: error: the left operand of or may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+   37 | o = d.get("a") or [2]                          # or
+      |      ^
+tests/types/err_contagious_notnone.rey:38:10: error: the left operand of and may be None (it is bool | None): give a value that isn't None (x ?? default)
+   38 | a = flags.get("on") and True                   # and
+      |          ^
+tests/types/err_contagious_notnone.rey:39:14: error: the operand of not may be None (it is bool | None): give a value that isn't None (x ?? default)
+   39 | x = not flags.get("on")                        # not
+      |              ^
+tests/types/err_contagious_notnone.rey:40:15: error: the condition of a conditional expression may be None (it is bool | None): give a value that isn't None (x ?? default)
+   40 | y = 1 if flags.get("on") else 2                # a conditional expression
+      |               ^
+tests/types/err_contagious_notnone.rey:41:29: error: the condition of a comprehension may be None (it is bool | None): give a value that isn't None (x ?? default)
+   41 | z = [1 for _ in [1] if flags.get("on")]        # a comprehension's if
+      |                             ^
+tests/types/err_contagious_notnone.rey:42:17: error: the left operand of and may be None (it is bool | None): give a value that isn't None (x ?? default)
+   42 | w = (d.get("a") == [1]) and True               # a comparison that may be None
+      |                 ^
+tests/types/err_contagious_notnone.rey:43:10: error: the condition of a conditional expression may be None (it is Any: nothing is known about it, None included): give a value that isn't None (x ?? default)
+   43 | u = 1 if field("a") else 2                     # an Any that may be None
+      |          ^
+tests/types/err_contagious_notnone.rey:44:9: error: argument 1 of abs() may be None (it is Any: nothing is known about it, None included): give a value that isn't None (x ?? default)
+   44 | v = abs(field("a"))
+      |         ^
+tests/types/err_contagious_notnone.rey:46:9: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
+   46 | if flags.get("on"):                            # if
+      |         ^
+15 type errors in tests/types/err_contagious_notnone.rey

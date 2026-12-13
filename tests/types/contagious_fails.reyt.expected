@@ -3,11 +3,11 @@
 
 def last[T: Iterable[U] & Contagious, U](xs: T) -> U | None:
     x: U
-def maybe[T: Contagious](c: T) -> int | None:
+def maybe[T: NotNone](c: T) -> int | None:
     y: int
-def assigned[T: Contagious](c: T) -> int:
+def assigned[T: NotNone](c: T) -> int:
     y: int
-def returned[T: Contagious](c: T) -> int:
+def returned[T: NotNone](c: T) -> int:
     y: int
 LIMIT: int
 def global_read[T: (int, float)](n: T) -> T

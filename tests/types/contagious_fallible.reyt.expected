@@ -11,9 +11,9 @@ def record() -> int | None:
     d: dict[str, int]
 def stepped[T: Sliceable[U], U](xs: T, k: int) -> U | None
 def reversed_ok[T: Sliceable[U], U](xs: T) -> U
-def made[T: Contagious](xs: T) -> bytes | None
+def made[T: NotNone & Contagious](xs: T) -> bytes | None
 def read(path: str) -> str | None
-def based[T](s: T, b: int) -> int | None
+def based[T: NotNone](s: T, b: int) -> int | None
 def percent[T: (int, float) & Contagious](n: T) -> str
 def percent_s[T](x: T) -> str
 def starts[T: Contagious](s: str, p: T) -> bool | None

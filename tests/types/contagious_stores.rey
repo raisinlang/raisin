@@ -79,7 +79,7 @@ def filled(d, ks):
         out[i] = d.get(k)
     total = 0
     for v in out:
-        if v > 0:                    # may be None: the def may fail
+        if (v > 0) ?? False:         # v may be None: so may v > 0
             total += v
     return total
 

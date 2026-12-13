@@ -222,11 +222,25 @@ def attach(st, v, p):
                 for i in range(len(p["args"])):
                     unify_report(st, p["args"][i], q["args"][i], p["ctx"])
                 return
+    if p["kind"] == "notnone" and _excludes_none(v):
+        return
+    if p["kind"] in EXCLUDE_NONE:
+        # (NotNone says no more: Iterable and (int, float) don't take a None)
+        v["preds"] = [q for q in v["preds"] if q["kind"] != "notnone"]
     v["preds"].append(p)
     for x in _pred_types(p):
         lower(st, x, v)
     if p["kind"] == "binop" or p["kind"] == "rbinop" or p["kind"] == "watch":
         st["pending"].append(p)
+
+EXCLUDE_NONE = {"iter": True, "among": True}
+
+def _excludes_none(v):
+    """Does a bound of variable v already exclude None (EXCLUDE_NONE)?"""
+    for q in v["preds"]:
+        if q["kind"] in EXCLUDE_NONE:
+            return True
+    return False
 
 # ---- watch: with contagious None, what happens if a type that isn't known
 # yet turns out to be T | None. A watch is {"kind": "watch", "subj": the
@@ -341,7 +355,7 @@ def _watch_fire(st, p, opt):
     elif opt:
         x["fails"] = True
 
-MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True, "data": True}
+MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True, "data": True, "notnone": True}
 
 def head(st, t):
     """t resolved, for code about to look at what kind of type it is: a
@@ -991,20 +1005,34 @@ def add_pred(st, p, ctx):
             msg, notes = describe_failure(st, c, p["args"][0], p["args"][1], err, p["op"])
             report(st, c, msg, extra + notes)
         return
-    if k == "data":
+    if k == "data" or k == "notnone":
         r = resolve(p["subj"])
         if r["k"] == "var" and (r["num"] or r["lit"] != None):
-            return  # (a number's or a string's: data, and head would settle its type too soon)
+            return  # (a number's or a string's: data, not None, and head would settle its type too soon)
     s = head(st, p["subj"])
     if s["k"] == "var":
         if s["rigid"] and k == "data":
             return  # (a type parameter: what it stands for is checked where it is used)
+        if s["rigid"] and k == "notnone":
+            if not _excludes_none(s) and len([q for q in s["preds"] if q["kind"] == "notnone"]) == 0:
+                # (a type parameter of an annotation: what it stands for may
+                # be None, unless a bound says it can't)
+                role = p["ctx"].get("role")
+                _pred_error(st, p, ctx, "type parameter '" + (s["name"] or "?") + "' may stand for a type with None" +
+                                        (", which " + role + " can't be" if role else "") + ": give it the bound NotNone")
+            return
         if s["rigid"]:
             _rigid_pred(st, s, p, ctx)
         else:
             attach(st, s, p)
         return
+    outer = st.get("outer")
+    if outer == None:
+        # (the outermost constraint being solved: where a NotNone that it
+        # leads to, a bound of a def's type parameter, is reported)
+        st["outer"] = ctx
     dispatch(st, s, p, ctx)
+    st["outer"] = outer
 
 def _pred_error(st, p, ctx, msg):
     """A constraint failed while checking ctx."""
@@ -1016,6 +1044,22 @@ def _pred_error(st, p, ctx, msg):
         if role:
             msg = role + ": " + msg
     report(st, ctx, msg, notes)
+
+def _not_none(st, s, p, ctx):
+    """Solve constraint notnone (NotNone: with contagious None, a value
+    that may not be None: a builtin's argument, a value tested for its
+    truth) for s, now known."""
+    if not (is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s)):
+        return
+    it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
+    if p.get("inst"):
+        # (a def's bound: reported where the def is used, not inside it)
+        ctx = st.get("outer") or ctx
+    else:
+        ctx = p["ctx"]
+    role = p["ctx"].get("role")
+    what = role if role and _same_place(p["ctx"], ctx) else "the value"
+    _pred_error(st, p, ctx, what + " may be None (it is " + it + "): give a value that isn't None (x ?? default)")
 
 def data_pred(t, ctx, where):
     """The constraint that a value of type t (where, e.g. "x": what the
@@ -1140,6 +1184,9 @@ def dispatch(st, s, p, ctx):
     args = p["args"]
     if k == "data":
         _data(st, s, p, ctx)
+        return
+    if k == "notnone":
+        _not_none(st, s, p, ctx)
         return
     if name == "Any":
         # (with contagious None: what comes out of an Any, its elements,
@@ -1605,6 +1652,17 @@ def default_pending(st, level):
                 for r in parts:
                     if r["k"] == "var" and r["kind"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
                         mark_contagious(st, r, p["ctx"])
+                # a comparison whose result may not be None (it is tested:
+                # NotNone): nor may its operands be (a None inside them
+                # still makes it None: Contagious)
+                res = resolve(p["op"][1]) if p["op"][0] == "res" else None
+                nn = [q for q in res["preds"] if q["kind"] == "notnone"] if res != None and res["k"] == "var" else []
+                if nn:
+                    for t in p["args"]:
+                        r = resolve(t)
+                        if r["k"] == "var" and r["kind"] == "type" and not r["rigid"] and r["lit"] == None and not r["num"] and \
+                           r["level"] > level and r["level"] != GENERIC:
+                            add_pred(st, pred("notnone", r, [], nn[0]["ctx"]), nn[0]["ctx"])
                 _watch_fire(st, p, False)
                 again = True
                 continue
@@ -1896,6 +1954,7 @@ def _inst(st, t, level, memo):
             q["id"] = st["next"]
             q["subj"] = _inst(st, resolve(p["subj"]), level, memo)
             q["args"] = [_inst(st, resolve(x), level, memo) for x in p["args"]]
+            q["inst"] = True  # (a bound of a def, where it is used)
             if p["kind"] == "binop" or p["kind"] == "rbinop":
                 for key in ["l", "r", "res"]:
                     q[key] = _inst(st, resolve(p[key]), level, memo)
