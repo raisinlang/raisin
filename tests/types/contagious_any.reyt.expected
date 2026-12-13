@@ -12,6 +12,6 @@ def loop(name: str) -> int | None:
     x: Any | None
 def told(name: str) -> Any
 stored: list[int | None]
-shown: str | None
+shown: str
 tick: int
 tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

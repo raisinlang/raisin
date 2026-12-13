@@ -36,6 +36,6 @@ stored = [1]
 stored.append(field("width"))            # a list[int | None]
 
 print(field("name"))                     # (print and str take one that may
-shown = str(field("name"))               # be None: str gives None)
+shown = str(field("name"))               # be None: str gives "None")
 
 tick : 1
