@@ -804,7 +804,89 @@ def _checks(tag):
         "maxlength": num("maxlength"),
         "type": t if t in ("email", "url") else None,
         "options": options,
+        # (how the input asks for it, for the admin's form: None for text)
+        "widget": tag["name"] if tag["name"] == "textarea" else (t if t in _WIDGETS else None),
     }
+
+_WIDGETS = ("select", "radio", "date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color", "password")
+
+def input_widgets(files):
+    """How the site's pages ask for each field, in any of their forms (a
+    GET form's too): a dict of field name (the part after the last dot:
+    `slots.prep` is prep) to {"widget": radio, checkbox, select, buttons,
+    date, time, ..., "options": [(value, label)] (radio buttons, a
+    select's options, buttons with a value of their own, a checkbox's
+    value)}, the first a page has. Hidden inputs, and values a template
+    computes (with $), say nothing. files: a list of (name, text). For
+    the admin's forms, of a field a form posts hidden."""
+    out = {}
+    for _, src in files:
+        n = len(src)
+        i = 0
+        select = None  # the entry of the select being read
+        for _ in range(n + 1):
+            i = src.find("<", i)
+            if i < 0:
+                break
+            if src.startswith("<!--", i):
+                e = src.find("-->", i + 4)
+                i = n if e < 0 else e + 3
+                continue
+            if src.startswith("</select", i):
+                select = None
+                i += 8
+                continue
+            tag = _parse_tag(src, i, n)
+            if tag == None:
+                i += 1
+                continue
+            i = tag["end"]
+            if tag["name"] in ("script", "style"):
+                e = src.lower().find("</" + tag["name"], i)
+                i = n if e < 0 else e
+                continue
+            e = src.find("<", i)
+            text = src[i:n if e < 0 else e].strip()  # (what follows the tag: an option's, a radio button's label)
+            if tag["name"] == "option":
+                if select != None:
+                    v = _attr(tag, "value")
+                    v = v[0] if v != None and v[0] != None else text
+                    if "$" not in v and "$" not in text:
+                        select["options"].append((v, text or v))
+                continue
+            if tag["name"] not in ("input", "select", "textarea", "button"):
+                continue
+            fname = _attr(tag, "name")
+            if fname == None or fname[0] == None or "$" in fname[0]:
+                continue
+            field = fname[0].rpartition(".")[2]
+            t = _attr(tag, "type")
+            t = (t[0] or "").lower() if t != None else "text"
+            if tag["name"] == "select":
+                widget = "select"
+            elif tag["name"] == "textarea":
+                widget = "textarea"
+            elif tag["name"] == "button":
+                widget = "buttons"
+            elif t in ("hidden", "submit", "reset", "button", "image", "file", "password"):
+                continue
+            else:
+                widget = t
+            had = out.get(field)
+            if had != None and had["widget"] != widget:
+                continue  # (the first way a page asks for it)
+            if had == None:
+                had = {"widget": widget, "options": []}
+                out[field] = had
+            if widget == "select":
+                select = had
+            if widget in ("radio", "checkbox", "buttons"):
+                v = _attr(tag, "value")
+                v = (v[0] if v[0] != None else "") if v != None else ("on" if widget != "buttons" else text)
+                label = text if widget != "buttons" else (text or v)
+                if "$" not in v and "$" not in label and v not in [o for o, _ in had["options"]]:
+                    had["options"].append((v, label or v))
+    return out
 
 def _loosest(a, b):
     """What both of two forms' checks of a field allow (a value either
@@ -819,6 +901,7 @@ def _loosest(a, b):
         "maxlength": opt(max, a["maxlength"], b["maxlength"]),
         "type": a["type"] if a["type"] == b["type"] else None,
         "options": opt(lambda x, y: x + [o for o in y if o not in x], a["options"], b["options"]),
+        "widget": a.get("widget") if a.get("widget") == b.get("widget") else None,
     }
 
 def _retag(src, start, tag, drop, add):

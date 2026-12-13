@@ -263,7 +263,8 @@ function showSchema() {
 }
 
 function flags() {
-  // (a toggle may stand for several options)
+  // (a toggle may stand for several options; None is contagious unless
+  // --starlarkcompat, in the compiler itself)
   return [...document.querySelectorAll("input[data-flag]")].filter((c) => c.checked).flatMap((c) => c.dataset.flag.split(" "));
 }
 
@@ -726,7 +727,9 @@ if (saved && Array.isArray(saved.flags)) {
   for (const c of document.querySelectorAll("input[data-flag]")) c.checked = c.dataset.flag.split(" ").some((f) => saved.flags.includes(f));
   // (a session saved with an option no toggle offers any more, such as
   // --recursion, may not run without it: it starts over)
-  const offered = new Set([...document.querySelectorAll("input[data-flag]")].flatMap((c) => c.dataset.flag.split(" ")));
+  // (--contagiousnone, once a toggle of its own and then the default the
+  // REPL passed, is gone: a session saved with it runs as well without)
+  const offered = new Set([...document.querySelectorAll("input[data-flag]")].flatMap((c) => c.dataset.flag.split(" ")).concat("--contagiousnone"));
   dropped = saved.flags.filter((f) => !offered.has(f));
   if (dropped.length) save("journal", null);
   else if (JSON.stringify(saved.flags) !== JSON.stringify(flags())) save("journal", { ...saved, flags: flags() });

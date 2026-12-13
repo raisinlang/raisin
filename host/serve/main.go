@@ -16,7 +16,8 @@
 //	--addr=HOST:PORT   where to listen (default localhost:8080)
 //	--templates=DIR    where the HTML templates are (default: next to the program)
 //	--journal=FILE     host/run.mjs's: the program's input is kept in FILE,
-//	                   and replayed when it starts again
+//	                   and replayed when it starts again (and the admin's
+//	                   history of changes in FILE.history)
 //	--root=DIR         the raisin checkout (default: the parent of this
 //	                   binary's directory)
 //	--now=TEXT         the time given to every request, instead of the clock's
@@ -52,6 +53,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"strconv"
 	"strings"
 	"sync"
 	"syscall"
@@ -195,6 +197,22 @@ func writeFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwa
 	return starlark.None, os.WriteFile(path, []byte(data), 0o644)
 }
 
+// appendFile(path, data): data added at the end of the file (made if
+// there is none): serve.rey's admin history.
+func appendFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var path, data string
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &path, &data); err != nil {
+		return nil, err
+	}
+	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
+	if err != nil {
+		return nil, err
+	}
+	defer f.Close()
+	_, err = f.WriteString(data)
+	return starlark.None, err
+}
+
 func message(err error) string {
 	if e, ok := err.(*starlark.EvalError); ok {
 		return e.Backtrace()
@@ -327,14 +345,15 @@ func main() {
 		"check_password": starlark.NewBuiltin("check_password", checkPassword),
 		"sign":           starlark.NewBuiltin("sign", sig.sign),
 		"unsign":         starlark.NewBuiltin("unsign", sig.unsign),
-		"now":        starlark.NewBuiltin("now", nowFn),
-		"read_file":  starlark.NewBuiltin("read_file", readFile),
-		"write_file": starlark.NewBuiltin("write_file", writeFile),
-		"is_file":    starlark.NewBuiltin("is_file", isFile),
-		"list_dir":   starlark.NewBuiltin("list_dir", listDir),
-		"spawn":      starlark.NewBuiltin("spawn", prog.spawn),
-		"send":       starlark.NewBuiltin("send", prog.send),
-		"recv":       starlark.NewBuiltin("recv", prog.recv),
+		"now":            starlark.NewBuiltin("now", nowFn),
+		"read_file":      starlark.NewBuiltin("read_file", readFile),
+		"write_file":     starlark.NewBuiltin("write_file", writeFile),
+		"append_file":    starlark.NewBuiltin("append_file", appendFile),
+		"is_file":        starlark.NewBuiltin("is_file", isFile),
+		"list_dir":       starlark.NewBuiltin("list_dir", listDir),
+		"spawn":          starlark.NewBuiltin("spawn", prog.spawn),
+		"send":           starlark.NewBuiltin("send", prog.send),
+		"recv":           starlark.NewBuiltin("recv", prog.recv),
 	}
 	opts := &syntax.FileOptions{Recursion: true, Set: true}
 	print := func(_ *starlark.Thread, msg string) { fmt.Println(msg) }
@@ -464,6 +483,7 @@ func main() {
 	config.SetKey(starlark.String("id"), starlark.String(fmt.Sprintf("%x", time.Now().UnixNano())))
 	config.SetKey(starlark.String("program"), starlark.String(program))
 	config.SetKey(starlark.String("templates"), starlark.String(templates))
+	config.SetKey(starlark.String("journal"), starlark.String(journal))
 	config.SetKey(starlark.String("run"), starlark.NewList(append([]starlark.Value{
 		starlark.String("node"), starlark.String(filepath.Join(root, "host", "run.mjs")),
 	}, run...)))
@@ -489,8 +509,14 @@ func main() {
 			return
 		}
 		form := starlark.NewDict(len(r.PostForm))
+		formAll := starlark.NewDict(len(r.PostForm)) // (every value of a field sent more than once: the admin's checkboxes)
 		for k, v := range r.PostForm {
 			form.SetKey(starlark.String(k), starlark.String(v[0]))
+			vs := make([]starlark.Value, len(v))
+			for i, x := range v {
+				vs[i] = starlark.String(x)
+			}
+			formAll.SetKey(starlark.String(k), starlark.NewList(vs))
 		}
 		at := now
 		if at == "" {
@@ -520,6 +546,7 @@ func main() {
 		req.SetKey(starlark.String("host"), starlark.String(host))
 		req.SetKey(starlark.String("scheme"), starlark.String(scheme))
 		req.SetKey(starlark.String("form"), form)
+		req.SetKey(starlark.String("form_all"), formAll)
 		req.SetKey(starlark.String("time"), starlark.String(at))
 		req.SetKey(starlark.String("origin"), starlark.String(r.Header.Get("Origin")))
 		jsonBody := ""
@@ -564,6 +591,7 @@ func main() {
 				w.Header().Add(k, line)
 			}
 		}
+		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.WriteHeader(status)
 		io.WriteString(w, body)
 	}

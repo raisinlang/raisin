@@ -1,0 +1,21 @@
+# Things for sale: the admin's test (tests/serve.sh), a program with a
+# relation the forms post to, one made from it, and lone variables.
+
+# How many products a page shows.
+page_size : 20
+
+# Who gets the newsletter.
+subscribers : ["ann@example.com"]
+
+# What is for sale: a product for each item index.html posts.
+a product on item:
+    id id: item.id                # a product's key is its item's
+    name: item.name               # what the shop calls it
+    price: item.price ?? 0.0
+    kind: item.kind
+    on_sale: item.on_sale ?? False
+    available: item.available     # the day it can be bought from
+    notes: item.notes
+    del: item.gone ?? False
+
+catalog_size : len(product)
