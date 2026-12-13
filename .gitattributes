@@ -1,0 +1,2 @@
+*.rey linguist-language=Starlark linguist-vendored
+*.reyt linguist-language=Starlark linguist-vendored
