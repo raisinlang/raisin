@@ -1,7 +1,7 @@
-tests/types/err_contagious_bound.rey:9:12: error: type parameter 'T' may stand for a type with a None in it, which would make this None: give it the bound Contagious
-    9 |         if x:
+tests/types/err_contagious_bound.rey:10:12: error: type parameter 'T' may stand for a type with None, which the condition of if can't be: give it the bound NotNone
+   10 |         if x:
       |            ^
-tests/types/err_contagious_bound.rey:14:12: error: type parameter 'T' may stand for a type with a None in it, which would make this None: give it the bound Contagious
-   14 |     return sorted(xs)
+tests/types/err_contagious_bound.rey:15:12: error: type parameter 'T' may stand for a type with a None in it, which would make this None: give it the bound Contagious
+   15 |     return sorted(xs)
       |            ^
 2 type errors in tests/types/err_contagious_bound.rey

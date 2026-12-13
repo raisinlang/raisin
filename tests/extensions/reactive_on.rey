@@ -20,10 +20,10 @@ latin on translate: " ".join([w + "us" for w in english.split(" ")])   # a snaps
 print("latin:", latin ?? "")
 
 cleared on click: ""                      # an event mapped to a constant: fires each time
-print("cleared fired, count", count) if cleared == "" else None
+print("cleared fired, count", count) if (cleared == "") ?? False else None
 
 price : 10
-total on click, price: (click and (count * 100)) ?? price   # click is None when only price changed
+total on click, price: count * 100 if click is not None else price   # click is None when only price changed
 print("total:", total ?? -1)
 
 a_ev:

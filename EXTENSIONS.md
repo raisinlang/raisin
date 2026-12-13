@@ -1395,11 +1395,11 @@ standard input.
     x > 1          # None
     x == x         # None
     abs(x)         # None
-    x or 1         # None: a None is not taken for False
+    x or 1         # None: a None is not taken for False (a type error)
     [v for v in x] # None: nor for an empty list
     x ?? 1         # 1: the coalescing operator replaces a None
     x is None      # True: the test for None (x is not None: False)
-    if x: ...      # error: if: the condition is None
+    if x: ...      # error: if: the condition is None (a type error, too)
     for v in x: ...  # error: for: cannot iterate over None
     x == None      # compile error: an operation on None is always None
     x is 1         # compile error: only None may follow is
@@ -1612,8 +1612,8 @@ nothing would be reported.
     `x.name`, `x[i]`, `x[i:j:k]` (x or a bound that is written), a call
     `x(...)` or `x.method(...)` of None, `f(*x)` and `f(**x)`, and a call
     of a builtin function or method with a None argument: `abs(x)`,
-    `len(x)`, `str(x)`, `type(x)`, `bool(x)`, `"a,b".split(x)`,
-    `",".join(x)` are all None, and the builtin isn't called.
+    `len(x)`, `bool(x)`, `",".join(x)` are all None, and the builtin
+    isn't called (but see the arguments that take a None, below).
   - `==` and `!=` are operations like the others: `x == x`, `x == y`
     and `x != 1` are None when x is. There is no exception for `None`
     written out: see the next point.
@@ -1626,8 +1626,8 @@ nothing would be reported.
     operations above are checked: `None + 1`, `x != None`, `x in None`,
     `-None`, `not None`, `None.foo`, `None[0]`, `x[None]`, `x[None:]`,
     `None()`, `None.upper()`, `f(*None)`, `f(**None)`, a builtin function
-    or method given a `None` it doesn't just store (`len(None)`,
-    `"a b".split(None)`, `d.get(None)`), and the statements below: `for v
+    or method given a `None` it doesn't just store nor take as Starlark
+    does (`len(None)`, `",".join(None)`), and the statements below: `for v
     in None` (a comprehension's too), `a, b = None`, `y += None`,
     `None[i] = v`; and the tests of a None's truth: `None or 1`, `None
     and 1`, `a if None else b`, a comprehension's `if None`, and the
@@ -1697,7 +1697,15 @@ nothing would be reported.
     `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`,
     `getattr(o, name, x)`, `struct(a = x)`, `dict(a = x)`,
     `d.update(a = x)`, `fail(x)` (which fails, as asked) and
-    `provenance(x)` (`TOLERANT` in none.rey). Through a value
+    `provenance(x)` (`TOLERANT` in none.rey). So do those that Starlark
+    takes a None for: the builtin is called with it, and does what
+    Starlark does: `str(x)` and `repr(x)` are `"None"`, `type(x)`
+    `"NoneType"`, `dir(x)` `[]`, `hasattr(x, n)` False, `getattr(x, n,
+    d)` d; `s.split(x)` and `s.rsplit(x)` split at whitespace; a string
+    method's start and end (`find`, `rfind`, `index`, `rindex`, `count`,
+    `startswith`, `endswith`; a list's `index`) are as if not given;
+    `.format` shows it; `d.get(x)` and `d.setdefault(x, v)` use the key
+    None (also `TOLERANT`; the type checker's `NONE_OK`). Through a value
     (`f = abs; f(x)`, `m = l.append; m(x)`) it is the same, decided when
     the call happens: a builtin isn't called, a def is.
   - Other statements: `a, b = x` gives each target that None; `x[i] = v` and
@@ -1851,15 +1859,15 @@ nothing would be reported.
     extension is off.
 - Not covered:
   - The compile error for a builtin method's `None` argument needs the
-    method to be sure: in a program with structs, `s.split(None)` is
+    method to be sure: in a program with structs, `s.strip(None)` is
     reported only when `s` is written as a string, list, tuple or dict
     (a struct may have a field `split` holding a def, which takes None
     as any argument). A call through a value (`f = abs; f(None)`) is
     never reported: what `f` is is known when it is called.
   - Nones are equal to each other only where the program doesn't
     compare: as dict keys and set elements (a dict has one key None;
-    reading it, `d[x]` or `d.get(x)`, is an operation on None, so None
-    all the same), and inside builtins (`[x].count(None)` is a
+    reading it, `d[x]`, is an operation on None, so None all the same,
+    but `d.get(x)` finds it, as in Starlark), and inside builtins (`[x].count(None)` is a
     call with a None argument, so None, but `sorted` and the like treat
     two Nones as equal).
   - Outside updates, errors that aren't None's doing are errors still,
@@ -1870,9 +1878,8 @@ nothing would be reported.
     None that the failing call becomes during an update carries the
     error (`if: the condition is None`, and where), not the trace of the
     None that was tested.
-  - Arguments for which starlark-go reads None as "not given"
-    (`s.split(None)`, `s.find(t, None)`, a slice bound) are operations
-    here: the result is None.
+  - A slice bound that is None, which starlark-go reads as "not given"
+    (`x[i:None]`), is an operation here: the result is None.
   - A builtin's result gets a `"builtin"` entry only when it is called by
     name (`d.get(k)`, `len(x)`), not through a value.
   - The type checker (below) knows nothing of it.
@@ -2063,7 +2070,8 @@ types (but see None below) and no classes; types are structural.
   `break`, `continue`), or an assignment of a non-None value, `x` is a
   `T`. Only variables are narrowed (not `p.x`), and only by these forms.
   (With contagious None, below, comparing with None is an error instead,
-  and `x or y` doesn't drop x's None.)
+  and so is testing, looping over or calling a method of an `x` that may
+  be None, `if x:` or `x or y`: `x is not None` narrows.)
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
   dialect): an operation that can fail
@@ -2106,9 +2114,42 @@ types (but see None below) and no classes; types are structural.
   float conversion would make all of them `| None`, for ints no program
   is likely to have.)
   Operations on a `T | None` are then allowed and give `T | None` too
-  (None is contagious): so do `x or y`, `x and y`, `not x`, `a if x else
-  b` and comparisons, as None is never taken for False, and only `x ?? y`
-  gives back a `T`. Comparing with None written out (`x == None`, `x !=
+  (None is contagious): so do comparisons, and only `x ?? y` gives back a
+  `T`. But some values may not be None (*NotNone*), as a type
+  error ("the condition of if may be None (it is bool | None): give a
+  value that isn't None (x ?? default)"): what is tested for its truth
+  (None is never taken for False): the condition of `if`, `while`, a
+  conditional expression, a comprehension's `if` and a relation's `if`,
+  the operand of `not` and the left operand of `and` and `or` (`x or y`
+  is `y`'s type, None and all, where x isn't: `(d.get(k) ?? 0) or 1`); and
+  an argument of a builtin that Starlark would fail on if it were None
+  (`len(d.get(k))`, `int(xs[0])`, `abs(x)`, `sorted(xs, reverse = r)`,
+  `write_file(path, d.get(k))`), which is every argument but those it only
+  stores, prints or returns (`STORES`: `print`, `append`, `d.get(k,
+  default)`, ...) and those Starlark takes a None for (`NONE_OK`: `str`,
+  `repr`, `type`, `dir`, `hasattr`, `getattr` with a default, a string
+  method's start and end, `.split`'s separator, `.format`'s arguments,
+  `.get`'s and `.setdefault`'s key), which take it as Starlark does
+  (`TOLERANT` in compiler/ext/none.rey): `str(d.get(k))` is a `str`; what a `for` statement
+  or a comprehension iterates over (`for x in d.get(k):`); and the value
+  whose method is called (`d.get(k).upper()`). A comparison of values
+  that may be None is `bool | None`, so a test of one needs `??`: `if (x
+  > 0) ?? False:`. Where a def does any of this with a value of one of its type
+  parameters (a parameter, an element of one), the type parameter gets
+  the bound `NotNone` (`def size[X: Sized & NotNone](x: X) -> int` for
+  `len(x)`, `def test[T: NotNone](x: T) -> int` for `if x:`, `T: NotNone &
+  HasAttr["pop", () -> U]` for `x.pop()`; not where
+  another bound excludes None already: `Iterable`, `(int, float)`), and a
+  call that may give it a None is an error, reported at the call, with a
+  note where the def needs it. So is one of a def that tests a comparison
+  of its parameters (`if a == b:` gives a and b `NotNone`; a None inside
+  them, `[d.get(k)]`, makes the call None: `Contagious`, below). A
+  `.reytx` annotation must give the bound where the def needs it ("type
+  parameter 'T' may stand for a type with None, which the condition of
+  if can't be: give it the bound NotNone"). (Code: `_not_none`,
+  `NONE_OK` in typecheck/infer.rey; the `notnone` constraint,
+  `_not_none`, `EXCLUDE_NONE` in typecheck/unify.rey; tests:
+  tests/types/contagious_notnone.rey, err_contagious_notnone.rey.) Comparing with None written out (`x == None`, `x !=
   None`) is an error, as the compiler has it. A comparison of a value
   whose type is only found out later to be optional is `bool | None` all
   the same, and so is one that meets a None inside its operands, as
@@ -2123,20 +2164,21 @@ types (but see None below) and no classes; types are structural.
   `list[int] | None`). Builtins that only copy, count or show elements
   (`list`, `len`, `str`, `zip`, ...) don't. (Code: `LOOKS_INSIDE`,
   `_inner_nones`, `_formats` in typecheck/infer.rey.) A def that does
-  any of this to values of one of its type parameters (tests, loops
-  over, compares, sorts them...) can't tell where it is defined whether
+  any of this to values of one of its type parameters (compares, sorts
+  them...) can't tell where it is defined whether
   they will be None: the type parameter gets the bound `Contagious`
-  (`def n_true[T: Iterable[U] & Contagious, U: Contagious](xs: T) ->
-  int`), and a call where it stands for a type that may have a None in
-  it (`n_true([d.get(k)])`) is `int | None`. The bound looks inside: a
-  call with a None among a list's elements is lifted even where the def
-  only loops over the list. A `.reytx` annotation must give the bound
+  (`def n_ones[T: Iterable[U], U: Contagious](xs: T) -> int` for a def
+  that compares each element with 1), and a call where it stands for a
+  type that may have a None in it (`n_ones([d.get(k)])`) is `int |
+  None`. The bound looks inside: a call with a None anywhere in what it
+  stands for is lifted. A `.reytx` annotation must give the bound
   where the def needs it ("give it the bound Contagious"). (Code:
-  `mark_contagious`, `contagious_vars` in typecheck/unify.rey.) An `if` or `while`
-  testing, a `for` looping over or an unpacking of a value that may be
-  None fails at run time, so a def that does gives None: its result is `T
-  | None` (and one declared `-> T` in a `.reytx` file is an error); this
-  too holds for a value found out to be optional later. A variable that
+  `mark_contagious`, `contagious_vars` in typecheck/unify.rey.) An
+  unpacking of a value that may be None fails at run time, so a def that
+  does gives None: its result is `T | None` (and one declared `-> T` in a
+  `.reytx` file is an error); this too holds for a value found out to be
+  optional later. (So does a `for` loop over an Any, which may not be
+  iterable.) A variable that
   is assigned a value that may be None is optional, even where an earlier
   assignment or use had settled its type otherwise: the module is then
   checked again with the variable optional from the start (narrowed, as
@@ -2157,8 +2199,8 @@ types (but see None below) and no classes; types are structural.
   included (`price: (new.price ?? price) ?? None`;
   tests/types/reactive_self_none.rey). With contagious None every
   reactive variable `x` has a relation of errors, `x_error`.
-  A builtin given an argument that may be None isn't called, and gives
-  None: `len(d.get(k))` is `int | None`. A def (or lambda, or any other
+  A builtin can't be given an argument that may be None (NotNone, above),
+  but where it only stores it, or Starlark takes a None. A def (or lambda, or any other
   function) is called with the None, so the argument goes in with it, and
   the parameter must take it: one that is a type parameter does (`def
   push(acc, x): acc.append(x)` called as `push(xs, d.get(k))` makes `xs`
@@ -2189,7 +2231,8 @@ types (but see None below) and no classes; types are structural.
   `d[k] = v`, and elsewhere a value that may be None is an error.
   And `Any` is anything, None included: an Any that may be None is shown
   as `Any | None` and treated as a `T | None` (operations on it give one,
-  a def that tests or loops over it may fail, a variable assigned one is
+  it can't be tested for its truth, looped over, given to a builtin nor
+  have a method called on it (NotNone), a variable assigned one is
   optional, and it can't be used where a type that isn't optional is
   wanted, as an element or value too, nor as a function's result); `x ?? y` gives an `Any` that isn't
   None, shown as `Any`, which is also what `Any` means in a `.reytx` file.
@@ -2257,7 +2300,8 @@ types (but see None below) and no classes; types are structural.
   is an `R`; likewise `Sub Mul Div FloorDiv Mod Or And Xor LShift
   RShift`, and `RAdd[A, R]` etc. for the right operand), and, with
   contagious None, `Contagious` (a None in it makes the call None: see
-  "Fallible operations"), `Hashable` (a dict key or set element that
+  "Fallible operations"), `NotNone` (it isn't None: tested for its
+  truth, or given to a builtin: see "Fallible operations"), `Hashable` (a dict key or set element that
   the def makes), `Data` (no function in it: a reactive variable's
   value) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
   with keys K and values V, or pairs of them). One exception

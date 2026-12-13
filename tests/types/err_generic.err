@@ -22,6 +22,12 @@ tests/types/err_generic.rey:28:9: error: argument 'a' of biggest(): None values 
 tests/types/err_generic.rey:14:19: note: required here (operand of >)
    14 |     return a if a > b else b
       |                   ^
+tests/types/err_generic.rey:28:9: error: argument 'a' of biggest(): the value may be None (it is None): give a value that isn't None (x ?? default)
+   28 | biggest(None, None)
+      |         ^
+tests/types/err_generic.rey:14:19: note: required here (the condition of a conditional expression)
+   14 |     return a if a > b else b
+      |                   ^
 tests/types/err_generic.rey:29:12: error: argument 'b' of biggest(): expected int, got str
    29 | biggest(1, "a")
       |            ^
@@ -73,4 +79,4 @@ tests/types/err_generic.rey:40:8: error: argument 'x' of copied(): a dict can't 
 tests/types/err_generic.rey:38:17: note: required here (argument of dict())
    38 |     return dict(x)
       |                 ^
-12 type errors in tests/types/err_generic.rey
+13 type errors in tests/types/err_generic.rey

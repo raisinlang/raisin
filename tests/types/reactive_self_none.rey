@@ -10,7 +10,7 @@ replace:
 	price: 0.
 	acked: False
 
-an order on new, replace if clordid == replace.clordid:
+an order on new, replace if (clordid == replace.clordid) ?? False:
 	new: (new.clordid ?? "") != ""
 	acked: replace.acked ?? False
 	clordid: new.clordid ?? clordid

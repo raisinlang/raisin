@@ -30,7 +30,7 @@ k: int
 table: list[struct[name: str, x: int, y: int]]
 names: list[str]
 xs: list[int]
-def where[T: Iterable[U], U, V](table: T, pred: (U) -> V) -> list[U]
+def where[T: Iterable[U], U, V: NotNone](table: T, pred: (U) -> V) -> list[U]
 def add_column[T: Iterable[struct[**R]], **R, U](table: T, f: (struct[**R]) -> U) -> list[struct[extra: U, **R]]
 far: list[struct[name: str, x: int, y: int]]
 wide: list[struct[extra: float, name: str, x: int, y: int]]

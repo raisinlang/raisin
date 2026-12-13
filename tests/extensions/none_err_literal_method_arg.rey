@@ -1,3 +1,3 @@
-# error: split() of None: an operation on None is always None
+# error: strip() of None: an operation on None is always None
 # (contagious None: on, as in every program but with --starlarkcompat)
-print("a b".split(None))
+print("a b".strip(None))

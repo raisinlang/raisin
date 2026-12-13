@@ -144,15 +144,32 @@ TOLERANT = {
     "fail": ALL,  # asked for: it ends the program whatever its arguments
     "struct": ALL,
     "provenance": ALL,
-    "getattr": 1 << 2,  # the default
+    "getattr": (1 << 0) | (1 << 2),  # the object (getattr(None, n, d) is d), the default
     "dict": KW,
     "update": KW,
     "append": 1 << 0,
     "add": 1 << 0,
     "insert": 1 << 1,
-    "get": 1 << 1,  # the default
-    "setdefault": 1 << 1,
+    "get": (1 << 0) | (1 << 1),  # the key (None is a key like any other), the default
+    "setdefault": (1 << 0) | (1 << 1),
     "pop": 1 << 1,
+    # and what Starlark takes a None for (typecheck/infer.rey, NONE_OK):
+    # any value; a None that means "not given"; what .format shows
+    "str": 1 << 0,
+    "repr": 1 << 0,
+    "type": 1 << 0,
+    "dir": 1 << 0,
+    "hasattr": 1 << 0,
+    "find": (1 << 1) | (1 << 2),  # start, end
+    "rfind": (1 << 1) | (1 << 2),
+    "index": (1 << 1) | (1 << 2),
+    "rindex": (1 << 1) | (1 << 2),
+    "count": (1 << 1) | (1 << 2),
+    "startswith": (1 << 1) | (1 << 2),
+    "endswith": (1 << 1) | (1 << 2),
+    "split": 1 << 0,  # the separator
+    "rsplit": 1 << 0,
+    "format": ALL,
 }
 
 # The prelude functions ext/reactive.rey turns operations into in a
@@ -870,6 +887,8 @@ def _reactive_op(cg, mc, fc, e, name):
     if idxs == None:
         return None
     args = e["args"]
+    if name == "_r_conv" and _tolerant(args[0]["value"].get("val"), args[1], 0):
+        idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
     strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val"), False)
     what = args[0]["value"]["val"] if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
     setup = []

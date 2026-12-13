@@ -1,10 +1,11 @@
 # With contagious None (on here: the program has a reactive variable), Any is
 # anything, None included: what nothing is known about may be None. Such an
 # Any is shown as `Any | None`, and treated as a T | None: operations on it
-# give one, a def that tests or loops over it may fail, a variable assigned
-# one is optional, and it can't be used where a type that isn't optional is
-# wanted. Only ?? gives an Any that isn't None (shown as Any); and an Any in
-# a .reytx file isn't None (`Any | None` is).
+# give one, a variable assigned one is optional, and it can't be used where
+# a type that isn't optional is wanted, nor tested for its truth, iterated
+# over, given to a builtin or have a method called on it
+# (err_contagious_notnone.rey). Only ?? gives an Any that isn't None (shown
+# as Any); and an Any in a .reytx file isn't None (`Any | None` is).
 cfg = struct(width = 3, name = "w")
 
 def field(name):
@@ -24,17 +25,17 @@ def counted(name):
     return n
 
 def loop(name):
-    for x in field(name):                # may be None, or not iterable
+    for x in field(name) ?? []:          # (may not be iterable)
         pass
     return 1
 
 def told(name):
-    return field(name) or "none"         # (a or b of different types)
+    return sure(name) or "none"          # (a or b of different types)
 
 stored = [1]
 stored.append(field("width"))            # a list[int | None]
 
-print(field("name"))                     # (a builtin's Any takes one that
-shown = str(field("name"))               # may be None)
+print(field("name"))                     # (print and str take one that may
+shown = str(field("name"))               # be None: str gives "None")
 
 tick : 1

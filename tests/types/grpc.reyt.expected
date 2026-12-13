@@ -1,7 +1,7 @@
 # Types inferred from grpc.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in grpc.reytx instead.
 
-def total[T: Iterable[struct[qty: int, **R]] & Contagious, **R](items: T) -> int:
+def total[T: Iterable[struct[qty: int, **R]], **R](items: T) -> int:
     n: int
     i: struct[qty: int, **R]
 Quote_call: list[struct[id: int, sku: str, customer: str, qty: int, rush: bool]]

@@ -8,5 +8,5 @@ def stash(xs, v):
     xs.append(v)
     return v
 stash(log, n)                  # a reactive value, passed to a mutator
-pairs["a"].append(n)           # inside a reactive value
+(pairs["a"] ?? []).append(n)   # inside a reactive value
 print(log.pop() if log else n) # directly

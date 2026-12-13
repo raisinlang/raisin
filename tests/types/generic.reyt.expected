@@ -1,15 +1,15 @@
 # Types inferred from generic.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in generic.reytx instead.
 
-def size[X: Sized](x: X) -> int
+def size[X: Sized & NotNone](x: X) -> int
 def elements[T: Iterable[U], U](x: T) -> list[U]
 def has[T: Container[U] & Contagious, U: Contagious](c: T, x: U) -> bool
 def at[T: GetItem[U, V], U, V](c: T, i: U) -> V | None
 def put[T: SetItem[U, V], U, V](c: T, i: U, v: V) -> None
 def add[T: Add[U, V], U, V](a: T, b: U) -> V
-def biggest[T: Ordered & Contagious](a: T, b: T) -> T
+def biggest[T: Ordered & Contagious & NotNone](a: T, b: T) -> T
 def middle[T: Sliceable[U], U](x: T) -> U
-def drain[T: HasAttr["pop", () -> U], U](x: T) -> U | None
+def drain[T: NotNone & HasAttr["pop", () -> U], U](x: T) -> U | None
 def negate[T: (int, float)](x: T) -> T
 def copied[T: Updates[U, V], U: Hashable, V](x: T) -> dict[U, V]
 n1: int

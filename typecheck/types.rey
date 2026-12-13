@@ -387,6 +387,8 @@ def show_pred(p, nm):
         return "Hashable"
     if k == "data":
         return "Data"
+    if k == "notnone":
+        return "NotNone"
     if k == "updates":
         return "Updates[" + a[0] + ", " + a[1] + "]"
     if k == "contains":
@@ -424,6 +426,8 @@ def describe_pred(p):
         return "hashable (a dict key, a set element)"
     if k == "data":
         return "data (no function in it)"
+    if k == "notnone":
+        return "a type without None"
     if k == "updates":
         return "a dict, or pairs (key, value), to update a dict from"
     if k == "contains":

@@ -1,0 +1,1 @@
+def declared[T: NotNone](x: T) -> int

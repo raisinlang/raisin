@@ -28,3 +28,6 @@ flags = {"a": None}            # a literal None, written here: explicit
 flags["b"] = None
 write_file("out/reactive_startup_fail.txt", NAMES.get("file"))
 print("printed", safe, maybe, guess, last)
+
+# option:unchecked (the type checker rejects a None given to write_file,
+# which may not be None: this tests what the run time does with one)

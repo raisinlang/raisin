@@ -23,5 +23,5 @@ deep: None ["literal None:65:5"]
 in: None ["literal None:65:5"]
 not in: None ["literal None:65:5"]
 lt: None ["literal None:65:5"]
-True True no None True None
+True True no None True 1
 [1, 2] 2 3 3 True a,b

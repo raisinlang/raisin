@@ -1,6 +1,6 @@
 # With contagious None (on here: the program has a reactive variable), an
 # operation that can fail on values of the right types gives None, so its
-# type is T | None, as is a def's that returns one or tests, loops over or
+# type is T | None, as is a def's that returns one or loops over or
 # unpacks one. ?? gives back a T.
 def ratio(a, b):
     return a / b
@@ -15,9 +15,8 @@ def half(n):
     return n / 2                     # by a nonzero number written out
 
 def sign(xs, i):
-    if xs[i] > 0:                    # a test that may be None fails
-        return 1
-    return -1
+    a, b = xs[i]                     # an unpacking of what may be None fails
+    return a
 
 def counter():
     state = {"n": 0}                 # a record: its entries are there

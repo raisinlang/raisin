@@ -76,11 +76,11 @@ def offered(h, prep, start, taken):
     times = []
     candidate = start
     for _ in range(100):
-        if candidate + PREP_MINUTES_AT_CLOSE[prep] > h.close:
+        if candidate + (PREP_MINUTES_AT_CLOSE[prep] ?? 0) > h.close:
             return times, False
         if len(times) == SHOWN:
             break
-        if candidate + PREP_MINUTES[prep] >= h.zman and candidate not in taken:
+        if candidate + (PREP_MINUTES[prep] ?? 0) >= h.zman and candidate not in taken:
             times.append(candidate)
             if h.fcfs:
                 break

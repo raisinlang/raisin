@@ -1,20 +1,29 @@
 # With contagious None (on here: the program has a reactive variable), a
-# def that tests, compares or sorts values of a type parameter gives None
-# when they are None. Its type says so with the bound Contagious, and a call
+# def that compares or sorts values of a type parameter gives None when
+# they are None. Its type says so with the bound Contagious, and a call
 # with values that may have a None in them is then T | None. A def that only
 # passes them on, or counts them, isn't affected. (Contagious looks inside:
-# a for loop over a list marks it too, so a call with a None among the
-# elements is T | None even where only the list's truth is used.)
+# a None anywhere in what the type parameter stands for makes the call
+# T | None.) A def that tests their truth, loops over them, calls their
+# methods or gives them to a builtin can't take a None at all: the bound
+# NotNone (err_contagious_notnone.rey).
+def n_ones(xs):
+    n = 0
+    for x in xs:
+        n += 1 if (x == 1) ?? False else 0
+    return n
+def use(d, k):
+    return n_ones([d.get(k)])
+def use_ok(xs):
+    return n_ones([1, 2])
 def n_true(xs):
     n = 0
     for x in xs:
         if x:
             n += 1
     return n
-def use(d, k):
-    return n_true([d.get(k)])
-def use_ok(xs):
-    return n_true([1, 2])
+def use_true(d, k):
+    return n_true([d.get(k) ?? 0])
 def later(xs):
     return sorted(xs)
 def use_later(d, k):
@@ -28,7 +37,7 @@ def ident(x):
 def use_ident(d, k):
     return ident([d.get(k)])
 def through(xs):
-    return n_true(xs)
+    return n_ones(xs)
 def use_through(d, k):
     return through([d.get(k)])
 def count(xs):

@@ -8,11 +8,11 @@ def wrap[T](x: T) -> list[T]
 def wrapped[T, U](d: dict[T, U], k: T) -> list[U | None]
 def double[T: (int, float)](x: T) -> T
 def doubled[T, U: (int, float)](d: dict[T, U], k: T) -> U | None
-def size[T: Iterable[U] & Contagious, U](xs: T) -> int:
+def size[T: Iterable[U], U](xs: T) -> int:
     n: int
     _: U
-def sized[T, U: Contagious](d: dict[T, list[U]], k: T) -> int
-def counted[T, X: Sized](d: dict[T, X], k: T) -> int | None
+def sized[T, U](d: dict[T, list[U]], k: T) -> int
+def counted[T, U](d: dict[T, list[U]], k: T) -> int
 def apply[T, U](f: (T) -> U, x: T) -> U
 def applied[T, U: (int, float)](d: dict[T, U], k: T) -> U | None
 inc: (x: int | None) -> int | None
