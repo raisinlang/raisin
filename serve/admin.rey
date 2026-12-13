@@ -1,0 +1,198 @@
+# admin.rey — the HTML of /admin, the pages raisinserve makes for every
+# reactive variable (EXTENSIONS.md, "Admin"). Functions of data only:
+# serve.rey's _admin decides what a page shows, and calls these to write it.
+
+def esc(v):
+    """v as HTML text (or an attribute's value)."""
+    s = str(v) if type(v) != "string" else v
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+_HEX = "0123456789ABCDEF"
+_SAFE = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789-_.~/"
+
+def quote(s):
+    """s for a URL's path or query: %XX but for the characters that need none."""
+    s = str(s) if type(s) != "string" else s
+    out = []
+    for b in s.elem_ords():
+        c = chr(b) if b < 128 else ""
+        out.append(c if c != "" and c in _SAFE else "%" + _HEX[b // 16] + _HEX[b % 16])
+    return "".join(out)
+
+def qs(params):
+    """A query string ("?a=1&b=2", or "") of params, a list of (name,
+    value), leaving out those with an empty value."""
+    kept = ["%s=%s" % (quote(k), quote(v)) for k, v in params if v != "" and v != None]
+    return ("?" + "&".join(kept)) if kept else ""
+
+def humanize(name):
+    """A variable's or field's name as words: first_come_first_served is
+    "First come first served"."""
+    words = name.replace("_", " ").strip()
+    return (words[:1].upper() + words[1:]) if words else name
+
+def plural(words):
+    """words, of one thing, of several (task request: task requests)."""
+    if words.endswith("s") or words.endswith("x") or words.endswith("ch") or words.endswith("sh"):
+        return words + "es"
+    if words.endswith("y") and len(words) > 1 and words[-2] not in "aeiou":
+        return words[:-1] + "ies"
+    return words + "s"
+
+def noun(name, n = 1):
+    """name as words (lower case), one or several of it."""
+    w = name.replace("_", " ")
+    return w if n == 1 else plural(w)
+
+_DIGITS = "0123456789"
+
+def is_time(v):
+    """Is v a time as RFC 3339 writes it (2026-12-13T17:09:21Z), or a date
+    (2026-12-13)?"""
+    if type(v) != "string" or len(v) < 10:
+        return False
+    for i, c in enumerate(v[:10].elems()):
+        if (i in (4, 7)) != (c == "-") or (c != "-" and c not in _DIGITS):
+            return False
+    return len(v) == 10 or v[10] == "T" or v[10] == " "
+
+def short_time(v):
+    """A time as a person reads it: 2026-12-13 17:09 (UTC)."""
+    if len(v) <= 10:
+        return v
+    return v[:10] + " " + v[11:16] + (" UTC" if v.endswith("Z") else "")
+
+def day(v):
+    """The number of the day of date (or time) v, counted from 1970-01-01."""
+    y, m, d = int(v[0:4]), int(v[5:7]), int(v[8:10])
+    y = y - 1 if m <= 2 else y
+    era = (y if y >= 0 else y - 399) // 400
+    yoe = y - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+def cell(v, limit = 80):
+    """A value in a table: booleans as icons, None as a dash, times as a
+    person reads them, structures as their text (cut short)."""
+    t = type(v)
+    if t == "NoneType":
+        return '<span class="none" title="None">—</span>'
+    if t == "bool":
+        return '<span class="bool %s" title="%s"><span class="visually-hidden">%s</span></span>' % (
+            "yes" if v else "no", "True" if v else "False", "True" if v else "False")
+    if t in ("list", "dict", "tuple"):
+        s = repr(v)
+        return '<code class="literal">%s</code>' % esc(s[:limit] + ("…" if len(s) > limit else ""))
+    if is_time(v):
+        return '<time datetime="%s" title="%s">%s</time>' % (esc(v), esc(v), esc(short_time(v)))
+    s = str(v) if t != "string" else v
+    if t == "string" and s == "":
+        return '<span class="none" title="empty">“”</span>'
+    return esc(s[:limit * 2] + ("…" if len(s) > limit * 2 else ""))
+
+def numeric(v):
+    return type(v) in ("int", "float")
+
+def csv(cols, rows):
+    """A CSV file (RFC 4180) of rows (dicts) by cols. A text that starts as
+    a spreadsheet's formula would is written with a ' first."""
+    def field(v):
+        if v == None:
+            return ""
+        s = ("true" if v else "false") if type(v) == "bool" else (str(v) if type(v) != "string" else v)
+        if s[:1] in ("=", "@", "\t", "\r") or (s[:1] in ("+", "-") and type(v) == "string" and not _number_like(s)):
+            s = "'" + s
+        if "," in s or '"' in s or "\n" in s or "\r" in s:
+            s = '"' + s.replace('"', '""') + '"'
+        return s
+    lines = [",".join([field(c) for c in cols])]
+    for m in rows:
+        lines.append(",".join([field(m.get(c) if type(m) == "dict" else (m if c == "value" else None)) for c in cols]))
+    return "\r\n".join(lines) + "\r\n"
+
+def _number_like(s):
+    t = s[1:].replace(".", "", 1)
+    return t != "" and len([c for c in t.elems() if c not in _DIGITS]) == 0
+
+def pages(page, count, link):
+    """The links to the pages of a list (Django's paginator): the first
+    two, the last two and the three around the page, with … between.
+    link(n) is the URL of page n."""
+    shown = []
+    for n in range(1, count + 1):
+        if n <= 2 or n > count - 2 or (n >= page - 2 and n <= page + 2):
+            shown.append(n)
+    out = []
+    last = 0
+    for n in shown:
+        if n > last + 1:
+            out.append('<span class="gap">…</span>')
+        if n == page:
+            out.append('<span class="this-page" aria-current="page">%d</span>' % n)
+        else:
+            out.append('<a href="%s">%d</a>' % (esc(link(n)), n))
+        last = n
+    return " ".join(out)
+
+def sidebar(groups, current):
+    """The list of the variables beside each page: groups, a list of
+    (title, [(name, url, add url or None)])."""
+    out = ['<nav id="nav-sidebar" aria-label="Variables">',
+           '  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>']
+    for title, items in groups:
+        if not items:
+            continue
+        out.append('  <section class="module"><h2>%s</h2><ul>' % esc(title))
+        for name, url, add in items:
+            here = ' class="current" aria-current="page"' if name == current else ""
+            out.append('    <li%s><a href="%s">%s</a>%s</li>' % (here, esc(url), esc(name),
+                       ' <a class="addlink" href="%s" title="Add %s"><span class="visually-hidden">Add %s</span></a>' % (esc(add), esc(noun(name)), esc(noun(name))) if add else ""))
+        out.append("  </ul></section>")
+    out.append("</nav>")
+    return out
+
+def layout(site, title, crumbs, body, user = None, users = False, nav = None, messages = [], error = None, wide = False):
+    """A whole page of the admin: the header (who is logged in, a link to
+    the site), the breadcrumbs (crumbs: a list of (text, url or None)),
+    the list of variables (nav: sidebar()'s lines, or None), what the last
+    POST said (messages), the error (error) and body (a list of lines)."""
+    tools = []
+    if users and user != None:
+        tools.append("<span>Welcome, <strong>%s</strong>.</span>" % esc(user))
+    tools.append('<a href="/">View site</a>')
+    if users and user != None:
+        tools.append('<form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form>')
+    trail = []
+    for text, url in crumbs:
+        trail.append(('<a href="%s">%s</a>' % (esc(url), esc(text))) if url else '<span aria-current="page">%s</span>' % esc(text))
+    head = [
+        "<!doctype html>",
+        '<html lang="en" data-theme="auto">',
+        "<head>",
+        '<meta charset="utf-8">',
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        "<title>%s | %s administration</title>" % (esc(title), esc(site)),
+        '<link rel="stylesheet" href="/admin/style.css">',
+        '<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>',
+        '<script src="/admin/admin.js" defer></script>',
+        "</head>",
+        '<body class="%s">' % ("with-sidebar" if nav else "no-sidebar"),
+        '<a class="skip-link" href="#content">Skip to main content</a>',
+        '<header id="header">',
+        '  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>%s <span class="brand-sub">administration</span></a>' % esc(site),
+        '  <div class="usertools">%s <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>' % " <span aria-hidden=\"true\">/</span> ".join(tools),
+        "</header>",
+        '<nav class="breadcrumbs" aria-label="Breadcrumbs">%s</nav>' % " › ".join(trail),
+        '<div class="shell%s">' % (" wide" if wide else ""),
+    ]
+    main = ['<main id="content">']
+    if messages:
+        main.append('  <ul class="messagelist" role="status">')
+        main += ['    <li class="success">%s</li>' % esc(m) for m in messages]
+        main.append("  </ul>")
+    if error:
+        main.append('  <p class="errornote" role="alert">%s</p>' % esc(error))
+    main += body
+    main += ["</main>", "</div>", "</body>", "</html>", ""]
+    return "\n".join(head + (nav or []) + main)

@@ -804,7 +804,11 @@ def _checks(tag):
         "maxlength": num("maxlength"),
         "type": t if t in ("email", "url") else None,
         "options": options,
+        # (how the input asks for it, for the admin's form: None for text)
+        "widget": tag["name"] if tag["name"] == "textarea" else (t if t in _WIDGETS else None),
     }
+
+_WIDGETS = ("select", "radio", "date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color", "password")
 
 def _loosest(a, b):
     """What both of two forms' checks of a field allow (a value either
@@ -819,6 +823,7 @@ def _loosest(a, b):
         "maxlength": opt(max, a["maxlength"], b["maxlength"]),
         "type": a["type"] if a["type"] == b["type"] else None,
         "options": opt(lambda x, y: x + [o for o in y if o not in x], a["options"], b["options"]),
+        "widget": a.get("widget") if a.get("widget") == b.get("widget") else None,
     }
 
 def _retag(src, start, tag, drop, add):

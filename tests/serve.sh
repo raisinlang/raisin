@@ -15,7 +15,7 @@ mkdir -p out
 port=${SERVE_PORT:-18473}
 u=http://localhost:$port
 journal=out/serve_order.journal
-rm -f "$journal"
+rm -f "$journal" "$journal.history"
 pid=
 program=examples/order/order.rey
 start() {
@@ -86,7 +86,7 @@ fi
 # a form's types: an int, a float that may be left empty (None), a checkbox
 program=tests/serve/forms/forms.rey
 journal=out/serve_forms.journal
-rm -f "$journal"
+rm -f "$journal" "$journal.history"
 start
 {
   req -e $u/ -d 'name=a&qty=2&price=' $u/item
@@ -109,7 +109,7 @@ fi
 # the page shows the form `method` names
 program=examples/payment/payment.rey
 journal=out/serve_payment.journal
-rm -f "$journal"
+rm -f "$journal" "$journal.history"
 start
 {
   req $u/
@@ -134,7 +134,7 @@ fi
 # `user`, what only a task's owner may do, and a post from another site
 program=examples/tasks/tasks.rey
 journal=out/serve_tasks.journal
-rm -f "$journal" out/serve_tasks_*.jar
+rm -f "$journal" "$journal.history" out/serve_tasks_*.jar
 echo 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f > "$journal.secret"
 start
 a="-b out/serve_tasks_a.jar -c out/serve_tasks_a.jar"
@@ -188,7 +188,7 @@ fi
 # X-Forwarded-Host and X-Forwarded-Proto say where the client is)
 sock=$PWD/out/serve_proxy.sock
 journal=out/serve_proxy.journal
-rm -f "$journal" "$sock" out/serve_proxy.jar
+rm -f "$journal" "$journal.history" "$sock" out/serve_proxy.jar
 bin/raisinserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.rey > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do
@@ -211,11 +211,64 @@ else
   exit 1
 fi
 
+# the admin (tests/serve/admin/): the index, a relation's members
+# filtered, searched, sorted and exported, the forms (with the site's
+# forms' widgets and checks), what an admin's post says, deleting (one,
+# then several: the program's del), the history, lone variables' forms
+program=tests/serve/admin/shop.rey
+journal=out/serve_admin.journal
+rm -f "$journal" "$journal.history" out/serve_admin.jar
+start
+j="-b out/serve_admin.jar -c out/serve_admin.jar"
+{
+  req $u/admin
+  req -e $u/ -d 'name=Lego set&price=49.5&kind=toy&on_sale=on&available=2026-11-13&notes=Bricks, 500' $u/item
+  req -e $u/ -d 'name=Atlas&price=20&kind=book&available=2026-10-01&notes=' $u/item
+  req -e $u/ -d 'name=Apples&kind=food&available=&notes=A <dozen>' $u/item
+  req "$u/admin/product"
+  req "$u/admin/product?f.kind=book&sort=-price"
+  req "$u/admin/product?q=lego&d.available=today"
+  req "$u/admin/product?format=csv"
+  req "$u/admin/item/new"
+  req $j -e $u/admin/item/new -d 'name=Pear&kind=fruit&available=&notes=' "$u/item?next=/admin/item"
+  req $j -g -e $u/admin/item/1 -d 'id=1&name=Lego castle&price=49.5&kind=toy&on_sale=on&available=2026-11-13&notes=Bricks' "$u/item?next=/admin/item/{id}"
+  req $j "$u/admin/item/1"
+  req "$u/admin/product/1"
+  req "$u/admin/product/1/delete"
+  req $j -e $u/admin/product/1/delete -X POST $u/admin/product/1/delete
+  req $j -e $u/admin/product -d 'action=export_csv&_selected=2&_selected=3' $u/admin/product/actions
+  req $j -e $u/admin/product -d 'action=delete_selected' $u/admin/product/actions
+  req $j "$u/admin/product"
+  req -e $u/admin/product -d 'action=delete_selected&_selected=2&_selected=3' $u/admin/product/actions
+  req $j -e $u/admin/product -d 'action=delete_selected&post=yes&_selected=2&_selected=3' $u/admin/product/actions
+  req $j "$u/admin/product"
+  req "$u/admin/product/1/history"
+  req "$u/admin/page_size"
+  req -e $u/admin/page_size -d 'value=abc' $u/admin/page_size
+  req $j -e $u/admin/page_size -d 'value=50' $u/admin/page_size
+  req -e $u/admin/subscribers -d 'value="bob"' $u/admin/subscribers
+  req $j -e $u/admin/subscribers -d 'value=["ann@example.com", "bob@example.com"]' $u/admin/subscribers
+  req $j "$u/admin/subscribers"
+  req "$u/admin/catalog_size"
+  req "$u/admin/product/9"
+  req "$u/admin/item/9/delete"
+  req "$u/admin/nosuch"
+  req $u/admin
+} > out/serve_admin.got
+stop
+if cmp -s tests/serve/admin.out out/serve_admin.got; then
+  echo "serve admin: ok ($(grep -c '^== ' out/serve_admin.got) requests)"
+else
+  echo "serve admin: MISMATCH (expected vs got)"
+  diff tests/serve/admin.out out/serve_admin.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
 # examples/spa/ (a port of an appointment app): the day's times from the
 # sunset (calendar.rey), booking one, taking it again (another contact:
 # refused; the same: moved), the attendants' list, and the day's hours
 journal=out/serve_spa.journal
-rm -f "$journal" "$journal.secret" out/serve_spa_*.jar
+rm -f "$journal" "$journal.history" "$journal.secret" out/serve_spa_*.jar
 bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do

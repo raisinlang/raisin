@@ -1,0 +1,1347 @@
+== http://localhost:18473/admin
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site administration | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="no-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><span aria-current="page">Home</span></nav>
+<div class="shell">
+<main id="content">
+  <h1>Site administration</h1>
+  <div class="dashboard">
+  <div class="modules">
+  <section class="module app">
+    <table>
+      <caption>Data <span>sources: what the forms post</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/item">item</a></th><td class="count">0</td><td><a class="addlink" href="/admin/item/new">Add</a></td><td><a class="changelink" href="/admin/item">Change</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Computed <span>relations the program makes</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/product">product</a></th><td class="count">0</td><td></td><td><a class="viewlink" href="/admin/product">View</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Values <span>lone variables</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/catalog_size">catalog_size</a></th><td class="value">0</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/catalog_size">View</a></td></tr>
+        <tr><th scope="row"><a href="/admin/page_size">page_size</a></th><td class="value">20</td><td class="kind">source</td><td><a class="changelink" href="/admin/page_size">Change</a></td></tr>
+        <tr><th scope="row"><a href="/admin/subscribers">subscribers</a></th><td class="value"><code class="literal">[&quot;ann@example.com&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/subscribers">Change</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  </div>
+  <aside class="module recent-actions">
+    <h2>Recent actions</h2>
+    <p>None available</p>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== -e http://localhost:18473/ -d name=Lego set&price=49.5&kind=toy&on_sale=on&available=2026-11-13&notes=Bricks, 500 http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d name=Atlas&price=20&kind=book&available=2026-10-01&notes= http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d name=Apples&kind=food&available=&notes=A <dozen> http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== http://localhost:18473/admin/product
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">product</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Products <code class="varname">product</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/product?format=csv">CSV</a></li>
+      <li><a href="/admin/product?format=json">JSON</a></li>
+    </ul>
+  </div>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/item">item</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/catalog_size">catalog_size</a></dd>
+  </dl>
+  <div class="changelist filtered">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/product" role="search">
+    <label for="searchbar" class="visually-hidden">Search products</label><input type="search" id="searchbar" name="q" value="" placeholder="Search…">
+    <button type="submit">Search</button>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/product/actions">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected products</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="3" aria-live="polite">0 of 3 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
+      <tbody>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    3 products</p>
+  </div>
+  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">Filter</h2>
+    <details open><summary>By on sale</summary><ul>
+      <li class="selected"><a href="/admin/product">All</a> <span class="mini quiet">3</span></li>
+      <li><a href="/admin/product?f.on_sale=no">No</a> <span class="mini quiet">2</span></li>
+      <li><a href="/admin/product?f.on_sale=yes">Yes</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+    <details open><summary>By available</summary><ul>
+      <li class="selected"><a href="/admin/product">Any date</a> <span class="mini quiet">3</span></li>
+      <li><a href="/admin/product?d.available=today">Today</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=7d">Past 7 days</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=month">This month</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=year">This year</a> <span class="mini quiet">2</span></li>
+    </ul></details>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product?f.kind=book&sort=-price
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">product</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Products <code class="varname">product</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/product?f.kind=book&amp;format=csv&amp;sort=-price">CSV</a></li>
+      <li><a href="/admin/product?f.kind=book&amp;format=json&amp;sort=-price">JSON</a></li>
+    </ul>
+  </div>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/item">item</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/catalog_size">catalog_size</a></dd>
+  </dl>
+  <div class="changelist filtered">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/product" role="search">
+    <label for="searchbar" class="visually-hidden">Search products</label><input type="search" id="searchbar" name="q" value="" placeholder="Search…">
+    <input type="hidden" name="f.kind" value="book">
+    <input type="hidden" name="sort" value="-price">
+    <button type="submit">Search</button>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/product/actions?f.kind=book&amp;sort=-price">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected products</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="3" aria-live="polite">0 of 3 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?f.kind=book&amp;sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?f.kind=book&amp;sort=name">Name</a></th><th scope="col" class="column-price sorted descending" aria-sort="descending"><a href="/admin/product?f.kind=book&amp;sort=price">Price <span class="sortarrow" aria-hidden="true">▼</span></a></th><th scope="col" class="column-kind"><a href="/admin/product?f.kind=book&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?f.kind=book&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?f.kind=book&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?f.kind=book&amp;sort=notes">Notes</a></th></tr></thead>
+      <tbody>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    3 products</p>
+  </div>
+  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">Filter</h2>
+    <details open><summary>By on sale</summary><ul>
+      <li class="selected"><a href="/admin/product?f.kind=book&amp;sort=-price">All</a> <span class="mini quiet">3</span></li>
+      <li><a href="/admin/product?f.kind=book&amp;f.on_sale=no&amp;sort=-price">No</a> <span class="mini quiet">2</span></li>
+      <li><a href="/admin/product?f.kind=book&amp;f.on_sale=yes&amp;sort=-price">Yes</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+    <details open><summary>By available</summary><ul>
+      <li class="selected"><a href="/admin/product?f.kind=book&amp;sort=-price">Any date</a> <span class="mini quiet">3</span></li>
+      <li><a href="/admin/product?d.available=today&amp;f.kind=book&amp;sort=-price">Today</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=7d&amp;f.kind=book&amp;sort=-price">Past 7 days</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=month&amp;f.kind=book&amp;sort=-price">This month</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=year&amp;f.kind=book&amp;sort=-price">This year</a> <span class="mini quiet">2</span></li>
+    </ul></details>
+    <p class="clear-all"><a href="/admin/product?sort=-price">✕ Clear all filters</a></p>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product?q=lego&d.available=today
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">product</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Products <code class="varname">product</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/product?d.available=today&amp;format=csv&amp;q=lego">CSV</a></li>
+      <li><a href="/admin/product?d.available=today&amp;format=json&amp;q=lego">JSON</a></li>
+    </ul>
+  </div>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/item">item</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/catalog_size">catalog_size</a></dd>
+  </dl>
+  <div class="changelist filtered">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/product" role="search">
+    <label for="searchbar" class="visually-hidden">Search products</label><input type="search" id="searchbar" name="q" value="lego" placeholder="Search…">
+    <input type="hidden" name="d.available" value="today">
+    <button type="submit">Search</button>
+    <span class="small quiet">1 result (<a href="/admin/product">3 total</a>)</span>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/product/actions?d.available=today&amp;q=lego">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected products</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="1" aria-live="polite">0 of 1 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=notes">Notes</a></th></tr></thead>
+      <tbody>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    1 product</p>
+  </div>
+  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">Filter</h2>
+    <details open><summary>By on sale</summary><ul>
+      <li class="selected"><a href="/admin/product?d.available=today&amp;q=lego">All</a> <span class="mini quiet">3</span></li>
+      <li><a href="/admin/product?d.available=today&amp;f.on_sale=no&amp;q=lego">No</a> <span class="mini quiet">2</span></li>
+      <li><a href="/admin/product?d.available=today&amp;f.on_sale=yes&amp;q=lego">Yes</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+    <details open><summary>By available</summary><ul>
+      <li><a href="/admin/product?q=lego">Any date</a> <span class="mini quiet">3</span></li>
+      <li class="selected"><a href="/admin/product?d.available=today&amp;q=lego">Today</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=7d&amp;q=lego">Past 7 days</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=month&amp;q=lego">This month</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/product?d.available=year&amp;q=lego">This year</a> <span class="mini quiet">2</span></li>
+    </ul></details>
+    <p class="clear-all"><a href="/admin/product?q=lego">✕ Clear all filters</a></p>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product?format=csv
+HTTP/1.1 200 OK
+Content-Disposition: attachment; filename="product.csv"
+
+id,name,price,kind,on_sale,available,notes
+1,Lego set,49.5,toy,true,2026-11-13,"Bricks, 500"
+2,Atlas,20.0,book,false,2026-10-01,
+3,Apples,0.0,food,false,,A <dozen>
+
+== http://localhost:18473/admin/item/new
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add item | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/item">item</a> › <span aria-current="page">Add</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Add item</h1>
+  </div>
+  <p class="doc">What the forms of index.html send.</p>
+  <form method="post" action="/item?next=/admin/item" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row field-name"><label for="id_name" class="required">Name</label><div class="field"><input type="text" id="id_name" name="name" required maxlength="40"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-price"><label for="id_price">Price</label><div class="field"><input type="number" step="any" id="id_price" name="price" min="0"><div class="help"><code>float | None</code></div></div></div>
+    <div class="form-row field-kind"><label for="id_kind" class="required">Kind</label><div class="field"><select id="id_kind" name="kind" required><option value="book">book</option><option value="toy">toy</option><option value="food">food</option></select><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-on_sale checkbox-row"><input type="checkbox" id="id_on_sale" name="on_sale"><label for="id_on_sale">On sale</label><div class="help"><code>bool</code></div></div>
+    <div class="form-row field-available"><label for="id_available">Available</label><div class="field"><input type="date" id="id_available" name="available"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes"></textarea><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-gone checkbox-row"><input type="checkbox" id="id_gone" name="gone"><label for="id_gone">Gone</label><div class="help"><code>gone=on</code> deletes the product made from it (its <code>del</code>) · <code>bool</code></div></div>
+  </fieldset>
+    <div class="submit-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
+      <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+    </div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/item/new -d name=Pear&kind=fruit&available=&notes= http://localhost:18473/item?next=/admin/item
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add item | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/item">item</a> › <span aria-current="page">Add</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <p class="errornote" role="alert">kind must be one of &quot;book&quot;, &quot;toy&quot;, &quot;food&quot;</p>
+  <div class="title-row">
+    <h1>Add item</h1>
+  </div>
+  <p class="doc">What the forms of index.html send.</p>
+  <form method="post" action="/item?next=/admin/item" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row field-name"><label for="id_name" class="required">Name</label><div class="field"><input type="text" id="id_name" name="name" required maxlength="40" value="Pear"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-price"><label for="id_price">Price</label><div class="field"><input type="number" step="any" id="id_price" name="price" min="0"><div class="help"><code>float | None</code></div></div></div>
+    <div class="form-row field-kind"><label for="id_kind" class="required">Kind</label><div class="field"><select id="id_kind" name="kind" required aria-invalid="true"><option value="book">book</option><option value="toy">toy</option><option value="food">food</option></select><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-on_sale checkbox-row"><input type="checkbox" id="id_on_sale" name="on_sale"><label for="id_on_sale">On sale</label><div class="help"><code>bool</code></div></div>
+    <div class="form-row field-available"><label for="id_available">Available</label><div class="field"><input type="date" id="id_available" name="available" value=""><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes"></textarea><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-gone checkbox-row"><input type="checkbox" id="id_gone" name="gone"><label for="id_gone">Gone</label><div class="help"><code>gone=on</code> deletes the product made from it (its <code>del</code>) · <code>bool</code></div></div>
+  </fieldset>
+    <div class="submit-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
+      <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+    </div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -g -e http://localhost:18473/admin/item/1 -d id=1&name=Lego castle&price=49.5&kind=toy&on_sale=on&available=2026-11-13&notes=Bricks http://localhost:18473/item?next=/admin/item/{id}
+HTTP/1.1 303 See Other
+Location: /admin/item/1
+Set-Cookie: messages=VGhlIGl0ZW0g4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGNoYW5nZWQgc3VjY2Vzc2Z1bGx5LiBZb3UgbWF5IGVkaXQgaXQgYWdhaW4gYmVsb3cu.pe2tPM2sjSaEcyuMJqsQLKueCXA6yEb23hL-7TMfSmg; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/item/1
+HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change item | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/item">item</a> › <span aria-current="page">Lego castle</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <ul class="messagelist" role="status">
+    <li class="success">The item “Lego castle” was changed successfully. You may edit it again below.</li>
+  </ul>
+  <div class="title-row">
+    <h1>Change item</h1>
+    <ul class="object-tools"><li><a href="/admin/item/1/history">History</a></li></ul>
+  </div>
+  <h2 class="subhead">Lego castle</h2>
+  <p class="doc">What the forms of index.html send.</p>
+  <form method="post" action="/item?next=/admin/item" novalidate>
+    <input type="hidden" name="id" value="1">
+  <fieldset class="module aligned">
+    <div class="form-row field-name"><label for="id_name" class="required">Name</label><div class="field"><input type="text" id="id_name" name="name" required maxlength="40" value="Lego castle"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-price"><label for="id_price">Price</label><div class="field"><input type="number" step="any" id="id_price" name="price" min="0" value="49.5"><div class="help"><code>float | None</code></div></div></div>
+    <div class="form-row field-kind"><label for="id_kind" class="required">Kind</label><div class="field"><select id="id_kind" name="kind" required><option value="book">book</option><option value="toy" selected>toy</option><option value="food">food</option></select><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-on_sale checkbox-row"><input type="checkbox" id="id_on_sale" name="on_sale" checked><label for="id_on_sale">On sale</label><div class="help"><code>bool</code></div></div>
+    <div class="form-row field-available"><label for="id_available">Available</label><div class="field"><input type="date" id="id_available" name="available" value="2026-11-13"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes">Bricks</textarea><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-gone checkbox-row"><input type="checkbox" id="id_gone" name="gone"><label for="id_gone">Gone</label><div class="help"><code>gone=on</code> deletes the product made from it (its <code>del</code>) · <code>bool</code></div></div>
+    <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">1</div></div>
+    <div class="form-row field-time readonly"><span class="label">Time</span><div class="readonly"><time datetime="2026-11-13T12:00:00Z" title="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></div></div>
+  </fieldset>
+    <div class="submit-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/item?next=/admin/item/new">Save and add another</button>
+      <button type="submit" formaction="/item?next=/admin/item/{id}">Save and continue editing</button>
+      <a class="deletelink" href="/admin/product/1/delete">Delete</a>
+    </div>
+  </form>
+  <section class="module related"><h2>Related</h2><ul>
+    <li>Makes <a href="/admin/product/1">product 1</a> <span class="mini quiet">Lego castle</span></li>
+  </ul></section>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product/1
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>View product | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/product">product</a> › <span aria-current="page">Lego castle</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>View product</h1>
+    <ul class="object-tools"><li><a class="changelink" href="/admin/item/1">Change (item 1)</a></li><li><a href="/admin/product/1/history">History</a></li></ul>
+  </div>
+  <h2 class="subhead">Lego castle</h2>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <fieldset class="module aligned">
+    <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">1<div class="help">a product&#39;s key is its item&#39;s</div></div></div>
+    <div class="form-row field-name readonly"><span class="label">Name</span><div class="readonly">Lego castle<div class="help">what the shop calls it</div></div></div>
+    <div class="form-row field-price readonly"><span class="label">Price</span><div class="readonly">49.5</div></div>
+    <div class="form-row field-kind readonly"><span class="label">Kind</span><div class="readonly">toy</div></div>
+    <div class="form-row field-on_sale readonly"><span class="label">On sale</span><div class="readonly"><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></div></div>
+    <div class="form-row field-available readonly"><span class="label">Available</span><div class="readonly"><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time><div class="help">the day it can be bought from</div></div></div>
+    <div class="form-row field-notes readonly"><span class="label">Notes</span><div class="readonly">Bricks</div></div>
+  </fieldset>
+  <div class="submit-row"><a class="deletelink" href="/admin/product/1/delete">Delete</a><a class="button" href="/admin/product">Back to the list</a></div>
+  <section class="module related"><h2>Related</h2><ul>
+    <li>Made from <a href="/admin/item/1">item 1</a> <span class="mini quiet">Lego castle</span></li>
+  </ul></section>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product/1/delete
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Are you sure? | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/product">product</a> › <a href="/admin/product/1">Lego castle</a> › <span aria-current="page">Delete</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <h1>Are you sure?</h1>
+  <p>Are you sure you want to delete the product “Lego castle”? All of the following will go:</p>
+  <ul class="deleted-objects">
+    <li>product: <a href="/admin/product/1">Lego castle</a></li>
+  </ul>
+  <p class="small quiet">The program deletes it: the server sends item the field <code>gone=on</code> (its <code>del</code>).</p>
+  <form method="post" action="/admin/product/1/delete">
+    <div class="submit-row"><button type="submit" class="danger">Yes, I’m sure</button> <a class="button cancel-link" href="/admin/product/1">No, take me back</a></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product/1/delete -X POST http://localhost:18473/admin/product/1/delete
+HTTP/1.1 303 See Other
+Location: /admin/product
+Set-Cookie: messages=VGhlIHByb2R1Y3Qg4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGRlbGV0ZWQgc3VjY2Vzc2Z1bGx5Lg.E_NMBm6sX9Z5QsMqZAkVLtVBmNXhfOvxJl7Cxkij25E; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=export_csv&_selected=2&_selected=3 http://localhost:18473/admin/product/actions
+HTTP/1.1 200 OK
+Content-Disposition: attachment; filename="product.csv"
+
+id,name,price,kind,on_sale,available,notes
+2,Atlas,20.0,book,false,2026-10-01,
+3,Apples,0.0,food,false,,A <dozen>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=delete_selected http://localhost:18473/admin/product/actions
+HTTP/1.1 303 See Other
+Location: /admin/product
+Set-Cookie: messages=SXRlbXMgbXVzdCBiZSBzZWxlY3RlZCBpbiBvcmRlciB0byBwZXJmb3JtIGFjdGlvbnMgb24gdGhlbS4gTm8gaXRlbXMgaGF2ZSBiZWVuIGNoYW5nZWQu.bnXBvUw6LDp8aJE6CCgzRk1oZyyz3ZZH6UOf9NrOGzY; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/product
+HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">product</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <ul class="messagelist" role="status">
+    <li class="success">Items must be selected in order to perform actions on them. No items have been changed.</li>
+  </ul>
+  <div class="title-row">
+    <h1>Products <code class="varname">product</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/product?format=csv">CSV</a></li>
+      <li><a href="/admin/product?format=json">JSON</a></li>
+    </ul>
+  </div>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/item">item</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/catalog_size">catalog_size</a></dd>
+  </dl>
+  <div class="changelist filtered">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/product" role="search">
+    <label for="searchbar" class="visually-hidden">Search products</label><input type="search" id="searchbar" name="q" value="" placeholder="Search…">
+    <button type="submit">Search</button>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/product/actions">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected products</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="2" aria-live="polite">0 of 2 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
+      <tbody>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    2 products</p>
+  </div>
+  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">Filter</h2>
+    <details open><summary>By on sale</summary><ul>
+      <li class="selected"><a href="/admin/product">All</a> <span class="mini quiet">2</span></li>
+      <li><a href="/admin/product?f.on_sale=no">No</a> <span class="mini quiet">2</span></li>
+    </ul></details>
+    <details open><summary>By available</summary><ul>
+      <li class="selected"><a href="/admin/product">Any date</a> <span class="mini quiet">2</span></li>
+      <li><a href="/admin/product?d.available=today">Today</a> <span class="mini quiet">0</span></li>
+      <li><a href="/admin/product?d.available=7d">Past 7 days</a> <span class="mini quiet">0</span></li>
+      <li><a href="/admin/product?d.available=month">This month</a> <span class="mini quiet">0</span></li>
+      <li><a href="/admin/product?d.available=year">This year</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== -e http://localhost:18473/admin/product -d action=delete_selected&_selected=2&_selected=3 http://localhost:18473/admin/product/actions
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Delete multiple products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/product">product</a> › <span aria-current="page">Delete multiple products</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <h1>Delete multiple products</h1>
+  <p>Are you sure you want to delete the selected products? All of the following will go:</p>
+  <ul class="deleted-objects">
+    <li>product: <a href="/admin/product/2">Atlas</a></li>
+    <li>product: <a href="/admin/product/3">Apples</a></li>
+  </ul>
+  <p class="small quiet">The program deletes it: the server sends item the field <code>gone=on</code> (its <code>del</code>).</p>
+  <form method="post" action="/admin/product/actions">
+    <input type="hidden" name="action" value="delete_selected">
+    <input type="hidden" name="post" value="yes">
+    <input type="hidden" name="_selected" value="2">
+    <input type="hidden" name="_selected" value="3">
+    <div class="submit-row"><button type="submit" class="danger">Yes, I’m sure</button> <a class="button cancel-link" href="/admin/product">No, take me back</a></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=delete_selected&post=yes&_selected=2&_selected=3 http://localhost:18473/admin/product/actions
+HTTP/1.1 303 See Other
+Location: /admin/product
+Set-Cookie: messages=U3VjY2Vzc2Z1bGx5IGRlbGV0ZWQgMiBwcm9kdWN0cy4.qEqPxeJqiAyUT-U9MFGsbhkfSon8fmghfL3R6-lX1ao; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/product
+HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Products | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">product</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <ul class="messagelist" role="status">
+    <li class="success">Successfully deleted 2 products.</li>
+  </ul>
+  <div class="title-row">
+    <h1>Products <code class="varname">product</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/product?format=csv">CSV</a></li>
+      <li><a href="/admin/product?format=json">JSON</a></li>
+    </ul>
+  </div>
+  <p class="doc">What is for sale: a product for each item index.html posts.</p>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/item">item</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/catalog_size">catalog_size</a></dd>
+  </dl>
+  <div class="changelist">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/product" role="search">
+    <label for="searchbar" class="visually-hidden">Search products</label><input type="search" id="searchbar" name="q" value="" placeholder="Search…">
+    <button type="submit">Search</button>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/product/actions">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected products</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="0" aria-live="polite">0 of 0 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th></tr></thead>
+      <tbody>
+        <tr><td class="empty" colspan="1">There are no products yet.</td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    0 products</p>
+  </div>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product/1/history
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change history: 1 | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/product">product</a> › <a href="/admin/product/1">1</a> › <span aria-current="page">History</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <h1>Change history: 1</h1>
+  <div class="results"><table id="change-history">
+    <thead><tr><th scope="col">Date/time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Via</th></tr></thead>
+    <tbody>
+      <tr><th scope="row"><time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></th><td>—</td><td>Added.</td><td>site</td></tr>
+      <tr><th scope="row"><time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></th><td>—</td><td>Changed name and notes.</td><td>admin</td></tr>
+      <tr><th scope="row"><time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></th><td>—</td><td>Deleted.</td><td>admin</td></tr>
+    </tbody>
+  </table></div>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/page_size
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page size | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">page_size</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li class="current" aria-current="page"><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Page size <code class="varname">page_size</code></h1>
+    <ul class="object-tools"><li><a href="/admin/page_size/history">History</a></li></ul>
+  </div>
+  <p class="doc">How many products a page shows.</p>
+  <form method="post" action="/admin/page_size" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row"><label for="id_value" class="required">Page size</label><div class="field"><input type="number" step="1" id="id_value" name="value" value="20" required><div class="help"><code>int</code></div></div></div>
+  </fieldset>
+    <div class="submit-row"><button type="submit" class="default">Save</button></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -e http://localhost:18473/admin/page_size -d value=abc http://localhost:18473/admin/page_size
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Page size | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">page_size</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li class="current" aria-current="page"><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <p class="errornote" role="alert">page_size must be a whole number</p>
+  <div class="title-row">
+    <h1>Page size <code class="varname">page_size</code></h1>
+    <ul class="object-tools"><li><a href="/admin/page_size/history">History</a></li></ul>
+  </div>
+  <p class="doc">How many products a page shows.</p>
+  <form method="post" action="/admin/page_size" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row"><label for="id_value" class="required">Page size</label><div class="field"><input type="number" step="1" id="id_value" name="value" value="abc" aria-invalid="true" required><div class="help"><code>int</code></div></div></div>
+  </fieldset>
+    <div class="submit-row"><button type="submit" class="default">Save</button></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/page_size -d value=50 http://localhost:18473/admin/page_size
+HTTP/1.1 303 See Other
+Location: /admin/page_size
+Set-Cookie: messages=VGhlIHZhbHVlIG9mIHBhZ2Vfc2l6ZSB3YXMgY2hhbmdlZCBzdWNjZXNzZnVsbHku.7bG5IC-pNHJ3yWK6uT-OhoYXeVFswWuIr2Xmj_uoyYE; Path=/; HttpOnly; SameSite=Lax
+
+
+== -e http://localhost:18473/admin/subscribers -d value="bob" http://localhost:18473/admin/subscribers
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subscribers | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">subscribers</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li class="current" aria-current="page"><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <p class="errornote" role="alert">subscribers must be a JSON array, not a string</p>
+  <div class="title-row">
+    <h1>Subscribers <code class="varname">subscribers</code></h1>
+    <ul class="object-tools"><li><a href="/admin/subscribers/history">History</a></li></ul>
+  </div>
+  <p class="doc">Who gets the newsletter.</p>
+  <form method="post" action="/admin/subscribers" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row"><label for="id_value" class="required">Subscribers</label><div class="field"><textarea id="id_value" name="value" rows="6" class="code" spellcheck="false">[&quot;ann@example.com&quot;]</textarea><div class="help">A list, written as JSON: <code>[&quot;ann@example.com&quot;]</code></div></div></div>
+  </fieldset>
+    <div class="submit-row"><button type="submit" class="default">Save</button></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/subscribers -d value=["ann@example.com", "bob@example.com"] http://localhost:18473/admin/subscribers
+HTTP/1.1 303 See Other
+Location: /admin/subscribers
+Set-Cookie: messages=VGhlIHZhbHVlIG9mIHN1YnNjcmliZXJzIHdhcyBjaGFuZ2VkIHN1Y2Nlc3NmdWxseS4.cl4O2aCwhhPaazu0x14fV84lmUK7uvwlhIdo3NAnwfI; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/subscribers
+HTTP/1.1 200 OK
+Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Subscribers | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">subscribers</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li class="current" aria-current="page"><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <ul class="messagelist" role="status">
+    <li class="success">The value of subscribers was changed successfully.</li>
+  </ul>
+  <div class="title-row">
+    <h1>Subscribers <code class="varname">subscribers</code></h1>
+    <ul class="object-tools"><li><a href="/admin/subscribers/history">History</a></li></ul>
+  </div>
+  <p class="doc">Who gets the newsletter.</p>
+  <form method="post" action="/admin/subscribers" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row"><label for="id_value" class="required">Subscribers</label><div class="field"><textarea id="id_value" name="value" rows="6" class="code" spellcheck="false">[&quot;ann@example.com&quot;,&quot;bob@example.com&quot;]</textarea><div class="help">A list, written as JSON: <code>[&quot;ann@example.com&quot;,&quot;bob@example.com&quot;]</code></div></div></div>
+  </fieldset>
+    <div class="submit-row"><button type="submit" class="default">Save</button></div>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/catalog_size
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Catalog size | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">catalog_size</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/catalog_size">catalog_size</a></li>
+    <li><a href="/admin/page_size">page_size</a></li>
+    <li><a href="/admin/subscribers">subscribers</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Catalog size <code class="varname">catalog_size</code></h1>
+
+  </div>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/product">product</a></dd>
+  </dl>
+  <section class="module"><h2>Value <span class="mini quiet">computed</span></h2>
+    <pre class="value">0</pre>
+  </section>
+</main>
+</div>
+</body>
+</html>
+
+== http://localhost:18473/admin/product/9
+HTTP/1.1 404 Not Found
+
+no product 9
+
+== http://localhost:18473/admin/item/9/delete
+HTTP/1.1 404 Not Found
+
+the program doesn't say how to delete a member of item (with its del)
+
+== http://localhost:18473/admin/nosuch
+HTTP/1.1 404 Not Found
+
+no reactive variable nosuch
+
+== http://localhost:18473/admin
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site administration | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="no-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><a href="/">View site</a> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><span aria-current="page">Home</span></nav>
+<div class="shell">
+<main id="content">
+  <h1>Site administration</h1>
+  <div class="dashboard">
+  <div class="modules">
+  <section class="module app">
+    <table>
+      <caption>Data <span>sources: what the forms post</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/item">item</a></th><td class="count">3</td><td><a class="addlink" href="/admin/item/new">Add</a></td><td><a class="changelink" href="/admin/item">Change</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Computed <span>relations the program makes</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/product">product</a></th><td class="count">0</td><td></td><td><a class="viewlink" href="/admin/product">View</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Values <span>lone variables</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/catalog_size">catalog_size</a></th><td class="value">0</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/catalog_size">View</a></td></tr>
+        <tr><th scope="row"><a href="/admin/page_size">page_size</a></th><td class="value">50</td><td class="kind">source</td><td><a class="changelink" href="/admin/page_size">Change</a></td></tr>
+        <tr><th scope="row"><a href="/admin/subscribers">subscribers</a></th><td class="value"><code class="literal">[&quot;ann@example.com&quot;, &quot;bob@example.com&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/subscribers">Change</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  </div>
+  <aside class="module recent-actions">
+    <h2>Recent actions</h2>
+    <ul class="actionlist">
+      <li class="changelink"><a href="/admin/subscribers">subscribers</a> <span class="mini">subscribers · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="changelink"><a href="/admin/page_size">page_size</a> <span class="mini">page_size · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="deletelink">Apples <span class="mini">product · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="deletelink">Atlas <span class="mini">product · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="deletelink">Lego castle <span class="mini">product · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="changelink"><a href="/admin/item/1">Lego castle</a> <span class="mini">item · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="addlink"><a href="/admin/item/3">Apples</a> <span class="mini">item · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="addlink"><a href="/admin/item/2">Atlas</a> <span class="mini">item · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="addlink"><a href="/admin/item/1">Lego set</a> <span class="mini">item · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+    </ul>
+  </aside>
+  </div>
+</main>
+</div>
+</body>
+</html>
+
