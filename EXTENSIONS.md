@@ -2564,9 +2564,11 @@ reads as empty, and the exit status).
   separate commands.
 
 Tests: `tests/types/` (`tests/types.sh`): programs with their expected
-`.reyt`, or their expected diagnostics (`err_*.rey`, `.err`), checked
-by the interpreted and by the self-compiled checker, and round trip (each
-`.reyt` used as the `.reytx` must reproduce itself);
+types (`.reyt.expected`: a `.reyt` is the checker's output, which
+.gitignore leaves out), or their expected diagnostics (`err_*.rey`,
+`.err`), checked by the interpreted and by the self-compiled checker,
+and round trip (each `.reyt.expected` used as the `.reytx` must
+reproduce itself);
 `tests/types_test.rey`: unification, case by case.
 
 ## Serving reactive programs

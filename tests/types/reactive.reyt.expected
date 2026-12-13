@@ -1,0 +1,33 @@
+# Types inferred from reactive.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in reactive.reytx instead.
+
+width: int
+height: int
+size: float
+total: float
+request: struct[id: int, name: str, qty: int]
+order: list[struct[id: int, product: str, size: int]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+line: list[struct[id: int, product: str, count: int]]
+line_error: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
+summary: struct[id: int, last: str, lines: int]
+delivery: list[struct[id: int, to: str, weight: int]]
+delivery_error: list[struct[id: int, delivery_id: int | None, trigger: str, field: str, value: None]]
+stock: dict[str, int]
+wanted: str
+count: int
+maybe: int | None
+offer: list[struct[id: int, item: str, have: int, left: int | None, detail: struct[price: int]]]
+offer_error: list[struct[id: int, offer_id: int | None, trigger: str, field: str, value: None]]
+def entry[T: GetItem[U, V], U, V](d: T, k: U) -> struct[n: V | None]
+shipment: list[struct[address: str, kg: int, **Any]]
+shipment_error: list[struct[id: int, shipment_id: int | None, trigger: str, field: str, value: None]]
+width_error: list[struct[id: int, width_id: int | None, trigger: str, field: str, value: None]]
+height_error: list[struct[id: int, height_id: int | None, trigger: str, field: str, value: None]]
+size_error: list[struct[id: int, size_id: int | None, trigger: str, field: str, value: None]]
+total_error: list[struct[id: int, total_id: int | None, trigger: str, field: str, value: None]]
+request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+summary_error: list[struct[id: int, summary_id: int | None, trigger: str, field: str, value: None]]
+wanted_error: list[struct[id: int, wanted_id: int | None, trigger: str, field: str, value: None]]
+count_error: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
+maybe_error: list[struct[id: int, maybe_id: int | None, trigger: str, field: str, value: None]]

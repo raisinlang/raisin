@@ -1,0 +1,4 @@
+# Types inferred from precedence.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in precedence.reytx instead.
+
+def checks(a: bool, b: bool, c: bool, x: int, y: int, z: int, n: int, m: int, flags: int, mask: int, xs: list[int]) -> tuple[int, int, int, int, bool, bool, bool, bool, bool, bool, bool, bool, bool, int, bool, int, int, int, int, int, int, bool, int, int, int, int, int, int, int, int, int, int, bool, str, int, float, int, int, int, bool, int]

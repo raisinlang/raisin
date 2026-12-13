@@ -86,7 +86,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.rey, three servers
     tests/types/          tests of the type checker: programs with their
-                          expected inferred types (.reyt) or diagnostics
+                          expected inferred types (.reyt.expected) or diagnostics
                           (.err) (tests/types.sh)
     EXTENSIONS.md         features beyond starlark-go, one section each
     PRECEDENCE.md         operator precedence, as the type checker has it

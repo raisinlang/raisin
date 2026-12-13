@@ -5,12 +5,15 @@
 #   <name>.err exists: the check must fail, and print exactly <name>.err
 #                      (the diagnostics, then the summary line)
 #   else:              it must succeed, and the inferred types must be
-#                      exactly <name>.reyt
+#                      exactly <name>.reyt.expected
+# (Not <name>.reyt: that is the checker's own output, which it writes
+# next to a program checked without --print, and which .gitignore
+# leaves out, as a build product.)
 # Each is checked by the checker interpreted by starlark-go (bin/raisinhost)
 # and by the checker compiled by raisin (node host/typecheck.mjs); and
-# for the ones that succeed, checking again with <name>.reyt as the
-# annotations must give the same <name>.reyt (the two files are in one
-# language).
+# for the ones that succeed, checking again with <name>.reyt.expected as
+# the annotations must give the same types again (the two files are in
+# one language).
 #   tests/types.sh --update    rewrites the expected files instead
 cd "$(dirname "$0")/.."
 mkdir -p out/types_rt
@@ -60,7 +63,7 @@ for src in tests/types/*.rey; do
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else
-    want="tests/types/$name.reyt"; ws=0
+    want="tests/types/$name.reyt.expected"; ws=0
   fi
   [ $update = 1 ] && cp "out/types_$name.interp" "$want"
   if [ $s1 != $ws ] || ! cmp -s "$want" "out/types_$name.interp"; then
@@ -83,7 +86,7 @@ for src in tests/types/*.rey; do
   cp "$want" "out/types_rt/$name.reytx"
   rstarts=$(for f in out/types_rt/modules/*.reytx; do printf ' --start=%s' "$f"; done)
   if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
-    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt as $name.reytx; expected vs got)"
+    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt.expected as $name.reytx; expected vs got)"
     diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'
     fail=1; continue
   fi

@@ -1,6 +1,6 @@
-tests/types/err_load.rey:2:38: error: module modules/broken.rey has no 'thrd' (did you mean 'third'?)
+tests/types/err_load.rey:2:37: error: module modules/broken.rey has no 'thrd' (did you mean 'third'?)
     2 | load("modules/broken.rey", "half", "thrd")
-      |                                      ^
+      |                                     ^
 tests/types/err_load.rey:5:10: error: argument 'n' of half(): expected int or float, got str
     5 | y = half("four")
       |          ^

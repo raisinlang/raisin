@@ -1,0 +1,23 @@
+# Types inferred from reactive_merge_structs.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in reactive_merge_structs.reytx instead.
+
+bar: struct[id: int, x: int]
+baz: struct[id: int, x: int, note: str]
+foo: struct[id: int, x: int, note: str | None]
+y: int
+k: int
+n: str
+down: struct[id: int, x: int, y: int]
+up: struct[id: int, x: int, y: int]
+cross: struct[id: int, x: int, y: int] | None
+at: tuple[int, int]
+bar_error: list[struct[id: int, bar_id: int | None, trigger: str, field: str, value: None]]
+baz_error: list[struct[id: int, baz_id: int | None, trigger: str, field: str, value: None]]
+foo_error: list[struct[id: int, foo_id: int | None, trigger: str, field: str, value: None]]
+y_error: list[struct[id: int, y_id: int | None, trigger: str, field: str, value: None]]
+k_error: list[struct[id: int, k_id: int | None, trigger: str, field: str, value: None]]
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+down_error: list[struct[id: int, down_id: int | None, trigger: str, field: str, value: None]]
+up_error: list[struct[id: int, up_id: int | None, trigger: str, field: str, value: None]]
+cross_error: list[struct[id: int, cross_id: int | None, trigger: str, field: str, value: None]]
+at_error: list[struct[id: int, at_id: int | None, trigger: str, field: str, value: None]]

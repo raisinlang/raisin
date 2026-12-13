@@ -1,0 +1,18 @@
+# Types inferred from grpc.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in grpc.reytx instead.
+
+def total[T: Iterable[struct[qty: int, **R]] & Contagious, **R](items: T) -> int:
+    n: int
+    i: struct[qty: int, **R]
+Quote_call: list[struct[id: int, sku: str, customer: str, qty: int, rush: bool]]
+Quote_call_error: list[struct[id: int, Quote_call_id: int | None, trigger: str, field: str, value: None]]
+Place_response: list[struct[id: int, status: str, total_qty: int, skus: list[str]]]
+Place_response_error: list[struct[id: int, Place_response_id: int | None, trigger: str, field: str, value: None]]
+late: list[struct[id: int, sku: str, why: str]]
+late_error: list[struct[id: int, late_id: int | None, trigger: str, field: str, value: None]]
+Place_request: list[struct[id: int, customer: str, side: str, items: list[struct[sku: str, qty: int]], notes: list[struct[key: str, value: str]]]]
+Place_request_error: list[struct[id: int, Place_request_id: int | None, trigger: str, field: str, value: None]]
+Quote_reply: list[struct[id: int, Quote_call_id: int, sku: str, price: float, customer: str, qty: int, **Any]]
+Quote_reply_error: list[struct[id: int, Quote_reply_id: int | None, trigger: str, field: str, value: None]]
+Quote_failure: list[struct[id: int, Quote_call_id: int, code: str, message: str, sku: str, **Any]]
+Quote_failure_error: list[struct[id: int, Quote_failure_id: int | None, trigger: str, field: str, value: None]]

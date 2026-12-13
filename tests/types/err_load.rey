@@ -3,4 +3,3 @@ load("modules/broken.rey", "half", "thrd")
 
 x = half(4)
 y = half("four")
-# option:starlarkcompat (written for the checker without contagious None)
