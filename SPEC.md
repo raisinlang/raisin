@@ -315,9 +315,10 @@ return a value: `print(x)`, `l.append(x)`, `l.insert(i, x)`, `s.add(x)`,
   error. `if x:` and `while x:` fail with "if: the condition is None"
   (or "while: ..."), and `for v in x:` fails with "for: cannot iterate
   over None".
-- The type checker rejects a test of a value that may be None, in an
-  expression or a statement (see [Static types](#static-types)): what
-  happens at run time is for a program that isn't checked.
+- The type checker rejects a test of, a loop over and a method call on a
+  value that may be None, in an expression or a statement (see
+  [Static types](#static-types)): what happens at run time is for a
+  program that isn't checked.
 
 **Other statements.** `a, b = x` gives each target the None. `x[i] = v`
 and `x.f = v` do nothing when `x` is None. `l[x] = v` does nothing
@@ -908,13 +909,12 @@ Unless the program is checked with `--starlarkcompat`:
   nonzero literal), indexing (except a tuple by a literal int), `int` of
   a string, `.index`, `.pop` without a default, `getattr` without a
   default, unpacking a list, and `fail`. A `def` that contains one, or
-  that iterates over or unpacks a possibly-None value, returns
-  `T | None`.
+  that unpacks a possibly-None value, returns `T | None`.
 - An operation on a `T | None` gives `T | None`. Only `x ?? y` gives back
   a `T`. `x is None` and `x is not None` narrow a variable.
-- Two kinds of values must not be None: their type may not be `T | None`,
-  nor an `Any` that may be None. It is a type error ("give a value that
-  isn't None (x ?? default)").
+- These values must not be None: their type may not be `T | None`, nor
+  an `Any` that may be None. It is a type error ("give a value that isn't
+  None (x ?? default)").
   - An argument of a builtin that Starlark would fail on if it were None:
     every argument except those the builtin only stores, prints or
     returns (`print(x)`, `l.append(x)`, `d.get(k, x)`, ...) and those
@@ -928,8 +928,10 @@ Unless the program is checked with `--starlarkcompat`:
     `if`, the operand of `not`, and the left operand of `and` and `or`.
     A comparison that may meet a None may be None, so testing one needs
     `??`: `if (x > 0) ?? False:`.
+  - What a `for` statement or a comprehension iterates over.
+  - The value whose method is called: `x` in `x.upper()`.
 
-  Where a `def` does either with a value of a type parameter, the
+  Where a `def` does any of these with a value of a type parameter, the
   parameter gets the bound `NotNone`, checked at each call. A `.reytx`
   annotation must declare it where the `def` needs it.
 - A reactive variable, and each field of its struct block, has no None

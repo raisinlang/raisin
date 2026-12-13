@@ -1497,7 +1497,10 @@ def solve_binop(st, p, ctx):
             ):
                 decided = unify_report(st, l, r, pctx)
         if not decided:
-            if r["k"] != "var" and op not in FEASIBLE.get(r["name"] if r["k"] == "con" else r["k"], ["%"]):
+            # (with contagious None, a right operand that may be None is
+            # checked on what it is otherwise)
+            rr = _without_none(r) if st.get("contagious") else r
+            if rr["k"] != "var" and op not in FEASIBLE.get(rr["name"] if rr["k"] == "con" else rr["k"], ["%"]):
                 # nothing has this operator with such a right operand
                 _binop_error(st, p, ctx, l, r)
                 return

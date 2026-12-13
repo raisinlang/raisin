@@ -5,7 +5,7 @@ def fact(n: int) -> int | None
 def is_even[T: Contagious & (int, float)](n: T) -> bool | None
 def is_odd[T: Contagious & (int, float)](n: T) -> bool | None
 def depth[T: Iterable[struct[children: T, **R]], **R](tree: struct[children: T, **R]) -> int | None
-def flatten[T: Iterable[U] & Contagious, U](xs: T, out: list[U]) -> list[U]:
+def flatten[T: Iterable[U], U](xs: T, out: list[U]) -> list[U]:
     x: U
 def uses_later() -> list[int]
 def later(n: int) -> list[int]
@@ -19,8 +19,8 @@ def outer[T](k: T) -> list[T]:
         def inner(w: T) -> list[T]
 def ping[T, U: Contagious & (int, float)](x: T, n: U) -> T | None
 def pong[T, U: Contagious & (int, float)](x: T, n: U) -> T | None
-def tree_sum[T: Add[T | None, T], U: Iterable[struct[value: T, kids: U, **R]] & Contagious, **R](t: struct[value: T, kids: U, **R]) -> T | None:
-    def go[V: Add[V | None, V], W: Iterable[struct[value: V, kids: W, **R2]] & Contagious, **R2](n: struct[value: V, kids: W, **R2]) -> V | None:
+def tree_sum[T: Add[T | None, T], U: Iterable[struct[value: T, kids: U, **R]], **R](t: struct[value: T, kids: U, **R]) -> T | None:
+    def go[V: Add[V | None, V], W: Iterable[struct[value: V, kids: W, **R2]], **R2](n: struct[value: V, kids: W, **R2]) -> V | None:
         s: V
         c: struct[value: V, kids: W, **R2]
 def choose[T: NotNone](flag: T) -> int:

@@ -1164,7 +1164,9 @@ def infer_stmt(st, fc, s):
         else:
             fc["narrow"] = {n: t for n, t in after_body.items() if n in after_else}
     elif k == "for":
-        it = _maybe_fails(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], True)
+        it = _not_none(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], "what for iterates over")
+        if st["contagious"] and is_con(resolve(it), "Any"):
+            _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
         add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
         saved = fc["narrow"]
@@ -2276,14 +2278,11 @@ def _infer_comp(st, fc, e):
                 if n["id"] in cfc["narrow"]:
                     cfc["narrow"].pop(n["id"])
     first = True
-    maybe = False  # (contagious None: an iterable that may be None)
     for c in e["clauses"]:
         if c["kind"] == "for":
             # the first iterable is evaluated outside the comprehension
             it = infer_expr(st, fc if first else cfc, c["iter"])
-            if st["contagious"] and maybe_none(st, it) != None:
-                it = maybe_none(st, it)
-                maybe = True
+            it = _not_none(st, fc if first else cfc, it, c["iter"]["pos"], "what a comprehension iterates over")
             first = False
             cfc["scope"] = inner
             elem = _fresh(st, fc)
@@ -2305,7 +2304,7 @@ def _infer_comp(st, fc, e):
     else:
         et = infer_expr(st, cfc, e["body"])
         t = con("list", [mk_opt(et) if _widened(st, fc, e["pos"]) else et], _ctx(fc, e["pos"], "a list comprehension"))
-    return mk_opt(t) if maybe else t
+    return t
 
 def _infer_lambda(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
@@ -2436,8 +2435,9 @@ def infer_call(st, fc, e):
         if t != None:
             return t
     if f["kind"] == "dot":
-        rt = infer_expr(st, fc, f["x"])
         name = f["name"]
+        # (a method of a value that may be None: NotNone)
+        rt = _not_none(st, fc, infer_expr(st, fc, f["x"]), f["x"]["pos"], "the value whose ." + name + "() is called")
         if st["pb"] != None and is_con(resolve(rt), MODULE):
             t = _sp_proto(st, fc, e, name)
             if t != None:

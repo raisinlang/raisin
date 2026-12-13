@@ -29,6 +29,9 @@ def loop(xs):
         print(x)
     return len(xs)
 
+def popped(x):
+    return x.pop()                   # a method: NotNone
+
 def keep(x):
     print(x)                         # (print takes a None)
     return [x]
@@ -46,5 +49,7 @@ e = negate(True)
 f = where([1, 2], lambda x: x > 1)
 g = shown(nums.get("n") ?? 0)
 h = keep(names.get(2))               # a list[str | None]
+i = [n for n in (names.get(3) ?? "x").elems()]
+j = (names.get(1) ?? "").upper()
 
 tick : 1

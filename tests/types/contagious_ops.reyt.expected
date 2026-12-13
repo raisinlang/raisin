@@ -13,7 +13,7 @@ def compared_early[T, U: GetItem[str, T]](x: T | None, d: U) -> bool | None:
 def reassigned[T: GetItem[str, str]](d: T) -> str | None:
     n: str | None
     m: str
-def in_loop[T: GetItem[U, int], U, V: Iterable[U] & Contagious](d: T, ks: V) -> int:
+def in_loop[T: GetItem[U, int], U, V: Iterable[U]](d: T, ks: V) -> int:
     n: int | None
     k: U
 def param_reassigned[T: GetItem[str, str]](x: str, d: T) -> str | None:

@@ -1,9 +1,10 @@
-# With contagious None (on here: the program has a reactive variable), two
-# kinds of values may not be None (NotNone): an argument of a builtin that
-# Starlark would fail on if it were None (not one it just stores, prints or
-# returns, nor one Starlark takes a None for), and a value tested for its truth
-# (by if, while, or, and, not, a conditional expression, a comprehension's
-# if). Where a def does either to one of its parameters, the parameter's
+# With contagious None (on here: the program has a reactive variable), these
+# values may not be None (NotNone): an argument of a builtin that Starlark
+# would fail on if it were None (not one it just stores, prints or returns,
+# nor one Starlark takes a None for), a value tested for its truth (by if,
+# while, or, and, not, a conditional expression, a comprehension's if),
+# what a for loop or a comprehension iterates over, and the value whose
+# method is called. Where a def does any of this to one of its parameters, the parameter's
 # type gets the bound NotNone, and a call that may give it a None is an
 # error too. An Any that may be None (one nothing is known about) is no
 # better. Give a value that isn't None: x ?? default.
@@ -45,6 +46,20 @@ v = abs(field("a"))
 
 if flags.get("on"):                            # if
     pass
+
+for i in d.get("a"):                           # for
+    pass
+it = [i for i in d.get("a")]                   # a comprehension's for
+up = names.get(1).upper()                      # a method
+def shout(s):
+    return s.strip()
+sh = shout(names.get(1))                       # (s is a str: s.strip())
+def total(xs):
+    n = 0
+    for x in xs:
+        n += x
+    return n
+tt = total(d.get("a"))                         # (xs: Iterable)
 
 # fine: print, append, get's default only store, print or return it; and
 # Starlark takes a None in str, repr, a split's separator (these give None)

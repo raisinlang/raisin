@@ -3,10 +3,10 @@
 # they are None. Its type says so with the bound Contagious, and a call
 # with values that may have a None in them is then T | None. A def that only
 # passes them on, or counts them, isn't affected. (Contagious looks inside:
-# a for loop over a list marks it too, so a call with a None among the
-# elements is T | None even where only the list's truth is used.) A def
-# that tests their truth, or gives them to a builtin, can't take a None at
-# all: the bound NotNone (err_contagious_notnone.rey).
+# a None anywhere in what the type parameter stands for makes the call
+# T | None.) A def that tests their truth, loops over them, calls their
+# methods or gives them to a builtin can't take a None at all: the bound
+# NotNone (err_contagious_notnone.rey).
 def n_ones(xs):
     n = 0
     for x in xs:

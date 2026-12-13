@@ -3,6 +3,6 @@
 
 def g(v: int | None) -> int
 def h(v: int | None) -> int
-def first[T: Iterable[str | None] & Contagious](xs: T) -> str:
+def first[T: Iterable[str | None]](xs: T) -> str:
     x: str | None
 known: bool

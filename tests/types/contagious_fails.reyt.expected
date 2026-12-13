@@ -1,7 +1,7 @@
 # Types inferred from contagious_fails.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in contagious_fails.reytx instead.
 
-def last[T: Iterable[U] & Contagious, U](xs: T) -> U | None:
+def last[T: Iterable[U], U](xs: T) -> U | None:
     x: U
 def maybe[T: NotNone](c: T) -> int | None:
     y: int
@@ -14,7 +14,7 @@ def global_read[T: (int, float)](n: T) -> T
 def depth[T: Contagious & (int, float)](n: T) -> int | None
 def ping[T: Contagious & (int, float)](n: T) -> int | None
 def pong[T: Contagious & (int, float)](n: T) -> int | None
-def counts[T: Iterable[U] & Contagious, U: Hashable](words: T) -> dict[U, int]:
+def counts[T: Iterable[U], U: Hashable](words: T) -> dict[U, int]:
     seen: dict[U, int]
     w: U
 def setslot[T: SetItem[U, V], U, V](xs: T, i: U, v: V) -> T | None
@@ -22,7 +22,7 @@ def setfirst(v: int) -> list[int]:
     xs: list[int]
 def setat(i: int, v: int) -> list[int] | None:
     xs: list[int]
-def iterated[T: Iterable[U] & SetItem[U, int] & Contagious, U](d: T) -> T | None:
+def iterated[T: Iterable[U] & SetItem[U, int], U](d: T) -> T | None:
     k: U
 def pair[T: Add[U, V], U, V](a: T, b: U) -> V
 def spread[T: Iterable[U], U: Add[U, V], V](xs: T) -> V | None

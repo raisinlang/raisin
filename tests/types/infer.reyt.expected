@@ -20,7 +20,7 @@ def inc[T: (int, float)](x: T) -> T
 def half(x: float) -> float
 def greet(name: str, punctuation: str = ...) -> str
 def first[T: GetItem[int, U], U](xs: T) -> U | None
-def total[T: Iterable[int] & Contagious](xs: T) -> int:
+def total[T: Iterable[int]](xs: T) -> int:
     t: int
     x: int
 def swap[T, U](p: tuple[T, U]) -> tuple[U, T]:
