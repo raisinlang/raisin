@@ -1,19 +1,20 @@
-# Raisin specification: differences from Starlark
+# Raisin specification
 
-Raisin is Starlark with a few additions. This document defines only those
-additions. Everything it doesn't mention is as the
-[Starlark specification](https://starlark-lang.org/spec.html) says, with
-starlark-go as the reference implementation. Every program follows the
-rules here, reactive or not. A program compiled with `--starlarkcompat`
+Raisin is a dialect of Python with some large design differences intended
+to make it even better for general high level general programming.
+Since it builds on top of the <a href=https://starlark-lang.org/>Starlark</a> dialect,
+this document only describes differences from
+<a href=https://starlark-lang.org/spec.html>the starlark specification</a>.
+A program compiled with `--starlarkcompat`
 (see [Dialects and options](#dialects-and-options)) means exactly what
 it means in starlark-go. Any other difference from starlark-go in such a
 program is a bug, unless it is listed in
 [Appendix B](#appendix-b-implementation-limits).
 
-This page is the specification. [EXTENSIONS.md](EXTENSIONS.md) has the
-full account of each feature: how it is compiled, which tests cover it,
-and every corner case. Where the two disagree, EXTENSIONS.md and the tests
-are right, and this page should be fixed.
+This page is the specification, maintained by human beings.
+[EXTENSIONS.md](EXTENSIONS.md) has the full account of how the language was build by AI,
+and a lot more detail. Where the two disagree, generally the language should
+be fixed to conform to this page.
 
 ## Contents
 
@@ -46,35 +47,40 @@ are right, and this page should be fixed.
 
 ## Overview
 
-Raisin adds three things to Starlark:
+Raisin adds three big things to the Starlark language:
 
-1. **Reactive variables.** A variable defined at top level with `:` in
-   place of `=` holds state over time. A program that has any is a
-   *reactive program*. It runs its top level once, then reads events
-   from standard input. Each event sets some reactive variables, and
-   everything computed from them is recomputed.
+1. **Reactive variables.** A variable defined at top level with `:`
+   (instead of `=`) holds state over time. A raisin program that has state is a
+   *reactive program*. It runs its top level once on startup, then waits for events.
+   Each event sets some reactive variables, and everything that depends on them
+   is recomputed.
 
-       width : 3
-       height : 4
-       area : width * height      # recomputed whenever width or height changes
-       print("area is", area)     # re-run whenever area changes
+       width: 3
+       height: 4
+       area: width * height      # recomputed whenever width or height changes
+       print("area is", area)    # re-run whenever area changes
 
-2. **Contagious None.** An operation on None gives None instead of
-   failing. None is never taken for False or for an empty sequence. Every
-   None records where it came from. In a reactive program, every error
-   becomes such a None, and an event that would leave an unexpected None
-   in a reactive variable is rolled back. The new operator `??` replaces a
-   None with a default, and `x is None` tests for one.
+2. **Static checks.** A type checker infers a type for every variable
+   and function, with row polymorphism for structs. It uses this to enforce Starlark's
+   "freezing" and its own reactivity. Functions may change their own local variables
+   imperatively, but the only way to change global state is via reactivity, and this
+   is enforced by the type checker.
 
-3. **Static checks.** A type checker infers a type for every variable
-   and function, with row polymorphism for structs. It rejects operators
-   mixed without parentheses where the reading isn't obvious, and it
-   enforces the rules that make reactive programs safe. It is optional
-   for plain programs and required for reactive ones.
+3. **Contagious None.** An operation on None gives None instead of
+   failing immediately. None is not "falsy" as it is in python.
+   Every None records where it came from, kind of like a stack trace.
+   In a reactive program, every error becomes such a None, and an event that would
+   leave an unexpected None in a reactive variable is rolled back.
+   The type checker also helps ensure the programmer handles Nones appropriately.
+   The new operator `??` replaces a None with a default, and `x is None` tests for one.
 
-A few smaller changes go with these: `dir()` with no argument, `unrepr`,
-`provenance`, and the requirement that an expression statement have an
-effect.
+There are smaller changes from Starlark too, e.g.: `unrepr()` deserializes a string generated
+   from running `repr()`, pure expressions are not allowed as lines by themselves,
+   `dir()` can be run without argumnents like in python.
+
+The language also enables additional features like transparent persistence:
+since raisin programs are deterministic, program state can be reconstructed from a persistent
+journal of events.
 
 ## Dialects and options
 
@@ -95,14 +101,13 @@ One more option turns two of the extensions off:
 | --- | --- |
 | `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
 
-Contagious None is on in every program that isn't compiled with
-`--starlarkcompat`. There is no other switch for it. The type checker
-takes the same option. An option applies to the whole program: the main
-file and every module it loads.
+Contagious None is on in every program that isn't compiled with `--starlarkcompat`.
 
-raisin's own tools, the compiler and the type checker, are Starlark that
-starlark-go also runs, and they compare values with `None`. They are
-compiled with `--starlarkcompat`.
+An option applies to the whole program: the main file and every module it loads.
+
+Raisin's own tools, the compiler and the type checker
+(henceforth together referred to as just "the compiler")
+are Starlark that starlark-go also runs. They are compiled with `--starlarkcompat`.
 
 Source files use the extension `.rey`. The type checker writes what it
 inferred to `.reyt` files and reads type declarations from `.reytx` files
@@ -110,20 +115,16 @@ inferred to `.reyt` files and reads type declarations from `.reytx` files
 
 ## Lexical elements
 
-The tokens are Starlark's, plus one:
+The tokens are Starlark's, with one more: ?? for coalescing Nones.
 
-    ??
-
-The keywords and reserved words are Starlark's. Two reserved words gain a
-use:
+The keywords and reserved words are Starlark's. Two reserved words gain a use:
 
 - `is` is an operator, but only in `x is None` and `x is not None`.
 - `del` is the name of a field in a relation's struct block (see
   [Relations](#relations)), and the name of a keyword argument in a
   component's `return struct(...)`. Everywhere else it stays reserved.
 
-Some words are *contextual keywords*. They are ordinary identifiers except
-in the positions given here:
+Some words have special meaning:
 
 | word | special where |
 | --- | --- |
@@ -132,9 +133,6 @@ in the positions given here:
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
 | `new` | the name of a field in a relation's struct block |
 
-So a relation can be named `on` (`a on:`), and a variable can be named
-`a`.
-
 The token `:` also appears in a new statement form, `name : expr` (see
 [Reactive definitions](#reactive-definitions)). Indentation, comments and
 line joining are as in Starlark.
@@ -142,8 +140,7 @@ line joining are as in Starlark.
 ## Data types: None
 
 The types are Starlark's. Unless the program is compiled with
-`--starlarkcompat`, `None` behaves
-differently:
+`--starlarkcompat`, `None` behaves differently:
 
 - An operation on None gives None. See
   [Operations on None](#operations-on-none).
@@ -154,9 +151,6 @@ differently:
   `type` gives `"NoneType"`, and they are equal as dict keys and set
   elements.
 
-With `--starlarkcompat`, None is Starlark's None, and `provenance` is
-undefined.
-
 ## Expressions
 
 ### Operator precedence
@@ -164,7 +158,8 @@ undefined.
 Raisin parses expressions with Starlark's grammar and precedence, and
 `??` is added at the lowest binary level. The type checker then rejects
 any expression that mixes two operators without parentheses where
-programmers don't agree on how the mix reads. The model is Jeff Walker's
+programmers don't agree (or likely don't remember) on how the mix reads.
+The model is Jeff Walker's
 [intransitive precedence](https://blog.adamant-lang.org/2019/operator-precedence/).
 Every expression the checker accepts parses as it would in Starlark. The
 checker only refuses some of them.
@@ -998,9 +993,8 @@ Starlark's.
 productions use them. A filter (`ReactiveValue` with `if` and no `else`)
 and a field with triggers are accepted only in a component's `return`
 block; a filter is also accepted as the whole value of a top-level
-reactive definition. The
-[precedence](#operator-precedence) and [None](#operations-on-none) rules
-are checked after parsing.
+reactive definition. The [precedence](#operator-precedence) and
+[None](#operations-on-none) rules are checked after parsing.
 
 ## Appendix B: implementation limits
 
@@ -1012,10 +1006,8 @@ differences remain:
 - Unicode character classes come from Unicode 15.0.
 - `proto.marshal` writes fields in field-number order and map entries in
   key order. starlark-go writes them in random order.
-- `time.now()` has the host clock's resolution: microseconds, not
-  nanoseconds.
-- A few error messages on rare paths differ slightly from starlark-go's
-  wording.
-- Recursion is rejected at compile time (without `--recursion`), not at
-  run time, and a recursive cycle is an error even if it is never
-  taken. Recursion through function values is not detected.
+- `time.now()` has the host clock's resolution: microseconds, not nanoseconds.
+- A few error messages on rare paths differ slightly from starlark-go's wording.
+- Recursion is rejected at compile time (without `--recursion`), not at run time,
+  and a recursive cycle is an error even if it is never taken.
+  Recursion through function values is not detected.

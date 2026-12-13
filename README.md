@@ -40,6 +40,7 @@ Here's the summary of language features on top of starlark:
 * full type inference with row polymorphism
 * type safe contagious None with provenance
 * unambiguous operator precedence
+* transparent persistence and event sourcing
 * basic templating and a simple web framework
 
 The web repl has amenities:
