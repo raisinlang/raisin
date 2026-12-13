@@ -2873,8 +2873,12 @@ reads no other becomes a line of the program's standard input.
     asked for as any page of the site asks for it, a GET form's too
     (`slots.prep`'s radio buttons are prep's select, with their labels;
     a checkbox `value="yes"` sends `yes`, or `""` unchecked); a text
-    whose values are all times (`06:10`) or dates is a time's or a date's
-    input (with Now, Today). Else by the field's type; the
+    whose values are all times (`06:10`) or dates, or, with no values
+    yet, whose comment is one (`opening: ""  # 18:00`), is a time's or
+    a date's input: as Django's, a text with Today and a calendar, or Now
+    and a clock, beside it, each opening a little box to choose from (a
+    `datetime-local` is a date's and a time's, joined). Else by the
+    field's type; the
     label in words ("First come first served"), bold if required; the
     field's comment in the program (`name: item.name  # what the shop calls
     it`) and its type under it; `id`, `user`, `owner` and `time` shown,

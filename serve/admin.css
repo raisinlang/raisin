@@ -326,9 +326,63 @@ button.danger:hover { background: var(--delete-hover); }
 .form-row .field input[type=text], .form-row .field input[type=email], .form-row .field input[type=url], .form-row .field input[type=password] { width: min(100%, 26rem); }
 .help { color: var(--body-quiet); font-size: .8rem; }
 .widget-label { color: var(--fg); }
-.shortcuts { font-size: .8rem; color: var(--body-quiet); }
-.shortcuts button { padding: .2rem .6rem; font-size: .78rem; background: var(--surface-2); color: var(--link); }
-.shortcuts button:hover { background: var(--line-strong); color: var(--link-hover); }
+
+/* dates and times (admin.js): Today | a calendar, Now | a clock, and the
+   little boxes they open, as Django's */
+input.vDateField, input.vTimeField { font-variant-numeric: tabular-nums; }
+input.vDateField, .form-row .field input.vDateField { width: 8.5rem; }
+input.vTimeField, .form-row .field input.vTimeField { width: 6.5rem; }
+.datetimeshortcuts { display: inline-flex; align-items: center; gap: .3rem; font-size: .85rem; color: var(--body-quiet); white-space: nowrap; }
+.datetimeshortcuts .sep, .calendar-shortcuts .sep { color: var(--line-strong); }
+button.dt-link {
+  display: inline; padding: 0; border: 0; background: none; color: var(--link); font-weight: 500; line-height: inherit; border-radius: 3px;
+}
+button.dt-link:hover { background: none; color: var(--link-hover); text-decoration: underline; }
+button.dt-icon {
+  display: inline-grid; place-items: center; width: 1.75rem; height: 1.75rem; padding: 0; border-radius: 50%;
+  background: transparent; color: var(--link); border: 1px solid transparent;
+}
+button.dt-icon svg { width: 1.05rem; height: 1.05rem; }
+button.dt-icon:hover, button.dt-icon[aria-expanded="true"] { background: var(--surface-2); color: var(--link-hover); border-color: var(--line); }
+.datetime { display: inline-flex; flex-wrap: wrap; gap: .4rem 1.25rem; }
+.datetime-part { display: inline-flex; align-items: center; gap: .4rem; }
+.datetime-label { color: var(--body-quiet); font-size: .85rem; }
+
+.dt-popup {
+  position: absolute; z-index: 100; min-width: 12rem; padding: 0 0 .25rem; font-size: .85rem;
+  color: var(--fg); background: var(--bg); border: 1px solid var(--line-strong); border-radius: calc(var(--radius) + 2px);
+  box-shadow: 0 10px 30px rgba(40, 10, 35, .18), 0 2px 6px rgba(40, 10, 35, .1); overflow: hidden;
+  animation: dt-pop .12s ease-out;
+}
+@keyframes dt-pop { from { opacity: 0; transform: translateY(-4px); } }
+@media (prefers-reduced-motion: reduce) { .dt-popup { animation: none; } }
+.dt-popup h2 { margin: 0; padding: .45rem .75rem; font-size: .85rem; font-weight: 600; text-align: center; color: var(--primary-fg); background: var(--primary); }
+.calendarbox { width: 15.5rem; }
+.calendarnav { display: grid; grid-template-columns: 2rem 1fr 2rem; align-items: center; background: var(--primary); }
+.calendarnav h2 { padding: .45rem 0; background: none; }
+.calendarnav button {
+  height: 100%; padding: 0; font-size: 1.2rem; line-height: 1; border-radius: 0; color: var(--primary-fg); background: transparent;
+}
+.calendarnav button:hover { background: rgba(255, 255, 255, .15); color: var(--primary-fg); }
+table.calendar { width: 100%; border-collapse: collapse; margin: .25rem 0; table-layout: fixed; font-variant-numeric: tabular-nums; }
+table.calendar th { padding: .3rem 0; font-size: .7rem; font-weight: 600; color: var(--body-quiet); text-align: center; }
+table.calendar td { padding: 1px; text-align: center; }
+table.calendar td button {
+  width: 100%; aspect-ratio: 1; padding: 0; border-radius: 50%; font-size: .82rem; font-weight: 400;
+  color: var(--fg); background: transparent;
+}
+table.calendar td button:hover { background: var(--surface-2); color: var(--link-hover); }
+table.calendar td button:disabled { color: var(--line-strong); cursor: not-allowed; background: none; }
+table.calendar td.today button { color: var(--link); font-weight: 700; box-shadow: inset 0 0 0 1px var(--line-strong); }
+table.calendar td.selected button { color: var(--primary-fg); background: var(--primary); font-weight: 700; box-shadow: none; }
+.calendar-shortcuts { display: flex; justify-content: center; gap: .45rem; padding: .4rem .5rem; border-top: 1px solid var(--line); background: var(--surface); }
+.calendar-cancel { margin: 0; padding: .35rem .5rem .1rem; text-align: center; border-top: 1px solid var(--line); }
+.calendar-cancel button.dt-link { color: var(--body-quiet); font-size: .8rem; }
+.clockbox { width: 11rem; }
+.timelist { list-style: none; margin: 0; padding: .25rem 0; }
+.timelist li button.dt-link { display: block; width: 100%; padding: .3rem .9rem; text-align: left; border-radius: 0; }
+.timelist li button.dt-link:hover { background: var(--surface-2); text-decoration: none; }
+.timelist li.selected button.dt-link { font-weight: 700; background: var(--selected-row); }
 .help code { background: var(--surface-2); padding: 0 .3rem; border-radius: 3px; }
 .checkbox-row { grid-template-columns: 12rem auto minmax(0, 1fr); }
 .checkbox-row input { grid-column: 1; justify-self: end; margin-top: .3rem; }
