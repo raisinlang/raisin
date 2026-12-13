@@ -154,7 +154,7 @@ def load_builtins(st):
     for name, plain in MODULES.items():
         # a module's members are functions (but these): its values are Any,
         # as are their fields, but not data (unify.rey, _data)
-        m = any_of([fn([], T_ANY, {"file": file, "pos": (0, 0), "role": "a member of module " + name})])
+        m = any_of([fn([], T_ANY, {"file": file, "pos": (0, 0), "role": "a member of module " + name})], some = True)  # (never None)
         m["plain"] = plain
         out[name] = ("var", m)
     methods = {}
