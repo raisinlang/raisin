@@ -1612,8 +1612,8 @@ nothing would be reported.
     `x.name`, `x[i]`, `x[i:j:k]` (x or a bound that is written), a call
     `x(...)` or `x.method(...)` of None, `f(*x)` and `f(**x)`, and a call
     of a builtin function or method with a None argument: `abs(x)`,
-    `len(x)`, `str(x)`, `type(x)`, `bool(x)`, `"a,b".split(x)`,
-    `",".join(x)` are all None, and the builtin isn't called.
+    `len(x)`, `bool(x)`, `",".join(x)` are all None, and the builtin
+    isn't called (but see the arguments that take a None, below).
   - `==` and `!=` are operations like the others: `x == x`, `x == y`
     and `x != 1` are None when x is. There is no exception for `None`
     written out: see the next point.
@@ -1626,8 +1626,8 @@ nothing would be reported.
     operations above are checked: `None + 1`, `x != None`, `x in None`,
     `-None`, `not None`, `None.foo`, `None[0]`, `x[None]`, `x[None:]`,
     `None()`, `None.upper()`, `f(*None)`, `f(**None)`, a builtin function
-    or method given a `None` it doesn't just store (`len(None)`,
-    `"a b".split(None)`, `d.get(None)`), and the statements below: `for v
+    or method given a `None` it doesn't just store nor take as Starlark
+    does (`len(None)`, `",".join(None)`), and the statements below: `for v
     in None` (a comprehension's too), `a, b = None`, `y += None`,
     `None[i] = v`; and the tests of a None's truth: `None or 1`, `None
     and 1`, `a if None else b`, a comprehension's `if None`, and the
@@ -1697,7 +1697,15 @@ nothing would be reported.
     `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`,
     `getattr(o, name, x)`, `struct(a = x)`, `dict(a = x)`,
     `d.update(a = x)`, `fail(x)` (which fails, as asked) and
-    `provenance(x)` (`TOLERANT` in none.rey). Through a value
+    `provenance(x)` (`TOLERANT` in none.rey). So do those that Starlark
+    takes a None for: the builtin is called with it, and does what
+    Starlark does: `str(x)` and `repr(x)` are `"None"`, `type(x)`
+    `"NoneType"`, `dir(x)` `[]`, `hasattr(x, n)` False, `getattr(x, n,
+    d)` d; `s.split(x)` and `s.rsplit(x)` split at whitespace; a string
+    method's start and end (`find`, `rfind`, `index`, `rindex`, `count`,
+    `startswith`, `endswith`; a list's `index`) are as if not given;
+    `.format` shows it; `d.get(x)` and `d.setdefault(x, v)` use the key
+    None (also `TOLERANT`; the type checker's `NONE_OK`). Through a value
     (`f = abs; f(x)`, `m = l.append; m(x)`) it is the same, decided when
     the call happens: a builtin isn't called, a def is.
   - Other statements: `a, b = x` gives each target that None; `x[i] = v` and
@@ -1851,15 +1859,15 @@ nothing would be reported.
     extension is off.
 - Not covered:
   - The compile error for a builtin method's `None` argument needs the
-    method to be sure: in a program with structs, `s.split(None)` is
+    method to be sure: in a program with structs, `s.strip(None)` is
     reported only when `s` is written as a string, list, tuple or dict
     (a struct may have a field `split` holding a def, which takes None
     as any argument). A call through a value (`f = abs; f(None)`) is
     never reported: what `f` is is known when it is called.
   - Nones are equal to each other only where the program doesn't
     compare: as dict keys and set elements (a dict has one key None;
-    reading it, `d[x]` or `d.get(x)`, is an operation on None, so None
-    all the same), and inside builtins (`[x].count(None)` is a
+    reading it, `d[x]`, is an operation on None, so None all the same,
+    but `d.get(x)` finds it, as in Starlark), and inside builtins (`[x].count(None)` is a
     call with a None argument, so None, but `sorted` and the like treat
     two Nones as equal).
   - Outside updates, errors that aren't None's doing are errors still,
@@ -1870,9 +1878,8 @@ nothing would be reported.
     None that the failing call becomes during an update carries the
     error (`if: the condition is None`, and where), not the trace of the
     None that was tested.
-  - Arguments for which starlark-go reads None as "not given"
-    (`s.split(None)`, `s.find(t, None)`, a slice bound) are operations
-    here: the result is None.
+  - A slice bound that is None, which starlark-go reads as "not given"
+    (`x[i:None]`), is an operation here: the result is None.
   - A builtin's result gets a `"builtin"` entry only when it is called by
     name (`d.get(k)`, `len(x)`), not through a value.
   - The type checker (below) knows nothing of it.
@@ -2122,8 +2129,8 @@ types (but see None below) and no classes; types are structural.
   default)`, ...) and those Starlark takes a None for (`NONE_OK`: `str`,
   `repr`, `type`, `dir`, `hasattr`, `getattr` with a default, a string
   method's start and end, `.split`'s separator, `.format`'s arguments,
-  `.get`'s and `.setdefault`'s key), which still make the call None (it
-  isn't called): `str(d.get(k))` is `str | None`; what a `for` statement
+  `.get`'s and `.setdefault`'s key), which take it as Starlark does
+  (`TOLERANT` in compiler/ext/none.rey): `str(d.get(k))` is a `str`; what a `for` statement
   or a comprehension iterates over (`for x in d.get(k):`); and the value
   whose method is called (`d.get(k).upper()`). A comparison of values
   that may be None is `bool | None`, so a test of one needs `??`: `if (x

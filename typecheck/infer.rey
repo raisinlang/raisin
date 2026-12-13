@@ -2492,9 +2492,9 @@ def infer_call(st, fc, e):
             took = takes == "all" or (positional and i in takes)
             s = maybe_none(st, a["type"])
             if builtin and took and not kept:
-                # (Starlark takes a None here: the call gives None)
+                # (Starlark takes a None here, and so does the run time:
+                # str(None) is "None", s.split(None) splits at whitespace)
                 if s != None:
-                    maybe = True
                     a["type"] = s
             elif builtin and not kept and a["star"] == "":
                 # (Starlark would fail on a None here: NotNone)
@@ -2600,7 +2600,8 @@ STORES = {
 # for: any value (str, repr, type, dir, hasattr; getattr's with a default),
 # a None that means "not given" (a string method's start and end, split's
 # separator), what .format shows, a dict's key. These, by name as STORES,
-# make the call None (the builtin isn't called), as any argument did before.
+# are called with the None, and do what Starlark does with it
+# (compiler/ext/none.rey, TOLERANT): str(None) is "None".
 NONE_OK = {
     "str": (0,),
     "repr": (0,),

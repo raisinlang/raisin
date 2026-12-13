@@ -285,11 +285,11 @@ is still evaluated, but the operation itself is not performed:
 - a call of None (`x(...)`, `x.m(...)`), and `f(*x)` or `f(**x)` with
   `x` None;
 - a call of a builtin function or method with a None argument, except
-  for arguments the builtin only stores, prints or returns (see below).
-  The builtin is not called. `len(x)`, `str(x)`, `type(x)` and
-  `",".join(x)` are all None when `x` is. (The type checker rejects
-  most of these calls, `len(x)` and `",".join(x)` with an `x` that may
-  be None: see [Static types](#static-types).)
+  for arguments the builtin only stores, prints or returns, and those
+  Starlark takes a None for (see below). The builtin is not called.
+  `len(x)`, `abs(x)` and `",".join(x)` are all None when `x` is. (The
+  type checker rejects these calls with an `x` that may be None: see
+  [Static types](#static-types).)
 
 `==` and `!=` follow the same rule, so `x == x` is None when `x` is None.
 
@@ -300,6 +300,16 @@ assigning a None (`y = x`), putting it in a list, dict or struct
 return a value: `print(x)`, `l.append(x)`, `l.insert(i, x)`, `s.add(x)`,
 `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`, `getattr(o, n, x)`,
 `dict(a = x)`, `d.update(a = x)`, `fail(x)` and `provenance(x)`.
+
+**Nor are the builtin arguments Starlark takes a None for.** The builtin
+is called with the None, and does what Starlark does with it: `str(x)`
+and `repr(x)` are `"None"`, `type(x)` is `"NoneType"`, `dir(x)` is `[]`,
+`hasattr(x, n)` is False, `getattr(x, n, d)` is `d`; `s.split(x)` and
+`s.rsplit(x)` split at whitespace, and a string method's start and end
+(`s.find(t, x, y)`, and `rfind`, `index`, `rindex`, `count`,
+`startswith`, `endswith`; a list's `index`) are as if not given;
+`.format` shows it as `None`; and `d.get(x)` and `d.setdefault(x, v)` use
+None as the key.
 
 **No coercion.** None is never taken for False or for an empty sequence.
 
@@ -345,7 +355,7 @@ usually a test for None that can't work. All of these are rejected:
     x == None          # == None: an operation on None is always None
     None + 1    -None    not None    None.foo    None[0]    x[None]
     for v in None: ...       if None: ...       None or 1
-    len(None)    "a b".split(None)    d.get(None)
+    len(None)    abs(None)    ",".join(None)
 
 The check applies only to the literal `None`, and only as a direct
 operand. A variable that holds None (`x == y`), or a None inside a value
@@ -353,9 +363,9 @@ operand. A variable that holds None (`x == y`), or a None inside a value
 anywhere else is fine: `x = None`, `return None`, `[None]`, `f(None)`,
 `x ?? None`, `a if c else None`, `x is None`, `l.append(None)`.
 
-Two Starlark idioms change meaning. starlark-go reads some arguments as
-"not given" when they are None (`s.split(None)`, `s.find(t, None)`, a
-slice bound). In raisin they are operations, so the result is None.
+One Starlark idiom changes meaning. starlark-go reads a slice bound that
+is None as "not given" (`x[i:None]`). In raisin it is an operation, so
+the result is None.
 
 **Provenance.** `provenance(v)` returns a list of tuples
 `(kind, id, file, line, col)`, oldest first. It returns `[]` for any
@@ -922,7 +932,7 @@ Unless the program is checked with `--starlarkcompat`:
     `dir` and `hasattr`, and of `getattr` with a default; a string
     method's start and end; the separator of `.split` and `.rsplit`; the
     arguments of `.format`; the key of `.get` and `.setdefault`). These
-    still make the call None, so its result is `T | None`.
+    take the None as Starlark does: `str(d.get(k))` is a `str`.
   - A value evaluated for its truth: the condition of `if`, `while`, a
     conditional expression, a comprehension's `if` and a relation's
     `if`, the operand of `not`, and the left operand of `and` and `or`.
