@@ -104,7 +104,8 @@ error, "this expression has no effect: use its value, or print it
   (`x == 1 or fail("...")`, `[print(i) for i in xs]`), even in a lambda.
 - A docstring is allowed: a string literal first in a module or a def.
 - `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
-  bin/raisinserve) allows them, as starlark-go does; it also turns
+  bin/raisinserve; the "Starlark compatibility" checkbox in the browser
+  REPL) allows them, as starlark-go does; it also turns
   contagious None off (below). tests/upstream/ runs starlark-go's tests
   with it, and a differential test in tests/compile/ or tests/errors/ with
   a line `# option:starlarkcompat` is compiled with it.
@@ -1594,11 +1595,12 @@ nothing would be reported.
 
 - Activation: on by default in a program with reactive variables (above),
   off in any other. The compiler option `--contagiousnone`
-  (compiler/main.rey, host/run.mjs, host/repl.mjs; a checkbox in the
-  browser REPL) turns it on whatever the program has, and
-  `--starlarkcompat` (which also allows expression statements with no
-  effect, above) off; the two can't go together. host/repl.mjs passes
-  `--contagiousnone` unless given `--starlarkcompat`. It applies to the whole program: the main file and the modules it
+  (compiler/main.rey, host/run.mjs, host/repl.mjs) turns it on whatever
+  the program has, and `--starlarkcompat` (which also allows expression
+  statements with no effect, above) off; the two can't go together.
+  host/repl.mjs, and the browser REPL, pass `--contagiousnone` unless
+  given `--starlarkcompat` (in the browser, the "Starlark compatibility"
+  checkbox). It applies to the whole program: the main file and the modules it
   loads. Off, None is starlark-go's and `provenance` is undefined.
 - Contagion: the result of an operation with a None operand is that None
   (the first one, left to right; the operands are all evaluated, and the

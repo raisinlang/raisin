@@ -115,7 +115,7 @@
   <h1>raisin <span>Starlark REPL</span></h1>
   <div class="opts">
     <label class="more" title="--globalreassign and --globalredefine: top-level names, functions too, may be bound again; while loops; if, for and while at top level"><input type="checkbox" data-flag="--globalreassign --globalredefine"> allow redefining globals</label>
-    <label class="more" title="Operations on None give None, and provenance(x) says where a None comes from; always on in a session with reactive variables"><input type="checkbox" data-flag="--contagiousnone"> contagious None</label>
+    <label class="more" title="--starlarkcompat: plain Starlark's None (operations on None are errors, no provenance), and expressions with no effect are allowed; no reactive variables. Off, None is contagious: operations on None give None, and provenance(x) says where a None comes from"><input type="checkbox" data-flag="--starlarkcompat"> Starlark compatibility</label>
     <span class="more schema">
       <button id="schema" title="Load a protobuf schema for the proto module: a binary FileDescriptorSet, as written by protoc --include_imports --descriptor_set_out=set.binpb, or buf build -o set.binpb. proto.file(&quot;name.proto&quot;) then opens its files, and the type checker types messages from it.">Schema…</button>
       <input type="file" id="schema-file" hidden>
