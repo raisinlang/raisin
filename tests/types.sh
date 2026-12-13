@@ -5,12 +5,15 @@
 #   <name>.err exists: the check must fail, and print exactly <name>.err
 #                      (the diagnostics, then the summary line)
 #   else:              it must succeed, and the inferred types must be
-#                      exactly <name>.reyt
+#                      exactly <name>.reyt.expected
+# (Not <name>.reyt: that is the checker's own output, which it writes
+# next to a program checked without --print, and which .gitignore
+# leaves out, as a build product.)
 # Each is checked by the checker interpreted by starlark-go (bin/raisinhost)
 # and by the checker compiled by raisin (node host/typecheck.mjs); and
-# for the ones that succeed, checking again with <name>.reyt as the
-# annotations must give the same <name>.reyt (the two files are in one
-# language).
+# for the ones that succeed, checking again with <name>.reyt.expected as
+# the annotations must give the same types again (the two files are in
+# one language).
 #   tests/types.sh --update    rewrites the expected files instead
 cd "$(dirname "$0")/.."
 mkdir -p out/types_rt
@@ -25,11 +28,13 @@ starts=$(for f in tests/types/modules/*.reytx; do printf ' --start=%s' "$f"; don
 ds0=--descriptor_set=tests/proto/test.binpb
 # a program whose first lines say "# forms: DIR" is checked with the forms
 # of DIR's templates (--forms=DIR; the interpreted checker: --form=FILE...)
+# a program with a line "# option:starlarkcompat" is checked without
+# contagious None (--starlarkcompat), as starlark-go's programs are compiled
 
 # interpreted <file.rey> [--start=...]: prints what the driver would
 # (types on stdout; else diagnostics and the summary line)
 interpreted() {
-  if bin/raisinhost --recursion typecheck/main.rey --print $ds $forms "$@" > out/types.out 2> out/types.stderr; then
+  if bin/raisinhost --recursion typecheck/main.rey --print $sc $ds $forms "$@" > out/types.out 2> out/types.stderr; then
     cat out/types.out
   else
     cat out/types.out
@@ -49,14 +54,16 @@ for src in tests/types/*.rey; do
     forms=$(for f in "$fdir"/*.html; do printf ' --form=%s' "$f"; done)
     dforms=--forms=$fdir
   fi
+  sc=""
+  grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   own=""
   [ -f "tests/types/$name.reytx" ] && own="--start=tests/types/$name.reytx"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
-  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
+  s2=0; node host/typecheck.mjs --print $sc $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else
-    want="tests/types/$name.reyt"; ws=0
+    want="tests/types/$name.reyt.expected"; ws=0
   fi
   [ $update = 1 ] && cp "out/types_$name.interp" "$want"
   if [ $s1 != $ws ] || ! cmp -s "$want" "out/types_$name.interp"; then
@@ -79,7 +86,7 @@ for src in tests/types/*.rey; do
   cp "$want" "out/types_rt/$name.reytx"
   rstarts=$(for f in out/types_rt/modules/*.reytx; do printf ' --start=%s' "$f"; done)
   if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
-    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt as $name.reytx; expected vs got)"
+    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt.expected as $name.reytx; expected vs got)"
     diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'
     fail=1; continue
   fi

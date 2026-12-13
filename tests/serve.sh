@@ -254,8 +254,11 @@ j="-b out/serve_admin.jar -c out/serve_admin.jar"
   req "$u/admin/item/9/delete"
   req "$u/admin/nosuch"
   req $u/admin
-} > out/serve_admin.got
+} > out/serve_admin.raw
 stop
+# (a messages cookie is signed with the journal's secret, new in each
+# checkout: its message is kept, its signature masked)
+sed 's/^\(Set-Cookie: messages=[^.;]*\.\)[^;]*/\1.../' out/serve_admin.raw > out/serve_admin.got
 if cmp -s tests/serve/admin.out out/serve_admin.got; then
   echo "serve admin: ok ($(grep -c '^== ' out/serve_admin.got) requests)"
 else

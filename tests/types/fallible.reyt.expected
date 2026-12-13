@@ -1,0 +1,18 @@
+# Types inferred from fallible.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in fallible.reytx instead.
+
+def ratio[T: Div[U, V], U, V](a: T, b: U) -> V | None
+def scaled[T: Div[U, V], U, V: (int, float)](a: T, b: U) -> V | None
+def safe[T: Div[U, int], U](a: T, b: U) -> int
+def half(n: float) -> float
+def sign[T: GetItem[U, V], U, V: (int, float)](xs: T, i: U) -> int | None
+def counter() -> () -> int | None:
+    state: dict[str, int]
+    def inc() -> int | None
+def first[T: GetItem[int, U], U](xs: T) -> U | None
+def parse[T](s: T) -> int | None
+def names[T: Iterable[dict[str, U]] & Contagious, U](rows: T) -> list[U | None]:
+    out: list[U | None]
+    r: dict[str, U]
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

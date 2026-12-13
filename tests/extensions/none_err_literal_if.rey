@@ -1,5 +1,5 @@
 # error: if None: it is always an error
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 def f():
     if None:
         return 1

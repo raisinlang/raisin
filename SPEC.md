@@ -1,0 +1,1021 @@
+# Raisin specification: differences from Starlark
+
+Raisin is Starlark with a few additions. This document defines only those
+additions. Everything it doesn't mention is as the
+[Starlark specification](https://starlark-lang.org/spec.html) says, with
+starlark-go as the reference implementation. Every program follows the
+rules here, reactive or not. A program compiled with `--starlarkcompat`
+(see [Dialects and options](#dialects-and-options)) means exactly what
+it means in starlark-go. Any other difference from starlark-go in such a
+program is a bug, unless it is listed in
+[Appendix B](#appendix-b-implementation-limits).
+
+This page is the specification. [EXTENSIONS.md](EXTENSIONS.md) has the
+full account of each feature: how it is compiled, which tests cover it,
+and every corner case. Where the two disagree, EXTENSIONS.md and the tests
+are right, and this page should be fixed.
+
+## Contents
+
+- [Overview](#overview)
+- [Dialects and options](#dialects-and-options)
+- [Lexical elements](#lexical-elements)
+- [Data types: None](#data-types-none)
+- [Expressions](#expressions)
+  - [Operator precedence](#operator-precedence)
+  - [The coalescing operator `??`](#the-coalescing-operator-)
+  - [`is None` and `is not None`](#is-none-and-is-not-none)
+  - [Operations on None](#operations-on-none)
+- [Statements](#statements)
+  - [Expression statements](#expression-statements)
+  - [Reactive definitions](#reactive-definitions)
+  - [Struct blocks](#struct-blocks)
+  - [Relations](#relations)
+  - [Triggers, filters, merges and splits](#triggers-filters-merges-and-splits)
+  - [Components](#components)
+- [Execution of a reactive program](#execution-of-a-reactive-program)
+  - [Startup](#startup)
+  - [Updates](#updates)
+  - [Transactions and errors](#transactions-and-errors)
+  - [Standard input](#standard-input)
+  - [Time](#time)
+- [Static types](#static-types)
+- [Built-ins](#built-ins)
+- [Appendix A: grammar additions](#appendix-a-grammar-additions)
+- [Appendix B: implementation limits](#appendix-b-implementation-limits)
+
+## Overview
+
+Raisin adds three things to Starlark:
+
+1. **Reactive variables.** A variable defined at top level with `:` in
+   place of `=` holds state over time. A program that has any is a
+   *reactive program*. It runs its top level once, then reads events
+   from standard input. Each event sets some reactive variables, and
+   everything computed from them is recomputed.
+
+       width : 3
+       height : 4
+       area : width * height      # recomputed whenever width or height changes
+       print("area is", area)     # re-run whenever area changes
+
+2. **Contagious None.** An operation on None gives None instead of
+   failing. None is never taken for False or for an empty sequence. Every
+   None records where it came from. In a reactive program, every error
+   becomes such a None, and an event that would leave an unexpected None
+   in a reactive variable is rolled back. The new operator `??` replaces a
+   None with a default, and `x is None` tests for one.
+
+3. **Static checks.** A type checker infers a type for every variable
+   and function, with row polymorphism for structs. It rejects operators
+   mixed without parentheses where the reading isn't obvious, and it
+   enforces the rules that make reactive programs safe. It is optional
+   for plain programs and required for reactive ones.
+
+A few smaller changes go with these: `dir()` with no argument, `unrepr`,
+`provenance`, and the requirement that an expression statement have an
+effect.
+
+## Dialects and options
+
+starlark-go has dialect options, and so does raisin, under the same
+defaults. Without options, a program may not rebind a top-level name, may
+not use `while`, may not put `if`, `for` or `while` at top level, and may
+not recurse. Three flags lift these limits:
+
+| option | effect |
+| --- | --- |
+| `--globalreassign` | starlark-go's `AllowGlobalReassign`: rebinding globals, `while`, top-level control flow. A reactive variable may then be redefined (see [Redefinition](#redefinition)). |
+| `--globalredefine` | `--globalreassign`, and a top-level `def` may be bound again. starlark-go has no such option. |
+| `--recursion` | starlark-go's `Recursion`. Without it, a cycle of statically known calls is a **compile-time** error ("function f called recursively"), not a run-time one. |
+
+One more option turns two of the extensions off:
+
+| option | effect |
+| --- | --- |
+| `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
+
+Contagious None is on in every program that isn't compiled with
+`--starlarkcompat`. There is no other switch for it. The type checker
+takes the same option. An option applies to the whole program: the main
+file and every module it loads.
+
+raisin's own tools, the compiler and the type checker, are Starlark that
+starlark-go also runs, and they compare values with `None`. They are
+compiled with `--starlarkcompat`.
+
+Source files use the extension `.rey`. The type checker writes what it
+inferred to `.reyt` files and reads type declarations from `.reytx` files
+(see [Static types](#static-types)).
+
+## Lexical elements
+
+The tokens are Starlark's, plus one:
+
+    ??
+
+The keywords and reserved words are Starlark's. Two reserved words gain a
+use:
+
+- `is` is an operator, but only in `x is None` and `x is not None`.
+- `del` is the name of a field in a relation's struct block (see
+  [Relations](#relations)), and the name of a keyword argument in a
+  component's `return struct(...)`. Everywhere else it stays reserved.
+
+Some words are *contextual keywords*. They are ordinary identifiers except
+in the positions given here:
+
+| word | special where |
+| --- | --- |
+| `a`, `an` | first on a top-level line, followed by a name and then `:`, `on` or `if`: [a relation](#relations) |
+| `on` | after the defined name in a reactive definition (`x on t:`), or after `return` in a component (`return on t:`) |
+| `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
+| `new` | the name of a field in a relation's struct block |
+
+So a relation can be named `on` (`a on:`), and a variable can be named
+`a`.
+
+The token `:` also appears in a new statement form, `name : expr` (see
+[Reactive definitions](#reactive-definitions)). Indentation, comments and
+line joining are as in Starlark.
+
+## Data types: None
+
+The types are Starlark's. Unless the program is compiled with
+`--starlarkcompat`, `None` behaves
+differently:
+
+- An operation on None gives None. See
+  [Operations on None](#operations-on-none).
+- **Provenance.** A None carries a trace of where it came from:
+  the literal, function, builtin, error, operation, relation or reactive
+  variable it passed through. `provenance(x)` returns the trace. Two
+  Nones with different traces are the same value in every other respect:
+  `type` gives `"NoneType"`, and they are equal as dict keys and set
+  elements.
+
+With `--starlarkcompat`, None is Starlark's None, and `provenance` is
+undefined.
+
+## Expressions
+
+### Operator precedence
+
+Raisin parses expressions with Starlark's grammar and precedence, and
+`??` is added at the lowest binary level. The type checker then rejects
+any expression that mixes two operators without parentheses where
+programmers don't agree on how the mix reads. The model is Jeff Walker's
+[intransitive precedence](https://blog.adamant-lang.org/2019/operator-precedence/).
+Every expression the checker accepts parses as it would in Starlark. The
+checker only refuses some of them.
+
+The binary operators fall into groups:
+
+| group | operators | chains with itself |
+| --- | --- | --- |
+| coalesce | `??` | yes, from the left |
+| or | `or` | yes |
+| and | `and` | yes |
+| compare | `==` `!=` `<` `>` `<=` `>=` `in` `not in` `is` `is not` | no |
+| bitor | `\|` | yes |
+| bitxor | `^` | yes |
+| bitand | `&` | yes |
+| shift | `<<` `>>` | no |
+| add | `+` `-` | yes |
+| mul | `*` | yes |
+| div | `/` `//` | no |
+| mod | `%` | no |
+
+"Binds more tightly" is a relation between groups. It is declared by the
+chains below and is **not transitive**: in each chain, every set of
+groups binds less tightly than every set after it, and the relation holds
+nowhere else.
+
+    or  <  and  <  not                    (prefix not)
+    {or, and}  <  compare
+    compare  <  add  <  {mul, div, mod}
+    {bitor, bitxor}  <  {bitand, shift}
+
+An operand of a binary operator may be an unparenthesized expression of
+another operator only if that operator's group binds more tightly by
+this relation. An operand may be an expression of the same group only if
+the group chains with itself. So:
+
+    a + b * c          # ok: mul binds more tightly than add
+    a - b + c          # ok: add chains with itself, from the left
+    x + 1 < y          # ok
+    a == b and c       # ok
+    not a and b or c   # ok
+    a | b << 4         # ok
+
+    a & b == c         # error: bitand and compare are unrelated
+    a and x + y        # error: and < compare < add does not give and < add
+    x / y * z          # error: div and mul are unrelated
+    a / b / c          # error: div doesn't chain
+    a < b == c         # error (already a syntax error in Starlark)
+    not a == b         # error: not and compare are unrelated
+    1 << n - 1         # error: shift and add are unrelated
+    x ?? 0 + 1         # error: ?? is related to nothing
+    a ?? b or c        # error
+
+`??` is related to no other operator, so `(x ?? 0) + 1` and
+`x ?? (0 + 1)` both need their parentheses. The prefix operators `-`,
+`+` and `~` always apply to a single term, so they never need
+parentheses. Prefix `not` is placed by the first chain.
+
+**Spacing.** Where operators are mixed, the spacing must not contradict
+the grouping. An operator's *width* is the number of spaces or tabs on
+its wider side. For a prefix operator, it is the number after the
+operator. An operator whose expression is the unparenthesized operand of
+another may be no wider than that other operator:
+
+    a+b * c            # error: parsed as a+(b * c), spaced as (a+b) * c
+    - x+y              # error: parsed as (- x)+y
+    a + b*c            # ok
+    a+b*c              # ok: equal widths are always fine
+
+An operator with a line break, comment or backslash continuation on
+either side has no width and is not checked. Neither is a prefix operator
+that directly follows another operator (`a * -b`).
+
+### The coalescing operator `??`
+
+    CoalesceExpr = Test '??' Test .
+
+`x ?? y` evaluates `x`. If the result is None, it evaluates `y` and that
+is the value. Otherwise the value is `x`, and `y` is not evaluated. Only
+None is replaced: `0 ?? 1` is `0`, and `"" ?? "a"` is `""`.
+
+`??` binds less tightly than every other binary operator, `or` included,
+and more tightly than the conditional expression and `lambda`. It groups
+from the left, so `a ?? b ?? c` gives the first operand that isn't None
+(or `c`). With contagious None, `??` is how a program ends a contagion:
+`(x.price * qty) ?? 0`, `[v for v in xs] ?? []`, `if ready ?? False:`.
+
+`??` exists in every program, with contagious None or without. There is
+no `??=`. A reactive definition made only of `??` between reactive
+variables is a *merge* (see [Merges](#merges)).
+
+### `is None` and `is not None`
+
+    IsTest = Test 'is' ['not'] 'None' .
+
+`x is None` is True if `x` is None and False otherwise. `x is not None`
+is the opposite. These are tests, not operations: the result is a bool
+even when `x` is None. They exist in every
+program.
+
+The right operand must be the literal `None`, with no parentheses.
+`x is 1`, `x is y` and `x is (None)` are compile errors ("is must be
+followed by None or not None"). `is` never compares identities. `is` and
+`is not` belong to the compare group, so they don't chain.
+
+Three things count as None to `is` and to `??`, besides a None value: a
+trigger that didn't fire, a relation with no member for the update, and
+the [identity](#self-reference) in a self-referencing definition.
+
+### Operations on None
+
+This section applies to every program not compiled with `--starlarkcompat`.
+
+**Contagion.** If an operand of one of these operations is None, the
+result is that None (the first None, from left to right). Every operand
+is still evaluated, but the operation itself is not performed:
+
+- binary operators: arithmetic, `%`, bitwise, `==`, `!=`, `<`, `<=`,
+  `>`, `>=`, `in`, `not in`;
+- unary `-`, `+`, `~` and `not`;
+- `x.name`, `x[i]`, and `x[i:j:k]` (when `x` or a bound that is written
+  is None);
+- a call of None (`x(...)`, `x.m(...)`), and `f(*x)` or `f(**x)` with
+  `x` None;
+- a call of a builtin function or method with a None argument, except
+  for arguments the builtin only stores, prints or returns (see below).
+  The builtin is not called. `len(x)`, `str(x)`, `type(x)` and
+  `",".join(x)` are all None when `x` is.
+
+`==` and `!=` follow the same rule, so `x == x` is None when `x` is None.
+
+**Storing is not an operation.** These don't trigger contagion:
+assigning a None (`y = x`), putting it in a list, dict or struct
+(`[x]`, `{k: x}`, `struct(a = x)`), passing it to a `def` or `lambda`
+(the function runs), and the builtin arguments that only store, print or
+return a value: `print(x)`, `l.append(x)`, `l.insert(i, x)`, `s.add(x)`,
+`d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`, `getattr(o, n, x)`,
+`dict(a = x)`, `d.update(a = x)`, `fail(x)` and `provenance(x)`.
+
+**No coercion.** None is never taken for False or for an empty sequence.
+
+- In an expression, a None where a truth value or an iterable is needed
+  makes the whole expression None. `x or y` and `x and y` are `x` when
+  `x` is None, and `y` is not evaluated. `a if x else b` is `x` when `x`
+  is None, and neither branch is evaluated. A comprehension whose
+  iterable is None, or which meets a None in an inner `for` or an `if`
+  clause, is that None. The loops still run to the end, treating a None
+  iterable as empty and a None condition as false, and the None replaces
+  the result.
+- In a statement there is no value that could become None, so it is an
+  error. `if x:` and `while x:` fail with "if: the condition is None"
+  (or "while: ..."), and `for v in x:` fails with "for: cannot iterate
+  over None".
+
+**Other statements.** `a, b = x` gives each target the None. `x[i] = v`
+and `x.f = v` do nothing when `x` is None. `l[x] = v` does nothing
+either, but `d[x] = v` stores under the key None. `y += x` makes `y`
+None.
+
+**Comparisons look inside.** A comparison written in the program (`==`,
+`!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`) that meets a None anywhere
+inside its operands is that None, as if the None were an operand:
+`[x] == [1]`, `(1, x) != (1, 2)` and `1 in [x, 1]` are None when `x`
+is. A comparison that is decided before it reaches the None is
+unaffected: `[1, x] == [2, x]` is False.
+
+**None further in.** When a builtin or an operator fails because of a
+None inside a container, the result is a None that carries that error.
+Examples are `sorted([1, None])`, `max(l)`, `",".join(["a", None])` and
+`"%d" % (None,)`. The builtin runs up to the failure, so a `key`
+function may already have been called.
+
+**None written as an operand is a compile error.** Such an operation
+would give None however the program ran, so it is always a mistake:
+usually a test for None that can't work. All of these are rejected:
+
+    x == None          # == None: an operation on None is always None
+    None + 1    -None    not None    None.foo    None[0]    x[None]
+    for v in None: ...       if None: ...       None or 1
+    len(None)    "a b".split(None)    d.get(None)
+
+The check applies only to the literal `None`, and only as a direct
+operand. A variable that holds None (`x == y`), or a None inside a value
+(`[None][0] + 1`), is computed to None at run time as usual. None written
+anywhere else is fine: `x = None`, `return None`, `[None]`, `f(None)`,
+`x ?? None`, `a if c else None`, `x is None`, `l.append(None)`.
+
+Two Starlark idioms change meaning. starlark-go reads some arguments as
+"not given" when they are None (`s.split(None)`, `s.find(t, None)`, a
+slice bound). In raisin they are operations, so the result is None.
+
+**Provenance.** `provenance(v)` returns a list of tuples
+`(kind, id, file, line, col)`, oldest first. It returns `[]` for any
+value that isn't None. Columns count from 1, and are 0 where the column
+isn't known. The kinds are:
+
+| kind | id | the None... |
+| --- | --- | --- |
+| `"literal"` | `"None"` | was written here (or on standard input) |
+| `"function"` | the function's name, or `"lambda"` | was returned by this function (the `return`, or the `def` line if the function ran off its end) |
+| `"builtin"` | the builtin's name | was returned by this call (`d.get(k)`) |
+| `"error"` | the error message | replaced this error, raised here. This is always the first entry. |
+| `"op"` | the operation (`"+"`, `".qty"`, `"[]"`, `"len()"`, `"if-else"`, `"comprehension"`, `"call"`, `"+="`, ...) | made this operation None |
+| `"relation"` | the relation's name | was read from a relation that had no member for the update |
+| `"reactive"` | the variable's name, or `"order.cost"` for a field | was computed for this reactive variable or field |
+| `"absent"`, `"unfired"` | the trigger or variable | is a trigger that didn't fire in this update, or a variable with triggers that hasn't been computed yet |
+
+Each place appears once in a trace: a None going round a loop doesn't
+make the trace grow.
+
+## Statements
+
+### Expression statements
+
+In Starlark, an expression statement may be any expression. In raisin it
+must have an effect, and only a call can have one. An expression
+statement with no call anywhere in it (inside a lambda counts) is a
+compile error: "this expression has no effect: use its value, or print
+it". A docstring is still allowed: a string literal as the first
+statement of a module or a `def`. `--starlarkcompat` lifts the rule.
+
+    x == 1                       # error: an assertion that asserts nothing
+    x == 1 or fail("x is not 1") # ok
+
+In a reactive program, a top-level expression statement that reads a
+reactive variable is an *observer*. It is re-run after every update that
+changes one of the variables it reads.
+
+### Reactive definitions
+
+    ReactiveStmt = identifier [Triggers] ':' ['*'] Test
+                 | identifier [Triggers] ':' StructBlock
+                 | ('a' | 'an') identifier [Triggers] ['if' Test] ':' StructBlock
+                 | ('a' | 'an') identifier Triggers ':' Call
+                 .
+    Triggers     = 'on' identifier {',' identifier} .
+
+A top-level statement `name : expr` defines the *reactive variable*
+`name`, whose value is `expr`. Any program with a reactive definition is
+a reactive program. The compiler enforces these rules:
+
+- Reactive variables are defined only at the top level of the main file
+  (or inside a [component](#components)). Each is defined once, unless it
+  is [redefined](#redefinition), and nothing else binds the name: no
+  assignment, `for`, `def` or `load`.
+- No function (`def` or `lambda`, at any depth) refers to a reactive
+  variable. Functions receive reactive values as arguments, so everything
+  a computation depends on is visible at top level. A parameter or local
+  with the same name is allowed.
+- At top level, a reactive variable is read only in a reactive
+  definition or in an expression statement. It can't be read in
+  `w = x + 1`, a default value, an `if` or a loop: those run once and
+  would silently go stale.
+- A reactive variable is read only after its definition. Its own
+  definition may also read it (see [Self-reference](#self-reference)), and
+  a definition with triggers may read a later variable (see
+  [Forward references](#forward-references)). So there are no cycles,
+  and source order is a valid order of computation.
+
+A definition's value may be the whole of a conditional with no `else`
+(a [filter](#filters)), and the whole of `*expr` (a
+[split](#splits)). Neither form is allowed anywhere else.
+
+#### Self-reference
+
+A definition may read the variable it defines: `total : total + n`. The
+read gives the value from the last time the variable was computed. It is
+not a dependency, so it doesn't cause recomputation. The first time
+there is no previous value, and the read gives the *identity*: a value
+that acts as the identity element of whatever it is combined with.
+
+- It is `0` for `+ - | ^ << >>` and in comparisons with numbers, and
+  `1` for `* / // %`.
+- With strings, bytes, lists, tuples, dicts and sets, it is the empty
+  value of that type. It is `-1` for `&` with an int, and the set itself
+  for `&` with a set.
+- Its attributes, elements, slices and method results are the identity
+  too.
+- It is false (in `not`, `if` and conditional expressions), and iterating
+  over it gives nothing.
+- `str`, `repr`, `int`, `float`, `bool`, `len`, `list`, `tuple` and
+  `dict` of it give that type's empty value.
+- `x ?? y` gives `y`, and `x is None` is True.
+- Two identities combine to the identity.
+
+So `count : count + 1` counts from 1, and `log : log + [entry]` starts
+from an empty list.
+
+#### Redefinition
+
+With `--globalreassign`, a reactive variable may be defined again. The
+last definition replaces the earlier ones everywhere:
+
+    a : 1
+    x : a + 1
+    y : x * 10
+    x : a + 2          # y is now 30, and follows a + 2 from here on
+
+On startup each definition runs where it stands. A redefinition counts as
+a change of the variable, so everything that reads it is recomputed.
+Later updates evaluate only the definitions in force, ordered by their
+dependencies. Those definitions must not form a cycle. A relation stays a
+relation and a lone variable stays lone.
+
+### Struct blocks
+
+    StructBlock = NEWLINE INDENT {FieldLine} OUTDENT .
+    FieldLine   = ['id'] identifier [Triggers] ':' Test NEWLINE
+                | identifier ':' StructBlock
+                | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
+                .
+
+A definition whose `:` ends its line, followed by an indented block of
+`field : value` lines, is sugar for a struct:
+
+    order:
+        item: "apple"
+        qty: 1
+
+means `order : struct(item = "apple", qty = 1, id = ...)`. The block has
+one field per line. A value may still span lines inside brackets. A
+field whose `:` ends its line opens a nested block, which is a nested
+struct. `struct` is looked up by name, like any other name.
+
+**The implicit key.** A struct block with no field `id` gets one: the
+previous value's `id` plus 1, which is 1 the first time. Outside the
+variable `x`, the key is called `x_id`. An explicit key must be written
+as an [id field](#id-fields), `id id: expr`. A plain `id: expr` is an
+error. Nested blocks don't get a key, and neither does a plain
+`x : struct(...)`.
+
+**Fields by name.** Inside a block, a field of the block can be read
+without the variable's name. A nested block's own fields come first, then
+the enclosing block's. A name is a field only if it means nothing else:
+not a name bound in the expression itself, not a top-level name (a
+global, def, load or reactive variable), not a builtin, and not `del`.
+
+**The block so far.** A block's fields are computed in dependency order:
+each field comes after the fields it reads, and source order breaks ties.
+In the block, the variable stands for the block so far. Fields already
+computed in this update have their new values. The others, the field
+being computed among them, have their values from before. Fields that
+read each other (`a: b + 1`, `b: a + 1`) are an error.
+
+**Partial updates.** When an update recomputes a struct block, a field
+that reads other reactive variables is recomputed only if one of them
+changed, or if a field of the block that it reads changed. Otherwise it
+keeps its previous value. A field that reads no other reactive variable
+is recomputed every time. Startup, a redefinition and an assignment from
+standard input compute every field.
+
+**Field templates.** The line `*f: value` stands for one field per name,
+with `f` standing for the name. In `value`, `x.f` is `x`'s field of that
+name, and a bare `f` is the block's own field. The names are the fields
+shared by every variable the line reads as `x.f`, excluding keys and the
+fields the block defines itself. A line can list the names instead:
+`*f in a, b: value`. The template is expanded at compile time into
+ordinary fields.
+
+    an order:
+        *f: replace.f if (replace.acked ?? False) else new.f
+        side: new.side
+
+#### Id fields
+
+`id f: value` makes `f` an *id field* of a relation. It is an ordinary
+field with two more rules. Its value must differ between members: an
+update that leaves two members with equal values of `f` fails. And an
+event or member that has a field named `f` is matched by it (see
+[Keys](#keys)). Only a relation's block may have id fields, with one
+exception: any top-level struct block may write `id id:`.
+
+### Relations
+
+A struct block preceded by `a` or `an` defines a *relation*: a reactive
+list of structs, its *members*. All other reactive variables are *lone*.
+Only a struct block can define a relation ("a relation (an x) must be
+defined by a struct block"). The one exception is a
+[relation of instances](#relations-of-instances).
+
+    an order on request:
+        id id: request.id
+        product: request.name
+        size: request.qty
+
+A relation starts empty. Its definition isn't evaluated on startup, only
+by updates. A relation whose block reads no reactive variable is never
+evaluated: it declares the fields, and its members come from standard
+input.
+
+**Reading a relation.** In a definition, a relation is its *current
+member* (the member added last), or its [keyed member](#keyed-reads).
+Iterated over (`for m in x`, `len(x)`, `sorted(x)`), it is the list of
+its members. In the relation's own block, that is the list as it was
+before the update. In an observer, a relation is always its list of
+members. A relation that has no member for the update reads as None in a
+definition (provenance `"relation"`).
+
+**Triggers and events.** `a x on t1, t2:` names the triggers. Without
+`on`, everything the block reads is a trigger. Each firing of a trigger
+is an *event*: a lone trigger's new value, or a member added to or
+changed in a relation trigger during the update. An event updates the
+member it matches, or makes a new member, or recomputes every member
+(see [`new`](#new-members)). A member that is made or updated moves to
+the end of the list. In the member that an event computes, the trigger
+reads as the event, and the other triggers read as None (unfired). With
+`on`, the block's other reads are taken when a trigger fires: a change to
+one of them alone doesn't recompute members.
+
+**Condition.** `a x if cond:` (after any triggers) filters events. For
+each event, once its key is found, `cond` is evaluated with the trigger
+as the event and the relation's name as the member the event would
+update (the identity for a new member). Unless `cond` is True, the event
+does nothing.
+
+#### Keys
+
+A relation `x`'s members are keyed by their field `id`, which outside
+`x` is called `x_id`. An event finds the member to update only through
+`x`'s id fields, each seen from outside: `x_id` for `id`, and `f` for
+`id f`. For each id field, the value is the event's field of that name
+if it has one, else what the block computes for that field. The member
+with that value is the one updated. If two id fields find different
+members, the update fails. An event that finds no member makes one. Its
+key is what the block computes for `id`, else the largest int key plus 1.
+A key can be any value.
+
+#### Keyed reads
+
+In the definition of relation `x`, when the member being computed has a
+key, another relation `y` that the definition reads is not `y`'s current
+member. It is `y`'s member *for* this member: the last member of `y`
+whose fields named like `x`'s id fields (seen from outside) are equal to
+this member's. If `x` has an id field `y_id`, it finds the `y` member
+with that key. If no member of `y` has any of these fields, `y` reads as
+its current member. If some do but none matches, `y` reads as no member
+(None).
+
+#### `new` (new members)
+
+A field named `new` says what an event that finds no member does. It is
+not a field of the member, and must be a bool. True makes a member.
+False fails the update if the event names a member of `x` by an id
+field. Otherwise, False recomputes every existing member, each from what
+it was. Without a `new` field, an event that finds no member always makes
+one. The type checker requires `new` when an event of some trigger could
+find no member.
+
+#### `del` (deleting members)
+
+A field named `del` says whether to delete the member. It is computed
+like the other fields, must be a bool, and is not a field of the member.
+True deletes the member. Deleting a member of `t` also deletes the
+members of each relation that `t` triggers and that has an id field
+`t_id` equal to the deleted member's key (a cascade). Only a relation's
+block may have `del`.
+
+#### Implicit relations
+
+If a relation's block reads a field of a name that nothing defines (no
+reactive definition, no top-level binding, no builtin, and not a name
+bound in the expression), that name is an *implicit relation*. It has no
+definition, and standard input gives it members:
+
+    an order:
+        id id: request.id
+        product: request.name
+
+is a whole program: `request` is filled from standard input. A bare
+undefined name, or one that is called, is still "undefined".
+
+#### Relations of errors
+
+Every reactive variable `x` implicitly defines a
+relation `x_error`. When an update fails because of an unhandled None in
+`x`, `x_error` gets a member in an update of its own:
+
+    struct(id = 3, x_id = 7, trigger = "request", field = "price", value = None)
+
+`x_id` is the key of the member that wasn't applied. `trigger` names the
+variable whose change caused the update. `field` is the field that would
+have been None (`""` if the whole definition failed). `value` is the None
+itself, with its provenance. Defining `x_error` yourself is an error.
+
+#### Relations of instances
+
+    a d on press: dragging(mouse, press.x, press.y)
+
+A relation defined by `on` and a call of a [component](#components) is a
+relation whose members are instances of that component. Each member has
+its own state. The component must end in `return struct(...)`, and
+that struct's fields are the member's fields. `del = cond` and
+`new = cond` act as the relation's `del` and `new`. An argument that reads
+a trigger is computed when the member is made, and is kept. Every other
+argument is read live.
+
+### Triggers, filters, merges and splits
+
+#### Triggers
+
+    count on click: count + 1
+
+`x on t1, t2: expr` defines `x` as an *event*. It is recomputed only in
+an update in which one of its triggers changed. Its other reads are
+snapshots of their current values, not dependencies. Triggers must be
+reactive variables defined before `x`, and not `x` itself.
+
+- In `expr`, a trigger that didn't fire in this update reads as None. If
+  `expr` is None only because of that, `x` keeps its value and doesn't
+  count as changed.
+- A literal `None` as the whole value means "no event": `x` keeps its
+  value.
+- When `x` is computed, it counts as changed even if its value is the
+  same.
+- `x` isn't computed on startup. Until a trigger fires, it reads as None
+  (in its own definition, as the identity).
+- `x` can't be assigned from standard input.
+
+#### Forward references
+
+In a definition with triggers, a read of a reactive variable that is
+defined later in the program (and is not a trigger) gives that variable's
+value from before the update. It is not a dependency. This closes
+feedback loops without creating cycles.
+
+#### Filters
+
+The whole value of a reactive definition may be a conditional with no
+`else`:
+
+    big on reading: reading.v if reading.v > 100
+    value : n if n >= 0
+
+With triggers, the missing `else` is None ("no event"). Without triggers,
+it is the variable's own previous value. The same form is allowed as the
+whole value of a field in a component's `return:` block. Everywhere else
+a conditional needs its `else`.
+
+#### Merges
+
+A definition that is only `??` between bare names of lone reactive
+variables, with at least two operands and none of them `x` itself, is a
+*merge*:
+
+    foo : bar ?? baz
+
+In an update, `foo` is the first operand, in the order written, that
+changed and isn't None. If every operand that changed is None, `foo`
+keeps its value and doesn't count as changed. On startup, a merge is
+plain `??`. Any other use of `??` is the plain operator. To get a
+fallback between two reactive variables, write one operand as something
+other than a bare name: `nickname ?? (real_name + "")`.
+
+#### Splits
+
+    n : *packet
+
+`name : *expr` (or `name on t: *expr`) makes each element of the list
+`expr` an event of `name`, each in an update of its own. The updates run
+after the one that produced the list, in order, before the next line of
+input. A None or an empty list splits nothing, and any other value that
+isn't a list or tuple is an error. An item's update that fails drops the
+rest of the list. The `*` must be the whole value, and the definition
+must read a reactive variable.
+
+### Components
+
+    def spinner(plus, minus, init = 0):
+        value on plus, minus: (value ?? init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
+        text : "[%d]" % (value ?? init)
+        return struct(value = value ?? init, text = text)
+
+    s1 : spinner(plus1, minus1)
+
+A `def` whose body contains reactive definitions is a *component*. Its
+body may hold only an optional docstring, reactive definitions (lone,
+with triggers, struct blocks and instances, but no relations), and a
+final `return`. Its parameters are named: no `*args` or `**kwargs`.
+
+A component is not a function. It can only be *instantiated*, by a
+top-level reactive definition whose value is a call of it:
+`name : component(args)`. The instance is expanded at compile time. Each
+of the component's definitions `x` becomes a reactive variable `name.x`,
+a name the program can't write, and `name` itself is the value of the
+`return`. An argument that is a reactive variable is passed by
+reference, as a dependency or a trigger. Any other argument expression is
+evaluated wherever the parameter is read. A parameter used as a trigger
+must be given a reactive variable. A component may instantiate other
+components, but not itself. For now, components are defined only in the
+main file.
+
+    ComponentReturn = 'return' ':' StructBlock
+                    | 'return' 'on' identifier {',' identifier} ':' StructBlock .
+
+`return:` followed by a struct block declares each field as a definition
+of the component and returns them all as a struct. A field may have
+triggers of its own (`pos on tick: ...`) and may be a filter.
+`return on t1, t2:` gives every field those triggers. The fields are also
+computed when the instance is made, and there a field's read of itself
+gives None, not the identity.
+
+## Execution of a reactive program
+
+### Startup
+
+The program runs from top to bottom as written. `x : e` sets `x` at that
+point, and errors and tracebacks are what the same program with `=`
+would give, except that each error becomes a None (see
+[Transactions and errors](#transactions-and-errors)). Startup is a
+transaction.
+
+**Freezing.** When startup reaches the end of the top level, the main
+module is frozen, as a loaded module is once it has run. Every
+non-reactive global and function is deep-frozen. Updates can therefore
+never mutate non-reactive state. Reactive values aren't frozen, and the
+new values an update makes are mutable.
+
+### Updates
+
+After startup, a reactive program reads standard input line by line.
+Each line is an *update*. The variables the line assigns count as
+changed. Then every reactive definition and observer is visited in
+source order (dependency order, after a redefinition). One that reads a
+changed variable is recomputed. A recomputed variable counts as changed
+only if its new value is `!=` to its old value, except for variables
+with triggers, which always count. Observers run after the update
+succeeds, each once, in source order. The program ends at the end of
+standard input.
+
+### Transactions and errors
+
+Startup is a transaction, and so is each update. Within a transaction:
+
+1. Every Starlark error becomes a None that carries the error. The
+   smallest enclosing thing that can have a value becomes that None: an
+   operator, index, slice, field or builtin call. An error in some other
+   statement of a function makes that call None. Any other error in a
+   definition makes the definition's value None. An error in a top-level
+   statement or an observer has no value to become, and fails the
+   transaction.
+2. A None is *explicit* if it is any of these:
+   - the literal `None` written in the definition itself;
+   - the value of a definition, or field, that ends in `?? None`;
+   - in a lone variable, from a relation with no member;
+   - from a trigger that hasn't fired.
+
+   Any other None is *unhandled*.
+3. The transaction fails if, when it ends, an unhandled None would remain
+   in a reactive variable, in a field of a relation's member, in a global
+   (on startup), or in a value given to `write_file`.
+4. A failed update is undone completely. Every reactive variable gets
+   back the value it had before the line, files written during it are
+   dropped, no observer runs, and `x_error` gets a member (see
+   [Relations of errors](#relations-of-errors)). If the None came from
+   an error, the error's traceback is printed on stderr, followed by the
+   path the None took. If it didn't, and nothing in the program reads
+   `x_error`, a line on stderr says why the update was not applied. A
+   failed startup is always reported, and ends the program with exit
+   status 1.
+5. An error whose None is replaced (`??`), dropped, or allowed
+   (`?? None`) is not reported at all.
+
+A lone reactive variable may therefore hold an explicit None, and so may
+a field of a relation's member. A member is never None: a relation has
+no member rather than a None one. `print` is for diagnostics. It never
+fails or undoes a transaction.
+
+### Standard input
+
+    InputLine  = [Assignment {';' Assignment}] .
+    Assignment = identifier ':' Value .
+    Value      = int | float | string | 'True' | 'False' | 'None'
+               | '[' [Value {',' Value} [',']] ']'
+               | 'struct' '(' [identifier '=' Value {',' identifier '=' Value} [',']] ')' .
+
+An input line assigns values to reactive variables. Values are literals
+only: no expressions, names, tuples, dicts or bytes. Blank lines and `#`
+comments are ignored. A line may give a lone variable at most one value,
+but may give a relation several members. A line that isn't valid is
+reported as `<stdin>:line:col: message` and ignored.
+
+Only a variable whose definition reads no other reactive variable (a
+*source*) can be assigned. A source defined by a struct block takes the
+value as constructor arguments. A struct gives fields by name, and a list
+gives them in the block's order. Fields that aren't given take the
+values written in the block. A struct assigned without its key gets one,
+as the block would give it.
+
+A value must not contain a None, unless its definition allows one there.
+It must also be of the type of the value it replaces, as far as that
+value shows. Otherwise the update fails, as for an unhandled None.
+
+### Time
+
+A program that declares a source named `time` and defines a variable
+named `alarm` gets its alarms at exactly their time. Before applying an
+input that moves `time` forward to `t`, the runtime applies `time : a`
+as an update of its own for each alarm `a` with `time < a <= t`, in
+order, recomputing `alarm` after each one. Time moves only when the host
+moves it.
+
+## Static types
+
+The type checker is part of the language for reactive programs: a
+reactive program with type errors is not run. For other programs it is
+optional. The checker never changes what a program means, and the
+compiler doesn't use the types.
+
+**The type system.** Types are inferred without annotations by
+Hindley-Milner inference, with let-polymorphism for `def`s. Structs are
+extensible records over rows, after Paszke and Xie, "Infix-Extensible
+Record Types for Tabular Data". Types are structural. The types are:
+
+    int  float  str  bytes  bool  None  range  Any
+    list[T]  dict[K, V]  set[T]  tuple[A, B]  tuple[()]  tuple[T, ...]
+    struct[name: T, ..., **R]           # R: a row variable, the other fields
+    (A, name: B = ..., *args: C) -> R   # functions
+    T | None                            # the only union
+    Literal["name"]                     # a field name, as a value
+
+- A variable has one type in its scope, and a list has one element type:
+  `[1, "a"]`, or `x = 1` followed by `x = "s"`, is an error. The one
+  exception: an `int` is accepted where a `float` is wanted.
+- `a + b` of two structs has the fields of both, with `b`'s first. Where
+  two fields share a name, the first wins and the other is dropped.
+- `getattr(r, field)` with a variable `field` gives `field` a field-name
+  type `L`, and `r` the type `struct[L: T, **R]`.
+- An operator or builtin applied to a value of unknown type puts a
+  *bound* on that type parameter: `Iterable[E]`, `GetItem[K, V]`,
+  `Sized`, `Ordered`, `Add[B, R]`, `HasAttr["name", T]`, `(int, float)`,
+  and so on. Bounds are checked at each call.
+- With a descriptor set, values of the `proto` module get types from the
+  schema. Message types are nominal.
+
+**None in the types.** A value that may be None has type `T | None`. A
+`T` is accepted where a `T | None` is wanted, but not the reverse.
+Unless the program is checked with `--starlarkcompat`:
+
+- An operation that can fail on values of the right types is *fallible*,
+  and its result is `T | None`. Examples: `/`, `//` and `%` (except by a
+  nonzero literal), indexing (except a tuple by a literal int), `int` of
+  a string, `.index`, `.pop` without a default, `getattr` without a
+  default, unpacking a list, and `fail`. A `def` that contains one, or
+  that tests, iterates over or unpacks a possibly-None value, returns
+  `T | None`.
+- An operation on a `T | None` gives `T | None`. Only `x ?? y` gives back
+  a `T`. `x is None` and `x is not None` narrow a variable.
+- A reactive variable, and each field of its struct block, has no None
+  in its type, unless its definition ends in `?? None` or is `None`.
+  Updates that would put a None there fail, so readers can rely on this.
+
+**A reactive variable's value is data.** It may not hold a function (a
+`def`, `lambda`, builtin, bound method, or module member) or a proto
+message type, anywhere inside it. Keep a name instead and look the
+function up where it is called. An `Any` that might be a function is
+rejected too. `Data` is the type of "any value with no function in it".
+
+**Mutation.** A reactive definition, and an observer, may not mutate a
+collection that existed before it ran: a global, a loaded module's
+value, another reactive variable's value, a parameter's default, or a
+variable captured by a closure. This holds directly, through the
+functions it calls, transitively, and through collections it passes to
+a function that mutates them. A definition may build and fill new
+collections of its own.
+
+**Precedence.** The checker enforces the
+[operator precedence rules](#operator-precedence).
+
+**Declarations.** A `.reytx` file next to `prog.rey` may declare types.
+The program is then checked against them. The checker's output, written
+to `prog.reyt`, is in the same language, and can be used as a `.reytx`
+file. The syntax follows Python stub files (PEP 484, with PEP 695 type
+parameters):
+
+    name: type
+    def name[T: Bound, **R, L: str](a: type, b: type = ..., *args: type, **kw: type) -> type
+    def name(a, b: type):
+        local: type
+        def inner(x: type) -> type
+    type Name = type
+    type Pair[T] = tuple[T, T]
+
+Everything is optional. What isn't declared is inferred. A `def` whose
+parameters and result are all declared is checked against exactly that
+signature. Its type parameters are rigid in its body.
+
+## Built-ins
+
+These are added to Starlark's built-ins:
+
+| name | description |
+| --- | --- |
+| `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level. Builtins are never listed. With one argument it is Starlark's `dir`. |
+| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)` and `range(...)`. The result is new and not frozen. Anything else is an error. |
+| `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
+| `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds. |
+| `argv` | The program's command-line arguments. |
+| `math`, `time`, `proto` | Predeclared modules, as starlark-go's `lib/math`, `lib/time` and `lib/proto`. |
+
+## Appendix A: grammar additions
+
+These productions extend the
+[Starlark grammar](https://starlark-lang.org/spec.html#grammar-reference).
+`Test`, `Call`, `identifier`, `NEWLINE`, `INDENT` and `OUTDENT` are
+Starlark's.
+
+    Statement       = ... | ReactiveStmt .
+    SimpleStmt      = ... | identifier ':' ['*'] ReactiveValue .
+
+    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] ReactiveValue NEWLINE | StructBlock)
+                    | identifier ':' StructBlock
+                    | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' StructBlock
+                    | ('a' | 'an') identifier 'on' TriggerList ':' Call NEWLINE
+                    .
+    TriggerList     = identifier {',' identifier} .
+    ReactiveValue   = Test ['if' Test] .        (a conditional without else: a filter)
+
+    StructBlock     = ':' NEWLINE INDENT FieldLine {FieldLine} OUTDENT .
+    FieldLine       = ['id'] identifier ['on' TriggerList] ':' ReactiveValue NEWLINE
+                    | identifier StructBlock
+                    | '*' identifier ['in' identifier {',' identifier}] ':' ReactiveValue NEWLINE
+                    | ('del' | 'new') ':' Test NEWLINE
+                    .
+
+    ReturnStmt      = ... | 'return' ['on' TriggerList] StructBlock .   (in a component)
+
+    Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
+    Comparison      = ... | Test 'is' ['not'] 'None' .
+
+`a`, `an`, `on`, `id` and `new` are recognized only where these
+productions use them. A filter (`ReactiveValue` with `if` and no `else`)
+and a field with triggers are accepted only in a component's `return`
+block; a filter is also accepted as the whole value of a top-level
+reactive definition. The
+[precedence](#operator-precedence) and [None](#operations-on-none) rules
+are checked after parsing.
+
+## Appendix B: implementation limits
+
+The compatible core is meant to behave exactly like starlark-go. These
+differences remain:
+
+- A list, tuple or materialized range holds at most 2²⁷ − 4 elements
+  (V8's largest GC array). Loops over ranges are not limited.
+- Unicode character classes come from Unicode 15.0.
+- `proto.marshal` writes fields in field-number order and map entries in
+  key order. starlark-go writes them in random order.
+- `time.now()` has the host clock's resolution: microseconds, not
+  nanoseconds.
+- A few error messages on rare paths differ slightly from starlark-go's
+  wording.
+- Recursion is rejected at compile time (without `--recursion`), not at
+  run time, and a recursive cycle is an error even if it is never
+  taken. Recursion through function values is not detected.

@@ -16,7 +16,7 @@ import { mkdirSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync,
 import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
-import { cachePath, compileStar, readHeader } from "./wasmcache.mjs";
+import { cachePath, compileStar, readHeader, TOOL_FLAGS } from "./wasmcache.mjs";
 
 export const CHECKER = fileURLToPath(new URL("../typecheck/main.rey", import.meta.url));
 
@@ -25,7 +25,7 @@ let checkerModule = null;
 
 /** The checker's compiled module (compiled when needed, as wasmcache does). */
 export function checker() {
-  checkerBytes ??= compileStar(CHECKER, ["--recursion"]);
+  checkerBytes ??= compileStar(CHECKER, TOOL_FLAGS);
   return (checkerModule ??= loadModule(checkerBytes));
 }
 
@@ -94,7 +94,7 @@ function stamp(path) {
  * runChecker's.
  */
 export function checkProgram(file, bytes, flags, forms = null) {
-  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--contagiousnone" || f === "--starlarkcompat"),
+  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"),
     ...(forms == null ? [] : formOptions(forms))];
   const header = readHeader(Buffer.from(bytes));
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
@@ -102,7 +102,7 @@ export function checkProgram(file, bytes, flags, forms = null) {
     const read = [...(header?.deps ?? []).map(([p]) => p), ...options.filter((o) => o.startsWith("--form=")).map((o) => o.slice("--form=".length))];
     const starts = read.filter((p) => p.endsWith(".rey")).map((p) => p.slice(0, -".rey".length) + ".reytx");
     return {
-      checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, ["--recursion"])).digest("hex").slice(0, 16),
+      checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
       name: file,
       options,
       deps: [...read, ...starts].map(stamp),

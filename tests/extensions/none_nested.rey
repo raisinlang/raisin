@@ -1,4 +1,4 @@
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 # A None inside a container handed to a builtin or an operator doesn't stop
 # the program either (EXTENSIONS.md, contagious None): what fails because
 # of it gives a None that starts there.

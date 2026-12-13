@@ -12,9 +12,10 @@ ds=--descriptor_set=tests/proto/test.binpb
 # a program with a line "# option:globalreassign", "# option:globalredefine" or "# option:recursion"
 # runs with that dialect option, in both (as starlark-go's own test files)
 ds="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion') $ds"
-# and one with "# option:starlarkcompat" is compiled with --starlarkcompat
-# (expression statements with no effect allowed; starlark-go has no option)
-sc="$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')"
+# and every one is compiled with --starlarkcompat: they are starlark-go's
+# programs (no contagious None, expression statements with no effect
+# allowed; starlark-go has no option for it)
+sc=" --starlarkcompat"
 {
   exp=0; bin/raisinhost $ds "$src" > "out/c_$name.expect" 2> "out/c_$name.experr" || exp=$?
   if ! node host/run.mjs --compile $RUNFLAGS $ds$sc "$src" 2> "out/c_$name.cerr"; then

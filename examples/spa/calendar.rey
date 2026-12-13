@@ -48,7 +48,7 @@ def from_iso(text):
     parts = text.strip().split("-")
     if len(parts) != 3 or not all([p.isdigit() for p in parts]):
         return -1
-    return days_from_civil(int(parts[0]), int(parts[1]), int(parts[2]))
+    return days_from_civil(int(parts[0]), int(parts[1]), int(parts[2])) ?? -1
 
 def _nth_sunday(y, m, n):
     """The day of the nth Sunday of a month."""

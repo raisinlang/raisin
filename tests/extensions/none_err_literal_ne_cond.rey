@@ -1,5 +1,5 @@
 # error: != None: an operation on None is always None
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 def f(v):
     if None != v:
         return 1

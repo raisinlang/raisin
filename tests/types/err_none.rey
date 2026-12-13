@@ -32,3 +32,4 @@ def tested_too_late(d):
     if v != None:
         return w
     return 0
+# option:starlarkcompat (written for the checker without contagious None)

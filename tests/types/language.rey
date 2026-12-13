@@ -42,3 +42,4 @@ lookup = {}
 maybe = None
 unit = ()
 several = (1, 2, 3)
+# option:starlarkcompat (written for the checker without contagious None)

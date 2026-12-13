@@ -11,8 +11,8 @@ situations:
 
 - **Reactive programs**: on startup and while a line of input is
   applied, *every* error becomes a None.
-- **Anywhere else**: in a non-reactive program compiled with
-  `--contagiousnone`, only errors caused by a None, and Nones that are
+- **Anywhere else**: in a non-reactive program (not compiled with
+  `--starlarkcompat`), only errors caused by a None, and Nones that are
   passed along, are silent.
 
 An unhandled None (one that isn't explicit: EXTENSIONS.md, "Errors in a

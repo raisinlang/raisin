@@ -14,3 +14,4 @@ def tail(r):
 
 limit = 10
 names = ["a"]
+# option:starlarkcompat (written for the checker without contagious None)

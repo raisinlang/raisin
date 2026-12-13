@@ -490,7 +490,7 @@ HTTP/1.1 422 Unprocessable Entity
 == -b out/serve_admin.jar -c out/serve_admin.jar -g -e http://localhost:18473/admin/item/1 -d id=1&name=Lego castle&price=49.5&kind=toy&on_sale=on&available=2026-11-13&notes=Bricks http://localhost:18473/item?next=/admin/item/{id}
 HTTP/1.1 303 See Other
 Location: /admin/item/1
-Set-Cookie: messages=VGhlIGl0ZW0g4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGNoYW5nZWQgc3VjY2Vzc2Z1bGx5LiBZb3UgbWF5IGVkaXQgaXQgYWdhaW4gYmVsb3cu.pe2tPM2sjSaEcyuMJqsQLKueCXA6yEb23hL-7TMfSmg; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=VGhlIGl0ZW0g4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGNoYW5nZWQgc3VjY2Vzc2Z1bGx5LiBZb3UgbWF5IGVkaXQgaXQgYWdhaW4gYmVsb3cu....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/item/1
@@ -680,7 +680,7 @@ HTTP/1.1 200 OK
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product/1/delete -X POST http://localhost:18473/admin/product/1/delete
 HTTP/1.1 303 See Other
 Location: /admin/product
-Set-Cookie: messages=VGhlIHByb2R1Y3Qg4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGRlbGV0ZWQgc3VjY2Vzc2Z1bGx5Lg.E_NMBm6sX9Z5QsMqZAkVLtVBmNXhfOvxJl7Cxkij25E; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=VGhlIHByb2R1Y3Qg4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGRlbGV0ZWQgc3VjY2Vzc2Z1bGx5Lg....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=export_csv&_selected=2&_selected=3 http://localhost:18473/admin/product/actions
@@ -694,7 +694,7 @@ id,name,price,kind,on_sale,available,notes
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=delete_selected http://localhost:18473/admin/product/actions
 HTTP/1.1 303 See Other
 Location: /admin/product
-Set-Cookie: messages=SXRlbXMgbXVzdCBiZSBzZWxlY3RlZCBpbiBvcmRlciB0byBwZXJmb3JtIGFjdGlvbnMgb24gdGhlbS4gTm8gaXRlbXMgaGF2ZSBiZWVuIGNoYW5nZWQu.bnXBvUw6LDp8aJE6CCgzRk1oZyyz3ZZH6UOf9NrOGzY; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=SXRlbXMgbXVzdCBiZSBzZWxlY3RlZCBpbiBvcmRlciB0byBwZXJmb3JtIGFjdGlvbnMgb24gdGhlbS4gTm8gaXRlbXMgaGF2ZSBiZWVuIGNoYW5nZWQu....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/product
@@ -849,7 +849,7 @@ HTTP/1.1 200 OK
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=delete_selected&post=yes&_selected=2&_selected=3 http://localhost:18473/admin/product/actions
 HTTP/1.1 303 See Other
 Location: /admin/product
-Set-Cookie: messages=U3VjY2Vzc2Z1bGx5IGRlbGV0ZWQgMiBwcm9kdWN0cy4.qEqPxeJqiAyUT-U9MFGsbhkfSon8fmghfL3R6-lX1ao; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=U3VjY2Vzc2Z1bGx5IGRlbGV0ZWQgMiBwcm9kdWN0cy4....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/product
@@ -1089,7 +1089,7 @@ HTTP/1.1 422 Unprocessable Entity
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/page_size -d value=50 http://localhost:18473/admin/page_size
 HTTP/1.1 303 See Other
 Location: /admin/page_size
-Set-Cookie: messages=VGhlIHZhbHVlIG9mIHBhZ2Vfc2l6ZSB3YXMgY2hhbmdlZCBzdWNjZXNzZnVsbHku.7bG5IC-pNHJ3yWK6uT-OhoYXeVFswWuIr2Xmj_uoyYE; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=VGhlIHZhbHVlIG9mIHBhZ2Vfc2l6ZSB3YXMgY2hhbmdlZCBzdWNjZXNzZnVsbHku....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -e http://localhost:18473/admin/subscribers -d value="bob" http://localhost:18473/admin/subscribers
@@ -1148,7 +1148,7 @@ HTTP/1.1 422 Unprocessable Entity
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/subscribers -d value=["ann@example.com", "bob@example.com"] http://localhost:18473/admin/subscribers
 HTTP/1.1 303 See Other
 Location: /admin/subscribers
-Set-Cookie: messages=VGhlIHZhbHVlIG9mIHN1YnNjcmliZXJzIHdhcyBjaGFuZ2VkIHN1Y2Nlc3NmdWxseS4.cl4O2aCwhhPaazu0x14fV84lmUK7uvwlhIdo3NAnwfI; Path=/; HttpOnly; SameSite=Lax
+Set-Cookie: messages=VGhlIHZhbHVlIG9mIHN1YnNjcmliZXJzIHdhcyBjaGFuZ2VkIHN1Y2Nlc3NmdWxseS4....; Path=/; HttpOnly; SameSite=Lax
 
 
 == -b out/serve_admin.jar -c out/serve_admin.jar http://localhost:18473/admin/subscribers

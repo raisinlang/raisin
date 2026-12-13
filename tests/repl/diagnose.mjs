@@ -5,7 +5,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileStar, defaultCompiler } from "../../host/wasmcache.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { diagnosticRange, Session } from "../../host/repl_core.mjs";
 
 // what a diagnostic at the "^" is about
@@ -39,7 +39,7 @@ const session = new Session({
   writeFile: (p, data) => files.set(p, data),
   out: () => {},
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), ["--recursion"], compilerBytes)),
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS, compilerBytes)),
 });
 // the marks of a line typed now: [line of the input, text marked, message]
 // (null: it can't tell, the input doesn't parse yet)

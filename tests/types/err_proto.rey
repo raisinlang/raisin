@@ -35,3 +35,4 @@ w = p3.Node(inner = {"y": 1}, kids = [{"nam": "k"}])
 both = p3.Scalars({"i32": 1}, s = "x")
 r.colors = ["RED", "PURPLE"]
 mp.b2c = {True: 9}
+# option:starlarkcompat (written for the checker without contagious None)

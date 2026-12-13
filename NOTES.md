@@ -86,7 +86,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.rey, three servers
     tests/types/          tests of the type checker: programs with their
-                          expected inferred types (.reyt) or diagnostics
+                          expected inferred types (.reyt.expected) or diagnostics
                           (.err) (tests/types.sh)
     EXTENSIONS.md         features beyond starlark-go, one section each
     PRECEDENCE.md         operator precedence, as the type checker has it
@@ -312,8 +312,8 @@ has warmed up the compiler.
   are top-level for/if, while and recursion; `_` is exempt (compiler
   --repl). `node host/repl.mjs --globalreassign --recursion` passes the
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
-  (to the compiler and the type checker). By default it adds
-  `--contagiousnone` (unless `--starlarkcompat`) and type checks each
+  (to the compiler and the type checker). Contagious None is on unless
+  `--starlarkcompat`, as everywhere, and by default it type checks each
   input (`.check on`; `--nocheck` turns that off, but for a session with
   reactive variables, which is always checked); an unknown option
   prints the comment at the top of host/repl.mjs.

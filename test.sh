@@ -108,7 +108,7 @@ n=0
 for f in lib/*.rey compiler/*.rey compiler/ext/*.rey typecheck/*.rey tests/*.rey tests/runtime/*.rey tests/selfhost/*.rey examples/*.rey; do
   # Files in tests/compile_errors fail to lex/parse: both must fail alike.
   s1=0; bin/raisinhost --recursion out/frontend.rey "$f" > out/fe.expect 2> out/fe.experr || s1=1
-  s2=0; node host/run.mjs --recursion out/frontend.rey -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
+  s2=0; node host/run.mjs --recursion --starlarkcompat out/frontend.rey -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
   if cmp -s out/fe.expect out/fe.got && [ $s1 = $s2 ]; then
     n=$((n+1))
   else
@@ -124,10 +124,11 @@ echo "frontend self-test: $n files parsed identically by interpreted and compile
 # compiler must emit the same bytes (or the same compile error) for every
 # test program as the interpreted one. (So the tests above, run with the
 # compiler host/run.mjs builds, i.e. stage1, hold for both compilers.)
-# (the compiler is recursive: it is compiled with --recursion)
-bin/raisinhost --recursion compiler/main.rey --recursion compiler/main.rey out/stage1.wasm
-node host/run.mjs out/stage1.wasm -- --recursion compiler/main.rey out/stage2.wasm
-node host/run.mjs out/stage2.wasm -- --recursion compiler/main.rey out/stage3.wasm
+# (the compiler is recursive, and plain Starlark that compares with None:
+# it is compiled with --recursion --starlarkcompat)
+bin/raisinhost --recursion compiler/main.rey --recursion --starlarkcompat compiler/main.rey out/stage1.wasm
+node host/run.mjs out/stage1.wasm -- --recursion --starlarkcompat compiler/main.rey out/stage2.wasm
+node host/run.mjs out/stage2.wasm -- --recursion --starlarkcompat compiler/main.rey out/stage3.wasm
 if cmp -s out/stage1.wasm out/stage2.wasm && cmp -s out/stage2.wasm out/stage3.wasm; then
   echo "bootstrap: fixpoint reached, stage1 == stage2 == stage3 ($(wc -c < out/stage1.wasm | tr -d ' ') bytes)"
 else
@@ -136,7 +137,8 @@ fi
 n=0
 nerr=0
 for src in tests/compile/*.rey tests/compile_errors/*.rey tests/extensions/*.rey; do
-  gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
+  gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
+  case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
   s1=0; bin/raisinhost --recursion compiler/main.rey $gr "$src" out/bs_interp.wasm 2> out/bs_interp.err || s1=1
   s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" out/bs_self.wasm 2> out/bs_self.err || s2=1
   if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s out/bs_interp.wasm out/bs_self.wasm; then

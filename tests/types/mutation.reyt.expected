@@ -1,0 +1,30 @@
+# Types inferred from mutation.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in mutation.reytx instead.
+
+def build(n: int) -> tuple[list[int], dict[int, list[int]]]:
+    xs: list[int]
+    i: int
+    groups: dict[int, list[int]]
+    x: int
+def fill(out: list[int], n: int) -> list[int]:
+    i: int
+def add[T: Add[U, T], U](n: T, step: U) -> T
+def sorted_copy[X: Iterable[int]](xs: X) -> list[int]:
+    ys: list[int]
+log: list[str]
+n: int
+built: tuple[list[int], dict[int, list[int]]]
+filled: list[int]
+total: int
+copied: list[int]
+loaded: list[int]
+made: list[int]
+squares: list[int]
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+built_error: list[struct[id: int, built_id: int | None, trigger: str, field: str, value: None]]
+filled_error: list[struct[id: int, filled_id: int | None, trigger: str, field: str, value: None]]
+total_error: list[struct[id: int, total_id: int | None, trigger: str, field: str, value: None]]
+copied_error: list[struct[id: int, copied_id: int | None, trigger: str, field: str, value: None]]
+loaded_error: list[struct[id: int, loaded_id: int | None, trigger: str, field: str, value: None]]
+made_error: list[struct[id: int, made_id: int | None, trigger: str, field: str, value: None]]
+squares_error: list[struct[id: int, squares_id: int | None, trigger: str, field: str, value: None]]

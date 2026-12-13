@@ -1,6 +1,6 @@
 // repl.mjs — an interactive Starlark session on top of the compiler.
 //
-//   node host/repl.mjs [--check | --nocheck] [--contagiousnone | --starlarkcompat]
+//   node host/repl.mjs [--check | --nocheck] [--starlarkcompat]
 //                       [--globalreassign] [--globalredefine] [--recursion]
 //                       [--descriptor_set=FILE] [compiler.wasm]
 //                       (default: compiler/main.rey, compiled when needed
@@ -11,10 +11,10 @@
 // --nocheck: inputs are not checked until `.check on`, but for those of a
 // session with reactive variables, which always are (as host/run.mjs
 // checks a program with reactive variables).
-// --contagiousnone (the default) and --starlarkcompat: the "contagious
-// None" extension (EXTENSIONS.md), on or off in the whole session (off,
-// the session can't have reactive variables). --starlarkcompat also lets
-// definitions hold expression statements with no effect (compiler/main.rey).
+// --starlarkcompat: the "contagious None" extension (EXTENSIONS.md), on
+// otherwise, is off in the whole session (which then can't have reactive
+// variables), and expression statements with no effect are allowed
+// (compiler/main.rey).
 // Otherwise the session is compiled in starlark-go's default dialect, as
 // files are: no rebinding a top-level name in a later input (but `_`), no
 // while loops, no if/for at top level, no recursion; the other flags turn
@@ -85,11 +85,11 @@ import { createInterface } from "node:readline";
 import { MessageChannel, Worker } from "node:worker_threads";
 import { loadModule } from "./wasmhost.mjs";
 import { fileURLToPath } from "node:url";
-import { compileStar, defaultCompiler } from "./wasmcache.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "./wasmcache.mjs";
 import { pastedInput, Session } from "./repl_core.mjs";
 
 const args = process.argv.slice(2);
-const DIALECT_FLAGS = new Set(["--globalreassign", "--globalredefine", "--recursion", "--contagiousnone", "--starlarkcompat"]);
+const DIALECT_FLAGS = new Set(["--globalreassign", "--globalredefine", "--recursion", "--starlarkcompat"]);
 const CHECK_FLAGS = new Set(["--check", "--nocheck"]);
 const isOption = (a) => a.startsWith("-") && a !== "-";
 const known = (a) => DIALECT_FLAGS.has(a) || CHECK_FLAGS.has(a) || a.startsWith("--descriptor_set=");
@@ -102,8 +102,6 @@ if (args.some((a) => isOption(a) && !known(a))) {
   process.exit(help ? 0 : 2);
 }
 const dialectFlags = args.filter((a) => DIALECT_FLAGS.has(a));
-// contagious None by default
-if (!dialectFlags.includes("--starlarkcompat") && !dialectFlags.includes("--contagiousnone")) dialectFlags.push("--contagiousnone");
 const checking = args.filter((a) => CHECK_FLAGS.has(a)).pop() !== "--nocheck";
 const descriptorSet = args.filter((a) => a.startsWith("--descriptor_set=")).map((a) => a.slice("--descriptor_set=".length)).pop();
 const otherArgs = args.filter((a) => !known(a));
@@ -215,7 +213,7 @@ const session = new Session({
     process.stdout.write(`\x1b[${rows}A\r\x1b[J` + held.split("\n").map((l, i) => (i ? "... " : ">>> ") + l + "\n").join(""));
   },
   // the type checker, compiled by the compiler the REPL uses
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.rey", import.meta.url)), ["--recursion"],
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.rey", import.meta.url)), TOOL_FLAGS,
     otherArgs[0] !== undefined ? readFileSync(compilerPath) : null)),
 });
 session.checking = checking; // --check (the default) or --nocheck

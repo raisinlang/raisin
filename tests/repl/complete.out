@@ -5,7 +5,7 @@
 "print(box.na" @10: name: str
 "x = 1 + box." @12: width: int | height: int | name: str
 "sizes.get(\"k\")." @15: append: (x: int) -> None | clear: () -> None | extend: (x: X) -> None | index: (x: int, start: int | None = ..., end: int | None = ...) -> int | insert: (i: int, x: int) -> None | pop: (i: int = ...) -> int | remove: (x: int) -> None
-"\"x\".st" @4: startswith: (prefix: Any, start: int | None = ..., end: int | None = ...) -> bool | strip: (chars: str | None = ...) -> str
+"\"x\".st" @4: startswith: (prefix: Any | None, start: int | None = ..., end: int | None = ...) -> bool | strip: (chars: str | None = ...) -> str
 ".type box.h" @10: height: int
 "bo" @0: bool | box | boxes
 "ar" @0: area | argv

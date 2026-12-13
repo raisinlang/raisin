@@ -1,0 +1,15 @@
+# Types inferred from contagious_containers.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in contagious_containers.reytx instead.
+
+def defaulted(k: str) -> dict[str, int | None]:
+    d: dict[str, int | None]
+    v: int | None
+def updated[T](e: dict[T, int], k: T) -> dict[str, int | None]:
+    d: dict[str, int | None]
+def put[T: HasAttr["update", (U) -> V], U, V](d: T, x: U) -> T
+def put_maybe[T](e: dict[T, int], k: T) -> dict[str, int | None]
+def unioned[T](e: dict[T, int], k: T) -> set[int]:
+    s: set[int]
+def made[T](e: dict[T, int], k: T) -> bytes | None
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

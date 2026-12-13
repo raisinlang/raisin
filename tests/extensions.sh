@@ -8,9 +8,8 @@
 # A test whose first line is "# error: <text>" must instead fail to compile
 # with a message containing <text>. One with a line "# status: N" must
 # exit with status N (a startup that fails: 1).
-# A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion",
-# "# option:contagiousnone" or "# option:starlarkcompat" is
-# compiled with that option. One with a line "# option:unchecked" has
+# A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion"
+# or "# option:starlarkcompat" is compiled with that option. One with a line "# option:unchecked" has
 # type errors (host/run.mjs checks a program with reactive variables
 # first, and doesn't run one with errors): it tests what the run time
 # does with such a program, and its compiled Wasm is run (tests/wasm_of.mjs). A test with a line "# skip:globalreassign" is
@@ -24,7 +23,7 @@ for src in tests/extensions/*.rey; do
   name=$(basename "$src" .rey)
   case " $RUNFLAGS " in *" --globalreassign "*) grep -q '^# skip:globalreassign' "$src" && continue;; esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
-  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone')$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')"
+  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')"
   prog=$src
   grep -q '^# option:unchecked' "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $opts)
   if [ -n "$want" ]; then

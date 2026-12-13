@@ -9,10 +9,9 @@
 #   x is None, x is not None                                # True or False
 #   provenance(x)      # [("literal", "None", "prog.rey", 1, 5), ...]
 #
-# On by default in programs with reactive variables (ext/reactive.rey),
-# else off; the compiler options --contagiousnone and --starlarkcompat
-# say otherwise (mc["contagious_none"]: True, False, or None for the
-# default).
+# On in every program but one compiled with --starlarkcompat
+# (mc["contagious_none"]), which can't have reactive variables
+# (ext/reactive.rey).
 #
 # Two things, both only in the user's modules (the prelude is compiled as
 # ever, so builtins written in Starlark keep their meaning):
@@ -190,9 +189,7 @@ def _present(mc):
 def transform(cg, mc):
     """Decide whether the extension is on, and if so mark the user's
     modules (see the top of the file)."""
-    on = mc.get("contagious_none")
-    if on == None:
-        on = mc["ext"].get("reactive", False)
+    on = mc["contagious_none"]
     mc["ext"]["none"] = on
     mc["ext"]["none_lazy"] = {}
     mc["ext"]["none_comps"] = []  # the comprehensions being compiled: their locals for a None met

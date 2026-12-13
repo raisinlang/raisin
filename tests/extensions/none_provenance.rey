@@ -1,4 +1,4 @@
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 # Where a None comes from (EXTENSIONS.md, contagious None): provenance(x)
 # lists what it passed through, oldest first, as (kind, id, file, line,
 # col): where it started, then each place it spread: functions it was
