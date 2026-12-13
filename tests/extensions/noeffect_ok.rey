@@ -1,0 +1,10 @@
+"""A docstring (a string first in a module or a def) is no expression
+statement with no effect; one with a call in it has one."""
+
+def f(x):
+    """Doubled."""
+    x == 1 or print("not 1:", x)
+    [print(i) for i in range(x)]
+    return x * 2
+
+print(f(2))

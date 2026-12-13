@@ -6,8 +6,8 @@ list[str]
 [**R](r: struct[**R]) -> struct[id: int, **R]
 [X: Sized](x: X) -> int
 int
-"text"
-str
+text
+int
 <input ?>:1:4: error: struct has no field 'depth'; it has 'width', 'height', 'name'
       | box.depth
       |    ^
@@ -20,7 +20,7 @@ str
 <input ?>:2:1: got end of file, want ')'
 def area[T: Mul[U, V], U, V, **R](shape: struct[width: T, height: U, **R]) -> V
 box: struct[width: int, height: int, name: str]
-_: str
+_: int
 type checking of inputs is off
 Traceback (most recent call last):
   <input 5>:1:5: in <toplevel>

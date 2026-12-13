@@ -136,7 +136,7 @@ fi
 n=0
 nerr=0
 for src in tests/compile/*.rey tests/compile_errors/*.rey tests/extensions/*.rey; do
-  gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone' || true)$(grep -q '^# option:nocontagiousnone' "$src" && printf ' --nocontagiousnone' || true)"
+  gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:contagiousnone' "$src" && printf ' --contagiousnone' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
   s1=0; bin/raisinhost --recursion compiler/main.rey $gr "$src" out/bs_interp.wasm 2> out/bs_interp.err || s1=1
   s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" out/bs_self.wasm 2> out/bs_self.err || s2=1
   if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s out/bs_interp.wasm out/bs_self.wasm; then

@@ -19,9 +19,9 @@
 // text} asks for those of the line being typed, answered with
 // {type: "checked", id, marks};
 // {type: "clear"} instead for .reset (the screen is cleared too),
-// {type: "out" | "err", text}, {type: "prompt", more, accepted} after each
-// line (accepted: the number of the input it completed, if the session
-// kept it, else null),
+// {type: "out" | "err", text}, {type: "prompt", more, accepted, src} after
+// each line (accepted: the number of the input it completed, if the session
+// kept it, else null; src: that input as the session holds it, else null),
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
@@ -188,7 +188,7 @@ onmessage = ({ data: m }) => {
           post({ type: "echo", text: ">>> " + m.line + "\n", marks: null });
           post({ type: "err", text: edit[1] ? `there is no input ${edit[1]} in the session (.history lists them)\n` : "usage: .edit N (the input's number, as .history shows it)\n" });
         } else post({ type: "source", num, src });
-        post({ type: "prompt", more: false, indent: "", accepted: null });
+        post({ type: "prompt", more: false, indent: "", accepted: null, src: null });
         return;
       }
       const lastNum = session?.inputNum ?? 0;
@@ -213,7 +213,9 @@ onmessage = ({ data: m }) => {
       if (r === "quit") post({ type: "out", text: "(nothing to quit in a web page: .reset starts over)\n" });
       const last = session?.history.at(-1);
       const accepted = r !== "more" && last && last.num > lastNum ? last.num : null;
-      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted });
+      // (and the input as the session holds it, which may differ from what
+      // was typed: `x` is held as `print(x)`; the page shows that)
+      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted, src: accepted ? session.source(accepted) : null });
     });
   }
 };

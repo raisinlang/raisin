@@ -303,14 +303,17 @@ was already printed is shown. Sound because Starlark is deterministic and
 hermetic (read_file/write_file are replayed too). ~50 ms per input once V8
 has warmed up the compiler.
 
-- Bare expressions print their repr (unless None) and set `_`.
+- A bare expression with no effect (no call in it) is taken as
+  `print(expr)`, and the session holds it so (.history shows it), since
+  the compiler rejects such a statement (EXTENSIONS.md); one with a call
+  prints its repr (unless None) and sets `_`.
 - The session is one file in the default dialect, so rebinding a
   top-level name in a later input is an error, as within a file, and so
   are top-level for/if, while and recursion; `_` is exempt (compiler
   --repl). `node host/repl.mjs --globalreassign --recursion` passes the
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
   (to the compiler and the type checker). By default it adds
-  `--contagiousnone` (unless `--nocontagiousnone`) and type checks each
+  `--contagiousnone` (unless `--starlarkcompat`) and type checks each
   input (`.check on`; `--nocheck` turns that off, but for a session with
   reactive variables, which is always checked); an unknown option
   prints the comment at the top of host/repl.mjs.

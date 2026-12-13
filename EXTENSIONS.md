@@ -92,6 +92,32 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   back with it (below). Tests: tests/extensions/unrepr.rey,
   unrepr_err.rey.
 
+## Expression statements with no effect
+
+starlark-go accepts an expression statement whatever it is; here one must
+have an effect, which only a call can have: `x == 1` alone is a mistake
+(an assertion that asserts nothing, or `=` mistyped), and is a compile
+error, "this expression has no effect: use its value, or print it
+(--starlarkcompat allows it)", at the expression.
+
+- An expression has an effect if there is a call anywhere in it
+  (`x == 1 or fail("...")`, `[print(i) for i in xs]`), even in a lambda.
+- A docstring is allowed: a string literal first in a module or a def.
+- `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
+  bin/raisinserve) allows them, as starlark-go does; it also turns
+  contagious None off (below). tests/upstream/ runs starlark-go's tests
+  with it, and a differential test in tests/compile/ or tests/errors/ with
+  a line `# option:starlarkcompat` is compiled with it.
+- In the REPL, an expression input with no effect is taken as
+  `print(expr)` (`x + 1` prints what `print(x + 1)` does), and that is the
+  input the session holds: `.history` and the browser REPL show it, and
+  errors point into it. An expression with a call is echoed as in Python
+  (its repr, unless None, saved in `_`). host/repl_core.mjs tells calls
+  apart by its own scan (hasCall), as the compiler does by the parse.
+- Code: check_effects in compiler/codegen.rey, on each module as it is
+  parsed (discover), before any extension rewrites it.
+- Tests: tests/extensions/noeffect_*.rey.
+
 ## Reactive variables
 
     load("shapes.rey", "area")
@@ -616,7 +642,7 @@ standard input.
     add. Lone struct blocks and plain reactive variables
     are held to the same rule. This needs contagious None (the default in
     a reactive program: only there is a None something that went wrong;
-    with `--nocontagiousnone` a None field is a value like any other).
+    with `--starlarkcompat` a None field is a value like any other).
   - Input that doesn't fit (with contagious None): a value given on
     standard input (or in the REPL, or by bin/raisinserve: a form, a gRPC
     request) may not have a None inside it, an element, a dict's key or
@@ -1179,7 +1205,7 @@ standard input.
   that carries the error. A definition that gets a None it doesn't allow
   (`... ?? None`) makes the update fail as a whole: see "Errors in a
   reactive program" and "Atomic updates" below. With
-  `--nocontagiousnone` an error ends the update instead: it is reported
+  `--starlarkcompat` an error ends the update instead: it is reported
   with a traceback on stderr (the frame of the definition or statement
   shows as `<toplevel>`), every reactive variable gets back its value
   from before the line, and the program carries on with the next line;
@@ -1388,7 +1414,7 @@ comes from; and in a reactive program, every error becomes such a None
 ### Errors in a reactive program
 
 Contagious None is on in every program with reactive variables, and they
-need it: compiling one with `--nocontagiousnone` is an error ("reactive
+need it: compiling one with `--starlarkcompat` is an error ("reactive
 variables need contagious None"). Without contagious None a program is
 plain Starlark. The rules below are for a reactive program.
 
@@ -1567,11 +1593,12 @@ nothing would be reported.
 ### The rest
 
 - Activation: on by default in a program with reactive variables (above),
-  off in any other. The compiler options `--contagiousnone` and
-  `--nocontagiousnone` (compiler/main.rey, host/run.mjs, host/repl.mjs; a
-  checkbox in the browser REPL) turn it on or off whatever the program
-  has; host/repl.mjs passes `--contagiousnone` unless given
-  `--nocontagiousnone`. It applies to the whole program: the main file and the modules it
+  off in any other. The compiler option `--contagiousnone`
+  (compiler/main.rey, host/run.mjs, host/repl.mjs; a checkbox in the
+  browser REPL) turns it on whatever the program has, and
+  `--starlarkcompat` (which also allows expression statements with no
+  effect, above) off; the two can't go together. host/repl.mjs passes
+  `--contagiousnone` unless given `--starlarkcompat`. It applies to the whole program: the main file and the modules it
   loads. Off, None is starlark-go's and `provenance` is undefined.
 - Contagion: the result of an operation with a None operand is that None
   (the first one, left to right; the operands are all evaluated, and the
@@ -1854,11 +1881,11 @@ nothing would be reported.
   (the default, with reactive variables and standard input),
   none_nested.rey (None inside containers), none_reactive_errors.rey
   (errors during updates, with their tracebacks in the .err file),
-  none_reactive_off.rey (`--nocontagiousnone`), none_err_provenance.rey,
+  none_reactive_off.rey (`--starlarkcompat`), none_err_provenance.rey,
   none_err_literal_*.rey (None written out as an operand: the compile
   errors), coalesce.rey (`??` without contagious None);
   tests take the options from `# option:contagiousnone` /
-  `# option:nocontagiousnone` lines.
+  `# option:starlarkcompat` lines.
 
 ## The coalescing operator `??`
 
@@ -2035,7 +2062,7 @@ types (but see None below) and no classes; types are structural.
   (With contagious None, below, comparing with None is an error instead,
   and `x or y` doesn't drop x's None.)
 - **Fallible operations** (with contagious None: on in a program with
-  reactive variables, else as `--contagiousnone` / `--nocontagiousnone`
+  reactive variables, else as `--contagiousnone` / `--starlarkcompat`
   say, which the REPL passes from its dialect): an operation that can fail
   on values of the right types gives None there, so its type is `T |
   None`: `/`, `//` and `%` (unless by a nonzero number written out, or
@@ -2743,7 +2770,7 @@ reads no other becomes a line of the program's standard input.
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
   (host/run.mjs's: the data is back after a restart; the journal also
   holds the counter's lines), and the compiler's
-  `--nocontagiousnone`, `--contagiousnone`, `--globalreassign`,
+  `--starlarkcompat`, `--contagiousnone`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
   one with users, as Django's auth does. examples/tasks/ is one:

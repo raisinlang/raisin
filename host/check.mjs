@@ -94,7 +94,7 @@ function stamp(path) {
  * runChecker's.
  */
 export function checkProgram(file, bytes, flags, forms = null) {
-  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--contagiousnone" || f === "--nocontagiousnone"),
+  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--contagiousnone" || f === "--starlarkcompat"),
     ...(forms == null ? [] : formOptions(forms))];
   const header = readHeader(Buffer.from(bytes));
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");

@@ -10,7 +10,7 @@
 #   provenance(x)      # [("literal", "None", "prog.rey", 1, 5), ...]
 #
 # On by default in programs with reactive variables (ext/reactive.rey),
-# else off; the compiler options --contagiousnone and --nocontagiousnone
+# else off; the compiler options --contagiousnone and --starlarkcompat
 # say otherwise (mc["contagious_none"]: True, False, or None for the
 # default).
 #

@@ -39,7 +39,7 @@ assert.deepEqual(session.history.map((c) => c.num), [1, 2, 3, 4]);
 let r = await session.edit(1, "def f(x):\n    return x * 3\n");
 assert.ok(r.ok, r.error);
 assert.deepEqual(r.transcript.map((t) => [t.num, t.src]),
-  [[1, "def f(x):\n    return x * 3"], [2, "f(3)"], [3, "y = f(10)"], [4, "y"]]);
+  [[1, "def f(x):\n    return x * 3"], [2, "f(3)"], [3, "y = f(10)"], [4, "print(y)"]]);
 assert.deepEqual(outs(r.transcript), ["", "9\n", "", "30\n"]);
 assert.equal(session.printed, "9\n30\n");
 assert.equal(session.source(1), "def f(x):\n    return x * 3");
@@ -96,7 +96,7 @@ assert.equal(shown, "b = 15\n15\n");
 r = await session.edit(2, "b : a + 100");
 assert.ok(r.ok, r.error);
 assert.deepEqual(r.transcript.map((t) => [t.src, t.out]),
-  [["a : 1", ""], ["b : a + 100", ""], ["a : 5", "b = 105\n"], ["b", "105\n"]]);
+  [["a : 1", ""], ["b : a + 100", ""], ["a : 5", "b = 105\n"], ["print(b)", "105\n"]]);
 r = await session.edit(3, "a : 7");
 assert.ok(r.ok, r.error);
 assert.deepEqual(outs(r.transcript), ["", "", "b = 107\n", "107\n"]);

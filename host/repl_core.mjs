@@ -135,6 +135,45 @@ function checkedCode(src, num) {
     : { num, code: `_ = (\n${src}\n)`, offset: 1 };
 }
 
+// Whether the expression src has a call in it (outside strings and
+// comments): a "(" after a name (not a keyword), a ")" or a "]". An
+// expression statement without one has no effect, which the compiler
+// rejects (compiler/codegen.rey, check_effects), and the REPL prints it
+// (printCode).
+const NOT_CALLEES = new Set(["and", "or", "not", "in", "is", "if", "else", "for", "lambda", "return"]);
+function hasCall(src) {
+  let quote = null, prev = "";
+  for (let i = 0; i < src.length; i++) {
+    const c = src[i];
+    if (quote) {
+      if (c === "\\") { i++; continue; }
+      if (src.startsWith(quote, i)) { i += quote.length - 1; quote = null; prev = '"'; }
+      continue;
+    }
+    if (c === "#") { while (i + 1 < src.length && src[i + 1] !== "\n") i++; continue; }
+    if (c === '"' || c === "'") { quote = src.startsWith(c.repeat(3), i) ? c.repeat(3) : c; i += quote.length - 1; continue; }
+    if (/\s/.test(c)) continue;
+    if (/[A-Za-z_0-9]/.test(c)) {
+      const word = /^[A-Za-z_0-9]+/.exec(src.slice(i))[0];
+      i += word.length - 1;
+      prev = /^[0-9]/.test(word) || NOT_CALLEES.has(word) ? "0" : "name";
+      continue;
+    }
+    if (c === "(" && (prev === "name" || prev === ")" || prev === "]")) return true;
+    prev = c;
+  }
+  return false;
+}
+
+// An expression with no effect as the REPL runs it: printed. (A ")" after
+// a comment on the last line goes on a line of its own.)
+function printCode(src) {
+  const text = src.replace(/\s+$/, "");
+  const last = text.slice(text.lastIndexOf("\n") + 1);
+  const end = commentAt(last);
+  return end !== null && end < last.length ? `print(${text}\n)` : `print(${text})`;
+}
+
 function looksLikeStatement(src) {
   const word = /^\s*([A-Za-z_]\w*)/.exec(src);
   if (word && STATEMENT_KEYWORDS.has(word[1])) return true;
@@ -757,7 +796,7 @@ function callAt(s, at) {
 /**
  * A REPL session.
  *   compiler      the compiler (a WebAssembly.Module)
- *   dialectFlags  compiler options (--globalreassign, --globalredefine, --recursion, --contagiousnone, --nocontagiousnone)
+ *   dialectFlags  compiler options (--globalreassign, --globalredefine, --recursion, --contagiousnone, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
  *                 for the compiler and the type checker
@@ -779,6 +818,9 @@ function callAt(s, at) {
  *                 its stdout first), files read with readFile and none
  *                 written. A promise of {status, stdout, err}. Without it,
  *                 the program runs here, before .snapshot returns.
+ *   onHeld(typed, held) (optional): called before an input runs as other
+ *                 text than was typed (an expression with no effect,
+ *                 `x`, runs as `print(x)`), to show that instead
  *   onChange()    (optional): called when the inputs accepted change, e.g.
  *                 to save journal() (web/: in the browser's localStorage)
  *   checker()     (optional): the type checker (typecheck/main.rey
@@ -1256,6 +1298,7 @@ export class Session {
       asUpdate = false; // (the program ignored the line) a redefinition
     }
     const candidates = this.candidates(src, num, history, asUpdate);
+    if (!candidates[0].update && candidates[0].src !== src) this.onHeld?.(src, candidates[0].src);
 
     if (this.checksAll(history, src) && !candidates[0].update) {
       // .check on (or reactive variables): an input with type errors is
@@ -1285,20 +1328,26 @@ export class Session {
   // other reactive variable, always a new value, sent to the program as
   // standard input. If it reads others, never: with --globalreassign it is
   // a redefinition of x, else an error (standard input's, which says why).
-  // Else an expression (printed), an expression reading reactive variables
-  // (printed once), or statements.
+  // Else an expression with no effect (no call in it): `print(expr)`,
+  // which is then the input as the session holds it (.history shows it);
+  // another expression (printed, and saved in `_`), an expression reading
+  // reactive variables (printed once), or statements.
   candidates(src, num, history, asUpdate) {
     const line = updateLine(src);
     const redefine = this.dialectFlags.includes("--globalreassign");
+    const why = !this.dialectFlags.includes("--starlarkcompat");
     const candidates = [];
     if (asUpdate) candidates.push({ src: line, typed: src, num, update: true });
     if (asUpdate && !redefine) {
       // (only the update)
+    } else if (!asUpdate && !looksLikeStatement(src) && !reactiveDefs(src).length && !hasCall(src)) {
+      const printed = printCode(src);
+      return [{ src: printed, num, ...statementCode(printed, num, reactiveNames(history), echoedNames(history), why) }];
     } else if (!asUpdate && !looksLikeStatement(src)) {
       candidates.push({ src, num, ...echoCode(src) });
       candidates.push({ src, num, ...onceCode(src, num) });
     }
-    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), !this.dialectFlags.includes("--nocontagiousnone")) });
+    if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), why) });
     return candidates;
   }
 

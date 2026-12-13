@@ -1,3 +1,4 @@
+# option:starlarkcompat
 f = proto.file("p3.proto")
 m = f.Scalars()
 m < m

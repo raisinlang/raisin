@@ -629,7 +629,7 @@ def transform(cg, mc):
         return
     if mc["contagious_none"] == False:
         first_r = [s for s in stmts if s["kind"] == "reactive"][0]
-        _err(main, first_r["pos"], "reactive variables need contagious None: a program with reactive variables can't be compiled with --nocontagiousnone")
+        _err(main, first_r["pos"], "reactive variables need contagious None: a program with reactive variables can't be compiled with --starlarkcompat")
     mc["ext"]["reactive"] = True
     # write_file is an effect: held till the transaction succeeds, and
     # given an unhandled None, it fails it (_r_write_file)

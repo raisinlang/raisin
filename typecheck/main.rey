@@ -330,7 +330,7 @@ def main():
             forms.append(a[len("--form="):])
         elif a == "--reactive_only":
             reactive_only = True
-        elif a == "--contagiousnone" or a == "--nocontagiousnone":
+        elif a == "--contagiousnone" or a == "--starlarkcompat":
             contagious = a == "--contagiousnone"
         elif a.startswith("--"):
             fail("typecheck: unknown option " + a)

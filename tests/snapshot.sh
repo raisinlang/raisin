@@ -21,7 +21,7 @@ state() { tail -n +2 "$1.snapshot"; } # (the first line says which segments it h
 
 check() { # check <program> <input> <restart after line N>
   src=$1 in=$2 n=$3 name=$(basename "$1" .rey)
-  flags="$(grep -q '^# option:nocontagiousnone' "$src" && printf -- ' --nocontagiousnone')"
+  flags="$(grep -q '^# option:starlarkcompat' "$src" && printf -- ' --starlarkcompat')"
   rm -f $d/$name.*
   prog=$src popts="$RUNFLAGS $flags"
   if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)

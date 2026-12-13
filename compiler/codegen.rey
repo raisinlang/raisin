@@ -1795,6 +1795,9 @@ def discover(mc, path, src):
     ids in discovery order (main = 0); mc["order"] lists them with
     dependencies first."""
     stmts = parse_file(src, path)
+    if not mc["starlarkcompat"]:
+        mc["file"] = path
+        check_effects(mc, stmts)
     mod = {"id": len(mc["mods"]), "path": path, "stmts": stmts, "funcs": {}, "globals": {}, "aliases": {}, "loading": True}
     mc["mods"].append(mod)
     mc["modpath"][path] = mod
@@ -1811,6 +1814,38 @@ def discover(mc, path, src):
     mod["loading"] = False
     mc["order"].append(mod)
     return mod
+
+def has_call(x):
+    """Whether the expression x (a parsed node) has a call in it."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "call":
+            return True
+        for v in x.values():
+            if has_call(v):
+                return True
+    elif t == "list" or t == "tuple":
+        for v in x:
+            if has_call(v):
+                return True
+    return False
+
+def check_effects(mc, stmts):
+    """Without --starlarkcompat: an expression statement must have an
+    effect, which only a call can have (`x == 1` alone is a mistake, not a
+    test), but for a docstring: a string first in a module or def."""
+    for i, s in enumerate(stmts):
+        k = s["kind"]
+        if k == "expr":
+            if not has_call(s["x"]) and not (i == 0 and s["x"]["kind"] == "string"):
+                cerr(mc, s["pos"], "this expression has no effect: use its value, or print it (--starlarkcompat allows it)")
+        elif k == "def":
+            check_effects(mc, s["body"])
+        elif k == "for" or k == "while":
+            check_effects(mc, s["body"])
+        elif k == "if":
+            check_effects(mc, s["body"])
+            check_effects(mc, s["else_"])
 
 def check_loads(mc, stmts, within):
     """starlark-go's resolver checks of load statements, in source order:
@@ -2160,11 +2195,15 @@ def add_prelude(mc):
     mc["order"] = [mod] + mc["order"]
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    contagious_none = None, globalredefine = False):
+                    contagious_none = None, globalredefine = False, starlarkcompat = False):
     mc = {
         # the "contagious None" extension (ext/none.rey): True, False, or
-        # None for its default (on in programs with reactive variables)
-        "contagious_none": contagious_none,
+        # None for its default (on in programs with reactive variables);
+        # always off with --starlarkcompat
+        "contagious_none": False if starlarkcompat else contagious_none,
+        # --starlarkcompat: expression statements with no effect allowed
+        # (check_effects)
+        "starlarkcompat": starlarkcompat,
         "m": None,  # the Wasm module, created after parsing (below)
         "test": test,  # test-only builtins visible (TEST_BUILTINS)
         "globalreassign": globalreassign or globalredefine,  # starlark-go's GlobalReassign option
@@ -2279,7 +2318,7 @@ def debug_section(mc):
     return list(text.elem_ords())
 
 def compile(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-            contagious_none = None, globalredefine = False):
+            contagious_none = None, globalredefine = False, starlarkcompat = False):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to Wasm bytes (a list of ints). test: make the test-only
     builtins (TEST_BUILTINS) visible. descriptor_set: the contents of a
@@ -2292,8 +2331,11 @@ def compile(src, filename, test = False, descriptor_set = None, globalreassign =
     functions may call themselves, directly or not (recursion.rey).
     contagious_none: the "contagious None" extension (EXTENSIONS.md): True
     or False, or None for its default (on in programs with reactive
-    variables). globalredefine:
+    variables). starlarkcompat: accept what starlark-go does that raisin
+    otherwise doesn't: contagious None off (whatever contagious_none
+    says), and expression statements with no effect allowed
+    (check_effects). globalredefine:
     globalreassign, and top-level functions may be bound again too (by
     another def, an assignment or a load), as starlark-go's
     AllowGlobalReassign lets them."""
-    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, contagious_none, globalredefine))
+    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, contagious_none, globalredefine, starlarkcompat))

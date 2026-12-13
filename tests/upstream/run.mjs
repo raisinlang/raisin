@@ -13,7 +13,7 @@
 //   reference  bin/upstreamhost -options=raisin: starlark-go with
 //              raisin's dialect for the options the chunk names, and
 //              raisin's predeclared names, i.e. what raisin should do.
-//   raisin   compiled and run by `node host/run.mjs --test $RUNFLAGS`
+//   raisin   compiled and run by `node host/run.mjs --test --starlarkcompat $RUNFLAGS`
 //              (syntax/testdata chunks: parsed by tests/upstream/parse_only.rey)
 //
 // Verdict per chunk:
@@ -328,7 +328,7 @@ async function runChunk(job) {
       ...(/option:(globalreassign|while|toplevelcontrol)/.test(chunk.src) ? ["--globalreassign"] : []),
       ...(/option:recursion/.test(chunk.src) ? ["--recursion"] : []),
     ];
-    const flags = [...RUNFLAGS, "--test", ...reassign, ...fds.map((f) => `--descriptor_set=${f}`)];
+    const flags = [...RUNFLAGS, "--test", "--starlarkcompat", ...reassign, ...fds.map((f) => `--descriptor_set=${f}`)];
     sw = await run("node", [join(ROOT, "host/run.mjs"), "--compile", ...flags, src], ROOT);
     if (sw.code !== 0) {
       // a compile error: "file:line:col: msg"

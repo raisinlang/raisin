@@ -331,6 +331,7 @@ function start(note) {
       if (!m.more) {
         // (the lines of an input the session kept can be edited)
         if (m.accepted) {
+          if (m.src) showHeld(m.src);
           for (const { span, entry } of echoes) setNum(span, entry, m.accepted);
           saveScreenSoon();
         }
@@ -574,6 +575,22 @@ for (const b of document.querySelectorAll("[data-example]")) {
 // nothing changes.
 
 let editor = null; // the text box open, if any (a div.editor in #out)
+
+// The lines echoed of the input just accepted, as the session holds it
+// (src): when that isn't what was typed (an expression with no effect, `x`,
+// is held as `print(x)`), they show it instead, its extra lines in the
+// last one.
+function showHeld(src) {
+  const lines = src.replace(/\s+$/, "").split("\n").map((l, i) => (i ? "... " : ">>> ") + l + "\n");
+  const typed = echoes.map(({ entry }) => entry[1]).join("");
+  if (!echoes.length || lines.length < echoes.length || lines.join("") === typed) return;
+  echoes.forEach(({ span, entry }, i) => {
+    const text = i < echoes.length - 1 ? lines[i] : lines.slice(i).join("");
+    span.textContent = text;
+    entry.length = 2;
+    entry[1] = text;
+  });
+}
 
 function setNum(span, entry, num) {
   span.dataset.num = num;

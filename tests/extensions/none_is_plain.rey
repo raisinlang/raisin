@@ -1,4 +1,4 @@
-# option:nocontagiousnone
+# option:starlarkcompat
 # x is None and x is not None without contagious None: the same test.
 x = None
 print(x is None, x is not None, 0 is None, [] is not None, x == None)

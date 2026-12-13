@@ -1,0 +1,11 @@
+# option:starlarkcompat
+# With --starlarkcompat, as in starlark-go, an expression statement may
+# have no effect (and None isn't contagious).
+x = 1
+x + 1
+def f():
+    "doc"
+    "not a docstring"
+    x == 2
+    return None + 1 if False else x
+print(f())

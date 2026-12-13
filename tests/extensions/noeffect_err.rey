@@ -1,0 +1,7 @@
+# error: noeffect_err.rey:5:5: this expression has no effect: use its value, or print it (--starlarkcompat allows it)
+# An expression statement with no call in it does nothing: a mistake,
+# such as a comparison meant as an assertion (EXTENSIONS.md).
+def check(x):
+    x == 1
+    return x
+print(check(1))

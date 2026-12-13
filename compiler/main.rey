@@ -1,6 +1,6 @@
 # Compiler driver.
 #
-#   bin/raisinhost compiler/main.rey [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--contagiousnone | --nocontagiousnone]
+#   bin/raisinhost compiler/main.rey [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--contagiousnone | --starlarkcompat]
 #                                   [--descriptor_set=FILE] input.rey output.wasm
 #   node host/run.mjs output.wasm        # runs the module's top level
 #   node host/run.mjs [options] input.rey   # both: compiles only when needed (host/wasmcache.mjs)
@@ -26,10 +26,14 @@
 # built with --recursion.
 # --repl: compiling a REPL session (host/repl.mjs): `_`, the last value, may
 # be rebound at top level even without --globalreassign.
-# --contagiousnone, --nocontagiousnone: turn the "contagious None" extension
-# on or off (EXTENSIONS.md: operations on None give None, and a None knows
-# where it comes from). With neither, it is on in programs with reactive
-# variables and off in others.
+# --contagiousnone: turn the "contagious None" extension on (EXTENSIONS.md:
+# operations on None give None, and a None knows where it comes from).
+# Without it, it is on in programs with reactive variables and off in
+# others.
+# --starlarkcompat: accept the programs starlark-go does, as it does:
+# contagious None off (so no reactive variables), and expression
+# statements with no effect (no call in them, not a docstring) allowed,
+# which are otherwise an error. Not with --contagiousnone.
 # --descriptor_set=FILE: the binary FileDescriptorSet (as written by
 # `protoc --include_imports --descriptor_set_out`) whose files the proto
 # module finds; it is compiled into programs that use proto.
@@ -43,6 +47,7 @@ def main():
     repl = False
     recursion = False
     contagious_none = None
+    starlarkcompat = False
     fds = None
     args = []
     for a in argv:
@@ -58,14 +63,16 @@ def main():
             recursion = True
         elif a == "--contagiousnone":
             contagious_none = True
-        elif a == "--nocontagiousnone":
-            contagious_none = False
+        elif a == "--starlarkcompat":
+            starlarkcompat = True
         elif a.startswith("--descriptor_set="):
             fds = read_file(a[len("--descriptor_set="):])
         else:
             args.append(a)
+    if starlarkcompat and contagious_none:
+        fail("--contagiousnone and --starlarkcompat can't go together: starlark-go has no contagious None")
     if len(args) != 2:
-        fail("usage: raisinhost compiler/main.rey [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--contagiousnone | --nocontagiousnone] [--descriptor_set=FILE] <input.rey> <output.wasm>")
-    write_file(args[1], compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, contagious_none, redefine))
+        fail("usage: raisinhost compiler/main.rey [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--contagiousnone | --starlarkcompat] [--descriptor_set=FILE] <input.rey> <output.wasm>")
+    write_file(args[1], compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, contagious_none, redefine, starlarkcompat))
 
 main()
