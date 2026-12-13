@@ -23,6 +23,7 @@
 load(
     "types.rey",
     "GENERIC",
+    "ANY_SOME",
     "T_ANY",
     "any_of",
     "con",
@@ -195,8 +196,12 @@ def bind(st, v, t, ctx):
         if v["kind"] != "type" or v["lit"] != None or v["num"]:
             return failure(v, t, "the type would contain itself")
         # a recursive type (a tree's nodes hold nodes): there are none, so
-        # where the type would contain itself it is Any
-        t = con("Any", [], ctx)
+        # where the type would contain itself it is Any. It stands for t,
+        # which isn't None unless t is optional: an Any that may be None
+        # (`Any | None` with contagious None) would not take back the
+        # values it stands for (a tree's kids, structs), so that the
+        # inferred types, as annotations, would reject the program
+        t = con("Any", [], ctx) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
     v["ref"] = t
     v["at"] = ctx
     preds = v["preds"]
@@ -343,17 +348,26 @@ def head(st, t):
     string literal's type is str here, and so is a field name's."""
     t = resolve(t)
     if t["k"] == "var" and t["num"]:
-        s = con("int", [], t["at"])
-        t["ref"] = s
-        return s
-    return _nhead(t)
+        return settle(st, t, con("int", [], t["at"]))
+    return _nhead(st, t)
 
-def _nhead(t):
+def settle(st, v, t):
+    """Solve the variable of a literal, v, to its own type t (a string
+    literal's str, an int literal's int) and return t: as bind, waking
+    what waits on v. (A comparison's watch on an int literal's type that
+    was settled without waking it would never decide the comparison's
+    result, which would stay a free variable: `(x + y, x in xs + [1])`.)"""
+    v["ref"] = t
+    preds = v["preds"]
+    v["preds"] = []
+    for p in preds:
+        add_pred(st, p, v["at"])
+    return t
+
+def _nhead(st, t):
     """As head, but an int literal's type stays as it is."""
     if t["k"] == "var" and t["lit"] != None:
-        s = con("str", [], t["at"])
-        t["ref"] = s
-        return s
+        return settle(st, t, con("str", [], t["at"]))
     if t["k"] == "lab":
         return con("str", [], t.get("at"))
     return t
@@ -1384,8 +1398,8 @@ def solve_binop(st, p, ctx):
     """l <op> r is a res: decide from l's type, or else r's; wait if
     neither says enough."""
     op = p["op"]
-    l = _nhead(resolve(p["l"]))
-    r = _nhead(resolve(p["r"]))
+    l = _nhead(st, resolve(p["l"]))
+    r = _nhead(st, resolve(p["r"]))
     pctx = p["ctx"]
     if is_con(l, "Any") or is_con(r, "Any"):
         unify(st, p["res"], T_ANY, pctx)
@@ -1793,10 +1807,10 @@ def _generalize(st, t, level, ctx):
         if t["level"] == GENERIC or t["level"] <= level:
             return
         if t["lit"] != None:
-            t["ref"] = con("str", [], t["at"])
+            settle(st, t, con("str", [], t["at"]))
             return
         if t["num"]:
-            t["ref"] = con("int", [], t["at"])
+            settle(st, t, con("int", [], t["at"]))
             return
         t["level"] = GENERIC
         t["rigid"] = False

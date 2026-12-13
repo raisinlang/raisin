@@ -5,5 +5,5 @@
 "p3.Color." @9: BLUE: sw.p3.Color | COLOR_UNSPECIFIED: sw.p3.Color | GREEN: sw.p3.Color | RED: sw.p3.Color
 "p3.Color.RED." @13: index: int | name: str | number: int | type: type[sw.p3.Color]
 "n.kids." @7: append: (x: sw.p3.Node) -> None
-"proto." @6: file: (name: str) -> proto.FileDescriptor | get_field: (msg: Any, field: Any) -> Any | has: (msg: Any, field: Any) -> bool | marshal: (msg: Any) -> bytes | marshal_text: (msg: Any) -> str | set_field: (msg: Any, field: Any, value: Any) -> None | unmarshal: (desc: Any, data: bytes) -> Any | unmarshal_text: (desc: Any, data: str) -> Any
+"proto." @6: file: (name: str) -> proto.FileDescriptor | get_field: (msg: Any | None, field: Any | None) -> Any | None | has: (msg: Any | None, field: Any | None) -> bool | marshal: (msg: Any | None) -> bytes | marshal_text: (msg: Any | None) -> str | set_field: (msg: Any | None, field: Any | None, value: Any | None) -> None | unmarshal: (desc: Any | None, data: bytes) -> Any | None | unmarshal_text: (desc: Any | None, data: str) -> Any | None
 "p3.Scalars(i32 = 1, " @20: d = : float | f = : float | i64 = : int | u32 = : int | u64 = : int | s32 = : int | s64 = : int | fx32 = : int | fx64 = : int | sfx32 = : int | sfx64 = : int | b = : bool | s = : str | by = : bytes | color = : sw.p3.Color | opt_i32 = : int | opt_s = : str

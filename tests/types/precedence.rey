@@ -47,4 +47,3 @@ def checks(a, b, c, x, y, z, n, m, flags, mask, xs):
         x +
             y * z,                 # (a line break says nothing)
     )
-# option:starlarkcompat (with contagious None its inferred types do not round trip: a checker bug)

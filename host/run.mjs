@@ -415,9 +415,11 @@ function main() {
     }
   }
   const [file, exportName = "main", ...rawArgs] = before.slice(i);
-  const star = file?.endsWith(".rey");
+  // (Starlark source: raisin's .rey, or plain Starlark's .star, e.g.
+  // starlark-go's own test files in tests/upstream)
+  const star = file?.endsWith(".rey") || file?.endsWith(".star");
   if (!file || (!star && (flags.length || compiler || compileOnly || forms != null))) {
-    writeSync(2, file ? `run.mjs: options are for .rey files\n${USAGE}` : USAGE);
+    writeSync(2, file ? `run.mjs: options are for .rey (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
   let module, bytes;
