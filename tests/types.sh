@@ -25,11 +25,13 @@ starts=$(for f in tests/types/modules/*.reytx; do printf ' --start=%s' "$f"; don
 ds0=--descriptor_set=tests/proto/test.binpb
 # a program whose first lines say "# forms: DIR" is checked with the forms
 # of DIR's templates (--forms=DIR; the interpreted checker: --form=FILE...)
+# a program with a line "# option:starlarkcompat" is checked without
+# contagious None (--starlarkcompat), as starlark-go's programs are compiled
 
 # interpreted <file.rey> [--start=...]: prints what the driver would
 # (types on stdout; else diagnostics and the summary line)
 interpreted() {
-  if bin/raisinhost --recursion typecheck/main.rey --print $ds $forms "$@" > out/types.out 2> out/types.stderr; then
+  if bin/raisinhost --recursion typecheck/main.rey --print $sc $ds $forms "$@" > out/types.out 2> out/types.stderr; then
     cat out/types.out
   else
     cat out/types.out
@@ -49,10 +51,12 @@ for src in tests/types/*.rey; do
     forms=$(for f in "$fdir"/*.html; do printf ' --form=%s' "$f"; done)
     dforms=--forms=$fdir
   fi
+  sc=""
+  grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   own=""
   [ -f "tests/types/$name.reytx" ] && own="--start=tests/types/$name.reytx"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
-  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
+  s2=0; node host/typecheck.mjs --print $sc $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else

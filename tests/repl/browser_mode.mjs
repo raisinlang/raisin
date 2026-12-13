@@ -9,7 +9,7 @@
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
 import { fileURLToPath } from "node:url";
-import { compileStar, defaultCompiler } from "../../host/wasmcache.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
@@ -22,7 +22,7 @@ const session = new Session({
   writeFile: (p, data) => files.set(p, data),
   out: (t) => process.stdout.write(t),
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), ["--recursion"],
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS,
     process.argv[2] ? readFileSync(process.argv[2]) : null)),
 });
 const lines = readFileSync(0, "utf8").replace(/\n$/, "").split("\n");

@@ -14,7 +14,7 @@ import { createHash } from "node:crypto";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
-import { compileStar, defaultCompiler } from "../host/wasmcache.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "../host/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
@@ -39,7 +39,7 @@ try {
 } catch { /* not a git checkout */ }
 files.set("compiler.wasm", defaultCompiler());
 // the type checker (.type, .types, .check), fetched when first used
-files.set("typecheck.wasm", compileStar(join(ROOT, "typecheck/main.rey"), ["--recursion"]));
+files.set("typecheck.wasm", compileStar(join(ROOT, "typecheck/main.rey"), TOOL_FLAGS));
 
 // Browsers cache GitHub Pages' files for 10 minutes, so after a deploy a
 // reload could run the new page with the old scripts. Each reference

@@ -8,7 +8,7 @@
 // __wasmcache__/ next to the source). A compile error is printed as
 // "file:line:col: msg", with exit status 1. Options, before the file:
 //   --globalreassign, --globalredefine, --recursion, --test, --descriptor_set=FILE,
-//   --contagiousnone, --starlarkcompat
+//   --starlarkcompat
 //                   the compiler's (compiler/main.rey)
 //   --compiler=FILE.wasm
 //                   compile with this compiler (e.g. out/stage2.wasm);
@@ -386,7 +386,7 @@ function takeSnapshot(module, path, progArgs, n) {
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
-                         [--contagiousnone | --starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.rey> [export [args...]] [-- program args...]
+                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.rey> [export [args...]] [-- program args...]
 `;
 
 function main() {
@@ -402,7 +402,7 @@ function main() {
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
-    if (a === "--globalreassign" || a === "--globalredefine" || a === "--recursion" || a === "--test" || a === "--contagiousnone" || a === "--starlarkcompat" || a.startsWith("--descriptor_set=")) {
+    if (a === "--globalreassign" || a === "--globalredefine" || a === "--recursion" || a === "--test" || a === "--starlarkcompat" || a.startsWith("--descriptor_set=")) {
       if (!flags.includes(a)) flags.push(a);
     }
     else if (a.startsWith("--compiler=")) compiler = a.slice("--compiler=".length);

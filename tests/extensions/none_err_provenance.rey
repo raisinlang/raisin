@@ -1,4 +1,5 @@
 # error: undefined: provenance
-# provenance() exists only with contagious None, which is off by default
-# in a program without reactive variables.
+# provenance() exists only with contagious None, which --starlarkcompat
+# turns off.
 print(provenance(None))
+# option:starlarkcompat

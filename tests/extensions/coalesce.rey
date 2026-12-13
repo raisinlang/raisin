@@ -17,3 +17,4 @@ print(x ?? 0 or 5, x ?? 1 + 1, 2 * 3 ?? 4, x ?? 1 == 1, (x ?? 1) if x ?? True el
 print(len(x ?? []), (x ?? "abc").upper(), [v for v in x ?? (1, 2)], (lambda v: v ?? "lambda")(x))
 # without contagious None, None is as in starlark-go
 print(x == None, x or "or", type(x), [x] == [None])
+# option:starlarkcompat (?? without contagious None)

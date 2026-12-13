@@ -106,8 +106,10 @@ error, "this expression has no effect: use its value, or print it
 - `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
   bin/raisinserve) allows them, as starlark-go does; it also turns
   contagious None off (below). tests/upstream/ runs starlark-go's tests
-  with it, and a differential test in tests/compile/ or tests/errors/ with
-  a line `# option:starlarkcompat` is compiled with it.
+  with it, and so do the differential tests in tests/compile/,
+  tests/errors/ and tests/compile_errors/ (starlark-go's programs), and
+  raisin's own tools (the compiler, the type checker: plain Starlark,
+  which starlark-go runs too) are compiled with it.
 - In the REPL, an expression input with no effect is taken as
   `print(expr)` (`x + 1` prints what `print(x + 1)` does), and that is the
   input the session holds: `.history` and the browser REPL show it, and
@@ -1592,14 +1594,15 @@ nothing would be reported.
 
 ### The rest
 
-- Activation: on by default in a program with reactive variables (above),
-  off in any other. The compiler option `--contagiousnone`
-  (compiler/main.rey, host/run.mjs, host/repl.mjs; a checkbox in the
-  browser REPL) turns it on whatever the program has, and
-  `--starlarkcompat` (which also allows expression statements with no
-  effect, above) off; the two can't go together. host/repl.mjs passes
-  `--contagiousnone` unless given `--starlarkcompat`. It applies to the whole program: the main file and the modules it
-  loads. Off, None is starlark-go's and `provenance` is undefined.
+- Activation: on in every program, but one compiled with
+  `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
+  bin/raisinserve, host/typecheck.mjs; the "Starlark compatibility"
+  checkbox in the browser REPL), which also allows expression statements
+  with no effect (above) and can't have reactive variables. There is no
+  other switch (`--contagiousnone`, which turned it on in a program
+  without reactive variables when that was off by default, is gone). It
+  applies to the whole program: the main file and the modules it loads.
+  Off, None is starlark-go's and `provenance` is undefined.
 - Contagion: the result of an operation with a None operand is that None
   (the first one, left to right; the operands are all evaluated, and the
   operation itself isn't done). No operation on None stops the program.
@@ -1884,8 +1887,7 @@ nothing would be reported.
   none_reactive_off.rey (`--starlarkcompat`), none_err_provenance.rey,
   none_err_literal_*.rey (None written out as an operand: the compile
   errors), coalesce.rey (`??` without contagious None);
-  tests take the options from `# option:contagiousnone` /
-  `# option:starlarkcompat` lines.
+  a test with a line `# option:starlarkcompat` is compiled with it.
 
 ## The coalescing operator `??`
 
@@ -2061,9 +2063,9 @@ types (but see None below) and no classes; types are structural.
   `T`. Only variables are narrowed (not `p.x`), and only by these forms.
   (With contagious None, below, comparing with None is an error instead,
   and `x or y` doesn't drop x's None.)
-- **Fallible operations** (with contagious None: on in a program with
-  reactive variables, else as `--contagiousnone` / `--starlarkcompat`
-  say, which the REPL passes from its dialect): an operation that can fail
+- **Fallible operations** (with contagious None: on, as the compiler
+  has it, unless `--starlarkcompat`, which the REPL passes from its
+  dialect): an operation that can fail
   on values of the right types gives None there, so its type is `T |
   None`: `/`, `//` and `%` (unless by a nonzero number written out, or
   `%` formatting of a string written out), `<<` and `>>` (unless by a
@@ -2770,7 +2772,7 @@ reads no other becomes a line of the program's standard input.
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
   (host/run.mjs's: the data is back after a restart; the journal also
   holds the counter's lines), and the compiler's
-  `--starlarkcompat`, `--contagiousnone`, `--globalreassign`,
+  `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
   one with users, as Django's auth does. examples/tasks/ is one:

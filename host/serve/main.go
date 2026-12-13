@@ -37,7 +37,7 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
 //	--addr=none        serve no HTTP (gRPC only)
-//	--globalreassign, --recursion, --contagiousnone, --starlarkcompat
+//	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
 
@@ -249,8 +249,7 @@ func main() {
 		case strings.HasPrefix(a, "--journal="):
 			journal = strings.TrimPrefix(a, "--journal=")
 			run = append(run, starlark.String(a))
-		case a == "--globalreassign", a == "--recursion",
-			a == "--contagiousnone", a == "--starlarkcompat":
+		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, starlark.String(a))
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)

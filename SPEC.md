@@ -3,12 +3,11 @@
 Raisin is Starlark with a few additions. This document defines only those
 additions. Everything it doesn't mention is as the
 [Starlark specification](https://starlark-lang.org/spec.html) says, with
-starlark-go as the reference implementation. A program without reactive
-variables means what it means in starlark-go, with one exception: an
-expression statement must have an effect (see
-[Expression statements](#expression-statements)). Compiled with
-`--starlarkcompat`, it has no exception at all. Any other difference from
-starlark-go is a bug, unless it is listed in
+starlark-go as the reference implementation. Every program follows the
+rules here, reactive or not. A program compiled with `--starlarkcompat`
+(see [Dialects and options](#dialects-and-options)) means exactly what
+it means in starlark-go. Any other difference from starlark-go in such a
+program is a bug, unless it is listed in
 [Appendix B](#appendix-b-implementation-limits).
 
 This page is the specification. [EXTENSIONS.md](EXTENSIONS.md) has the
@@ -90,17 +89,20 @@ not recurse. Three flags lift these limits:
 | `--globalredefine` | `--globalreassign`, and a top-level `def` may be bound again. starlark-go has no such option. |
 | `--recursion` | starlark-go's `Recursion`. Without it, a cycle of statically known calls is a **compile-time** error ("function f called recursively"), not a run-time one. |
 
-Two more options control the extensions:
+One more option turns two of the extensions off:
 
 | option | effect |
 | --- | --- |
-| `--contagiousnone` | Turns on [contagious None](#operations-on-none) in a program without reactive variables. |
-| `--starlarkcompat` | Turns off contagious None, and allows expression statements with no effect. A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
+| `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
 
-Contagious None is on by default in a reactive program and off in any
-other. `--contagiousnone` and `--starlarkcompat` can't be given together.
-An option applies to the whole program: the main file and every module it
-loads.
+Contagious None is on in every program that isn't compiled with
+`--starlarkcompat`. There is no other switch for it. The type checker
+takes the same option. An option applies to the whole program: the main
+file and every module it loads.
+
+raisin's own tools, the compiler and the type checker, are Starlark that
+starlark-go also runs, and they compare values with `None`. They are
+compiled with `--starlarkcompat`.
 
 Source files use the extension `.rey`. The type checker writes what it
 inferred to `.reyt` files and reads type declarations from `.reytx` files
@@ -139,7 +141,8 @@ line joining are as in Starlark.
 
 ## Data types: None
 
-The types are Starlark's. With contagious None on, `None` behaves
+The types are Starlark's. Unless the program is compiled with
+`--starlarkcompat`, `None` behaves
 differently:
 
 - An operation on None gives None. See
@@ -151,7 +154,7 @@ differently:
   `type` gives `"NoneType"`, and they are equal as dict keys and set
   elements.
 
-With contagious None off, None is Starlark's None, and `provenance` is
+With `--starlarkcompat`, None is Starlark's None, and `provenance` is
 undefined.
 
 ## Expressions
@@ -259,7 +262,7 @@ variables is a *merge* (see [Merges](#merges)).
 
 `x is None` is True if `x` is None and False otherwise. `x is not None`
 is the opposite. These are tests, not operations: the result is a bool
-even when `x` is None and contagious None is on. They exist in every
+even when `x` is None. They exist in every
 program.
 
 The right operand must be the literal `None`, with no parentheses.
@@ -273,7 +276,7 @@ the [identity](#self-reference) in a self-referencing definition.
 
 ### Operations on None
 
-This section applies when contagious None is on.
+This section applies to every program not compiled with `--starlarkcompat`.
 
 **Contagion.** If an operand of one of these operations is None, the
 result is that None (the first None, from left to right). Every operand
@@ -635,7 +638,7 @@ undefined name, or one that is called, is still "undefined".
 
 #### Relations of errors
 
-With contagious None, every reactive variable `x` implicitly defines a
+Every reactive variable `x` implicitly defines a
 relation `x_error`. When an update fails because of an unhandled None in
 `x`, `x_error` gets a member in an update of its own:
 
@@ -897,8 +900,8 @@ Record Types for Tabular Data". Types are structural. The types are:
   schema. Message types are nominal.
 
 **None in the types.** A value that may be None has type `T | None`. A
-`T` is accepted where a `T | None` is wanted, but not the reverse. With
-contagious None:
+`T` is accepted where a `T | None` is wanted, but not the reverse.
+Unless the program is checked with `--starlarkcompat`:
 
 - An operation that can fail on values of the right types is *fallible*,
   and its result is `T | None`. Examples: `/`, `//` and `%` (except by a
@@ -956,7 +959,7 @@ These are added to Starlark's built-ins:
 | --- | --- |
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level. Builtins are never listed. With one argument it is Starlark's `dir`. |
 | `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)` and `range(...)`. The result is new and not frozen. Anything else is an error. |
-| `provenance(x)` | Only with contagious None: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
+| `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
 | `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds. |
 | `argv` | The program's command-line arguments. |
 | `math`, `time`, `proto` | Predeclared modules, as starlark-go's `lib/math`, `lib/time` and `lib/proto`. |

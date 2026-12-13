@@ -70,7 +70,7 @@ function newSession(live) {
     compiler,
     sessionPath: "snapshot_session.rey",
     wasmPath: "snapshot_session.wasm",
-    dialectFlags: ["--contagiousnone"],
+    dialectFlags: [],
     checker, // (a session with reactive variables is always type checked)
     readFile: (p) => files.get(p) ?? readFileSync(p),
     writeFile: (p, data) => files.set(p, data),

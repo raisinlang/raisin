@@ -1,4 +1,4 @@
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 # Contagious None (EXTENSIONS.md): an operation on None gives None, also
 # == and != (with None written out they don't compile: none_err_*.rey),
 # and so does a test of its truth or an iteration over it in an expression

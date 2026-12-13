@@ -6,7 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileStar, defaultCompiler } from "../../host/wasmcache.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
@@ -19,7 +19,7 @@ const session = new Session({
   writeFile: (p, data) => files.set(p, data),
   out: () => {},
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), ["--recursion"], compilerBytes)),
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS, compilerBytes)),
 });
 const show = async (text) => {
   const r = await session.complete(text);

@@ -175,10 +175,6 @@ def check_module(st, path, from_ctx = None):
         mod = {"path": path, "state": "done", "scope": None, "contagious": False, "skipped": True}
         st["modules"][path] = mod
         return mod
-    if st.get("contagious") == None:
-        # (the main file decides: contagious None is on in a program with
-        # reactive variables)
-        st["contagious"] = reactive
     if from_ctx == None:
         st["reactive_program"] = reactive  # (_merge_structs)
     mod = {"path": path, "state": "busy", "scope": None, "contagious": st["contagious"]}

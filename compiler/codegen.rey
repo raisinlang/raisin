@@ -2195,12 +2195,11 @@ def add_prelude(mc):
     mc["order"] = [mod] + mc["order"]
 
 def compile_program(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-                    contagious_none = None, globalredefine = False, starlarkcompat = False):
+                    globalredefine = False, starlarkcompat = False):
     mc = {
-        # the "contagious None" extension (ext/none.rey): True, False, or
-        # None for its default (on in programs with reactive variables);
-        # always off with --starlarkcompat
-        "contagious_none": False if starlarkcompat else contagious_none,
+        # the "contagious None" extension (ext/none.rey): on, but with
+        # --starlarkcompat
+        "contagious_none": not starlarkcompat,
         # --starlarkcompat: expression statements with no effect allowed
         # (check_effects)
         "starlarkcompat": starlarkcompat,
@@ -2318,7 +2317,7 @@ def debug_section(mc):
     return list(text.elem_ords())
 
 def compile(src, filename, test = False, descriptor_set = None, globalreassign = False, repl = False, recursion = False,
-            contagious_none = None, globalredefine = False, starlarkcompat = False):
+            globalredefine = False, starlarkcompat = False):
     """Compile a Starlark program (and the modules it loads, read relative
     to filename) to Wasm bytes (a list of ints). test: make the test-only
     builtins (TEST_BUILTINS) visible. descriptor_set: the contents of a
@@ -2329,13 +2328,10 @@ def compile(src, filename, test = False, descriptor_set = None, globalreassign =
     session (host/repl.mjs), whose `_` may be rebound regardless.
     recursion: starlark-go's Recursion option (off by default, as there):
     functions may call themselves, directly or not (recursion.rey).
-    contagious_none: the "contagious None" extension (EXTENSIONS.md): True
-    or False, or None for its default (on in programs with reactive
-    variables). starlarkcompat: accept what starlark-go does that raisin
-    otherwise doesn't: contagious None off (whatever contagious_none
-    says), and expression statements with no effect allowed
-    (check_effects). globalredefine:
+    starlarkcompat: accept what starlark-go does that raisin otherwise
+    doesn't: the "contagious None" extension (EXTENSIONS.md) off, and
+    expression statements with no effect allowed (check_effects). globalredefine:
     globalreassign, and top-level functions may be bound again too (by
     another def, an assignment or a load), as starlark-go's
     AllowGlobalReassign lets them."""
-    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, contagious_none, globalredefine, starlarkcompat))
+    return encode(compile_program(src, filename, test, descriptor_set, globalreassign, repl, recursion, globalredefine, starlarkcompat))

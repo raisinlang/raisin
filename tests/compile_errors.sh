@@ -15,7 +15,8 @@ same=0
 for src in tests/compile_errors/*.rey; do
   want=$(head -1 "$src" | sed 's/^# error: //')
   gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')"
-  if node host/run.mjs --compile $RUNFLAGS $gr "$src" 2> out/err.txt; then
+  # (starlark-go's programs: --starlarkcompat, as in tests/compile.sh)
+  if node host/run.mjs --compile $RUNFLAGS --starlarkcompat $gr "$src" 2> out/err.txt; then
     echo "compile_errors/$(basename "$src"): compiled, but expected error: $want"; fail=1
     continue
   elif ! grep -qF -- "$want" out/err.txt; then

@@ -1,5 +1,5 @@
 # error: for loop over None: it is always an error
-# option:contagiousnone
+# (contagious None: on, as in every program but with --starlarkcompat)
 def f():
     for v in None:
         print(v)

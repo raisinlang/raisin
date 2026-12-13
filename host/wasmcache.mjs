@@ -149,16 +149,23 @@ function starFiles(dir, out = []) {
 const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, ms);
 
 /**
+ * The compiler options of raisin's own tools (the compiler, the type
+ * checker): recursive, and plain Starlark (starlark-go runs them too, and
+ * they compare with None), so without contagious None.
+ */
+export const TOOL_FLAGS = ["--recursion", "--starlarkcompat"];
+
+/**
  * The default compiler's Wasm bytes: compiler/main.rey compiled with
- * --recursion by bin/raisinhost, cached as above. Concurrent callers (tests
+ * TOOL_FLAGS by bin/raisinhost, cached as above. Concurrent callers (tests
  * run in parallel) wait for one of them to build it.
  */
 export function defaultCompiler() {
-  const path = join(ROOT, "compiler", CACHE_DIR, "main.recursion.wasm");
+  const path = join(ROOT, "compiler", CACHE_DIR, "main.recursion.starlarkcompat.wasm");
   const want = () => ({
     compiler: "bin/raisinhost",
     name: "compiler/main.rey",
-    flags: ["--recursion"],
+    flags: TOOL_FLAGS,
     deps: [...starFiles(join(ROOT, "compiler")), ...starFiles(join(ROOT, "lib"))].map(stamp),
   });
   let w = want();
@@ -190,7 +197,7 @@ export function defaultCompiler() {
     }
     const tmp = `${path}.${process.pid}.build`;
     try {
-      execFileSync(raisinhost, ["--recursion", "compiler/main.rey", "--recursion", "compiler/main.rey", tmp],
+      execFileSync(raisinhost, ["--recursion", "compiler/main.rey", ...TOOL_FLAGS, "compiler/main.rey", tmp],
         { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
       bytes = withHeader(readFileSync(tmp), { version: VERSION, ...w });
     } catch (e) {
@@ -212,7 +219,7 @@ const compilers = new Map(); // compiler bytes' hash -> WebAssembly.Module
 /**
  * The Wasm bytes of src (a .rey path, as the user gave it) compiled with
  * the compiler options flags (--test, --globalreassign, --globalredefine, --recursion,
- * --contagiousnone, --starlarkcompat, --descriptor_set=FILE): from the cache if fresh, else compiled (by the
+ * --starlarkcompat, --descriptor_set=FILE): from the cache if fresh, else compiled (by the
  * compiler Wasm compilerBytes, default defaultCompiler()) and cached.
  * Throws CompileError on a compile error.
  */

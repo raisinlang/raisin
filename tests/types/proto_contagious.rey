@@ -1,4 +1,4 @@
-# With contagious None (on in a program with reactive variables): proto
+# With contagious None (on unless --starlarkcompat): proto
 # operations that can fail on values of the right types give None there.
 p3 = proto.file("p3.proto")
 qty : 3

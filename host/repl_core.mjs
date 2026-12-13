@@ -796,7 +796,7 @@ function callAt(s, at) {
 /**
  * A REPL session.
  *   compiler      the compiler (a WebAssembly.Module)
- *   dialectFlags  compiler options (--globalreassign, --globalredefine, --recursion, --contagiousnone, --starlarkcompat)
+ *   dialectFlags  compiler options (--globalreassign, --globalredefine, --recursion, --starlarkcompat)
  *   descriptorSet (optional): the path of a binary FileDescriptorSet (read
  *                 with readFile): the .proto files of the proto module,
  *                 for the compiler and the type checker
@@ -881,9 +881,9 @@ export class Session {
     const out = [];
     let err = "";
     const status = runModule(this.checkerModule, {
-      // (the dialect's None: the checker types for contagious None as the
-      // compiler compiles, on by default in a session with reactive variables)
-      progArgs: ["--repl", "--print", "--start=*", ...this.dialectFlags.filter((f) => /^--(no)?contagiousnone$/.test(f)), ...this.protoFlags(), ...args, path],
+      // (the dialect's None: the checker types for contagious None unless
+      // --starlarkcompat, as the compiler compiles)
+      progArgs: ["--repl", "--print", "--start=*", ...this.dialectFlags.filter((f) => f === "--starlarkcompat"), ...this.protoFlags(), ...args, path],
       stdout: (b) => out.push(b.slice()),
       stderr: (t) => (err += t),
       readFile: (p) => {

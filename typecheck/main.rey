@@ -23,6 +23,10 @@
 # --reactive_only: a program without reactive variables isn't checked
 # (host/run.mjs checks the ones with: their values must be data).
 #
+# --starlarkcompat: check the program as the compiler's --starlarkcompat
+# compiles it, without contagious None (EXTENSIONS.md, "Fallible
+# operations"), which is otherwise on.
+#
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
 # compiled and run with (as bin/raisinhost's and the compiler's): the
 # proto module's values are then typed from its schema (proto.rey).
@@ -34,7 +38,8 @@
 # don't exist (host/typecheck.mjs does).
 #
 # The checker is plain Starlark: it runs in starlark-go (bin/raisinhost) and
-# compiled by raisin (node host/run.mjs --recursion typecheck/main.rey -- ...).
+# compiled by raisin (node host/run.mjs --recursion --starlarkcompat
+# typecheck/main.rey -- ...).
 
 load("../template/template.rey", "form_types")
 load("builtins.rey", "load_builtins")
@@ -229,11 +234,10 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = None, pool = None, forms = [], reactive_only = False):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False):
     """Check the program at path. Returns (st, module record). contagious:
-    check for contagious None (EXTENSIONS.md, "Fallible operations"):
-    True, False, or None for the default, on if the program defines
-    reactive variables (as the compiler's).
+    check for contagious None (EXTENSIONS.md, "Fallible operations"), as
+    the compiler has it unless --starlarkcompat.
     With contagious None, a variable found to be assigned a value that may
     be None only after its type was decided otherwise (infer.rey,
     assign_target) makes the module be checked again, with it optional
@@ -300,7 +304,7 @@ def main():
     listing = False
     starts = {}
     all_starts = False
-    contagious = None
+    contagious = True
     pool = None
     forms = []
     files = []
@@ -330,8 +334,8 @@ def main():
             forms.append(a[len("--form="):])
         elif a == "--reactive_only":
             reactive_only = True
-        elif a == "--contagiousnone" or a == "--starlarkcompat":
-            contagious = a == "--contagiousnone"
+        elif a == "--starlarkcompat":
+            contagious = False
         elif a.startswith("--"):
             fail("typecheck: unknown option " + a)
         else:
