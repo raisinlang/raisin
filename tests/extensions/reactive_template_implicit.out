@@ -1,0 +1,3 @@
+[]
+[struct(clordid = "n1", id = 1, price = 1.5, quantity = 10)]
+[struct(clordid = "n1", id = 1, price = 1.5, quantity = 10), struct(clordid = "r1", id = 2, price = 2.0, quantity = 20)]

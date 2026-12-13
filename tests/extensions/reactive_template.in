@@ -1,0 +1,3 @@
+replace_request : struct(clordid = "r1", quantity = 20)
+execution_report : struct(clordid = "r1")
+execution_report : struct(clordid = "x")

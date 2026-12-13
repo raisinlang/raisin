@@ -1,0 +1,21 @@
+# frp: 9.4 direct
+# Measuring time (9.4, listing 9.7): a periodic timer firing every 1000
+# ms, alongside "main" events sent about every 990 ms; each prints the
+# time. Sodium's TimerSystem lets FRP logic ask for an alarm at a future
+# time (periodic() holds the next alarm time), and the system fires it
+# then: "1000 timer", "2000 timer", ... interleaved with the main events.
+#
+# The program declares `time` and defines `alarm`, the next tick's time;
+# the runtime fires each alarm at exactly its time, before an input that
+# moves time past it, so the output is the book's. (Here the host is the
+# test's input: each main event comes with its time; bin/raisinserve sends
+# real time.)
+time : 0
+main:
+    n: 0
+PERIOD = 1000
+ticks on time: (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None
+alarm : ((ticks ?? 0) + 1) * PERIOD
+print("%d timer" % (ticks * PERIOD)) if ticks ?? False else None
+seen on main: time
+print("%d main" % seen) if (seen ?? -1) >= 0 else None

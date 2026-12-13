@@ -1,0 +1,7 @@
+// node tests/wasm_of.mjs <file.rey> [compiler options]: the Wasm that
+// host/run.mjs (--compile) caches for the file, compiled with those
+// options. A test of what the run time does with a program the type
+// checker rejects runs that (run.mjs runs a .rey program with reactive
+// variables only if it type checks; a .wasm file is run as it is).
+import { cachePath } from "../host/wasmcache.mjs";
+console.log(cachePath(process.argv[2], process.argv.slice(3)));

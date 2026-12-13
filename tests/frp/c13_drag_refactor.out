@@ -1,0 +1,7 @@
+doc: ["box@10,10"] | phase: idle | floating: -
+doc: ["box@10,10"] | phase: pending | floating: -
+doc: ["box@10,10"] | phase: idle | floating: -
+doc: ["box@10,10"] | phase: pending | floating: -
+doc: ["box@10,10"] | phase: dragging | floating: box@20,10
+doc: ["box@10,10"] | phase: dragging | floating: box@40,30
+doc: ["box@40,30"] | phase: idle | floating: -

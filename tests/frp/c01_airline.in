@@ -1,0 +1,4 @@
+ret : "2026-09-20"
+dep : "2026-10-01"
+# both at once: one transaction, one recomputation
+dep : "2026-09-10"; ret : "2026-09-12"

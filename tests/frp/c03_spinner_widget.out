@@ -1,0 +1,8 @@
+spinner 1: 1 | spinner 2: 10
+spinner 1: 2 | spinner 2: 10
+spinner 1: 3 | spinner 2: 10
+spinner 1: 3 | spinner 2: 9
+spinner 1: 40 | spinner 2: 9
+spinner 1: 41 | spinner 2: 9
+spinner 1: 41 | spinner 2: 0
+spinner 1: 41 | spinner 2: 1

@@ -1,0 +1,174 @@
+# Dates, New York's local time, and the zman (examples/spa/).
+#
+# Days are counted from 1970-01-01 (day 0, a Thursday); times of day are
+# minutes after midnight, local; instants are seconds since 1970 (UTC),
+# as raisinserve's `time` is.
+
+DAY_NAMES = ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+
+def days_from_civil(y, m, d):
+    """The day of a date (Howard Hinnant's algorithm)."""
+    y = y - 1 if m <= 2 else y
+    era = (y if y >= 0 else y - 399) // 400
+    yoe = y - era * 400
+    doy = (153 * (m + (-3 if m > 2 else 9)) + 2) // 5 + d - 1
+    doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
+    return era * 146097 + doe - 719468
+
+def civil_from_days(z):
+    """The date (year, month, day) of a day."""
+    z += 719468
+    era = (z if z >= 0 else z - 146096) // 146097
+    doe = z - era * 146097
+    yoe = (doe - doe // 1460 + doe // 36524 - doe // 146096) // 365
+    y = yoe + era * 400
+    doy = doe - (365 * yoe + yoe // 4 - yoe // 100)
+    mp = (5 * doy + 2) // 153
+    d = doy - (153 * mp + 2) // 5 + 1
+    m = mp + 3 if mp < 10 else mp - 9
+    return (y + 1 if m <= 2 else y, m, d)
+
+def day_name(day):
+    return DAY_NAMES[weekday(day)] ?? ""
+
+def weekday(day):
+    """0 for Monday ... 6 for Sunday."""
+    return (day + 3) % 7
+
+def _pad(n, width):
+    s = str(n)
+    return "0" * (width - len(s)) + s
+
+def iso(day):
+    y, m, d = civil_from_days(day)
+    return ("%s-%s-%s" % (_pad(y, 4), _pad(m, 2), _pad(d, 2))) ?? ""
+
+def from_iso(text):
+    """The day of "2026-12-11", or -1."""
+    parts = text.strip().split("-")
+    if len(parts) != 3 or not all([p.isdigit() for p in parts]):
+        return -1
+    return days_from_civil(int(parts[0]), int(parts[1]), int(parts[2]))
+
+def _nth_sunday(y, m, n):
+    """The day of the nth Sunday of a month."""
+    first = days_from_civil(y, m, 1)
+    return first + (6 - weekday(first)) % 7 + 7 * (n - 1)
+
+def utc_offset(instant):
+    """New York's offset from UTC, in seconds, at an instant: daylight
+    time from the second Sunday of March, 2:00 (7:00 UTC), to the first
+    Sunday of November, 2:00 (6:00 UTC)."""
+    y, _, _ = civil_from_days(instant // 86400)
+    start = _nth_sunday(y, 3, 2) * 86400 + 7 * 3600
+    end = _nth_sunday(y, 11, 1) * 86400 + 6 * 3600
+    return -4 * 3600 if start <= instant and instant < end else -5 * 3600
+
+def local(instant):
+    """An instant in New York: (day, minute of the day)."""
+    t = (int(instant) ?? 0) + utc_offset(int(instant) ?? 0)
+    return (t // 86400, (t % 86400) // 60)
+
+def instant(day, minute):
+    """The instant of a local day and minute."""
+    guess = day * 86400 + minute * 60 + 5 * 3600
+    return day * 86400 + minute * 60 - utc_offset(guess)
+
+def clock(minute):
+    """A minute of the evening as the site writes it: 1110 is "06:30"."""
+    return "%s:%s" % (_pad(((minute // 60) % 12) or 12, 2), _pad(minute % 60, 2))
+
+def from_clock(text):
+    """The evening minute of "06:30" (after noon; "12:15" is 12:15), or -1."""
+    h, colon, m = text.strip().partition(":")
+    if colon == "" or not h.isdigit() or not m.isdigit():
+        return -1
+    return (12 + int(h) % 12) * 60 + int(m)
+
+# ---- the zman: the sun 7.3 degrees below the horizon, after sunset (a
+# zenith of 97.3), by NOAA's algorithm, as the zmanim library's
+# NOAACalculator computes sunset_offset_by_degrees.
+
+JD_2000 = 2451545.0
+
+def _centuries(jd):
+    return ((jd - JD_2000) / 36525.0) ?? 0.0
+
+def _mean_longitude(t):
+    return (280.46646 + t * (36000.76983 + 0.0003032 * t)) % 360
+
+def _mean_anomaly(t):
+    return (357.52911 + t * (35999.05029 - 0.0001537 * t)) % 360
+
+def _eccentricity(t):
+    return 0.016708634 - t * (0.000042037 + 0.0000001267 * t)
+
+def _obliquity(t):
+    seconds = 21.448 - t * (46.8150 + t * (0.00059 - t * 0.001813))
+    mean = 23.0 + (26.0 + seconds / 60) / 60.0
+    omega = 125.04 - 1934.136 * t
+    return ((mean + 0.00256 * math.cos(math.radians(omega))) % 360) ?? 0.0
+
+def _equation_of_time(t):
+    epsilon = math.radians(_obliquity(t))
+    l0 = math.radians(_mean_longitude(t))
+    m = math.radians(_mean_anomaly(t))
+    e = _eccentricity(t)
+    y = math.tan(epsilon / 2.0)
+    y *= y
+    sinm = math.sin(m)
+    eq = (y * math.sin(2.0 * l0) - 2.0 * e * sinm + 4.0 * e * y * sinm * math.cos(2.0 * l0) -
+          0.5 * y * y * math.sin(4.0 * l0) - 1.25 * e * e * math.sin(2.0 * m))
+    return (math.degrees(eq) * 4.0) ?? 0.0
+
+def _declination(t):
+    m = math.radians(_mean_anomaly(t))
+    center = (math.sin(m) * (1.914602 - t * (0.004817 + 0.000014 * t)) +
+              math.sin(2 * m) * (0.019993 - 0.000101 * t) + math.sin(3 * m) * 0.000289)
+    omega = 125.04 - 1934.136 * t
+    apparent = _mean_longitude(t) + center - 0.00569 - 0.00478 * math.sin(math.radians(omega))
+    return math.degrees(math.asin(math.sin(math.radians(_obliquity(t))) * math.sin(math.radians(apparent)))) ?? 0.0
+
+def _solar_noon(t, lon):
+    start = t * 36525.0 + JD_2000
+    approx = _centuries(start + lon / 360.0)
+    noon = (720 + lon * 4 - _equation_of_time(approx)) ?? 0.0
+    return (720 + lon * 4 - _equation_of_time(_centuries((start - 0.5 + noon / 1440.0) ?? 0.0))) ?? 0.0
+
+def _sunset_minutes(jd, lat, lon, zenith):
+    def approximate(t):
+        dec = math.radians(_declination(t))
+        lat_r = math.radians(lat)
+        angle = -math.acos(math.cos(math.radians(zenith)) / (math.cos(lat_r) * math.cos(dec)) - math.tan(lat_r) * math.tan(dec))
+        return (720 + (lon - math.degrees(angle)) * 4.0 - _equation_of_time(t)) ?? 0.0
+    noon = _solar_noon(_centuries(jd), lon) ?? 0.0
+    first = approximate(_centuries((jd + noon / 1440.0) ?? 0.0)) ?? 0.0
+    return approximate(_centuries((jd + first / 1440.0) ?? 0.0))
+
+def zman(day, lat, lon, zenith = 97.3):
+    """The minute (local, whole: seconds dropped) of the zman on a day,
+    at latitude lat and longitude lon (east positive)."""
+    jd = day * 1.0 + 2440587.5
+    hours = ((_sunset_minutes(jd, lat, -lon, zenith) / 60.0) % 24) ?? 0.0
+    at = day * 86400 + int(hours * 3600)
+    if hours + (lon * 4) / 60.0 < 6:  # (the UTC date is the next day's)
+        at += 86400
+    d, minute = local(at)
+    return int(minute + (d - day) * 1440) ?? 0
+
+def hhmm(text):
+    """The minute of "18:30" (a 24-hour clock), or -1."""
+    h, colon, m = text.strip().partition(":")
+    if colon == "" or not h.isdigit() or not m.isdigit():
+        return -1
+    return int(h) * 60 + int(m)
+
+def from_rfc3339(text):
+    """The instant of "2026-12-10T20:00:00Z" (UTC, as raisinserve gives a
+    request's time), or 0."""
+    date, t, rest = text.partition("T")
+    day = from_iso(date)
+    hms = rest.rstrip("Z").split(":")
+    if t == "" or day < 0 or len(hms) != 3 or not all([p.isdigit() for p in hms]):
+        return 0
+    return day * 86400 + int(hms[0]) * 3600 + int(hms[1]) * 60 + int(hms[2])

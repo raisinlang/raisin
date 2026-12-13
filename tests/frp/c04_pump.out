@@ -1,0 +1,21 @@
+delivery OFF | preset 0 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
+beep 0
+delivery OFF | preset 1 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
+beep 1
+delivery OFF | preset 10 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
+beep 2
+delivery FAST1 | preset 10 | $0.00 | 0.00L | prices ["2.00", "", ""]
+delivery FAST1 | preset 10 | $6.00 | 3.00L | prices ["2.00", "", ""]
+delivery FAST1 | preset 0 | $6.00 | 3.00L | prices ["2.00", "", ""]
+beep 3
+delivery FAST1 | preset 8 | $6.00 | 3.00L | prices ["2.00", "", ""]
+beep 4
+delivery SLOW1 | preset 8 | $7.80 | 3.90L | prices ["2.00", "", ""]
+delivery OFF | preset 8 | $8.20 | 4.10L | prices ["2.00", "", ""]
+sale complete: fuel 1, 4.10L at 2.00 = $8.20
+delivery OFF | preset 0 | $0.00 | 0.00L | prices ["9.00", "2.50", "3.00"]
+beep 5
+delivery FAST3 | preset 0 | $0.00 | 0.00L | prices ["", "", "3.00"]
+delivery FAST3 | preset 0 | $1.50 | 0.50L | prices ["", "", "3.00"]
+delivery OFF | preset 0 | $1.50 | 0.50L | prices ["", "", "3.00"]
+sale complete: fuel 3, 0.50L at 3.00 = $1.50

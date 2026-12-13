@@ -1,0 +1,7 @@
+tests/types/err_reactive_any.rey:13:1: error: u is Any, which may be anything, a function too (nothing is known about it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); give it a type (a .reytx annotation: Data, for any data), or make it from values that are data
+   13 | u : mystery(n)                      # Any: nothing is known
+      | ^
+tests/types/err_reactive_any.rey:15:1: error: field a of w is Any, which may be anything, a function too (nothing is known about it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); give it a type (a .reytx annotation: Data, for any data), or make it from values that are data
+   15 | w : struct(a = mystery(n))          # in a field
+      | ^
+2 type errors in tests/types/err_reactive_any.rey

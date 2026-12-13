@@ -1,0 +1,6 @@
+# error: new (whether a member may be made) is a bool, not a nested block
+n : 0
+a box:
+    w: n
+    new:
+        ok: True

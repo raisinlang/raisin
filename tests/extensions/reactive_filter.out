@@ -1,0 +1,5 @@
+value 0 big - log []
+value 5 big - log [5]
+value 5 big - log [5, -3]
+value 20 big 20 log [5, -3, 20]
+value 20 big 20 log [5, -3, 20, -1]

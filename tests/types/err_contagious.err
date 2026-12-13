@@ -1,0 +1,7 @@
+tests/types/err_contagious.rey:5:18: error: == None: an operation on None is always None (contagious None); to test for None, write x is None (or x is not None); to replace one, use ??
+    5 |     if d["a"] == None:
+      |                  ^
+tests/types/err_contagious.rey:10:22: error: != None: an operation on None is always None (contagious None); to test for None, write x is None (or x is not None); to replace one, use ??
+   10 |     return d["a"] != None
+      |                      ^
+2 type errors in tests/types/err_contagious.rey

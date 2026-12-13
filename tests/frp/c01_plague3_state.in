@@ -1,0 +1,15 @@
+connect : struct(on = True)
+net : struct(status = "up", sessions = 2)
+# requestConnect(false): two sessions to tear down
+connect : struct(on = False)
+ack : struct()
+ack : struct()
+# synchronous: the connection fails within requestConnect(true): both
+# events are seen, in step's order (before triggers, the merge kept only
+# connect, and the state stayed CONNECTING)
+connect : struct(on = True); net : struct(status = "failed")
+# retry, then up, with no clients
+connect : struct(on = True)
+net : struct(status = "up", sessions = 0)
+# zero clients: straight to OFFLINE
+connect : struct(on = False)

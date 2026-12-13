@@ -1,0 +1,19 @@
+tests/types/err_contagious_hashable.rey:6:31: error: comprehension over it: list[int] is not hashable: it can't be a dict key or a set element
+    6 |     return {row: 1 for row in rows}
+      |                               ^
+tests/types/err_contagious_hashable.rey:6:13: note: required here (a dict key)
+    6 |     return {row: 1 for row in rows}
+      |             ^
+tests/types/err_contagious_hashable.rey:9:10: error: list[int] is not hashable: it can't be a dict key or a set element
+    9 | pairs = {(1, [2]): "a"}
+      |          ^
+tests/types/err_contagious_hashable.rey:10:8: error: list[int] is not hashable: it can't be a dict key or a set element
+   10 | seen = set([[1]])
+      |        ^
+tests/types/err_contagious_hashable.rey:17:19: error: argument 's' of keyed(): list[int] is not hashable: it can't be a dict key or a set element
+   17 | by_struct = keyed(struct(a = 1, b = [2]))
+      |                   ^
+tests/types/err_contagious_hashable.rey:15:13: note: required here (a dict key)
+   15 |     return {s: s.a}                 # s's other fields are keys' too
+      |             ^
+4 type errors in tests/types/err_contagious_hashable.rey

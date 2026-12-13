@@ -1,0 +1,23 @@
+<stdin>:11:9: bytes are not a value here: want a number, a string, True, False, None, a list [...] or struct(name = value, ...)
+<stdin>:12:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "("
+<stdin>:13:29: prices[3] should be an int, not a float like 100.0
+<stdin>:14: update not applied: label would be None: None at <stdin>:14:9
+<stdin>:15:9: label should be a string, not a bool like True
+<stdin>:16:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "{"
+<stdin>:17:9: label should be a string, not a list like [1, struct(a = -2.5)]
+<stdin>:18:1: nope is not a reactive variable
+<stdin>:19:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "foo"
+<stdin>:20:11: want ; or the end of the line after a value (a value is a literal: no expressions)
+<stdin>:21:14: want , here
+<stdin>:22:9: invalid int literal: 012 (no leading zeros)
+<stdin>:23:10: invalid escape sequence \q
+<stdin>:24:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "{"
+<stdin>:25:23: want ; or the end of the line after a value (a value is a literal: no expressions)
+<stdin>:26:1: size is computed from other reactive variables (width, height): it can't be given a new value
+<stdin>:28:7: tax should be an int, not a string like "oops"
+<stdin>:31:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "area"
+<stdin>:32:11: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "p"
+<stdin>:33:12: want ; or the end of the line after a value (a value is a literal: no expressions)
+<stdin>:34:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "size"
+<stdin>:35:9: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "undefined_name"
+<stdin>:36:10: want ; or the end of the line after a value (a value is a literal: no expressions)

@@ -1,0 +1,5 @@
+new : struct(clordid = "a", quantity = 5)
+execution_report : struct(clordid = "a", lastqty = 2)
+execution_report : struct(clordid = "a", lastqty = 4)
+execution_report : struct(clordid = "a", lastqty = 3)
+execution_report : struct(clordid = "zz", lastqty = 9)

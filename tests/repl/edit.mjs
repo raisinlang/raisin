@@ -1,0 +1,110 @@
+// Editing an earlier input of a REPL session (Session.edit in
+// host/repl_core.mjs, what the browser REPL does when an input is clicked
+// or .edit N is typed): the input is replaced, the session replayed, and
+// the transcript says what each input prints now. An edit that makes the
+// session fail is refused, leaving it as it was.
+//   node tests/repl/edit.mjs [compiler.wasm]
+import assert from "node:assert/strict";
+import { readFileSync } from "node:fs";
+import { loadModule } from "../../host/wasmhost.mjs";
+import { defaultCompiler } from "../../host/wasmcache.mjs";
+import { checker } from "../../host/check.mjs";
+import { Session } from "../../host/repl_core.mjs";
+
+const files = new Map();
+let shown = "";
+const session = new Session({
+  compiler: loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler()),
+  sessionPath: "session.rey",
+  wasmPath: "session.wasm",
+  checker, // (a session with reactive variables is always type checked)
+  readFile: (p) => files.get(p) ?? readFileSync(p),
+  writeFile: (p, data) => files.set(p, data),
+  out: (t) => (shown += t),
+  err: (t) => (shown += t),
+});
+const feed = async (...lines) => {
+  for (const l of lines) await session.feed(l);
+};
+const outs = (t) => t.map((x) => x.out);
+
+await feed("def f(x):", "    return x * 2", "");
+await feed("f(3)");
+await feed("y = f(10)");
+await feed("y");
+assert.equal(shown, "6\n20\n");
+assert.deepEqual(session.history.map((c) => c.num), [1, 2, 3, 4]);
+
+// change the function: what uses it changes too
+let r = await session.edit(1, "def f(x):\n    return x * 3\n");
+assert.ok(r.ok, r.error);
+assert.deepEqual(r.transcript.map((t) => [t.num, t.src]),
+  [[1, "def f(x):\n    return x * 3"], [2, "f(3)"], [3, "y = f(10)"], [4, "y"]]);
+assert.deepEqual(outs(r.transcript), ["", "9\n", "", "30\n"]);
+assert.equal(session.printed, "9\n30\n");
+assert.equal(session.source(1), "def f(x):\n    return x * 3");
+
+// an expression
+r = await session.edit(2, "f(4) + 1");
+assert.ok(r.ok, r.error);
+assert.deepEqual(outs(r.transcript), ["", "13\n", "", "30\n"]);
+
+// an error in the input edited: refused, nothing changes
+r = await session.edit(1, "def f(x):\n    return x +");
+assert.ok(!r.ok);
+assert.match(r.error, /<input 1>:/);
+r = await session.edit(2, "f(1, 2)");
+assert.ok(!r.ok);
+assert.match(r.error, /<input 2>:1:/);
+assert.equal(session.source(1), "def f(x):\n    return x * 3");
+assert.equal(session.printed, "13\n30\n");
+
+// an edit that an input after it no longer runs with: refused, and the
+// error is that input's
+r = await session.edit(1, "def g(x):\n    return x");
+assert.ok(!r.ok);
+assert.match(r.error, /<input 2>:1:1: undefined: f/);
+assert.equal(session.history.length, 4);
+
+// removing an input (it becomes nothing)
+r = await session.edit(2, "  # gone\n");
+assert.ok(r.ok, r.error);
+assert.deepEqual(r.transcript.map((t) => t.num), [1, 3, 4]);
+assert.deepEqual(outs(r.transcript), ["", "", "30\n"]);
+r = await session.edit(2, "1");
+assert.ok(!r.ok);
+assert.match(r.error, /no input 2/);
+
+// the session goes on after an edit, with numbers after the last
+shown = "";
+await feed("y + 1");
+assert.equal(shown, "31\n");
+assert.deepEqual(session.history.map((c) => c.num), [1, 3, 4, 5]);
+
+// and is restored as it is now
+const restored = new Session({ ...session, out: () => {}, err: () => {} });
+Object.assign(restored, { history: [], printed: "", live: null, inputNum: 0, buffer: [] });
+assert.equal(await restored.restore(JSON.parse(JSON.stringify(session.journal()))), null);
+assert.equal(restored.printed, session.printed);
+
+// reactive variables: an update is an input too, and prints what it
+// recomputes; changing a definition changes what the updates print
+await feed(".reset");
+shown = "";
+await feed("a : 1", "b : a + 10", "a : 5", "b");
+assert.equal(shown, "b = 15\n15\n");
+r = await session.edit(2, "b : a + 100");
+assert.ok(r.ok, r.error);
+assert.deepEqual(r.transcript.map((t) => [t.src, t.out]),
+  [["a : 1", ""], ["b : a + 100", ""], ["a : 5", "b = 105\n"], ["b", "105\n"]]);
+r = await session.edit(3, "a : 7");
+assert.ok(r.ok, r.error);
+assert.deepEqual(outs(r.transcript), ["", "", "b = 107\n", "107\n"]);
+
+// an unfinished input is in the way
+await feed("def h():");
+r = await session.edit(1, "a : 2");
+assert.ok(!r.ok);
+await feed("    return 1", "");
+
+console.log("ok");

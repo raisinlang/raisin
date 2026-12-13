@@ -1,0 +1,7 @@
+stock [] errors []
+stock [("nut", 3, 15)] errors []
+stock [("nut", 3, 15), ("bolt", 10, 20)] errors []
+stock [("bolt", 10, 20), ("nut", 5, 25)] errors []
+stock [("bolt", 10, 20), ("nut", 4, 20)] errors []
+stock [("bolt", 10, 20), ("nut", 4, 20)] errors [("new", "sale")]
+stock [("bolt", 10, 20), ("nut", 5, 35)] errors [("new", "sale")]

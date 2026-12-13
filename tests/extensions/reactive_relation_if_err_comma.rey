@@ -1,0 +1,5 @@
+# error: a relation's condition (if) is a single expression: join conditions with `and`
+item : 0
+limit : 3
+a stock on item if limit > 2, item > 1:
+    qty: item

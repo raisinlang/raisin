@@ -1,0 +1,432 @@
+# nones.rey — analyses of the AST for contagious None (EXTENSIONS.md,
+# "Fallible operations"), used by infer.rey:
+#
+# - unbound reads: a def (or lambda) that may read a variable before it is
+#   assigned fails then, at run time, and so its call gives None;
+# - safe item assignments: `x[k] = v` fails (giving None) unless x is a
+#   dict or list that the def itself made and isn't iterating over.
+#
+# All of them look only at the syntax; names are resolved by the caller.
+
+# ---------------------------------------------------------------- bindings
+
+def targets(e, out):
+    """The name nodes bound by assignment target e."""
+    k = e["kind"]
+    if k == "name":
+        out.append(e)
+    elif k == "tuple" or k == "list":
+        for x in e["elems"]:
+            targets(x, out)
+
+def bound_names(stmts, out):
+    """out[name] = True for each name the statements bind in their own
+    scope (assignments, loop variables, defs, loads, reactive variables;
+    not the names of nested defs' bodies or comprehensions)."""
+    for s in stmts:
+        k = s["kind"]
+        names = []
+        if k == "assign":
+            targets(s["lhs"], names)
+        elif k == "for":
+            targets(s["target"], names)
+            bound_names(s["body"], out)
+        elif k == "if":
+            bound_names(s["body"], out)
+            bound_names(s["else_"], out)
+        elif k == "while":
+            bound_names(s["body"], out)
+        elif k == "def":
+            out[s["name"]] = True
+        elif k == "load":
+            for local, _ in s["names"]:
+                out[local] = True
+        elif k == "reactive":
+            out[s["name"]] = True
+        for n in names:
+            out[n["id"]] = True
+
+def param_names(node):
+    return [p["name"] for p in node["params"] if p["name"] != None]
+
+# ---------------------------------------------------------------- unbound reads
+#
+# Definite assignment: D, the names certainly assigned at a point (None
+# where the point can't be reached: after return, break, continue, fail).
+# A read of a local name not in D may fail; so may a read of a name of an
+# enclosing scope that may be unassigned there (`outer`): for a def at the
+# top level, a global that may be unassigned at the end of the module (the
+# defs run after it, in updates); for a nested def or lambda, a local of
+# the enclosing def that may be unassigned where the nested one is made.
+
+def _meet(a, b):
+    if a == None:
+        return b
+    if b == None:
+        return a
+    return {n: True for n in a if n in b}
+
+def _ua_stmts(stmts, d, cx):
+    for s in stmts:
+        if d == None:
+            return None
+        d = _ua_stmt(s, d, cx)
+    return d
+
+def _ua_stmt(s, d, cx):
+    k = s["kind"]
+    if k == "expr":
+        _ua_expr(s["x"], d, cx, {})
+        x = s["x"]
+        if x["kind"] == "call" and x["fn"]["kind"] == "name" and x["fn"]["id"] == "fail":
+            return None
+        return d
+    if k == "assign":
+        if s["op"] != "=":
+            _ua_expr(s["lhs"], d, cx, {})
+        _ua_expr(s["rhs"], d, cx, {})
+        _ua_target(s["lhs"], d, cx)
+        names = []
+        targets(s["lhs"], names)
+        d = dict(d)
+        for n in names:
+            d[n["id"]] = True
+        return d
+    if k == "return":
+        if s["value"] != None:
+            _ua_expr(s["value"], d, cx, {})
+        return None
+    if k == "break" or k == "continue":
+        return None
+    if k == "if":
+        _ua_expr(s["test"], d, cx, {})
+        return _meet(_ua_stmts(s["body"], dict(d), cx), _ua_stmts(s["else_"], dict(d), cx))
+    if k == "for":
+        _ua_expr(s["iter"], d, cx, {})
+        names = []
+        targets(s["target"], names)
+        _ua_target(s["target"], d, cx)
+        inner = dict(d)
+        for n in names:
+            inner[n["id"]] = True
+        _ua_stmts(s["body"], inner, cx)
+        return d  # (the loop may not run)
+    if k == "while":
+        _ua_expr(s["test"], d, cx, {})
+        _ua_stmts(s["body"], dict(d), cx)
+        return d
+    if k == "def":
+        for p in s["params"]:
+            if p["default"] != None:
+                _ua_expr(p["default"], d, cx, {})
+        _ua_nested(s, d, cx, {})
+        d = dict(d)
+        d[s["name"]] = True
+        return d
+    if k == "reactive":
+        if s.get("when") != None:
+            _ua_expr(s["when"], d, cx, {})
+        _ua_expr(s["value"], d, cx, {})
+        d = dict(d)
+        d[s["name"]] = True
+        return d
+    if k == "load":
+        d = dict(d)
+        for local, _ in s["names"]:
+            d[local] = True
+        return d
+    return d  # pass
+
+def _ua_target(e, d, cx):
+    """The reads in assignment target e (x and i in x[i] = v)."""
+    k = e["kind"]
+    if k == "index":
+        _ua_expr(e["x"], d, cx, {})
+        _ua_expr(e["i"], d, cx, {})
+    elif k == "dot":
+        _ua_expr(e["x"], d, cx, {})
+    elif k == "tuple" or k == "list":
+        for x in e["elems"]:
+            _ua_target(x, d, cx)
+
+def _ua_nested(node, d, cx, shadow):
+    """Note what a nested def or lambda, made at a point where d holds,
+    may find unassigned among the names of the scopes around it."""
+    out = {n: True for n in cx["locals"] if n not in d and n not in shadow}
+    for n in cx["outer"]:
+        if n not in cx["locals"] and n not in shadow:
+            out[n] = True
+    cx["nested"][cx["key"](node)] = out
+
+def _ua_read(name, d, cx, shadow):
+    if name in shadow:
+        return
+    if name in cx["locals"]:
+        if name not in d:
+            cx["bad"].append(name)
+    elif name in cx["outer"]:
+        cx["bad"].append(name)
+
+def _ua_expr(e, d, cx, shadow):
+    if e == None:
+        return
+    k = e["kind"]
+    if k == "name":
+        _ua_read(e["id"], d, cx, shadow)
+    elif k == "list" or k == "tuple":
+        for x in e["elems"]:
+            _ua_expr(x, d, cx, shadow)
+    elif k == "dict":
+        for key, val in e["entries"]:
+            _ua_expr(key, d, cx, shadow)
+            _ua_expr(val, d, cx, shadow)
+    elif k == "unop":
+        _ua_expr(e["x"], d, cx, shadow)
+    elif k == "binop":
+        _ua_expr(e["x"], d, cx, shadow)
+        _ua_expr(e["y"], d, cx, shadow)
+    elif k == "cond":
+        _ua_expr(e["test"], d, cx, shadow)
+        _ua_expr(e["then"], d, cx, shadow)
+        _ua_expr(e["else_"], d, cx, shadow)
+    elif k == "call":
+        _ua_expr(e["fn"], d, cx, shadow)
+        for a in e["args"]:
+            _ua_expr(a["value"], d, cx, shadow)
+    elif k == "index":
+        _ua_expr(e["x"], d, cx, shadow)
+        _ua_expr(e["i"], d, cx, shadow)
+    elif k == "slice":
+        _ua_expr(e["x"], d, cx, shadow)
+        for part in ["lo", "hi", "step"]:
+            _ua_expr(e[part], d, cx, shadow)
+    elif k == "dot":
+        _ua_expr(e["x"], d, cx, shadow)
+    elif k == "comp":
+        inner = dict(shadow)
+        first = True
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                # (the first iterable is evaluated outside the comprehension)
+                _ua_expr(c["iter"], d, cx, shadow if first else inner)
+                first = False
+                names = []
+                targets(c["target"], names)
+                for n in names:
+                    inner[n["id"]] = True
+            else:
+                _ua_expr(c["test"], d, cx, inner)
+        if e["comp"] == "dict":
+            _ua_expr(e["body"][0], d, cx, inner)
+            _ua_expr(e["body"][1], d, cx, inner)
+        else:
+            _ua_expr(e["body"], d, cx, inner)
+    elif k == "lambda":
+        for p in e["params"]:
+            if p["default"] != None:
+                _ua_expr(p["default"], d, cx, shadow)
+        _ua_nested(e, d, cx, shadow)
+
+def unbound_module(stmts, key):
+    """(The names of the module that may be unassigned at its end, {key of
+    a nested def or lambda: what it may find unassigned}.) key(node) names
+    a def or lambda node."""
+    names = {}
+    bound_names(stmts, names)
+    cx = {"locals": names, "outer": {}, "bad": [], "nested": {}, "key": key}
+    d = _ua_stmts(stmts, {}, cx)
+    if d == None:
+        return {}, cx["nested"]
+    out = {n: True for n in names if n not in d}
+    for node in [s for s in stmts if s["kind"] == "def"]:
+        cx["nested"][key(node)] = out  # (called after the top level has run)
+    return out, cx["nested"]
+
+def unbound_def(node, outer, key):
+    """(The names def node may read unassigned, {key of a def or lambda
+    nested in it: what it may find unassigned}.) outer: the names of the
+    scopes around it that may be unassigned (unbound_module, or what the
+    enclosing def noted)."""
+    names = {}
+    bound_names(node["body"], names)
+    params = param_names(node)
+    for p in params:
+        names[p] = True
+    cx = {"locals": names, "outer": outer, "bad": [], "nested": {}, "key": key}
+    _ua_stmts(node["body"], {p: True for p in params}, cx)
+    return cx["bad"], cx["nested"]
+
+def unbound_lambda(node, outer, key):
+    """As unbound_def, for a lambda node."""
+    params = param_names(node)
+    cx = {"locals": {p: True for p in params}, "outer": outer, "bad": [], "nested": {}, "key": key}
+    _ua_expr(node["body"], {p: True for p in params}, cx, {})
+    return cx["bad"], cx["nested"]
+
+# ---------------------------------------------------------------- item assignment
+#
+# `x[k] = v` (and `x[k] += v`, `for x[k] in ...`) can fail: a list index out
+# of range, a frozen value (every global, after startup), a list or
+# dict that is being iterated over. It can't for a local variable whose
+# every binding is a dict made right there (a literal or comprehension),
+# where the assignment isn't inside a loop over an expression that reads
+# the variable. (Not a local of an enclosing def: a closure that holds it
+# may be held by a global, which freezes it.) Nor for such a list made by list
+# literals, by an index written out that each of them has, where nothing
+# can have removed elements: no .pop, .remove or .clear of it, and it isn't
+# used but indexed, by a method, assigned to, or returned.
+
+def _fresh_kind(e):
+    """"dict" or "list" if e makes a new dict or list, else None."""
+    k = e["kind"]
+    if k == "dict":
+        return "dict"
+    if k == "list":
+        return "list"
+    if k == "comp":
+        return e["comp"]
+    return None
+
+def _fresh_locals(stmts, params, out):
+    """out[name] = "dict" / "list" / False: the kind of what every binding
+    of name in stmts makes, or False if one is anything else."""
+    for s in stmts:
+        k = s["kind"]
+        if k == "assign":
+            names = []
+            targets(s["lhs"], names)
+            for n in names:
+                kind = _fresh_kind(s["rhs"]) if s["op"] == "=" and s["lhs"]["kind"] == "name" else None
+                prev = out.get(n["id"])
+                out[n["id"]] = kind if kind != None and (prev == None or prev == kind) else False
+        elif k == "for":
+            names = []
+            targets(s["target"], names)
+            for n in names:
+                out[n["id"]] = False
+            _fresh_locals(s["body"], params, out)
+        elif k == "if":
+            _fresh_locals(s["body"], params, out)
+            _fresh_locals(s["else_"], params, out)
+        elif k == "while":
+            _fresh_locals(s["body"], params, out)
+        elif k == "def":
+            out[s["name"]] = False
+    for p in params:
+        out[p] = False
+
+def _reads(e, name):
+    """Does expression e read name (anywhere in it)?"""
+    t = type(e)
+    if t == "list" or t == "tuple":
+        for x in e:
+            if _reads(x, name):
+                return True
+        return False
+    if t != "dict":
+        return False
+    if e.get("kind") == "name" and e.get("id") == name:
+        return True
+    for key, v in e.items():
+        if key != "pos" and _reads(v, name):
+            return True
+    return False
+
+def _si_stmts(stmts, fresh, loops, out):
+    for s in stmts:
+        k = s["kind"]
+        if k == "assign":
+            _si_target(s["lhs"], fresh, loops, out)
+        elif k == "for":
+            _si_target(s["target"], fresh, loops, out)
+            _si_stmts(s["body"], fresh, loops + [s["iter"]], out)
+        elif k == "if":
+            _si_stmts(s["body"], fresh, loops, out)
+            _si_stmts(s["else_"], fresh, loops, out)
+        elif k == "while":
+            # (a while loop iterates over nothing; its test may read x, but
+            # an assignment in its body doesn't upset that)
+            _si_stmts(s["body"], fresh, loops, out)
+
+def _si_target(e, fresh, loops, out):
+    k = e["kind"]
+    if k == "tuple" or k == "list":
+        for x in e["elems"]:
+            _si_target(x, fresh, loops, out)
+    elif k == "index" and e["x"]["kind"] == "name":
+        name = e["x"]["id"]
+        kind = fresh.get(name)
+        if kind and len([it for it in loops if _reads(it, name)]) == 0:
+            out.append((e, kind))
+
+def _index_written(i):
+    """The int that index expression i writes out, or None."""
+    if i["kind"] == "int":
+        return i["val"]
+    if i["kind"] == "unop" and i["op"] == "-" and i["x"]["kind"] == "int":
+        return -i["x"]["val"]
+    return None
+
+def _list_lengths(stmts, name, out):
+    """out gets the number of elements of each list literal bound to name
+    (None for a comprehension)."""
+    for s in stmts:
+        k = s["kind"]
+        if k == "assign" and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["lhs"]["id"] == name:
+            out.append(len(s["rhs"]["elems"]) if s["rhs"]["kind"] == "list" else None)
+        for key in ["body", "else_"]:
+            if k != "def" and key in s:
+                _list_lengths(s[key], name, out)
+
+def _shrinkable(x, name):
+    """Can AST x remove elements of the list name holds: call .pop,
+    .remove or .clear on it, or use it other than indexed, by another
+    method, assigned to, or returned (it may be given to code that does)?"""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            if _shrinkable(v, name):
+                return True
+        return False
+    if t != "dict":
+        return False
+    k = x.get("kind")
+    if k == "name":
+        return x["id"] == name
+    if k == "return" and x["value"] != None and x["value"]["kind"] == "name":
+        return False
+    if k == "call" and x["fn"]["kind"] == "dot" and x["fn"]["x"]["kind"] == "name" and x["fn"]["x"]["id"] == name:
+        if x["fn"]["name"] in ["pop", "remove", "clear"]:
+            return True
+        return _shrinkable([a["value"] for a in x["args"]], name)
+    if (k == "index" or k == "dot") and x["x"]["kind"] == "name" and x["x"]["id"] == name:
+        return _shrinkable(x.get("i"), name)
+    for key, v in x.items():
+        if key == "pos":
+            continue
+        if (key == "lhs" or key == "target") and type(v) == "dict" and v.get("kind") == "name":
+            continue
+        if _shrinkable(v, name):
+            return True
+    return False
+
+def safe_setitems(node):
+    """{position of an item assignment target in def node's body: True}:
+    the ones that can't fail. An item assignment not listed may."""
+    fresh = {}
+    _fresh_locals(node["body"], param_names(node), fresh)
+    found = []
+    _si_stmts(node["body"], fresh, [], found)
+    out = {}
+    for e, kind in found:
+        if kind == "list":
+            name = e["x"]["id"]
+            i = _index_written(e["i"])
+            lengths = []
+            _list_lengths(node["body"], name, lengths)
+            if i == None or None in lengths or len([n for n in lengths if i >= n or i < -n]) > 0:
+                continue
+            if _shrinkable(node["body"], name):
+                continue
+        out[e["pos"]] = True
+    return out

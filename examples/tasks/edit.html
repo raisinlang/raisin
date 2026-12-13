@@ -1,0 +1,23 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>$task.title</title>
+<header>
+  <h1>$task.title</h1>
+  <nav><a href="/">Back to tasks</a></nav>
+</header>
+<main>
+  <p role="alert" $if="error">$error</p>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="$task.id">
+    <label>Task <input name="title" required maxlength="200"></label>
+    <label><input type="checkbox" name="done"> Done</label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/task_request?next=/">
+    <input type="hidden" name="id" value="$task.id">
+    <input type="hidden" name="remove" value="yes">
+    <button>Delete</button>
+  </form>
+  <footer>Owned by $task.owner, last updated <time>$task.updated</time></footer>
+</main>

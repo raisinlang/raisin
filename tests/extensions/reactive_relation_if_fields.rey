@@ -1,0 +1,21 @@
+# A relation's condition names the fields of its block unqualified:
+# `quantity` is order.quantity, the member's (compiler/resolve.rey,
+# resolve_fields), so a report that would overfill its order does
+# nothing. The orders are keyed by an id field, clordid; a report for no
+# order's clordid would make one, but the condition doesn't hold for it
+# (a new member has no quantity yet), so it does nothing; were it to
+# hold, new would forbid it (the update would fail).
+
+new:
+    clordid: ""
+    quantity: 0
+execution_report:
+    clordid: ""
+    lastqty: 0
+an order on new, execution_report if (new.clordid ?? "") != "" or execution_report.lastqty <= quantity - filled:
+    id clordid: new.clordid ?? execution_report.clordid
+    quantity: new.quantity ?? quantity
+    filled: filled + (execution_report.lastqty ?? 0)
+    new: (new.clordid ?? "") != ""
+
+print([(o.clordid, o.quantity, o.filled) for o in order], [e.field for e in order_error])

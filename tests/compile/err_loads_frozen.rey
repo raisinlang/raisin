@@ -1,0 +1,12 @@
+# load(): aliases, a module loaded twice but initialized once, init order,
+# loaded functions as values, loaded mutable values shared.
+load("modules/mathlib.rey", "square", "apply_twice", "THREE", "counter", "via_alias", "uses_private", sq = "square")
+load("modules/util.rey", "helper", h = "helper")
+
+print(square(4), sq(5), apply_twice(square, 3), via_alias(2), THREE, helper(), h())
+print(counter, uses_private())
+f = square
+fs = [square, sq, h]
+print(f(9), [sq(i) for i in range(4)], fs[0] == fs[1], fs[2]())
+counter["inits"] += 10  # error: frozen, since it came from a loaded module
+print(counter)

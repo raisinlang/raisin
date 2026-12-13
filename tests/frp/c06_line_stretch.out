@@ -1,0 +1,7 @@
+cross at (1,1)
+cross at (10,10)
+cross at (20,30)
+line (10, 10, 20, 30)
+cross at (5,5)
+cross at (6,7)
+line (5, 5, 6, 7)

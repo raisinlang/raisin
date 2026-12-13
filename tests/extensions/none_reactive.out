@@ -1,0 +1,24 @@
+total 12 []
+running 12 []
+big True []
+order 12 []
+order.sub 3 []
+struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3)) int
+sale None ["builtin get tests/extensions/none_reactive.rey:17:8", "reactive sale tests/extensions/none_reactive.rey:17:8"]
+price_error []
+total_error []
+price_error [("item", "", ("builtin", "get"))]
+order 12 []
+order.sub 3 []
+struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3)) int
+total 24 []
+running 36 []
+order 24 []
+order.sub 3 []
+struct(cost = 24, id = 3, item = "apple", note = "appleapple", sub = struct(price = 3)) int
+price_error [("item", "", ("builtin", "get")), ("item", "", ("builtin", "get"))]
+total 12 []
+running 48 []
+order 12 []
+order.sub 3 []
+struct(cost = 12, id = 4, item = "apple", note = "appleappleapple", sub = struct(price = 3)) int

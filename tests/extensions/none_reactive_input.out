@@ -1,0 +1,22 @@
+qs [1, 2]
+qs errors []
+q 3
+q errors []
+double got None
+seen None
+orders []
+req errors []
+qs errors [("[1]", [])]
+qs [3]
+q errors [("", ["q should be an int, not a string like \"x\""])]
+q errors [("", ["q should be an int, not a string like \"x\""]), ("", ["q should be an int, not a float like 4.5"])]
+q 5
+req errors [("qty", [])]
+req errors [("qty", []), ("", ["req should have a field qty, which the program reads"])]
+double got 2
+seen 4
+orders [struct(id = 1, note = "-", qty = 2)]
+req errors [("qty", []), ("", ["req should have a field qty, which the program reads"]), ("", ["req.qty should be an int, not a string like \"a\""])]
+double got 7
+seen 14
+orders [struct(id = 1, note = "-", qty = 2), struct(id = 3, note = "x", qty = 7)]

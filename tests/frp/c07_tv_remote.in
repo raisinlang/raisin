@@ -1,0 +1,5 @@
+button : struct(channel = 1)
+one : "news, frame 1"
+two : "cartoon, frame 1"
+two : "cartoon, frame 2"
+button : struct(channel = 2)

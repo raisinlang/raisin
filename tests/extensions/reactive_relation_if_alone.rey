@@ -1,0 +1,11 @@
+# A relation's condition (if) needs no triggers (on): without them,
+# everything its block reads is a trigger, and an event for which the
+# condition doesn't hold does nothing.
+reading:
+    v: 0
+
+a big if reading.v > 100:
+    v: reading.v
+    new: True
+
+print("big", [b.v for b in big])

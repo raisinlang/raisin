@@ -1,0 +1,31 @@
+# frp: B.5 direct
+# Plagues 4 and 5, threading issues and leaking callbacks (appendix B.4,
+# B.5). Threads: a raisin program is single-threaded, and every update
+# (an input line; for bin/raisinserve, a form, a gRPC request or reply) is
+# applied one at a time, as a whole; there is no addListener or
+# removeListener, so no callback can come after one (plague 4 can't
+# happen: direct).
+#
+# Leaks: Sodium keeps a listener alive only while what it listens to is
+# referenced, and dropping the reference (or the unlisten() returned by
+# listen) ends it. Here nothing is registered, so nothing leaks; and a
+# part of the program that should stop (a dialog closed) is an instance
+# of a component, a member of a relation of instances made when it is
+# opened (`a dialog on opened: view(price, closed)`) and deleted when it is
+# closed (`del` in what it returns, from a definition triggered by
+# closed): then nothing in it is computed any more (its count of
+# recomputations stops).
+opened : False                # an event: the dialog opens
+closed : False
+price : 10
+
+def view(price, closed):
+    """The dialog's view of the price, counting its recomputations."""
+    text : "price: %d" % price
+    computed on price: (computed if computed else 0) + 1
+    shut on closed: closed             # (on closing: every dialog sees it)
+    return struct(text = text, computed = computed ?? 0, del = shut ?? False, new = True)
+
+a dialog on opened: view(price, closed)
+d : [(x.text, x.computed) for x in dialog]
+print(d[0][0] if d else "(closed)", "- computed", str(d[0][1]) if d else "no more", "times")

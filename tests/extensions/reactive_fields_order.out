@@ -1,0 +1,10 @@
+struct(id = 1, net = 0, seen = "", tax = 0, total = 0)
+struct(early = 0, id = 1, late = 0)
+[]
+stock []
+struct(id = 2, net = 500, seen = "", tax = 50, total = 550)
+struct(early = 5, id = 2, late = 0)
+[struct(double = 10, id = 1, unit = 5)]
+struct(id = 3, net = 500, seen = "abc", tax = 50, total = 550)
+struct(early = 35, id = 3, late = 30)
+stock [("apple", 7)]

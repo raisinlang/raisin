@@ -1,0 +1,53 @@
+# The math module (lib/math.rey), against starlark-go's lib/math.
+# (exp and what is built on it are printed to 7 digits, with %e: on amd64, Go's
+# exp is its own assembly, which can differ from Go's portable exp, which
+# lib/math.rey is, in the last bit. And amd64's log is its own assembly
+# too, wrong for subnormal x: log(5e-324) is -709.09..., not -744.44...;
+# those are left out. sin, cos, tan, atan2 and hypot are printed to 7
+# digits too: Go's portable code for them differs in the last bit on
+# arm64, where Go fuses x*y + z into one instruction, and lib/math.rey
+# follows amd64.)
+
+def show(*args):
+    print(*[repr(a) for a in args])
+
+def g(x):
+    return "%e" % x
+
+inf = float("inf")
+nan = float("nan")
+VALS = [0, 1, -1, 2, 7, 0.0, -0.0, 0.5, -0.5, 0.1, 0.7, 1.5, -2.5, 3.75, 10.0, 33.5, -33.5, 1e-9, 1e-300, 5e-324, 1e22, -1e300, 1 << 70, 1e308, inf, -inf, nan]
+
+def main():
+    show(math, type(math), str(math), bool(math), dir(math), math.pi, math.e, type(math.pi))
+    show(math.sqrt, type(math.sqrt), str(math.sqrt), math.sqrt == math.sqrt, math.sqrt == math.cos, bool(math.sqrt), [math.floor, math.ceil])
+    show(hasattr(math, "sqrt"), hasattr(math, "pi"), hasattr(math, "nope"), getattr(math, "e"), getattr(math, "nope", 7), hasattr(math.sqrt, "x"))
+    show({math.sqrt: 1}[math.sqrt], math.sqrt in [math.cos, math.sqrt])
+
+    for x in VALS:
+        show(x, math.fabs(x), math.round(x), math.sqrt(x), math.degrees(x), math.radians(x))
+        show(g(math.sin(x)), g(math.cos(x)), g(math.tan(x)), math.asin(x), math.acos(x), math.atan(x))
+        if x == 0 or not (-2.2250738585072014e-308 < x and x < 2.2250738585072014e-308):  # (not subnormal)
+            show(math.asinh(x), math.acosh(x), math.atanh(x), math.log(x), math.log(x, 10), math.log(x, 2))
+        show(g(math.exp(x)), g(math.sinh(x)), g(math.cosh(x)), g(math.tanh(x)), g(math.gamma(x)))
+        if x != inf and x != -inf and x != nan:
+            show(math.floor(x), math.ceil(x), type(math.floor(x)), type(math.ceil(x)))
+    for x in [0, 0.0, 1.5, -2, -2.5, 2.5, 1e-310, 7.25, inf, -inf, nan]:
+        for y in [0, 0.0, -0.0, 1, -1, 0.5, 2, 3.5, -3.5, 1e-310, 1e300, inf, -inf, nan]:
+            show(x, y, math.copysign(x, y), math.mod(x, y), math.remainder(x, y), g(math.atan2(x, y)), g(math.hypot(x, y)), g(math.pow(x, y)))
+
+    # pow's exact cases (repeated squaring)
+    show(math.pow(2, 10), math.pow(2, -10), math.pow(-2, 3), math.pow(-2, -3), math.pow(1.5, 20), math.pow(10, 300), math.pow(10, 400), math.pow(10, -400), math.pow(-8, 1.0 / 3))
+    # large arguments: Payne-Hanek reduction
+    for x in [1 << 29, (1 << 29) + 0.5, 1e10, 1e22, 6.0e100, 1.7e308, -3.0e200]:
+        show(x, math.sin(x), math.cos(x), math.tan(x))
+    # ints beyond float range are ±Inf
+    big = int("1" + "0" * 400)
+    show(math.sqrt((1 << 500) * (1 << 500)), math.fabs(-big), math.atan(big), math.floor(big) == big, math.ceil(-(1 << 100)))
+    show(math.floor(1e300) == int(1e300), math.ceil((1 << 63) + 0.5), math.floor(-0.5), math.ceil(-0.5))
+
+    # functions as values
+    fs = [math.sqrt, math.sin, math.hypot, math.log]
+    show([f(4) if f != math.hypot else f(3, 4) for f in fs], (math.log)(8, 2), getattr(math, "pow")(2, 5))
+
+main()

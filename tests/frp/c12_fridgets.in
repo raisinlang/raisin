@@ -1,0 +1,8 @@
+event : struct(kind = "key", key = "x")
+event : struct(kind = "click", y = 5)
+event : struct(kind = "key", key = "A")
+event : struct(kind = "key", key = "n")
+event : struct(kind = "click", y = 25)
+event : struct(kind = "key", key = "a")
+event : struct(kind = "key", key = "@")
+event : struct(kind = "click", y = 45)

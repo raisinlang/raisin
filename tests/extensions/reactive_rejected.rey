@@ -1,0 +1,27 @@
+# An update that a None makes fail is rolled back and recorded in x_error;
+# when nothing reads x_error, it is also reported on stderr (else the line
+# would seem to do nothing). Input: reactive_rejected.in; stderr:
+# reactive_rejected.err.
+
+# a field reading a relation with no member yet
+a person:
+    name: ""
+a human:
+    id id: person.id
+    name: person.name
+    bites: human.bites + (1 if bite.human_id else 0)
+print("humans:", [h.name for h in human])
+
+# a None its definition doesn't make explicit (it isn't written there,
+# and there's no `?? None`)
+VIEWS = {"open": "open"}
+closed : False
+view : VIEWS.get("closed" if closed else "open")
+print("view:", view)
+
+# read x_error: then that is how the program is told, and nothing is printed
+level : 1
+INVERSES = {1: 10}
+inverse : INVERSES.get(level)
+print("inverse:", inverse)
+print("inverse errors:", len(inverse_error))

@@ -1,0 +1,10 @@
+popup: None
+lookup "Well"
+popup: ["Wellington, NZ", "Wellsford, NZ"]
+lookup "Welln"
+popup: []
+lookup "Well"
+popup: ["Wellington, NZ", "Wellsford, NZ"]
+popup: []
+details lookup "Wellington, NZ"
+info: Wellington, NZ pop. 215,000

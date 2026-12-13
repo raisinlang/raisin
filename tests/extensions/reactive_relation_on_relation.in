@@ -1,0 +1,7 @@
+request : struct(name = "a", qty = 2)
+request : struct(name = "b", qty = 1)
+tick : 1
+request : struct(job_id = 1, name = "a2", qty = 3)
+tick : 2
+tick : 3
+tick : 4

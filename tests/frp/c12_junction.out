@@ -1,0 +1,6 @@
+notifications: []
+notifications: ["updates: 1 update available"]
+notifications: ["updates: 1 update available", "player: Playing: One Day You Will Cry"]
+notifications: ["updates: 1 update available", "player: Playing: One Day You Will Cry", "messenger: Raining! Bring in the washing."]
+notifications: ["updates: 1 update available", "messenger: Raining! Bring in the washing.", "player: Paused"]
+notifications: ["updates: 1 update available", "messenger: Raining! Bring in the washing."]

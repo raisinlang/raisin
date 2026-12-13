@@ -1,0 +1,26 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Tasks</title>
+<header>
+  <h1>Tasks</h1>
+  <nav $if="me" $else="account.html anonymous.html"/>
+</header>
+<main>
+  <p role="alert" $if="error">$error</p>
+  <p role="status" $for="messages">$messages</p>
+  <p>$open_count open</p>
+  <table>
+    <thead><tr><th>Task</th><th>Owner</th><th>Done</th><th></th></tr></thead>
+    <tbody>
+      <tr $for="board">
+        <td>$board.title</td><td>$board.owner</td><td><span $if="board.done">✓</span></td>
+        <td><a href="/edit?task=$board.id">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+  <form method="post" action="/task_request" $if="me">
+    <label>New task <input name="title" required maxlength="200"></label>
+    <button>Add</button>
+  </form>
+</main>

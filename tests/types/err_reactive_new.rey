@@ -1,0 +1,22 @@
+# A relation whose trigger's events can find no member (no field x_id, and
+# no id field of x but its key, which x doesn't compute) must say, with a
+# field new, whether such an event makes a member: order (a lone trigger)
+# and log (a relation trigger) don't. note and stock compute an id field
+# (their own key, a name), which may find a member, so they need none.
+request:
+    name: "foo"
+    num: 0
+
+an order:
+    product: request.name
+
+a log on order:
+    product: order.product
+
+a note on request:
+    id id: request.num
+    text: request.name
+
+a stock on request:
+    id name: request.name
+    count: stock.count + 1

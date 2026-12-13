@@ -1,0 +1,4 @@
+mouse : struct(type = "move", x = 1, y = 1, time = 10)
+mouse : struct(type = "down", x = 5, y = 6, time = 20)
+mouse : struct(type = "move", x = 7, y = 7, time = 30)
+mouse : struct(type = "down", x = 9, y = 9, time = 40)

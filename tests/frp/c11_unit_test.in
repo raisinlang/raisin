@@ -1,0 +1,7 @@
+key : struct(key = "1")
+key : struct(key = "7")
+# inactive: ignored
+active : False
+key : struct(key = "3")
+active : True
+clear : struct()

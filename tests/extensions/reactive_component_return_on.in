@@ -1,0 +1,12 @@
+spawn : 2
+tick : 1
+spawn : 8
+tick : 2
+human : 0
+tick : 3
+tick : 4
+spawn : 9
+tick : 5
+tick : 6
+spawn : 5
+tick : 7

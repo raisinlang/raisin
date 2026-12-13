@@ -1,0 +1,416 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Orders</title>
+<header>
+  <h1>Orders</h1>
+  <nav><a href="/new">New order</a></nav>
+</header>
+<main>
+  <table>
+    <thead>
+      <tr>
+        <th>ClOrdID</th><th>Symbol</th><th>Qty</th><th>Price</th>
+        <th>Last update</th><th>Version</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+    </tbody>
+  </table>
+</main>
+
+== http://localhost:18473/new
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== http://localhost:18473/style.css -o /dev/null -w %{http_code} %{content_type}
+
+200 text/css; charset=utf-8
+
+== -e http://localhost:18473/new -d symbol=ZVZZT&qty=1&price=1.0 http://localhost:18473/order_request
+HTTP/1.1 303 See Other
+Location: /new
+
+
+== -e http://localhost:18473/new -d symbol=A<b>"&qty=5&price=2 http://localhost:18473/order_request
+HTTP/1.1 303 See Other
+Location: /new
+
+
+== -e http://localhost:18473/new -d symbol=X&qty=abc&price=2 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">qty must be a whole number</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="X"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="abc"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="2"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -e http://localhost:18473/new -d symbol=X&qty=1&price=1e999 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">price must be a number</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="X"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="1"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required aria-invalid="true" value="1e999"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== http://localhost:18473/edit?order=1
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Order 1</title>
+<header>
+  <h1>Order 1</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <form method="post" action="/order_request">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="order.version" value="1">
+    <label>Symbol <input name="symbol" required value="ZVZZT"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="1"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1.0"></label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/order_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="cancel" value="yes">
+    <button>Cancel this order</button>
+  </form>
+  <footer>Version 1, last updated <time>2026-11-13T12:00:00Z</time></footer>
+</main>
+
+== -e http://localhost:18473/edit?order=1 -d id=1&order.version=1&symbol=ZVZZT&qty=7&price=1.5 http://localhost:18473/order_request
+HTTP/1.1 303 See Other
+Location: /edit?order=1
+
+
+== -e http://localhost:18473/edit?order=1 -d id=1&order.version=1&symbol=ZVZZT&qty=9&price=1.5 http://localhost:18473/order_request
+HTTP/1.1 409 Conflict
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Order 1</title>
+<header>
+  <h1>Order 1</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">order 1 was changed by someone else: version is now 2, not 1</p>
+  <form method="post" action="/order_request">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="order.version" value="2">
+    <label>Symbol <input name="symbol" required value="ZVZZT"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="9"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1.5"></label>
+    <button>Save</button>
+  </form>
+  <form method="post" action="/order_request?next=/">
+    <input type="hidden" name="id" value="1">
+    <input type="hidden" name="cancel" value="yes">
+    <button>Cancel this order</button>
+  </form>
+  <footer>Version 2, last updated <time>2026-11-13T12:00:00Z</time></footer>
+</main>
+
+== -d id=2&qty=8 http://localhost:18473/order_request
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/new -d symbol=+&qty=0&price=1 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">symbol is required; qty must be at least 1</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required aria-invalid="true" value=" "></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="0"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -e http://localhost:18473/new -d qty=2&price=1 http://localhost:18473/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">symbol is required</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required aria-invalid="true"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required value="2"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="1"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -e http://localhost:18473/new -d symbol=BIG&qty=1000000&price=2 http://localhost:18473/order_request?next=/
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>New order</title>
+<header>
+  <h1>New order</h1>
+  <nav><a href="/">Back to orders</a></nav>
+</header>
+<main>
+  <p role="alert">an order&#39;s value (qty × price) is at most 1,000,000</p>
+  <form method="post" action="/order_request?next=/">
+    <label>Symbol <input name="symbol" required value="BIG"></label>
+    <label>Qty <input name="qty" type="number" min="1" step="1" required aria-invalid="true" value="1000000"></label>
+    <label>Price <input name="price" type="number" min="0" step="any" required value="2"></label>
+    <button>Create</button>
+  </form>
+</main>
+
+== -g -e http://localhost:18473/new -d symbol=N&qty=2&price=3 http://localhost:18473/order_request?next=/edit?order={id}
+HTTP/1.1 303 See Other
+Location: /edit?order=3
+
+
+== -e http://localhost:18473/edit?order=3 -d id=3&cancel=yes http://localhost:18473/order_request?next=/
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -d value=1 http://localhost:18473/order_error
+HTTP/1.1 405 Method Not Allowed
+Allow: 
+
+order_error holds the errors of order: it can't be posted to
+
+== http://localhost:18473/api
+HTTP/1.1 200 OK
+
+{"order":{"relation":true,"source":false},"order_request":{"relation":true,"source":true}}
+
+== -H Content-Type: application/json -d {"symbol": "IBM", "qty": 10, "price": 99.5} http://localhost:18473/api/order_request
+HTTP/1.1 200 OK
+
+{"value":{"id":4,"price":99.5,"qty":10,"symbol":"IBM","time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d {"symbol": "IBM", "qty": 0} http://localhost:18473/api/order_request
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"qty must be at least 1; price is required","fields":["qty","price"]}
+
+== -H Content-Type: application/json -d {"id": 4, "qty": 20} http://localhost:18473/api/order_request
+HTTP/1.1 200 OK
+
+{"value":{"id":4,"price":99.5,"qty":20,"symbol":"IBM","time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d nope http://localhost:18473/api/order_request
+HTTP/1.1 400 Bad Request
+
+{"error":"want a JSON object (Content-Type: application/json)"}
+
+== -H Content-Type: application/json -d {} http://localhost:18473/api/order
+HTTP/1.1 405 Method Not Allowed
+
+{"error":"order is computed from other reactive variables: it can't be posted to"}
+
+== http://localhost:18473/api/order?id=4
+HTTP/1.1 200 OK
+
+{"clordid":"4","id":4,"lastupdate":"2026-11-13T12:00:00Z","price":99.5,"qty":20,"symbol":"IBM","version":2}
+
+== http://localhost:18473/api/order?id=99
+HTTP/1.1 404 Not Found
+
+{"error":"no order 99"}
+
+== http://localhost:18473/index
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Orders</title>
+<header>
+  <h1>Orders</h1>
+  <nav><a href="/new">New order</a></nav>
+</header>
+<main>
+  <table>
+    <thead>
+      <tr>
+        <th>ClOrdID</th><th>Symbol</th><th>Qty</th><th>Price</th>
+        <th>Last update</th><th>Version</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>ZVZZT</td>
+        <td>7</td>
+        <td>1.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=1">Edit</a></td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>A&lt;b&gt;&quot;</td>
+        <td>8</td>
+        <td>2.0</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=2">Edit</a></td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>IBM</td>
+        <td>20</td>
+        <td>99.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=4">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+
+== http://localhost:18473/edit?order=9
+HTTP/1.1 404 Not Found
+
+no order 9
+
+== http://localhost:18473/nosuch
+HTTP/1.1 404 Not Found
+
+not found: no template nosuch
+
+== -d qty=1 http://localhost:18473/order
+HTTP/1.1 405 Method Not Allowed
+Allow: 
+
+order is computed from other reactive variables: it can't be posted to
+
+== -d qty=1 http://localhost:18473/nosuch
+HTTP/1.1 404 Not Found
+
+not found: POST to a reactive variable: /order_request
+
+== -X DELETE http://localhost:18473/order_request
+HTTP/1.1 405 Method Not Allowed
+Allow: GET, HEAD, POST
+
+method not allowed
+
+== after a restart
+== http://localhost:18473/index.html
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Orders</title>
+<header>
+  <h1>Orders</h1>
+  <nav><a href="/new">New order</a></nav>
+</header>
+<main>
+  <table>
+    <thead>
+      <tr>
+        <th>ClOrdID</th><th>Symbol</th><th>Qty</th><th>Price</th>
+        <th>Last update</th><th>Version</th><th></th>
+      </tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>1</td>
+        <td>ZVZZT</td>
+        <td>7</td>
+        <td>1.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=1">Edit</a></td>
+      </tr>
+      <tr>
+        <td>2</td>
+        <td>A&lt;b&gt;&quot;</td>
+        <td>8</td>
+        <td>2.0</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=2">Edit</a></td>
+      </tr>
+      <tr>
+        <td>4</td>
+        <td>IBM</td>
+        <td>20</td>
+        <td>99.5</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+        <td>2</td>
+        <td><a href="/edit?order=4">Edit</a></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+

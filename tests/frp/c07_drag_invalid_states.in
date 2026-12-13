@@ -1,0 +1,10 @@
+# moving without dragging: nothing
+mouse : struct(kind = "move", x = 60, y = 60)
+# down on the cat, drag it 30 right and 10 down, release
+mouse : struct(kind = "down", x = 60, y = 60)
+mouse : struct(kind = "move", x = 70, y = 65)
+mouse : struct(kind = "move", x = 90, y = 70)
+mouse : struct(kind = "up", x = 90, y = 70)
+# down on empty space: no drag
+mouse : struct(kind = "down", x = 5, y = 5)
+mouse : struct(kind = "move", x = 20, y = 20)

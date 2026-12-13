@@ -1,0 +1,11 @@
+# the host moves time: the startup alarm fires, and the first batch goes out
+time : 1
+# the startup tiles arrive
+Tiles_reply : struct(tile = 0, image = "t0")
+Tiles_reply : struct(tile = 1, image = "t1")
+# drag right: tile 2 newly needed (and 6, below it)
+scroll : struct(x = 60, y = 0)
+Tiles_reply : struct(tile = 2, image = "t2")
+# drag back: everything already fetched, no call
+scroll : struct(x = 0, y = 0)
+Tiles_reply : struct(tile = 4, image = "t4")

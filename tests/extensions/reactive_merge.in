@@ -1,0 +1,19 @@
+# baz changes: foo is baz, though bar isn't None
+baz : struct(x = 3)
+# then bar
+bar : struct(x = 4)
+# both in one update: the first operand wins, whatever the input's order
+baz : struct(x = 6); bar : struct(x = 5)
+# b changes: n is b, though a isn't None (plain stays a)
+b : 20
+a : 2
+# the same value again is still an event
+b : 20
+# a change to None: n keeps its value (not printed); plain is b
+a : None
+# low changes, level doesn't: flag is low
+b : 1
+# both change: level, the first operand
+b : 99
+# neither changes: flag isn't recomputed
+b : 98

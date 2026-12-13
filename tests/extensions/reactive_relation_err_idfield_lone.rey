@@ -1,0 +1,4 @@
+# error: only a relation's block has id fields
+n : 0
+total:
+    id count: n

@@ -1,0 +1,3 @@
+# error: 3:12: is must be followed by None or not None
+x = 1
+print(x is (None))

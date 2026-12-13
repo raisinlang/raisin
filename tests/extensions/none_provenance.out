@@ -1,0 +1,82 @@
+a literal: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+each operation it spreads through: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op + (tests/extensions/none_provenance.rey:50:46)
+    op .foo (tests/extensions/none_provenance.rey:50:50)
+    op [] (tests/extensions/none_provenance.rey:50:54)
+and: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op and (tests/extensions/none_provenance.rey:51:15)
+if-else: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op if-else (tests/extensions/none_provenance.rey:52:19)
+a comprehension: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op comprehension (tests/extensions/none_provenance.rey:53:25)
+a builtin's argument: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op len() (tests/extensions/none_provenance.rey:54:33)
+a method of None: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op .upper() (tests/extensions/none_provenance.rey:55:27)
+calling None: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op call (tests/extensions/none_provenance.rey:56:23)
+an augmented assignment: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op += (tests/extensions/none_provenance.rey:35:7)
+    function aug (tests/extensions/none_provenance.rey:36:5)
+the same operation round a loop, once: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    op + (tests/extensions/none_provenance.rey:40:15)
+    function grow (tests/extensions/none_provenance.rey:41:5)
+through a function: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    function ident (tests/extensions/none_provenance.rey:15:5)
+through two, once each: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    function ident (tests/extensions/none_provenance.rey:15:5)
+    function twice (tests/extensions/none_provenance.rey:19:5)
+round a loop, once each: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    function ident (tests/extensions/none_provenance.rey:15:5)
+    function loop (tests/extensions/none_provenance.rey:46:5)
+no return value: None
+    function nothing (tests/extensions/none_provenance.rey:21:1)
+a bare return: None
+    function bare (tests/extensions/none_provenance.rey:26:9)
+nested: None
+    literal None (tests/extensions/none_provenance.rey:31:16)
+    function inner (tests/extensions/none_provenance.rey:31:9)
+    function outer (tests/extensions/none_provenance.rey:32:5)
+a lambda: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    function lambda (tests/extensions/none_provenance.rey:65:19)
+a default: None
+    literal None (tests/extensions/none_provenance.rey:66:31)
+    function lambda (tests/extensions/none_provenance.rey:66:20)
+a builtin's result: None
+    builtin get (tests/extensions/none_provenance.rey:67:28)
+a method's result: None
+    builtin clear (tests/extensions/none_provenance.rey:68:27)
+a stored one, given back: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    builtin get (tests/extensions/none_provenance.rey:69:34)
+a loaded function: None
+    builtin get (tests/extensions/modules/none_mod.rey:4:12)
+    function lookup (tests/extensions/modules/none_mod.rey:4:5)
+falling off the end: None
+    function first (tests/extensions/modules/none_mod.rey:6:1)
+
+print's result: None
+    builtin print (tests/extensions/none_provenance.rey:72:24)
+the first None operand: None
+    literal None (tests/extensions/none_provenance.rey:48:5)
+    function ident (tests/extensions/none_provenance.rey:15:5)
+    op + (tests/extensions/none_provenance.rey:73:41)
+unpacked: None
+    function nothing (tests/extensions/none_provenance.rey:21:1)
+not None: 1
+the trace of a trace: []
+[("literal", "None", "tests/extensions/none_provenance.rey", 48, 5)] [] False None

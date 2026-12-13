@@ -1,0 +1,254 @@
+#!/bin/sh
+# Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"): serves
+# examples/order/order.rey, sends it the requests below with curl, and
+# compares the responses (status line, Location, body) with
+# tests/serve/order.out. Then restarts it on the same journal, and checks
+# that the orders are back. Then the same for tests/serve/forms/forms.rey,
+# whose input is typed by its form (tests/serve/forms.out), and
+# examples/payment/, a relation made by either of two forms' relations,
+# which the page chooses between (tests/serve/payment.out).
+cd "$(dirname "$0")/.."
+if ! command -v curl > /dev/null; then
+  echo "serve: skipped (no curl)"; exit 0
+fi
+mkdir -p out
+port=${SERVE_PORT:-18473}
+u=http://localhost:$port
+journal=out/serve_order.journal
+rm -f "$journal"
+pid=
+program=examples/order/order.rey
+start() {
+  bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --journal="$journal" $program > out/serve.log 2>&1 &
+  pid=$!
+  for _ in $(seq 100); do
+    curl -s -o /dev/null $u/ && return 0
+    kill -0 $pid 2> /dev/null || break
+    sleep 0.2
+  done
+  echo "serve: the server did not start"; sed 's/^/    /' out/serve.log; exit 1
+}
+stop() {
+  kill $pid 2> /dev/null; wait $pid 2> /dev/null
+}
+req() { # req <curl args...>: the request, then the response
+  echo "== $*"
+  curl -s -i "$@" | tr -d '\r' | grep -v '^Date:\|^Content-Length:\|^Content-Type:'
+  echo
+}
+start
+{
+  req $u/
+  req $u/new
+  req $u/style.css -o /dev/null -w '%{http_code} %{content_type}\n'
+  req -e $u/new -d 'symbol=ZVZZT&qty=1&price=1.0' $u/order_request
+  req -e $u/new -d 'symbol=A<b>"&qty=5&price=2' $u/order_request
+  req -e $u/new -d 'symbol=X&qty=abc&price=2' $u/order_request
+  req -e $u/new -d 'symbol=X&qty=1&price=1e999' $u/order_request
+  req "$u/edit?order=1"
+  req -e "$u/edit?order=1" -d 'id=1&order.version=1&symbol=ZVZZT&qty=7&price=1.5' $u/order_request
+  req -e "$u/edit?order=1" -d 'id=1&order.version=1&symbol=ZVZZT&qty=9&price=1.5' $u/order_request
+  req -d 'id=2&qty=8' $u/order_request
+  req -e $u/new -d 'symbol=+&qty=0&price=1' $u/order_request
+  req -e $u/new -d 'qty=2&price=1' $u/order_request
+  req -e $u/new -d 'symbol=BIG&qty=1000000&price=2' "$u/order_request?next=/"
+  req -g -e $u/new -d 'symbol=N&qty=2&price=3' "$u/order_request?next=/edit?order={id}"
+  req -e "$u/edit?order=3" -d 'id=3&cancel=yes' "$u/order_request?next=/"
+  req -d 'value=1' $u/order_error
+  req $u/api
+  req -H 'Content-Type: application/json' -d '{"symbol": "IBM", "qty": 10, "price": 99.5}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{"symbol": "IBM", "qty": 0}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{"id": 4, "qty": 20}' $u/api/order_request
+  req -H 'Content-Type: application/json' -d 'nope' $u/api/order_request
+  req -H 'Content-Type: application/json' -d '{}' $u/api/order
+  req "$u/api/order?id=4"
+  req "$u/api/order?id=99"
+  req $u/index
+  req "$u/edit?order=9"
+  req $u/nosuch
+  req -d 'qty=1' $u/order
+  req -d 'qty=1' $u/nosuch
+  req -X DELETE $u/order_request
+  stop
+  start
+  echo "== after a restart"
+  req $u/index.html
+} > out/serve_order.got
+stop
+if cmp -s tests/serve/order.out out/serve_order.got; then
+  echo "serve: ok ($(grep -c '^== ' out/serve_order.got) requests)"
+else
+  echo "serve: MISMATCH (expected vs got)"
+  diff tests/serve/order.out out/serve_order.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# a form's types: an int, a float that may be left empty (None), a checkbox
+program=tests/serve/forms/forms.rey
+journal=out/serve_forms.journal
+rm -f "$journal"
+start
+{
+  req -e $u/ -d 'name=a&qty=2&price=' $u/item
+  req -e $u/ -d 'name=b&qty=3&price=2.5&gift=on' $u/item
+  req -e $u/ -d 'name=c&qty=1.5&price=' $u/item
+  req -e $u/ -d 'name=c&qty=4&price=x' $u/item
+  req -e $u/ -d 'id=2&name=b&qty=3&price=' $u/item
+  req $u/
+} > out/serve_forms.got
+stop
+if cmp -s tests/serve/forms.out out/serve_forms.got; then
+  echo "serve forms: ok ($(grep -c '^== ' out/serve_forms.got) requests)"
+else
+  echo "serve forms: MISMATCH (expected vs got)"
+  diff tests/serve/forms.out out/serve_forms.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# one relation made by two forms' relations (a field template over both);
+# the page shows the form `method` names
+program=examples/payment/payment.rey
+journal=out/serve_payment.journal
+rm -f "$journal"
+start
+{
+  req $u/
+  req -e $u/ -d 'amount=12.50&number=4242424242424242' $u/card
+  req -e $u/ -d 'method=bank' $u/method
+  req $u/
+  req -e $u/ -d 'amount=99&iban=DE89370400440532013000&reference=rent' $u/bank
+  req -e $u/ -d 'amount=abc&iban=X' $u/bank
+  req -e $u/ -d 'amount=5&number=5555' $u/card
+  req $u/
+} > out/serve_payment.got
+stop
+if cmp -s tests/serve/payment.out out/serve_payment.got; then
+  echo "serve payment: ok ($(grep -c '^== ' out/serve_payment.got) requests)"
+else
+  echo "serve payment: MISMATCH (expected vs got)"
+  diff tests/serve/payment.out out/serve_payment.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# users (examples/tasks/): signing up, logging in and out, `me`, the field
+# `user`, what only a task's owner may do, and a post from another site
+program=examples/tasks/tasks.rey
+journal=out/serve_tasks.journal
+rm -f "$journal" out/serve_tasks_*.jar
+echo 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f > "$journal.secret"
+start
+a="-b out/serve_tasks_a.jar -c out/serve_tasks_a.jar"
+b="-b out/serve_tasks_b.jar -c out/serve_tasks_b.jar"
+{
+  req $u/
+  req -e $u/ -d 'title=x' $u/task_request
+  req -e $u/signup -d 'name=alice&password=short' "$u/user?next=/"
+  req $a -e $u/signup -d 'name=alice&password=secret123' "$u/user?next=/"
+  req -e $u/signup -d 'name=alice&password=other1234' "$u/user?next=/"
+  req $a -e $u/ -d 'title=Write <docs>' $u/task_request
+  req $a $u/
+  req $b -e "$u/login?next=/edit?task=1" -d 'name=alice&password=wrong' $u/login
+  req $b -e $u/signup -d 'name=bob&password=bobsecret' "$u/user?next=/"
+  req $b -e "$u/edit?task=1" -d 'id=1&title=mine now&user=alice' "$u/task_request?next=/"
+  req $b -e $u/ -d 'id=1&name=alice' "$u/user"
+  req $a -H "Origin: http://evil.example" -e $u/ -d 'title=forged' $u/task_request
+  req $a -H "Origin: $u" -e "$u/edit?task=1" -d 'id=1&title=Write docs&done=on' "$u/task_request?next=/"
+  req $a $u/
+  req $a $u/
+  req $u/api/task
+  req $a $u/api/user
+  req $b $u/admin
+  req $a $u/admin
+  req $a "$u/admin/task?sort=-title&q=docs"
+  req $a "$u/admin/user/2"
+  req $a -e "$u/admin/user/2" -d 'id=2&name=alice&password=' "$u/user?next=/admin/user"
+  req $a -d '' $u/logout
+  req $a $u/admin
+  req $a $u/edit?task=1
+  stop
+  start
+  echo "== after a restart"
+  req $b -e "$u/login?next=/edit?task=1" -d 'name=bob&password=bobsecret' $u/login
+  req $b "$u/edit?task=1"
+} > out/serve_tasks.raw
+stop
+sed 's/^\(Set-Cookie: session=\)[^;]*/\1.../' out/serve_tasks.raw > out/serve_tasks.got
+if cmp -s tests/serve/tasks.out out/serve_tasks.got; then
+  echo "serve tasks: ok ($(grep -c '^== ' out/serve_tasks.got) requests)"
+else
+  echo "serve tasks: MISMATCH (expected vs got)"
+  diff tests/serve/tasks.out out/serve_tasks.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+if grep -q secret123 "$journal"; then
+  echo "serve tasks: a password is in the journal"; exit 1
+fi
+
+# behind a reverse proxy: a Unix socket, and --proxy (the proxy's
+# X-Forwarded-Host and X-Forwarded-Proto say where the client is)
+sock=$PWD/out/serve_proxy.sock
+journal=out/serve_proxy.journal
+rm -f "$journal" "$sock" out/serve_proxy.jar
+bin/raisinserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.rey > out/serve.log 2>&1 &
+pid=$!
+for _ in $(seq 100); do
+  curl -s -o /dev/null --unix-socket "$sock" http://x/ && break
+  sleep 0.2
+done
+p="--unix-socket $sock -H X-Forwarded-Proto:https -H X-Forwarded-Host:tasks.example.com"
+{
+  req $p -e https://tasks.example.com/signup -H 'Origin: https://tasks.example.com' -d 'name=alice&password=secret123' "http://x/user?next=/"
+  req $p -e https://tasks.example.com/ -H 'Origin: http://tasks.example.com' -d 'title=plain http' http://x/task_request
+  req $p -b out/serve_proxy.jar -c out/serve_proxy.jar -e https://tasks.example.com/login -H 'Origin: https://tasks.example.com' -d 'name=alice&password=secret123' http://x/login
+} > out/serve_proxy.raw
+stop
+sed -e 's/^\(Set-Cookie: session=\)[^;]*/\1.../' -e "s|$sock|out/serve_proxy.sock|" out/serve_proxy.raw > out/serve_proxy.got
+if cmp -s tests/serve/proxy.out out/serve_proxy.got; then
+  echo "serve proxy: ok ($(grep -c '^== ' out/serve_proxy.got) requests)"
+else
+  echo "serve proxy: MISMATCH (expected vs got)"
+  diff tests/serve/proxy.out out/serve_proxy.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# examples/spa/ (a port of an appointment app): the day's times from the
+# sunset (calendar.rey), booking one, taking it again (another contact:
+# refused; the same: moved), the attendants' list, and the day's hours
+journal=out/serve_spa.journal
+rm -f "$journal" "$journal.secret" out/serve_spa_*.jar
+bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
+pid=$!
+for _ in $(seq 100); do
+  curl -s -o /dev/null $u/ && break
+  sleep 0.2
+done
+a="-b out/serve_spa_a.jar -c out/serve_spa_a.jar"
+book() { # book <contact> <day> <at>
+  req -e $u/pick_pay -d "day=$2&at=$3&prep=bath&contact=$1&textconfirm=&payment=online&notes=" "$u/appointment_request?next=/scheduled"
+}
+{
+  req $u/
+  req "$u/pick_time?slots.first=on&slots.prep=bath&slots.day=Monday&contact=212-555-1234"
+  book 212-555-1234 Monday 06:10
+  book 917-555-0000 Monday 06:10
+  book 212-555-1234 Monday 06:20
+  book 917-555-0000 Monday 06:10
+  req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000"
+  book 646-555-0000 Monday 06:20
+  book 646-555-0000 Someday 06:20
+  req $u/attendant
+  req -e $u/admin/day_config -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
+  req $a -e $u/signup -H "Origin: $u" -d 'name=admin&password=secret123' "$u/user?next=/attendant"
+  req $a $u/attendant
+  req $a -e $u/admin/day_config -H "Origin: $u" -d 'date=2026-12-14&opening=19:00&closing=&first_come_first_served=' $u/day_config
+  req "$u/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000"
+} > out/serve_spa.raw
+stop
+sed 's/^\(Set-Cookie: [a-z]*=\)[^;]*/\1.../' out/serve_spa.raw > out/serve_spa.got
+if cmp -s tests/serve/spa.out out/serve_spa.got; then
+  echo "serve spa: ok ($(grep -c '^== ' out/serve_spa.got) requests)"
+else
+  echo "serve spa: MISMATCH (expected vs got)"
+  diff tests/serve/spa.out out/serve_spa.got | head -30 | sed 's/^/    /'
+  exit 1
+fi

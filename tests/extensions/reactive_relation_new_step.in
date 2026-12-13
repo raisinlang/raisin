@@ -1,0 +1,6 @@
+start : struct(n = 0)
+tick : 1
+start : struct(n = 5)
+tick : 2
+limit : 6
+tick : 1

@@ -1,0 +1,43 @@
+# frp: 3.2 direct
+# Form validation (listing 3.2): a name (non-blank, with a space), a
+# spinner for the number of email addresses (1 to 4), that many email
+# fields enabled (each must contain @; disabled ones don't fail), an
+# error label beside each field, and OK enabled when all are valid.
+# Sodium builds the email rows, their validation cells and the chain of
+# lifts for allValid in a for loop.
+#
+# Each email row is a component (email_row: its field, whether it's
+# enabled, its error), instantiated four times, each row separately
+# reactive: editing one email recomputes only its row. The loop of the
+# book is the four instances (instances are written out: they can't be
+# made in a loop).
+MAX_EMAILS = 4
+name : ""
+number : 1
+email1 : ""
+email2 : ""
+email3 : ""
+email4 : ""
+
+def name_problem(t):
+    return "<-- enter something" if t.strip() == "" else "<-- must contain space" if " " not in t.strip() else ""
+
+def email_problem(i, e, n):
+    return "" if i >= n else "<-- enter something" if e.strip() == "" else "<-- must contain @" if "@" not in e else ""
+
+def email_row(email, number, i):
+    enabled : i < number
+    error : email_problem(i, email, number)
+    return struct(enabled = enabled, error = error)
+
+row1 : email_row(email1, number, 0)
+row2 : email_row(email2, number, 1)
+row3 : email_row(email3, number, 2)
+row4 : email_row(email4, number, 3)
+
+valid_name : name_problem(name)
+valid_number : "<-- must be 1 to %d" % MAX_EMAILS if number < 1 or number > MAX_EMAILS else ""
+rows : [row1, row2, row3, row4]
+all_valid : valid_name == "" and valid_number == "" and all([r.error == "" for r in rows])
+
+print("name", repr(valid_name), "| number", repr(valid_number), "| emails", [r.error for r in rows], "| enabled", [r.enabled for r in rows], "| OK", all_valid)

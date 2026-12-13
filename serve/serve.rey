@@ -1,0 +1,1157 @@
+# serve.rey — a reactive program over HTTP (EXTENSIONS.md, "Serving
+# reactive programs").
+#
+# A program of its own, run by bin/raisinserve (host/serve/main.go), which is
+# Go's net/http server and nothing else: it hands every request to handle()
+# here, and gives this file the means to run the reactive program and talk
+# to it:
+#
+#   read_file(path), write_file(path, data), is_file(path), list_dir(path)
+#   spawn(argv)     start the program (once); its standard output and
+#                   standard error come back, in order, through recv()
+#   send(line)      write a line to the program's standard input
+#   recv()          the program's next line of output, or None at its end
+#
+# The program is run by node host/run.mjs, unchanged but for observers
+# added at its end (in a copy, <name>.serve.rey next to it), which print
+# each reactive variable when it changes, and a counter that marks the end
+# of an update's output:
+#
+#   _serve_sync : ""
+#   print("%serve", "order", repr(order))
+#   print("%serve", "sync", _serve_sync)
+#
+# A POST to /<x> becomes a line of the program's standard input, `x :
+# struct(...)` (or `x : value`), followed by `_serve_sync : "<n>"`; what
+# the program prints up to `%serve sync <n>` is that update's output.
+# (<n> names this run of the server too: a journal replays the lines of
+# earlier runs.)
+
+load("../compiler/ext/field_template.rey", "expand_field_templates")
+load("../compiler/parser.rey", "parse_file")
+load("../template/template.rey", "USERS", "form_types", "refill", "render", "server_fields")
+
+MARK = "%serve "
+SYNC = "_serve_sync"
+HTML = {"Content-Type": "text/html; charset=utf-8"}
+TEXT = {"Content-Type": "text/plain; charset=utf-8"}
+
+# ------------------------------------------------------------- the program
+
+def _literal(n):
+    """The value of expression n if it is a literal, as [value], else None.
+    A struct(...) is a dict."""
+    k = n["kind"]
+    if k == "string" or k == "int":
+        return [n["val"]]
+    if k == "float":
+        return [float(n["val"])]
+    if k == "name":
+        if n["id"] in ("True", "False", "None"):
+            return [{"True": True, "False": False, "None": None}[n["id"]]]
+        return None
+    if k == "unop" and n["op"] in ("-", "+"):
+        x = _literal(n["x"])
+        if x == None or type(x[0]) not in ("int", "float"):
+            return None
+        return [-x[0] if n["op"] == "-" else x[0]]
+    if k == "list" or k == "tuple":
+        out = []
+        for e in n["elems"]:
+            x = _literal(e)
+            if x == None:
+                return None
+            out.append(x[0])
+        return [tuple(out) if k == "tuple" else out]
+    if k == "dict":
+        d = {}
+        for key, v in n["entries"]:
+            kx = _literal(key)
+            vx = _literal(v)
+            if kx == None or vx == None:
+                return None
+            d[kx[0]] = vx[0]
+        return [d]
+    if k == "call" and n["fn"]["kind"] == "name" and n["fn"]["id"] == "struct":
+        d = {}
+        for a in n["args"]:
+            x = _literal(a["value"])
+            if a["name"] == None or a["star"] != "" or x == None:
+                return None
+            d[a["name"]] = x[0]
+        return [d]
+    return None
+
+def _reads(x, reactive, out):
+    """Appends to out the reactive variables that AST x mentions, in order."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "name":
+            if x["id"] in reactive and x["id"] not in out:
+                out.append(x["id"])
+            return
+        for v in x.values():
+            _reads(v, reactive, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _reads(v, reactive, out)
+
+def _kind(default):
+    """The type a form field's text is converted to, from the value it has
+    in the definition (default: [value], or None if it isn't a literal)."""
+    kind = type(default[0]) if default != None else "string"
+    return kind if kind in ("int", "float", "bool") else "string"
+
+def _is_block(v):
+    return v["kind"] == "call" and v["fn"]["kind"] == "name" and v["fn"]["id"] == "struct"
+
+def _dotted(x, name):
+    """Does AST x read a field of name (name.f)?"""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name:
+            return True
+        for k, v in x.items():
+            if k != "pos" and _dotted(v, name):
+                return True
+    elif t == "list" or t == "tuple":
+        for v in x:
+            if _dotted(v, name):
+                return True
+    return False
+
+_KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
+
+def analyze(src, filename, forms = {}):
+    """The reactive variables of a program: name -> {"relation": is it one,
+    "source": does its definition read no other reactive variable (then a
+    POST can give it a value), "fields": for a source defined by a struct
+    block, its fields, each (name, type, [default] or None) (nested blocks
+    left out: they keep the block's values); for another source, None
+    (the form's field named like the variable is its value, of "type"),
+    "form": what the forms posting to it say of their fields: name ->
+    (type, optional), or {}}. A relation x also has its relation of
+    errors, x_error.
+    forms (template.rey's form_types): a field whose value in the block
+    isn't a literal has the form's type; and a name the program doesn't
+    define but reads fields of in a relation's definition (an implicit
+    relation) that forms post to is a source, with the forms' fields and
+    time ("implicit")."""
+    defs = {}
+    for s in parse_file(src, filename):
+        if s["kind"] == "reactive":
+            defs[s["name"]] = s
+    implicit = {}
+    for name in forms:
+        if name not in defs and [s for s in defs.values() if s.get("relation", False) and (_dotted(s.get("when"), name) or _dotted(s["value"], name))]:
+            implicit[name] = True
+    known = dict(defs, **implicit)
+    out = {}
+    for name, s in defs.items():
+        reads = []
+        _reads(s.get("when"), known, reads)
+        _reads(s["value"], known, reads)
+        reads = [r for r in reads if r != name]
+        form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
+        default = _literal(s["value"])
+        info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None,
+                "fields": None, "type": _kind(default) if default != None or name not in form else form[name][0], "form": form,
+                "checks": forms.get(name, {}).get("checks", {})}
+        if _is_block(s["value"]):
+            info["fields"] = []
+            for a in s["value"]["args"]:
+                if a["name"] == None or a["name"] == "id" or _is_block(a["value"]):
+                    continue
+                d = _literal(a["value"])
+                kind = _kind(d) if d != None or a["name"] not in form else form[a["name"]][0]
+                info["fields"].append((a["name"], kind, d))
+        out[name] = info
+        if info["relation"]:
+            out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+    for name in implicit:
+        t = forms[name]
+        form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}
+        fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
+        fields += [(f, _KINDS[k], None) for f, k in server_fields(forms)[name]]
+        out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True,
+                     "checks": t["checks"]}
+        out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+    return out
+
+def _forms(dir):
+    """template.rey's form_types of the templates (.html files) in dir;
+    fails if they disagree."""
+    files = [(n, read_file(dir + "/" + n)) for n in sorted(list_dir(dir)) if n.endswith(".html") and is_file(dir + "/" + n)]
+    forms, errors = form_types(files)
+    if errors:
+        fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
+    return forms
+
+def _query_names(dir):
+    """The names the templates in dir read of `query` ($query.day): a page
+    has them, "" when its query hasn't."""
+    out = []
+    for n in sorted(list_dir(dir)):
+        if not n.endswith(".html") or not is_file(dir + "/" + n):
+            continue
+        src = read_file(dir + "/" + n)
+        for part in src.split("query.")[1:]:
+            end = 0
+            for c in part.elems():
+                if c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+                    break
+                end += 1
+            if end > 0 and part[:end] not in out:
+                out.append(part[:end])
+    return out
+
+def _list_template_fields(src, path, reactives):
+    """src with the fields of each field template (`*f: card.f ?? bank.f`)
+    that reads an implicit relation the forms post to listed (`*f in
+    amount, time: ...`): the compiler doesn't know those relations'
+    fields, the forms do (ext/field_template.rey)."""
+    known = {}
+    for name, r in reactives.items():
+        if r.get("implicit", False):
+            known[name] = ["id"] + [f for f, _, _ in r["fields"]]
+    if not known:
+        return src
+    listed = []
+    expand_field_templates(parse_file(src, path), known, listed)
+    lines = src.split("\n")
+    for (line, col), var, names in sorted(listed, reverse = True):
+        text = lines[line - 1]
+        at = col - 1 + len(var)
+        if text[col - 1:at] != var:
+            fail("%s:%d:%d: can't list the fields of field template *%s" % (path, line, col, var))
+        lines[line - 1] = text[:at] + " in " + ", ".join(names) + text[at:]
+    return "\n".join(lines)
+
+def start(config):
+    """Starts the program config["program"] (run by the command
+    config["run"]; config["id"] names this run) and returns the server's state, for handle().
+    config["extra"] (optional): implicit relations of the program to
+    observe as well (serve/grpc.rey's), each with its relation of errors."""
+    path = config["program"]
+    src = read_file(path)
+    forms = _forms(config["templates"])
+    reactives = analyze(src, path, forms)
+    for name in config.get("extra", []):
+        if name not in reactives:
+            reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
+            reactives[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+    users = USERS in forms
+    for name, t in forms.items():
+        if name not in reactives and not (users and name in ("login", "logout")):
+            file, pos = t["forms"][0]
+            print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
+                config["templates"], file, pos[0], pos[1], name))
+    src = _list_template_fields(src, path, reactives)
+    if not src.endswith("\n"):
+        src += "\n"
+    src += "%s : \"\"\n" % SYNC
+    for name in reactives:
+        src += "print(\"%%serve\", \"%s\", repr(%s))\n" % (name, name)
+    src += "print(\"%%serve\", \"sync\", %s)\n" % SYNC
+    copy = (path[:-len(".rey")] if path.endswith(".rey") else path) + ".serve.rey"
+    write_file(copy, src)
+    spawn(config["run"] + [copy])
+    server = {
+        "reactives": reactives,
+        "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
+        "templates": config["templates"],
+        "users": users,  # a form posts to /user: there are users (_me)
+        "query_names": _query_names(config["templates"]),
+        "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
+        "run": config["id"],
+        "seq": 0,
+        "changed": {},  # the variables changed since grpc.rey last looked
+        # time (EXTENSIONS.md, "Time"): a source `time` gets the time, in
+        # seconds since 1970 (UTC), on startup and with each update; with a
+        # variable `alarm`, tick() sends it when the alarm is due
+        "timed": "time" in reactives and reactives["time"]["source"],
+    }
+    # startup's output (and a journal's replay), and the time now
+    _exchange(server, ["time : %r" % now()] if server["timed"] else [])
+    return server
+
+def _exchange(server, lines):
+    """Sends lines to the program, and reads what it prints for them: the
+    reactive variables that changed (their new values go in server["values"]), and
+    the other lines, which are also printed here."""
+    server["seq"] += 1
+    seq = "%s.%d" % (server["run"], server["seq"])  # unlike any in a journal
+    for line in lines:
+        # (not if the line gives time itself: a line gives a variable one value)
+        gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
+        send(("time : %r; " % now() + line) if server.get("timed", False) and not gives_time else line)
+    send("%s : \"%s\"" % (SYNC, seq))
+    changed = {}
+    log = []
+    for _ in range(1 << 30):
+        line = recv()
+        if line == None:
+            fail("the program has stopped")
+        if not line.startswith(MARK):
+            log.append(line)
+            print(line)
+            continue
+        name, _, text = line[len(MARK):].partition(" ")
+        if name == "sync":
+            if text == seq:
+                break
+            continue
+        x = _literal(parse_file(text + "\n", "<" + name + ">")[0]["x"])
+        server["values"][name] = x[0] if x != None else text  # (not data: its repr)
+        changed[name] = True
+    server["changed"].update(changed)
+    return changed, log
+
+def tick(server):
+    """Called every few milliseconds (by host/serve/main.go): if the
+    program's alarm is due, send it the time (the program's runtime then
+    fires each alarm due by then at its exact time)."""
+    if not server.get("timed", False):
+        return
+    a = server["values"].get("alarm")
+    if type(a) in ("int", "float") and a <= now() and a > (server["values"].get("time") or 0):
+        _exchange(server, ["time : %r" % now()])
+
+def exchange(server, lines):
+    """_exchange, for serve/grpc.rey."""
+    return _exchange(server, lines)
+
+def source(v):
+    """_source, for serve/grpc.rey."""
+    return _source(v)
+
+# ------------------------------------------------------------------ values
+
+_DIGITS = "0123456789"
+
+def _digits(s):
+    if s == "":
+        return False
+    for c in s.elems():
+        if c not in _DIGITS:
+            return False
+    return True
+
+def _unsigned(s):
+    return s[1:] if s[:1] in ("+", "-") else s
+
+def _convert(kind, s):
+    """The value of form text s for a field of type kind: (value, None), or
+    (None, what is wrong)."""
+    if kind == "string":
+        return s, None
+    s = s.strip()
+    if kind == "bool":
+        if s.lower() in ("true", "on", "yes", "1"):
+            return True, None
+        if s.lower() in ("false", "off", "no", "0", ""):
+            return False, None
+        return None, "must be true or false"
+    if kind == "int":
+        if not _digits(_unsigned(s)):
+            return None, "must be a whole number"
+        return int(s), None
+    mantissa, _, exp = s.lower().partition("e")
+    whole, dot, frac = _unsigned(mantissa).partition(".")
+    ok = (_digits(whole) or (whole == "" and dot != "")) and (_digits(frac) or frac == "") and whole + frac != ""
+    if "e" in s.lower():
+        ok = ok and _digits(_unsigned(exp)) and len(_unsigned(exp)) <= 3 and int(_unsigned(exp)) <= 300
+    if not ok or len(whole) > 300:
+        return None, "must be a number"
+    return float(s), None
+
+def _is_name(s):
+    if s == "" or s[0] in _DIGITS:
+        return False
+    for c in s.elems():
+        if c not in "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_0123456789":
+            return False
+    return True
+
+def _source(v):
+    """Value v as an expression of the program's standard input."""
+    t = type(v)
+    if t == "list":
+        return "[" + ", ".join([_source(x) for x in v]) + "]"
+    if t == "tuple":
+        return "(" + "".join([_source(x) + ", " for x in v]) + ")"
+    if t == "dict":
+        if len([k for k in v if type(k) != "string" or not _is_name(k)]) == 0:  # a struct
+            return "struct(" + ", ".join(["%s = %s" % (k, _source(x)) for k, x in v.items()]) + ")"
+        return "{" + ", ".join(["%s: %s" % (_source(k), _source(x)) for k, x in v.items()]) + "}"
+    return repr(v)
+
+def _shown(v):
+    """Value v for a template, which can't substitute None: it is empty."""
+    t = type(v)
+    if t == "NoneType":
+        return ""
+    if t == "list" or t == "tuple":
+        return [_shown(x) for x in v]
+    if t == "dict":
+        return {k: _shown(x) for k, x in v.items()}
+    return v
+
+# ---------------------------------------------------------------- requests
+
+def _template(server, path):
+    """The template file a GET of path renders: /x is x, or x.html if
+    there is no x; / is index.html. None if there is none (or path isn't
+    one plain file name)."""
+    name = path.strip("/")
+    if name == "":
+        name = "index.html"
+    if "/" in name or name.startswith("."):
+        return None
+    for n in ([name] if name.endswith(".html") else [name, name + ".html"]):
+        if is_file(server["templates"] + "/" + n):
+            return n
+    return None
+
+# Files served as they are (not templates), by extension.
+STATIC = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": TEXT["Content-Type"],
+          ".json": "application/json", ".png": "image/png", ".jpg": "image/jpeg", ".jpeg": "image/jpeg",
+          ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
+          ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff"}
+
+def _static(server, path):
+    """A GET of a file in the templates' directory, or in its directory
+    static/ (/static/img/logo.png), with an extension in STATIC: the file
+    as it is; else None."""
+    name = path.strip("/")
+    parts = name.split("/")
+    if [p for p in parts if p == "" or p.startswith(".")] or (len(parts) > 1 and parts[0] != "static"):
+        return None
+    types = dict(STATIC, **{".html": HTML["Content-Type"]}) if parts[0] == "static" else STATIC  # (static/'s pages aren't templates)
+    for ext, ctype in types.items():
+        if name.endswith(ext) and is_file(server["templates"] + "/" + name):
+            return 200, {"Content-Type": ctype}, read_file(server["templates"] + "/" + name)
+    return None
+
+def _public(m):
+    """A user, as pages see one: without the password's hash."""
+    return {k: v for k, v in m.items() if k != "password"} if type(m) == "dict" else m
+
+OWNERS = ("owner", "user")  # the fields that make a member someone's
+
+def _mine(server, me, v):
+    """v as me may see it: with users, a list's members (a relation's, or
+    a list a variable computes) that have a field owner, or user (who
+    posted it), are only their owner's (none for no one logged in); the
+    users in admins see all. Anything else is as it is."""
+    if not server.get("users", False) or type(v) != "list" or _admin_allowed(server, me):
+        return v
+    name = me.get("name") if me != None else None
+    out = []
+    for m in v:
+        if type(m) == "dict":
+            whose = [m[f] for f in OWNERS if f in m]
+            if whose and whose[0] != name:
+                continue
+        out.append(m)
+    return out
+
+def _vars(server, query, me = None):
+    """A page's variables: every reactive variable (a relation is its list
+    of members), except that a query parameter named like a relation
+    (?order=3) makes it the member with that key (order_id; in a lone
+    variable's list, the element with that id). Returns
+    (vars, None), or (None, what is missing)."""
+    vars = {k: _mine(server, me, v) for k, v in server["values"].items()}
+    vars["messages"] = []  # (what the program said to the last POST: handle)
+    if server.get("users", False):
+        vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
+        vars["me"] = _public(me) if me != None else False  # (so `$if="me" $else="a.html b.html"` picks b)
+    # the query's parameters, as text: `$query.day` (one a template names
+    # but the query hasn't is "")
+    vars["query"] = dict({n: "" for n in server.get("query_names", [])}, **query)
+    wanted = {}  # name -> {field: text}: ?order=3 is order_id 3, ?slot.day=Monday a field
+    for k, v in query.items():
+        name, dot, f = k.partition(".")
+        r = server["reactives"].get(name)
+        if r == None or type(vars.get(name)) != "list" or (dot != "" and not _is_name(f)):
+            continue
+        wanted.setdefault(name, {})[f if dot != "" else "id"] = v
+    for name, fields in wanted.items():
+        key = "id"
+        found = [m for m in vars[name] if type(m) == "dict" and
+                 not [f for f, v in fields.items() if _text(m.get(f)) != v]]
+        if not found:
+            return None, "no %s %s" % (name, ", ".join(["%s=%s" % (f, v) for f, v in sorted(fields.items())]) if list(fields) != [key] else fields[key])
+        vars[name] = found[-1]
+    return vars, None
+
+def _text(v):
+    """v as a form, or a query, writes it."""
+    if v == None:
+        return ""
+    if type(v) == "bool":
+        return "on" if v else ""
+    return str(v)
+
+def _page(server, name, vars, status = 200):
+    """Template name rendered with vars. A form on it that edits a member
+    (a form with an input <relation>_id, posting to a relation that is a
+    source)
+    shows that member: its inputs get the member's values, as a POST of
+    the form would have sent them (_text), its checkboxes are checked as
+    they are, its selects choose them."""
+    body = render(server["templates"] + "/" + name, _shown(vars), read_file)
+    for target, r in server["reactives"].items():
+        if r["relation"] and r["source"] and r.get("errors_of") == None and ("action=\"/" + target) in body:
+            body = refill(body, target, lambda id: _member_values(server, target, id, vars.get("me") or None))
+    return status, HTML, body
+
+def _member_values(server, name, id, me = None):
+    """The member of relation name with key ("id") id (text), as a
+    form sends it: a dict of field to text (a False or a None not sent), or
+    None if there is no such member."""
+    if id == None:
+        return None
+    found = [m for m in _mine(server, me, server["values"][name]) if type(m) == "dict" and str(m.get("id")) == id]
+    if not found:
+        return None
+    out = {}
+    for k, v in found[-1].items():
+        if v == True and type(v) == "bool":
+            out[k] = "on"
+        elif v != None and v != False and k != "password":
+            out[k] = str(v)
+    return out
+
+def _status(status, text, headers = {}):
+    return status, dict(TEXT, **headers), text + "\n"
+
+def _back(req):
+    """Where a POST's answer goes: the page it came from (the Referer's
+    path, if it is of this server), else /."""
+    ref = req.get("referer", "")
+    host = req.get("host", "")
+    for prefix in ("http://" + host, "https://" + host):
+        if host != "" and ref.startswith(prefix + "/"):
+            return ref[len(prefix):]
+    return "/"
+
+def _check(checks, text, v):
+    """What is wrong with the text a form field sent (v: its value, converted),
+    by what the forms say of the field (template.rey's _checks), or None.
+    A browser checks these too, but a request needn't come from one."""
+    if checks == None:
+        return None
+    if checks["required"] and text.strip() == "":
+        return "is required"
+    if text == "":
+        return None
+    if checks["options"] != None and text not in checks["options"]:
+        return "must be one of " + ", ".join([repr(o) for o in checks["options"]])
+    if type(v) in ("int", "float"):
+        if checks["min"] != None and v < checks["min"]:
+            return "must be at least %s" % _num(checks["min"])
+        if checks["max"] != None and v > checks["max"]:
+            return "must be at most %s" % _num(checks["max"])
+    if type(v) == "string":
+        n = len(list(v.codepoints()))
+        if checks["minlength"] != None and n < checks["minlength"]:
+            return "must be at least %s characters" % _num(checks["minlength"])
+        if checks["maxlength"] != None and n > checks["maxlength"]:
+            return "must be at most %s characters" % _num(checks["maxlength"])
+        if checks["type"] == "email":
+            user, at, domain = v.partition("@")
+            if at == "" or user == "" or "." not in domain.strip(".") or " " in v or "@" in domain:
+                return "must be an email address"
+        if checks["type"] == "url" and (not (v.startswith("http://") or v.startswith("https://")) or " " in v.strip()):
+            return "must be a URL (http:// or https://)"
+    return None
+
+def _num(x):
+    return str(int(x)) if x == int(x) else str(x)
+
+def _next(req, server, name):
+    """Where a POST's answer goes: the query's next (a path of this server;
+    {id} in it is the key ("id") of the member the update made or
+    changed, so `action="/order_request?next=/edit?order={id}"` goes to
+    the new order, whose order_id is that order_request_id),
+    else the page it came from (_back)."""
+    nxt = req.get("query", {}).get("next", "")
+    if nxt == "":  # (a login page's, as /login?next=/x was asked for)
+        nxt = _unquote(_query(_back(req).partition("?")[2]).get("next", ""))
+    if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
+        return _back(req)
+    if "{id}" in nxt:
+        members = server["values"].get(name)
+        id = members[-1].get("id") if type(members) == "list" and members and type(members[-1]) == "dict" else None
+        nxt = nxt.replace("{id}", str(id) if id != None else "")
+    return nxt
+
+def _unquote(s):
+    """s with its %XX escapes (of ASCII characters) decoded."""
+    parts = s.split("%")
+    out = [parts[0]]
+    for p in parts[1:]:
+        h = p[:2]
+        if len(h) == 2 and len([c for c in h.elems() if c in "0123456789abcdefABCDEF"]) == 2 and int(h, 16) < 128:
+            out.append(chr(int(h, 16)) + p[2:])
+        else:
+            out.append("%" + p)
+    return "".join(out)
+
+def _post(server, req, name, me = None):
+    """A form posted to reactive variable name, one whose definition reads
+    no other (a source). For a struct block, the form's fields named like
+    the block's are converted to their types and checked as the forms say
+    (_check); `<name>_id`, if given, picks the
+    member of a relation it replaces (whose other fields are kept), and a
+    field `time` the form doesn't have is the time of the request. Any other
+    source takes the form field named like it. A field `<relation>.<field>`
+    is a precondition: the relation's member whose key is the posted one
+    must still have that value (else 409). Then redirects (_next), or, if it
+    fails, renders the page it came from with `error` (422, or 409), its
+    form showing what was sent, the fields that are wrong marked.
+    With users (_me), a field `user` is the name of me, who posts; a
+    post to /user is signing up (without a user_id: then me is the new user)
+    or changing one's own user (_users)."""
+    rel = server["reactives"][name]
+    checks = rel.get("checks", {})
+    form = req["form"]
+    problems = []
+    invalid = []
+    status = 422
+    key = "id"
+    id = form.get(key) if rel["relation"] else None
+    if id != None:
+        v, bad = _convert("int", id)
+        id = v if bad == None else id
+    member = None
+    if id != None:
+        for m in server["values"][name]:
+            if type(m) == "dict" and m.get(key) == id:
+                member = m
+    if member != None and not _mine(server, me, [member]):  # (someone else's: as if there were none)
+        return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
+    signup = server.get("users", False) and name == USERS
+    if signup:
+        status, wrong = _users(server, form, member, me, problems, invalid)
+        if wrong:
+            return _failed(server, req, name, me, problems, invalid, status)
+    for k in sorted(form):
+        r, dot, f = k.partition(".")
+        if dot == "" or problems:
+            continue
+        if r not in server["reactives"] or not server["reactives"][r]["relation"]:
+            problems.append("%s is not a relation" % r)
+            continue
+        cur = [m for m in server["values"][r] if type(m) == "dict" and m.get("id") == id]
+        if not cur or f not in cur[-1] or str(cur[-1][f]) != form[k]:
+            problems.append("%s %s was changed by someone else: %s is now %s, not %s" % (
+                r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k]))
+            status = 409
+    def bad(field, what):
+        problems.append("%s %s" % (field, what))
+        invalid.append(field)
+    line = None
+    if rel["fields"] == None:
+        if name not in form or _empty(rel, name, form[name]):
+            bad(name, "is missing")
+        else:
+            v, wrong = _convert(rel["type"], form[name])
+            wrong = wrong or _check(checks.get(name), form[name], v)
+            if wrong != None:
+                bad(name, wrong)
+            line = "%s : %s" % (name, _source(v))
+    else:
+        args = [key + " = " + _source(id)] if id != None else []
+        for fname, kind, _ in rel["fields"]:
+            c = checks.get(fname)
+            if fname == "user" and server.get("users", False) and not signup:
+                args.append("user = " + _source(me["name"] if me != None else ""))  # (whatever the form says; "": no one's)
+                continue
+            if signup and fname == "password" and member != None and form.get("password", "") == "":
+                form.pop("password", None)  # (unchanged: the member's)
+            if fname not in form and member == None and c != None and c["required"]:
+                bad(fname, "is required")
+                continue
+            if fname in form and _empty(rel, fname, form[fname]):
+                # (not sent, not even the member's: the block's value, or,
+                # for an implicit relation, a member without the field,
+                # which reads as None; standard input can't give a None)
+                if c != None and c["required"]:
+                    bad(fname, "is required")
+                continue
+            elif fname in form:
+                v, wrong = _convert(kind, form[fname])
+                wrong = wrong or _check(c, form[fname], v)
+                if wrong != None:
+                    bad(fname, wrong)
+                    continue
+                if signup and fname == "password":
+                    v = hash_password(v)  # (the program, and its journal, never see a password)
+            elif kind == "bool" and rel["form"].get(fname) == ("bool", False):
+                v = False  # (a checkbox not checked)
+            elif fname == "time":
+                v = req["time"]
+            elif member != None and fname in member:
+                v = member[fname]
+            else:
+                continue  # (the block's value)
+            args.append("%s = %s" % (fname, _source(v)))
+        line = "%s : struct(%s)" % (name, ", ".join(args))
+    if not problems:
+        changed, log = _exchange(server, [line])
+        failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
+        if not failed and not [l for l in log if l.startswith("<stdin>:")]:
+            if req.get("api", False):
+                v = server["values"][name]
+                if type(v) == "list":  # (the member made or changed: the last)
+                    v = v[-1] if v else None
+                return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
+            headers = {"Location": _next(req, server, name)}
+            said = [l for l in log if l.strip() != ""]
+            if said:  # (what the program printed: the next page's messages)
+                headers["Set-Cookie"] = "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said)))
+            if signup and ((member == None and me == None) or (member != None and me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
+                cookies = [headers["Set-Cookie"]] if "Set-Cookie" in headers else []
+                headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or member["name"])])  # (several: a line each)
+            return 303, headers, ""
+        problems.append(_program_error(log))
+        for n in failed:  # (the field that would have been None: mark it, if the form has it)
+            m = server["values"][n][-1] if server["values"][n] else None
+            f = m.get("field", "") if type(m) == "dict" else ""
+            if f in form and f not in invalid:
+                invalid.append(f)
+    return _failed(server, req, name, me, problems, invalid, status)
+
+def _failed(server, req, name, me, problems, invalid, status):
+    """The answer to a POST to name that failed: the page it came from
+    again, with `error`, its form as it was sent (_post)."""
+    form = req["form"]
+    error = "; ".join(problems)
+    if req.get("api", False):
+        return _json(status, {"error": error, "fields": invalid})
+    back = _back(req)
+    if back.startswith("/admin/") and _admin_allowed(server, me):
+        status2, headers, body = _admin(server, back.partition("?")[0], _query(back.partition("?")[2]), me, error)
+        return (status if status2 == 200 else status2), headers, refill(body, name, form, invalid)
+    page = _template(server, back.partition("?")[0])
+    if page == None:
+        return _status(status, error)
+    vars, _ = _vars(server, _query(back.partition("?")[2]), me)
+    if vars == None:  # (the member the page shows is gone)
+        return _status(status, error)
+    vars["error"] = error
+    status, headers, body = _page(server, page, vars, status)
+    return status, headers, refill(body, name, form, invalid)
+
+# ------------------------------------------------------------------- users
+
+SESSION = "session"  # the cookie
+MESSAGES = "messages"  # the cookie of what the program said to a POST, for the next page
+
+def _session(name):
+    """The Set-Cookie of a session of user name (signed: sign()). Lax: a
+    page of another site can link here, logged in, but not post here."""
+    return "%s=%s; Path=/; HttpOnly; SameSite=Lax; Max-Age=%d" % (SESSION, sign(name), 14 * 24 * 3600)
+
+def _me(server, req):
+    """The user who sent req: the member of relation user whose name its
+    session cookie names, or None (no users, not logged in, or no longer
+    a user)."""
+    if not server.get("users", False):
+        return None
+    token = req.get("cookies", {}).get(SESSION)
+    name = unsign(token) if token != None else None
+    if name == None:
+        return None
+    found = [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name]
+    return found[-1] if found else None
+
+def _users(server, form, member, me, problems, invalid):
+    """What is wrong with a post to /user, before the program sees it:
+    signing up (no member) needs a name no one has and a password;
+    changing a user, being it. Appends to problems and invalid; returns
+    (status, whether anything is wrong)."""
+    if member != None and (me == None or me.get("id") != member.get("id")) and not _admin_allowed(server, me):
+        problems.append("you can change only your own user")
+        return 403, True
+    if member == None and form.get("id") != None:
+        problems.append("no user %s" % form["id"])
+        return 404, True
+    name = form.get("name", "").strip() if "name" in form or member == None else member.get("name")
+    if name == "":
+        problems.append("name is required")
+        invalid.append("name")
+    elif [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name and m.get("id") != (member or {}).get("id")]:
+        problems.append("name %s is taken" % name)
+        invalid.append("name")
+    if "name" in form:
+        form["name"] = name
+    if member == None and form.get("password", "") == "":
+        problems.append("password is required")
+        invalid.append("password")
+    return 422, len(problems) > 0
+
+def _login(server, req, me):
+    """POST /login: name and password. Logs in (the session cookie) and
+    redirects (_next), or renders the page again with `error`."""
+    form = req["form"]
+    name = form.get("name", "").strip()
+    found = [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name]
+    if not found or type(found[-1].get("password")) != "string" or not check_password(form.get("password", ""), found[-1]["password"]):
+        return _failed(server, req, "login", me, ["wrong name or password"], ["name", "password"], 422)
+    nxt = _next(req, server, "login")
+    if nxt.partition("?")[0] == "/login":  # (no next: not the login page again)
+        nxt = "/"
+    return 303, {"Location": nxt, "Set-Cookie": _session(name)}, ""
+
+def _logout(server, req):
+    """POST /logout: forgets the session cookie, and redirects (_next, but
+    to / by default: the page may be for users)."""
+    nxt = _next(req, server, "logout") if req.get("query", {}).get("next") else "/"
+    return 303, {"Location": nxt, "Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % SESSION}, ""
+
+def _may_post(server, me, name):
+    """May me (None: no one logged in) post to name? Without users,
+    anyone; with users, a user, and anyone to the names in the reactive
+    variable `anonymous_posts` (a list: `anonymous_posts : ["user"]` lets
+    anyone sign up; `["appointment_request"]` anyone book), which a POST
+    then gets as the user "", no one's. Signing up is open too while
+    there is no user (the first is made so)."""
+    if not server.get("users", False) or me != None:
+        return True
+    anyone = server["values"].get("anonymous_posts")
+    if type(anyone) == "list" and name in anyone:
+        return True
+    return name == USERS and not server["values"].get(USERS)
+
+def _same_origin(req):
+    """Was req sent by a page of this server, as far as its Origin says (a
+    browser sends one with every POST)? Against cross-site request
+    forgery, with the cookie's SameSite."""
+    origin = req.get("origin", "")
+    host = req.get("host", "")
+    if req.get("scheme", "") != "":
+        return origin == "" or origin == req["scheme"] + "://" + host
+    return origin == "" or origin in ("http://" + host, "https://" + host)
+
+def _program_error(log):
+    """What the program said was wrong with an update, from what it printed
+    (log): the message of the error that failed it (`fail("...")`'s
+    text), or its `<stdin>:N: ...` report."""
+    for l in reversed(log):
+        if l.startswith("Error in fail: fail: "):
+            return l[len("Error in fail: fail: "):]
+        if l.startswith("Error: "):
+            return l[len("Error: "):]
+        if l.startswith("Error in "):
+            return l[len("Error in "):]
+    for l in reversed(log):
+        if l.startswith("<stdin>:"):
+            return l.partition(": ")[2] or l
+    return "the update was not applied"
+
+def _empty(rel, field, text):
+    """Is text, posted for a field, a number left empty that the forms
+    allow to be (one not required)?"""
+    kind, optional = rel["form"].get(field, ("string", False))
+    return optional and kind in ("int", "float") and text.strip() == ""
+
+def _query(text):
+    """The parameters of a query string (already decoded by the host for
+    the request's own; the Referer's are taken as they are)."""
+    out = {}
+    for part in text.split("&"):
+        k, eq, v = part.partition("=")
+        if k != "":
+            out[k] = v
+    return out
+
+# ------------------------------------------------------------------- admin
+# /admin: pages made for every reactive variable, as Django's admin site:
+# a relation's members in a table (searched, sorted, a page at a time),
+# and, for a relation that is a source, forms to add and change members,
+# which post as a template's form would (_post).
+
+PER_PAGE = 50
+
+def _admin_allowed(server, me):
+    """May me use /admin? Without users, anyone (as anyone can post);
+    with users, the users named in the reactive variable `admins` (a list
+    of names: `admins : ["alice"]`, or computed from the users)."""
+    if not server.get("users", False):
+        return True
+    admins = server["values"].get("admins")
+    return me != None and type(admins) == "list" and me.get("name") in admins
+
+def _esc(v):
+    s = str(v) if type(v) != "string" else v
+    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+
+def _admin_page(title, body, error = None):
+    return 200, HTML, "\n".join([
+        "<!doctype html>",
+        '<meta name="viewport" content="width=device-width, initial-scale=1">',
+        '<link rel="stylesheet" href="/admin/style.css">',
+        "<title>%s</title>" % _esc(title if title == "Admin" else title + " · Admin"),
+        "<header>",
+        "  <h1>%s</h1>" % _esc(title),
+        '  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>',
+        "</header>",
+        "<main>",
+    ] + (['  <p role="alert">%s</p>' % _esc(error)] if error else []) + body + ["</main>", ""])
+
+def _admin_fields(server, name):
+    """The fields a form of relation name sends, each (field, kind), or
+    None if it isn't a source the server can post to."""
+    r = server["reactives"][name]
+    if not r["source"] or r.get("errors_of") != None or r["fields"] == None:
+        return None
+    return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")]
+
+def _columns(members):
+    cols = []
+    for m in members:
+        if type(m) == "dict":
+            for k in m:
+                if k not in cols and k != "password":
+                    cols.append(k)
+    return cols
+
+def _cell(v):
+    t = type(v)
+    if t == "NoneType":
+        return ""
+    if t in ("list", "dict", "tuple"):
+        s = repr(v)
+        return _esc(s[:80] + ("…" if len(s) > 80 else ""))
+    return _esc(v)
+
+def _sort_key(v):
+    """A key that orders values of any type: by type, then value."""
+    t = type(v)
+    if t in ("int", "float", "bool"):
+        return (0, float(v), "")
+    if t == "string":
+        return (1, 0.0, v)
+    return (2, 0.0, repr(v))
+
+def _admin(server, path, query, me, error = None):
+    """GET /admin/...: (status, headers, body)."""
+    parts = [p for p in path.split("/") if p != ""][1:]
+    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
+    if not parts:
+        rows = []
+        for n in names:
+            r = server["reactives"][n]
+            v = server["values"][n]
+            what = ("%d" % len(v) if type(v) == "list" else "") if r["relation"] else _cell(v)
+            kind = ("source" if r["source"] else "computed") + (" relation" if r["relation"] else "")
+            errs = server["values"].get(n + "_error") or []
+            rows.append('    <tr><td><a href="/admin/%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
+                n, n, kind, what, ('<a href="/admin/%s_error">%d</a>' % (n, len(errs))) if errs else ""))
+        return _admin_page("Admin", ["  <table>", "    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Errors</th></tr></thead>", "    <tbody>"] + rows + ["    </tbody>", "  </table>"], error)
+    name = parts[0]
+    r = server["reactives"].get(name)
+    if r == None:
+        return _status(404, "no reactive variable " + name)
+    value = server["values"][name]
+    if not r["relation"]:
+        return _admin_page(name, ["  <pre>%s</pre>" % _esc(repr(value))], error)
+    members = [_public(m) if name == USERS else m for m in value]
+    fields = _admin_fields(server, name)
+    if len(parts) > 1:  # a member's form
+        if fields == None:
+            return _status(404, "%s is computed: it has no form" % name)
+        id = parts[1]
+        found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+        if id != "new" and not found:
+            return _status(404, "no %s %s" % (name, id))
+        title = "New %s" % name if id == "new" else "%s %s" % (name, id)
+        body = ['  <form method="post" action="/%s?next=/admin/%s">' % (name, name)]
+        if id != "new":
+            body.append('    <input type="hidden" name="id" value="%s">' % _esc(id))
+        for f, kind in fields:
+            if name == USERS and f == "password":
+                body.append('    <label>%s <input name="%s" type="password"%s></label>' % (f, f, " required" if id == "new" else ""))
+            elif kind == "bool":
+                body.append('    <label><input type="checkbox" name="%s"> %s</label>' % (f, f))
+            elif kind == "int":
+                body.append('    <label>%s <input name="%s" type="number" step="1"></label>' % (f, f))
+            elif kind == "float":
+                body.append('    <label>%s <input name="%s" type="number" step="any"></label>' % (f, f))
+            else:
+                body.append('    <label>%s <input name="%s"></label>' % (f, f))
+        body += ["    <button>Save</button>", "  </form>"]
+        status, headers, html = _admin_page(title, body, error)
+        if id != "new":
+            html = refill(html, name, _member_values(server, name, id) or {})
+        return status, headers, html
+    q = query.get("q", "").strip().lower()
+    if q:
+        members = [m for m in members if q in repr(m).lower()]
+    cols = _columns(members)
+    sort = query.get("sort", "")
+    field, desc = (sort[1:], True) if sort.startswith("-") else (sort, False)
+    if field in cols:
+        members = sorted(members, key = lambda m: _sort_key(m.get(field) if type(m) == "dict" else None), reverse = desc)
+    v, bad = _convert("int", query.get("page", "1"))
+    pages = max(1, (len(members) + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(v if bad == None else 1, 1), pages)
+    shown = members[(page - 1) * PER_PAGE:page * PER_PAGE]
+    keep = "&q=" + _esc(query.get("q", "")) if q else ""
+    head = []
+    for c in cols:
+        to = ("-" + c) if field == c and not desc else c
+        head.append('<th><a href="/admin/%s?sort=%s%s">%s%s</a></th>' % (name, to, keep, c, (" ↓" if desc else " ↑") if field == c else ""))
+    body = ['  <form method="get" action="/admin/%s"><label>Search <input name="q" value="%s" type="search"></label></form>' % (name, _esc(query.get("q", "")))]
+    if fields != None:
+        body.append('  <p><a href="/admin/%s/new">Add %s</a></p>' % (name, name))
+    body += ["  <table>", "    <thead><tr>%s%s</tr></thead>" % ("".join(head), "<th></th>" if fields != None else ""), "    <tbody>"]
+    for m in shown:
+        if type(m) != "dict":
+            body.append("      <tr><td>%s</td></tr>" % _cell(m))
+            continue
+        edit = '<td><a href="/admin/%s/%s">Change</a></td>' % (name, _esc(m.get("id"))) if fields != None else ""
+        body.append("      <tr>%s%s</tr>" % ("".join(["<td>%s</td>" % _cell(m.get(c)) for c in cols]), edit))
+    body += ["    </tbody>", "  </table>", "  <p>%d %s%s</p>" % (len(members), name, (
+        " · page %d of %d%s%s" % (page, pages,
+            (' · <a href="/admin/%s?page=%d%s%s">previous</a>' % (name, page - 1, keep, "&sort=" + sort if sort else "")) if page > 1 else "",
+            (' · <a href="/admin/%s?page=%d%s%s">next</a>' % (name, page + 1, keep, "&sort=" + sort if sort else "")) if page < pages else "")) if pages > 1 else "")]
+    return _admin_page(name, body, error)
+
+# --------------------------------------------------------------------- api
+# /api/<name>: the reactive variables as JSON, and posts of JSON objects,
+# for programs other than browsers (a script, an app's own JavaScript).
+
+def _json(status, v):
+    return status, {"Content-Type": "application/json"}, json.encode(v) + "\n"
+
+def _jsonable(v):
+    """v with every dict's keys strings (JSON's objects have no others)."""
+    t = type(v)
+    if t == "dict":
+        return {(k if type(k) == "string" else str(k)): _jsonable(x) for k, x in v.items()}
+    if t == "list" or t == "tuple":
+        return [_jsonable(x) for x in v]
+    return v
+
+def _api(server, req, me):
+    """GET /api: the names of the reactive variables; GET /api/<name>: its
+    value (a relation: its members; ?id=3: the member with that key,
+    <name>_id);
+    POST /api/<name> with a JSON object: as a form posted to /<name>
+    with those fields (_post), answering {"value": the member made or
+    changed} or {"error": ..., "fields": [the fields that are wrong]}.
+    With users, only for a user logged in (else 401)."""
+    name = req["path"][len("/api"):].strip("/")
+    if server.get("users", False) and me == None and not (req["method"] == "POST" and _may_post(server, me, name)):
+        return _json(401, {"error": "log in first"})
+    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
+    if name == "":
+        if req["method"] != "GET":
+            return _json(405, {"error": "method not allowed"})
+        return _json(200, {n: {"relation": server["reactives"][n]["relation"], "source": server["reactives"][n]["source"]} for n in names})
+    r = server["reactives"].get(name)
+    if r == None:
+        return _json(404, {"error": "no reactive variable " + name})
+    if req["method"] == "POST":
+        if not r["source"] or r.get("errors_of") != None:
+            return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
+        body = json.decode(req.get("json") or "{}", default = None)
+        if type(body) != "dict":
+            return _json(400, {"error": "want a JSON object (Content-Type: application/json)"})
+        form = {}
+        for k, v in body.items():
+            if v == None or v == False:
+                continue
+            form[k] = "on" if v == True else (v if type(v) == "string" else json.encode(v))
+        return _post(server, dict(req, form = form, api = True), name, me)
+    if req["method"] != "GET":
+        return _json(405, {"error": "method not allowed"})
+    v = _mine(server, me, server["values"][name])
+    if r["relation"]:
+        v = [_public(m) for m in v] if name == USERS else v
+        id = req.get("query", {}).get("id")
+        if id != None:
+            found = [m for m in v if type(m) == "dict" and str(m.get("id")) == id]
+            if not found:
+                return _json(404, {"error": "no %s %s" % (name, id)})
+            v = found[-1]
+    return _json(200, _jsonable(v))
+
+def handle(server, req):
+    """_handle, with the cookies of an answer over HTTPS (as the proxy
+    says, with --proxy) marked Secure: a browser then never sends them
+    over plain HTTP."""
+    status, headers, body = _handle(server, req)
+    if req.get("scheme") == "https" and "Set-Cookie" in headers:
+        headers = dict(headers, **{"Set-Cookie": "\n".join([c + "; Secure" for c in headers["Set-Cookie"].split("\n")])})
+    return status, headers, body
+
+def _handle(server, req):
+    """Answers the HTTP request req, a dict of method, path, query, form
+    (the posted fields), referer, host and time: (status, headers, body).
+
+      GET  /<page>     the template <page> (or <page>.html; / is
+                       index.html), with every reactive variable (_vars)
+      POST /<name>     a new value for reactive variable <name>, if its
+                       definition reads no other one (_post); else 405
+
+    Anything else is 404, or 405 for another method."""
+    path = req["path"]
+    method = req["method"]
+    if method == "HEAD":
+        method = "GET"
+    me = _me(server, req)
+    if method == "POST" and not _same_origin(req):
+        return _status(403, "forbidden: a page of another site posted this")
+    if path == "/api" or path.startswith("/api/"):
+        return _api(server, dict(req, method = method), me)
+    if method == "POST":
+        name = path.strip("/")
+        if server.get("users", False) and name == "login":
+            return _login(server, req, me)
+        if server.get("users", False) and name == "logout":
+            return _logout(server, req)
+        r = server["reactives"].get(name)
+        if r == None:
+            return _status(404, "not found: POST to a reactive variable: " +
+                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x["source"] and x.get("errors_of") == None]))
+        if not r["source"] or r.get("errors_of") != None:
+            allow = "GET, HEAD" if _template(server, path) != None else ""
+            why = "holds the errors of " + r["errors_of"] if r.get("errors_of") != None else "is computed from other reactive variables"
+            return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
+        if not _may_post(server, me, name):
+            if _template(server, "/login") != None:
+                return 303, {"Location": "/login?next=" + _back(req).replace("%", "%25").replace("&", "%26").replace("#", "%23")}, ""
+            return _status(403, "forbidden: log in first")
+        return _post(server, req, name, me)
+    if method != "GET":
+        return _status(405, "method not allowed", {"Allow": "GET, HEAD, POST"})
+    if path == "/admin/style.css":
+        return 200, {"Content-Type": STATIC[".css"]}, server["admin_css"]
+    if path == "/admin" or path.startswith("/admin/"):
+        if not _admin_allowed(server, me):
+            if me == None and _template(server, "/login") != None:
+                return 303, {"Location": "/login?next=" + path}, ""
+            return _status(403, "forbidden: only the users in admins may use /admin")
+        return _admin(server, path, req.get("query", {}), me)
+    static = _static(server, path)
+    if static != None:
+        return static
+    page = _template(server, path)
+    if page == None:
+        return _status(404, "not found: no template " + path.strip("/"))
+    vars, missing = _vars(server, req.get("query", {}), me)
+    if vars == None:
+        return _status(404, missing)
+    token = req.get("cookies", {}).get(MESSAGES)
+    said = unsign(token) if token != None else None
+    vars["messages"] = said.split("\n") if said else []
+    status, headers, body = _page(server, page, vars)
+    if token != None:
+        headers = dict(headers, **{"Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % MESSAGES})
+    return status, headers, body

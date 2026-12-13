@@ -1,0 +1,721 @@
+// repl.js — the browser REPL's page: a terminal over web/repl_worker.js.
+//
+// The session is saved in localStorage as a journal of the inputs accepted
+// (host/repl_core.mjs's Session.journal()), with the dialect, the screen
+// and the ↑/↓ history: reloading the page (or Stop) restores it, by
+// replaying the journal. .reset clears it and the screen (not the ↑/↓
+// history), as does a change of dialect (the session only).
+// (Several tabs share it: the last input saved wins.)
+// A protobuf schema (a FileDescriptorSet, "Schema…") is saved apart from
+// the session: .reset keeps it; loading or removing one replays the
+// session with it.
+// An earlier input can be edited: clicking it (or .edit N) opens it in a
+// text box in its place; running that replaces the input and replays the
+// session (Session.edit in host/repl_core.mjs), and the screen is redrawn
+// as the session would look typed in from the start: each input, then what
+// it prints now.
+import { nextIndent, pastedInput } from "./host/repl_core.mjs";
+
+const $ = (id) => document.getElementById(id);
+const out = $("out"), input = $("input"), promptEl = $("prompt"), status = $("status");
+const term = $("term"), edit = input.parentElement, marksEl = $("marks"), tip = $("tip");
+
+// ---- saved state (all optional: storage may be unavailable or full)
+
+const KEY = "raisin-repl:";
+function load(name) {
+  try {
+    return JSON.parse(localStorage.getItem(KEY + name));
+  } catch {
+    return null;
+  }
+}
+function save(name, value) {
+  try {
+    if (value === null) localStorage.removeItem(KEY + name);
+    else localStorage.setItem(KEY + name, JSON.stringify(value));
+  } catch {}
+}
+function saveScreen() {
+  // the last 200,000 characters
+  let n = 0, at = screen.length;
+  while (at > 0 && n + screen[at - 1][1].length <= 200000) n += screen[--at][1].length;
+  screen.splice(0, at);
+  save("screen", screen);
+  save("lines", history.slice(-500));
+}
+// Ctrl-L, .reset: also the screen saved
+function clearScreen() {
+  editor = null;
+  out.textContent = "";
+  screen.length = 0;
+  clearTimeout(saveTimer);
+  saveScreen();
+}
+let saveTimer = null;
+const saveScreenSoon = () => {
+  clearTimeout(saveTimer);
+  saveTimer = setTimeout(saveScreen, 300);
+};
+// (and right away when the page goes: a reload within 300 ms)
+addEventListener("pagehide", () => {
+  clearTimeout(saveTimer);
+  saveScreen();
+});
+
+let worker = null;
+let pending = 0; // lines sent, not yet answered with a prompt
+let loading = false; // the worker is loading the compiler, restoring the session
+const history = Array.isArray(load("lines")) ? load("lines") : [];
+let histAt = history.length;
+// what is on the screen: [class, text, marks, num] (marks: of an echoed
+// line with type errors, or null; num: of an echoed line, the input it is
+// part of, once the session has kept it)
+const screen = [];
+
+// Show text in el, the characters [from, to) of each of marks ([{from,
+// to, message}]) as a type error, which says its message when pointed at.
+function render(el, text, marks) {
+  el.textContent = "";
+  let at = 0;
+  for (const m of [...marks].sort((a, b) => a.from - b.from || b.to - a.to)) {
+    const from = Math.max(at, m.from), to = Math.min(m.to, text.length);
+    if (from >= to) {
+      // (inside the one before: its message too)
+      if (el.lastChild?.dataset && !el.lastChild.dataset.message.includes(m.message)) el.lastChild.dataset.message += "\n\n" + m.message;
+      continue;
+    }
+    el.append(text.slice(at, from));
+    const span = document.createElement("span");
+    span.className = "terr";
+    span.dataset.message = m.message;
+    span.textContent = text.slice(from, to);
+    el.append(span);
+    at = to;
+  }
+  el.append(text.slice(at));
+}
+
+function write(text, cls = "", keep = true, marks = null, num = null) {
+  const span = document.createElement("span");
+  if (cls) span.className = cls;
+  if (marks?.length) render(span, text, marks);
+  else span.textContent = text;
+  // (a text box opened at the end, by .edit, stays last)
+  if (editor?.dataset.at === "end") out.insertBefore(span, editor);
+  else out.append(span);
+  term.scrollTop = term.scrollHeight;
+  const entry = marks?.length ? [cls, text, marks] : [cls, text];
+  if (num !== null) setNum(span, entry, num);
+  if (keep) {
+    screen.push(entry);
+    saveScreenSoon();
+  }
+  return { span, entry };
+}
+
+// ---- type errors (Session.diagnose in host/repl_core.mjs, by the type
+// checker): marked in the lines of the input being typed, those entered
+// (echoed) and the one in the input field, which is checked when typing
+// pauses. The message shows when the pointer is on a mark.
+
+const PROMPT = 4; // the length of ">>> " and "... ", before an echoed line
+let echoes = []; // the lines echoed of the input being typed: what write() returned
+let checkTimer = null;
+let checking = null; // the check requested: {id, text}
+let checkId = 0;
+
+// Mark what the checker found in the input, marks: [{line, from, to,
+// message}], the last line being `typed` (the input field's, or null: all
+// were entered); or null if it can't tell (the input doesn't parse yet):
+// then the lines entered keep their marks. ([] clears them: a mark made
+// while the input was incomplete goes once it is right.)
+function mark(marks, typed) {
+  const of = (n) => (marks ?? []).filter((m) => m.line === n);
+  if (marks !== null) {
+    echoes.forEach(({ span, entry }, n) => {
+      const text = entry[1];
+      entry[2] = of(n).map((m) => ({ from: m.from + PROMPT, to: m.to + PROMPT, message: m.message }));
+      if (!entry[2].length) entry[2] = null;
+      render(span, text, entry[2] ?? []);
+    });
+    saveScreenSoon();
+  }
+  if (typed === null) return;
+  const mine = of(echoes.length);
+  edit.classList.toggle("marked", mine.length > 0);
+  render(marksEl, typed, mine);
+  marksEl.scrollLeft = input.scrollLeft;
+}
+// The input field changed: its marks are of the text before; check again
+// once typing pauses.
+function edited() {
+  clearTimeout(checkTimer);
+  checking = null;
+  hideTip();
+  edit.classList.remove("marked");
+  marksEl.textContent = "";
+  if (input.value.trim() === "") return;
+  checkTimer = setTimeout(() => {
+    if (!worker || loading || pending > 0) return; // (a prompt checks again)
+    checking = { id: ++checkId, text: input.value };
+    worker.postMessage({ type: "check", ...checking });
+  }, 200);
+}
+input.addEventListener("input", edited);
+input.addEventListener("scroll", () => (marksEl.scrollLeft = input.scrollLeft));
+
+function showTip(el) {
+  if (tip.textContent !== el.dataset.message) tip.textContent = el.dataset.message;
+  tip.style.display = "block";
+  // below the mark, or above it at the bottom of the window
+  const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
+  tip.style.left = `${Math.max(8, Math.min(r.left, innerWidth - t.width - 8))}px`;
+  tip.style.top = `${r.bottom + 6 + t.height > innerHeight ? Math.max(8, r.top - 6 - t.height) : r.bottom + 6}px`;
+}
+function hideTip() {
+  tip.style.display = "none";
+}
+out.addEventListener("pointerover", (e) => {
+  const el = e.target.closest?.(".terr");
+  if (el) showTip(el);
+  else hideTip();
+});
+out.addEventListener("pointerleave", hideTip);
+// (the marks of the input field are under the pointer, but not its target)
+input.addEventListener("pointermove", (e) => {
+  const el = [...marksEl.querySelectorAll(".terr")].find((s) => {
+    const r = s.getBoundingClientRect();
+    return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
+  });
+  if (el) showTip(el);
+  else hideTip();
+});
+input.addEventListener("pointerleave", hideTip);
+term.addEventListener("scroll", hideTip);
+
+function setBusy() {
+  if (!loading) status.textContent = pending > 0 ? "running…" : "";
+  $("stop").disabled = pending === 0 && !loading;
+}
+
+// ---- the protobuf schema: {name, files: [.proto names], data: base64}
+
+const toBase64 = (bytes) => {
+  let s = "";
+  for (let i = 0; i < bytes.length; i += 0x8000) s += String.fromCharCode(...bytes.subarray(i, i + 0x8000));
+  return btoa(s);
+};
+const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+
+// The names of the .proto files in the FileDescriptorSet bytes (field 1,
+// each a FileDescriptorProto whose field 1 is its name); throws if they
+// aren't one.
+function protoFiles(bytes) {
+  const bad = () => { throw new Error("not a binary FileDescriptorSet"); };
+  const varint = (b, i) => {
+    let v = 0, mul = 1;
+    for (let k = 0; k < 10; k++) {
+      if (i >= b.length) bad();
+      const c = b[i++];
+      v += (c & 127) * mul;
+      mul *= 128;
+      if (c < 128) return [v, i];
+    }
+    bad();
+  };
+  const fields = (b) => {
+    const out = [];
+    for (let i = 0; i < b.length;) {
+      let tag, n;
+      [tag, i] = varint(b, i);
+      const wt = tag % 8;
+      if (wt === 0) [, i] = varint(b, i);
+      else if (wt === 1) i += 8;
+      else if (wt === 5) i += 4;
+      else if (wt === 2) {
+        [n, i] = varint(b, i);
+        if (i + n > b.length) bad();
+        out.push([Math.floor(tag / 8), b.subarray(i, i + n)]);
+        i += n;
+      } else bad();
+      if (i > b.length) bad();
+    }
+    return out;
+  };
+  const names = [];
+  for (const [num, file] of fields(bytes)) {
+    if (num !== 1) bad();
+    const name = fields(file).find(([n]) => n === 1);
+    if (!name) bad();
+    names.push(new TextDecoder().decode(name[1]));
+  }
+  if (!names.length) bad();
+  return names;
+}
+
+let schema = load("schema");
+if (!schema || typeof schema.data !== "string" || !Array.isArray(schema.files)) schema = null;
+function showSchema() {
+  $("schema-name").textContent = schema ? schema.files.join(", ") : "";
+  $("schema-name").title = schema ? `${schema.name}: proto.file("${schema.files[0]}"), ...` : "";
+  $("schema-clear").hidden = !schema;
+}
+
+function flags() {
+  // (a toggle may stand for several options)
+  return [...document.querySelectorAll("input[data-flag]")].filter((c) => c.checked).flatMap((c) => c.dataset.flag.split(" "));
+}
+
+function start(note) {
+  if (worker) worker.terminate();
+  closeEditor();
+  pending = 0;
+  echoes = [];
+  promptEl.textContent = ">>> ";
+  if (note) write(note, "note");
+  const saved = load("journal");
+  const journal = saved && JSON.stringify(saved.flags) === JSON.stringify(flags()) ? saved.journal : null;
+  loading = true;
+  status.textContent = journal ? "restoring the session…" : "loading the compiler…";
+  input.disabled = true;
+  worker = new Worker("repl_worker.js", { type: "module" });
+  worker.onmessage = ({ data: m }) => {
+    if (m.type === "ready") {
+      loading = false;
+      setBusy();
+      input.disabled = false;
+      // (not on a touch screen, where focus raises the keyboard and hides
+      // the controls before anything is tapped)
+      if (!matchMedia("(pointer: coarse)").matches) input.focus();
+    } else if (m.type === "restored") {
+      if (m.error) {
+        write(`(the saved session no longer runs, so it was dropped:)\n${m.error}`, "err");
+        save("journal", null);
+      } else if (m.count) {
+        write(`(restored ${m.count} input${m.count === 1 ? "" : "s"}; .history lists them, .reset starts over)\n`, "note");
+      }
+    } else if (m.type === "journal") {
+      save("journal", m.journal.history.length ? { flags: flags(), journal: m.journal } : null);
+    } else if (m.type === "clear") clearScreen();
+    else if (m.type === "completions") completed(m);
+    else if (m.type === "checked") {
+      // (not if the line changed since, or was entered)
+      if (checking && m.id === checking.id && input.value === checking.text && pending === 0) mark(m.marks, input.value);
+    } else if (m.type === "echo") {
+      echoes.push(write(m.text, "echo"));
+      mark(m.marks ?? null, null);
+    }
+    else if (m.type === "out") {
+      const { span } = write(m.text);
+      // .help taller than the terminal (a phone's): show it from its start
+      if (m.text.startsWith("Starlark REPL on")) {
+        const r = span.getBoundingClientRect();
+        if (r.height > term.clientHeight - 40) term.scrollTop += r.top - term.getBoundingClientRect().top - 12;
+      }
+    }
+    else if (m.type === "err") write(m.text, "err");
+    else if (m.type === "source") {
+      if (m.src === null) write(`(input ${m.num} is no longer in the session)\n`, "err", false);
+      else openEditor(m.num, m.src);
+    } else if (m.type === "edited") {
+      pending--;
+      setBusy();
+      editDone(m);
+    } else if (m.type === "fatal") {
+      write(m.text, "err");
+      loading = false;
+      setBusy();
+    } else if (m.type === "prompt") {
+      pending--;
+      if (!m.more) {
+        // (the lines of an input the session kept can be edited)
+        if (m.accepted) {
+          for (const { span, entry } of echoes) setNum(span, entry, m.accepted);
+          saveScreenSoon();
+        }
+        echoes = []; // the next line starts another input
+      }
+      if (pending === 0) {
+        promptEl.textContent = m.more ? "... " : ">>> ";
+        // a "..." line starts at the block's indent (Session.indent()),
+        // unless something was typed meanwhile; backspace removes it
+        if (m.indent && input.value === "") input.value = m.indent;
+        edited(); // (what was typed meanwhile is checked now)
+      }
+      setBusy();
+    }
+  };
+  worker.onerror = (e) => {
+    write(`worker error: ${e.message}\n`, "err");
+    loading = false;
+    setBusy();
+  };
+  worker.postMessage({ type: "init", flags: flags(), journal, schema: schema ? fromBase64(schema.data) : null });
+  setBusy();
+}
+
+// (the worker echoes the line when it gets to it)
+function send(line) {
+  pending++;
+  setBusy();
+  worker.postMessage({ type: "line", line });
+}
+
+// ---- Tab completion: the worker asks the session (Session.complete in
+// host/repl_core.mjs: after a "." the fields and methods that the type
+// checker finds for the expression before it, else the names in scope).
+// One candidate is inserted; of several, what they have in common, and if
+// that adds nothing they are listed (with their types, if few).
+
+// In the text box of an earlier input being edited (openEditor) Tab
+// completes too, in the session as it was before that input, with the
+// lines above the cursor's as the block it is in; the candidates are
+// listed under the box.
+
+let asked = null; // the completion requested: {id, field, text, cursor, editor?, list?}
+// field: the input or the editor's text box. done(): after it changes.
+function complete(field = input, done = edited, editorBox = null) {
+  if (!worker || loading) return;
+  const text = field.value, cursor = field.selectionStart ?? text.length;
+  const start = text.lastIndexOf("\n", cursor - 1) + 1; // of the cursor's line
+  if (/^\s*$/.test(text.slice(start, cursor))) {
+    // at the start of a line Tab indents (a block's lines), with a tab as
+    // the indentation that "..." lines start with
+    field.setRangeText("\t", cursor, field.selectionEnd ?? cursor, "end");
+    done();
+    return;
+  }
+  const req = { id: (asked?.id ?? 0) + 1, text: text.slice(start, text.indexOf("\n", cursor) < 0 ? text.length : text.indexOf("\n", cursor)), cursor: cursor - start };
+  if (editorBox) req.at = { num: Number(editorBox.dataset.num), lines: start ? text.slice(0, start - 1).split("\n") : [] };
+  asked = { ...req, field, value: text, offset: start, done, editorBox };
+  worker.postMessage({ type: "complete", ...req });
+}
+function completed(m) {
+  // (not if the text changed since, or the text box is gone)
+  if (!asked || m.id !== asked.id || asked.field.value !== asked.value || (asked.editorBox && asked.editorBox !== editor)) return;
+  const { field, offset, done, editorBox } = asked;
+  const listed = editorBox?.querySelector(".editor-list");
+  if (listed) listed.textContent = "";
+  if (m.items.length === 0) return;
+  const names = m.items.map((it) => it.name);
+  let common = names[0];
+  for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
+  if (common.length > m.to - m.from) {
+    field.setRangeText(common, offset + m.from, offset + m.to, "end");
+    done();
+    return;
+  }
+  const detailed = m.items.length <= 12 && m.items.some((it) => it.detail);
+  const list = detailed
+    ? m.items.map((it) => `  ${it.label ?? it.name}${it.detail ? (it.label ? " " : ": ") + it.detail : ""}\n`).join("")
+    : "  " + m.items.map((it) => it.label ?? it.name).join("  ") + "\n";
+  if (listed) listed.textContent = list;
+  else write(list, "note", false);
+}
+$("tab").addEventListener("pointerdown", (e) => e.preventDefault()); // keep the input's focus and cursor
+$("tab").addEventListener("click", () => {
+  // (in the text box of an earlier input, if that has the focus)
+  const ta = editor?.querySelector("textarea");
+  if (ta && document.activeElement === ta) ta.dispatchEvent(new KeyboardEvent("keydown", { key: "Tab", bubbles: true, cancelable: true }));
+  else {
+    complete();
+    input.focus();
+  }
+});
+// Clear: as Ctrl-L (the screen; the session is kept), without taking the
+// focus from the input (on a phone, the keyboard stays up)
+$("clear").addEventListener("pointerdown", (e) => e.preventDefault());
+$("clear").addEventListener("click", () => {
+  clearScreen();
+  input.focus();
+});
+
+input.addEventListener("keydown", (e) => {
+  if (e.key === "Tab" && !e.shiftKey && !e.ctrlKey && !e.altKey && !e.metaKey) {
+    e.preventDefault();
+    complete();
+  } else if (e.key === "Enter") {
+    e.preventDefault();
+    const line = input.value;
+    input.value = "";
+    if (line.trim() !== "" && history[history.length - 1] !== line) history.push(line);
+    histAt = history.length;
+    edited();
+    send(line);
+  } else if (e.key === "ArrowUp" && histAt > 0) {
+    e.preventDefault();
+    input.value = history[--histAt];
+    edited();
+  } else if (e.key === "ArrowDown") {
+    e.preventDefault();
+    histAt = Math.min(history.length, histAt + 1);
+    input.value = history[histAt] ?? "";
+    edited();
+  } else if (e.key === "l" && e.ctrlKey) {
+    e.preventDefault();
+    clearScreen();
+  }
+});
+
+// Pasting several lines types each of them. Of text copied from a REPL
+// session (lines with the ">>> " prompt) those are the lines typed there,
+// without their prompts, and not what the REPL printed (pastedInput in
+// host/repl_core.mjs).
+input.addEventListener("paste", (e) => {
+  const text = e.clipboardData.getData("text");
+  const typed = pastedInput(text);
+  if (typed === text && !text.includes("\n")) return;
+  e.preventDefault();
+  if (!typed.includes("\n")) {
+    input.setRangeText(typed, input.selectionStart, input.selectionEnd, "end");
+    edited();
+    return;
+  }
+  // (lines pasted have their own indentation: not after the block's)
+  const lines = ((input.value.trim() === "" ? "" : input.value) + typed).split("\n");
+  input.value = lines.pop();
+  edited();
+  for (const line of lines) send(line);
+});
+
+// A click in the terminal focuses the input line, unless it selected text.
+// On a touch screen, only a short tap does: a long press may start
+// selecting the output to copy (iOS ends it with a click), and focusing the
+// input would drop that selection.
+let pointer = { type: "mouse", at: 0 };
+term.addEventListener("pointerdown", (e) => (pointer = { type: e.pointerType, at: e.timeStamp }));
+term.addEventListener("click", (e) => {
+  if (e.target.closest?.(".editor")) return;
+  if (getSelection().toString()) return;
+  if (pointer.type !== "mouse" && e.timeStamp - pointer.at > 400) return;
+  // an earlier input: edit it
+  const typed = e.target.closest?.("#out [data-num]");
+  if (typed && worker && !loading) {
+    worker.postMessage({ type: "source", num: Number(typed.dataset.num) });
+    return;
+  }
+  input.focus();
+});
+
+// Typing shows the end of the session: focusing the input scrolls the
+// terminal to the bottom, after the controls hide (on a touch screen) and
+// as the on-screen keyboard comes up.
+const bottom = () => (term.scrollTop = term.scrollHeight);
+input.addEventListener("focus", () => {
+  requestAnimationFrame(bottom);
+  setTimeout(bottom, 400); // (the keyboard's animation)
+});
+window.visualViewport?.addEventListener("resize", () => {
+  if (document.activeElement === input) bottom();
+});
+
+// iOS zooms the page in to focus a text field with text under 16px (the
+// input's is 14px), and leaves it zoomed. maximum-scale stops that; iOS
+// still lets the user zoom by pinching.
+if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "MacIntel" && navigator.maxTouchPoints > 1)) {
+  const vp = document.querySelector('meta[name="viewport"]');
+  vp.content += ", maximum-scale=1";
+}
+
+// Stop: the input running is dropped (it isn't in the journal); stopping
+// the restore drops the saved session
+$("stop").addEventListener("click", () => {
+  if (loading && load("journal")) {
+    save("journal", null);
+    start("\n(stopped restoring; the session starts over)\n");
+  } else start("\n(stopped)\n");
+});
+for (const c of document.querySelectorAll("input[data-flag]")) {
+  c.addEventListener("change", () => {
+    save("journal", null);
+    start(`\n(dialect: ${flags().join(" ") || "default"}; the session starts over)\n`);
+  });
+}
+$("schema").addEventListener("click", () => $("schema-file").click());
+$("schema-file").addEventListener("change", async () => {
+  const f = $("schema-file").files[0];
+  $("schema-file").value = "";
+  if (!f) return;
+  const bytes = new Uint8Array(await f.arrayBuffer());
+  let files;
+  try {
+    files = protoFiles(bytes);
+  } catch (e) {
+    write(`(${f.name}: ${e.message}; make one with protoc --include_imports --descriptor_set_out=set.binpb x.proto)\n`, "err");
+    return;
+  }
+  schema = { name: f.name, files, data: toBase64(bytes) };
+  save("schema", schema);
+  showSchema();
+  start(`\n(schema ${f.name}: ${files.join(", ")}; proto.file(\"${files[0]}\") opens one; the session is replayed with it)\n`);
+});
+$("schema-clear").addEventListener("click", () => {
+  schema = null;
+  save("schema", null);
+  showSchema();
+  start("\n(schema removed; the session is replayed without it)\n");
+});
+showSchema();
+for (const b of document.querySelectorAll("[data-example]")) {
+  b.addEventListener("click", () => {
+    // (no focus to the input: on a phone that would raise the keyboard
+    // over the example's output)
+    for (const line of b.dataset.example.split("\n")) send(line);
+  });
+}
+
+// ---- editing an earlier input (Session.edit): the lines of an input the
+// session kept carry its number (data-num, and in the screen saved);
+// clicking one, or .edit N, opens it in a text box in its place (or at the
+// end, if it is no longer on the screen). Running it replaces the input
+// and replays the session; if the session then fails (the input, or one
+// after it that depended on the old version), the box says why and
+// nothing changes.
+
+let editor = null; // the text box open, if any (a div.editor in #out)
+
+function setNum(span, entry, num) {
+  span.dataset.num = num;
+  span.classList.add("typed");
+  entry[2] ??= null;
+  entry[3] = num;
+}
+
+// (pointing at one line of an input shows all of its lines as one)
+out.addEventListener("pointerover", (e) => {
+  const typed = e.target.closest?.("#out [data-num]");
+  for (const el of out.querySelectorAll(".typed.hover")) if (el.dataset.num !== typed?.dataset.num) el.classList.remove("hover");
+  if (typed) for (const el of out.querySelectorAll(`[data-num="${typed.dataset.num}"]`)) el.classList.add("hover");
+});
+out.addEventListener("pointerleave", () => {
+  for (const el of out.querySelectorAll(".typed.hover")) el.classList.remove("hover");
+});
+
+function closeEditor() {
+  if (!editor) return;
+  for (const el of out.querySelectorAll(`[data-num="${editor.dataset.num}"]`)) el.hidden = false;
+  editor.remove();
+  editor = null;
+}
+
+function openEditor(num, src) {
+  closeEditor();
+  const box = document.createElement("div");
+  box.className = "editor";
+  box.dataset.num = num;
+  box.innerHTML = `<div class="editor-head"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>` +
+    `<div class="editor-bar"><button class="run">Run</button><button class="cancel">Cancel</button><span class="editor-hint"></span></div><pre class="editor-list note"></pre><div class="editor-err err"></div>`;
+  box.querySelector(".editor-head").textContent = `editing input ${num}`;
+  box.querySelector(".editor-hint").textContent =
+    "Ctrl-Enter runs it in place of the old one, then the inputs after it; Tab completes; Esc cancels; empty, it removes the input";
+  const ta = box.querySelector("textarea");
+  ta.value = src;
+  ta.setAttribute("aria-label", `input ${num}`);
+  const lines = [...out.querySelectorAll(`[data-num="${num}"]`)];
+  if (lines.length) {
+    out.insertBefore(box, lines[0]);
+    for (const el of lines) el.hidden = true;
+  } else {
+    box.dataset.at = "end";
+    out.append(box);
+  }
+  editor = box;
+  const fit = () => {
+    ta.style.height = "auto";
+    ta.style.height = `${ta.scrollHeight + 2}px`;
+  };
+  ta.addEventListener("input", fit);
+  ta.addEventListener("keydown", (e) => {
+    if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.shiftKey)) {
+      e.preventDefault();
+      runEdit();
+    } else if (e.key === "Enter" && !e.altKey) {
+      // a new line, indented as the block is there (as "..." lines are)
+      e.preventDefault();
+      const at = ta.selectionStart;
+      ta.setRangeText("\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd, "end");
+      fit();
+    } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
+      // complete the name, field or method before the cursor (at the start
+      // of a line: indent it), or with Shift dedent the line
+      e.preventDefault();
+      const at = ta.selectionStart, start = ta.value.lastIndexOf("\n", at - 1) + 1;
+      if (!e.shiftKey) complete(ta, fit, box);
+      else {
+        const lead = /^(\t| {1,4})/.exec(ta.value.slice(start));
+        if (lead) ta.setRangeText("", start, start + lead[0].length, "end");
+        fit();
+      }
+    } else if (e.key === "Escape") {
+      e.preventDefault();
+      closeEditor();
+      input.focus();
+    }
+  });
+  box.querySelector(".run").addEventListener("click", runEdit);
+  box.querySelector(".cancel").addEventListener("click", () => closeEditor());
+  requestAnimationFrame(() => {
+    fit();
+    box.scrollIntoView({ block: "nearest" });
+    ta.focus();
+  });
+}
+
+function runEdit() {
+  if (!editor || !worker || loading || editor.classList.contains("running")) return;
+  editor.classList.add("running");
+  editor.querySelector(".run").disabled = true;
+  editor.querySelector(".editor-err").textContent = "";
+  pending++;
+  setBusy();
+  worker.postMessage({ type: "edit", num: Number(editor.dataset.num), src: editor.querySelector("textarea").value });
+}
+
+// The answer to runEdit: the session as it is now, input by input
+// (Session.transcript), replaces the screen; or why not, in the text box.
+function editDone(m) {
+  if (!m.ok) {
+    if (editor && Number(editor.dataset.num) === m.num) {
+      editor.classList.remove("running");
+      editor.querySelector(".run").disabled = false;
+      editor.querySelector(".editor-err").textContent = m.error;
+      editor.querySelector("textarea").focus();
+    } else write(m.error, "err");
+    return;
+  }
+  closeEditor();
+  clearScreen();
+  for (const { num, src, out: printed } of m.transcript) {
+    const lines = src.split("\n");
+    // (a block ended with an empty line when it was typed)
+    const block = /^[ \t]/.test(lines[lines.length - 1]) || (lines.length === 1 && lines[0].replace(/#.*$/, "").trimEnd().endsWith(":"));
+    const text = lines.map((l, i) => (i ? "... " : ">>> ") + l + "\n").join("") + (block ? "... \n" : "");
+    write(text, "echo", true, null, num);
+    if (printed) write(printed);
+  }
+  const gone = !m.transcript.some((t) => t.num === m.num);
+  write(`(input ${m.num} ${gone ? "removed" : "changed"}; the session was replayed, and is shown as it runs now)\n`, "note");
+  if (!gone) out.querySelector(`[data-num="${m.num}"]`)?.scrollIntoView({ block: "nearest" });
+  if (!matchMedia("(pointer: coarse)").matches) input.focus();
+}
+
+// the previous visit: its dialect and screen
+const saved = load("journal");
+let dropped = [];
+if (saved && Array.isArray(saved.flags)) {
+  // (a session saved when the globalreassign toggle was that option alone
+  // runs as well with --globalredefine, which the toggle now adds)
+  for (const c of document.querySelectorAll("input[data-flag]")) c.checked = c.dataset.flag.split(" ").some((f) => saved.flags.includes(f));
+  // (a session saved with an option no toggle offers any more, such as
+  // --recursion, may not run without it: it starts over)
+  const offered = new Set([...document.querySelectorAll("input[data-flag]")].flatMap((c) => c.dataset.flag.split(" ")));
+  dropped = saved.flags.filter((f) => !offered.has(f));
+  if (dropped.length) save("journal", null);
+  else if (JSON.stringify(saved.flags) !== JSON.stringify(flags())) save("journal", { ...saved, flags: flags() });
+}
+const shown = load("screen");
+if (Array.isArray(shown)) {
+  for (const [cls, text, marks, num] of shown) if (typeof text === "string") write(text, cls, true, Array.isArray(marks) ? marks : null, Number.isInteger(num) ? num : null);
+}
+start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);

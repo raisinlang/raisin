@@ -1,0 +1,5 @@
+<stdin>:2: update not applied: qty would be None: None at <stdin>:2:7
+<stdin>:5: update not applied: qty would be None: None at <stdin>:5:7
+<stdin>:6:12: want ; or the end of the line after a value (a value is a literal: no expressions)
+<stdin>:7:7: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "len"
+<stdin>:8: update not applied: item would be None: None at <stdin>:8:8

@@ -1,0 +1,18 @@
+$include header.html
+<main>
+  <p role="status" $for="messages">$messages</p>
+  <form method="get" action="/pick_time">
+    <input type="hidden" name="slots.first" value="on">
+    <label>Contact number <input name="contact" type="tel" value="$query.contact" required placeholder="XXX-XXX-XXXX"></label>
+    <label><input name="textconfirm" type="checkbox" value="yes"> Send confirmation texts</label>
+    <fieldset title="Bathers can arrive earlier than the zman tevila, because they generally won't be ready until after the zman. Conversely, bathers can't arrive right up until closing time, because they'd delay it.">
+      <label><input name="slots.prep" type="radio" value="bath" required> Bath at the spa</label>
+      <label><input name="slots.prep" type="radio" value="shower"> Shower at the spa</label>
+      <label><input name="slots.prep" type="radio" value="athome"> Prep at home</label>
+    </fieldset>
+    <div class="choices">
+      <button name="slots.day" value="$days" $for="days">$days</button>
+    </div>
+  </form>
+</main>
+$include footer.html

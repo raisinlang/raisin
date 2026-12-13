@@ -1,0 +1,6 @@
+person : struct(id = 1, name = "ann")
+person : struct(id = 2, name = "bob")
+person : struct(id = 3, name = "cy")
+bite : struct(human_id = 2)
+bite : struct(human_id = 3)
+bite : struct(human_id = 2)

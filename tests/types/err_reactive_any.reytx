@@ -1,0 +1,2 @@
+def mystery(x: int) -> Any
+def known(x: int) -> Data

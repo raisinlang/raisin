@@ -1,0 +1,26 @@
+# A relation triggered by a relation: a job per request (an implicit relation, given
+# members on standard input); a request that names a job (job_id, the
+# job's key) recomputes it. A job counts down on each tick, and is
+# removed when it is done; busy sums over every job.
+def total(xs):
+    n = 0
+    for x in xs:
+        n += x
+    return n
+
+tick : 0
+
+# (a component: its `return on tick:` definitions are computed when the
+# job is made or remade by a request, and on each tick; the request, a
+# trigger of job, reads as None in a job it didn't make or remake)
+def countdown(tick):
+    return on tick:
+        name: request.name ?? name
+        left: request.qty ?? (left - 1)
+        del: left <= 0
+
+a job on request: countdown(tick)
+
+busy : total([j.left for j in job])
+
+print("jobs", [(j.id, j.name, j.left) for j in job], "busy", busy)

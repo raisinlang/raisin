@@ -1,0 +1,7 @@
+nozzle2 : struct(up = True)
+# the other nozzles are ignored during the fill
+nozzle1 : struct(up = True)
+nozzle1 : struct(up = False)
+nozzle2 : struct(up = False)
+nozzle3 : struct(up = True)
+nozzle3 : struct(up = False)

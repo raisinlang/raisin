@@ -1,0 +1,8 @@
+jobs [] busy 0
+jobs [(1, "a", 2)] busy 2
+jobs [(1, "a", 2), (2, "b", 1)] busy 3
+jobs [(1, "a", 1)] busy 1
+jobs [(1, "a2", 3)] busy 3
+jobs [(1, "a2", 2)] busy 2
+jobs [(1, "a2", 1)] busy 1
+jobs [] busy 0

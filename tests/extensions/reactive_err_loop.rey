@@ -1,0 +1,4 @@
+# error: reactive_err_loop.rey:4:11: reactive variable xs can only be used
+xs : [1, 2]
+for v in [0]:
+    print(xs)

@@ -1,0 +1,197 @@
+1 + 2
+x = [1, 2]
+x.append(3)
+x
+def f(n):
+    return n * 10
+
+f(4)
+"hi"
+None
+y
+x[9]
+x
+_
+s = set(x)
+s | set([7])
+print("printed")
+d = {
+  "a": 1,
+}
+d
+for i in range(2):
+    print(i)
+
+"""doc
+string"""
+sorted(x, reverse = True)
+.history
+.reset
+"""doc
+string"""
+load("tests/compile/modules/util.rey", "twice")
+twice(lambda v: v * 3, 2)
+[1,
+ 2]
+z = 1 +
+z = 5
+z += 1
+z
+"%s-%d" % ("a", z)
+.reset
+def half(n):
+    return 10 // n
+
+r : 2
+h : half(r)
+print("h is", h)
+r : 5
+h
+r : 0
+r : nope
+r : 1; h : 99
+g = r
+print("g", h * 2)
+r : 10
+.history
+.reset
+a:1
+b:a+10
+b
+a:2
+a:3
+a
+b
+a+4
+a:4
+a=4
+def sq(n):
+    return n * n
+
+a : sq(3) + 1
+a : b
+.reset
+request:
+    name: "foo"
+    qty: 1
+
+an order:
+    id id: request.id
+    product: request.name
+    size: request.qty
+
+a product_request:
+    id id: order.id
+    product: order.product
+
+response:
+    name: order.product
+    qty: order.size
+
+order
+response
+request : struct(id = 1, name = "foo", qty = 2)
+request : struct(id = 2, name = "bar", qty = 3)
+request : struct(id = 1, name = "foo", qty = 4)
+order
+product_request
+response
+a big_order:
+    id id: order.id
+    product: order.product
+    size: order.size
+    del: big_order.size <= 3
+
+request : struct(id = 3, name = "baz", qty = 2)
+request : struct(id = 3, name = "baz", qty = 5)
+request : struct(id = 4, name = "baz", qty = 6)
+big_order
+.reset
+an invoice:
+    id id: purchase.id
+    total: purchase.price * purchase.qty
+
+purchase
+purchase : struct(id = 1, price = 3, qty = 2)
+purchase : struct(id = 2, price = 5, qty = 1)
+invoice
+purchase
+.type purchase
+.reset
+an order:
+	id id: request.id
+	qty: request.qty
+
+request : struct(id=1, qty=100)
+request : struct(id=2, qty=5)
+order
+.reset
+an order:
+	id id: request.id
+	qty: request.qty
+	size: request.size.w
+
+request:
+	qty: [100]
+	size:
+		w: 3  # a nested block
+
+request:
+	id id: 1
+	qty: [1,
+		2]
+	size:
+		w: 4
+
+order
+request
+.reset
+replace:
+	clordid: ""
+	quantity: 0
+
+replace:
+	order_id: 1
+	clordid: 123
+	quantity: 120
+
+replace:
+	quantity: 5
+	clordid: nope
+
+replace : struct(clordid = 4)
+replace : 7
+replace:
+	clordid: "9"
+	acked: True if replace.clordid == clordid
+
+.reset
+execution_report:
+	clordid: ""
+
+a replace:
+	new: True
+	clordid: ""
+	quantity: 0
+	acked: replace.clordid == execution_report.clordid
+
+new:
+	quantity: 0
+
+an order:
+	new: True
+	quantity: replace.quantity if replace.acked else new.quantity
+	filled_quantity: order.filled_quantity + (execution.quantity ?? 0)
+
+new:
+	quantity: 100
+
+provenance(order_error[-1].value)
+r : 1
+r : None
+provenance(r)
+.reset
+a=1 #foo
+#foo
+  # indented
+.history

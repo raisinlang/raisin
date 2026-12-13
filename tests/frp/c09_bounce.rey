@@ -1,0 +1,94 @@
+# frp: 9.4.3 direct
+# The bouncing ball (9.4.2, 9.4.3, listings 9.8, 9.9): velocity and
+# position are cells of Signals (quadratics in time, each valid from its
+# t0); gravity's integral is the Y velocity, the velocities' integrals
+# the positions; a bounce is the time a position signal reaches a wall
+# or the floor (solving the quadratic), as an alarm from the TimerSystem
+# at exactly that time; it negates the velocity component, times a
+# coefficient of restitution, and the next bounce is computed from the
+# new signal (a StreamLoop).
+#
+# The signals, their integration and solving them carry over as plain
+# functions. The ball is a fold over time; the program asks for an alarm
+# at the next bounce (the earliest time a position signal reaches a wall
+# or the floor), and the runtime fires it at exactly that time, so each
+# bounce is an event of its own, at its time, as in the book. (Here the
+# input samples time like an animation loop; bin/raisinserve sends real
+# time.)
+time : 0.0
+
+LEFT = -235.0
+RIGHT = 235.0
+FLOOR = -160.0
+ROOF = 160.0
+RESTITUTION = 0.8
+
+def sig(t0, a, b, c):
+    return struct(t0 = t0, a = a, b = b, c = c)
+
+def value_at(s, t):
+    x = t - s.t0
+    return s.a * x * x + s.b * x + s.c
+
+def sqrt(v):                  # (no math module)
+    if v <= 0.0:
+        return 0.0
+    r = v if v > 1.0 else 1.0
+    for _ in range(60):
+        r = (r + v / r) / 2.0
+    return r
+
+QUANTUM = 0.000001
+
+def when(s, x):               # first time after s.t0 when s reaches x, or -1
+    c = s.c - x
+    if s.a == 0.0:
+        if s.b == 0.0:
+            return -1.0
+        t = -c / s.b
+        return t + s.t0 if t >= QUANTUM else -1.0
+    d = s.b * s.b - 4 * s.a * c
+    if d < 0.0:
+        return -1.0
+    r = sqrt(d)
+    ts = [t for t in [(-s.b + r) / (2 * s.a), (-s.b - r) / (2 * s.a)] if t >= QUANTUM]
+    return min(ts) + s.t0 if ts else -1.0
+
+def integrate(s, initial):    # a signal's integral, from initial at its t0
+    return sig(s.t0, s.b / 2, s.c, initial)
+
+def next_bounce(b, t):        # the next bounce due by t, as (time, axis), or (-1.0, "")
+    tx = [w for w in [when(b.posx, LEFT), when(b.posx, RIGHT)] if w > 0.0]
+    ty = [w for w in [when(b.posy, FLOOR)] if w > 0.0]
+    best = sorted([(w, "x") for w in tx] + [(w, "y") for w in ty])
+    return best[0] if best and best[0][0] <= t else (-1.0, "")
+
+def step(b, t):
+    for _ in range(20):       # every bounce due by t, in order
+        tb, axis = next_bounce(b, t)
+        if not axis:
+            break
+        if axis == "x":
+            v = sig(tb, 0.0, 0.0, -RESTITUTION * value_at(b.velx, tb))
+            b = struct(velx = v, vely = b.vely, posx = integrate(v, value_at(b.posx, tb)), posy = b.posy, bounces = b.bounces + 1)
+        else:
+            vy = value_at(b.vely, tb)
+            v = sig(tb, 0.0, b.vely.b, -RESTITUTION * vy)    # keeps gravity
+            b = struct(velx = b.velx, vely = v, posx = b.posx, posy = integrate(v, value_at(b.posy, tb)), bounces = b.bounces + 1)
+    return b
+
+GRAVITY = sig(0.0, 0.0, 0.0, -1200.0)
+START = struct(velx = sig(0.0, 0.0, 0.0, 350.0), vely = integrate(GRAVITY, 0.0),
+               posx = integrate(sig(0.0, 0.0, 0.0, 350.0), LEFT), posy = integrate(integrate(GRAVITY, 0.0), ROOF), bounces = 0)
+
+ball : step(ball if ball else START, time)
+
+def next_time(b):             # the next bounce's time, or None
+    ts = sorted([w for w in [when(b.posx, LEFT), when(b.posx, RIGHT), when(b.posy, FLOOR)] if w > 0.0])
+    return ts[0] if ts else None
+
+alarm : next_time(ball) ?? None
+bounces : ball.bounces
+bounced on bounces: time      # an event: the time of each bounce
+print("bounce at t=%s" % bounced) if (bounced ?? False) else None
+print("t=%s x=%d y=%d" % (time, int(value_at(ball.posx, time)), int(value_at(ball.posy, time))))

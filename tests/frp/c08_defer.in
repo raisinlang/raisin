@@ -1,0 +1,4 @@
+initiate : struct(msg = "hello")
+# no reply: a timeout retries
+timeout : True
+timeout : True

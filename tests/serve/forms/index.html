@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Items</title>
+<p role="alert" $if="error">$error</p>
+<ul>
+  <li $for="entry">$entry.id $entry.name $entry.qty $entry.price $entry.gift $entry.at</li>
+</ul>
+<form method="post" action="/item">
+  <input name="name" required>
+  <input name="qty" type="number" required>
+  <input name="price" type="number" min="0" step="any">
+  <input name="gift" type="checkbox">
+  <button>Add</button>
+</form>

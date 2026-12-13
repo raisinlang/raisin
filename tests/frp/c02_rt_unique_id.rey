@@ -1,0 +1,11 @@
+# frp: 2.13 direct
+# Referential transparency, "don't keep state between invocations"
+# (table 2.1): giving each parsed message a unique ID needs, in Sodium, a
+# StreamLoop of IDs, a hold, a snapshot and a tuple split in two maps.
+# Here a struct block's implicit key (message_id) is that counter: each
+# new value is the previous one + 1. (For a relation, the next free key.)
+packet : ""
+
+message:
+    text: packet.upper()
+print("message", message.id, repr(message.text))

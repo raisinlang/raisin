@@ -1,0 +1,36 @@
+# An id field, `id f: value`, matches a referred-to variable's field of the
+# same name: an event with a value of f updates the member with that value
+# (none: a new member). A field ending in "id" that isn't one matches
+# nothing (account_id here), nor does an event's own key.
+payment:
+    account_id: 0
+    customer_id: 0
+    amount: 0
+
+# each payment updates the balance with its customer_id, not its id
+a balance:
+    account_id: payment.account_id
+    id customer_id: payment.customer_id
+    total: balance.total + payment.amount
+
+# a relation read keyed by an id field it has
+a total_of on payment:
+    id customer_id: payment.customer_id
+    amount: (total_of.amount ?? 0) + payment.amount
+
+# a keyed read follows the id field: the balance with the receipt's
+# customer_id (balance is the trigger, so the receipt matches it too)
+a receipt:
+    id customer_id: balance.customer_id
+    total: balance.total
+    of: total_of.amount ?? 0
+
+# no id field that payment has: each payment makes a note
+a note:
+    amount: payment.amount
+    new: True
+
+print("balances", balance)
+print("receipts", receipt)
+print("totals", total_of)
+print("notes", note)

@@ -1,0 +1,3 @@
+<stdin>:7:1: account is computed from other reactive variables (deposit): it can't be given a new value
+<stdin>:11:8: note.text should be a string, not an int like 5
+<stdin>:13:8: note takes at most 1 value (text), got 2

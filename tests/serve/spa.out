@@ -1,0 +1,293 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <form method="get" action="/pick_time">
+    <input type="hidden" name="slots.first" value="on">
+    <label>Contact number <input name="contact" type="tel" value="" required placeholder="XXX-XXX-XXXX"></label>
+    <label><input name="textconfirm" type="checkbox" value="yes"> Send confirmation texts</label>
+    <fieldset title="Bathers can arrive earlier than the zman tevila, because they generally won't be ready until after the zman. Conversely, bathers can't arrive right up until closing time, because they'd delay it.">
+      <label><input name="slots.prep" type="radio" value="bath" required> Bath at the spa</label>
+      <label><input name="slots.prep" type="radio" value="shower"> Shower at the spa</label>
+      <label><input name="slots.prep" type="radio" value="athome"> Prep at home</label>
+    </fieldset>
+    <div class="choices">
+      <button name="slots.day" value="Thursday">Thursday</button>
+      <button name="slots.day" value="Friday">Friday</button>
+      <button name="slots.day" value="Saturday">Saturday</button>
+      <button name="slots.day" value="Sunday">Sunday</button>
+      <button name="slots.day" value="Monday">Monday</button>
+      <button name="slots.day" value="Tuesday">Tuesday</button>
+      <button name="slots.day" value="Wednesday">Wednesday</button>
+    </div>
+  </form>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== http://localhost:18473/pick_time?slots.first=on&slots.prep=bath&slots.day=Monday&contact=212-555-1234
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>Monday, 2026-12-14: for a different day, <a href="/?contact=212-555-1234">click here</a>.</p>
+  <form method="get" action="/pick_pay">
+    <input type="hidden" name="day" value="Monday">
+    <input type="hidden" name="prep" value="bath">
+    <input type="hidden" name="contact" value="212-555-1234">
+    <input type="hidden" name="textconfirm" value="">
+    <div class="choices">
+      <button name="at" value="06:00">06:00</button>
+      <button name="at" value="06:10">06:10</button>
+      <button name="at" value="06:20">06:20</button>
+    </div>
+  </form>
+  <p><a href="/pick_time?slots=Monday-bath-1020&amp;contact=212-555-1234&amp;textconfirm=">I need to come earlier.</a></p>
+  <p><a href="/pick_time?slots=Monday-bath-1110&amp;contact=212-555-1234&amp;textconfirm=">I need to come later.</a></p>
+  <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -e http://localhost:18473/pick_pay -d day=Monday&at=06:10&prep=bath&contact=212-555-1234&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 303 See Other
+Location: /scheduled
+Set-Cookie: messages=...; Path=/; HttpOnly; SameSite=Lax
+
+
+== -e http://localhost:18473/pick_pay -d day=Monday&at=06:10&prep=bath&contact=917-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>, : for a different time, <a href="/?contact=">click here</a>.</p>
+  <p role="alert">06:10 on Monday was just taken: please pick another time</p>
+  <form method="post" action="/appointment_request?next=/scheduled">
+    <input type="hidden" name="day" value="">
+    <input type="hidden" name="at" value="">
+    <input type="hidden" name="prep" value="">
+    <input type="hidden" name="contact" value="">
+    <input type="hidden" name="textconfirm" value="">
+    <p>The spa fee is $25, suggested.</p>
+    <fieldset>
+      <label><input name="payment" type="radio" value="online" required checked> I will pay now, online.</label>
+      <label><input name="payment" type="radio" value="atspa"> I will pay later. Remind me at the spa.</label>
+      <label><input name="payment" type="radio" value="notnow"> I can't currently pay.</label>
+    </fieldset>
+    <label>Extra notes for my visit <textarea name="notes" maxlength="2000"></textarea></label>
+    <button>Schedule my appointment!</button>
+  </form>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -e http://localhost:18473/pick_pay -d day=Monday&at=06:20&prep=bath&contact=212-555-1234&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 303 See Other
+Location: /scheduled
+Set-Cookie: messages=...; Path=/; HttpOnly; SameSite=Lax
+
+
+== -e http://localhost:18473/pick_pay -d day=Monday&at=06:10&prep=bath&contact=917-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 303 See Other
+Location: /scheduled
+Set-Cookie: messages=...; Path=/; HttpOnly; SameSite=Lax
+
+
+== http://localhost:18473/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>Monday, 2026-12-14: for a different day, <a href="/?contact=646-555-0000">click here</a>.</p>
+  <form method="get" action="/pick_pay">
+    <input type="hidden" name="day" value="Monday">
+    <input type="hidden" name="prep" value="bath">
+    <input type="hidden" name="contact" value="646-555-0000">
+    <input type="hidden" name="textconfirm" value="">
+    <div class="choices">
+      <button name="at" value="07:50">07:50</button>
+      <button name="at" value="08:00">08:00</button>
+      <button name="at" value="08:10">08:10</button>
+    </div>
+  </form>
+  <p><a href="/pick_time?slots=Monday-bath-1020&amp;contact=646-555-0000&amp;textconfirm=">I need to come earlier.</a></p>
+  <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -e http://localhost:18473/pick_pay -d day=Monday&at=06:20&prep=bath&contact=646-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>, : for a different time, <a href="/?contact=">click here</a>.</p>
+  <p role="alert">06:20 on Monday was just taken: please pick another time</p>
+  <form method="post" action="/appointment_request?next=/scheduled">
+    <input type="hidden" name="day" value="">
+    <input type="hidden" name="at" value="">
+    <input type="hidden" name="prep" value="">
+    <input type="hidden" name="contact" value="">
+    <input type="hidden" name="textconfirm" value="">
+    <p>The spa fee is $25, suggested.</p>
+    <fieldset>
+      <label><input name="payment" type="radio" value="online" required checked> I will pay now, online.</label>
+      <label><input name="payment" type="radio" value="atspa"> I will pay later. Remind me at the spa.</label>
+      <label><input name="payment" type="radio" value="notnow"> I can't currently pay.</label>
+    </fieldset>
+    <label>Extra notes for my visit <textarea name="notes" maxlength="2000"></textarea></label>
+    <button>Schedule my appointment!</button>
+  </form>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -e http://localhost:18473/pick_pay -d day=Someday&at=06:20&prep=bath&contact=646-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>, : for a different time, <a href="/?contact=">click here</a>.</p>
+  <p role="alert">pick a day and a time</p>
+  <form method="post" action="/appointment_request?next=/scheduled">
+    <input type="hidden" name="day" value="">
+    <input type="hidden" name="at" value="">
+    <input type="hidden" name="prep" value="">
+    <input type="hidden" name="contact" value="">
+    <input type="hidden" name="textconfirm" value="">
+    <p>The spa fee is $25, suggested.</p>
+    <fieldset>
+      <label><input name="payment" type="radio" value="online" required checked> I will pay now, online.</label>
+      <label><input name="payment" type="radio" value="atspa"> I will pay later. Remind me at the spa.</label>
+      <label><input name="payment" type="radio" value="notnow"> I can't currently pay.</label>
+    </fieldset>
+    <label>Extra notes for my visit <textarea name="notes" maxlength="2000"></textarea></label>
+    <button>Schedule my appointment!</button>
+  </form>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== http://localhost:18473/attendant
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <nav><a href="/admin">Admin</a> · <a href="/admin/day_config">Day hours</a> · <a href="/">Make an appointment</a></nav>
+<p><a href="/login?next=/attendant">Log in</a> to see the appointments.</p>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -e http://localhost:18473/admin/day_config -d date=2026-12-14&opening=19:00&closing=&first_come_first_served= http://localhost:18473/day_config
+HTTP/1.1 303 See Other
+Location: /login?next=/admin/day_config
+
+
+== -b out/serve_spa_a.jar -c out/serve_spa_a.jar -e http://localhost:18473/signup -H Origin: http://localhost:18473 -d name=admin&password=secret123 http://localhost:18473/user?next=/attendant
+HTTP/1.1 303 See Other
+Location: /attendant
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600
+
+
+== -b out/serve_spa_a.jar -c out/serve_spa_a.jar http://localhost:18473/attendant
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <nav><a href="/admin">Admin</a> · <a href="/admin/day_config">Day hours</a> · <a href="/">Make an appointment</a></nav>
+<p>Signed in as admin. <form method="post" action="/logout"><button>Log out</button></form></p>
+  <section>
+    <h2>Monday, 2026-12-14 (2)</h2>
+    <table>
+      <thead><tr><th>Arrival</th><th>Prep</th><th>Contact</th><th>Payment</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr>
+          <td>06:10</td><td>bath</td><td>9175550000</td>
+          <td>online</td><td></td>
+        </tr>
+        <tr>
+          <td>06:20</td><td>bath</td><td>2125551234</td>
+          <td>online</td><td></td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -b out/serve_spa_a.jar -c out/serve_spa_a.jar -e http://localhost:18473/admin/day_config -H Origin: http://localhost:18473 -d date=2026-12-14&opening=19:00&closing=&first_come_first_served= http://localhost:18473/day_config
+HTTP/1.1 303 See Other
+Location: /admin/day_config
+
+
+== http://localhost:18473/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Spa of Washington Heights</title>
+<header><h1>Spa of Washington Heights</h1></header>
+<main>
+  <p>Monday, 2026-12-14: for a different day, <a href="/?contact=646-555-0000">click here</a>.</p>
+  <form method="get" action="/pick_pay">
+    <input type="hidden" name="day" value="Monday">
+    <input type="hidden" name="prep" value="bath">
+    <input type="hidden" name="contact" value="646-555-0000">
+    <input type="hidden" name="textconfirm" value="">
+    <div class="choices">
+      <button name="at" value="07:50">07:50</button>
+      <button name="at" value="08:00">08:00</button>
+      <button name="at" value="08:10">08:10</button>
+    </div>
+  </form>
+  <p><a href="/pick_time?slots=Monday-bath-1020&amp;contact=646-555-0000&amp;textconfirm=">I need to come earlier.</a></p>
+  <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
+</main>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+

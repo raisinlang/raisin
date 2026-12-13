@@ -1,0 +1,2 @@
+load("modules/frozen.rey", "L", "D")
+D.update(b = 1)

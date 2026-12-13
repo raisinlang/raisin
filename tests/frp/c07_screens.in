@@ -1,0 +1,16 @@
+input : struct(kind = "prefs")
+input : struct(kind = "toggle", option = "groans")
+# a tick on the preferences screen: no game clock
+input : struct(kind = "tick")
+input : struct(kind = "back")
+input : struct(kind = "play")
+input : struct(kind = "tick")
+input : struct(kind = "pause")
+# paused: the game's clock stops, its state is kept
+input : struct(kind = "tick")
+input : struct(kind = "resume")
+input : struct(kind = "tick")
+input : struct(kind = "tick")
+input : struct(kind = "quit")
+# a new game: new state
+input : struct(kind = "play")

@@ -1,0 +1,10 @@
+request : struct(who = "ann", at = 60)
+request : struct(who = "bob", at = 95)
+# slot 3 is booking 2's: cy's request for it updates it
+request : struct(who = "cy", at = 100)
+# booking 1 can't have slot 3, booking 2's: not applied
+request : struct(who = "ann", at = 100, booking_id = 1)
+# ann moves to slot 4
+request : struct(who = "ann", at = 120, booking_id = 1)
+# booking 2 moves to slot 2, which is free again
+request : struct(who = "bob", at = 61, booking_id = 2)

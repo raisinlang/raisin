@@ -1,0 +1,5 @@
+drawn, selected: cat
+alert: You selected cat
+drawn, selected: dog
+alert: You selected dog
+drawn, selected: cat

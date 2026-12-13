@@ -1,0 +1,65 @@
+# frp: 12.4 direct
+# Writable remote values (12.4, listings 12.6 to 12.12): a value held by
+# a remote back end, shown and edited in a form, kept up to date for
+# every client: the client shows <empty> until the back end sends the
+# value, sends its edits to the back end, and shows the value when the
+# back end echoes it. A lens zooms in on part of a value: the birth date
+# is one field remotely and three in the form (year, month, day), each
+# edit writing the whole date with that part replaced (the lens's
+# setter applied to the current remote value). A Value is a function from
+# the stream of local writes to the remote value, composed with map
+# (a bijection) and lens.
+#
+# The back end's value comes in (remote, here from standard input) and
+# writes go out (Write_call, as gRPC calls would). Each form field is a
+# component, date_field (the book's VTextField on a lens): it shows its
+# part of the remote value (the lens's getter) and, on an edit of its own,
+# writes the whole date with that part replaced (the setter), reading the
+# remote value as a snapshot (`write on edit`), so the back end's echo
+# doesn't write again; until the value is known, an edit writes nothing
+# (`... else None`: a None written in an `on` definition is "no event").
+# The three fields' writes are merged into the calls (a `??` merge: the
+# book's StreamJunction).
+remote:                       # from the back end
+    known: False
+    year: 0
+    month: 0
+    day: 0
+edit_year:                    # user edits, one per field
+    text: ""
+edit_month:
+    text: ""
+edit_day:
+    text: ""
+
+def parse_int(t):
+    return int(t) if t.isdigit() else 0
+
+def setter(r, part, v):       # the lens's setter: the date with one part replaced
+    return struct(year = v if part == "year" else r.year, month = v if part == "month" else r.month, day = v if part == "day" else r.day)
+
+def date_field(edit, remote, part):
+    """A text field editing one part of the remote date."""
+    write on edit: struct(part = part, n = (write.n if write else 0) + 1, date = setter(remote, part, parse_int(edit.text))) if remote.known else None
+    wrote : write ?? struct(part = part, n = 0, date = None)
+    text : str(getattr(remote, part)) if remote.known else "<empty>"    # the lens's getter
+    return struct(wrote = wrote, text = text)
+
+year : date_field(edit_year, remote, "year")
+month : date_field(edit_month, remote, "month")
+day : date_field(edit_day, remote, "day")
+
+# the writes of the three fields, merged: each new one is a call
+wy : year.wrote
+wm : month.wrote
+wd : day.wrote
+latest : wy ?? wm ?? wd
+a Write_call:
+    new: True
+    year: latest.date.year
+    month: latest.date.month
+    day: latest.date.day
+print("write", Write_call[-1].year, Write_call[-1].month, Write_call[-1].day) if Write_call else None
+
+texts : [year.text, month.text, day.text]
+print("birth date fields:", texts, "| editable:", remote.known)

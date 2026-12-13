@@ -1,0 +1,10 @@
+$include header.html
+<main>
+  <p role="alert" $if="error">$error</p>
+  <form method="post" action="/login">
+    <label>Name <input name="name" required></label>
+    <label>Password <input name="password" type="password" required></label>
+    <button>Log in</button>
+  </form>
+</main>
+$include footer.html

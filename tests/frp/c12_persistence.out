@@ -1,0 +1,5 @@
+state: struct(count = 7, last = "seven")
+state: struct(count = 8, last = "eight")
+save to disk: struct(count = 8, last = "eight")
+state: struct(count = 9, last = "nine")
+save to disk: struct(count = 9, last = "nine")

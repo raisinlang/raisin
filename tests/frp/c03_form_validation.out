@@ -1,0 +1,9 @@
+name "<-- enter something" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
+name "<-- must contain space" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
+name "" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
+name "" | number "" | emails ["", "", "", ""] | enabled [True, False, False, False] | OK True
+name "" | number "" | emails ["", "<-- enter something", "<-- enter something", ""] | enabled [True, True, True, False] | OK False
+name "" | number "" | emails ["", "<-- must contain @", "", ""] | enabled [True, True, True, False] | OK False
+name "" | number "" | emails ["", "", "", ""] | enabled [True, True, True, False] | OK True
+name "" | number "<-- must be 1 to 4" | emails ["", "", "", "<-- enter something"] | enabled [True, True, True, True] | OK False
+name "" | number "" | emails ["", "", "", ""] | enabled [True, True, False, False] | OK True

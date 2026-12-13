@@ -1,0 +1,10 @@
+line: "-" | word: "-" | words: 0
+q: None
+line: "a b" | word: "-" | words: 0
+line: "a b" | word: "a" | words: 1
+line: "a b" | word: "b" | words: 2
+line: "skip" | word: "b" | words: 2
+line: "c" | word: "b" | words: 2
+line: "c" | word: "c" | words: 3
+q: 20
+q: 2

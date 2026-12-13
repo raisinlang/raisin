@@ -1,0 +1,6 @@
+counters [] marks []
+counters [(1, 0)] marks [(1, 0)]
+counters [(1, 1)] marks [(1, 1)]
+counters [(1, 1), (2, 5)] marks [(1, 1), (2, 5)]
+counters [(1, 3), (2, 7)] marks [(1, 3), (2, 7)]
+counters [(1, 4)] marks [(1, 4)]

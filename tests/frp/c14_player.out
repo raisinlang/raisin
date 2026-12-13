@@ -1,0 +1,9 @@
+playing: intro | seconds: 0 | paused: False
+playing: intro | seconds: 1 | paused: False
+playing: intro | seconds: 2 | paused: False
+playing: song | seconds: 0 | paused: False
+playing: song | seconds: 1 | paused: False
+playing: song | seconds: 1 | paused: True
+playing: song | seconds: 1 | paused: False
+playing: outro | seconds: 0 | paused: False
+playing: (nothing) | seconds: 0 | paused: False

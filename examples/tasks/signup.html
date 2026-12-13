@@ -1,0 +1,16 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Sign up</title>
+<header>
+  <h1>Sign up</h1>
+  <nav><a href="/login">Log in</a></nav>
+</header>
+<main>
+  <p role="alert" $if="error">$error</p>
+  <form method="post" action="/user?next=/">
+    <label>Name <input name="name" required maxlength="40"></label>
+    <label>Password <input name="password" type="password" required minlength="8"></label>
+    <button>Sign up</button>
+  </form>
+</main>

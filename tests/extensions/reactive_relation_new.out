@@ -1,0 +1,6 @@
+accounts [] errors []
+accounts [("A1", 0)] errors []
+accounts [("A1", 10)] errors []
+accounts [("A1", 10)] errors [("new", "deposit")]
+accounts [("A1", 10), ("B2", 0)] errors [("new", "deposit")]
+accounts [("A1", 10), ("B2", 5)] errors [("new", "deposit")]

@@ -1,0 +1,33 @@
+# A relation of instances: `a name on t: component(args)` makes a member
+# per event of t, an instance of the component with its own state (here
+# pos, at and moves: hidden, not fields of the member), whose fields are
+# the struct the component returns; `del = True` in it deletes the member
+# (and the scene entry with its id). An argument that reads the
+# relation's trigger (start: spawn) is fixed when the member is made; the
+# others (tick, human, the other zombies) are read live.
+HOLES = [5]
+
+def step(p, human, others):
+    d = 1 if human > p else -1 if human < p else 0
+    if p + d in others:
+        return p
+    return p + d
+
+def new_zombie(start, tick, human, others):
+    pos on tick: step(at, human, others)
+    at : pos ?? start
+    moves on tick: (moves ?? 0) + 1
+    return struct(pos = at, moves = moves ?? 0, del = at in HOLES, new = True)
+
+human : 10
+spawn : 0
+tick : 0
+
+a zombie on spawn: new_zombie(spawn, tick, human, [z.pos for z in zombie])
+
+a scene on zombie:
+    id zombie_id: zombie.id
+    label: "z" + str(zombie.id) + "@" + str(zombie.pos)
+
+print("zombies", zombie)
+print("scene", [s.label for s in scene])

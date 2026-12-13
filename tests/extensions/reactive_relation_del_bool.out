@@ -1,0 +1,2 @@
+todo [] | errors []
+todo [] | errors ["del"]

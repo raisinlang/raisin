@@ -1,0 +1,4 @@
+<stdin>:3:5: q should be an int, not a string like "x"
+<stdin>:4:5: q should be an int, not a float like 4.5
+<stdin>:7:7: req should have a field qty, which the program reads
+<stdin>:9:28: req.qty should be an int, not a string like "a"

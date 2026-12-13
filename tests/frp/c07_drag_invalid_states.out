@@ -1,0 +1,5 @@
+doc: ["cat@50,50", "dog@150,60"] | dragging: ""
+doc: ["cat@50,50", "dog@150,60"] | dragging: "cat"
+doc: ["cat@60,55", "dog@150,60"] | dragging: "cat"
+doc: ["cat@80,60", "dog@150,60"] | dragging: "cat"
+doc: ["cat@80,60", "dog@150,60"] | dragging: ""

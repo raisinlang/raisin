@@ -1,0 +1,65 @@
+# A relation's member with a None field (where its definition doesn't say
+# `... ?? None`) makes the update fail as a whole (EXTENSIONS.md): every
+# reactive variable stays as it was, and the relation's relation of errors
+# says why. (The errors are on stderr.)
+prices = {"apple": 3, "pear": 2}
+request:
+    item: "apple"
+    qty: 1
+
+# by id: the member with the request's id is replaced, or not at all
+an order:
+    id id: request.id
+    item: request.item
+    price: prices.get(request.item)
+    count: order.count + 1
+
+# a None in a nested block counts too
+a parcel:
+    id id: request.id
+    item: request.item
+    cost:
+        total: prices[request.item] * request.qty
+
+# a relation that reads no reactive variable, assigned on standard input:
+# a member with a None field isn't applied either
+a sale:
+    item: ""
+    price: 0
+
+# computed from the relation: unset until it has a member (its observer
+# doesn't run till then), and not recomputed when an update fails
+last : order.item
+print("last", last)
+
+# an error gives a None: the member isn't applied (one member, line_id 1; share
+# reads qty as just computed, so the update with rate 4 divides by zero)
+rate : 1
+a line:
+    id id: 1
+    share: 100 // (rate - line.qty)
+    qty: line.qty + 1 if line.qty <= rate else line.qty
+
+print("orders", order)
+print("parcels", parcel)
+print("sales", sale)
+print("lines", line)
+
+# Each relation has a relation of errors, <name>Error: a member for the
+# None that made an update fail (the first one met)
+def show(label, errors):
+    for id, e in errors:
+        print(label, id, e.trigger, repr(e.field), [p[:2] for p in provenance(e.value)][:1])
+
+show("order_error", [(e.id, e) for e in order_error])
+print("order ids", [e.order_id for e in order_error])
+show("parcel_error", [(e.id, e) for e in parcel_error])
+show("sale_error", [(e.id, e) for e in sale_error])
+print("line ids", [(e.line_id, e.field) for e in line_error])
+
+# and it is a relation like any other: read in a definition, it is its
+# current member
+complaint:
+    about: order_error.order_id
+    what: order_error.field + " of order, after " + order_error.trigger
+print(complaint)

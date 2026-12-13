@@ -1,0 +1,8 @@
+[]
+[]
+[struct(account = "4242", amount = 1.0, id = "card-1", time = "t1")]
+[struct(amount = 1.0, id = 1)]
+[struct(account = "4242", amount = 1.0, id = "card-1", time = "t1"), struct(account = "DE89", amount = 2.0, id = "bank-1", time = "t2")]
+[struct(amount = 1.0, id = 1), struct(amount = 2.0, id = 2)]
+[struct(account = "4242", amount = 1.0, id = "card-1", time = "t1"), struct(account = "DE89", amount = 2.0, id = "bank-1", time = "t2"), struct(account = "5555", amount = 3.0, id = "card-2", time = "t3")]
+[struct(amount = 1.0, id = 1), struct(amount = 2.0, id = 2), struct(amount = 3.0, id = 3)]

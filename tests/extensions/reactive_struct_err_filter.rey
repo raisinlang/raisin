@@ -1,0 +1,4 @@
+# error: conditional expression without else clause
+n : 0
+total:
+    big: n if n > 10

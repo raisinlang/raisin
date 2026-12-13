@@ -1,0 +1,65 @@
+# A reactive program (contagious None) turns every error into a None that
+# carries the error: after startup, the program never stops. An update in
+# which a definition gets such a None (where it doesn't say `... ?? None`)
+# is undone, and the variable's relation of errors, <name>_error, gets the
+# None, with the error. The error is printed on stderr, with its
+# traceback, when its None is rejected (.err): pick's second index error
+# isn't, as the None that pair got came from its first.
+
+def show(label, v):
+    print(label, repr(v), ["%s | %s | %s:%d:%d" % e for e in provenance(v)])
+
+def ratio(a, b):
+    return a // b
+
+def pick(xs, i):
+    x, y = xs[i], xs[i + 1]
+    return x + y
+
+def checked(n):
+    if n > 100:
+        fail("too big:", n)
+    return n
+
+def size(xs):
+    k = 0
+    for _ in xs:
+        k += 1
+    return k
+
+table = {"a": 1}
+lists = {"a": [1, 2]}
+n : 4
+key : "a"
+items : [1, 2, 3]
+half : ratio(100, n)
+entry : table[key] + 1
+pair : pick(items, n - 4)
+ok : checked(n)
+both : half + entry
+count : size(lists.get(key) ?? 7)
+safe : half ?? -1
+a row:                        # one member, while n > 0
+    id id: 1
+    n: n
+    r: 100 // n if n > 0 else 0
+    del: row.n <= 0
+show("half", half)
+show("entry", entry)
+show("pair", pair)
+show("ok", ok)
+show("both", both)
+show("count", count)
+show("safe", safe)
+print("row", row)
+print("observer", items[n - 4])
+
+def errors(label, es):
+    for e in es:
+        show(label + "_error " + e.trigger, e.value)
+errors("half", half_error)
+errors("entry", entry_error)
+errors("pair", pair_error)
+errors("count", count_error)
+errors("n", n_error)
+errors("items", items_error)

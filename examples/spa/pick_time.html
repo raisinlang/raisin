@@ -1,0 +1,23 @@
+$include header.html
+<main>
+  <p>$slots.date: for a different day, <a href="/?contact=$query.contact">click here</a>.</p>
+  <section $if="slots.too_late">
+    <p>The spa has opened already, please call regarding an appointment today.</p>
+  </section>
+  <section $if="slots.fcfs">
+    <p>Click below to reserve the next appointment for that evening. Please plan to prepare at home.</p>
+  </section>
+  <form method="get" action="/pick_pay">
+    <input type="hidden" name="day" value="$slots.day">
+    <input type="hidden" name="prep" value="$slots.prep">
+    <input type="hidden" name="contact" value="$query.contact">
+    <input type="hidden" name="textconfirm" value="$query.textconfirm">
+    <div class="choices">
+      <button name="at" value="$slots.times" $for="slots.times">$slots.times</button>
+    </div>
+  </form>
+  <p $if="slots.earlier"><a href="/pick_time?slots=$slots.earlier&amp;contact=$query.contact&amp;textconfirm=$query.textconfirm">I need to come earlier.</a></p>
+  <p $if="slots.later"><a href="/pick_time?slots=$slots.later&amp;contact=$query.contact&amp;textconfirm=$query.textconfirm">I need to come later.</a></p>
+  <p>The earliest zman for tvilah is $slots.zman. Regular closing time is $slots.closing.</p>
+</main>
+$include footer.html

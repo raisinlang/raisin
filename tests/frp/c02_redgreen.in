@@ -1,0 +1,4 @@
+red : struct(clicked = True)
+green : struct(clicked = True)
+green : struct(clicked = True)
+red : struct(clicked = True)

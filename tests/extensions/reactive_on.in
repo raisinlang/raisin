@@ -1,0 +1,13 @@
+# english changes: latin doesn't (a snapshot)
+english : "I like streams"
+# a_ev fires: latest.b is None until b_ev fires
+a_ev : struct(v = 1)
+b_ev : struct(v = 2)
+a_ev : struct(v = 3)
+# price fires (click doesn't): total is the price (doubled reads only
+# count: not recomputed)
+price : 20
+click : struct()
+click : struct()
+translate : struct()
+price : 30

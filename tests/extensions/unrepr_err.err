@@ -1,0 +1,3 @@
+Traceback (most recent call last):
+  tests/extensions/unrepr_err.rey:7:7: in <toplevel>
+Error in unrepr: unrepr: "<function f>" has no literal form: repr wrote what can't be made again (at offset 4)

@@ -1,0 +1,19 @@
+# frp: 2.9.4 direct
+# Does snapshot see the new value or the old value (2.9.4)? In Sodium, an
+# event that both updates cell A (through hold) and snapshots it sees A's
+# value from before the transaction: hold's updates are made at its
+# end.
+#
+# In raisin a definition sees the values of this transaction: what is
+# above it in the program is already recomputed. A definition with
+# triggers can read a variable defined below it, and then gets its value
+# from before the update (a forward reference): the order of the
+# definitions chooses. Below, the click updates count; `seen` (above
+# count) sees the old count, as Sodium's snapshot does, and `after`
+# (below it) the new one.
+click:
+    clicked: True
+seen on click: count          # (count: below, before this click)
+count on click: (count if count else 0) + 1
+after on click: count
+print("before the click:", seen ?? 0, "| after:", after ?? 0)

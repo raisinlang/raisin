@@ -1,0 +1,8 @@
+naive: "Hello"
+text: "Hello"
+naive: "abc"
+text: "abc"
+text: ""
+naive: "xyz"
+text: "xyz"
+text: ""

@@ -1,0 +1,10 @@
+item : "pear"
+qty : None
+item : "apple"
+qty : 4
+qty : None
+qty : None + 1
+qty : len([1])
+item : None
+qty : 5; item : "nut"
+item : "apple"; qty : 2

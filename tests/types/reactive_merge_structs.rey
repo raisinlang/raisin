@@ -1,0 +1,23 @@
+# A merge of two struct blocks (`a ?? b`) with different fields is a
+# struct of the fields both have (their key, id, among them), and,
+# optional, those only one has: reading a field that the value lacks
+# gives None.
+bar:
+    x: 1
+baz:
+    x: 2
+    note: ""
+foo : bar ?? baz
+y : foo.x + 1
+k : foo.id + 1
+n : (foo.note ?? "") + "!"
+
+# with triggers (one that hasn't fired reads as None)
+down:
+    x: 0
+    y: 0
+up:
+    x: 0
+    y: 0
+cross on down, up: down ?? up
+at : (cross.x ?? 0, cross.y ?? 0)

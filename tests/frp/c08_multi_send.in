@@ -1,0 +1,6 @@
+s : 1
+# two sends to s in one transaction: refused
+s : 5; s : 7
+# the host combines them (a + b)
+s : 12
+s : 100

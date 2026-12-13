@@ -1,0 +1,18 @@
+$include header.html
+<main>
+  <nav><a href="/admin">Admin</a> · <a href="/admin/day_config">Day hours</a> · <a href="/">Make an appointment</a></nav>
+  <div $if="me" $else="signed_in.html not_signed_in.html"/>
+  <section $for="agenda">
+    <h2>$agenda.date ($agenda.count)</h2>
+    <table>
+      <thead><tr><th>Arrival</th><th>Prep</th><th>Contact</th><th>Payment</th><th>Notes</th></tr></thead>
+      <tbody>
+        <tr $for="agenda.appointments">
+          <td>$agenda.appointments.arrival</td><td>$agenda.appointments.prep</td><td>$agenda.appointments.contact</td>
+          <td>$agenda.appointments.payment</td><td>$agenda.appointments.notes</td>
+        </tr>
+      </tbody>
+    </table>
+  </section>
+</main>
+$include footer.html

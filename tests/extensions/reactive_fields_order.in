@@ -1,0 +1,4 @@
+request : struct(id = "r1", qty = 5)
+report : struct(id = "abc")
+price : struct(sku = "s1", amount = 7)
+item : struct(name = "apple", sku = "s1")

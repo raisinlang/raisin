@@ -1,0 +1,29 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Payments</title>
+<header>
+  <h1>Payments</h1>
+  <nav>
+    <form method="post" action="/method"><input type="hidden" name="method" value="card"><button>By card</button></form>
+    <form method="post" action="/method"><input type="hidden" name="method" value="bank"><button>By bank transfer</button></form>
+  </nav>
+</header>
+<main>
+  <p role="alert" $if="error">$error</p>
+  <div $if="method" $else="card.html bank.html"/>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+    </thead>
+    <tbody>
+      <tr $for="payment">
+        <td>$payment.id</td>
+        <td>$payment.amount</td>
+        <td>$payment.account</td>
+        <td>$payment.reference</td>
+        <td><time>$payment.time</time></td>
+      </tr>
+    </tbody>
+  </table>
+</main>

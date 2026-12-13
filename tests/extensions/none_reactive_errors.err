@@ -1,0 +1,17 @@
+Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.rey:35:13: in <toplevel>
+  tests/extensions/none_reactive_errors.rey:13:14: in ratio
+Error: floored division by zero
+  via function ratio at tests/extensions/none_reactive_errors.rey:13:5
+Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.rey:36:14: in <toplevel>
+Error: key "zz" not in dict
+  via + at tests/extensions/none_reactive_errors.rey:36:20
+Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.rey:37:12: in <toplevel>
+  tests/extensions/none_reactive_errors.rey:16:14: in pick
+Error: list index 496 out of range [-3:2]
+  via + at tests/extensions/none_reactive_errors.rey:17:14
+  via function pick at tests/extensions/none_reactive_errors.rey:17:5
+<stdin>:5:7: want ; or the end of the line after a value (a value is a literal: no expressions)
+<stdin>:6:15: want ; or the end of the line after a value (a value is a literal: no expressions)

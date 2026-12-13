@@ -1,0 +1,24 @@
+# frp: 12.5 direct
+# Persistence (12.5): gather all the state into one value (a lift), load
+# its initial value (state0) before building the logic and pass its
+# parts to every hold and accum, and on a save event snapshot the
+# state and write it to disk.
+#
+# Both halves are direct: an initial value is just a definition's
+# initial value (from a constant here, as if loaded), and the state
+# saved is a lift of the parts, snapshotted on save (`saved on save`,
+# computed only on a save) and written out by an observer. But the
+# raisin way is different: run.mjs and
+# bin/raisinserve have --journal=FILE, which records every input line and
+# replays them at start, so the state comes back without a State class
+# or save events (event sourcing; the journal grows, and a program
+# changed between runs replays old inputs into new logic).
+STATE0 = struct(count = 7, last = "seven")   # as if loaded from disk
+item : ""
+count : (count if count else STATE0.count) + (1 if item else 0)
+last : item if item else STATE0.last
+state : struct(count = count, last = last)
+save : False                  # an event: save now
+saved on save: repr(state)    # a snapshot of the state, on each save
+print("state:", state)
+print("save to disk:", saved) if (saved ?? "") else None

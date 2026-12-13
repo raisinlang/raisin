@@ -1,0 +1,3021 @@
+# raisin extensions
+
+Features raisin has that starlark-go doesn't. The rest of raisin aims
+to behave exactly like starlark-go (NOTES.md); everything here is a
+deliberate difference, kept apart so the compatible core stays easy to
+see and to check.
+
+## Where things go
+
+- **Code:** one file per extension, `compiler/ext/<name>.rey`, registered
+  in `compiler/extensions.rey` (the type checker, which is a program of
+  its own rather than part of the compiler, is in `typecheck/`, and so is
+  the web server, in `serve/`). `codegen.rey` names no extension: it
+  calls the hooks in `extensions.rey` at fixed points (a call of a name, a
+  call through a value; every expression, condition, assignment and
+  statement), and an extension either returns the code to emit
+  or None to leave it to the core. Whole-program hooks run once per
+  compilation (after parsing, when declaring host imports and runtime
+  functions, when building the prelude), `EXT_INTRINSICS` adds primitives
+  that only the prelude can call, and generated code may call any prelude
+  function, private ones too, as `%prelude.<name>`. A new
+  extension that needs another point adds a hook there; helpers it needs
+  from codegen are passed in the `cg` dict (`CG` in codegen.rey).
+  Runtime support, if any, goes in the extension file or in the prelude
+  next to the builtin.
+- **Docs:** a section in this file per extension: what it does, how it is
+  compiled, what it doesn't cover, how it differs from Python where
+  Python is the model.
+- **Tests:** `tests/extensions/<name>_*.rey`, each with the exact
+  expected output in a `.out` file next to it (modules they load go in
+  `tests/extensions/modules/<name>_*.rey`). There is nothing to compare
+  against in starlark-go, so the expected output is written by hand and
+  checked against Python where the feature comes from Python.
+  `tests/extensions.sh` runs them; test.sh runs it with both the
+  interpreted and the self-compiled compiler.
+- The starlark-go reference (bin/raisinhost) and the differential tests in
+  tests/compile/ and tests/errors/ stay pure starlark-go: a program there
+  must not use an extension.
+
+## dir() with no arguments
+
+starlark-go's dir takes exactly one argument. Here `dir()` returns the sorted names bound at that point in the current scope,
+as in Python.
+
+- In a function: parameters, locals already assigned, and captured
+  variables (those the function or its inner functions use) that are
+  bound. At top level: the module's globals, defs and loaded names bound
+  so far (a loaded module's `_private` names included). Inside a
+  comprehension, its variables too (after the first iterable, as Python
+  >= 3.12); they don't outlive it. Builtins are never listed.
+- Code: compiler/ext/dir.rey (hooks direct_call and dynamic_call).
+- Compiled statically: a direct call `dir()` where `dir` is the builtin
+  becomes one boundness test per name the scope can hold, appending its
+  string constant. No frames or name tables at run time.
+- Through a value too (`f = dir; f()`, `s.fn()`, `fns["dir"]()`): when
+  the program mentions `dir`, every call through a value with no
+  arguments first checks whether the callee is dir's function value
+  (one ref.eq) and if so builds the list for that call site's scope,
+  as Python does; otherwise it is an ordinary rt_call. Programs that
+  never mention dir pay nothing. Not covered: `dir(*[])`/`dir(**{})`
+  (whether arguments arrive is only known at run time; still "dir: got
+  0 arguments, want 1"), and the prelude never calls a function with no
+  arguments, so a builtin can't call dir on your behalf.
+- In the REPL, `_` is a module variable, so it shows up once an
+  expression has been entered (Python keeps it in builtins).
+- Tests: tests/extensions/dir_scope.rey (+ modules/dir_mod.rey).
+  dir_scope.out agrees with CPython 3.13 except that CPython also lists
+  `__builtins__` at top level, and a top-level comprehension there sees
+  only its own variables (CPython inlines comprehensions only inside
+  functions; raisin treats both alike).
+
+## unrepr()
+
+`unrepr(s)` is the value whose `repr()` is s: `unrepr(repr(v)) == v`, of
+the same type and with the same repr, for every value repr writes as a
+literal. Python has no such builtin (`ast.literal_eval` comes close).
+
+- Values: None, True, False; ints (any size, with a sign); floats as
+  repr writes them, `+inf`, `-inf` and `nan` included; strings and bytes
+  with repr's escapes (`\n`, `\t`, `\"`, `\\`, `\xNN`, `\uXXXX`,
+  `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
+  writes a string that isn't valid UTF-8), in double or single quotes;
+  lists, tuples (`(x,)` for one element), dicts, `set([...])`,
+  `struct(name = value, ...)` and `range(...)`. Spaces between tokens and
+  a trailing comma are allowed.
+- What repr writes as `<...>` (functions, builtins, methods) has no
+  literal form: an error, as is anything else that isn't such a value
+  ("Error in unrepr: unrepr: ... (at offset N)").
+- What it makes is new and not frozen, whatever the value repr was of.
+- Code: `unrepr` in lib/prelude.rey (Starlark). Type: `(str) -> Any`
+  (typecheck/builtins.rey). The snapshots of reactive programs are read
+  back with it (below). Tests: tests/extensions/unrepr.rey,
+  unrepr_err.rey.
+
+## Reactive variables
+
+    load("shapes.rey", "area")
+
+    width : 3                 # reactive variables: `name : expr`
+    height : 4
+    size : area(width, height)
+    print("size is", size)
+
+A variable defined at top level with `:` instead of `=` is *reactive*. A
+program that has any doesn't exit at the end of its top level: it reads
+standard input, where each line assigns new values to reactive
+variables, in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
+to change several at once), and then recomputes every reactive variable that depends on them,
+transitively, and re-runs every top-level expression statement that reads
+one of them (`print("size is", size)` above). It stops at the end of
+standard input.
+
+- Rules, checked at compile time:
+  - Reactive variables are defined only at the top level of the main file,
+    once each, and nothing else (assignment, `for`, `def`, `load`) may bind
+    the name.
+  - Functions (defs and lambdas, at any depth) may not refer to a reactive
+    variable: they get reactive values as arguments, so what a computation
+    depends on is visible at top level. A parameter or local of the same
+    name is fine. (A def holding reactive definitions is a component, not
+    a function: see "Components" below.)
+  - At top level, a reactive variable may be read only in a reactive
+    definition or in an expression statement (not in `w = x + 1`, a
+    default value, an `if` or a loop: those would run once and silently go
+    stale), and only after its definition (or in it: see self-reference
+    below; a definition with triggers may also read a later one, its
+    value from before the update: see "Triggers"). So there are no
+    cycles, and source order is a valid order for recomputing.
+- Self-reference: a definition may read the variable it defines, e.g.
+  `total : total + n` or, with `b : "foo"`,
+  `a : struct(x = (a.x + 1) + (a.x * 10), y = str(a.y + b))`. It reads the
+  value from when the variable was last computed (it is not a dependency
+  of itself). The first time there is none, and it reads as the
+  *identity*: a value that becomes the identity element of whatever it is
+  combined with: 0 for `+ - | ^ << >>` and comparisons with numbers (`""`,
+  `b""`, `[]`, `()`, `{}`, `set()` with strings, bytes, lists, tuples,
+  dicts, sets), 1 for `* / // %`, -1 for `&` (or the set itself); its
+  attributes, elements, slices and method results are the identity too;
+  it is false (`not`, `if`, conditional expressions); iterating over it
+  gives nothing; `str`, `repr`, `int`, `float`, `bool`, `len`, `list`,
+  `tuple`, `dict` of it give that type's empty value; `x ?? y` gives y,
+  as for a None (`pos ?? start`: the start, until there is a position);
+  two identities combine to the identity. So the example's `a` starts as
+  `struct(x = 11, y = "foo")`, and becomes `struct(x = 122, y = "foobar")`
+  after `b = "bar"`. A value can still end up holding the identity itself
+  (`a : [a]`); it prints as `<built-in function _identity>`.
+  - Compiled with no change to the core: in a self-referencing definition
+    (only), every operation becomes a call of a prelude function
+    (`_r_binop`, `_r_attr`, `_r_index`, `_r_truth`, ...: Starlark, in
+    RUNTIME) that handles the identity and otherwise does the operation;
+    a method call `x.m(...)` becomes
+    `[_identity if _is_id(%m) else %m.m(...) for %m in [x]][0]`. Reads of
+    the variable become `_r_self(%reactive, "a")`. Error messages are the
+    usual ones (the host doesn't name private prelude functions, `_...`,
+    as builtins in tracebacks).
+- Struct blocks: a definition whose `:` ends the line, followed by an
+  indented block of `field : value` lines, is sugar for a struct:
+
+      a:
+        b: 123
+        c: 456
+
+  is `a : struct(b = 123, c = 456, id = <previous a.id + 1>)` (the
+  implicit key, `id`, is described below). One field per line (newlines
+  separate fields, not commas; a value can still span lines inside
+  brackets), the dedent ends it, blank lines and comments are ignored. A
+  field whose `:` ends its line opens a nested block, giving a nested
+  struct. The parser builds the `struct(...)` call, so everything
+  above applies unchanged: the same rules on where it may appear, field
+  values may read reactive variables or the variable itself
+  (self-reference), and errors are those of the call (a repeated field is
+  `keyword argument "b" is repeated`). `struct` is looked up by name like
+  any other, so a module that rebinds `struct` gets its own. A struct
+  block only defines a reactive variable: there's no `a = ` form.
+  Implicit key: a struct block `x:` with no field `id` gets one, the
+  previous value's `id` + 1, read as in a self-reference (so 1 the
+  first time); it
+  counts how many times the struct has been computed (and, as it differs
+  each time, a recomputed struct always counts as changed). Only that
+  field is compiled as a self-reference: the block's own fields are
+  compiled exactly as without it. The key is an *id field*, as if
+  written `id id: ...` (see "Id fields" below), and an explicit one must
+  be written so (`id id: a.id + 10`; a plain `id: ...` is an error, "the
+  key of a is an id field: write `id id: ...`"): then nothing is added
+  and the struct is exactly as written. Outside x, x's key is `x_id`: a
+  field `x_id` in another block, or on standard input, names x's member
+  with that `id` (see "Keys" below). Nested blocks get no key, nor does
+  a plain `a : struct(...)`.
+  Partial updates: when an update recomputes a struct block (lone or a
+  relation's), a field that reads other reactive variables is recomputed
+  only if one of them changed in this update (directly or through others),
+  or a field of the block that it reads (`x.f`, or f by name) changed; else it keeps its value from the previous one (for a relation,
+  the member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
+  adds a fill once, when the fill arrives, and not again when the order's
+  request changes. A field that reads no other reactive variable (a
+  constant, or a counter like `updates: order.updates + 1` reading only
+  the variable itself) is recomputed on every update, as is every field of
+  a new member or one missing from the previous value. The fields of a
+  nested block follow the same rule each on its own. (Startup, a
+  redefinition and an assignment on standard input compute every field.)
+  Code: reactive.rey (`_field_deps`, `_partial`; at run time `_r_fresh`,
+  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.rey.
+  The block so far: a block's fields are computed in dependency order:
+  each after the fields of the block it reads (`x.f`, or f by name),
+  wherever they are written, and otherwise in source order. In it the
+  variable itself is the block so far: the fields computed already as
+  just computed, the others (the field being computed among them) as
+  they were (the first time, the identity). So a field reads every
+  other field as computed in this update, and only itself as it was:
+  `qty: request.qty if acked else 0` reads the acked just computed,
+  whether `acked: pending == report.id` comes before it or after.
+  Fields that read each other (`a: b + 1`, `b: a + 1`) are an error
+  ("fields of x read each other: x.a -> x.b -> x.a"), as a cycle of
+  reactive variables would be. Only a block's own fields are ordered:
+  a nested block's are computed in order, and it comes after every
+  field of the enclosing block that any of its fields read. (For a
+  relation, the member so far, the same way.) Code: reactive.rey
+  (`_field_order`, `_so_far`; at run time `_r_begin`, `_r_put`,
+  `_r_lone_self`); tests: tests/extensions/reactive_fields_sofar.rey,
+  reactive_fields_order.rey, reactive_fields_order_err_cycle.rey.
+  Fields by name: in a block, a field of the block can be read without
+  the variable's name: `bar: bar + other.bar` in `a foo:` is
+  `bar: foo.bar + other.bar`, the self-reference (so the field computed
+  earlier in this update, or as it was). In a nested block its own
+  fields come first, then the enclosing block's (`w` in `size:` is
+  `foo.size.w`). Only a name that means nothing else is a field, so a
+  program means what it did without this: not a name the expression
+  binds itself (a comprehension's variable, a lambda's parameter), nor a
+  top-level name (a global, a def, a load, a reactive variable: `item:
+  item` copies reactive variable item into the field, and any other
+  field's `item` is that variable too: write `order.item` for the
+  field), nor a builtin's (`len: len(xs)` calls len, on the field xs),
+  nor `del`. In a relation's block, `f.attr` with f a field that isn't a
+  nested block still reads relation f (an implicit one, which standard
+  input fills: `item: item.name` in `an order on item:`); a nested
+  block's (`size.w`) is the field. The type checker reads them the same
+  way. Code: resolve.rey (`resolve_fields`, run by reactive.rey's
+  `transform` and typecheck/infer.rey); test:
+  tests/extensions/reactive_fields.rey.
+  Field templates: a line `*f: value` in a block is a field per name,
+  `f` standing for the name: in value, `x.f` is x's field of that name
+  (whatever x is: `m.f` with m a comprehension's variable too), and a
+  bare `f` is the block's own field of that name (the self-reference, as
+  fields by name read it: `foo.quantity`, `foo.size.w` in a nested
+  block). The names are the fields that every reactive variable the line
+  reads as `x.f` has in common, x defined by a struct block (or by
+  `struct(...)` with named arguments), but the keys (`id`, and the
+  fields `<name>_id` naming another variable's member), `del`, `new` and the fields the block defines itself (which win); or those listed: `*f in quantity,
+  side: value`. So
+
+      an order:
+          *f: replace.f if (replace.acked ?? False) else new.f
+          side: new.side
+
+  with replace's fields clordid, quantity, acked and new's clordid,
+  quantity, side, is
+
+      an order:
+          clordid: replace.clordid if (replace.acked ?? False) else new.clordid
+          quantity: replace.quantity if (replace.acked ?? False) else new.quantity
+          side: new.side
+
+  and `*f: f ?? new.f` sets each of new's fields once. The fields are
+  written out when compiling, before anything else reads the block, so
+  each is exactly what it would be written by hand (partial updates, the
+  type checker and all). A name read as `x.f` whose fields aren't known
+  when compiling (an implicit relation, a global, a component's
+  parameter, `x : f(y)`) is an error unless the line lists its fields:
+  then it is substituted like any other (`*f in clordid, quantity:
+  replace.f if ... else new.f`, with new an implicit relation). Under
+  bin/raisinserve, an implicit relation that the templates' forms post to
+  has known fields, the forms' (and `id`, `time`): see "Serving reactive
+  programs". In a
+  REPL session, a variable defined only in a later input isn't known
+  yet: an implicit relation, if the block is a relation's. Other errors:
+  a line that reads no variable defined by a struct block and lists no
+  fields, no fields in common, a field listed that
+  a variable lacks or that the block defines itself, a field written by
+  two templates, a template named as a field of the block (`*a` beside
+  `a:`), templates whose fields depend on each other (a cycle), and a
+  template in a component's `return:` block. Code:
+  ext/field_template.rey (`expand_field_templates`, run first by
+  ext/component.rey's `expand_components`) and parser.rey
+  (`_parse_field_template`); tests: tests/extensions/reactive_template.rey,
+  reactive_template_err_*.rey.
+  Code: parser.rey (`parse_struct_block`; it sets `implicit_id`) and
+  reactive.rey (`_next_id` adds the field). Tests:
+  tests/extensions/reactive_struct.rey, reactive_struct_id.rey,
+  reactive_struct_err_*.rey.
+- Relations: a struct block preceded by `a` or `an` (and whitespace)
+  defines a *relation*, a reactive list of structs; the other reactive
+  variables are *lone* ones.
+
+      request:
+        name: "foo"
+        qty: 1
+      an order:
+        id id: request.id
+        product: request.name
+        size: request.qty
+      a product_request:
+        id id: order.id
+        product: order.product
+      response:
+        name: order.product
+        qty: order.size
+
+  After `request : struct(id = 1, name = "foo", qty = 2)`, then the
+  same with `id = 2, name = "bar", qty = 3` and with `id = 1, name =
+  "foo", qty = 4`, `order` is `[struct(id = 2, product = "bar", size =
+  3), struct(id = 1, product = "foo", size = 4)]`, `product_request` is
+  `[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]`
+  and `response` is `struct(id = 1, name = "foo", qty = 4)`: each order
+  takes its request's key (`id id: request.id`), so request 1 again
+  updates order 1 (tests/extensions/reactive_relation.rey).
+  - A relation starts empty, and its definition isn't evaluated on
+    startup: only an update evaluates it. So a relation whose definition
+    reads no reactive variable (`a fill:` with `qty: 0`) is never
+    evaluated: it only declares the relation and its fields, and gets its
+    members from standard input.
+  - Triggers: what updates the relation. `a name on t1, t2:` names
+    them; without `on`, everything the block reads is a trigger
+    (what `new` reads aside). Each firing of a trigger is an *event*: a
+    lone trigger's new value, or a relation trigger's member added or
+    changed in the update. An event updates the member it matches,
+    makes a member, or recomputes every member (see "Keys" and "New
+    members"). A member made or updated this way goes to the end of the
+    list (members made in the update after those updated), and the last
+    one is the relation's *current member*; the relation counts as
+    changed (even if the member is the same as before), so what reads it
+    is recomputed. With `on`, what the block's other fields read is read
+    when a trigger fires, as in a lone `x on t:`, and a change of it
+    alone doesn't recompute members: in `a task on task_request:` a field
+    `who: user.display` keeps the name the user had when the task was
+    made (a page that wants the user's name now looks it up in `user`).
+    (In a relation of instances, a change of a component's definition
+    with triggers, which steps its state, recomputes every member, each
+    keeping its place.) In the member an event makes or updates, its
+    trigger reads as the event (a relation trigger as its member that
+    fired), and the other triggers as unfired (None, so `??` says what
+    to do), even one that fired in the same update for other members.
+  - Keys: a relation x's members are keyed by their field `id`, x's
+    implicit id field (as a lone struct block's implicit key is); outside
+    x, x's key is called `x_id`, so `order_id` names an order. An event
+    finds the member it updates through x's id fields only (`id`, and
+    the fields written `id f:`, below), each seen as it is seen from
+    outside: `x_id` for x's `id`, f for `id f`. For each of them, the
+    value is the event's field of that name (an order member's
+    `request_id`, or a field f; a relation t's member is seen with its
+    own key as `t_id`), else what the block computes for it for this
+    event (`id id: request.id`, `id sku: item.sku ?? sale.sku`): the
+    member is the one with that value. If two id fields find different
+    members, the update fails: x_error gets a member and every variable
+    stays as it was. An event that finds no member (no value, or none
+    with it) makes one (see "New members"): its key is what the block
+    computes for `id` (`id id: request.id`, so a member keeps its
+    request's key), else the largest int key + 1. A key can be
+    any value (a string: `id id: item.name` keeps a member per name, made
+    by the first item with that name and updated by the next ones). E.g.
+    with `an account:` reading `deposit` (`struct(id = 3, account_id = 7,
+    amount = 4)`), the deposit updates account 7
+    (tests/extensions/reactive_relation_ref.rey). Nothing else matches:
+    not the event's own key, nor another trigger's current member. A
+    member that comes from a relation t, as a cascade or a chain of
+    relations needs, says so with an id field: `id zombie_id: zombie.id`
+    (or `id id: zombie.id`, to take its key).
+  - Id fields: `id f: value` in a relation's block (`id` and whitespace
+    before the field's name) makes f an id field. It is an ordinary field
+    (read as `x.f`, typed as usual), with two more rules:
+    - its values differ between members: an update that leaves two
+      members with an equal f (None aside) fails, as for a None: x_error
+      gets a member (field f, a None saying which value is repeated) and
+      every variable stays as it was; so does a member assigned on
+      standard input;
+    - an event or a member with a field of the same name matches by it,
+      for keys (above) and for keyed reads (below). With `id sku:` in
+      `a stock:`, `sale : struct(id = 4, sku = "A1", qty = 2)` updates
+      the stock whose sku is "A1"; with several id fields, all that the
+      event has must agree on the member.
+    Only a relation's block has id fields, but for `id id:`, which any
+    struct block may write (others in a lone block, or in a nested block,
+    are an error; `id del` and `id new` too). Tests:
+    tests/extensions/reactive_relation_idfields.rey,
+    reactive_relation_idfields_disagree.rey, reactive_relation_unique.rey,
+    reactive_relation_err_idfield_*.rey.
+  - New members: a field named `new` (like `del`, not a field of the
+    member) says what an event that finds no member does. It is computed
+    for the event, and must be a bool (or unfired: False). True makes a
+    member. False: an event with a value for one of x's id fields that
+    finds no member fails the update (x_error gets a member, field
+    `new`); an event without one (a tick, an event of a trigger with no
+    field naming x's members) recomputes every member instead, each
+    from what it was and keeping its place (the members as they were
+    before the update: not one made in it). Without a field `new` an
+    event that finds no member makes one. What `new` reads isn't a
+    trigger. So
+
+        an account on open, deposit:
+            id number: open.number ?? deposit.number
+            balance: balance + (deposit.amount ?? 0)
+            new: open is not None
+
+    makes an account only when one is opened (`open` didn't fire for a
+    deposit: None): a deposit to a number that has none fails. And
+
+        a char on arrival, tick:
+            kind: arrival.kind ?? turn(char, [c for c in char])
+            body: arrival.body ?? step(char, tick.n ?? 0)
+            new: arrival is not None
+            del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES
+
+    makes a character per arrival, and steps every character on each tick
+    (tests/frp/c07_zombies.rey). The type checker requires a field `new`
+    when an event of a trigger can find no member: x has no id field
+    but its implicit key, and the trigger's values have no field `x_id`
+    (`an order:` reading `request`, a lone variable or a relation of
+    requests: is each request a new order, or a change to every order?).
+    `new: True` makes a member each time. Only a relation's block has
+    `new`, at the top; in a relation of instances, the component's return
+    block (or struct) writes it. Tests:
+    tests/extensions/reactive_relation_new.rey,
+    tests/types/err_reactive_new.rey.
+  - Condition: `a name if cond:`, or `a name on t1, t2 if cond:` (after
+    the triggers), is one expression (join conditions with `and`; a
+    comma is an error) that narrows the events that update the relation:
+    for each event, after its key is found, cond is evaluated with the
+    trigger as its value (a relation trigger as its member that fired),
+    the other triggers unfired (None, so `??` says what to do), and the
+    relation's name (and the block's fields by name) the member the event
+    would update (the identity for a new one). When cond isn't True the
+    event does nothing. A condition doesn't choose members, which keys
+    and id fields do; it doesn't need `on`.
+
+        a stock on item, sale if (sale.minprice ?? -1) < (price.amount ?? 0):
+            id name: item.name ?? sale.name
+            total: stock.total + (item.qty ?? 0) - (sale.qty ?? 0)
+
+    An item makes or updates the stock with its name, a sale updates it
+    if the price is high enough. Tests:
+    tests/extensions/reactive_relation_if.rey, reactive_relation_if_fields.rey,
+    reactive_relation_if_alone.rey, reactive_relation_if_err_*.rey.
+  - Members are computed field by field, in dependency order, as a lone
+    block is (above). In the block, the relation's name is the member
+    being computed (a self-reference): its fields computed so far in this
+    update, the others as they were (for a new member, the identity). (In
+    a relation of instances, a component's definition with triggers,
+    which becomes a hidden field of the member, reads one written after it
+    as it was before the update, as a definition with triggers reads a
+    later variable, so that field is computed after it.) A field that
+    reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
+    whenever its member is; another, when something it reads changed (a
+    field of the member that it reads included); a new member's,
+    always. (A nested block's fields each so.)
+  - Deleting members: a field named `del` (a reserved word anywhere
+    else) says whether to delete the member. It is computed as the other
+    fields are (after the fields it reads as `name.field`), and must be a
+    bool: True deletes the member, False
+    keeps it, and anything else fails the update ("x.del is an int, not a
+    bool"); one that isn't computed (in a relation of instances, a
+    definition with triggers that haven't fired) keeps it. A deleted
+    member of t takes with it the members of each relation that t
+    triggers and that has an id field `t_id` (`id zombie_id: zombie.id`)
+    equal to its key (a cascade). A
+    member deleted at creation is never seen; one deleted and made again
+    (its trigger fires again) comes back, fresh. `del` isn't a field of
+    the member (it can't be read as `name.del`), and it only deletes:
+    what it reads is read as any field's is (with `on`, when a trigger
+    fires: a change of it alone doesn't recompute the members). Only a relation's block has it (in a lone variable's,
+    or a nested block, it is an error). The fields are all computed
+    before the member is deleted, so they must make sense either way (a
+    division by a field that may be 0 needs a guard); a member deleted
+    is deleted before its None fields count, so `del` can say "no member
+    while there is nothing to make it from" (`del: (fill.qty ?? 0) <=
+    0`). The type checker requires a bool. Tests:
+    tests/extensions/reactive_relation_del*.rey,
+    reactive_relation_err_del_lone.rey.
+  - A field can't have triggers of its own (`f on t:` in a block is an
+    error: "a field of a struct block can't have triggers (on)"). State
+    that each member keeps and steps on its own events is a component's,
+    in a relation of instances (below): its `return on t:` block's
+    definitions are computed when the member is made and when a trigger
+    fires. With `a zombie on spawn: new_zombie(spawn, tick, ...)`, a
+    zombie starts where it spawned and steps on each tick
+    (tests/extensions/reactive_component_return_on.rey). Or the state
+    is the member's own fields, stepped by an event that names no member
+    with `new` False ("New members"): `a char on arrival, tick:` steps
+    every character on each tick, each from what it was. In a member,
+    the relation's own triggers read as None unless they fired for it:
+    an existing member never takes the value of an event that made
+    another.
+  - In the block, iterating over the relation itself (`[z.pos for z in
+    zombie]`) gives its members as they were before the update, so every
+    member computes from the same picture (all the zombies move at once).
+  - An update in which a member has an unhandled None fails as a whole,
+    as for any variable (an unfired field is fine).
+  - Rules: standard input can't assign a relation that reads reactive
+    variables (it is computed). The type checker types the members field
+    by field.
+  - Code: parser.rey (`parse_struct_def`, `parse_struct_block`,
+    `_iterated`), reactive.rey (`_rel_def`, `_no_field_on`; at run time
+    `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.rey
+    (`_infer_on_relation`, `_on_shape`). Tests:
+    tests/extensions/reactive_relation*.rey
+    (reactive_relation_on_relation.rey: a relation triggered by a
+    relation, its state in a component), reactive_relation_err_*.rey.
+  - Read in a definition, a relation is its *current member*, the one
+    last added; iterated over (a comprehension's `for m in x`, or the
+    argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
+    the list of its members there too, and a dependency (in a relation's
+    own definition, the list as it was before the update). Read in an observer (a top-level expression statement, or
+    an expression typed in the REPL), it is the list of members.
+  - Keyed reads: in the definition of a relation x, when the member
+    computed has a key (above), a relation y that it reads is instead y's
+    member *for* that member: the last one whose fields named as x's id
+    fields are seen from outside (`x_id` for `id`, f for `id f`) equal
+    x's member's (as computed so far, else as it was); x's id field
+    `y_id` (`id order_id: fill.order_id`) finds the y member with that
+    `id`. If no member of y has any of these fields, y reads as its
+    current member; if some do but none matches, as no member. Id fields
+    of a y member that disagree make the read a None (and so the update
+    fail, when it isn't handled). So with
+
+        an order on request, fill:
+            id id: request.id
+            qty: request.qty ?? order.qty
+            executed: order.executed + (fill.qty ?? 0)
+        a shipment on fill:
+            id order_id: fill.order_id
+            of: order.qty
+
+    `fill : struct(id = 2, order_id = 5, qty = 30)` updates order 5 (its
+    field `order_id` is order's `id` seen from outside) and makes a
+    shipment whose `of` is order 5's quantity, not the latest order's.
+    The trigger itself is always found (it is the member just added). A
+    new member made without a key reads current members, as lone
+    definitions do.
+  - No member: a relation that has no member for the update (it is
+    empty, or none matches the key) reads as None in a definition, whose
+    provenance says so (`("relation", "fill", file, line, col)`, where the
+    read is). `??` replaces it (`fill.qty ?? 0`); a relation's field left
+    None (where it doesn't end in `?? None`) makes the update fail, and
+    its `x_error` member says which field and why (see "No None fields").
+    A lone variable (or a field of its block) that is None because it
+    reads an empty relation holds an explicit None (see "Contagious
+    None"): `last : order.item` is None, on startup and after, until
+    order has a member, and the observers that read it run with that
+    None. Test: tests/extensions/reactive_relation_keyed.rey.
+  - A lone struct block that reads a relation is always "updated" by the
+    relation's member: its implicit key is the current member's key of the
+    first relation it reads that changed (else of the first one it reads),
+    whatever it was before.
+  - Self-reference in a relation reads the member being replaced: the one
+    the event found, or the identity if there is none (the member is
+    new). So `balance: account.balance + deposit.amount`
+    keeps a balance per id.
+  - Standard input can assign a relation (`order : struct(id = 3,
+    ...)`): the value is added as a member like an evaluated one (without
+    a field `id`, it gets the next free one), replacing the one with
+    its key; its id fields must be unique as for an evaluated one.
+  - Only struct blocks can be relations: `an x : expr` is an error, "a
+    relation (an x) must be defined by a struct block".
+  - Implicit relations: a name that a relation's definition (its block)
+    reads and that nothing defines is a relation
+    too, one without a definition:
+
+        an order:
+            id id: request.id
+            product: request.name
+            size: request.qty
+
+    is a whole program: `request` is a relation that is empty until
+    standard input assigns it members (`request : struct(id = 1,
+    name = "foo", qty = 2)`; without a field `id`, it gets the
+    next free one),
+    each of which updates
+    `order` as a member of a relation defined in the program would.
+    "Nothing defines it": no reactive definition, no other top-level
+    binding (an assignment, a def or a load, anywhere in the file), no
+    builtin; and the read isn't of a comprehension's variable or a
+    lambda's parameter; and the definition reads a field of it
+    (`request.name`) and doesn't call it. Any other undefined name is
+    "undefined", as without relations: `total(x)` with no `total`, or a
+    bare `qty` (in `qty: request.qty ?? qty`, meaning the previous value,
+    which is `order.qty`). A member is a struct, and a misspelling
+    shouldn't silently become a relation that never has a member. An implicit relation is there from the start of the
+    program, so any definition or observer may read it, even above the
+    relation that makes it one; a name that only lone definitions or
+    observers read is still "undefined". It is a relation like any other:
+    it has its relation of errors (`request_error`), and the type checker
+    gives it the fields that are read (`request: list[struct[name: Any,
+    qty: int, **Any]]`). With contagious None, a member must be a struct
+    with every field that the relations' definitions read from it other
+    than in the left operand of a `??` (`request.qty`, not `request.note ??
+    "-"`); the fields read only there are optional to the type checker
+    (`note: str | None`). A member without such a field, or with a None
+    in a field (see "Input that doesn't fit" below), makes the update fail,
+    and `request_error` gets a member that says why. In the REPL, where an input is compiled when it
+    is typed, a name bound only after the relation that reads it is
+    implicit too, so that `request : value` (or a struct block `request:`)
+    typed after the relation gives it a new value, a member, instead of
+    defining a lone variable that the relation would read before its
+    definition (the compiler's `--repl`), with or without
+    `--globalreassign`.
+    Code: reactive.rey (`transform`, with `free_names` of resolve.rey
+    and codegen's `is_builtin`), typecheck/infer.rey
+    (`_implicit_relations`), host/repl_core.mjs (`reactiveNames`). Tests:
+    tests/extensions/reactive_relation_implicit.rey,
+    reactive_relation_err_implicit*.rey, the end of tests/types/reactive.rey
+    and of tests/repl/session.in.
+  - No None fields: a member that would have None in one of its block's
+    fields (a nested block's fields too), where the field doesn't end in
+    `?? None`, makes the whole update fail (see "Atomic updates"): every
+    reactive variable stays exactly as it was. The same goes for a member
+    assigned on standard input, for one whose definition fails
+    altogether, and for any of the members an update would recompute or
+    add. Lone struct blocks and plain reactive variables
+    are held to the same rule. This needs contagious None (the default in
+    a reactive program: only there is a None something that went wrong;
+    with `--nocontagiousnone` a None field is a value like any other).
+  - Input that doesn't fit (with contagious None): a value given on
+    standard input (or in the REPL, or by bin/raisinserve: a form, a gRPC
+    request) may not have a None inside it, an element, a dict's key or
+    value, a field at any depth, unless its definition allows one there
+    (`?? None` on the field) or writes a None in its value; and it must be
+    of the type of the value it replaces, as far as that shows (an int may
+    be given for a float; of a struct, the fields both have; an empty
+    list or dict says nothing of its elements), which for a relation is
+    its members'. Else the update fails as for a None: `<x>_error` gets a
+    member, with the field (`"[1]"` for an element) and, for a wrong type,
+    a None that carries the reason (`provenance`), which is printed on
+    stderr too (`<stdin>:3:5: q should be an int, not a string like
+    "x"`; for a field, `req.qty should be ...`; the column
+    where the part that doesn't fit starts, or the value around it that
+    the line gives, say a value a constructor takes by position: `_r_col`;
+    in the REPL, where it is in what was typed, a struct block's line
+    and column too: `Session.mapPositions`). So the
+    types the checker gives reactive variables hold for what standard
+    input gives them. Code: reactive.rey (`_r_input_bad`,
+    `_r_inner_nones`, `_r_mismatch`, `_needed`, `_none_inside`); test:
+    tests/extensions/none_reactive_input.rey.
+  - Errors: each reactive variable `x` (with contagious None; else each
+    relation) implicitly defines a relation, `x_error` (`order` gives
+    `order_error`), right after it. Whenever an update fails because of
+    a None in x, x_error gets a new member for that None (the first one
+    met), in an update of its own:
+
+        struct(id = 3,              # 1, 2, 3...: each is a new member
+               order_id = 7,        # the key of x's value (for a relation,
+                                    # the member) not applied, if it has one
+               trigger = "request", # the reactive variable whose change
+                                    # caused the update
+               field = "price",     # the field that would have been None
+               value = None)        # that None itself
+
+    `<x>_id` is x's key, as seen from outside x, so it names x's member
+    (a relation defined from x_error with `id id: order_error.order_id`
+    is keyed by it); `trigger` is the name of the
+    first variable the definition reads that changed in
+    this update, or x itself when the member was assigned on standard
+    input; `field` is `"cost.total"` for a field of a nested block, and
+    `""` when the definition failed as a whole, so
+    that there is no member; `value` is the None, with its provenance
+    (`provenance(order_error.value)`: where it came from, the error it
+    carries). x_error is a relation like any other: an observer reads its
+    list, a definition its current member (None until there is one), it
+    counts as changed when it gets a member, and standard input
+    can assign it. Its own members hold a None by design, and always
+    apply; it has no relation of errors of its own. Defining `x_error`
+    yourself is a compile error ("defined twice"). In the REPL, a new
+    member is echoed as `order_error = struct(...)`, with a comment that
+    says where its None started (with contagious None): `# order.quantity
+    was None: replace.acked was None (replace has no matching member),
+    at <input 4>:2:32` (the source text at the provenance's first entry,
+    for a relation read; else what it was: an error and its message, a
+    None written, a function that returned None...; `whyComment` in
+    host/repl_core.mjs).
+    When nothing in the program reads x_error (no definition or
+    observer), the rejected update is also reported on stderr, one line
+    per None, so that a line that changed nothing doesn't pass
+    unnoticed: `<stdin>:3: update not applied: sale would be None
+    (after a change of phase): it reads its own previous value, and has
+    none yet`, or, for a None that started elsewhere, where it did
+    (`builtin get at prog.rey:18:8`, `relation bite at
+    prog.rey:16:32`). A None that came from an error is reported with
+    the error's traceback instead, whether or not the program reads
+    x_error (the traceback is printed only now: an error whose None isn't
+    rejected isn't reported at all). Either is followed by the way the
+    None went, a line per place:
+
+        prog.rey:14: startup failed: total would be None: builtin get at prog.rey:13:9
+          via reactive price at prog.rey:13:9
+          via * at prog.rey:6:14
+          via function double at prog.rey:6:5
+          via * at prog.rey:14:23
+
+    The way a None went: its trace (`provenance`, below) after the first
+    entry, the place it started, which the report names; an operation
+    shows as itself (`*`, `.qty`, `len()`, `if-else`), anything else as
+    its kind and name; the last entry is left out when it is the
+    variable the report names (`reactive total`). Code: reactive.rey
+    (`_r_trail`, `_r_place`). Not for an input that doesn't fit
+    (reported as such, see above). In the REPL the positions are `<input N>`'s; there, a
+    relation's errors are echoed instead (the echo reads them).
+    Code: reactive.rey (`_r_report`, called by `_r_transact`;
+    none.rey's `_n_origin`). Test:
+    tests/extensions/reactive_rejected.rey.
+    Code: reactive.rey (`transform` registers x_error; `_shape` records
+    each block's fields in `%rstate["relations"]`; at run time `_r_nones`,
+    `_r_reject`). Test: tests/extensions/none_reactive_relation.rey,
+    reactive_relation_err_errors.rey.
+  - In the REPL, the echo of a relation computed from others prints the
+    member just added (`order = struct(id = 1, ...)`), on every update that
+    adds one.
+  - Code: parser.rey (`starts_relation`, `parse_struct_def`; it sets
+    `relation`), reactive.rey (`transform`; at run time `_r_relation`,
+    `_r_upsert`, `_r_tid`, `_r_rel_id`, `_r_lone_id`, `_r_rel_self`,
+    `_r_apply`; matching: `_r_rel`, `_r_key`, `_r_idval`, `_r_alone`;
+    keyed reads: `_r_read`, `_r_member`; the type checker's rule on
+    `new`: typecheck/infer.rey, `_check_new`). In a
+    self-referencing definition the `_r_*` operations pass a None
+    through, as any operation does. Values: `%reactive["x"]` is the
+    current member (the prelude's `_unset` while there is none, which a
+    read turns into a None), `%reactive["x[]"]` the list; each update
+    builds a new list, so a failed update restores the old one.
+    Tests: tests/extensions/reactive_relation*.rey, the end of
+    tests/repl/session.in.
+- Redefinitions: with `--globalreassign` (in the browser REPL, "allow
+  redefining globals"), a reactive variable may be defined again, and the
+  last definition replaces the earlier one everywhere:
+
+      a : 1
+      x : a + 1
+      y : x * 10
+      x : a + 2      # y is now 30, and follows a + 2 from here on
+
+  - On startup each definition runs where it is, as written; a
+    redefinition's value counts as a change of x, so what reads x
+    (definitions and observers, wherever they are) is recomputed right
+    away, as for standard input.
+  - From then on updates evaluate the new definition only, and in an
+    order where each definition comes after the variables it reads (not
+    source order: `y` above, defined between the two, runs after the new
+    `x`). So the definitions in force may not form a cycle: with `y : x +
+    1` in between, `x : y * 2` is a compile error, "reactive variable x
+    would depend on itself: x -> y -> x".
+  - A relation stays a relation, and a lone variable lone ("can't be
+    redefined as a relation", or "as a lone variable"). A redefined
+    relation keeps its members (only new updates use the new block), and
+    its `x_error` is unchanged.
+  - The type checker types the variable by its last definition.
+  - In the REPL, `x : value` (one line, or a struct block) for a reactive
+    x whose definition reads no other reactive variable always gives it a
+    new value (below), even if the value reads one (an error). For an x
+    computed from others it never does: with redefining allowed it is a
+    redefinition (so `x : 5` makes x a source, which later `x : value`
+    lines update), and without, standard input's error. A redefined variable is echoed once, as before.
+  - Without `--globalreassign`, a second definition is still "reactive
+    variable x defined twice".
+  - Code: reactive.rey (`transform`, `_cycle`; at run time `_r_add_node`,
+    which replaces the node and reorders `%nodes`, `_r_redefine`,
+    `_r_meta`), typecheck/infer.rey (`collect_bound`, `_infer_reactive`),
+    host/repl_core.mjs (`isUpdate`, `echoedNames`). Tests:
+    tests/extensions/reactive_redefine.rey, reactive_err_redefine_*.rey,
+    tests/types/redefine.rey, tests/repl/redefine.in (run with
+    `--globalreassign`).
+- Startup: the program runs top to bottom as written; `x : e` just sets
+  x there. Errors and tracebacks are those of the same program with `=`.
+- Freezing: once startup reaches the end of the top level, the main
+  module is frozen, as a loaded module is once it has run: every
+  non-reactive top-level variable and function is deep-frozen (lists,
+  dicts, sets, structs, function defaults, closures' captured variables).
+  So what updates run (definitions, observers, the functions they call,
+  input expressions) can't mutate non-reactive state: `log.append(x)` in
+  an observer fails with "append: cannot append to frozen list", like any
+  update error (reported, rolled back). Startup itself mutates
+  freely, and so may updates applied at sync points before the end (the
+  REPL's replay: an update that succeeded live, frozen, also succeeds
+  there). Reactive values aren't frozen unless they are (or hold)
+  non-reactive values, and new values made in an update are mutable.
+  Code: transform adds `%prelude._r_freeze()` before the final
+  `_reactive_input(..., 0)`; reactive.rey's `direct_call` hook compiles
+  it to `rt_freeze` of each of the main module's globals and function
+  values, except the runtime's `%` variables. Test:
+  tests/extensions/reactive_frozen.rey.
+- Mutation: the type checker (`node host/typecheck.mjs`) requires that a
+  reactive definition (its value) never mutate
+  a collection that existed before it was computed. That covers:
+  - a global, or a loaded module's value;
+  - another reactive variable's value (`e : pair.append(n)`), which
+    freezing doesn't protect;
+  - a parameter's default value;
+  - a variable a closure captured.
+
+  The rule holds whether the definition mutates directly
+  (`counts.update(n = n)`), through a function it calls, transitively
+  (`via(n)`, where `via` calls `record`, which calls `log.append`), or by
+  passing to a function a collection the function mutates
+  (`fill(log, n)`). Startup, which freezing doesn't cover, is
+  checked the same way. A definition may build and fill collections of
+  its own: `fill([], n)`, or a function that makes a list, appends to it
+  and returns it.
+
+  The analysis follows where each collection comes from:
+  - made here;
+  - passed in as a parameter;
+  - a global;
+  - unknown, which counts as not made here.
+
+  Each function gets a summary of which parameters it mutates and
+  whether it mutates anything else. Globals that the inferred types say
+  hold numbers, strings, bools or None are never collections. Passing,
+  storing or returning a function that mutates counts as mutating, as it
+  may later be called with anything. So does a top-level variable that
+  holds one (`bump = make_counter()`).
+
+  Each error has notes down the chain of calls to the mutation itself.
+  Observers (top-level expression statements that read a reactive
+  variable, rerun by updates) are held to the same rule: "an observer
+  (...) may mutate a collection that existed before it ran:
+  stash() is called with the value of reactive variable 'log' as its
+  parameter 'xs', which it mutates". Freezing would catch an observer
+  mutating a global at run time, but not one mutating a reactive value,
+  which isn't frozen: it would change the state behind the update's
+  back (and, being frozen nowhere, without a trace in the journal).
+  Other top-level statements run once, at startup, and may mutate
+  globals. Builtins whose result is a number, string or bool (`len`,
+  `str`, ...) give no collection.
+
+  Code: typecheck/mutation.rey (run by `check_module` in
+  typecheck/infer.rey). Tests: tests/types/mutation.rey,
+  err_mutation.rey, observer.rey, err_observer.rey,
+  modules/journal.rey.
+- Input lines: `name : value`, several separated by `;` (`name = value`
+  is refused: "want : after name"); blank lines and `#` comments are
+  ignored. A line is one update, so it gives a lone variable at most one
+  value (`x : 1; x : 2` is refused: "x is given a value twice on this
+  line"); a relation may be given several members (`fill : ...; fill :
+  ...`). Test: tests/extensions/reactive_input_twice.rey. A value is a literal, nothing else: an int or float (with an
+  optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
+  quoting, raw or not), `True`, `False`, `None`, a list of values
+  (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
+  calls, tuples, dicts or bytes ("want a value (...), got ...").
+- Constructors: a reactive variable defined by a struct block that reads
+  no reactive variable (a source: `request:` with `item: "apple"`, `qty:
+  1`; a relation's too, `a fill:` with `qty: 0`) takes the value as the
+  arguments of a constructor for that block. A struct gives fields by
+  name, a list gives them in the block's order, any other value is the
+  first field; the fields not given are the block's (as written, not
+  the variable's current value), and a field that is a nested block is
+  constructed the same way from what is given for it. So `request :
+  ["pear", 2]` and `request : struct(qty = 2, item = "pear")` are the
+  same, and `request : struct(qty = 5)` is `item = "apple"`. A struct
+  may give fields the block doesn't have (a reference such as
+  `order_id`), but a list no more values than the block has fields
+  ("request takes at most 2 values (item, qty), got 3"). Other reactive
+  variables take the value as given. Test:
+  tests/extensions/reactive_input_ctor.rey.
+- A struct assigned
+  without its key gets one as a struct block would: for a relation x
+  the next free `id` (a new member), for a lone variable whose value has
+  an `id`, that + 1. Only a reactive variable whose (active)
+  definition reads no other one can be set; one computed from others
+  (relations too) is never updated:
+  "x is computed from other reactive variables (a, b): it can't be given
+  a new value". A line that isn't valid (not a reactive variable,
+  syntax, not a value) is reported on stderr as
+  `<stdin>:line:col: message` and ignored; nothing on it is assigned.
+- Updates: the assigned variables count as changed. Then each reactive
+  definition and observing expression statement is visited in source
+  order; one that reads a changed variable is recomputed (re-run). A
+  recomputed variable counts as changed only if its new value differs
+  (`!=`) from the old, so `big : size > 20` stops propagation when it
+  stays the same.
+- Merges: a definition that is only `??` between lone reactive variables,
+  `x : a ?? b ?? c` (at least two operands, each a bare name, none of
+  them x or a relation), is a merge of events: x is the operand that
+  last changed, not the first that isn't None.
+
+      bar:
+          x: 1
+      baz:
+          x: 2
+      foo : bar ?? baz        # first bar; after baz : struct(x = 3), that baz
+
+  - In an update, x is the first operand that changed in it and isn't
+    None, in the order written (so when several change at once, the
+    leftmost wins, whatever the order of the input line). Its value is
+    the operand's, its key and all (bar's `id` or baz's). To the type
+    checker, `a ?? b` of two structs with different fields (in a reactive
+    program) is a struct of the fields both have, and, optional, those
+    only one has (reading a field the value lacks is an error, which
+    gives None): with a field `note` in baz only, `bar ?? baz` is
+    `struct[id: int, x: int, note: str | None]`, so `foo.x` is an int. Code:
+    typecheck/infer.rey (`_merge_structs`); test:
+    tests/types/reactive_merge_structs.rey.
+  - If each operand that changed is None (no event), x keeps its value
+    and doesn't count as changed: what reads it isn't recomputed.
+  - On startup nothing has changed yet: it is plain `??`.
+  - What counts as a change is as in "Updates": an assigned variable is
+    changed even with the same value (the same event again), a computed
+    one only if its value differs.
+  - Any other `??` is the plain one: with an operand that isn't a bare
+    name of a lone reactive variable (`a ?? (b + 0)`, `a ?? None`,
+    `a ?? (b ?? c)`), in a struct block's field, or in a relation. So a
+    fallback between two reactive variables, `display : nickname ??
+    real_name`, is a merge: a change of real_name shows it even while
+    nickname is set. For the fallback, write one operand as something
+    other than a bare name, e.g. `nickname ?? (real_name + "")`.
+  - Code: reactive.rey (`_merge_operands`; at run time `_r_merge`).
+    Test: tests/extensions/reactive_merge.rey.
+- Triggers: `x on t1, t2: expr` (or `x on t1, t2:` and a struct block)
+  defines x as an event: it is recomputed only in an update in which one
+  of its triggers changed, and its other reads are snapshots (their
+  current values, not dependencies).
+
+      click:
+          n: 0
+      count on click: count + 1              # counts clicks, from 0
+      latin on translate: latin_of(english)  # english, translated on a click
+      total on click, price: (click and (count * 100)) ?? price
+
+  - In expr, a trigger that didn't fire in the update reads as None (its
+    provenance: `("absent", t, file, line, col)`). So does a relation
+    trigger, in a member made or recomputed for another trigger's event
+    (and in the block's id fields, which find the member), rather than
+    its member for this one: `a payment on card, bank:` with `*field: card.field ??
+    bank.field` takes the fields of whichever fired (test:
+    tests/extensions/reactive_on_relations.rey). If expr is None only
+    because of that, x keeps its value and doesn't count as changed; in a
+    struct block, each field that is keeps its previous value (a field
+    with none yet, whose trigger hasn't fired, is None). So `total` above
+    is `count * 100` on a click and the price on a change of price.
+  - A None written in the program as the whole value is "no event" too: x
+    keeps its value. That is a filter: `big on reading: reading.v if
+    reading.v > 100 else None`. (A None from an error is not: the update
+    fails, as for any None.)
+  - Filters: the whole value of a reactive definition, or of a field of a
+    component's `return:` (or `return on t:`) block, can be `value if
+    cond` without else (anywhere else, a conditional needs its else; a
+    field of another struct block is an error, so a relation narrows its
+    events with its header's `if`). With triggers, the else is None, "no
+    event": `big on reading: reading.v if reading.v > 100`. Without, it
+    is the variable's (or the field's) own previous value: `value : n if n >= 0` keeps the value
+    when n is negative (on startup, a false cond leaves it None, as a
+    self-reference with no previous value does, which makes startup
+    fail: give it triggers, `value on n: n if n >= 0`, to be None till
+    then). Test:
+    tests/extensions/reactive_filter.rey, reactive_struct_err_filter.rey.
+  - When x is computed, it counts as changed even if its value is the
+    same: `cleared on click: ""` fires on every click.
+  - x isn't computed on startup (nothing has fired). Until a
+    trigger fires it reads as None (`("unfired", x, file, line, col)`), so
+    `count ?? 0` gives a value till then; in x's own definition it reads
+    as the identity, as any first self-reference, so `count + 1` counts
+    from 0. A definition that reads x before it fires is None too, an
+    explicit None (see "Contagious None"), on startup and after, until x
+    fires: write `x ?? default` for a value till then.
+  - Forward references: in a definition with triggers, a read of a
+    reactive variable defined later in the program (not a trigger) is
+    that variable's value from before the update, and not a dependency.
+    That closes loops, as Sodium's CellLoop does, without cycles: a
+    keypad whose gate reads `active`, computed below from the keypad's
+    own value (`value on key: ... if active else None`, then `active :
+    value < 100`), sees `active` as it was before the key. (A definition
+    with triggers isn't computed on startup, so the later variable
+    always has a value by then.) A plain definition can't read a later
+    variable: "used before its definition". Test:
+    tests/extensions/reactive_on_forward.rey.
+  - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
+    several triggers, each is `T | None` too (a lone trigger has always
+    fired), and x itself, read as its previous value, is `T`.
+  - Rules: x's triggers are reactive variables defined before it (not
+    x), and it isn't redefined; this needs contagious None (the default
+    in a reactive program). Standard input can't assign x (it is
+    computed), nor can bin/raisinserve's forms. A relation's triggers
+    (`a name on t:`) make members: see "Relations". `on` is a keyword
+    only in a definition's head: a relation named `on` (`a on:`)
+    is as before.
+  - Code: parser.rey (`parse_on_def`), reactive.rey (`transform`: the
+    `on` checks, `_top_uses` wraps the triggers' reads in `_r_fired`; at
+    run time `_r_on_def`, `_r_unfired`, `_r_fired`, `_r_on`, the
+    triggers in `_reactive_update`), typecheck/infer.rey
+    (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
+    serve/serve.rey (`analyze`). Tests: tests/extensions/reactive_on.rey,
+    reactive_on_err_*.rey.
+- Splits: `name : *list` (or `name on t: *list`) makes each element of
+  the list an event of name, in an update of its own (Sodium's `split`):
+
+      packet : []
+      n : *packet                  # each number, one update each
+      total on n: total + n        # a plain accumulator, for single numbers
+
+  Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
+  (observers run after each). Logic downstream deals in single events and
+  knows nothing of the batch: a fold, `x on n`, `a zombie on n` (one
+  member per element, so two spawns in a packet make two zombies), a
+  component.
+  - The items come right after the update that made the list (once its
+    observers have run), before the next input line, in order. A split
+    of an item's update (lines, then each line's words) is applied right
+    after that item: depth first. Can it loop? An item updates only what
+    is defined after the split, and a split reads only what is defined
+    before it, so no: chains are at most as deep as the program has
+    splits (and the runtime stops at 100).
+  - Each item is its own update: one that fails is reported as any
+    failed update, and the rest of that list (and of the splits made
+    before it) is dropped; the items applied stay. So a batch isn't
+    atomic, as in Sodium, where split's items are in transactions of
+    their own.
+  - name itself is an event: in the update that makes the list it
+    doesn't change; it is computed as a definition with triggers is (its
+    triggers, or else what it reads), isn't computed on startup,
+    and reads as None until an item comes (`n ?? 0`). A None as the list
+    (a trigger that didn't fire, a filter `... if cond else None`)
+    splits nothing, as does an empty list; anything else but a list or
+    tuple is an error. Its type is the list's element type, `T | None`.
+  - Rules: the `*` is the whole value of a lone definition; it must read
+    a reactive variable (it splits what an update brings); it isn't
+    redefined; it needs contagious None. Code: parser.rey
+    (`_parse_spread`), reactive.rey (`transform`; at run time
+    `_r_spread`, `_r_splits`, called by `_r_transact`),
+    typecheck/infer.rey (`_infer_reactive`). Tests:
+    tests/extensions/reactive_split.rey, reactive_split_err_*.rey.
+- Time: a program that declares a source named `time` (a number: the
+  time, in whatever unit the program and its host agree on; bin/raisinserve
+  uses seconds) and defines a variable named `alarm` (the time it next
+  wants to wake, or anything that isn't a number for none) has its alarms
+  fired at exactly their time:
+
+      time : 0
+      ticks on time: (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
+      alarm : ((ticks ?? 0) + 1) * 1000         # a tick every 1000
+
+  - Before applying an input that moves `time` forward to t, the runtime
+    applies `time : a` as an update of its own for each alarm a due by
+    then (time < a <= t), in order, `alarm` being recomputed after each.
+    So a timer fires at 1000, 2000, ... however the input samples time,
+    and a journal's replay fires the same alarms again. An input that
+    doesn't move time fires nothing: time only advances when the host
+    says so.
+  - The host moves time. On standard input that is `time : t` lines (or
+    `time : t; x : value`, an event with its time). bin/raisinserve sends
+    the time (Unix time: seconds since 1970, UTC; on startup too) with
+    every update it makes, and,
+    every few milliseconds, checks whether the program's alarm is due and
+    then sends it the time: so `debounce`, timeouts and animations run in
+    real time.
+  - The names are the protocol, as `M_call` is for gRPC: `time` must be a
+    source (nothing else sets it), and `alarm` may be any definition.
+  - Code: reactive.rey (`_r_alarms`, called by `_reactive_input`),
+    serve/serve.rey (`tick`, the time sent with each update),
+    host/serve/main.go (`now()`, the ticker). Test:
+    tests/extensions/reactive_time.rey.
+- Components: a `def` whose body holds reactive definitions is a
+  component, a piece of reactive logic that the program instantiates as
+  many times as it likes, each instance with its own state:
+
+      def spinner(plus, minus, init = 0):
+          value on plus, minus: (value if value else init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
+          text : "[%d]" % (value ?? init)
+          return struct(value = value ?? init, text = text)
+
+      s1 : spinner(plus1, minus1)
+      s2 : spinner(plus2, minus2, init = 10)
+      print(s1.text, s2.text)
+
+  - An instance is a top-level reactive definition whose value is a call
+    of the component, `name : component(args)`. It is expanded where it
+    stands, at compile time: each of the component's definitions `x`
+    becomes the instance's reactive variable `name.x` (a name the program
+    can't write, so instances never clash; it shows in errors and in the
+    type checker's output), and `name` itself is the value of the
+    component's `return` (read as fields: `s1.text`).
+  - The arguments replace the parameters wherever the component reads
+    them: a reactive variable given is read by reference (a dependency,
+    or a trigger); any other expression is evaluated where the
+    parameter is read; a parameter with a default may be left out. A
+    parameter used as a trigger (`on plus`) must be given a reactive
+    variable. Names bound inside the component (a comprehension's, a
+    lambda's) aren't replaced, and a name that is neither a parameter nor
+    the component's is the program's (a reactive variable or a global).
+  - `return:` + a struct block: a component whose outputs are its state
+    can say so once. Each field is one of its definitions (a field with
+    triggers, `pos on tick: ...`, is one with triggers; the others read it
+    by name), and the component returns them all as a struct:
+
+        def new_zombie(start, tick, humans, others):
+            return:
+                pos on tick: step(pos ?? start, humans, others)
+                del: (pos ?? start) in HOLES
+
+    is `pos on tick: ...`, `del : ...` and `return struct(pos = pos, del
+    = del)`. A field with triggers is None in what it returns until one
+    fires (`z.pos ?? 0` outside; its type is `T | None`). Test:
+    tests/extensions/reactive_component_return.rey.
+  - `return on t1, t2:` + a struct block: the same, but each field is a
+    definition with those triggers that is also computed when the
+    instance is made (a lone instance: on startup; in a relation of
+    instances: when the relation's trigger makes the member), and in
+    which the field reads itself, the first time, as None (not the
+    identity, as `x on t:` does):
+
+        def new_zombie(start, tick, human, others):
+            return on tick:
+                pos: step(pos, human, others) ?? start
+                moves: (moves + 1) ?? 0
+                del: pos in HOLES
+
+    A zombie starts at `start` (step gets None, its error becomes a
+    None, `??` replaces it, and nothing is reported), then steps on each
+    tick, and on nothing else. Code: parser.rey (`_starts_return_on`),
+    component.rey (`_block_returns` marks the definitions "start";
+    `_member_fields` adds the relation's triggers to theirs),
+    reactive.rey (`_r_self_first`; `_r_rel_member`). Test:
+    tests/extensions/reactive_component_return_on.rey.
+  - A component may instantiate components (`sp : spinner(plus, minus)`
+    inside `labeled`: `l1.sp.value`), but not itself.
+  - The body is reactive definitions (lone ones, with or without
+    triggers, struct blocks, instances) and ends with `return <outputs>`;
+    a docstring may come first. No relations, no other statements; the
+    parameters are named (no `*args`). A component isn't a function: it
+    can only be instantiated, not called (else "component c can only be
+    instantiated by a top-level reactive definition").
+  - Relations of instances: `a name on t: component(args)` is a relation
+    whose members are instances of a component, each with its own state,
+    made and deleted as the program runs (Sodium's switch: flatMapLatest's drag that exists only while dragging, a
+    game's screens, a TV's channels):
+
+        def dragging(mouse, x0, y0):
+            moves on mouse: (moves ?? 0) + 1 if mouse.kind == "move" else None
+            pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
+            return struct(moves = moves ?? 0, by = pos, del = mouse.kind == "up", new = True)
+
+        a d on press: dragging(mouse, press.x, press.y)
+
+    As for any relation with triggers, each firing of a trigger (here a
+    press) updates the member it matches or makes one (`new = True`: a
+    press names no drag). The member
+    is the struct the component returns, which must be written
+    `return struct(field = value, ...)`: its fields are the member's,
+    `del = cond` (a keyword argument there, though a reserved word) deletes
+    it, as a relation's field `del` does (with the members of relations
+    that name it by an id field), and `new = cond` is the relation's field
+    `new` (in a `return:` or `return on t:` block, a field `new`, which
+    has no triggers of its own). The component can't have a definition
+    named `id` (the member's key). So an instance can end itself
+    (a drag on mouse-up), or be told to end through an argument (a game
+    given the screen). The component's own definitions (`moves`, `pos`)
+    are the instance's state: they aren't fields of the member (nothing
+    outside can read them), and a new member begins with fresh state.
+  - Arguments: one that reads a trigger of the relation (`press.x`) is
+    computed when the member is made (or remade, by a trigger firing for
+    it), and kept: an instance keeps the event it was made by. Every other
+    argument is read live, as by a plain instance (`mouse`, and a list of
+    the other members, `[z.pos for z in zombie]`, as they were before the
+    update).
+  - Logic that exists only for a while, one of a known set, is a relation
+    of zero or one instances: an event makes it, keyed so that there is
+    at most one (`pick on button: struct(tuned_id = button.channel, ...)`,
+    for `a tuned on pick:`), and
+    `del` ends it (`del = button.channel != ch`).
+  - It is compiled as a relation's struct block (component.rey,
+    `_member_block`): the arguments that read a trigger, then the
+    component's definitions (nested instances' too) as hidden fields
+    (`%name`, which the runtime keeps apart from the member:
+    reactive.rey, `values[name + "{}"]`), then the returned fields. The
+    type checker types the member as the returned struct (the hidden
+    fields only in the relation's own block). The component's definitions
+    can't be triggered by one another (a trigger is a reactive variable)
+    nor be splits. Tests: tests/extensions/reactive_relation_instances*.rey.
+  - For now components are defined in the main file only.
+  - Code: compiler/ext/component.rey (`expand_components`, run first by
+    reactive.rey's `transform`, and by the type checker's
+    `check_module`). Tests: tests/extensions/reactive_component.rey,
+    reactive_component_err_*.rey.
+- Errors during an update: by default (contagious None, below, is on in a
+  program with reactive variables) an error doesn't stop the program: it
+  is printed with its traceback on stderr, and what failed gives a None
+  that carries the error. A definition that gets a None it doesn't allow
+  (`... ?? None`) makes the update fail as a whole: see "Errors in a
+  reactive program" and "Atomic updates" below. With
+  `--nocontagiousnone` an error ends the update instead: it is reported
+  with a traceback on stderr (the frame of the definition or statement
+  shows as `<toplevel>`), every reactive variable gets back its value
+  from before the line, and the program carries on with the next line;
+  output already printed by observers during that update stays printed.
+- Journal: `node host/run.mjs --journal=FILE prog.rey` (or `prog.wasm`)
+  appends every line of standard input to FILE (each with `\n`, synced
+  to disk before the line is applied, so nothing applied is missing from
+  it), and at the start replays FILE's lines before reading standard
+  input, so a restarted program gets back the state it had (and prints
+  again what those updates printed; `<stdin>` line numbers continue). Only
+  lines ending in `\n` are replayed: anything after the last one may be a
+  line cut short (a crash mid-write) and is removed from FILE before
+  anything is appended. If a line can't be journaled, it's cut back off
+  and the program stops (an internal error, exit status 3) without
+  applying it. Programs without reactive variables never open FILE. Code:
+  `journaled` in host/run.mjs; test: tests/journal.sh.
+- Snapshots: a line `.snapshot` on standard input (not an update: it isn't
+  journaled, nor counted in `<stdin>` line numbers) records the
+  program's state in FILE.snapshot, and the journal goes on from there:
+  a restart restores the snapshot, then replays the lines after it, so
+  it doesn't replay (nor print again) what came before. `.snapshot` may
+  be given any number of times; each replaces the snapshot before it.
+  - It doesn't hold up the updates: the journal so far is renamed to a
+    segment, FILE.<n>, a new FILE takes the lines after it, and a worker
+    thread runs the program's module again, apart (its output dropped,
+    and no files written), on the old snapshot and the segments up to n,
+    then asks it for its state, writes that to FILE.snapshot.tmp, renames
+    it to FILE.snapshot and removes those segments. Meanwhile the program
+    goes on reading and applying lines; snapshots asked for meanwhile are
+    taken in turn. When standard input ends, the program waits for the
+    snapshots asked for. A snapshot that fails is reported on stderr
+    ("run.mjs: snapshot of FILE failed: ..."), and its segments stay.
+  - On start: FILE.snapshot's state, then the segments it doesn't hold
+    (left by a crash before a snapshot was written), in order, then
+    FILE. FILE.snapshot's first line, `raisin snapshot 1 <n>`, says
+    which segments it holds: one it holds that a crash left behind is
+    ignored, and removed. So each step can be cut short, and the state is
+    the same as with one run on all the input, never restarted, and as
+    with a restart replaying the whole journal (tests/snapshot.sh checks
+    the three).
+  - The state: the program prints it, and restores it, on commands from
+    the host, lines that start with a NUL byte (the host never passes on
+    such a line of standard input: it is dropped, with a message):
+    `\0dump` prints `\0snapshot ` and the state, `\0restore <state>` puts
+    it back (`_r_command` in compiler/ext/reactive.rey, "snapshots"). The
+    state is `repr` of a dict: the reactive values (every variable, each
+    relation's members and their hidden fields), the number of input lines
+    read so far (positions count them), and what repr doesn't write: the
+    provenance of each None in the values (a path to it and its trace),
+    which lists, dicts and sets are frozen, where the runtime's own
+    marks are (a relation with no member yet), and links: a list, dict or
+    set reached in more than one place (two variables, or two members,
+    holding one list; a list that holds itself) is written once, and the
+    other places link to it, so it comes back as one, shared as before
+    (a cycle too: tests/extensions/reactive_snapshot_shared.rey). A
+    frozen one is written at each place, linked only inside itself: it
+    can't change, so sharing it makes no difference. It is read back with
+    `unrepr` (above). The rest of the runtime's state is the top level's,
+    run again on a restart, or set afresh by each update. A function
+    can't get into the state: the type checker, which run.mjs runs first
+    (there is no way around it), rejects a program that could put one in
+    a reactive variable's value ("Static types": a reactive variable's
+    value is data), and standard input gives only literals. The run time
+    doesn't look again (walking every new value cost more than the rest
+    of an update did). A value with no literal form (a function in a
+    program the checker didn't see: a .wasm file run as it is; a `time`
+    value, a proto message) fails the snapshot ("... holds a function"),
+    as does one nested more than 1000 deep. A
+    snapshot with a reactive variable the program doesn't have (the
+    program has changed) fails the restart; a variable the snapshot
+    doesn't have keeps its value from startup.
+  - Without `--journal`, `.snapshot` is refused (a message on stderr).
+  Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
+  test: tests/snapshot.sh.
+- In the REPL (host/repl.mjs), an input giving reactive variables new
+  values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
+  lines, sent as `x : struct(field = value, ...)`) is sent to the program
+  as a line of standard input. (`x = 5` is an error, "cannot assign to
+  reactive variable x".) Its values must be literals: one that isn't
+  (`acked: True if ...`) is reported as such, with its place in what
+  was typed ("sending as a reactive update to `x`, so only literals
+  allowed, not `if execution_report.clordid` etc": `notLiteral`,
+  `literalsOnly` in host/repl_core.mjs).
+  Replay keeps it in the session as an update and delivers it right after
+  the inputs it followed (see sync points below), so later inputs see the
+  new value. A failing update is not kept (with
+  contagious None, the default here, an update doesn't fail on an error:
+  the REPL shows the traceback, and the variables that couldn't be
+  computed are echoed as None). Updates don't recompile
+  anything: a session with reactive variables runs in a worker
+  (host/repl_worker.mjs) that stays alive at the end of its top level,
+  waiting for input, and the REPL just sends it the line. (After a failed
+  update that program is dropped, and the next input replays the session
+  to get a new one.) Whenever a reactive variable
+  computed from others is recomputed to a new value, the REPL prints it
+  as `name = value` (e.g. `b = 12` after `a : 2`, with `b : a + 10`), via a
+  hidden observer it adds after the definition; variables defined by
+  literals change only when assigned, which isn't echoed. An expression
+  typed at the prompt is evaluated once, like any other, even if it reads
+  reactive variables (it can't be saved in `_`, though).
+- `.snapshot` in the REPL (terminal or browser) replaces the updates at the
+  end of the session, back to the last input of code, with the state they
+  leave (a snapshot, as above), so that a replay of the session doesn't
+  run them again, and the browser's localStorage keeps the snapshot
+  instead of them. The updates before an input of code stay: that input
+  saw the state they left (`c : b * 2` read b then), which a later
+  snapshot doesn't hold; a replay restores each snapshot at the sync point
+  where those updates were. The snapshot is taken apart, in another
+  thread (host/repl_apart.mjs; in the browser, web/snapshot_worker.js),
+  by a replay of the session up to there, while what is typed meanwhile
+  runs; it then takes the place of the updates (unless an input before it
+  was edited meanwhile, or .reset), each replacing any snapshot before it
+  there, and the REPL says so ("snapshot: 3 updates replaced by the state
+  after them"). Its place in the session is shown by .history
+  (`# <input 4> snapshot: the state after 3 updates`), and an input
+  before it can no longer be edited. Code: `Session.snapshot` in
+  host/repl_core.mjs; test: tests/repl/snapshot.mjs (the state, and what
+  later inputs print, the same with or without snapshots, before and
+  after a restore from the journal; with a live program and replayed).
+- Code: compiler/ext/reactive.rey (hooks transform, imports, runtime,
+  prelude; parser.rey parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
+  - At compile time, on the AST: the checks above, then a rewrite of the
+    main module. The values live in a dict (module variable `%reactive`;
+    `%` names can't be written in source); reads of x become
+    `%reactive["x"]`; `x : e` becomes `%reactive["x"] = e` in place; each
+    definition or observing statement that reads reactive variables also
+    gets a function `%r.<n>` evaluating a copy of its expression, appended
+    right after it to `%nodes` as (name or None, function, names read), so
+    `%nodes` lists what has run so far, in source order. The last
+    statement calls `%prelude._reactive_input(..., 0)`.
+  - Sync points: each top-level statement after the first reactive
+    definition is preceded by `_reactive_input(..., L)` (L: its line),
+    which applies the input lines the host says are due before line L.
+    host/run.mjs has none due (all input comes after the top level); the
+    REPL uses them to deliver each update after the code entered before
+    it.
+  - At run time: `_reactive_input` (Starlark, in the extension's RUNTIME
+    string, added to the prelude) reads lines, parses their values (a
+    small recursive-descent parser in Starlark, `_r_value`), gives them
+    to constructors (`_r_construct`, recorded by `_r_ctor` at each
+    definition in `%rstate["ctors"]`) and propagates changes over
+    `%nodes`.
+  - Wasm and host: three primitives only the prelude sees:
+    `_read_line(before)` (host import read_line, from the host's
+    `readLine(before)`: host/run.mjs reads stdin synchronously in its
+    worker, the REPL serves the session's updates), `_eprint(s)` (stderr),
+    and `_try(f)` (host import try_call, which calls f through the
+    `reactive_call0` export inside a JS try/catch and prints the Starlark
+    error's traceback, cut to the frames inside f).
+  - Programs without reactive variables pay nothing: the imports,
+    primitives and runtime are only added when the main file has one.
+- Dialect: reactive variables work the same in starlark-go's default
+  dialect (no rebinding top-level names, no while, no top-level if/for, no
+  recursion) and with `--globalreassign` and/or `--recursion`. A reactive
+  variable is never a module variable (its definitions become
+  `%reactive["x"] = ...`), so defining one is not a top-level binding; the
+  rewrite binds each of its own top-level names once and adds no
+  top-level control flow, and the runtime (`_reactive_input` and the `_r_`
+  helpers) is in the prelude, which is always compiled with every option
+  on. The rule that nothing else binds the name holds in every mode; with a
+  plain binding first (`x = 1` then `x : 2`, or a struct block) the error
+  is "cannot define reactive variable x: x is already bound", at the
+  definition. test.sh runs tests/extensions.sh in the default dialect and
+  with `--globalreassign`.
+- Not covered: dependency cycles (impossible as written, since a variable
+  must be defined before it is read); reactive variables in loaded
+  modules; dir() at top level doesn't list reactive variables; a loop or
+  comprehension cut short by an error in an update leaves its list or
+  dict marked as being iterated (as test_catch does), so later mutations
+  of it fail.
+- Tests: tests/extensions/reactive_basic.rey (with .in input and .err
+  expected stderr; modules/reactive_mod.rey), reactive_self.rey
+  (self-reference), reactive_eof.rey, and
+  reactive_err_*.rey (compile errors). tests/extensions.sh now feeds
+  `<name>.in` as standard input, compares stderr with `<name>.err`, and
+  treats a test starting with `# error: <text>` as a compile-error test.
+  REPL updates: the end of tests/repl/session.in.
+
+## Contagious None
+
+    x = None
+    x + 1          # None
+    x.foo          # None
+    x > 1          # None
+    x == x         # None
+    abs(x)         # None
+    x or 1         # None: a None is not taken for False
+    [v for v in x] # None: nor for an empty list
+    x ?? 1         # 1: the coalescing operator replaces a None
+    x is None      # True: the test for None (x is not None: False)
+    if x: ...      # error: if: the condition is None
+    for v in x: ...  # error: for: cannot iterate over None
+    x == None      # compile error: an operation on None is always None
+    x is 1         # compile error: only None may follow is
+    None + 1       # compile error, likewise
+    provenance(x)  # [("literal", "None", "prog.rey", 1, 5)]
+
+Four things about None: an operation on it gives None instead of an
+error; it is never coerced, to False or to an empty sequence (in an
+expression that is None again, in an `if`, `while` or `for` statement an
+error), and `??` is how a program replaces it (`is None` how it tests
+for one); a None knows where it
+comes from; and in a reactive program, every error becomes such a None
+(see "Errors in a reactive program").
+
+### Errors in a reactive program
+
+Contagious None is on in every program with reactive variables, and they
+need it: compiling one with `--nocontagiousnone` is an error ("reactive
+variables need contagious None"). Without contagious None a program is
+plain Starlark. The rules below are for a reactive program.
+
+A reactive program's code runs in two ways: on startup (the top level,
+once), and in reaction to an event (a line of standard input, or, in
+the REPL, an assignment to a reactive variable: an update). Each is a
+transaction.
+
+**Explicit and unhandled Nones.** A None is *explicit* if
+
+- it is a literal `None` written in the definition itself (`x : None`,
+  `view : None if closed else "open"`, a field `note: None`; also a
+  field of a component's `return:` block, or an argument written in an
+  instance, which is substituted into its definitions); not a None that
+  reaches it another way: from a global (`NOTHING = None`, then `x :
+  NOTHING`), a parameter, or what a function returns;
+- or the definition (or the field of its struct block) allows it, by
+  ending in `?? None` (`sale : prices.get(item) ?? None`), whatever it
+  came from;
+- or it is in a lone variable (or a field of its block) and comes from
+  a relation with no member (`last : order.item`, `y : last + "!"`:
+  waiting for input, by design);
+- or it comes from a trigger that hasn't fired (`doubled : count * 2`
+  with `count on click: ...`), or didn't fire in this update.
+
+Any other None is *unhandled*: one that came from an error, or that was
+passed along (`{}.get(k)`, a function that returns None, a field of a
+relation that reads an empty relation).
+
+**The rules.**
+
+1. Every Starlark error becomes a None, on startup and in reaction to
+   an event.
+2. A transaction fails if, when it ends, an unhandled None would remain
+   in a reactive variable or a relation's member (a field, a nested
+   block's field), in a global (on startup: globals are frozen after
+   it), or given to `write_file`.
+3. So a None that lasts past its transaction is an explicit one.
+4. A lone reactive variable may hold an explicit None; so may a field of
+   a relation's member, but never the member itself (a relation has no
+   member rather than a None one).
+
+**An example.**
+
+    def ratio(a, b):
+        return a // b            # line 2
+
+    n : 4
+    half : ratio(100, n)         # line 5
+    safe : ratio(100, n) ?? 0
+    print("half is", half)
+
+Sending `n : 0` on standard input prints, on stderr,
+
+    Traceback (most recent call last):
+      prog.rey:5:13: in <toplevel>
+      prog.rey:2:14: in ratio
+    Error: floored division by zero
+
+and nothing on stdout: `half` gets the error's None, which its definition
+doesn't make explicit, so the update fails as a whole: every reactive
+variable keeps its value (`n` is still 4), and `half_error` gets a member
+that says why (see "Atomic updates" below). The program then waits for
+the next line, and `n : 5` prints `half is 20`. `safe` got the same
+error, but `??` replaced its None: had `half` been defined as `ratio(100,
+n) ?? None`, the update would stand, `half is None` would be printed, and
+nothing would be reported.
+
+- What: every Starlark error: a division by zero, an index out of range,
+  a key not in a dict, a wrong type, a missing field or method, a wrong
+  number of arguments, a failed unpacking, a frozen value, `fail(...)`,
+  too deep a recursion.
+- What it becomes: the smallest thing around the error that can be
+  given a value gets None, and the computation goes on from there, with
+  the None contagious as ever:
+  - an operator, an index, a slice, a field, a builtin call: that
+    expression is None (`100 // n` above);
+  - anything else in a function (a statement: an unpacking, an
+    assignment to a frozen list, `fail`): the call of that function is
+    None;
+  - anything else in a definition: its value is None; in a relation's
+    condition: there is no member (the condition failed as a whole).
+  - An error in a statement of the top level or of an observer (a
+    top-level expression statement), such as `if` or `for` on a None,
+    has no value to become: it fails the transaction as an error, with
+    its traceback.
+- When it is reported: only when its None is rejected, at the end of
+  the transaction, with the same traceback as if it had ended the
+  program (where the error happened). An error whose None is replaced
+  (`??`), dropped (an observer's value, `print`'s argument, a value a
+  function doesn't return), or allowed (`?? None`) isn't reported at
+  all. The runtime's host keeps each error's traceback until the
+  transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
+- `print` is for diagnostics: it prints what it is given, a None as
+  `None`, and never fails a transaction or undoes one. A file written
+  with `write_file` is an effect: it is written only once the
+  transaction succeeds (the host holds it till then), dropped if it
+  fails, and an unhandled None given to `write_file` fails it
+  (`_r_write_file`, in the main module).
+- Startup: the top level runs as written, with every error turned into a
+  None (rule 1). At its end, an unhandled None in a reactive variable
+  (`sale : struct(n = 1) if phase == "POS" else sale` before a sale: it
+  reads its own previous value, and there is none), in a global the
+  main module assigns at top level (one whose assignment doesn't say
+  `?? None`; a literal None written in a top-level statement that
+  assigns or changes it, `g = ...`, `g[k] = ...`, `g.append(...)`, is
+  explicit, as in a definition), or given to `write_file` makes startup
+  fail: each is
+  reported (`prog.rey:8: startup failed: sale would be None: it reads
+  its own previous value, and there is none on startup`; an error's
+  traceback), with the way its None went (see "The way a None went"
+  below), what was printed stays printed, the files written are
+  dropped, and the program ends with exit status 1. In the REPL, the
+  input is refused. Code: reactive.rey (`_r_start`, `_r_init`,
+  `_r_globals`, `_r_startup`); tests:
+  tests/extensions/reactive_startup_fail.rey, reactive_explicit.rey.
+- Atomic updates: an update (a line of standard input, or a
+  redefinition with `--globalreassign`) applies as a whole or not at all.
+  If a variable gets an unhandled None, or a field of its struct block
+  does (a nested block's too), the update stops there and is undone:
+  every reactive variable gets back the value it had before the line,
+  the line included (an input that leads to such a None is rejected),
+  and the files written are dropped. The variable's relation of errors,
+  `<name>_error`, then gets a member for that None, as an update of its
+  own (which recomputes what reads it); see "Errors" under relations:
+  every reactive variable has one. So a variable never holds an
+  unhandled None, and what reads it can count on that (the type checker
+  does: "Fallible operations" under "Static types"). (If the update of
+  the errors fails as well, it is reported on stderr and nothing more is
+  done.) An update in which every None is explicit stands, whatever
+  errors made them.
+  - Observers run once an update has succeeded, each once, in source
+    order, with the values the update left; an update that fails runs
+    none (the error update runs those that read the relations of errors).
+  - `x ?? None` is x itself, its None and where it comes from included:
+    it only says that x may be None.
+  - A relation that must wait for another (no shipment until there is a
+    fill) does so by deleting its member until then (`del: (fill.qty ??
+    0) <= 0`), which adds no member, rather than with a None, which
+    would reject what triggers it.
+
+  Code: ext/reactive.rey (`_r_transact`, `_r_bad`, `_r_reject`,
+  `_r_explicit`, `_r_init`, `_nullable`), ext/none.rey (`??`). Tests:
+  tests/extensions/none_reactive.rey, none_reactive_errors.rey,
+  none_reactive_relation.rey, reactive_relation_keyed.rey,
+  reactive_explicit.rey.
+- The original error, for the programmer, in two places:
+  - on stderr, when its None is rejected (above);
+  - in the None: its trace starts with the entry
+    `("error", message, file, line, col)`: the error's message, and the
+    file, line and column of the innermost frame of that traceback, i.e.
+    where it happened. So `provenance(half)` above is
+    `[("error", "floored division by zero", "prog.rey", 2, 14),
+    ("function", "ratio", "prog.rey", 2, 5), ("reactive", "half",
+    "prog.rey", 5, 8)]`: what went wrong and where, then how the None got
+    here. A program can act on it:
+
+        cause : [e for e in provenance(half) if e[0] == "error"]
+        print("half failed:", cause[0][1]) if cause else None
+
+- What can still stop it: a startup that fails; an internal error (a
+  Wasm trap, such as the engine's own stack overflowing: exit status 3);
+  the end of standard input, which is how it ends normally. A line of
+  input that isn't valid (syntax, an unknown variable) is reported and
+  ignored, as before.
+- Left as it was by an error: output already printed; changes already
+  made to mutable reactive values (a list appended to before the error);
+  and a `for` loop cut short by an error leaves the list or dict it was
+  over marked as being iterated, so later changes to that value fail
+  (and give None).
+- Not covered yet: the globals of loaded modules (an error while one
+  runs, on startup, becomes a None too, but a None left in its globals
+  isn't checked), and `write_file` called from a loaded module (it isn't
+  held, nor checked for a None).
+
+### The rest
+
+- Activation: on by default in a program with reactive variables (above),
+  off in any other. The compiler options `--contagiousnone` and
+  `--nocontagiousnone` (compiler/main.rey, host/run.mjs, host/repl.mjs; a
+  checkbox in the browser REPL) turn it on or off whatever the program
+  has; host/repl.mjs passes `--contagiousnone` unless given
+  `--nocontagiousnone`. It applies to the whole program: the main file and the modules it
+  loads. Off, None is starlark-go's and `provenance` is undefined.
+- Contagion: the result of an operation with a None operand is that None
+  (the first one, left to right; the operands are all evaluated, and the
+  operation itself isn't done). No operation on None stops the program.
+  - Operations: the binary operators (arithmetic, `%`, bitwise,
+    comparisons, `in`, `not in`), the unary ones (`-`, `+`, `~`, `not`),
+    `x.name`, `x[i]`, `x[i:j:k]` (x or a bound that is written), a call
+    `x(...)` or `x.method(...)` of None, `f(*x)` and `f(**x)`, and a call
+    of a builtin function or method with a None argument: `abs(x)`,
+    `len(x)`, `str(x)`, `type(x)`, `bool(x)`, `"a,b".split(x)`,
+    `",".join(x)` are all None, and the builtin isn't called.
+  - `==` and `!=` are operations like the others: `x == x`, `x == y`
+    and `x != 1` are None when x is. There is no exception for `None`
+    written out: see the next point.
+  - None written out as an operand is a compile error. Such an operation
+    would be None wherever it runs, whatever the program does, so it is a
+    mistake, most often a test for None that can't work: `print(x ==
+    None)` on line 3 fails with `prog.rey:3:12: == None: an operation on
+    None is always None (contagious None)` (the position is the
+    `None`'s). All of the
+    operations above are checked: `None + 1`, `x != None`, `x in None`,
+    `-None`, `not None`, `None.foo`, `None[0]`, `x[None]`, `x[None:]`,
+    `None()`, `None.upper()`, `f(*None)`, `f(**None)`, a builtin function
+    or method given a `None` it doesn't just store (`len(None)`,
+    `"a b".split(None)`, `d.get(None)`), and the statements below: `for v
+    in None` (a comprehension's too), `a, b = None`, `y += None`,
+    `None[i] = v`; and the tests of a None's truth: `None or 1`, `None
+    and 1`, `a if None else b`, a comprehension's `if None`, and the
+    statements `if None:` and `while None:` (these two and `for v in
+    None:` would fail rather than be None: "it is always an error"). Only
+    the literal is checked, and only as a direct
+    operand: a variable that holds None (`x == x`), and a None inside
+    something (`[None][0] + 1`, `x == [None]`) are computed, to None, as
+    ever. None written anywhere else is fine: `x = None`, `return None`,
+    `[None]`, `{k: None}`, a default `v = None`, `f(None)` for a def,
+    `x or None`, `a if c else None`, `None ?? 1`, `x is None`, and the
+    arguments a builtin only stores (`l.append(None)`, `d.get(k, None)`).
+  - No coercion: a None is never taken for False, nor for an empty
+    sequence. Where an expression tests a value's truth or iterates over
+    it, and it is None, the expression is that None:
+    - `x or y` and `x and y` are x when x is None (y isn't evaluated);
+      `a if x else b` is x when x is None (neither a nor b is
+      evaluated). `0 or x` and `a if c else x` just give x, as ever.
+    - A comprehension whose iterable is None is that None, as `list(x)`
+      is: `[v for v in x]`, `{k: 1 for k in x}`. So is one that meets a
+      None further in, in the iterable of an inner `for` or in an `if`
+      condition (`[y for x in xs for y in x]` with a None among xs, `[v
+      for v in vs if v > limit]` with limit None): the first one met.
+      The comprehension isn't cut short for it: the loops run to their
+      end (a None iterable as an empty one, a None condition as false),
+      and then the result is the None instead of the list.
+
+    In a statement there is no value to be None, so it is an error:
+    `if x:` and `while x:` fail with `if: the condition is None` (`while:
+    ...`) when the condition is None, which every condition computed from
+    a None is (`if x > 1:`, `if not x:`), and `for v in x:` fails with
+    `for: cannot iterate over None`. They are errors like any other: with
+    a traceback, ending the program, or, during a reactive program's
+    updates, becoming a None that carries the error (above).
+  - `??` replaces a None: `x ?? y` is y if x is None, else x (see "The
+    coalescing operator" below). So `x ?? default`, `if x ?? False:`,
+    `for v in x ?? []:`, `[v for v in x] ?? []`, `(a.b.c + 1) ?? 0`.
+  - Telling a None, then: `x is None` and `x is not None` (below), `x ??
+    default` for a value, or by what it does: everything computed from it
+    is None, its type too, so `type(x) ?? "NoneType"` names the type of
+    anything. `provenance(x)` says where a None comes from.
+  - `x is None` is True if x is None, else False, and `x is not None` the
+    opposite: a test, not an operation, so it is a bool even when x is
+    None (`(x + 1) is None` is True when x is None), in every program,
+    with contagious None or without. Only `None` or `not None` may follow
+    `is`: `x is 1`, `x is y`, `x is (None)` and `x is None + 1` don't
+    compile ("is must be followed by None or not None"), so `is` never
+    compares identities, and a None held in a variable can't be compared
+    with (`x == missing` is None when missing is). `is` and `is not` are
+    comparisons: they bind as `==` does and don't chain (`x is None ==
+    True` is an error). An unfired trigger, a relation with no member for
+    the update, and in a self-referencing definition the variable with no
+    previous value (the identity) are None to it, as to `??`: `new:
+    arrival is not None` (tests/frp/c07_zombies.rey), `log: [] if log is
+    None else log + [x]`. The type checker narrows on it, as on `x ==
+    None` without contagious None: `if v is not None: return v + 1` takes
+    v as an int there (and an unannotated v as `int | None`). Code:
+    parser.rey (`parse_binop_expr`), ext/none.rey (`_is_test`),
+    ext/reactive.rey (`_r_is_none`), typecheck/infer.rey; tests:
+    tests/extensions/none_is*.rey, none_err_is_*.rey,
+    reactive_is_none.rey, tests/types/is_none.rey.
+  - Storing, printing or passing a None is no operation: `[x]`, `{k: x}`,
+    `y = x`, and calling a def (or lambda) with it: the function runs,
+    and what its body does with the None follows these rules. The same
+    for the arguments a builtin only stores, prints or gives back:
+    `print(x)` prints None, `l.append(x)`, `l.insert(i, x)`, `s.add(x)`,
+    `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`,
+    `getattr(o, name, x)`, `struct(a = x)`, `dict(a = x)`,
+    `d.update(a = x)`, `fail(x)` (which fails, as asked) and
+    `provenance(x)` (`TOLERANT` in none.rey). Through a value
+    (`f = abs; f(x)`, `m = l.append; m(x)`) it is the same, decided when
+    the call happens: a builtin isn't called, a def is.
+  - Other statements: `a, b = x` gives each target that None; `x[i] = v` and
+    `x.name = v` do nothing when x is None, nor does `l[x] = v` (but
+    `d[x] = v` stores under the key None, in a dict); `y += x` makes y
+    None.
+- Comparisons look inside: a comparison written in the program (`==`,
+  `!=`, `<`, `<=`, `>`, `>=`, `in`, `not in`) that meets a None among
+  the elements of its operands, at any depth, is that None, exactly as if
+  the None were an operand: `[x] == [None]`, `[x] == [y]`,
+  `(1, x) != (1, 2)`, `1 in [x, 1]` and `{"a": [x]} == {"a": [1]}` are
+  all None when x is. So Nones are never equal to anything in a
+  comparison, however they are wrapped. A comparison that
+  ends before reaching the None is as ever (`[1, x] == [2, x]` is False,
+  `1 in [1, x]` True). (The runtime's rt_eq_d and rt_lt_d throw the None
+  they meet while the global `none_strict` is set, which it is only
+  around such a comparison; the comparison's `try` catches it.)
+- None further in: a None inside a container handed to a builtin or an
+  operator doesn't stop the program either, in any program with
+  contagious None, startup included. `sorted([1, None])`,
+  `max(l)`, `",".join(["a", None])`, `"%d" % (None,)`, `[None] < [1]`,
+  `abs(*[None])`, also through a value (`f = sorted; f(l)`): what would
+  fail because of the None gives None instead (false, in a condition),
+  silently; the None carries the error it replaced (`"error"`, below).
+  The builtin does run, up to the failure: a callback (`key = f`) may
+  have been called, and a list it was changing may be half changed.
+- Provenance: `provenance(v)` returns what a None passed through, oldest
+  first, as a list of tuples `(kind, id, file, line, col)`; `[]` for
+  anything that isn't None. The column counts from 1 (0 where it isn't
+  known: a None the runtime makes with no place of its own); for an
+  expression it is where the expression starts, as in tracebacks for an
+  error (where they point at an operator: `a // b`, at `//`). The kinds:
+  - `"literal"`, id `"None"`: where it was written (`<stdin>`, the
+    input line and the column, on a reactive program's standard input);
+  - `"function"`, id the function's name (`"lambda"` for a lambda): the
+    line of the `return` it left by; for a function that returns nothing,
+    which is where a None starts, the line of the bare `return`, or of the
+    `def` if it ran off the end;
+  - `"builtin"`, id the builtin function's or method's name: the line of
+    the call that returned it (`d.get(k)` with no such key, `l.append(1)`,
+    or a None that was stored and is given back);
+  - `"error"`, id the error's message: an error that was turned into
+    this None, with the file and line where it happened (the innermost
+    frame of its traceback). It is the first entry of the trace: the
+    None starts there. See "Errors in a reactive program" above, and
+    "None further in";
+  - `"op"`, id the operation: one that the None made None, contagion
+    (`x + 1`), where the operation is, as tracebacks point: a binary or
+    unary operator (`"+"`, `"not"`), at it; a field (`".qty"`), at its
+    `.`; an index or slice (`"[]"`, `"[:]"`), at its `[`; `"and"`,
+    `"or"`; a conditional (`"if-else"`), at its `if`; a comprehension
+    over None or with a None condition (`"comprehension"`); a builtin
+    not called because an argument is None (`"len()"`), a method of
+    None (`".upper()"`) and a call of None (`"call"`), at the `(`; an
+    augmented assignment (`"+="`). Added only where a None comes out, so
+    other values pay nothing (ext/none.rey: `_spread`, `_passed`);
+  - `"relation"`, id a relation: read in a definition while it had no
+    member for the update (it was empty, or no member matched the key;
+    see "No member" under relations), where the read is (`replace` in
+    `replace.acked`);
+  - `"reactive"`, id the reactive variable: the line of its definition,
+    each time it is computed to None; for a field of a struct block,
+    `"order.cost"` and where the field's value starts; and file
+    `<stdin>` with the input line and the value's column, when it is
+    assigned there.
+
+  For example, with `return x * 2` in `double` on line 6, `price :
+  prices.get(item)` on line 13 and `total : double(price) * qty` on line
+  14, `provenance(total)` is `[("builtin", "get", "prog.rey", 13, 9),
+  ("reactive", "price", "prog.rey", 13, 9), ("op", "*", "prog.rey", 6,
+  14), ("function", "double", "prog.rey", 6, 5), ("op", "*",
+  "prog.rey", 14, 23), ("reactive", "total", "prog.rey", 14, 9)]`.
+  Each entry is listed once, where the None first passed:
+  a None going round a loop, or a reactive variable recomputed from
+  itself, doesn't grow. A None from elsewhere (inside the prelude, say a
+  missing optional result) has an empty trace until it passes through
+  something.
+- With reactive variables: a None doesn't fail an update, and nor does
+  an error (above); the None flows
+  through the definitions and observers that read it.
+  On standard input a value is a literal (no expressions), so `qty :
+  None` gives qty a None (provenance: `("literal", "None", "<stdin>",
+  line, col)`), which fails the update unless qty's definition allows it, and
+  `qty : None + 1` is a bad line.
+  A variable recomputed to a None that came another way than the one it
+  held counts as changed, so what reads it is recomputed and holds the
+  current trace. In a self-referencing definition (`total : total + n`)
+  None wins over the identity.
+- Code: compiler/ext/none.rey.
+  - transform decides whether it is on, then marks the ASTs of the
+    user's modules: return values and lambda bodies (they pass through
+    the function), an added `return` at the end of each def, the values
+    reactive.rey notes as a variable's (`defines`), loops' iterables
+    and the conditions of `if`, `while` and comprehensions (`%iter`,
+    `%must`).
+  - The hooks expr, cond, assign and stmt (new hook points, called for
+    every expression, condition, assignment and statement) put the test
+    in front of each operation: the operands are evaluated into Wasm
+    locals and tested with `ref.test`, and codegen compiles the operation
+    itself from a copy of the node whose operands read those locals. So
+    the core's code, errors and positions are unchanged, and a program
+    whose values are never None prints exactly what it does without the
+    extension. The prelude is compiled as ever, so builtins written in
+    Starlark keep their meaning; the tests are in the callers.
+  - No coercion: the expr hook compiles `and`, `or` and `if`-`else` with
+    a test of the first operand (the condition) in front, as for any
+    operation. A marked condition is compiled as a value by the cond hook
+    and a marked iterable by the expr hook, which then fail (`rt_fail`,
+    at the condition or iterable) in a statement, or, in a comprehension,
+    store the None in a local of that comprehension, null when it starts,
+    which replaces the result at the end if it isn't null. (Leaving the
+    loops at once would skip the bookkeeping that ends an iteration over
+    a list; so they run on.) The failures' messages don't mention
+    `NoneType`, so outside updates they aren't caught (below).
+  - The same hooks report None written out as an operand (`_block`, at
+    each place a test would go in front of the operand), so the check is
+    exactly as wide as the contagion; `_r_none_ops` in reactive.rey does
+    it for a line of standard input, when the line is parsed.
+  - A None is a `$NoneType {via, prev}` struct: `via` the entry it last
+    passed through, `prev` the None it was before. The plain None, the
+    only one when the extension is off, has neither; so the core's "is
+    None" is a type test now rather than `ref.eq` with the global, and
+    all Nones are equal to each other in the prelude and inside
+    containers. `rt_none_via(v, entry)` makes the new None; entries and
+    the Nones that start at a place are created once, in globals.
+  - Catching: each operation (operators, index, slice, field), builtin
+    call, call of a def and call through a value in the user's modules
+    runs in a Wasm `try` (`_protect`), with the global `catch_depth`
+    raised. While it is, `rt_fail_ex`, where every runtime error ends
+    up, doesn't end the program if the message mentions `NoneType` (as
+    every error about a None does) or if the global `catch_all` is set:
+    it asks the host for the place (host import `caught`, which maps the
+    stack to source positions as for a traceback, and prints the
+    traceback if `catch_all`), and throws `("error", message, file,
+    line)` (exception tag `$caught`). The `catch` makes the None from
+    it, and puts back the call depth and the iteration counts of the
+    arguments (a builtin cut out of a loop over a list would leave it
+    unchangeable). `catch_all` is set by `rt_none_try` (the prelude's
+    `_n_try`), which the reactive runtime uses to evaluate each input
+    expression, definition and observer of an update, and which is the
+    outermost `try`: what no inner one caught makes that whole
+    evaluation None. Outside a `try`, and for other messages when
+    `catch_all` isn't set, errors and their tracebacks are as ever. The
+    encoder (lib/wasm.rey) gained tags and `try`/`catch`/`throw` (the
+    legacy exception-handling opcodes, which Node 22 and current
+    browsers run).
+  - Calls through values ask `rt_none_skip` whether the callee is a
+    builtin given a None it doesn't just store. The reactive runtime's
+    runtime calls the prelude's `_n_none`, `_n_skip`, `_n_tag`,
+    `_n_changed`, `_n_try` and `_n_try_at`, which do nothing when the
+    extension is off.
+- Not covered:
+  - The compile error for a builtin method's `None` argument needs the
+    method to be sure: in a program with structs, `s.split(None)` is
+    reported only when `s` is written as a string, list, tuple or dict
+    (a struct may have a field `split` holding a def, which takes None
+    as any argument). A call through a value (`f = abs; f(None)`) is
+    never reported: what `f` is is known when it is called.
+  - Nones are equal to each other only where the program doesn't
+    compare: as dict keys and set elements (a dict has one key None;
+    reading it, `d[x]` or `d.get(x)`, is an operation on None, so None
+    all the same), and inside builtins (`[x].count(None)` is a
+    call with a None argument, so None, but `sorted` and the like treat
+    two Nones as equal).
+  - Outside updates, errors that aren't None's doing are errors still,
+    also when a None is around: `sorted([1, "a", None])` may fail on
+    `int < string`, and `[1, 2].index(x)` with x None is "value not in
+    list".
+  - An error for a None condition or iterable replaces the None: the
+    None that the failing call becomes during an update carries the
+    error (`if: the condition is None`, and where), not the trace of the
+    None that was tested.
+  - Arguments for which starlark-go reads None as "not given"
+    (`s.split(None)`, `s.find(t, None)`, a slice bound) are operations
+    here: the result is None.
+  - A builtin's result gets a `"builtin"` entry only when it is called by
+    name (`d.get(k)`, `len(x)`), not through a value.
+  - The type checker (below) knows nothing of it.
+  - Programs compiled without it pay one thing: None is tested by type.
+    With it, each operation tests its operands, and a function's None
+    result allocates a small struct the first time it leaves by a given
+    `return`.
+- Tests: tests/extensions/none_basic.rey (contagion),
+  none_provenance.rey (+ modules/none_mod.rey), none_reactive.rey
+  (the default, with reactive variables and standard input),
+  none_nested.rey (None inside containers), none_reactive_errors.rey
+  (errors during updates, with their tracebacks in the .err file),
+  none_reactive_off.rey (`--nocontagiousnone`), none_err_provenance.rey,
+  none_err_literal_*.rey (None written out as an operand: the compile
+  errors), coalesce.rey (`??` without contagious None);
+  tests take the options from `# option:contagiousnone` /
+  `# option:nocontagiousnone` lines.
+
+## The coalescing operator `??`
+
+    x ?? y         # y if x is None, else x
+
+- `x ?? y` evaluates x; if it is None, the result is y, which is
+  evaluated only then; else it is x, whatever x is (`0 ?? 1` is 0, `""
+  ?? "a"` is `""`: only None is replaced, unlike `x or y`).
+- It binds less tightly than every other binary operator, `or` included,
+  and more tightly than `if`-`else` and `lambda`; it groups from the
+  left. So `a.b ?? c + 1` is `a.b ?? (c + 1)`, `x ?? 0 or 5` is `x ?? (0
+  or 5)`, `not x ?? y` is `(not x) ?? y`, `a ?? b ?? c` is the first
+  that isn't None (or c), and `a ?? b if c else d` is `(a ?? b) if c
+  else d`.
+- It is there in every program, with or without contagious None. With
+  it, `??` is what ends a contagion: the left operand may be any
+  expression that came out None, `(x.price * qty) ?? 0`, `[v for v in
+  xs] ?? []`, `if ready ?? False:`. `None ?? y` compiles (it is y), and
+  a None that `??` replaces leaves no trace in the result.
+- Also in the type checker: for x a `T | None`, `x ?? y` is a `T` if y is
+  (as `x or y` is typed, but without narrowing).
+- There is no `??=`.
+- In a reactive definition of only `??` between lone reactive variables,
+  `x : a ?? b`, it is a merge of events: see "Merges" under "Reactive
+  variables".
+- The type checker requires parentheses where `??` is mixed with any
+  other binary operator, or `not` (`x ?? 0 or 5`, `x ?? 1 == 1`,
+  `x ?? 0 + 1`; write `(x ?? 0) + 1` or `x ?? (0 + 1)`): see
+  [PRECEDENCE.md](PRECEDENCE.md).
+- Code: the lexer's token `??`, the parser's lowest precedence level
+  (`PREC` in parser.rey: a `binop` node with op `"??"`), and the expr
+  hook of compiler/ext/none.rey, which compiles it in every module,
+  whether or not contagious None is on: the left operand into a local, a
+  type test, and the right operand in the branch. `_r_pcoal` and
+  `"coal"` nodes in reactive.rey's input expressions; `_infer_binop` in
+  typecheck/infer.rey.
+- Tests: tests/extensions/coalesce.rey, none_basic.rey,
+  tests/parser_test.rey.
+
+## Static types
+
+    node host/typecheck.mjs prog.rey          # check; writes prog.reyt
+    node host/typecheck.mjs --print prog.rey  # ... or prints the types
+
+A type checker for Starlark programs: it infers the type of every
+variable and function of `prog.rey` without any annotation, reports the
+places where the types don't fit, and writes what it inferred to
+`prog.reyt`. The programmer may state types in a third file,
+`prog.reytx`: the program is then checked against them. The program
+itself is never touched (it stays plain Starlark that starlark-go runs),
+and the compiler doesn't use the types. Checking is a separate step,
+optional but for a program with reactive variables, for which it is
+mandatory, as contagious None is: the run time relies on what the
+checker proves, that a reactive variable's value is data (below: "A
+reactive variable's value is data") and that nothing that updates run
+mutates a reactive variable's value in place ("Mutation", under
+"Reactive variables"), and doesn't check it again. `node host/run.mjs`
+checks such a program before running it, and doesn't run it if it has
+type errors (it prints them, then "run.mjs: not run: it has type
+errors", exit status 1); a check that passed is cached next to the
+program's compiled Wasm (host/check.mjs). raisinserve checks the program
+it serves the same way, with its templates' forms and its descriptor
+set ("Serving reactive programs"; run.mjs's `--forms=DIR`), and the REPL
+checks every input of a session with reactive variables (whatever
+`.check` says). A `.wasm` file is run as it is: tests of what the run
+time does with a program that has type errors (its backstops: freezing,
+the snapshot's own check) run its compiled Wasm
+(tests/extensions/*.rey with a line `# option:unchecked`;
+tests/wasm_of.mjs).
+
+    # inventory.rey
+    def restock(item, n):
+        return item + struct(qty = item.qty + n)
+
+    def value(items):
+        total = 0.0
+        for it in items:
+            total += it.qty * it.price
+        return total
+
+    def column(table, field):
+        return [getattr(row, field) for row in table]
+
+    stock = [
+        struct(name = "bolt", qty = 100, price = 0.25),
+        struct(name = "nut", qty = 250, price = 0.1),
+    ]
+    worth = value(stock)
+    names = column(stock, "name")
+    more = restock(stock[0], 50)
+
+    # inventory.reyt, as inferred
+    def restock[T: Add[U, V], U, V, **R](item: struct[qty: T, **R], n: U) -> struct[qty: V, **R]
+    def value[T: Iterable[struct[qty: U, price: V, **R]], U: Mul[V, float], V, **R](items: T) -> float:
+        total: float
+        it: struct[qty: U, price: V, **R]
+    def column[T: Iterable[struct[L: U, **R]], L: str, U, **R](table: T, field: L) -> list[U]
+    stock: list[struct[name: str, qty: int, price: float]]
+    worth: float
+    names: list[str]
+    more: struct[qty: int, name: str, price: float]
+
+    # inventory.reytx, optional: what the programmer wants them to be
+    type Item = struct[name: str, qty: int, price: float]
+    def value(items: list[Item]) -> float
+    stock: list[Item]
+
+With that `.reytx` file, `value` is `(items: list[struct[name: str, qty:
+int, price: float]]) -> float` in the `.reyt` file, and its body and
+every call are checked against that. A mistake such as `column(stock,
+"prise")` is reported as
+
+    inventory.rey:20:24: error: argument 'field' of column(): expected struct[prise: _, ...], got struct[name: str, qty: int, price: float]: no field 'prise' (did you mean 'price'?)
+       20 | prices = column(stock, "prise")
+          |                        ^
+    inventory.rey:11:44: note: required here (comprehension over it)
+       11 |     return [getattr(row, field) for row in table]
+          |                                            ^
+    inventory.rey:11:26: note: field 'prise' comes from here (field name of getattr())
+       11 |     return [getattr(row, field) for row in table]
+          |                          ^
+
+### The type system
+
+Hindley-Milner inference (unification, let-polymorphism for `def`s), with
+the record calculus of Adam Paszke and Ningning Xie, "Infix-Extensible
+Record Types for Tabular Data" (TyDe '23), for structs; Max Bernstein's
+"Adding row polymorphism to Damas-Hindley-Milner" is a gentler
+introduction to rows. Subtyping is not part of it: there are no union
+types (but see None below) and no classes; types are structural.
+
+- **Basic types**: `int float str bytes bool None`, `list[T]`, `dict[K,
+  V]`, `set[T]`, `range`, tuples `tuple[A, B]` (`tuple[()]`, and `tuple[T,
+  ...]` for any length) and functions `(A, name: B = ..., *args: C) -> R`.
+  A variable has one type in its scope, a list one element type, and so
+  on: `[1, "a"]`, or `x = 1` followed by `x = "s"`, are errors.
+- **Structs are records over rows**: `struct(x = 1, y = "a")` is a
+  `struct[x: int, y: str]`, and the order of fields with different names
+  doesn't matter. A function that reads `p.x` takes any struct with a field
+  `x`: its parameter is `struct[x: T, **R]`, where the *row variable* `R`
+  stands for the other fields, whatever they are, and comes back in the
+  result if the struct does (`restock` above): row polymorphism.
+  - *Concatenation, anywhere*: `a + b` is the struct of the fields of both
+    (starlark-go's struct `+`), and its type is the rows of both, `b`'s
+    first: `r + struct(tag = "t")` is `struct[tag: str, **R]`, and
+    `struct(id = 0) + r` is `struct[**R, id: int]`, a row variable
+    *before* a field (the paper's infix extension). Fields move past
+    fields of other names, never past a row variable.
+  - *Scoped labels*: where two fields have the same name, the first is the
+    one the struct has: in `a + b`, `b`'s. So `(point + struct(x =
+    "one")).x` is a `str`. And `(struct(id = 0) + r).id` is an error: `r`
+    may have an `id` of its own, of another type (the paper rejects it
+    likewise; the message says so). Unlike the paper, a shadowed field is
+    dropped from the type: Starlark has no way to remove a field, so it
+    can never be seen again. `struct[x: str, x: int]` is `struct[x: str]`.
+  - *Field names are values* (first-class labels): a string literal has
+    type `Literal["name"]` where a field name is wanted, and `getattr(r,
+    field)` with a `field` that is a variable gives `field` the type `L`,
+    a field name parameter, and `r` the type `struct[L: T, **R]`
+    (`column` above). `getattr(r, "name")` is `r.name`; with a string
+    that is not known (or a default: `getattr(r, name, d)`), the result
+    is `Any`. `hasattr` tells the checker nothing.
+  - The paper's first-class rows (records of labels, to project or
+    remove several fields at once) have no counterpart in Starlark.
+- **None**: a value that may be None has type `T | None`, and a `T` is
+  accepted where a `T | None` is wanted, but not the other way round: it
+  must be tested first. A variable assigned `None` somewhere, a parameter
+  with default `None`, a function that returns a value on some paths and
+  nothing on others, `d.get(k)`, and anything compared with `None` are
+  optional. Tests narrow: after `if x != None:`, `if x:`, `x != None and
+  ...`, `x if x else ...`, an early `if x == None: return` (or `fail`,
+  `break`, `continue`), or an assignment of a non-None value, `x` is a
+  `T`. Only variables are narrowed (not `p.x`), and only by these forms.
+  (With contagious None, below, comparing with None is an error instead,
+  and `x or y` doesn't drop x's None.)
+- **Fallible operations** (with contagious None: on in a program with
+  reactive variables, else as `--contagiousnone` / `--nocontagiousnone`
+  say, which the REPL passes from its dialect): an operation that can fail
+  on values of the right types gives None there, so its type is `T |
+  None`: `/`, `//` and `%` (unless by a nonzero number written out, or
+  `%` formatting of a string written out), `<<` and `>>` (unless by a
+  count from 0 to 511 written out), and their augmented assignments
+  (`n //= k`); indexing (but not a tuple by
+  an int written out, nor a *record* by a key or index written out that
+  it has: a variable bound once, to a dict or list literal, that nothing
+  calls `.pop`, `.remove` or `.clear` on and that is only ever indexed or
+  has a method called on it (not passed on, returned or aliased), as in
+  `state = {"n": 0}` shared by closures, Starlark having no `nonlocal`),
+  `int` and `float` of a string (not one written out), `int` of a float,
+  `ord` (but of a one-character string written out), `chr` (but of an
+  int written out), `.split` and `.rsplit` by a separator that may be
+  empty (one not written out), `range` with a step that may be 0,
+  unpacking a list (or other sequence that isn't a tuple: it may have
+  another length),
+  `.index`, `.rindex`, `.remove`, `.pop` (without a default), `.popitem`,
+  `.partition` and `.rpartition` by a separator that may be empty,
+  `.format` of a format not written out, a slice by a step that may be 0
+  (not written out), `bytes` of anything but a string, `int` by a base not
+  written out, `%` formatting with a format written out of values whose
+  types aren't known (a `%d`'s value not known yet must be a number,
+  `(int, float)`), `.startswith` and `.endswith` by a prefix whose type
+  isn't known, `read_file`, `getattr` without a default, `min` and `max`
+  of one sequence, and `fail`. So
+  `def f(a, b): return a / b` is `-> V | None`, and so is what calls it.
+  What is written out is checked instead, as a type error, since it fails
+  whatever the values are: `int("zz")`, `int("12", 2)`, `float("1e")`,
+  `chr(1114112)`, a `.format` whose fields the arguments can't fill or
+  that uses what starlark-go's doesn't (`{:d}`, `{a.b}`), a `%` format
+  with another number of values than conversions, a value of the wrong
+  type (`"%d" % "x"`), a key its dict written out lacks, a conversion
+  that doesn't exist; and so is a prefix of `.startswith` that is neither
+  a string nor a tuple of them, and, with contagious None, `hash` of what
+  isn't hashable. (Not covered: `float` of an int beyond about 1.8e308,
+  and an int that large in arithmetic with floats. Marking every int to
+  float conversion would make all of them `| None`, for ints no program
+  is likely to have.)
+  Operations on a `T | None` are then allowed and give `T | None` too
+  (None is contagious): so do `x or y`, `x and y`, `not x`, `a if x else
+  b` and comparisons, as None is never taken for False, and only `x ?? y`
+  gives back a `T`. Comparing with None written out (`x == None`, `x !=
+  None`) is an error, as the compiler has it. A comparison of a value
+  whose type is only found out later to be optional is `bool | None` all
+  the same, and so is one that meets a None inside its operands, as
+  the runtime's look inside (`[x] == [1]`, `(1, x) != (1, 2)`, `1 in [x,
+  1]`). So is a builtin that looks inside an argument where a None may be
+  ("None further in"): `sorted` (and what its `key` returns), `min` and
+  `max` (and of one sequence, which may be empty), `bytes`, `.join`,
+  `.startswith` and `.endswith` with a tuple, `dict` of pairs, and `%`
+  formatting (unless with a string written out whose conversions are all
+  `%s` and `%r`, which show a None): its result is `T | None`, and the
+  call is checked on the argument without its Nones (`sorted([1, x])` is
+  `list[int] | None`). Builtins that only copy, count or show elements
+  (`list`, `len`, `str`, `zip`, ...) don't. (Code: `LOOKS_INSIDE`,
+  `_inner_nones`, `_formats` in typecheck/infer.rey.) A def that does
+  any of this to values of one of its type parameters (tests, loops
+  over, compares, sorts them...) can't tell where it is defined whether
+  they will be None: the type parameter gets the bound `Contagious`
+  (`def n_true[T: Iterable[U] & Contagious, U: Contagious](xs: T) ->
+  int`), and a call where it stands for a type that may have a None in
+  it (`n_true([d.get(k)])`) is `int | None`. The bound looks inside: a
+  call with a None among a list's elements is lifted even where the def
+  only loops over the list. A `.reytx` annotation must give the bound
+  where the def needs it ("give it the bound Contagious"). (Code:
+  `mark_contagious`, `contagious_vars` in typecheck/unify.rey.) An `if` or `while`
+  testing, a `for` looping over or an unpacking of a value that may be
+  None fails at run time, so a def that does gives None: its result is `T
+  | None` (and one declared `-> T` in a `.reytx` file is an error); this
+  too holds for a value found out to be optional later. A variable that
+  is assigned a value that may be None is optional, even where an earlier
+  assignment or use had settled its type otherwise: the module is then
+  checked again with the variable optional from the start (narrowed, as
+  ever, after an assignment of a value that isn't None; a parameter is
+  what the caller passed until then). A struct's field keeps the `T |
+  None` of its value, as a builtin that just stores an argument
+  (`append`, `insert`, `print`, ...) does, and so does a list or dict
+  that `x[i] = v` stores a value that may be None in: where its element
+  (value) type was known already, the list or dict literal (or
+  comprehension) that made it has optional elements from the start, the
+  module being checked again (one made otherwise is an error: the value
+  may be None). A list or dict literal used where one with optional
+  elements is wanted gets them the same way. A reactive variable's type, and its struct
+  block's fields', have no None unless its definition (or the field's)
+  ends in `?? None` (or is `None`): an update in which it would be None
+  fails as a whole ("Atomic updates"). A field that allows None is
+  `T | None` where the block reads it too, its own previous value
+  included (`price: (new.price ?? price) ?? None`;
+  tests/types/reactive_self_none.rey). With contagious None every
+  reactive variable `x` has a relation of errors, `x_error`.
+  A builtin given an argument that may be None isn't called, and gives
+  None: `len(d.get(k))` is `int | None`. A def (or lambda, or any other
+  function) is called with the None, so the argument goes in with it, and
+  the parameter must take it: one that is a type parameter does (`def
+  push(acc, x): acc.append(x)` called as `push(xs, d.get(k))` makes `xs`
+  a `list[int | None]`, and `double(d.get(k))` is an `int | None`), one
+  that can't be None doesn't. So `size(d.get(k))`, with `size` looping
+  over its parameter, and `shout(d.get(k))`, with `shout` calling
+  `.upper()` on it, are errors: give them a value that isn't None
+  (`size(d.get(k) ?? [])`). (Inside a def, then, a parameter is None only
+  where its type says so.) A def also fails, and gives None, where a statement fails
+  outside an expression: one that may read a variable before it is
+  assigned (`for x in xs: pass` then `return x`; or a global that the
+  module doesn't always assign), a recursive one (a call may go too
+  deep), and one that assigns an item (`x[k] = v`, `x[k] += v`) of
+  anything but a dict it made itself, not while looping over it, or a
+  list it made, by an index each of its literals has, that it doesn't
+  shrink or give away: a list index may be out of range, a value
+  iterated over can't change, and every global is frozen after startup
+  (a closure's dict too, with the global that holds the closure). A
+  lambda that may fail is `T | None` itself. A call with `*args` or
+  `**kwargs` is `T | None` (how many arguments, and which names, isn't
+  checked). A dict key or set element must be hashable (`Hashable`,
+  below): a list, dict or set, or a tuple or struct with one in it, fails.
+  What a builtin method stores is checked as an item assignment is:
+  `d.setdefault(k)` with no default stores None and gives it back (`V |
+  None`), `d.update(...)` stores a dict's entries, pairs and keyword
+  arguments, and `s.update(...)` and `s.union(...)` the elements of
+  iterables. So a dict made by a literal gets optional values, as with
+  `d[k] = v`, and elsewhere a value that may be None is an error.
+  And `Any` is anything, None included: an Any that may be None is shown
+  as `Any | None` and treated as a `T | None` (operations on it give one,
+  a def that tests or loops over it may fail, a variable assigned one is
+  optional, and it can't be used where a type that isn't optional is
+  wanted, as an element or value too, nor as a function's result); `x ?? y` gives an `Any` that isn't
+  None, shown as `Any`, which is also what `Any` means in a `.reytx` file.
+  Code: typecheck/infer.rey (`_fallible_op`, `_fallible_call`, `STORES`,
+  `_maybe_fails`, `_records`, `_record_entry`, `assign_target`,
+  `_committed`, `maybe_none`, `_calls_builtin`, `_recursive`,
+  `_hashable`), typecheck/nones.rey (unassigned reads, item
+  assignments), typecheck/unify.rey (the `contagious` cases in
+  `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
+  `maybe_any`), typecheck/types.rey (`ANY_SOME`), typecheck/main.rey
+  (`check`).
+- **A reactive variable's value is data**: it (a relation's member, too)
+  may not hold a function (a def, a lambda, a builtin, a bound method such
+  as `"x".upper`, a member of the `math`, `time` or `proto` module), nor
+  a proto message type, anywhere in it: in an element, a dict key or
+  value, a field. It is kept in snapshots as its `repr`, which a function
+  has none of. The error is where the function would get in (`f : double`:
+  "f would hold a function, (x: _) -> _: ... keep a name instead, and
+  look the function up where it is called"); keep `op : "double"` and
+  call `OPS[op](n)`. An `Any` the checker knows nothing about may be
+  anything, a function too, so it can't be there either ("u is Any,
+  which may be anything, a function too (nothing is known about it):
+  ... give it a type (a .reytx annotation: Data, for any data), or make
+  it from values that are data"; reported only if there is no other
+  error, as a type error leaves an Any behind). Where the checker knows
+  what an Any is made from, it follows that: `getattr(x, name)` with a
+  name it doesn't know is one of x's fields (or the default),
+  `struct(**kw)` holds kw's values, `a or b` and `a ?? b` of different
+  types are a or b, and a module's members are functions (but `math.pi`,
+  `math.e`). Such an Any, and what comes out of it (its fields,
+  elements), holds a function if what it is made from may: "i may hold a
+  function, (x: _) -> _ (it is Any, made from a value that holds one:
+  field double of it)". An Any made from nothing else is data, and is
+  shown (and annotated) as `Data`: what `unrepr` gives, what standard
+  input gives (a field of an implicit relation, what nothing in the
+  program constrains in a reactive value: `xs : []` is `list[Data]`), a
+  module's value that isn't a function; so is one made only from data
+  (`getattr` of a struct of data). A call's result is data. The bound is
+  `Data` too. Tests: tests/types/reactive_data.rey,
+  err_reactive_data.rey, err_reactive_any.rey. Code:
+  typecheck/unify.rey (`data_pred`, `_data`, `_any_with`), types.rey
+  (`any_of`, `_any_none`), infer.rey (`_reactive_data`, `_some_any`,
+  `_sp_unrepr`, `_pin`), stubs.rey (`Data`), builtins.rey (`MODULES`),
+  main.rey (`_check`: `st["later"]`).
+- **Numbers**: an `int` is accepted where a `float` is wanted. An int
+  literal is an `int` unless it is put where a float is kept: after `total
+  = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
+  `list[float]`.
+- **Polymorphism**: a `def`'s type is generalized over what its body
+  doesn't fix, and each use gets its own copy (`identity`, `first`).
+  Defs may be used before they are defined and may be recursive; defs
+  that call each other in a cycle are generalized together. Only defs are
+  polymorphic: a lambda or a variable has one type.
+- **Bounds**: operators and builtins work on several types (`+` on
+  numbers, strings, lists, tuples, structs; `len`; `for`; `x[i]`; `in`).
+  Where a def uses one on a value whose type is otherwise free, that
+  becomes a *bound* of the type parameter, checked at each call: `def
+  size(x): return len(x)` is `def size[X: Sized](x: X) -> int`. The
+  bounds: `Iterable[E]`, `GetItem[K, V]`, `SetItem[K, V]`, `Container[E]`
+  (`in`), `Sized`, `Sliceable[S]`, `Ordered` (`<`), `HasAttr["name", T]`
+  (a method that several builtin types have, such as `pop`),
+  `SetAttr["name", T]` (a proto message whose field `name` may be
+  assigned a `T`), `(int,
+  float)` (one of these types), and the operators `Add[B, R]` (`x + B`
+  is an `R`; likewise `Sub Mul Div FloorDiv Mod Or And Xor LShift
+  RShift`, and `RAdd[A, R]` etc. for the right operand), and, with
+  contagious None, `Contagious` (a None in it makes the call None: see
+  "Fallible operations"), `Hashable` (a dict key or set element that
+  the def makes), `Data` (no function in it: a reactive variable's
+  value) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
+  with keys K and values V, or pairs of them). One exception
+  keeps common code simple: an operand of unknown type next to a number
+  is taken to be a number. Next to an int it is either kind, and so is
+  the result, of its kind (`def inc(x): return x + 1` is `def inc[T:
+  (int, float)](x: T) -> T`, so `inc(1)` is an int and `inc(1.5)` a
+  float); next to a float, or divided, it is a float (`x * 0.5`, `x / 2`
+  make `x` a float, which an int may be passed as).
+- **Methods**: `x.append(1)` with an `x` of unknown type makes `x` a list
+  (`append` is only a list method); a name that no builtin type has makes
+  `x` a struct with that field.
+- **`Any`** fits everything, and nothing is learned from it. The checker
+  infers it only where it must: for values it can't type (`getattr` with
+  an unknown name, `proto` without a descriptor set, the `time` module;
+  with contagious None, `struct(**d)`, whose fields aren't known), for the arguments
+  of an untyped `*args` (which may differ in type, as `print`'s), for `a and b`/`a or b` of
+  different types, and where a type would have to contain itself (there
+  are no recursive types: a tree whose nodes are structs has `kids:
+  list[Any]` at the point where it would recur). Annotate with `Any` (e.g.
+  `dict[str, Any]`) to opt a value out of checking. (With contagious None,
+  an inferred Any may be None, `Any | None`, and one in a `.reytx` file
+  isn't: see "Fallible operations". So is what nothing tells the type
+  of, shown as `Any | None` in a `.reyt` file, but in a reactive
+  variable's value and in the fields an implicit relation's members must
+  have, which can't be None: shown as `Any`.)
+- **Reactive variables** (above) have the type of their definition; a
+  struct block is a struct with the key (`id`) it gets, and a relation is a
+  table, `list[struct[...]]` (its member type where a definition reads
+  it).
+- `load()`ed modules are inferred too, each with its own `.reytx` file if
+  it has one; a loaded def is as polymorphic as where it is defined.
+- **Protocol buffers**: given the descriptor set the program runs with
+  (`node host/typecheck.mjs --descriptor_set=set.binpb prog.rey`, as for
+  `host/run.mjs`), the values of the `proto` module have types from the
+  schema (without one, `proto` is `Any`, as before):
+
+      p3 = proto.file("p3.proto")       # proto.FileDescriptor["p3.proto"]
+      n = p3.Node(name = "root", left = {"name": "l"})   # sw.p3.Node
+      n.left.name                       # str
+      n.kids                            # proto.RepeatedField[sw.p3.Node]
+      p3.Maps().s2i                     # proto.MapField[str, int]
+      p3.Color.RED, p3.Color("GREEN")   # sw.p3.Color
+      p3.Node                           # type[sw.p3.Node]: what makes one
+      p3.Node.name                      # proto.FieldDescriptor[sw.p3.Node, str]
+      proto.unmarshal(p3.Node, data)    # sw.p3.Node
+
+  Messages and enum values are known by their full names (types are
+  nominal, so a Node is no Scalars, and messages may hold themselves).
+  Reading a field gives what the field holds (never None: an unset field
+  reads as its default); a repeated field is indexable, iterable and has
+  `append`; a map field is indexable by its keys, `in`, iterable over
+  them, and `dict()` makes a dict of it. What may be *stored* in a field
+  is checked as the proto module converts it: in a call of a message's
+  descriptor (each field is a keyword parameter; or one message of that
+  type, or a dict), an assignment `m.f = v`, `.append`, `x[i] = v` and
+  `proto.set_field`: an int for a float, a string or bytes for bytes, an
+  enum's number, name or value for an enum (a name written out must be
+  one of its names: `invalid name "REDD" for enum sw.p3.Color (did you
+  mean 'RED'?)`), a message of the field's type or a dict for a message,
+  any iterable of such elements for a repeated field, a dict for a map
+  field, and None to clear a field. Fields, members (`p3.Scalar`), file
+  names (`proto.file("p4.proto")`) and a field descriptor of another
+  message (`proto.get_field(s, p3.Node.name)`) are reported with
+  spelling hints. A message is accepted where a struct with some of its
+  fields is wanted, so a def that reads fields (`def label(m): return
+  m.name`) takes messages; a def that assigns to a field of a parameter
+  (`m.by = v`) gives it the bound `SetAttr["by", U]` (only a message's
+  fields can be assigned), checked where the def is called. With
+  contagious None, what can fail on values of the right types is `T |
+  None`: a descriptor's call with an int (other than one written out),
+  a dict or an enum number it lacks, `proto.unmarshal` and
+  `unmarshal_text`, `proto.marshal` and `marshal_text` of a message with
+  required fields, `set_field`, `proto.file` of a name not written out;
+  an assignment to a field that can fail makes the def fail. (Not
+  checked: `.append` and `x[i] = v` out of range; mixing positional and
+  named arguments; a heterogeneous literal such as `[1, "GREEN"]` for a
+  repeated enum is an error, as any list's.) Code: typecheck/proto.rey
+  (the descriptor set decoded, the members of each type), `setter` and
+  the `setattr` bound in typecheck/unify.rey, `_sp_proto`,
+  `_pb_callable`, `_pb_assign` in typecheck/infer.rey; tests:
+  tests/types/proto*.rey, err_proto.rey.
+
+### The language of `.reytx` and `.reyt` files
+
+One language for both, modelled on Python's type hints (PEP 484, and PEP
+695 for type parameters), as they are written in a stub file: the
+checker's output can be pasted into (or used as) a `.reytx` file.
+Comments, strings and indentation are Starlark's.
+
+    name: type                                  # a variable
+    def name[params](a: type, b: type = ..., *args: type, **kw: type) -> type
+    def name(a, b: type):                       # locals and nested defs,
+        local: type                             # in the def's block
+        def inner(x: type) -> type
+    type Name = type                            # an alias (top level only)
+    type Pair[T] = tuple[T, T]
+
+- Types: `int float str bytes bool None Any range`, `list[T]`, `dict[K,
+  V]`, `set[T]`, `tuple[A, B]`, `tuple[()]`, `tuple[T, ...]`, `T | None`,
+  the protocol buffer types (`pkg.Msg`, `pkg.Enum`, `type[pkg.Msg]`,
+  `proto.RepeatedField[T]`, `proto.MapField[K, V]`,
+  `proto.FieldDescriptor[M, T]`, `proto.FileDescriptor["f.proto"]`,
+  `proto.Module`: above; with the descriptor set),
+  `struct[name: type, ..., **R]` (`struct[]`: no fields), function types
+  `(A, B) -> R` with parameters as in a def or just types
+  (parenthesized in a union: `((int) -> int) | None`), `Literal["name"]`
+  (a field name), type parameters, and aliases. PEP 484's `List`, `Dict`,
+  `Set`, `Tuple`, `Optional[T]` and `Callable[[A, B], R]` are understood
+  too.
+- A def's type parameters go in brackets after its name, as in PEP 695:
+  `T` (any type; with bounds: `T: Iterable[E] & Sized`, `T: (int,
+  float)`), `**R` (a row: the rest of a struct's fields, as `**kwargs` is
+  the rest of the arguments), and `L: str` (a field name; in `struct[L:
+  T]`, a name that is such a parameter is the parameter, and `"L": T` is
+  the field called L). Nested defs see the enclosing def's parameters.
+- `= ...` marks a parameter that has a default; `: ...` or `: pass` may
+  end a def line, as in a stub.
+- In a `.reytx` file everything is optional: declare only some names,
+  leave out some parameters' types or the result (they are inferred, as
+  without the file), but the parameters must be the def's own, in order.
+  A def whose parameters and result are all declared is checked against
+  exactly that type: its type parameters are rigid in the body (`def
+  first[T](xs: list[T]) -> T` can't return an `int`), and uses rely on
+  the declared type alone.
+- What differs from PEP 484, since the files are separate from the code
+  and types are structural: no classes, protocols or `TypeVar`
+  declarations; unannotated things are inferred, not `Any`; unions only
+  with `None`; struct types (rows) and field name types are new; function
+  types are written with `->`.
+- A row parameter must end some struct type of the signature, and a field
+  name parameter must be the type of a parameter or the last field of a
+  struct type (the paper's *tail check*): otherwise how it is instantiated
+  wouldn't decide the fields after it, and the annotation is rejected.
+
+### Diagnostics
+
+`file:line:col: error: message`, then the source line with a caret; notes
+(`file:line:col: note: ...`) follow with the other places involved: where
+the expected type and the offending value come from (the literal, the
+assignment, the annotation, the operation in a called def that needs it).
+Positions in `.reytx` files are reported the same way: unknown names
+(with spelling hints), wrong parameter lists, unknown types and bounds. At
+most 100 are printed per program. The exit status is 1 if there are any;
+`prog.reyt` is then not written. A syntax error (in the program or the
+`.reytx` file) is reported alone, as the compiler does.
+
+The checker also reports operators mixed without parentheses where their
+precedence is not a shared convention (`a & b == c`, `not x == y`,
+`x / y * z`, `n ?? 0 == 1`), and spacing that contradicts the precedence
+(`a+b * c`): see [PRECEDENCE.md](PRECEDENCE.md).
+
+### In the REPL
+
+The REPL (`node host/repl.mjs`, and the one in the browser) has the
+checker too. It checks the session as typed, in which `_` may hold values
+of different types from one input to the next.
+
+    >>> def area(shape):
+    ...     return shape.width * shape.height
+    ...
+    >>> box = struct(width = 2, height = 3, name = "box")
+    >>> .type area
+    def area[T: Mul[U, V], U, V, **R](shape: struct[width: T, height: U, **R]) -> V
+    >>> .type area(box) / 2
+    float
+    >>> .type lambda r: r + struct(id = 1)
+    [**R](r: struct[**R]) -> struct[id: int, **R]
+    >>> .check on
+    type checking of inputs is on
+    >>> area("box")
+    <input 3>:1:6: error: argument 'shape' of area(): expected struct[width: _, height: _, ...], got str
+          | area("box")
+          |      ^
+    <input 1>:2:17: note: struct[width: _, height: _, ...] is expected because of this (.width is used here)
+          |     return shape.width * shape.height
+          |                 ^
+
+- `.type expr` prints the type of an expression without evaluating it
+  (what is still unknown in it is shown as type parameters, as for a
+  def); `.type name` prints the declaration of a name of the session.
+- `.types` prints the types of everything defined so far, as a `.reyt`
+  file would have them.
+- `.check on` checks each input before it runs: one with type errors is
+  reported and not run (so not kept). `.check off` runs everything, but
+  in a session with reactive variables, or for an input that defines
+  one: those are always checked, as host/run.mjs checks a program with
+  reactive variables ("Static types"). In the terminal REPL checking is
+  on from the start (`--nocheck`: off); in the browser it starts off.
+  Updates of reactive variables (`x : 5`) are not checked: they are
+  literals, which the program checks.
+- Modules that the session `load()`s are checked with their `.reytx`
+  files, if they have any; the session itself has none.
+- Protocol buffers: `node host/repl.mjs --descriptor_set=set.binpb` gives
+  the session the descriptor set, for the compiler (proto.file() opens
+  its files) and for the checker, which then types the proto module's
+  values from the schema ("Protocol buffers" above), in `.type`, `.types`
+  and `.check`; Tab completion offers a file's messages and enums, a
+  message's fields, an enum's values, `append` on a repeated field, and
+  a message's fields as keyword arguments of its descriptor's call
+  (`p3.Scalars(`). In the browser REPL, the **Schema…** button loads a
+  descriptor set file (its .proto files are listed beside it; ✕ removes
+  it): it is saved in the browser apart from the session, so `.reset`
+  keeps it, and loading or removing one replays the session with it
+  (web/repl.js, web/repl_worker.js). Tests: tests/repl/proto.in,
+  proto_complete.mjs.
+- Tab completion, in the browser REPL (the Tab key, or the Tab button on
+  a touch screen): after a `.`, the fields of a struct or the methods of
+  a builtin type, found from the *type* of the expression before the dot
+  (`box.`, `boxes[0].name.up`, `d.get("k").`), which is inferred, not
+  evaluated; anywhere else, the names of the session, builtins and
+  keywords (and the names in the lines of a block being typed), and at
+  the start of a line the commands. One candidate is inserted; of
+  several, what they have in common, and if that adds nothing they are
+  listed, with their types if they are few (`width: int`, `append: (x:
+  int) -> None`). Where an argument of a call starts (after its `(` or a
+  `,`), the parameters the call can name come first, as `name = `, from
+  the type of what is called: `greet("a", pu` becomes `greet("a",
+  punctuation = `, and `greet(` lists them all with their types; those
+  already given, by name or by position, are left out. For a builtin
+  only its keyword-only parameters are offered (`sorted(xs, ` gives `key
+  = ` and `reverse = `), since the others are positional in starlark-go;
+  a call may go on over several lines. At the start of a line Tab indents. Inside a block that
+  is still being typed, the expression is typed where it stands, from
+  the block's lines so far: loop variables and locals have their types
+  (`for b in boxes:` then `b.`), and a parameter of the def being typed
+  has only the fields it was used with above (its callers don't exist
+  yet). Variables bound on the line being completed itself (an unfinished
+  comprehension's) are not known. Code: `Session.complete`
+  (host/repl_core.mjs; in a block, the line is replaced by a call
+  `_complete_probe_(expr)`, whose argument's type the checker notes), the
+  checker's `--attrs`, `--params` (and `--attrs-probe`, `--params-probe`)
+  and `--names`, and web/repl.js;
+  test: tests/repl/complete.mjs. (The terminal REPL has no
+  Tab completion.)
+- Code: `Session.typecheck` in host/repl_core.mjs runs the compiled
+  checker with `--repl` on the inputs as typed (expressions as `_ =
+  (...)`), and maps positions back to `<input N>:line:col`. The checker
+  is compiled when first needed (the terminal REPL; cached), or fetched
+  as `typecheck.wasm` (the browser; web/build.mjs puts it in the site).
+  Test: tests/repl/types.in, with both REPLs.
+
+### How it is made
+
+All of it is Starlark, in `typecheck/`, run by starlark-go or compiled by
+raisin (`node host/typecheck.mjs` runs it compiled and cached, like any
+program; it adds only what Starlark can't do: a missing `.reytx` file
+reads as empty, and the exit status).
+
+- `types.rey`: types, rows and labels as dicts with mutable unification
+  variables (levels for generalization); printing.
+- `unify.rey`: unification. Rows follow the paper's Fig. 10: a field with
+  a literal label at the head of one row is looked up in the other
+  (`_lookup`: the lookup judgment, with LUtail extending a row variable at
+  the tail), with the side condition that stops `(a: int | R) ~ (b: int |
+  R)` from looping. Beyond the figure: equal items at either end of both
+  rows are unified directly; lookup also works from the end of the rows
+  (the mirror image, for rows like `(R | id: int)`); a row variable also
+  provides a field when everything after it is fields of other names; and
+  where the paper's unification is stuck (a field whose name is a
+  variable: `(L: int | R) ~ (x: int, y: int)` has two unifiers) the
+  equation waits on the variable and is solved once it is known, e.g. by
+  the next argument of the call. `flow` is unification at a use: `T` into
+  `T | None`, `int` into `float`, tuples and structs (immutable) field by
+  field. Constraints that wait on a variable (bounds) are solved when it
+  is; a def generalizes the ones left on its type parameters.
+- `stubs.rey`: the parser of the type language (on the compiler's
+  lexer), and its conversion to types; the tail check.
+- `builtins.rey`: the types of the builtins and methods, in that
+  language.
+- `proto.rey`: the descriptor set (`--descriptor_set=FILE`) decoded, and
+  the types of the proto module's values from it.
+- `infer.rey`: inference over the compiler's AST: scopes, defs on demand
+  (cycles of defs by Tarjan's algorithm), narrowing, calls.
+- `nones.rey`: with contagious None, what the AST alone tells: reads of
+  variables that may be unassigned, and item assignments that can't
+  fail.
+- `main.rey`: the command line, diagnostics, the `.reyt` writer.
+  `bin/raisinhost --recursion typecheck/main.rey [--print] [--start=FILE]...
+  [--descriptor_set=FILE] prog.rey` runs it interpreted (`--start=` names each `.reytx` file that
+  exists, since Starlark can't ask).
+
+### Not covered
+
+- Union types other than `T | None`, recursive types, and dicts as
+  records: a dict has one key type and one value type, so `{"name": "x",
+  "qty": 1}` is an error unless annotated `dict[str, Any]` (use a struct).
+  Programs written that way (this compiler is one) need annotations with
+  `Any` to check.
+- Flow typing other than for None: `x = int(x)` for a string `x` is an
+  error, and `type(x) == "int"` narrows nothing.
+- An accumulator that starts as an int literal and is added floats that
+  only a caller supplies (`total = 0` in a def summing its argument) is an
+  int: start it at `0.0`.
+- `struct(**d)` has an unknown row (with contagious None, it is `Any |
+  None`); a struct passed as `**kwargs` and the count of `*args` are not
+  checked. (The values of `**kw` go to every parameter not given otherwise,
+  as `*args`' elements go to every positional one; `zip(*rows)` is a
+  `list[tuple[T, ...]]`, `min(*xs)` and `max(*xs)` are of xs's elements,
+  and `dict(**kw)` is a `dict[str, V]`.)
+- A field that follows a row variable is taken to be visible: `struct[**R,
+  id: int]` doesn't unify with `struct[id: str]`, though `R = (id: str)`
+  would shadow the `id: int`.
+- Type errors don't stop the compiler: checking and compiling are
+  separate commands.
+
+Tests: `tests/types/` (`tests/types.sh`): programs with their expected
+`.reyt`, or their expected diagnostics (`err_*.rey`, `.err`), checked
+by the interpreted and by the self-compiled checker, and round trip (each
+`.reyt` used as the `.reytx` must reproduce itself);
+`tests/types_test.rey`: unification, case by case.
+
+## Serving reactive programs
+
+    (cd host && go build -o ../bin/raisinserve ./serve)
+    bin/raisinserve examples/order/order.rey      # http://localhost:8080/
+
+`bin/raisinserve prog.rey` runs a reactive program and serves pages made
+from HTML templates (the language of `template/`, see
+template/README.md) next to the program. Every page sees every reactive
+variable of the program, and a form posted to a reactive variable that
+reads no other becomes a line of the program's standard input.
+
+    an order:                 # order_request: what the forms send
+        id id: order_request.id   # an order's key is its request's
+        clordid: str(order_request.id)
+        symbol: order_request.symbol
+        qty: order_request.qty
+        price: order_request.price
+        lastupdate: order_request.time
+        version: order.version + 1
+
+- Routes; nothing is named by convention but `/user`, `/login`,
+  `/logout` (with users), `/admin` and `/api`, below:
+
+  | request | answer |
+  | --- | --- |
+  | `GET /<page>` | the template file `<page>`, or `<page>.html` (`/` is `index.html`), with every reactive variable |
+  | `GET /<file>.css` (`.js`, images, ...; also `/static/...`) | that file of the templates' directory, as it is ("Static files") |
+  | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
+
+  A page that doesn't exist is 404. A POST to a reactive variable
+  computed from others, or to a relation of errors (`order_error`), is 405 ("order is computed from other reactive
+  variables: it can't be posted to"), to a name that isn't one 404 (the
+  answer lists those that can be posted to); another method is 405.
+- Variables: a relation is its list of members (`$for="order"`, then
+  `$order.symbol`), a lone variable its value (None, shown as nothing,
+  until it has one), and `x_error` is there for each relation x. A query
+  parameter named like a relation, `edit?order=3`, makes that variable the
+  member with that key (its `id`) instead (404 if there is none); so
+  does one named like a list a variable computes (by its members' `id`). `?slot.day=Monday&slot.prep=bath`
+  selects by fields instead: the last member whose fields, as text, are
+  those (404 if none is). And `query` is the query's parameters, as text:
+  `$query.contact` (one a template names but the query hasn't is `""`),
+  so a GET form can carry what a user chose from page to page without
+  the program storing it (examples/spa/: a day, then a time, then
+  payment). The template language HTML-escapes the strings it
+  substitutes.
+- A POST to `<name>`: if its definition is a struct block, the form
+  fields named like the block's fields are converted to the type of the
+  block's value when that is a literal (an int, a float, a bool, else a
+  string; text that doesn't convert is an error) and sent as `name :
+  struct(...)`, which the program gives to the block's constructor
+  (fields not sent keep the block's values; see "Constructors" above).
+  A field `time` the form doesn't have is the time of the request (UTC,
+  RFC 3339: there is no clock in the language, and this way the journal
+  has the times too). A field `id` names the member to replace: the member's other fields are sent too, so
+  a form need only send what it changes; without it the program gives a
+  new one. A
+  variable that isn't a struct block takes the form field named like it.
+  Other form fields are not sent.
+- Types from the forms: the templates' forms (`<form method="post"
+  action="/name">`) say what they send to `name`, and of what type, by
+  their inputs:
+
+      <input name="symbol" required>                              symbol: str
+      <input name="qty" type="number" min="1" step="1" required>  qty: int
+      <input name="price" type="number" min="0" step="any">       price: float | None
+      <input name="urgent" type="checkbox">                       urgent: bool
+
+  A `number` (or `range`) input is an int if its `step` (1 unless
+  given) and `min` are whole numbers, else (`step="any"`, `step="0.01"`)
+  a float; a `number` that isn't `required` may be left empty: `T |
+  None`. A checkbox is a bool (not checked: False); radio buttons,
+  `select`, `textarea` and any other input are a str (radio buttons `|
+  None` unless required). Buttons, disabled inputs, `id` and
+  `<relation>.<field>` aren't fields. When several forms post to the
+  same name, a field that a form without an `id` lacks is `| None`
+  too (a form with one edits a member, which keeps the fields the form
+  hasn't); forms that disagree on a field's type stop raisinserve at the
+  start. So the program needn't define what a form sends: in
+  examples/order/order.rey, `order_request` is an implicit relation
+  (see "Relations" above), and its members have exactly the forms'
+  fields, `id`, and `time` (the request's, unless a form has a field
+  `time`): `struct[id: int, symbol: str, qty: int, price: float, time:
+  str]`. A number left empty isn't sent: the member doesn't have the
+  field (standard input can't give a None), which reads as None, so the
+  program says what it means instead: `price: order_request.price ??
+  0.0`. For a struct block, a field the forms type is converted to the
+  type of the block's literal, or, when the block's value isn't a
+  literal, to the forms'; one left empty keeps the block's value. A form
+  posting to a name the program neither defines nor reads fields of is
+  a warning, at the start.
+- Checking the types: `node host/typecheck.mjs --forms=DIR prog.rey`
+  (DIR: the templates; raisinserve's default is the program's directory;
+  raisinserve does this before it starts, and doesn't serve a program with
+  type errors; there is no way around it)
+  types an implicit relation that the forms post to from them (its key,
+  the fields, `time`; a field read that no form sends is an error:
+  "struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price',
+  'time'"; so is a read of a field that a member may lack other than
+  before a `??`, which would make the update fail: "order_request.price
+  is read other than before a ??, but a member may not have it"), and
+  checks what a form sends to a source the program
+  defines against it ("what form field qty sends to fill.qty: expected
+  int, got float", at the input, with a note at the block's value; an
+  int fits a float). (typecheck/main.rey takes the files instead:
+  `--form=FILE`, one for each.) Code: template.rey's `form_fields` and
+  `form_types` (the HTML), serve.rey's `analyze` and `_post`,
+  typecheck/infer.rey's `_form_inputs` and `_form_outputs`.
+- Field templates over forms: the fields of an implicit relation that
+  forms post to are known (the forms', its key and `time`), so a field
+  template can read it without listing them (see "Field templates"):
+
+      a payment on card, bank:                  # card.html posts to /card, bank.html to /bank
+          id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
+          *field: card.field ?? bank.field      # amount, time: what both forms send
+          account: card.number ?? bank.iban
+
+  raisinserve lists them in its copy of the program (`*field in amount,
+  time:`), and the type checker (`--forms`) expands the template the same
+  way. The relation that didn't fire reads as None ("Triggers"); the
+  payment has its own key, as card's and bank's both count from 1 (a
+  key from the trigger would make bank 1 replace card 1). Example:
+  examples/payment/, whose page shows one form or the other by a
+  reactive variable, `<div $if="method" $else="card.html bank.html"/>`.
+  Code: ext/field_template.rey (`known`, `listed`), serve.rey
+  (`_list_template_fields`), typecheck/infer.rey (`_form_fields`).
+  Tests: tests/types/forms_template.rey,
+  tests/serve/forms/ (in tests/serve.sh), tests/types/forms.rey,
+  err_forms.rey.
+- Checks: what an input says of its value (`required`, `min` and `max`
+  of a number, `minlength` and `maxlength`, `type="email"` and
+  `type="url"`, a `select`'s options and a radio group's values) the
+  server checks too, as a browser can be bypassed: "qty must be at least
+  1", "side must be one of 'buy', 'sell'". When several forms post to a
+  name, what any of them would let through is let through (the smallest
+  `min`, `required` only if all require it). A check that involves
+  several fields, or the program's data, is the program's: an update
+  that fails (`fail("an order's value is at most 1,000,000")` in a
+  function a field calls, or any other error that leaves an unhandled
+  None) isn't applied (see "Atomic updates"), and the answer is the form
+  again with the error's message (`fail`'s text). The field that would
+  have been None (`x_error`'s `field`) is marked as wrong, if the form has
+  it.
+- Errors in the form: a POST that fails renders its page again with
+  `error` (every problem, separated by `;`), and with the form that
+  posted showing what was typed (inputs' values, textareas, selects,
+  checkboxes and radio buttons; hidden inputs keep the page's), and the
+  fields that are wrong marked `aria-invalid="true"` (style.css outlines
+  them). Code: template.rey's `refill`.
+- Where a POST goes next: `<form method="post"
+  action="/order_request?next=/">` redirects to `/` when it works; in
+  `next`, `{id}` is the key of the member the update made or changed
+  (`?next=/edit?order={id}`: the order just made). Without `next`, back
+  to the page it came from. Only paths of this server (`/...`).
+- Deleting: a relation's field `del` deletes its member (see
+  "Relations"); a form says when, with a field of its own:
+  examples/order/edit.html's second form sends `cancel=yes` with the
+  order's key (as `id`), and the order is `del: (order_request.cancel ?? "") ==
+  "yes"`.
+- Forms that edit a member show it: a form with an input `id`
+  (hidden, `name="id" value="$order.id"`) that posts to a relation the program doesn't
+  compute (a source, as `order_request`) gets that member's values, as
+  the form would send them: text inputs their value, checkboxes checked
+  if True, a select's option chosen. So an edit page needn't write
+  `value="$order.symbol"` (it may: the member's value wins), and can show
+  what a template can't say, a checkbox's state. Code: serve.rey
+  `_page`, template.rey `refill` (with a function of the form's id).
+- Lost updates: a form field `<relation>.<field>` (say a hidden `<input
+  name="order.version" value="$order.version">`) is a precondition: the
+  relation's member with the posted key must still have that value (as
+  text), else 409. So a form filled in before someone else's change fails.
+- Answers: a POST that works redirects (303) to the page it came from
+  (its Referer, if on this server; else `/`). One that fails renders that
+  page again with the variable `error` (422, or 409): the field that
+  didn't convert, the conflict, or the program's error for the line.
+- How it is made. serve/serve.rey is all of it but the HTTP: bin/raisinserve
+  (host/serve/main.go) is Go's net/http server, which runs that file with
+  starlark-go and calls its `handle(server, request)` for every request,
+  one at a time. serve.rey parses the program with the compiler's parser
+  (to find the reactive variables, which read others, and the fields'
+  types; and the templates, for their forms), and runs it with `node host/run.mjs`, unchanged but for
+  observers added at the end (in a copy, `<name>.serve.rey` next to it):
+  one per reactive variable, printing it when it changes, and a counter,
+  which each request sets after its line, so that its echo marks the end
+  of that update's output:
+
+      _serve_sync : ""
+      print("%serve", "order", repr(order))
+      print("%serve", "sync", _serve_sync)
+
+  The printed values are read back with the compiler's parser (one that
+  isn't made of literals and structs is kept as its text). The compiler
+  and the runtime are untouched, and the program is an ordinary reactive
+  one: it runs the same from a terminal.
+- Styles: examples/order/style.css is a generic, classless stylesheet
+  for pages written in plain semantic HTML (`header`, `nav`, `main`,
+  `table` with `thead`/`tbody`, `form` with `label`s, `footer`, `time`,
+  and `role="alert"` for the error); light and dark. Copy it next to
+  another program's templates and link it.
+- Options: `--addr=HOST:PORT` (default `localhost:8080`),
+  `--templates=DIR` (default: the program's directory), `--journal=FILE`
+  (host/run.mjs's: the data is back after a restart; the journal also
+  holds the counter's lines), and the compiler's
+  `--nocontagiousnone`, `--contagiousnone`, `--globalreassign`,
+  `--recursion`. `--now=TEXT` fixes the time, for tests.
+- Users: a form that posts to `/user` (signing up) makes the program
+  one with users, as Django's auth does. examples/tasks/ is one:
+
+      a user:              # what signup.html's form sends, and keeps
+          name: ""
+          password: ""
+
+  - Signing up: a POST to `/user` without `id` needs a `name` that no
+    user has and a `password`; the server replaces the password with its
+    hash (PBKDF2-SHA256, salted: the program, its journal and its pages
+    never see a password), sends the member to the program, and logs the
+    new user in. With `id`, it changes that user, only if it is the user
+    logged in (else 403); an empty password leaves it as it was. The
+    user relation's other fields are the program's (a profile).
+  - Logging in and out: `POST /login` with `name` and `password` (a
+    form on login.html, say) sets a session cookie (signed with the key of
+    `--secret=FILE`, by default the journal's name + `.secret`, made if
+    there is none; HttpOnly, SameSite=Lax, two weeks), then redirects as
+    `?next=` says (or as the `next` of the login page's own query: a
+    request that needs a user is sent to `/login?next=<where it came
+    from>`); a wrong one renders the page again with `error`. `POST
+    /logout` forgets it (to `/`, unless `?next=`).
+  - `me`: every page has the user logged in (their member, without
+    `password`), False when there is none:
+    `<nav $if="me" $else="account.html anonymous.html"/>` (an `$if` with
+    alternatives takes any value by its truth). The `user` relation's
+    members are without `password` too.
+  - `user`: every POST but to `/user` needs a user logged in (else a
+    redirect to `/login`, if there is a login page; else 403), and its
+    member gets the field `user`, the user's name (whatever the form
+    says): an implicit relation's members have it (the type checker
+    knows: `str`), and so does a struct block with a field `user`.
+    Except: the names in the reactive variable `anonymous_posts` (a
+    list of strings) take posts from anyone, the user `""` when no one is
+    logged in (`anonymous_posts : ["appointment_request"]` in
+    examples/spa/, whose visitors book without an account). Signing
+    up is open only if `"user"` is among them, or for the first user. Who may
+    do what is the program's to say, with `fail`: in examples/tasks/,
+    only a task's owner may change it (`owner: owner(task.owner ?? "",
+    task_request.user)`).
+  - Owners: a member with a field `owner`, or `user` (who posted it),
+    is its owner's alone: to everyone else, it isn't there. A page's
+    variables leave out the others' members of every relation and of
+    every list a variable computes (`board : sorted(task, ...)` is each
+    user's own tasks), a selection (`?task=3`) of someone else's member is
+    404, a form isn't filled from one, a POST with its key is 404 (the
+    program never sees it), and `/api` leaves them out as pages do. No
+    one logged in owns nothing. The users in `admins` see everything. So
+    "my orders" is `owner: order_request.user` in the program, and the
+    page lists `order`. (A list inside a member isn't filtered: a page
+    shows what such a value holds.)
+  - Forged requests: a POST whose `Origin` (which browsers send) isn't
+    this server is 403, besides the cookie's SameSite.
+  - Not covered: permissions and groups beyond what a program computes;
+    resetting a forgotten password (no mail); ending other sessions (a
+    cookie is good until it expires, or the key changes); pages only some
+    users may see (a page shows what its template does: `$if="me"`);
+    sharing a member with some users but not all.
+  Code: serve.rey (`_me`, `_users`, `_login`, `_logout`,
+  `_same_origin`), host/serve/auth.go (hashes, signatures),
+  template.rey (`server_fields`, also the type checker's). Tests:
+  tests/serve.sh, tests/serve/tasks.out.
+- Admin: `/admin` is made by the server for every program, as
+  Django's admin site is: every reactive variable, with its kind, its
+  value (a relation: how many members) and its errors (`x_error`); a
+  relation's members in a table (`/admin/order`), searched (`?q=`: text
+  in any field), sorted by a column (`?sort=qty`, `?sort=-qty`) and 50 to
+  a page (`?page=2`); and for a relation the server can post to (a
+  source: `order_request`, `user`), forms to add a member
+  (`/admin/order_request/new`) and change one (`/admin/order_request/3`),
+  one input per field, by its type. They post as a template's form
+  does, so the forms' checks and the program's rules apply (an admin
+  can't do what the program forbids), and a failure shows the form
+  again. Who may: without users, anyone (as anyone may post); with users,
+  the users named in the reactive variable `admins`, a list of names
+  (`admins : ["alice"]` in examples/tasks/; it could be computed from
+  the users); anyone else is sent to log in, or 403. An admin may change
+  any user (not passwords: the form leaves them out). Its stylesheet is
+  serve/admin.css. Not covered: deleting (a program's `del` says when),
+  lone variables' forms, other relations' members than by key. Code:
+  serve.rey (`_admin`, `_admin_allowed`).
+- JSON: `/api/<name>` is every reactive variable as JSON, for clients
+  other than browsers' pages (a script, a page's own JavaScript, an
+  app). `GET /api` lists the names (whether each is a relation, and a
+  source); `GET /api/order` is the relation's members, `?id=3` the one
+  with that id (404 if none), a lone variable its value. `POST
+  /api/order_request` with a JSON object (`Content-Type:
+  application/json`) is a form posted to `/order_request` with those
+  fields (true: a checked checkbox; false and null: not sent), checked
+  and converted as one is, and answers `{"value": <the member made or
+  changed>}`, or `{"error": "qty must be at least 1", "fields": ["qty"]}`
+  with the status a form would get (422, 409, 403). With users, only for
+  a user logged in (log in with `POST /login` and keep the cookie; else
+  401), the field `user` given as for a form; users without their
+  passwords. Code: serve.rey (`_api`).
+- Messages: what the program prints in reaction to a POST that works
+  (an observer, `print(said)`) is shown on the page the POST goes to
+  next, and only there: the variable `messages`, a list of lines
+  (`<p role="status" $for="messages">$messages</p>`), as Django's
+  messages framework (in a signed cookie, for one page). A page has
+  `messages` always (empty, but after a POST). examples/tasks/ says
+  `Saved “...”`.
+- Static files: `GET /<file>` of the templates' directory, or of its
+  directory `static/` (`/static/img/logo.png`), with an extension the
+  server knows (`.css`, `.js`, `.txt`, `.json`, images: `.png`, `.jpg`,
+  `.gif`, `.webp`, `.svg`, `.ico`; `.pdf`, fonts) is that file as it is.
+- In production, behind a web server: raisinserve is meant to sit behind
+  a reverse proxy (nginx, Caddy, Apache), which does HTTPS, serves the
+  static files itself if you like, and passes the rest on.
+
+      bin/raisinserve --addr=unix:/run/tasks/tasks.sock --proxy \
+          --journal=/var/lib/tasks/tasks.journal /srv/tasks/tasks.rey
+
+  - `--addr=unix:PATH` listens on a Unix socket (mode 0660) instead of a
+    port; `--addr=127.0.0.1:8080` works as well.
+  - `--proxy` trusts the proxy's `X-Forwarded-Host` and
+    `X-Forwarded-Proto`: redirects, the check of a POST's `Origin`
+    (against forged requests) and the cookies follow the address the
+    browser used, and over HTTPS the cookies are `Secure`. Only behind
+    a proxy that sets both: otherwise a client could claim its own.
+  - `--journal` keeps the data (and, beside it, `<journal>.secret`, the
+    key of the session cookies: keep it private, and with the journal);
+    a restart replays it. SIGTERM stops the program between updates.
+  - The server reads a request's headers within 10 s and its body within
+    60 s, and closes idle connections after 2 minutes; a body is at most
+    1 MB.
+  - nginx:
+
+        server {
+            listen 443 ssl;
+            server_name tasks.example.com;
+            # ssl_certificate ...;
+            location /static/ { root /srv/tasks; }    # optional: files as they are
+            location / {
+                proxy_pass http://unix:/run/tasks/tasks.sock;
+                proxy_set_header Host $host;
+                proxy_set_header X-Forwarded-Host $host;
+                proxy_set_header X-Forwarded-Proto $scheme;
+            }
+        }
+
+  - Caddy (which gets the certificate, and sets the headers itself):
+
+        tasks.example.com {
+            reverse_proxy unix//run/tasks/tasks.sock
+        }
+
+  - A systemd unit runs it as a service (`Restart=on-failure`;
+    `ExecStart=` the command above, from the checkout, with node in its
+    PATH). One process serves one program, an update at a time: for
+    more programs, more processes, each with its own socket. The site
+    must be at the root of its host (templates' links are `/...`).
+  Test: tests/serve.sh (a Unix socket, `--proxy`), tests/serve/proxy.out.
+- Not covered: choosing a member by anything but its key; nested
+  blocks from a form (they keep the block's values); forms with several
+  values per field or file uploads; authentication without users (it
+  listens on localhost by default: anyone who can reach it can post). Output lines
+  of the program that start with `%serve ` are taken for the server's.
+- Tests: tests/serve.sh (the requests, with curl) and
+  tests/serve/order.out (the expected responses), on examples/order/;
+  tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,
+  on examples/payment/.
+
+## gRPC
+
+    bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
+        --grpc=localhost:50062 --grpc_target=shop.Prices=localhost:50061 \
+        examples/grpc/shop.rey
+
+`bin/raisinserve` also serves a reactive program over gRPC and makes gRPC
+calls for it, from the services of a descriptor set (`protoc
+--include_imports --descriptor_set_out`). Requests, replies and calls are
+members of relations named after a method, so a program serves or calls
+`M` (any unary method of the descriptor set's services) by defining or
+reading these relations:
+
+| relation | what it is | who makes it |
+| --- | --- | --- |
+| `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines) |
+| `M_response` | the answer to it: the member that names the request | the program: defining it serves `M` |
+| `M_call` | a request to make: each new member is a call | the program: defining it calls `M` (with `--grpc_target`) |
+| `M_reply` | the reply to a call | raisinserve, if the program reads it |
+| `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it |
+
+    # prices.rey: a server
+    a Quote_response:
+        id Quote_request_id: Quote_request.id   # the request it answers
+        sku: Quote_request.sku
+        price: PRICES.get(Quote_request.sku, 1.0)
+
+    # shop.rey: a server that calls another before it answers
+    a Quote_call:
+        id id: Place_request.id                 # the call's key is the request's
+        sku: Place_request.items[0].sku
+        customer: Place_request.customer        # not sent: it comes back in the reply
+    a Place_response:
+        id id: Quote_reply.Quote_call_id        # and so is the answer's
+        status: "%s at %s" % (Quote_reply.customer, Quote_reply.price)
+
+- Messages are structs of their fields: a nested message is a struct, a
+  repeated field a list, an enum its value's name (a number if it has
+  none), bytes a string, a map a list of `struct(key = ..., value = ...)`
+  (by key; standard input has no dicts), a float that isn't finite None.
+  A request has every field but a message that isn't set and the members
+  of a oneof that aren't (so a field read may be missing); its key is
+  `id`, the message's field `id` if it has one that is set, else the
+  next one (outside, `M_request_id`). Going the other way (`M_response`,
+  `M_call`), the struct's fields named like the message's are its fields
+  (an enum by name or number; a map from a list of `struct(key, value)`
+  or a dict; None leaves a field out); its other fields (its key,
+  references, context) are not sent, but for a message with a field
+  `id`, which is the member's key: shop.rey's `Place_response`
+  (OrderReply has an `id`) sends its key, `id id:
+  Quote_reply.Quote_call_id`.
+- Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
+  : struct(...)`. The answer is the member of `M_response` that names
+  the request, in that update or a later one: `M_response` must say how,
+  with an id field, either `id M_request_id: M_request.id` (prices.rey)
+  or its own key, `id id: ...`, equal to the request's (shop.rey, whose
+  call takes the request's key and whose answer the call's), else
+  raisinserve stops at the start ("Quote_response must name the request it
+  answers"). In the request's own update, a member of `M_response` added
+  with another key is the answer too. Errors, as gRPC
+  statuses: a request the program refuses (its update fails: the message
+  names the variable that would be None) is `INVALID_ARGUMENT`, and
+  `INTERNAL` if that is `M_response` itself (an update that fails is
+  undone as a whole, the request with it), as is a member of
+  `M_response_error` for the request in a later update; no answer before the
+  request's deadline (or `--grpc_timeout`, 30s by default) is
+  `DEADLINE_EXCEEDED`; a method the program doesn't define `M_response` for
+  is `UNIMPLEMENTED`. raisinserve stops at the start if the program serves
+  nothing, or defines `M_response` for a streaming method or for a name
+  two services have.
+- Calling (`--grpc_target=[SERVICE=]HOST:PORT`, repeatable; without
+  `SERVICE`, for any service): each new member of `M_call` (a new value,
+  for a lone variable) is a call, made while the program goes on. New
+  means a key (its `id`; outside, `M_call_id`) not called yet: a member recomputed with the same key
+  (say, because state it reads changed) is not called again, so the
+  call made has its fields as they were then, whatever the member shows
+  later (tests/grpc_refire.sh). Its
+  reply becomes a member of `M_reply`: the call's fields first (its
+  *context*: what goes on from the reply can read everything there and
+  nothing else, so that it is computed once, when the reply comes), then
+  the reply's fields, `M_call_id` (the call's key) and `id` (the
+  same, unless the reply has that field). A call that fails becomes a
+  member of `M_failure`: the call's fields, `M_call_id`, `id`,
+  `code` (`UNAVAILABLE`,
+  `DEADLINE_EXCEEDED`, ... as gRPC names them) and `message`. Each is only
+  sent if the program reads it. Calls that startup (or a journal's
+  replay) makes aren't made again.
+- One update at a time, as for HTTP (a form posted, a request, a reply
+  are each an update); a program may serve HTTP and gRPC at once
+  (`--addr=none`: gRPC only), and serve and call.
+- The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
+  these relations from the messages: `M_request` is `struct[id:
+  int, <the request's fields>]`, `M_reply` `struct[id: int, M_call_id: int,
+  <the reply's fields>, <M_call's fields>]` and `M_failure` likewise with
+  `code` and `message`; and it checks what `M_response` and `M_call` give
+  the messages' fields (`Place_response (as a shop.OrderReply, for
+  shop.Shop/Place): expected int for total_qty, got str`), and that a
+  field read of a reply is the reply's or the call's.
+- Not covered: streaming methods; TLS and authentication (calls and the
+  server are plaintext); metadata and deadlines set by the program; a
+  program choosing a status code for its answer; several services with a
+  method of the same name.
+- Code: serve/grpc.rey (which methods, the requests, the answers, the
+  calls), host/serve/grpc.go (grpc-go, with dynamic messages from the
+  descriptor set; the conversion of messages), typecheck/infer.rey
+  (`_grpc_inputs`, `_grpc_outputs`) and proto.rey (`grpc_struct`).
+  Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
+  -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
+  shop.proto`). Tests: tests/grpc.sh (three servers: prices, shop and
+  tests/grpc/caller.rey, driven by forms), tests/types/grpc.rey,
+  err_grpc.rey.

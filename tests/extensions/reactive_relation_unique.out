@@ -1,0 +1,7 @@
+bookings [] errors []
+bookings [(1, "ann", 2)] errors []
+bookings [(1, "ann", 2), (2, "bob", 3)] errors []
+bookings [(1, "ann", 2), (2, "cy", 3)] errors []
+bookings [(1, "ann", 2), (2, "cy", 3)] errors [(None, "")]
+bookings [(2, "cy", 3), (1, "ann", 4)] errors [(None, "")]
+bookings [(1, "ann", 4), (2, "bob", 2)] errors [(None, "")]

@@ -1,0 +1,163 @@
+3
+[1, 2, 3]
+40
+"hi"
+<input 9>:1:1: undefined: y
+Traceback (most recent call last):
+  <input 10>:1:2: in <toplevel>
+Error: list index 9 out of range [-3:2]
+[1, 2, 3]
+[1, 2, 3]
+set([1, 2, 3, 7])
+printed
+{"a": 1}
+<input 18>:1:1: for loop not within a function
+"doc\nstring"
+[3, 2, 1]
+# <input 1>
+1 + 2
+# <input 2>
+x = [1, 2]
+# <input 3>
+x.append(3)
+# <input 4>
+x
+# <input 5>
+def f(n):
+    return n * 10
+# <input 6>
+f(4)
+# <input 7>
+"hi"
+# <input 8>
+None
+# <input 11>
+x
+# <input 12>
+_
+# <input 13>
+s = set(x)
+# <input 14>
+s | set([7])
+# <input 15>
+print("printed")
+# <input 16>
+d = {
+  "a": 1,
+}
+# <input 17>
+d
+# <input 19>
+"""doc
+string"""
+# <input 20>
+sorted(x, reverse = True)
+session cleared
+"doc\nstring"
+util init
+18
+[1, 2]
+<input 5>:1:8: got newline, want primary expression
+<input 7>:1:1: cannot reassign global z declared at <input 6>:1:1
+5
+"a-5"
+session cleared
+h is 5
+h = 2
+2
+Traceback (most recent call last):
+  <input 3>:1:9: in <toplevel>
+  <input 1>:2:15: in half
+Error: floored division by zero
+  via function half at <input 1>:2:5
+<input 8>:1:5: sending as a reactive update to `r`, so only literals allowed, not `nope`
+<input 9>:1:8: h is computed from other reactive variables (r): it can't be given a new value
+<input 10>:1:5: reactive variable r can only be used in a reactive definition (name : expr) or a top-level expression statement
+g 4
+h = 1
+# <input 1>
+def half(n):
+    return 10 // n
+# <input 2>
+r : 2
+# <input 3>
+h : half(r)
+# <input 4>
+print("h is", h)
+# <input 5> (update)
+r : 5
+# <input 6>
+h
+# <input 11>
+print("g", h * 2)
+# <input 12> (update)
+r : 10
+session cleared
+11
+b = 12
+b = 13
+3
+13
+7
+b = 14
+<input 10>:1:1: cannot assign to reactive variable a (only standard input changes it: a : value)
+<input 12>:1:5: sending as a reactive update to `a`, so only literals allowed, not `sq(3) + 1`
+<input 13>:1:5: sending as a reactive update to `a`, so only literals allowed, not `b`
+session cleared
+[]
+struct(id = 1, name = None, qty = None)
+order = struct(id = 1, product = "foo", size = 2)
+product_request = struct(id = 1, product = "foo")
+response = struct(id = 1, name = "foo", qty = 2)
+order = struct(id = 2, product = "bar", size = 3)
+product_request = struct(id = 2, product = "bar")
+response = struct(id = 2, name = "bar", qty = 3)
+order = struct(id = 1, product = "foo", size = 4)
+product_request = struct(id = 1, product = "foo")
+response = struct(id = 1, name = "foo", qty = 4)
+[struct(id = 2, product = "bar", size = 3), struct(id = 1, product = "foo", size = 4)]
+[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]
+struct(id = 1, name = "foo", qty = 4)
+order = struct(id = 3, product = "baz", size = 2)
+product_request = struct(id = 3, product = "baz")
+response = struct(id = 3, name = "baz", qty = 2)
+order = struct(id = 3, product = "baz", size = 5)
+product_request = struct(id = 3, product = "baz")
+response = struct(id = 3, name = "baz", qty = 5)
+big_order = struct(id = 3, product = "baz", size = 5)
+order = struct(id = 4, product = "baz", size = 6)
+product_request = struct(id = 4, product = "baz")
+response = struct(id = 4, name = "baz", qty = 6)
+big_order = struct(id = 4, product = "baz", size = 6)
+[struct(id = 3, product = "baz", size = 5), struct(id = 4, product = "baz", size = 6)]
+session cleared
+[]
+invoice = struct(id = 1, total = 6)
+invoice = struct(id = 2, total = 5)
+[struct(id = 1, total = 6), struct(id = 2, total = 5)]
+[struct(id = 1, price = 3, qty = 2), struct(id = 2, price = 5, qty = 1)]
+purchase: list[struct[id: Data, price: Data, qty: Data, **Any]]
+session cleared
+order = struct(id = 1, qty = 100)
+order = struct(id = 2, qty = 5)
+[struct(id = 1, qty = 100), struct(id = 2, qty = 5)]
+session cleared
+order = struct(id = 1, qty = [100], size = 3)
+order = struct(id = 1, qty = [1, 2], size = 4)
+[struct(id = 1, qty = [1, 2], size = 4)]
+[struct(id = 1, qty = [1, 2], size = struct(w = 4))]
+session cleared
+<input 2>:3:11: replace.clordid should be a string, not an int like 123
+<input 3>:3:11: sending as a reactive update to `replace`, so only literals allowed, not `nope`
+<input 4>:1:28: replace.clordid should be a string, not an int like 4
+<input 5>:1:11: replace.clordid should be a string, not an int like 7
+<input 6>:3:14: sending as a reactive update to `replace`, so only literals allowed, not `if replace.clordid` etc
+session cleared
+order_error = struct(field = "quantity", id = 1, order_id = 1, trigger = "new", value = None)
+# order.quantity was None: replace.acked was None (replace has no matching member), at <input 4>:3:32
+[("relation", "replace", "<input 4>", 3, 32), ("op", ".acked", "<input 4>", 3, 39), ("op", "if-else", "<input 4>", 3, 29), ("reactive", "order.quantity", "<input 4>", 3, 12)]
+<input 8>:1: update not applied: r would be None: None at <input 8>:1:5
+[]
+session cleared
+# <input 1>
+a=1 #foo

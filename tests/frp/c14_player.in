@@ -1,0 +1,10 @@
+player_ev : struct(kind = "tick")
+player_ev : struct(kind = "tick")
+# the track ends: the next one starts in the same update, at 0
+player_ev : struct(kind = "ended")
+player_ev : struct(kind = "tick")
+pause : True
+player_ev : struct(kind = "tick")
+pause : False
+player_ev : struct(kind = "ended")
+player_ev : struct(kind = "ended")

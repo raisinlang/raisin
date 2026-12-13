@@ -1,0 +1,154 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>raisin REPL</title>
+<meta name="description" content="A Starlark REPL in the browser, on the self-hosting raisin compiler (Starlark to WasmGC).">
+<style>
+  :root {
+    --bg: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #deddd6;
+    --panel: #ffffff; --accent: #2457c5; --err: #b3261e; --echo: #55554f;
+  }
+  @media (prefers-color-scheme: dark) {
+    :root {
+      --bg: #151514; --fg: #e8e7e2; --muted: #9a9993; --line: #34332f;
+      --panel: #1c1c1a; --accent: #8fb0ff; --err: #ff8a80; --echo: #a5a49d;
+    }
+  }
+  * { box-sizing: border-box; }
+  html, body { height: 100%; margin: 0; }
+  body {
+    background: var(--bg); color: var(--fg);
+    font: 15px/1.45 system-ui, -apple-system, "Segoe UI", sans-serif;
+    display: flex; flex-direction: column;
+  }
+  header, footer { padding: 10px 16px; }
+  header { display: flex; flex-wrap: wrap; gap: 8px 20px; align-items: baseline; border-bottom: 1px solid var(--line); }
+  h1 { font-size: 17px; margin: 0; }
+  h1 span { color: var(--muted); font-weight: normal; }
+  .opts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 14px; color: var(--muted); }
+  .opts label { white-space: nowrap; cursor: pointer; }
+  button {
+    font: inherit; font-size: 13px; color: var(--fg); background: var(--panel);
+    border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+  }
+  button:hover:not(:disabled) { border-color: var(--accent); }
+  button:disabled { opacity: .5; cursor: default; }
+  #term {
+    flex: 1; overflow-y: auto; margin: 12px 16px; padding: 12px 14px;
+    background: var(--panel); border: 1px solid var(--line); border-radius: 8px;
+    font: 14px/1.5 ui-monospace, "SF Mono", Menlo, Consolas, monospace; cursor: text;
+    tab-size: 4;
+  }
+  #out {
+    white-space: pre-wrap; overflow-wrap: anywhere; margin: 0; font: inherit;
+    -webkit-user-select: text; user-select: text; -webkit-touch-callout: default;
+  }
+  .echo { color: var(--echo); }
+  .err { color: var(--err); }
+  .note { color: var(--muted); font-style: italic; }
+  .line { display: flex; }
+  #prompt { white-space: pre; color: var(--echo); }
+  #input {
+    flex: 1; min-width: 0; font: inherit; color: inherit; background: transparent;
+    border: 0; outline: 0; padding: 0; tab-size: 4;
+  }
+  /* type errors: in the lines echoed, and in the line being typed, where
+     #marks shows the line over the input (its text hidden meanwhile) */
+  .terr {
+    color: var(--err); background: color-mix(in srgb, var(--err) 12%, transparent);
+    text-decoration: underline wavy var(--err) 1px; text-underline-offset: 3px; border-radius: 2px;
+  }
+  #out .terr { cursor: help; }
+  .edit { flex: 1; min-width: 0; position: relative; display: flex; }
+  #marks {
+    display: none; position: absolute; inset: 0; align-items: center;
+    white-space: pre; overflow: hidden; pointer-events: none; tab-size: 4;
+  }
+  .edit.marked #marks { display: flex; }
+  .edit.marked #input { color: transparent; caret-color: var(--fg); }
+  #tip {
+    display: none; position: fixed; z-index: 1; max-width: min(46em, calc(100vw - 32px));
+    padding: 6px 10px; background: var(--panel); color: var(--fg);
+    border: 1px solid var(--err); border-radius: 6px; box-shadow: 0 2px 10px rgb(0 0 0 / .18);
+    font: 13px/1.45 ui-monospace, "SF Mono", Menlo, Consolas, monospace; white-space: pre-wrap; overflow-wrap: anywhere;
+  }
+  /* earlier inputs, which a click opens for editing (web/repl.js) */
+  #out .typed { cursor: pointer; border-radius: 3px; }
+  #out .typed.hover { background: color-mix(in srgb, var(--accent) 9%, transparent); }
+  .editor {
+    white-space: normal; margin: 4px 0 6px; padding: 6px 8px 8px;
+    border: 1px solid var(--accent); border-radius: 6px;
+    background: color-mix(in srgb, var(--accent) 4%, var(--panel));
+  }
+  .editor-head { color: var(--muted); font-size: 12px; margin-bottom: 4px; }
+  .editor textarea {
+    display: block; width: 100%; resize: vertical; min-height: 2.2em; overflow: hidden;
+    font: inherit; color: var(--fg); background: var(--panel); tab-size: 4; white-space: pre;
+    border: 1px solid var(--line); border-radius: 4px; padding: 4px 6px; outline: 0;
+  }
+  .editor textarea:focus { border-color: var(--accent); }
+  .editor-bar { display: flex; flex-wrap: wrap; gap: 6px 8px; align-items: center; margin-top: 6px; }
+  .editor-hint { color: var(--muted); font: 12px system-ui, -apple-system, "Segoe UI", sans-serif; }
+  .editor-err { white-space: pre-wrap; margin-top: 4px; }
+  .editor-err:empty { display: none; }
+  .editor-list { margin: 4px 0 0; font: inherit; white-space: pre-wrap; }
+  .editor-list:empty { display: none; }
+  .editor.running .editor-hint::before { content: "running… "; }
+  #status { color: var(--muted); font-size: 13px; min-width: 6em; }
+  .schema { display: inline-flex; gap: 6px; align-items: center; white-space: nowrap; max-width: calc(100vw - 32px); min-width: 0; }
+  #schema-name { font: 13px ui-monospace, Menlo, Consolas, monospace; color: var(--fg); max-width: 22em; min-width: 0; overflow: hidden; text-overflow: ellipsis; }
+  #schema-clear { padding: 0 6px; }
+  footer { font-size: 13px; color: var(--muted); border-top: 1px solid var(--line); }
+  /* on touch screens the on-screen keyboard leaves little room while typing:
+     keep only the title and the Tab and Clear buttons then, so the session gets the space */
+  @media (pointer: coarse) {
+    body:has(#input:focus) :is(footer, .more) { display: none; }
+  }
+  a { color: var(--accent); }
+  code { font: 13px ui-monospace, Menlo, Consolas, monospace; }
+</style>
+</head>
+<body>
+<header>
+  <h1>raisin <span>Starlark REPL</span></h1>
+  <div class="opts">
+    <label class="more" title="--globalreassign and --globalredefine: top-level names, functions too, may be bound again; while loops; if, for and while at top level"><input type="checkbox" data-flag="--globalreassign --globalredefine"> allow redefining globals</label>
+    <label class="more" title="Operations on None give None, and provenance(x) says where a None comes from; always on in a session with reactive variables"><input type="checkbox" data-flag="--contagiousnone"> contagious None</label>
+    <span class="more schema">
+      <button id="schema" title="Load a protobuf schema for the proto module: a binary FileDescriptorSet, as written by protoc --include_imports --descriptor_set_out=set.binpb, or buf build -o set.binpb. proto.file(&quot;name.proto&quot;) then opens its files, and the type checker types messages from it.">Schema…</button>
+      <input type="file" id="schema-file" hidden>
+      <span id="schema-name"></span><button id="schema-clear" title="Remove the schema" aria-label="Remove the schema" hidden>✕</button>
+    </span>
+    <button id="stop" class="more" title="Stop the running input (the rest of the session is kept)">Stop</button>
+    <button id="tab" title="Complete the name, field or method being typed (the Tab key)">Tab ⇥</button>
+    <button id="clear" title="Clear the screen (Ctrl-L); the session is kept">Clear</button>
+    <span id="status" class="more"></span>
+  </div>
+  <div class="opts more">
+    Try:
+    <button data-example="def fib(n):&#10;    a, b = 0, 1&#10;    for _ in range(n):&#10;        a, b = b, a + b&#10;    return a&#10;&#10;[fib(i) for i in range(12)]">a function</button>
+    <button data-example="price : 10&#10;qty : 3&#10;total : price * qty&#10;total&#10;qty : 5&#10;price : 7">reactive variables</button>
+    <button data-example=".help">.help</button>
+  </div>
+</header>
+<div id="term">
+  <pre id="out"><span class="note">Starlark, compiled to WebAssembly (GC) by a compiler written in Starlark, itself compiled to WebAssembly, all running in this page. Each input recompiles and replays the session. .help for help.
+</span></pre>
+  <div class="line"><span id="prompt">&gt;&gt;&gt; </span><span class="edit"><span id="marks" aria-hidden="true"></span><input id="input" autocomplete="off" autocapitalize="off" spellcheck="false" aria-label="Starlark input" aria-describedby="tip" disabled></span></div>
+</div>
+<footer>
+  Blocks and open brackets continue on <code>...</code> lines, indented as the block is (backspace dedents); end a block with an empty line.
+  Pasting from a REPL session (lines with the <code>&gt;&gt;&gt;</code> prompt) enters what was typed there, not what was printed.
+  ↑/↓ history, Ctrl-L (or Clear) clears the screen, Tab completes names, and after a <code>.</code> the fields or methods of the value's type.
+  Type errors in what you type are marked in red; point at one for the type checker's message.
+  Click an earlier input (or type <code>.edit N</code>) to change it, a definition say: it then runs in place of the old one, followed by the inputs after it.
+  The session is saved in this browser and restored when you come back; <code>.reset</code> clears it and the screen.
+  <b>Schema…</b> loads a protobuf descriptor set (<code>protoc --include_imports --descriptor_set_out=set.binpb</code>) for <code>proto.file()</code>; it is kept until removed.
+  <a href="https://github.com/raisinlang/raisin">Source</a><!--sha-->
+</footer>
+<div id="tip" role="tooltip"></div>
+<script type="module" src="repl.js"></script>
+</body>
+</html>

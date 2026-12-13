@@ -1,0 +1,5 @@
+ok : struct(clicked = True)
+mouse_down : struct(x = 200, y = 100)
+mouse_down : struct(x = 5, y = 5)
+ok : struct(clicked = True)
+mouse_down : struct(x = 60, y = 100)

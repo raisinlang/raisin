@@ -1,0 +1,7 @@
+button enabled: True | output: ""
+call 1 "reactive"
+button enabled: False | output: "Looking up..."
+button enabled: True | output: "responding to a stimulus"
+call 2 "functional"
+button enabled: False | output: "Looking up..."
+button enabled: True | output: "ERROR!"

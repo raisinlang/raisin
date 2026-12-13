@@ -1,0 +1,6 @@
+typed : "abc"
+clear : struct()
+typed : "xyz"
+clear : struct()
+# clearing an empty field: cleared fires, but text (a plain merge) stays ""
+clear : struct()

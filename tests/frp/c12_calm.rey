@@ -1,0 +1,16 @@
+# frp: 12.1 direct
+# Calming (listing 12.1): remove updates that repeat the previous value.
+# With a CellSink(1) sent 1, 2, 2, 4, 4, 1, calm(sa) prints 1, 2, 4, 1.
+# Sodium doesn't calm automatically: not every value has equality (a
+# function), and comparing big values on every update costs.
+#
+# raisin calms every computed variable automatically: it counts as
+# changed only if its new value differs (!=). An assigned one isn't
+# calmed (each assignment is a change: raw below prints every send), so
+# calm(x) is just a definition that reads x. The costs Sodium avoids are
+# paid: every recomputation compares old and new values (and a function
+# value compares by identity).
+sa : 1
+calmed : sa + 0
+print("calm:", calmed)
+print("raw:", sa)

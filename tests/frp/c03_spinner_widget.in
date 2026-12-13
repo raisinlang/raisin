@@ -1,0 +1,7 @@
+plus1 : struct()
+plus1 : struct()
+minus2 : struct()
+typed1 : struct(text = "40")
+plus1 : struct()
+typed2 : struct(text = "x")
+plus2 : struct()

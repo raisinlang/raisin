@@ -1,0 +1,16 @@
+# frp: 2.12 n/a
+# never and constant (2.5.2, 2.12): a stream that never fires, and a cell
+# whose value never changes (equivalent to holding never). STextField(s,
+# init) has a stream to set the text; STextField(init) passes never.
+#
+# Not applicable: never exists in Sodium to fill a stream argument that a
+# use has nothing for. In raisin, what a use has nothing for is left
+# out: the field without a programmatic input is just what is typed (a
+# merge with never would be the other operand), and a constant is any
+# non-reactive value (DOZEN). The one place a reactive variable is
+# required, a component's parameter used as a trigger, can be given a
+# source that nothing sends to (which standard input could still set).
+DOZEN = 12
+typed : "init"
+field : typed                 # STextField(init): nothing to merge
+print("field:", field, "| dozen:", DOZEN)

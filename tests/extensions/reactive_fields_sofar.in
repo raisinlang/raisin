@@ -1,0 +1,3 @@
+request : struct(id = "r1", qty = 5)
+report : struct(id = "r1")
+request : struct(id = "r2", qty = 7)

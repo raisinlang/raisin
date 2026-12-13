@@ -1,0 +1,89 @@
+#!/bin/sh
+# Tests of the type checker (typecheck/, EXTENSIONS.md "Static types").
+# For each tests/types/<name>.rey, checked with the annotations in
+# <name>.reytx if there is one (modules it loads are in tests/types/modules/):
+#   <name>.err exists: the check must fail, and print exactly <name>.err
+#                      (the diagnostics, then the summary line)
+#   else:              it must succeed, and the inferred types must be
+#                      exactly <name>.reyt
+# Each is checked by the checker interpreted by starlark-go (bin/raisinhost)
+# and by the checker compiled by raisin (node host/typecheck.mjs); and
+# for the ones that succeed, checking again with <name>.reyt as the
+# annotations must give the same <name>.reyt (the two files are in one
+# language).
+#   tests/types.sh --update    rewrites the expected files instead
+cd "$(dirname "$0")/.."
+mkdir -p out/types_rt
+update=0
+[ "${1:-}" = "--update" ] && update=1
+fail=0
+n=0
+nerr=0
+starts=$(for f in tests/types/modules/*.reytx; do printf ' --start=%s' "$f"; done)
+# the proto tests' schemas (tests/proto/README.md), for every program but
+# one whose first line names another: "# descriptor_set: FILE"
+ds0=--descriptor_set=tests/proto/test.binpb
+# a program whose first lines say "# forms: DIR" is checked with the forms
+# of DIR's templates (--forms=DIR; the interpreted checker: --form=FILE...)
+
+# interpreted <file.rey> [--start=...]: prints what the driver would
+# (types on stdout; else diagnostics and the summary line)
+interpreted() {
+  if bin/raisinhost --recursion typecheck/main.rey --print $ds $forms "$@" > out/types.out 2> out/types.stderr; then
+    cat out/types.out
+  else
+    cat out/types.out
+    tail -1 out/types.stderr | sed -e 's/^Error in fail: fail: //' -e 's/^typecheck: //'
+    return 1
+  fi
+}
+
+for src in tests/types/*.rey; do
+  name=$(basename "$src" .rey)
+  ds=$ds0
+  own_ds=$(sed -n '1s/^# descriptor_set: //p' "$src")
+  [ -n "$own_ds" ] && ds=--descriptor_set=$own_ds
+  forms=""; dforms=""
+  fdir=$(sed -n '1,3s/^# forms: //p' "$src")
+  if [ -n "$fdir" ]; then
+    forms=$(for f in "$fdir"/*.html; do printf ' --form=%s' "$f"; done)
+    dforms=--forms=$fdir
+  fi
+  own=""
+  [ -f "tests/types/$name.reytx" ] && own="--start=tests/types/$name.reytx"
+  s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
+  s2=0; node host/typecheck.mjs --print $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
+  if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
+    want="tests/types/$name.err"; ws=1
+  else
+    want="tests/types/$name.reyt"; ws=0
+  fi
+  [ $update = 1 ] && cp "out/types_$name.interp" "$want"
+  if [ $s1 != $ws ] || ! cmp -s "$want" "out/types_$name.interp"; then
+    echo "types/$name: MISMATCH (interpreted checker; expected vs got)"
+    diff "$want" "out/types_$name.interp" | head -20 | sed 's/^/    /'
+    fail=1; continue
+  fi
+  if [ $s2 != $ws ] || ! cmp -s "$want" "out/types_$name.compiled"; then
+    echo "types/$name: MISMATCH (compiled checker, status $s2; expected vs got)"
+    diff "$want" "out/types_$name.compiled" | head -20 | sed 's/^/    /'
+    fail=1; continue
+  fi
+  if [ $ws = 1 ]; then
+    nerr=$((nerr+1)); continue
+  fi
+  # round trip: the inferred types, as annotations
+  rm -rf out/types_rt; mkdir -p out/types_rt
+  cp -r tests/types/modules out/types_rt/modules
+  cp "$src" out/types_rt/
+  cp "$want" "out/types_rt/$name.reytx"
+  rstarts=$(for f in out/types_rt/modules/*.reytx; do printf ' --start=%s' "$f"; done)
+  if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
+    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt as $name.reytx; expected vs got)"
+    diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'
+    fail=1; continue
+  fi
+  n=$((n+1))
+done
+echo "types: $n programs ok (interpreted, compiled, and with their inferred types as annotations), $nerr with the expected errors"
+exit $fail

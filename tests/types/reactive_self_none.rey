@@ -1,0 +1,24 @@
+# A field that reads its own previous value and allows None (`... ?? None`)
+# is T | None, and so is that previous value: in a relation with triggers,
+# in one without, and in a lone block.
+new:
+	clordid: ""
+	price: 0.
+
+replace:
+	clordid: ""
+	price: 0.
+	acked: False
+
+an order on new, replace if clordid == replace.clordid:
+	new: (new.clordid ?? "") != ""
+	acked: replace.acked ?? False
+	clordid: new.clordid ?? clordid
+	price: (replace.price if acked else new.price ?? price) ?? None
+
+a quote:
+	new: True
+	price: (new.price ?? price) ?? None
+
+last:
+	price: (new.price ?? price) ?? None

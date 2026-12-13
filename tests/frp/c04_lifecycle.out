@@ -1,0 +1,5 @@
+fill active: 0 | delivery: OFF | starts 0 ends 0
+fill active: 2 | delivery: FAST2 | starts 1 ends 0
+fill active: 0 | delivery: OFF | starts 1 ends 1
+fill active: 3 | delivery: FAST3 | starts 2 ends 1
+fill active: 0 | delivery: OFF | starts 2 ends 2

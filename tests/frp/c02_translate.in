@@ -1,0 +1,4 @@
+translate : struct(clicked = True)
+english : "I like raisin"
+english : "I like streams"
+translate : struct(clicked = True)

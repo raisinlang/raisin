@@ -1,0 +1,11 @@
+$include header.html
+<main>
+  <p>The first user signs up here; an admin adds the others, at /admin/user.</p>
+  <p role="alert" $if="error">$error</p>
+  <form method="post" action="/user?next=/attendant">
+    <label>Name <input name="name" required></label>
+    <label>Password <input name="password" type="password" required minlength="8"></label>
+    <button>Sign up</button>
+  </form>
+</main>
+$include footer.html

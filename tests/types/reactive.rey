@@ -1,0 +1,59 @@
+# The reactive extension (EXTENSIONS.md): reactive variables have the type
+# of their definition; a struct block is a struct (with the id it gets),
+# and a relation is a table: a list of structs.
+load("modules/shapes.rey", "area")
+
+width : 3
+height : 4
+size : area(struct(width = width, height = height))
+total : total + size
+print("size is", size)
+
+request:
+    name: "foo"
+    qty: 1
+
+an order:
+    product: request.name
+    size: request.qty
+    new: True
+
+a line:
+    product: order.product
+    count: line.count + order.size
+    del: line.count <= 0
+    new: True
+
+summary:
+    last: order.product
+    lines: line.count
+
+print(order)
+print([o.size for o in order])
+
+# a relation's errors (order_error) are a relation too
+print([e.field + " after " + e.trigger for e in order_error])
+
+# an implicit relation (shipment: nothing defines it) has the fields read
+a delivery:
+    to: shipment.address.upper()
+    weight: shipment.kg * 2
+print([s.kg for s in shipment], shipment_error)
+
+# A definition, or a field of a struct block, may be None only where it ends
+# in `?? None`: an update in which any other one would be None fails as a
+# whole. So its type has no None unless it says so; a struct made by
+# struct() elsewhere keeps the Nones of its fields.
+stock = {"apple": 3}
+wanted : "apple"
+count : stock.get(wanted)                 # int: an update giving None fails
+maybe : stock.get(wanted) ?? None         # int | None
+an offer:
+    item: request.name
+    have: stock[request.name]
+    left: stock.get(request.name + "-left") ?? None
+    new: True
+    detail:
+        price: stock[request.name] * 2
+def entry(d, k):
+    return struct(n = d[k])

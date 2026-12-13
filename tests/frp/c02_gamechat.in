@@ -1,0 +1,5 @@
+onegai : struct(clicked = True)
+thanks : struct(clicked = True)
+thanks : struct(clicked = True)
+# both in one transaction: orElse keeps the left one
+thanks : struct(clicked = True); onegai : struct(clicked = True)

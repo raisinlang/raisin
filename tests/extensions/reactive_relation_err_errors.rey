@@ -1,0 +1,6 @@
+# error: reactive variable order_error defined twice (relation order defines it: its errors)
+request:
+    name: "foo"
+an order:
+    product: request.name
+order_error : 1

@@ -1,0 +1,13 @@
+deposit : struct(id = 1, account = "ann", amount = 10)
+deposit : struct(id = 2, account = "bob", amount = 5)
+deposit : struct(id = 1, account = "ann", amount = 7)
+tick : 3
+tick : 4
+# a relation computed from others can't be assigned
+account : struct(id = 9, owner = "cy", balance = 1)
+# one that reads none can: the struct is added (or replaces the member with its key)
+note : struct(id = 9, text = "cy")
+# (with contagious None: of another type than its members', 5 for text, it is rejected)
+note : 5
+note : ["dee"]
+note : ["x", "y"]

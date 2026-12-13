@@ -1,0 +1,9 @@
+# a click with a small wobble: not a drag (13.4)
+mouse : struct(kind = "down", x = 15, y = 15)
+mouse : struct(kind = "move", x = 17, y = 16)
+mouse : struct(kind = "up", x = 17, y = 16)
+# a real drag: floats (13.3), then drops
+mouse : struct(kind = "down", x = 15, y = 15)
+mouse : struct(kind = "move", x = 25, y = 15)
+mouse : struct(kind = "move", x = 45, y = 35)
+mouse : struct(kind = "up", x = 45, y = 35)

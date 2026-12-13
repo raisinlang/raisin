@@ -1,0 +1,9 @@
+word : "reactive"
+look_up : struct(clicked = True)
+# typing and clicking while busy: ignored
+word : "functional"
+look_up : struct(clicked = True)
+Define_reply : struct(Define_call_id = 1, text = "responding to a stimulus")
+look_up : struct(clicked = True)
+# the server fails
+Define_failure : struct(Define_call_id = 2, message = "connection refused")

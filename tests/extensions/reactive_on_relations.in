@@ -1,0 +1,3 @@
+card : struct(amount = 1.0, number = "4242", time = "t1")
+bank : struct(amount = 2.0, iban = "DE89", time = "t2")
+card : struct(amount = 3.0, number = "5555", time = "t3")

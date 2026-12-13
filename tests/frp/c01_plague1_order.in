@@ -1,0 +1,6 @@
+selection : struct(id = 1, name = "triangle", on = True)
+# one click: deselect the triangle, select the octagon, in one line
+selection : struct(id = 1, name = "triangle", on = False); selection : struct(id = 2, name = "octagon", on = True)
+# the same as two lines: the crosshair flickers in between
+selection : struct(id = 2, name = "octagon", on = False)
+selection : struct(id = 1, name = "triangle", on = True)

@@ -1,0 +1,14 @@
+price : struct(id = 1, sku = "N1", amount = 5)
+price : struct(id = 2, sku = "B1", amount = 2)
+item : struct(name = "nut", sku = "N1", qty = 3)
+item : struct(name = "bolt", sku = "B1", qty = 10)
+item : struct(name = "nut", sku = "N1", qty = 2)
+# sold: the price (5) is above the minimum
+sale : struct(name = "nut", qty = 1, minprice = 4)
+# not sold: the price (2) is below the minimum; nothing happens
+sale : struct(name = "bolt", qty = 1, minprice = 3)
+# no such stock, and new is False: the update fails
+sale : struct(name = "washer", qty = 1, minprice = -5)
+# the price changes: a stock reads it when it is next updated
+price : struct(id = 1, sku = "N1", amount = 7)
+item : struct(name = "nut", sku = "N1", qty = 1)

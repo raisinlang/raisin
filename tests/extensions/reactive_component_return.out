@@ -1,0 +1,9 @@
+zombies [] count 0
+zombies [(1, None, None)] count 0
+zombies [(1, 3, 1)] count 1
+zombies [(1, 3, 1), (2, None, None)] count 1
+zombies [(1, 4, 2), (2, 9, 1)] count 2
+zombies [(1, 3, 3), (2, 8, 2)] count 3
+zombies [(1, 2, 4), (2, 7, 3)] count 4
+zombies [(1, 1, 5), (2, 6, 4)] count 5
+zombies [(1, 0, 6)] count 6

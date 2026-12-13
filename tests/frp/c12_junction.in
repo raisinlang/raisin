@@ -1,0 +1,6 @@
+register : struct(id = 1, name = "updates", notification = "1 update available")
+register : struct(id = 2, name = "player", notification = "Playing: One Day You Will Cry")
+register : struct(id = 3, name = "messenger", notification = "Raining! Bring in the washing.")
+# the player changes its notification, then deregisters
+notify : struct(client_id = 2, text = "Paused")
+leave : struct(client_id = 2)

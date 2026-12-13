@@ -1,0 +1,42 @@
+# frp: 7.2 direct
+# switch, the TV remote (7.2.1, figure 7.1): three channels (fuzz, one,
+# two), each a Cell<Image>; buttons select one; the screen shows the
+# selected channel. Sodium: selected = sButton1.map(u -> one)
+# .orElse(sButton2.map(u -> two)).hold(fuzz), a Cell<Cell<Image>>, and
+# screen = Cell.switchC(selected).
+#
+# Each channel is a component (a decoder of its feed, counting the
+# frames it decodes), instantiated when it is selected: a member of a
+# relation of instances made by a press of its button (`a tuned on pick:
+# channel(...)`, keyed by the channel), which deletes itself when another
+# is selected (`del` in what it returns). Only the selected channel's
+# logic exists and runs, as with switchC, so the frames of a channel not
+# shown cost nothing (below, two's frames while one is shown aren't
+# decoded), and a channel begins afresh when selected. The screen shows
+# the live one, or fuzz.
+fuzz : "fuzz"
+one : "news, frame 0"
+two : "cartoon, frame 0"
+button:                       # 0 fuzz (default), 1 or 2
+    channel: 0
+
+pick on button: struct(tuned_id = button.channel, ch = button.channel) if button.channel in (1, 2) else None
+
+def channel(ch, button, one, two):
+    """Channel ch's decoder: the image, and how many frames it decoded;
+    it ends when another channel is selected."""
+    decoded on one, two: (decoded ?? 0) + 1 if (one if ch == 1 else two) ?? False else None   # (its own feed fired)
+    picked on button: button.channel  # (on a press: every channel sees it)
+    return struct(ch = ch, image = one if ch == 1 else two, frames = decoded ?? 0, del = (picked ?? ch) != ch)
+
+a tuned on pick: channel(pick.ch, button, one, two)
+
+def frames_of(chans, n):
+    for c in chans:
+        if c.ch == n:
+            return str(c.frames)
+    return "-"
+
+screen : tuned.image ?? fuzz
+frames : [frames_of(list(tuned), n) for n in (1, 2)]
+print("screen:", screen, "| frames decoded by channel 1, 2:", frames)

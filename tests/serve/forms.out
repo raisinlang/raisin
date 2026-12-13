@@ -1,0 +1,68 @@
+== -e http://localhost:18473/ -d name=a&qty=2&price= http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d name=b&qty=3&price=2.5&gift=on http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d name=c&qty=1.5&price= http://localhost:18473/item
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<title>Items</title>
+<p role="alert">qty must be a whole number</p>
+<ul>
+  <li>1 a 2 -1.0 False 2026-11-13T12:00:00Z</li>
+  <li>2 b 3 2.5 True 2026-11-13T12:00:00Z</li>
+</ul>
+<form method="post" action="/item">
+  <input name="name" required value="c">
+  <input name="qty" type="number" required aria-invalid="true" value="1.5">
+  <input name="price" type="number" min="0" step="any" value="">
+  <input name="gift" type="checkbox">
+  <button>Add</button>
+</form>
+
+== -e http://localhost:18473/ -d name=c&qty=4&price=x http://localhost:18473/item
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<title>Items</title>
+<p role="alert">price must be a number</p>
+<ul>
+  <li>1 a 2 -1.0 False 2026-11-13T12:00:00Z</li>
+  <li>2 b 3 2.5 True 2026-11-13T12:00:00Z</li>
+</ul>
+<form method="post" action="/item">
+  <input name="name" required value="c">
+  <input name="qty" type="number" required value="4">
+  <input name="price" type="number" min="0" step="any" aria-invalid="true" value="x">
+  <input name="gift" type="checkbox">
+  <button>Add</button>
+</form>
+
+== -e http://localhost:18473/ -d id=2&name=b&qty=3&price= http://localhost:18473/item
+HTTP/1.1 303 See Other
+Location: /
+
+
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Items</title>
+<ul>
+  <li>1 a 2 -1.0 False 2026-11-13T12:00:00Z</li>
+  <li>2 b 3 -1.0 False 2026-11-13T12:00:00Z</li>
+</ul>
+<form method="post" action="/item">
+  <input name="name" required>
+  <input name="qty" type="number" required>
+  <input name="price" type="number" min="0" step="any">
+  <input name="gift" type="checkbox">
+  <button>Add</button>
+</form>
+

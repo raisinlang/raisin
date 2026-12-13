@@ -1,0 +1,24 @@
+count: 0
+latin: 
+total: -1
+latest: None
+big: -
+doubled: None
+safe: 0
+latest: struct(a = 1, b = None, id = 1)
+latest: struct(a = 1, b = 2, id = 2)
+latest: struct(a = 3, b = 2, id = 3)
+big: 3
+total: 20
+count: 1
+cleared fired, count 1
+total: 100
+doubled: 2
+safe: 2
+count: 2
+cleared fired, count 2
+total: 200
+doubled: 4
+safe: 4
+latin: Ius likeus streamsus
+total: 30

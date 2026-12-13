@@ -1,0 +1,27 @@
+# A component may end in `return:` + a struct block: each field is one of
+# its definitions (`pos on tick: ...`, read by name in the others), and
+# the component returns them all, as a struct (`del` among them deletes a
+# member of a relation of instances). A field with triggers is None in it
+# until one fires (`z.pos ?? 0`). In a definition reading itself, `x ?? y`
+# gives y when x is the identity (no previous value yet), as for a None.
+HOLES = [5]
+
+def step(p, human, others):
+    d = 1 if human > p else -1 if human < p else 0
+    if p + d in others:
+        return p
+    return p + d
+
+def new_zombie(start, tick, human, others):
+    return:
+        pos on tick: step(pos ?? start, human, others)
+        moves on tick: (moves ?? 0) + 1
+        del: (pos ?? start) in HOLES
+        new: True     # (each spawn makes a zombie)
+
+human : 10
+spawn : 0
+tick : 0
+count on tick: count + 1
+a zombie on spawn: new_zombie(spawn, tick, human, [z.pos ?? 0 for z in zombie])
+print("zombies", [(z.id, z.pos, z.moves) for z in zombie], "count", count ?? 0)

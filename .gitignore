@@ -1,0 +1,8 @@
+bin/
+out/
+scratch/
+.raisin-repl-*
+__wasmcache__/
+*.serve.rey
+*.reyt
+*.journal.secret

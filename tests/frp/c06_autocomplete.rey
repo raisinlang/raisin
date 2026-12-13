@@ -1,0 +1,65 @@
+# frp: 6.6 direct
+# Autocomplete (listing 6.13): look the text up on a server when the
+# user stops typing for 100 ms (debounce) or presses Tab, but not if it
+# is the same text as last time (calm); show the results in a pop-up
+# (not if the server just echoes the text), hidden by Esc, Enter or
+# picking a city; Enter or a pick looks the city's details up.
+#
+# What carries over:
+#   - calm is free: a computed variable changes only if its value
+#     differs, so query below never repeats a lookup.
+#   - Lookups are outgoing events. With bin/raisinserve they would be gRPC
+#     calls: a relation Lookup_call (each new member is a call) and the
+#     reply relation Lookup_reply (here given on standard input, as the
+#     server would).
+#   - debounce: the program declares `time` and asks for an alarm 100 ms
+#     after the last key (alarm); idle fires when that time comes with
+#     no other key in between. The runtime fires the alarm at exactly its
+#     time (here the input gives the times; bin/raisinserve sends real
+#     time).
+key:                          # a key press, and the field's text after it
+    code: 0                   # 9 Tab, 13 Enter, 27 Esc, else typing
+    text: ""
+picked:                       # a city picked in the pop-up
+    city: ""
+a Lookup_reply:               # from the server (here: standard input)
+    q: ""
+    items: [""]
+a Details_reply:
+    city: ""
+    info: ""
+
+# debounce: idle fires 100 ms after the last key, if no key came since
+time : 0.0
+DEBOUNCE = 0.1
+last_key on key: time
+idle on time: time if time >= last_key + DEBOUNCE and (idle if idle else -1.0) < last_key else None
+alarm : ((last_key + DEBOUNCE) if (idle ?? -1.0) < last_key else None) ?? None
+
+ev : key ?? picked ?? idle
+text : ev.text if ev == key else (ev.city if ev == picked else (text if text else ""))
+
+# what to look up: the text when idle or on Tab, calmed
+idle_at : idle ?? -1.0        # (None until the first pause)
+query : text if (ev == idle_at or (ev == key and ev.code == 9)) and text else (query if query else "")
+a Lookup_call:
+    q: query
+    new: True                 # (each query is a call)
+print("lookup", repr(Lookup_call[-1].q)) if Lookup_call else None
+
+# the pop-up: the last reply's items, unless the server echoes the query;
+# hidden by Esc, Enter or a pick
+def shown(items, q):
+    return [] if len(items) == 1 and items[0] in ("", "%s", q) else items
+
+hide : (ev == key and ev.code in (13, 27)) or ev == picked
+popup : [] if hide else shown(Lookup_reply.items, Lookup_reply.q)
+print("popup:", popup)
+
+# Enter or a pick: look the city's details up
+entered : ev.city if ev == picked else (text if ev == key and ev.code == 13 else (entered if entered else ""))
+a Details_call:
+    city: entered
+    new: True
+print("details lookup", repr(Details_call[-1].city)) if Details_call else None
+print("info:", Details_reply[-1].city, Details_reply[-1].info) if Details_reply else None

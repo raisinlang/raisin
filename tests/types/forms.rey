@@ -1,0 +1,21 @@
+# forms: tests/types/forms
+# Reactive variables typed by the HTML forms that post to them
+# (EXTENSIONS.md, "Serving reactive programs"): order_request, an
+# implicit relation, has the forms' fields (symbol: str, qty: int, price:
+# float | None, as it may be left empty; urgent: bool | None, as only the
+# form that edits a member has it) and id and time; fill and limit are
+# defined here, and the forms' fields fit them.
+
+an order:
+    id id: order_request.id
+    symbol: order_request.symbol
+    qty: order_request.qty
+    price: order_request.price ?? 0.0
+    urgent: order_request.urgent ?? False
+    lastupdate: order_request.time
+
+a fill:
+    qty: 1.0
+    side: "buy"
+
+limit : 0.5

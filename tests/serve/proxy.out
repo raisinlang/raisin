@@ -1,0 +1,17 @@
+== --unix-socket out/serve_proxy.sock -H X-Forwarded-Proto:https -H X-Forwarded-Host:tasks.example.com -e https://tasks.example.com/signup -H Origin: https://tasks.example.com -d name=alice&password=secret123 http://x/user?next=/
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600; Secure
+
+
+== --unix-socket out/serve_proxy.sock -H X-Forwarded-Proto:https -H X-Forwarded-Host:tasks.example.com -e https://tasks.example.com/ -H Origin: http://tasks.example.com -d title=plain http http://x/task_request
+HTTP/1.1 403 Forbidden
+
+forbidden: a page of another site posted this
+
+== --unix-socket out/serve_proxy.sock -H X-Forwarded-Proto:https -H X-Forwarded-Host:tasks.example.com -b out/serve_proxy.jar -c out/serve_proxy.jar -e https://tasks.example.com/login -H Origin: https://tasks.example.com -d name=alice&password=secret123 http://x/login
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: session=...; Path=/; HttpOnly; SameSite=Lax; Max-Age=1209600; Secure
+
+

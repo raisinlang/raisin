@@ -1,0 +1,6 @@
+users [] errors 0
+users [(1, "a@x", "a", "A")] errors 0
+users [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")] errors 0
+users [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")] errors 1
+users [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")] errors 1
+users [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")] errors 2

@@ -1,0 +1,4 @@
+key : struct(d = 1)
+key : struct(d = 2)
+key : struct(d = 3)
+key : struct(d = 4)

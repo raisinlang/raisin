@@ -1,0 +1,21 @@
+$include header.html
+<main>
+  <p>$query.day, $query.at: for a different time, <a href="/?contact=$query.contact">click here</a>.</p>
+  <p role="alert" $if="error">$error</p>
+  <form method="post" action="/appointment_request?next=/scheduled">
+    <input type="hidden" name="day" value="$query.day">
+    <input type="hidden" name="at" value="$query.at">
+    <input type="hidden" name="prep" value="$query.prep">
+    <input type="hidden" name="contact" value="$query.contact">
+    <input type="hidden" name="textconfirm" value="$query.textconfirm">
+    <p>The spa fee is $$25, suggested.</p>
+    <fieldset>
+      <label><input name="payment" type="radio" value="online" required> I will pay now, online.</label>
+      <label><input name="payment" type="radio" value="atspa"> I will pay later. Remind me at the spa.</label>
+      <label><input name="payment" type="radio" value="notnow"> I can't currently pay.</label>
+    </fieldset>
+    <label>Extra notes for my visit <textarea name="notes" maxlength="2000"></textarea></label>
+    <button>Schedule my appointment!</button>
+  </form>
+</main>
+$include footer.html

@@ -1,0 +1,28 @@
+tests/types/err_forms.rey:9:24: error: struct has no field 'note'; it has 'id', 'symbol', 'qty', 'price', 'time'
+    9 |     note: order_request.note
+      |                        ^
+tests/types/err_forms/new.html:1:1: note: the struct is struct[id: int, symbol: str, qty: float, price: float | None, time: str] (what the form posting to /order_request gives it)
+    1 | <form method="post" action="/order_request">
+      | ^
+tests/types/err_forms.rey:10:25: error: order_request.price is read other than before a ??, but a member may not have it: a form posting to /order_request may leave it out (float | None); write `order_request.price ?? default`
+   10 |     total: order_request.price * 2
+      |                         ^
+tests/types/err_forms/new.html:4:5: note: the form field
+    4 |     <input name="price" type="number" step="any">
+      |     ^
+tests/types/err_forms/new.html:8:5: error: form field qty is an int here, but a float in the form of tests/types/err_forms/new.html:3 (both post to /order_request)
+    8 |     <input name="qty" type="number" required>
+      |     ^
+tests/types/err_forms/new.html:11:5: error: what form field qty sends to fill.qty: expected int, got float
+   11 |     <input name="qty" type="number" step="0.5" required>
+      |     ^
+tests/types/err_forms.rey:14:10: note: int is expected because of this (the value in the definition of 'fill')
+   14 |     qty: 1
+      |          ^
+tests/types/err_forms/new.html:12:5: error: what form field side sends to fill.side: expected str, got bool
+   12 |     <input name="side" type="checkbox">
+      |     ^
+tests/types/err_forms.rey:15:11: note: str is expected because of this (the value in the definition of 'fill')
+   15 |     side: "buy"
+      |           ^
+5 type errors in tests/types/err_forms.rey

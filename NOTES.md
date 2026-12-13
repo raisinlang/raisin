@@ -1,0 +1,1095 @@
+# raisin — self-hosting Starlark → WasmGC compiler
+
+Goal: a compiler written in a subset of Starlark that compiles that same
+subset to WebAssembly (WasmGC), runtime included, with no language
+additions. The runtime is *generated* by Starlark code through the
+instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
+
+## Layout
+
+    host/main.go          stage-0 host: starlark-go + file I/O (dialect flags as the compiler)
+    host/wasmhost.mjs     runs compiled modules: host imports, files, argv,
+                          tracebacks (used by run.mjs and repl.mjs)
+    host/run.mjs          command line: run a .wasm export, or a .rey program
+                          (compiled only when needed, via wasmcache.mjs)
+    host/wasmcache.mjs    .rey -> __wasmcache__/*.wasm, recompiled when the
+                          source, a loaded module or the compiler changes (.pyc-style)
+    host/repl.mjs         interactive REPL on the self-compiled compiler
+                          (a terminal over host/repl_core.mjs, the session)
+    web/                  the REPL in a browser (web/build.mjs assembles
+                          the site; .github/workflows/pages.yml publishes it)
+    lib/wasm.rey         Wasm + WasmGC binary encoder (instructions as data)
+    lib/dsl.rey          expression-style builders: call, op, if_, while_, field...
+    lib/runtime.rey      add_runtime(m): value types + core rt_* functions
+    lib/builtins.rey     add_builtins(m): builtins, methods, slicing, unpacking,
+                          files/argv for compiled programs, prelude primitives
+    lib/prelude.rey      builtins and methods written in Starlark (min, max,
+                          zip, string methods, format, list/dict extras...)
+    lib/unicode_tables.rey  Unicode properties (generated from Go)
+    lib/proto.rey        the proto module (starlark-go's lib/proto) in
+                          Starlark: descriptors, messages, wire and text format
+    lib/time.rey         the time module (starlark-go's lib/time) in
+                          Starlark: times, durations, Go's layouts
+    lib/math.rey         the math module (starlark-go's lib/math) in
+                          Starlark: Go's math package, ported
+    tools/gen_unicode.go  generates lib/unicode_tables.rey
+    tools/protoc/         .proto -> binary FileDescriptorSet, in pure Go (its
+                          own module; regenerates tests/proto/test.binpb)
+    tests/proto/          the proto tests' schemas and descriptor set
+    compiler/lexer.rey   source -> tokens (indent/dedent, escapes, literals)
+    compiler/parser.rey  tokens -> dict-based AST (format documented at top)
+    compiler/resolve.rey scope analysis: which variables closures capture (cells)
+    compiler/codegen.rey AST -> Wasm module (scopes, calls, loops, closures)
+    compiler/extensions.rey  hook points for extensions (EXTENSIONS.md)
+    compiler/ext/         one file per extension (dir.rey: zero-arg dir();
+                          reactive.rey: reactive variables; none.rey:
+                          contagious None with provenance)
+    compiler/main.rey    driver: raisinhost compiler/main.rey in.rey out.wasm
+    typecheck/            static type checking and inference, in Starlark (an
+                          extension: EXTENSIONS.md, "Static types"); main.rey
+                          is its command line; precedence.rey, the
+                          operator precedence it requires (PRECEDENCE.md);
+                          mutation.rey, what reactive definitions may
+                          not mutate; nones.rey, where contagious None
+                          gets past the types otherwise
+    host/typecheck.mjs    runs it: node host/typecheck.mjs prog.rey
+    host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
+                          with reactive variables is checked before it runs;
+                          a check that passed is cached)
+    template/             a template language in plain Starlark, independent
+                          of everything else here (template/README.md)
+    serve/serve.rey      a reactive program over HTTP, as HTML
+                          from templates (an extension: EXTENSIONS.md,
+                          "Serving reactive programs")
+    host/serve/main.go    runs it: bin/raisinserve prog.rey, Go's net/http
+    serve/grpc.rey       ... and over gRPC, served and called (EXTENSIONS.md,
+                          "gRPC"); host/serve/grpc.go is grpc-go and the
+                          messages' conversion
+    examples/order/       its example: an order book, its pages and style.css
+    examples/grpc/        gRPC examples: shop.proto, a server, a server that
+                          calls another, a client with web pages
+    examples/demo.rey    milestone 1 demo (i64 factorial)
+    tests/*_test.rey     Starlark unit tests (encoder bytes vs. spec)
+    tests/runtime/        differential test: expect.rey (starlark-go) vs
+                          build.rey (same program as Wasm on the runtime)
+    tests/golden/         expected outputs / error messages
+    tests/compile/        programs compiled AND run by starlark-go; outputs
+                          must match (err_* programs must fail in both, with
+                          identical tracebacks)
+    tests/errors/         programs that fail: stderr must equal starlark-go's
+    tests/compile_one.sh  one differential test (compile.sh runs them in parallel)
+    tests/repl/           scripted REPL session and its expected transcript
+    tests/extensions/     tests of extensions (EXTENSIONS.md): <name>.rey
+                          must print <name>.out (tests/extensions.sh)
+    tests/serve.sh        test of bin/raisinserve: requests and the expected
+                          responses (tests/serve/order.out)
+    tests/grpc.sh         test of its gRPC: examples/grpc/ and
+                          tests/grpc/caller.rey, three servers
+    tests/types/          tests of the type checker: programs with their
+                          expected inferred types (.reyt) or diagnostics
+                          (.err) (tests/types.sh)
+    EXTENSIONS.md         features beyond starlark-go, one section each
+    PRECEDENCE.md         operator precedence, as the type checker has it
+    tests/compile_errors/ "# error: <text>" first line; compile must fail so;
+                          when starlark-go rejects the file statically too,
+                          the message must be exactly starlark-go's
+    tests/selfhost/       compiled front end vs interpreted, on every .rey file
+    tests/upstream/       starlark-go's own test files (testdata/*.rey) run
+                          against raisin; see tests/upstream/README.md
+    host/upstream/        bin/upstreamhost: starlark-go with the test-only
+                          builtins, the reference for tests/upstream/
+    test.sh               runs everything; uses wasm-tools validate if present
+
+Setup: `cd host && go get go.starlark.net@latest && go mod tidy`, then
+`./test.sh`. (host/ needs google.golang.org/protobuf too, for the proto
+module, and google.golang.org/grpc, for bin/raisinserve's gRPC: `go mod tidy`
+adds their go.sum lines.) Requires Go and Node ≥ 22 (WasmGC on by default).
+
+## Encoder conventions (lib/wasm.rey)
+
+- Instructions are tuples `("op", imm...)`; bare `"op"` is shorthand; bodies
+  nest freely; `None` in a body is ignored.
+- Everything is by name: locals, funcs, globals, types, struct fields, data
+  segments, labels (`("block", None, "exit")` ... `("br", "exit")`; ints work
+  too). Labels shadow like WAT: innermost match wins.
+- Value types: `I32 I64`, packed `I8 I16` (fields only),
+  `ref(T, null=False)` where T is a type name or abstract heap type
+  (`"any" "eq" "i31" "struct" "array" "none" "func" "extern"`...).
+  `EQREF = ref("eq", True)`.
+- All named types go in ONE rec group (so they can be mutually recursive);
+  each is `sub final` unless `final=False`.
+- `ref.test`/`ref.cast` take a reftype; nullability picks the opcode.
+- Encoder checks: unknown op/name, immediate counts, int ranges, branch
+  depth, balanced blocks. Stack typing is left to the engine/wasm-tools.
+- `encode(m)` adds a `name` section (function, local, type, global and
+  field names), so V8 errors and `wasm-tools print` show real names.
+
+## Value representation (lib/runtime.rey header has details)
+
+Every Starlark value is an `eqref`:
+
+| Starlark | Wasm |
+|---|---|
+| int | `i31ref` if −2^30 ≤ n < 2^30, else `$Int {i64}`, else `$Big {neg, mag: $I32A}`; always normalized |
+| None | `$NoneType {via, prev}`; the plain one is a global, and the only one unless the contagious-None extension gives Nones a provenance (EXTENSIONS.md). Tested by type, not identity |
+| True / False | singleton structs in immutable globals |
+| string | `$Str {mut hash i32, b: $U8}`, UTF-8, byte-indexed like starlark-go |
+| tuple | `$Tuple {items: $Vals}` |
+| list | `$List {mut len, mut items: $Vals}`, doubling growth |
+| dict | `$Dict`: insertion-ordered compact dict, open addressing, index size S (pow2), entry cap S/2 |
+| set | `$Set {d: $Dict}`: elements are the dict's keys (values None); shares its order, hashing, frozen flag |
+| float | `$Float {v: f64}` |
+| bytes | `$Bytes {mut hash, b: $U8}`: same layout as `$Str` but a distinct type; ops wrap the array in a `$Str` to reuse string code |
+| struct | `$Struct {d: $Dict}`: field → value, keys sorted |
+| function | `$Func` (see below); builtins as values too (`Sig.kind` ≠ 0) |
+| bound method | `$Bound {recv, fn: $Func, name}` |
+| null | not a value: "unbound" / "missing" sentinel |
+
+- Strings constants: one passive data segment; per-constant lazy global +
+  getter function; use `S(m, "text")` to emit one.
+- `vi(n)` emits an int constant already normalized.
+- Errors: `rt_fail(str)` prints `Error: msg` to stderr, calls host.exit(1).
+  (With the contagious-None extension, inside one of its `try` blocks, an
+  error about a NoneType is thrown as a Wasm exception instead: EXTENSIONS.md.)
+- Output: bytes copied into a 64 KiB linear memory, then host.write(fd, ptr, n).
+- Hashes: FNV-1a for strings (cached), murmur3 finalizer for ints,
+  multiplicative combine for tuples. Lists/dicts are unhashable.
+- Truthiness, `==` (deep), `<` (ints, strings bytewise, lists/tuples
+  lexicographic), `in`, indexing (negative ok), `len`, `+ - * // % & | ^ << >>`,
+  unary `-`, `not`, `str`, `repr`, `type`, `print`, for-loop snapshot (`rt_iter`).
+
+## Self-hosting (milestones 4-5)
+
+The compiler compiles itself; the bootstrap reaches a byte-identical
+fixpoint on the first generation:
+
+    bin/raisinhost --recursion compiler/main.rey --recursion compiler/main.rey out/stage1.wasm   # ~2.2s
+    node host/run.mjs out/stage1.wasm -- --recursion compiler/main.rey out/stage2.wasm  # ~0.6s
+    node host/run.mjs out/stage2.wasm -- --recursion compiler/main.rey out/stage3.wasm
+    # stage1 == stage2 == stage3 (849 KB with debug sections)
+
+So the self-compiled compiler can replace raisinhost entirely:
+
+    node host/run.mjs out/stage2.wasm -- prog.rey prog.wasm
+    node host/run.mjs prog.wasm [-- args...]
+
+or, in one step, with the Wasm cached as Python caches bytecode:
+
+    node host/run.mjs [--globalreassign] [--globalredefine] [--recursion] prog.rey [-- args...]
+
+host/wasmcache.mjs keeps prog.rey's module in __wasmcache__/prog[.<options>].wasm
+next to it, with a header (a custom section, "raisin.cache") recording
+what it was compiled from: a hash of the compiler's Wasm (Python's magic
+number), the source path as given (it is in tracebacks), the options, and
+the mtime and size of every file the compiler read (the program, every
+module it load()s, the descriptor set). If any of that differs, it is
+recompiled and rewritten atomically; if the cache isn't writable, the
+program is just compiled in memory. The compiler itself is
+compiler/__wasmcache__/main.recursion.wasm, built by bin/raisinhost (stage1)
+whenever a .rey file under compiler/ or lib/ changes. `--compile`
+compiles without running (python -m py_compile); `--compiler=FILE.wasm`
+uses another compiler. A single test, e.g.:
+
+    node host/run.mjs tests/extensions/reactive_basic.rey < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
+
+The test scripts compile and run every program that way (RUNFLAGS: more
+options for run.mjs, e.g. --compiler=out/stage2.wasm). test.sh checks
+the fixpoint, and that the interpreted and self-compiled compilers emit
+identical bytes (or the same compile error) for every test program, so
+the tests, run on stage1, hold for both. raisinhost is still needed once, to bootstrap
+(or keep a checked-in stage wasm, like OCaml's boot/).
+
+What it took beyond milestone 3.5:
+- `%` formatting (rt_format: %s %r %d %i %x %X %o %c %%, tuple/single/dict
+  args), `sorted(key=, reverse=)` (stable merge sort), all/any,
+  str.elem_ords(), fixed-arity builtins as values (`key = len`).
+- load(): all reachable modules compiled into one Wasm module; per-module
+  names ("m<id>.name", main unqualified); loaded names resolved statically
+  (calls stay direct); init<id> functions run once; cycles, missing and
+  `_private` names are compile errors.
+- Freezing: a loaded module's globals and function values are deep-frozen
+  (lists/dicts/functions carry a `frozen` flag) when its init finishes;
+  mutations fail like starlark-go ("cannot insert into frozen hash table").
+- 64-bit safety in the compiler's own source: no `1 << 63`/`1 << 64`
+  (_check_range, MIN_I64), lexer range-checks literals before multiplying.
+
+## Compiler
+
+    bin/raisinhost --recursion compiler/main.rey [--globalreassign] [--recursion] prog.rey out/prog.wasm
+    node host/run.mjs out/prog.wasm [-- args...]     # runs top level
+    node host/run.mjs [--globalreassign] [--recursion] prog.rey [-- args...]   # both, cached
+
+- Written in plain Starlark. It started out in a subset (no %, lambdas,
+  closures or comprehensions) so the front end could compile itself early
+  on; now that the compiler supports all of those, its sources use them
+  where convenient (comprehensions and nested defs in codegen.rey, %
+  formatting in lib/). The one rule left: the compiler's own code must not
+  depend on starlark-go-only behavior, since stage2 runs it compiled.
+- Each top-level `def f` -> Wasm func `f_f`, all eqref params/result. Calls
+  are static (callee must be a def'd name): keyword args, defaults, `*args`
+  packing resolved at compile time. Defaults are evaluated when the def
+  executes, stored in globals `d_<f>_<param>`. With keyword args, arguments
+  go through temps to keep source evaluation order.
+- Dialect: starlark-go's defaults, set aside: by default no rebinding a
+  top-level name, no while loops, no if/for/while at top level, and no
+  recursion. Three flags, on the compiler, bin/raisinhost and the REPL:
+  - `--globalreassign` (starlark-go's AllowGlobalReassign: its options
+    GlobalReassign, While and TopLevelControl together). Without it,
+    binding a top-level name twice (`x = 1; x = 2`, `x += 1`, a def or load
+    of a bound name) is a compile error with starlark-go's message
+    ("cannot reassign global x declared at ..."), a top-level use refers to
+    the module variable even before its assignment (a run-time "global
+    variable x referenced before assignment"; a loaded name read before its
+    load: "local variable ..."), `while` is "this Starlark dialect does not
+    support while loops" and a top-level if/for/while "... not within a
+    function". With it: rebinding allowed, top-level uses resolve in source
+    order (a use before the first binding is the builtin, or "undefined").
+    Code: bind_top, check_control and e["preload"] in resolve.rey.
+  - `--globalredefine`: `--globalreassign`, and top-level functions may
+    be bound again too. starlark-go has no such option: there a def is an
+    assignment, and AllowGlobalReassign covers it. Here a top-level
+    function is called statically by name, so `--globalreassign` alone
+    keeps functions fixed: "function f defined twice", "cannot reassign
+    function f". With `--globalredefine`, a function whose name is bound
+    more than once at top level (another def, an assignment, a for target,
+    a load) is a module variable instead: each def makes a closure where it
+    runs and assigns it, as a nested def does, and calls go through the
+    value (rt_call). Functions bound once are compiled exactly as before,
+    so the option costs them nothing. Code: redefined_funcs and s["redef"]
+    in declare_module (codegen.rey). The recursion check doesn't follow
+    calls of such a function (they are not statically known). bin/raisinhost
+    takes the flag as --globalreassign. tests/compile/redefine.rey.
+    (With either option, a def inside a top-level if or loop is such a
+    variable too.)
+  - `--recursion` (starlark-go's Recursion). Without it, recursion is
+    rejected at compile time, so compiled code pays nothing at run time
+    (starlark-go checks at run time): a cycle of statically known calls
+    (top-level and loaded defs, and nested defs bound only by their def) is
+    "function f called recursively" at the call closing the cycle.
+    Recursion through function values goes unnoticed, and a cycle is an
+    error even if never taken (compiler/recursion.rey).
+  The compiler and the tools are recursive: they run as `bin/raisinhost
+  --recursion ...`, and the compiler is compiled with `--recursion`. Test
+  programs that need an option say so with a line `# option:globalreassign`, `# option:globalredefine`
+  or `# option:recursion` (tests/compile_one.sh, compile_errors.sh and
+  extensions.sh pass the flag to both sides, as tests/upstream does for
+  starlark-go's own chunks). The prelude is always compiled with all
+  options on. The REPL passes `--repl`, which lets `_` be rebound.
+- Module variables: globals `g_<name>`; locals: Wasm locals; both null until
+  assigned; reads check with br_on_non_null and fail with
+  "local/global variable x referenced before assignment".
+- Comprehension variables get fresh locals `%cN.name` (own scope).
+- `for x in range(...)` compiles to an i64 counted loop (no list); other
+  loops iterate a tuple snapshot from rt_iter.
+- Loops: block "brk" { loop "top" { ...; block "cont" { body }; advance } };
+  labels shadow, so break/continue always hit the innermost loop.
+- Conditions compile to i32 directly (comparisons, and/or/not) instead of
+  boxing a bool and testing it.
+- Builtins: print fail len str repr type bool int list tuple dict range
+  enumerate ord chr abs sorted read_file write_file argv (generated), plus
+  the prelude's (all any min max zip reversed hasattr getattr dir set bytes
+  struct). Methods: METHODS in lib/builtins.rey, plus the prelude's _m_*.
+- Compiled code is ~4-5x faster than raisinhost on call-heavy code, unoptimized
+  (note raisinhost here uses starlark-go's generic int path).
+
+## REPL
+
+    node host/repl.mjs [compiler.wasm]       # default out/stage2.wasm
+
+Replay design: the session is the list of accepted inputs; each new input
+is appended, the whole session recompiled by the self-compiled compiler (in
+the same Node process, module cached) and run, and only output past what
+was already printed is shown. Sound because Starlark is deterministic and
+hermetic (read_file/write_file are replayed too). ~50 ms per input once V8
+has warmed up the compiler.
+
+- Bare expressions print their repr (unless None) and set `_`.
+- The session is one file in the default dialect, so rebinding a
+  top-level name in a later input is an error, as within a file, and so
+  are top-level for/if, while and recursion; `_` is exempt (compiler
+  --repl). `node host/repl.mjs --globalreassign --recursion` passes the
+  flags on, and `--descriptor_set=FILE` the proto module's descriptor set
+  (to the compiler and the type checker). By default it adds
+  `--contagiousnone` (unless `--nocontagiousnone`) and type checks each
+  input (`.check on`; `--nocheck` turns that off, but for a session with
+  reactive variables, which is always checked); an unknown option
+  prints the comment at the top of host/repl.mjs.
+- A failing input (compile or runtime error) is dropped, so state stays as
+  before it; errors and tracebacks are mapped to `<input N>:line:col`,
+  and the positions printed values hold (`provenance(x)`'s `"file",
+  line, col`) to `"<input N>", line, col` (Session.mapValues).
+- Blocks (first line ends with ":") end with an empty line; open brackets,
+  triple-quoted strings and trailing backslashes continue on "..." lines.
+  A "..." line starts indented (Session.indent() in host/repl_core.mjs):
+  as the line before it, and one more tab after a line ending in ":"; not
+  inside a triple-quoted string. The indentation is typed into the line
+  (readline's write() in the terminal, the input's value in the browser),
+  so backspace removes it and the following lines follow suit; a line left
+  with only the indentation ends the block. tests/repl/indent.mjs.
+- Pasting text copied from a REPL session (a line starts with ">>> ")
+  enters the lines typed there, without their ">>> " and "... " prompts,
+  and drops the lines the REPL printed (pastedInput in
+  host/repl_core.mjs). The browser gets the text from the paste event; the
+  terminal turns on bracketed paste, holds back the lines entered between
+  readline's paste-start and paste-end keys, and enters the filtered ones
+  (the text pasted stays on the screen as it was). Piped input, and a
+  terminal without bracketed paste, are taken as typed.
+  tests/repl/paste.mjs.
+- load() paths are relative to the current directory (the session file is
+  `.raisin-repl-<pid>.rey` there, removed on exit).
+- Cost of replay: slow computations entered earlier rerun on every input.
+  The incremental alternative (one small module per input, importing the
+  runtime and earlier globals) would need separate compilation support.
+- Commands: .help .history .snapshot .reset .quit (.edit N in the
+  browser). .snapshot replaces the updates of reactive variables at the
+  end of the session with the state they leave (EXTENSIONS.md, "Reactive
+  variables"), taken in a worker thread: replays get cheaper.
+
+### In a browser
+
+https://raisinlang.github.io/raisin/ (README.md links it): web/index.html is a
+terminal over web/repl_worker.js, a module worker running the same session
+code as host/repl.mjs (host/repl_core.mjs; host/wasmhost.mjs uses no
+Node-only API, node:fs being only the default file access) with the
+compiler as compiler.wasm. Differences from the terminal REPL:
+
+- Files are in memory: write_file, then read_file or load() of the file.
+- No live program for reactive variables (keeping one blocked waiting for
+  input would need SharedArrayBuffer, i.e. cross-origin isolation, which
+  GitHub Pages can't turn on): each update replays the session. The output
+  is the same: tests/repl/browser_mode.mjs runs tests/repl/session.in this
+  way (test.sh, and the Pages workflow before deploying).
+- The session is saved in localStorage (web/repl.js): a journal of the
+  inputs accepted (Session.journal(): as compiled, so restoring needs no
+  re-classifying), the files in memory (load() is compiled before the
+  replay's write_file() runs), the dialect, the screen and the ↑/↓ lines.
+  Opening the page again restores it with one replay (Session.restore());
+  a journal that no longer runs (say, after a compiler change) is dropped,
+  with its error. .reset clears it and the screen; tabs share it (the
+  last save wins).
+  tests/repl/browser_mode.mjs checks that a restored session.in is the same.
+  After .snapshot, the journal holds the snapshot in place of the updates
+  it replaced (a nested worker, web/snapshot_worker.js, takes it, so the
+  page's worker goes on meanwhile).
+- Type errors are marked in red in what is typed, with the type
+  checker's message (and its notes) shown when the pointer is on a mark.
+  Session.diagnose(line) in host/repl_core.mjs runs the checker on the
+  session plus the input being typed, as .check does, and returns
+  [{line, from, to, message}]. The checker reports a position only, so
+  diagnosticRange picks what to mark from the text: at an operator, it
+  and its operands; at a ".", the attribute; else the name, number,
+  string or bracket there. For an input that doesn't parse (yet) it
+  returns null, "can't tell": the lines entered keep their marks; [] (no
+  type errors) clears them, so a mark made while a block was incomplete
+  (an update one field short) goes once it is complete.
+  The worker sends the marks of the input so far with each line it echoes
+  (kept with the screen saved), and answers {type: "check"} for the line
+  in the input field, which web/repl.js asks 200 ms after the last edit.
+  An <input> can't color part of its text: when the line has marks,
+  #marks shows it over the field, whose own text is then transparent; any
+  edit removes the marks until the next check. Nothing is blocked: the
+  input runs as before unless .check is on. tests/repl/diagnose.mjs.
+- Earlier inputs can be edited (a definition, say, which retyping can't
+  change in the default dialect): clicking an input's lines, or `.edit N`,
+  opens it in a text box in its place (Enter indents as "..." lines do,
+  Tab completes as in the input field, Shift-Tab dedents, Ctrl/Shift-Enter
+  runs, Esc cancels). Its completions come from the session before that
+  input, with the box's lines above the cursor's as the block it is in
+  (Session.complete's `at`: {num, lines}). Session.edit(num, src) in
+  host/repl_core.mjs replaces input num with src (an empty src removes
+  it), trying the same forms as a new input (Session.candidates/attempt,
+  shared with submit), and replays the session with the inputs after it
+  unchanged; if it fails (the input, or a later one that used the old
+  version) nothing changes and the box shows the error. The inputs keep
+  their numbers. The page then redraws the screen from Session.transcript:
+  each input as typed and what it prints now. For that, run(chunks, true)
+  splits the output per input: each code chunk ends with a print of a
+  marker, and the host writes one when the program asks for the line after
+  an update; if that run fails or the pieces don't add up, the plain run
+  is used and the output goes with the last input. The page keeps each
+  echoed line's input number (data-num, and in the screen saved); the
+  worker reports it with the prompt (`accepted`). tests/repl/edit.mjs.
+- Stop terminates the worker (a long computation) and restores the session
+  without that input; Stop during a restore drops the saved session. A
+  change of dialect (--globalreassign with --globalredefine, one toggle;
+  --recursion) starts over.
+
+Locally: `node web/build.mjs` (into out/site; builds the compiler if
+needed), then `python3 -m http.server -d out/site`.
+
+## The prelude: builtins written in Starlark
+
+lib/prelude.rey holds ~45 builtins/methods as plain Starlark, compiled into
+every program; generated Wasm (lib/runtime.rey, lib/builtins.rey) is kept
+for value representation, hot operations, internals, and fast primitives.
+
+- The source is a raw string (PRELUDE) loaded by codegen.rey, so the
+  compiler carries it along and stage2.wasm is self-contained. Line numbers
+  inside the string equal the file's lines.
+- add_prelude() parses it as one more module and keeps only what the program
+  can reach: a syntactic scan of identifiers and method names in the user
+  modules, closed over references between prelude defs/assignments. A
+  program using none of it pays nothing.
+- Names: public prelude functions are found after the program's own
+  globals (so user code can shadow them) and before generated builtins.
+  `x.m(...)` uses the generated rt_m_<m> if there is one, else the prelude's
+  `_m_<m>(receiver, ...)` as a static call; the receiver is positional-only.
+- Primitives visible only inside the prelude (PRELUDE_INTRINSICS):
+  `_error(msg)` (fails as the builtin being called: "Error in split: ..."),
+  `_error_plain(msg)` (attribute errors: "Error: int has no .x ..."),
+  `_find/_rfind(s, sub, lo, hi)` (byte search in Wasm), `_bytes_to_str`,
+  `_frozen`, `_freeze`, `_ident` (a list's, dict's or set's identity: an
+  int kept in its `id` field, given the first time it is asked for, so
+  making one costs nothing more). Everything else is ordinary Starlark.
+- Tracebacks: prelude functions are "hidden" frames. A builtin that calls
+  back into Starlark (min/max/sorted key=) shows as `<builtin>: in max`,
+  like starlark-go. Attribute errors on method calls point at the ".".
+- In the prelude: all any min max zip reversed hasattr dir; string find
+  rfind index rindex count startswith endswith (incl. tuples) removeprefix
+  removesuffix partition rpartition split rsplit splitlines strip lstrip
+  rstrip replace upper lower title capitalize isalpha isdigit isalnum
+  isspace islower isupper istitle codepoints codepoint_ords format; list
+  index insert remove clear; dict update popitem clear.
+- Case mapping and character classes are ASCII-only (starlark-go is
+  Unicode-aware); noted under deviations.
+
+## Sets
+
+Split between the two layers, as the prelude design suggests:
+- Generated (lib/runtime.rey `_sets`, lib/builtins.rey): the `$Set` type,
+  type/truth/len/in/iteration/repr ("set([1, 2])"), equality, the operators
+  `| & ^ -` (dispatched from rt_or/rt_and/rt_xor/rt_sub after the int fast
+  path), subset comparisons (`<` proper subset; `<=`/`>=` computed directly,
+  since inclusion isn't a total order), unhashability, freezing, `pop`.
+- Prelude: `set()` and add, discard, remove, clear, update, union,
+  intersection, difference, symmetric_difference, issubset, issuperset,
+  via `_set_new`, `_set_dict` (the element dict) and `_unhashable`.
+- Element order matches starlark-go: `a | b` is a then b's new ones;
+  `a & b` keeps b's order; `a - b` a's; `a ^ b` a's unique then b's.
+  `pop` removes the oldest element. `|=` makes a new set (update() doesn't).
+- intersection/difference/symmetric_difference take exactly one argument
+  (starlark-go panics when called with none, so that isn't tested).
+
+## Runtime errors and tracebacks
+
+Runtime errors print the same thing starlark-go does, byte for byte (checked
+on 45 programs in tests/errors/ plus every err_* program):
+
+    Traceback (most recent call last):
+      prog.rey:9:7: in <toplevel>
+      prog.rey:4:13: in f
+    Error in pop: pop: index -1 out of range: empty list
+
+Zero cost at run time; no shadow stack. How it works:
+- Codegen puts a source marker `("@pos", tag)` right before every call that
+  can fail (callat/callbi in codegen.rey). The encoder emits no bytes for
+  it but records the module offset of the next instruction.
+- Sections: `raisin.marks` (per function: offset deltas + tags),
+  `raisin.pos` (per tag: file, line, col, builtin), `raisin.debug` (JSON:
+  file names, builtin names, which Wasm functions are Starlark frames and
+  their display names). ~110 KB on the compiler's 450 KB module.
+- rt_fail stages the message and calls `host.fail`, which captures a JS
+  stack. V8 reports each Wasm frame as `wasm-function[i]:0xOFFSET`, the
+  offset of the call instruction executing in that frame (verified), so the
+  marker at that offset is the frame's position. Runtime helpers, dyn_
+  entries and main are skipped.
+- Positions follow starlark-go: calls at "(", operators at the operator
+  (`not in` at `in`; `x += y` at `+=`), index/slice at "[", names at the
+  name, dict entries at ":", unpacking at "=", for-loops at `for`.
+- Argument-binding errors (rt_bind) get an extra frame for the callee at
+  its "first instruction": the first variable read in evaluation order, else
+  the def/lambda keyword (first_pos in codegen.rey).
+- "Error in <builtin>: ..." when the innermost frame's marker is a builtin
+  or method call. Messages match starlark-go's wording (index ranges,
+  "function f missing 2 arguments (a, b)", "int < string not implemented",
+  frozen-value errors, ...).
+- Wasm traps (null deref, stack overflow) print a traceback as an
+  "internal error" and exit 3.
+
+## Functions as values (milestone 3.5)
+
+- Value: `$Func {code: (ref $Code), sig: $Sig, env: cells or null,
+  defaults: per-slot values or null, id}`. `$Code` = `(func (ref $Func)
+  $Vals eqref) -> eqref`: function value, positional args, kwargs dict/null.
+- Every def/lambda gets a body function plus a dynamic entry `dyn_...` of
+  type `$Code` (declared with `add_func(..., typ="Code")` so `ref.func`
+  yields `(ref $Code)` for `call_ref`). The entry calls `rt_bind`, which
+  matches positional / `*args` / keyword-only / `**kwargs` slots, fills
+  defaults and raises Starlark-style errors, then calls the body.
+- `$Sig` (name, slot names, counts) is a constant global per function,
+  built with constant expressions (`struct.new`/`array.new_fixed`).
+- Direct calls to top-level defs by name stay static (no rt_bind); every
+  other call is `rt_call(f, args, kw)`. Call sites with `*x`/`**x` or
+  keywords build a list/dict in source order first.
+- Closures: compiler/resolve.rey marks a binding as a cell when an inner
+  def/lambda uses it, and gives every function in between a free list. Cells
+  are created at function entry (params copied in) or at comprehension
+  start; closures get an env array of cells in free-list order; free var i
+  = `env[i].v`. Gives Starlark/Python late binding.
+- Top-level def values live in globals `fv_<name>`, set when the def
+  statement executes (as in Starlark).
+- Functions: type "function", repr `<function name>` (`lambda` for
+  lambdas), hashable by identity.
+
+## Methods and builtins as values, getattr, struct, bytes (milestone 10)
+
+- `x.name` not followed by a call compiles to a static call of the
+  prelude's `_attr(x, "name")`: a struct's field, else a bound method
+  (`_bound` → `$Bound`), else a plain error at the "." ("int has no .foo
+  field or method"). getattr/hasattr/dir are prelude functions on top of it.
+- Bound methods: `rt_call` prepends the receiver and calls `Bound.fn`, a
+  `$Func` whose Sig has `recv = 1` (slot 0 is the receiver: never matched
+  by a keyword, not counted in messages). The functions come from the
+  global dict `method_funcs` that main fills after the prelude's init: the
+  prelude's `fv__m_<name>`, or a hidden wrapper `bm_<name>` around a
+  generated rt_m_<name>. Only methods the program may take as values go in:
+  names in non-call `x.name` and `getattr(x, "literal")`, or every method if
+  getattr is used any other way (add_prelude decides; mc["method_values"]).
+- Builtins as values: generated builtins get a hidden wrapper `bi_<name>`
+  with a dyn entry and Sig, created on first use (global `bv_<name>`);
+  optional parameters default to the `Absent` sentinel. Prelude functions
+  are already values. `Sig.kind`: 0 Starlark function, 1 builtin with
+  positional-only parameters, 2 builtin with keyword parameters (prelude:
+  2 iff keyword-only or **kwargs params). rt_bind words errors like
+  starlark-go's UnpackPositionalArgs / UnpackArgs for kinds 1 / 2
+  ("split: got 3 arguments, want at most 2", "sorted: missing argument for
+  iterable", "split: unexpected keyword arguments"). type() is
+  builtin_function_or_method; repr `<built-in function len>` /
+  `<built-in method split of string value>`; equality is identity, so
+  `len == len` but `[].append != [].append`, as in starlark-go.
+- Tracebacks: when a frame's call marker names no builtin (a call through a
+  value), the outermost hidden frame it called names it, so `f = len;
+  f(1, 2)` says "Error in len: ..." and builtins calling back into Starlark
+  still show `<builtin>: in max`.
+- struct: prelude `struct(**kwargs)` → `_struct_new` (sorts the fields);
+  generated type/repr (`struct(a = 1, b = [2])`), field-wise ==, hashing
+  (unhashable if a field is), `+` (merge, right wins), freezing. When the
+  program references `struct`, every method call `x.m(...)` first checks for
+  a struct and then calls the field instead (fields shadow methods), and
+  calls of non-method names go through `_attr`; otherwise such calls stay
+  compile errors and method calls cost nothing extra.
+  bin/raisinhost predeclares `struct` (starlark-go's starlarkstruct.Make, not
+  a core builtin there) so the differential tests can use it.
+- bytes: `b"..."`/`rb"..."` literals (lexer token "bytes": a list of byte
+  values; `\xff`, octal up to `\377`, `\u` as UTF-8); type, len, index (a
+  1-byte bytes), slices, `+`, `*`, `==`, `<` (bytewise), `in` (bytes or an
+  int byte), hashing; repr `b"..."` keeps valid UTF-8 and escapes the rest
+  (strings now also escape invalid UTF-8 as `\xNN`); `print` writes the raw
+  bytes, `str()` replaces each invalid byte with U+FFFD, `%s`/`{}` use repr
+  (all as starlark-go). Prelude `bytes(x)` (string, bytes, iterable of
+  ints), `.elems()`.
+- print(*args, sep=" ") takes sep, directly and as a value.
+- Index errors now match starlark-go for empty sequences too ("index 0 out
+  of range: empty string"; rt_norm_index takes a prefix and a type name).
+
+## Lazy objects (milestone 11)
+
+- range() returns `$Range {start, stop, step: i64}`, as starlark-go: repr
+  `range(3)` / `range(1, 4)` / `range(10, 0, -3)`, type "range", len,
+  indexing ("range index 5 out of range [-3:2]"), slicing gives a range
+  (bounds scaled: `range(10, 0, -3)[::-1]` is `range(1, 13, 3)`), `in` for
+  ints only, equality by elements (`range(0) == range(2, 2)`), truth = non-
+  empty, "unhashable: range". Lengths are computed on unsigned differences,
+  so huge ranges are fine until something needs their length.
+  Argument errors: "range: for parameter 2: got string, want int" (also in
+  the for-loop fast path).
+- s.elems(), s.elem_ords(), s.codepoints(), s.codepoint_ords(), b.elems()
+  return `$Lazy {kind, s}`: types "string.elems" (elems and elem_ords),
+  "string.codepoints", "bytes.elems"; repr `"abc".elems()`; iterable;
+  string.elems also has len and indexing; equal when same kind and string;
+  "unhashable: string.elems"; always truthy. codepoints decode like Go (an
+  invalid byte is a 1-byte string / U+FFFD). All are generated now (the
+  prelude's _m_codepoints went away).
+- for loops and comprehensions count through a range whatever its length
+  (loop_setup checks for a $Range at run time; `for x in range(...)` written
+  literally was always a counted loop). Other consumers (list(), sorted(),
+  zip(), unpacking, ...) go through rt_iter, which materializes a range or
+  lazy sequence as a tuple (`a, b = range(2)`; unpacking takes any
+  iterable). len() and indexing work for ranges longer than 2^32; an index
+  must fit in 32 bits ("range index: N out of range"), as in starlark-go,
+  for every sequence.
+- Slice errors: "zero is not a valid slice step", reported where starlark-go
+  does: at the last positioned instruction while evaluating the operands
+  (last_leaf in codegen.rey), else at the "[".
+
+## Floats (milestone 12)
+
+- Literals `1.5 .5 1. 1e3 2.5E-3` (lexer token "float", val = the text);
+  literals that overflow are compile errors ("invalid float literal",
+  decided on the digits, no float math in the compiler). A literal compiles
+  to a getter that parses it once (runtime + host) and caches it in a
+  global, so the compiler itself never needs floats.
+- `$Float {v: f64}`; `/` (rt_div, always a float), `//`, `%` (Go's Mod:
+  fmod then sign of the divisor), `+ - *` on mixed ints/floats; `/=`.
+  Errors as starlark-go ("floating-point division by zero", "floored
+  division by zero", "floating-point modulo by zero").
+- Comparisons follow starlark-go: ints and floats compare exactly
+  (rt_cmp_if, no rounding of the int), NaN equals itself and sorts above
+  +inf; equal ints and floats hash alike (a float hashes as its integer
+  part), so `{1: "a"}[1.0]` works.
+- float(), int(float) (truncates; NaN/inf errors), abs, min/max/sorted on
+  mixed numbers, `%d %i %x %X %o` of floats (truncated), `%e %f %g %E %G`.
+  float() of a string accepts what Go's ParseFloat does here: decimal,
+  `inf`/`infinity`/`nan` (any case, signed), digit underscores.
+- str/repr: Go's FormatFloat 'g' with the shortest round-trip digits (+ ".0"
+  if it would look like an int): 1e+06, 123456.0, 1e-05, +inf, nan, -0.0.
+- The host does the parts that need exact decimal conversion: shortest
+  digits and %e/%f (JavaScript's Number formatting; same digits as Go's),
+  parsing (Number), and fmod (`%`). Imports float_fmt, float_parse,
+  float_mod; everything else is generated Wasm (f64 opcodes added to the
+  encoder).
+- Also fixed: unary + is its own operation ("unknown unary op: + string");
+  index type errors say "list index: got float, want int".
+
+## Unbounded ints (milestone 13)
+
+- Ints outside i64 are `$Big {neg, mag}`: sign and magnitude, 32-bit limbs
+  least significant first, no zero limbs on top. rt_big_make normalizes, so
+  a value that fits in an i64 is never a `$Big` and representations stay
+  unique (`==` on two `$Big`s compares; a `$Big` never equals a small int).
+- Every int operator keeps its i64 fast path (overflow detected inline) and
+  falls back to the `$Big` code (rt_big_* on top of rt_mag_* limb routines:
+  schoolbook add/sub/mul, short division by one limb, binary long division,
+  shifts, two's-complement bit operations). `//` and `%` floor like Python;
+  `~x` is its own operation now ("unknown unary op: ~ string").
+- Shifts follow starlark-go: the count must fit in 32 bits ("N out of
+  range"), be non-negative, and be < 512 for `<<` ("shift count too large").
+- str/repr/%d/%x/%X/%o print big ints by repeated division by the largest
+  power of the base below 2^31; int("...") parses any length.
+- Floats: float(big) rounds correctly (top 64 bits plus a sticky bit, then
+  an exact power of two; "int too large to convert to float" past the
+  range); int(float) is exact for any finite float; int/float comparisons
+  stay exact and integral floats hash like the equal int.
+- Contexts that need a machine int report starlark-go's messages: "list
+  index: N out of range", "range: for parameter 1: N out of range (want
+  value in signed 64-bit range)", "repeat count N too large", "chr: N out
+  of range".
+- Literals: decimal and hex literals are unbounded (the lexer now just
+  accumulates; codegen's vi() emits a `$Big` constant as limbs); octal and
+  binary literals must fit in 64 bits ("invalid int literal"), as in
+  starlark-go. The compiler's own source still avoids big ints.
+
+## Mutation during iteration (milestone 15)
+
+- As in starlark-go, a list, dict or set can't change while a for loop or
+  comprehension goes over it, or while sorted()/min()/max() call a key
+  function on it ("append: cannot append to list during iteration",
+  "cannot insert into hash table during iteration", ...).
+- The count of iterations in progress lives in the "frozen" field next to
+  the frozen flag (bit 0 = frozen, the rest = count), so no layout changed;
+  check_mutable() tests both. rt_iter_track(x, +2/-2) is called when a loop
+  starts and ends: after the loop block (so break is covered), and before
+  `return` inside loops (fc["iters"]; the return value is computed first).
+  The prelude checks _iterating() next to _frozen().
+- Since a list can't change during a loop, for loops now go over a list's
+  items in place instead of copying them; dicts and sets still snapshot
+  their keys.
+
+## Closing the deviations (milestone 16)
+
+- Comparisons recurse at most 10 levels into lists, tuples, dicts and
+  structs, like starlark-go's CompareLimit ("comparison exceeded maximum
+  recursion depth"); that also stops cyclic values. Containers get no
+  identity shortcut (as in starlark-go: a 12-deep list isn't == itself).
+- %e/%f round exact decimal ties to even like Go: the host formats them
+  from the float's exact binary value with BigInt (scaledDigits).
+- int / int: starlark-go converts both ints to floats too (and fails with
+  "int too large to convert to float"), so this was never a deviation;
+  tests/compile/intdiv.rey checks it.
+- Calls never fail to compile because of their arguments. A static call
+  whose arguments don't match (user defs, prelude builtins, generated
+  builtins, methods), uses keywords where the builtin is positional-only,
+  or passes *args/**kwargs to a builtin, becomes a dynamic call through
+  the function's value (methods: a $Bound), so rt_bind reports
+  starlark-go's message at run time, and only if the call runs. Calls of
+  unknown methods compile to _attr (a run-time "has no .x field or
+  method"). Removed compile errors: bad_kwarg, missing_arg, too_many,
+  builtin_arity, unknown_method.
+- Builtin signatures as starlark-go: int(x, base) (prelude: bases 0 and
+  2..36 with 0x/0o/0b prefixes, starlark-go's parseInt rules), dict(pairs
+  or mapping, **kwargs) (prelude), enumerate(x, start), fail(*args,
+  sep=" "), startswith/endswith(prefix, start, end), start/end checks in
+  find/count/index ("invalid start index: got string, want int"), str/type
+  ("want exactly 1", "does not accept keyword arguments"), pop arity per
+  type. KEYWORD_PRELUDE lists prelude builtins whose parameters may be
+  passed by keyword (Sig.kind 2).
+- Unicode: lib/unicode_tables.rey is generated from Go's unicode package
+  by tools/gen_unicode.go: printable ranges (strconv.IsPrint), per-rune
+  class flags (letter, digit, space, upper, lower, title, cased) and
+  unicode.CaseRanges. They become passive data segments read as $I32A on
+  first use. repr escapes non-printable code points (\u0085, \U000e0001)
+  like strconv.Quote; upper/lower/title/capitalize and the is* methods are
+  generated (rt_str_case / rt_str_class) and follow Go's unicode.To* and
+  starlark-go's rules (title/istitle, cased = SimpleFold). The print table
+  (~6 KB) is in every program; the class and case tables (~30 KB) only in
+  programs that keep one of those methods.
+
+## starlark-go's own tests (tests/upstream/)
+
+tests/upstream/run.mjs splits starlark-go's test scripts into chunks and
+runs each one under starlark-go as its own tests do, under starlark-go
+configured like raisin (all options on), and compiled by raisin; a
+chunk fails only when raisin differs from the second. The assert module
+(tests/upstream/assert.star) needs five test-only builtins (test_catch,
+test_error, ...), visible only with `compiler/main.rey --test`; normal
+compiles, and the bootstrap, are unchanged. known_failures.txt lists what
+raisin fails today, with reasons (now empty: every chunk that can pass
+does; see tests/upstream/README.md for the verdicts that aren't failures).
+
+Parity fixes these tests led to (milestone 18):
+
+- Lexer/parser: `assert` is not reserved; tabs in indentation are allowed;
+  `a, b, = ...` and `x = 1, 2,` are errors ("unparenthesized tuple with
+  trailing comma"); `x[1, 2:]`; a lambda as a comprehension's `if`
+  condition (its body may not be an unparenthesized conditional);
+  `load("m")` with no names is an error.
+- Resolver: call argument order (positional, named once each, *args,
+  **kwargs) as starlark-go's messages; a loaded name may be rebound with
+  GlobalReassign (tests/compile/load_rebind.rey; GlobalReassign is now
+  off by default, see "Compiler"). Top-level names resolve
+  in source order, as starlark-go with GlobalReassign: a use before the
+  first binding means the builtin of that name, or "undefined: x"
+  (tests/compile/toplevel_order.rey). Spelling hints ("did you mean")
+  come from compiler/spell.rey, a port of starlark-go's internal/spell.
+- Runtime: dict literals reject duplicate keys; dict | dict; bools are
+  ordered; ord(bytes); bytes() of a string with invalid UTF-8; chr() and
+  repeat-count messages; set.update rejects keywords; method-prefixed
+  messages (discard:, ...); clear() of an empty frozen set; `x += y` for a
+  list x extends it only for an iterable y (else x + y), and a frozen x
+  says "cannot apply += to frozen list".
+- The lexer and parser are ports of starlark-go's scanner and parser
+  (scan.go, quote.go, parse.go): the same tokens, grammar, messages and
+  positions (most syntax errors are reported just after the lookahead
+  token, so tokens carry their end as eline/ecol). Columns count code
+  points, not bytes, which also fixes runtime traceback columns on lines
+  with non-ASCII text (tests/errors/utf8_column.rey). Reserved words are
+  tokens no rule accepts ("got class, want primary expression"); a file
+  not ending in a newline has no newline token. Assignment targets and
+  parameter lists are checked by resolve.rey with starlark-go's resolver
+  messages ("can't assign to callexpr", "duplicate parameter: a", ...), so
+  a parse error anywhere in the file wins, as in starlark-go. Every
+  tests/compile_errors file that starlark-go rejects statically gets its
+  exact message (tests/compile_errors.sh checks); the upstream syntax and
+  resolver chunks have no wording differences left.
+- Calls nest at most 100,000 deep (counting the top level), then fail with
+  "Starlark stack overflow", as starlark-go. Every non-prelude function
+  counts itself in the call_depth global on entry and uncounts on return;
+  test_catch restores the count. host/run.mjs runs the module in a worker
+  thread with a 256 MB stack so V8 has room for that depth, and the host
+  keeps up to 200,000 traceback frames (tests/errors/stack_overflow.rey
+  matches starlark-go's 100,003-line traceback byte for byte). The REPL
+  still runs on the main thread's stack.
+
+## Extensions (milestone 19)
+
+Features starlark-go lacks are kept apart from the starlark-go-compatible
+core: code in compiler/ext/ (hooked in through compiler/extensions.rey),
+docs in EXTENSIONS.md, tests in tests/extensions/. See EXTENSIONS.md.
+
+## Gotchas learned
+
+- WasmGC: a non-nullable local only counts as initialized inside the block
+  that set it. If it's assigned in an if/else and used after, declare it
+  nullable (`ref(T, True)`).
+- Remember the two stages: Starlark `if` picks code to emit; `if_` runs later.
+
+- A self-hosting edge case: code in the compiler must not rely on big ints
+  (e.g. the lexer checks literal range BEFORE multiplying; MAX_INT is
+  written out because 1 << 63 overflows when compiled).
+
+## The proto module (milestone 20)
+
+`proto` is predeclared, as starlark-go's go.starlark.net/lib/proto (which
+bin/raisinhost and bin/upstreamhost now predeclare, with a descriptor pool):
+proto.file / has / get_field / set_field / marshal / unmarshal /
+marshal_text / unmarshal_text, and the values they make. Programs that
+never name `proto` don't contain any of it.
+
+    bin/raisinhost --descriptor_set=set.binpb prog.rey
+    bin/raisinhost --recursion compiler/main.rey --descriptor_set=set.binpb prog.rey prog.wasm
+
+- Descriptors: the pool is a binary FileDescriptorSet (`protoc
+  --include_imports --descriptor_set_out`, `buf build`, or tools/protoc).
+  The compiler embeds its bytes (a string constant; _pb_descriptor_set())
+  and lib/proto.rey decodes it on the first proto.file(): files,
+  messages, fields, oneofs, enums, extensions as dicts, with proto2,
+  proto3 and editions semantics resolved per field (presence, packed,
+  delimited encoding, UTF-8 checks, required) the way protobuf-go does,
+  and default values parsed (C-escaped bytes defaults, inf/nan, float32
+  rounding). No .proto parser: a descriptor set is the interchange format.
+- Values are *library objects*, a generic runtime mechanism: `$Obj {kind,
+  data, id}`. The runtime knows nothing about protos; every operation on
+  an $Obj (type, str/repr, truth, len, x[i], x[i] = v, `in`, iteration
+  and iteration tracking, hash, ==, calls, freezing, x.f, x.f = v, dir,
+  hasattr/getattr) calls one prelude function, `_obj_dispatch(op, x, a,
+  b)`, whose $Func main stores in global obj_ops. Kind bits 256/512 tell
+  the core prelude an object is iterable / a mapping (list(), dict(),
+  sorted(), zip(), ... accept them). Calling one pushes its name (a
+  message type's) on a stack the host reads through the callname_*
+  exports, so tracebacks say "Error in Test: ..." as starlark-go does:
+  rt_obj_calldyn is a hidden frame named "%dyn" in raisin.debug.
+- New in codegen: assignment to attributes, `x.f = v` and `x.f += v`
+  (prelude _setattr; anything but a message fails as starlark-go: "can't
+  assign to .f field of struct"); `proto.<member>(...)` compiles to a
+  static call of the prelude's `_mod_proto__<member>` (shown as
+  proto.member); method-call syntax on a value that may be a library object
+  checks for one first (like structs).
+- State: a msg is [descriptor, {number: stored value}, unknown bytes,
+  {number: extension descriptor}]; a Message value wraps a msg and a
+  frozen cell shared by everything read through it, as starlark-go's
+  wrappers share a `*bool`. So aliasing works like starlark-go's: message
+  values assigned to fields are shared, Message(msg) is a shallow copy,
+  unset fields read as fresh frozen defaults (so `m.r.append(x)` on an
+  empty repeated field fails, as there), freezing a loaded module freezes
+  its messages. The prelude's own globals are frozen after it runs, so
+  its mutable state (the pool) lives inside a library object.
+- Wire format: varints, zigzag, fixed32/64, floats, buffers and UTF-8
+  checks are generated Wasm (_wire in lib/builtins.rey); the encode and
+  decode loops are Starlark in lib/proto.rey. Decoding follows
+  protobuf-go's slow path: wire-type mismatches and unknown numbers become
+  unknown fields (kept and written back), packed and unpacked repeated
+  input both accepted, messages merged, map entries with missing key or
+  value, groups, required-field and invalid-UTF-8 errors, all with
+  protobuf-go's messages.
+- Text format: marshal_text is prototext with two-space indentation
+  (fields by declaration, extensions by name, maps by key, Go's float
+  formatting incl. float32 shortest digits via a new float_fmt conversion
+  'u', escaping as appendString); unmarshal_text ports protobuf-go's
+  tokenizer and decoder, error messages and positions included.
+- Tests: tests/compile/proto_basic.rey and proto_wire.rey (600 lines
+  of output) plus 166 error programs (tests/errors/proto_*.rey) match
+  starlark-go byte for byte; starlark-go's own starlark/testdata/proto.star
+  passes in tests/upstream. tests/compile_one.sh passes
+  `--descriptor_set=tests/proto/test.binpb` to both sides.
+- Where starlark-go can't be matched or compared:
+  - proto.marshal: protobuf-go writes a dynamic message's fields in Go
+    map order (random) and maps in random order; raisin writes fields
+    by number and map entries by key (deterministic). Tests compare bytes
+    only for single-field messages and round-trip the rest.
+  - protobuf-go's errors start "proto: " or "proto:\u00a0" depending on a
+    hash of the binary; bin/raisinhost normalizes its final error message to
+    the plain space raisin uses.
+  - Extensions: proto.unmarshal / unmarshal_text don't know the pool's
+    extensions (starlark-go resolves them with protobuf-go's global
+    registry, which only has extensions compiled into the Go binary), so
+    they become unknown fields in both. Repeated extensions and clearing
+    an extension crash starlark-go (a Go panic); raisin just works.
+    google.protobuf.Any is not expanded in the text format.
+  - starlark-go also panics printing an open enum's unknown number and
+    assigning bytes to a string field; raisin prints `Color.5` and
+    converts the bytes.
+  - A for loop over a repeated field iterates a snapshot (as for dicts);
+    starlark-go reads it live, so appending through *another* wrapper of
+    the same field inside the loop runs more iterations there.
+
+## The time module (milestone 22)
+
+`time` is predeclared, as starlark-go's go.starlark.net/lib/time (which
+bin/raisinhost and bin/upstreamhost now predeclare too): time.now,
+time.time, time.from_timestamp, time.parse_time, time.parse_duration,
+time.is_valid_timezone, the constants time.nanosecond ... time.hour, and
+the two types, `time.time` (year, month, day, hour, minute, second,
+nanosecond, unix, unix_nano; format(layout), in_location(name)) and
+`time.duration` (hours, minutes, seconds, milliseconds, microseconds,
+nanoseconds), with their arithmetic, order, equality, hashing, truth and
+printing. Programs that never name `time` don't contain any of it.
+
+    t = time.parse_time("2021-03-28T01:30:00Z").in_location("Europe/Berlin")
+    print(t, t + time.hour, (t + time.hour).format("Mon 3:04PM MST"))
+    # 2021-03-28 03:30:00 +0200 CEST 2021-03-28 04:30:00 +0200 CEST Sun 4:30AM CEST
+
+- All of it is Starlark, lib/time.rey, added to the prelude like
+  lib/proto.rey (`time.<member>(...)` is a direct call of
+  `_mod_time__<member>`; in messages the functions are named as
+  starlark-go's are: "Error in parse_time: ..."). Values are library
+  objects ($Obj): a time is (unix seconds, nanoseconds, location), a
+  duration its nanoseconds. Go's int64 arithmetic is kept: durations wrap,
+  time - time saturates, integer division truncates.
+- Library objects gained two operations for it (OBJ_BINARY, OBJ_CMP in
+  lib/runtime.rey): where an arithmetic operator finds no builtin types
+  it knows and an operand is an object, rt_obj_binary asks the left one,
+  then the right one (asked for "r+"), as starlark-go's HasBinary; `<`
+  and the other comparisons (and sorted, min, max) ask OBJ_CMP for -1, 0
+  or 1. Without an answer the errors are the usual ones ("unknown binary
+  op: time.duration + int", "time.time < int not implemented"). With
+  both modules in a program, the `_obj_dispatch` codegen writes sends an
+  operation to `_pr_dispatch` or `_tm_dispatch` by the object's kind.
+- Layouts: Time.Format and time.Parse are ports of Go's
+  src/time/format.go (nextStdChunk, appendFormat, parse, with the same
+  ParseError texts), and so are Duration.String and ParseDuration.
+  Calendar arithmetic is on days since 1970 (proleptic Gregorian, any
+  year: ints are unbounded here, so years Go can't represent work too).
+- Time zones are the host's: one import, `time_query(ptr, len)`
+  (`_time_host` in the prelude; `timeQuery` in host/wasmhost.mjs), answers
+  "now", "zone <name> <unix seconds>" (the offset and abbreviation in
+  effect, or that there is no such zone) and "names <name> <sec>" (the
+  zone's abbreviations, for parsing "PST"). The rest of Go's Location
+  logic (local time to instant in time.Date, the zone a parsed offset or
+  abbreviation means) is in lib/time.rey. The host reads the system's
+  time zone database as Go does (TZif files in /usr/share/zoneinfo and
+  the other directories Go searches, $ZONEINFO first; the footer's POSIX
+  TZ rule for times after the last transition; "Local" is $TZ, else
+  /etc/localtime). A zone that has no file there, or any zone where there
+  is no file system (the browser), comes from Intl: the same offsets, but
+  Intl has abbreviations only for some zones ("EST", "PST"), and others
+  print as Go prints nameless zones: "+01" where Go has "CET".
+- Tests: tests/compile/time_basic.rey (formats, parsing, zones,
+  arithmetic: 257 lines) and 92 error programs (tests/errors/time_*.rey)
+  match starlark-go byte for byte; starlark-go's own
+  starlark/testdata/time.star passes in tests/upstream.
+- Where it differs:
+  - time.now() has the host's clock: microseconds in Node and browsers,
+    not Go's nanoseconds.
+  - The abbreviations above, when the zone database isn't in files; and
+    Intl takes zone names without regard to case.
+
+## The math module (milestone 23)
+
+`math` is predeclared, as starlark-go's go.starlark.net/lib/math (which
+bin/raisinhost and bin/upstreamhost now predeclare too): ceil, copysign,
+fabs, floor, mod, pow, remainder, round, exp, sqrt, acos, asin, atan,
+atan2, cos, hypot, sin, tan, degrees, radians, acosh, asinh, atanh, cosh,
+sinh, tanh, log(x, base), gamma, and the constants e and pi. Every
+function takes ints and floats (an int too large for a float is ±Inf, as
+starlark-go's Int.Float); ceil and floor return ints. Programs that never
+name `math` don't contain any of it.
+
+- All of it is Starlark, lib/math.rey, added to the prelude as
+  lib/time.rey is (`math.sqrt(x)` is a direct call of
+  `_mod_math__sqrt`; "Error in sqrt: ..."). The module and its functions
+  are library objects (kinds 65 and 66: `_obj_dispatch` sends kind & 224
+  == 64 to `_mt_dispatch`); each function is one object, so
+  `math.sqrt == math.sqrt`, as in starlark-go.
+- The functions are Go's math package (src/math, Go 1.25) ported line by
+  line: the portable pure-Go code (exp.go, log.go, log1p.go, expm1.go,
+  pow.go, sin.go, tan.go, trig_reduce.go, asin.go, atan.go, gamma.go,
+  ...). Two primitives, `_float_bits` and `_float_from_bits` (Go's
+  Float64bits and Float64frombits: f64 reinterpretation, the bits as an
+  int in [0, 2**64)), are all that isn't Starlark. Floor is `x // 1.0`;
+  Sqrt is Go's software square root (sqrt.go: bit by bit, correctly
+  rounded, as the hardware instruction Go uses instead); Payne-Hanek
+  reduction (trigReduce) takes its 4/Pi window and 128-bit product from
+  Starlark's big ints.
+- Starlark's float order is total (NaN == NaN, NaN > +Inf) where Go's
+  code assumes IEEE comparisons, and x / 0.0 fails where Go gets ±Inf: NaN
+  is tested first wherever it would take another branch (tanh(NaN) would
+  be 1), and no division has a zero divisor. Go's constant expressions
+  (4/Pi, Sqrt2/2, 3*Pi/4) are exact before rounding: they are written as
+  the float literals Go computes.
+- Checked bit for bit against starlark-go built for GOARCH=386 (where Go
+  uses the same portable code) on ~1500 arguments per function and ~2800
+  pairs per two-argument function (random bit patterns, subnormals,
+  huge, ±0, ±Inf, NaN, ints beyond float range): no difference.
+- Where it differs: on amd64, Go's Exp is its own assembly (exp_amd64.s,
+  with FMA where the CPU has it), which differs from Go's portable exp in
+  the last bit for ~15% of arguments; so starlark-go's exp, cosh, sinh,
+  tanh, pow (non-integer exponents) and gamma on amd64 can too. And
+  amd64's Log (log_amd64.s) is wrong for subnormal x (log(5e-324):
+  -709.09, not -744.44). tests/compile/math_basic.rey prints those
+  through "%e" and leaves log of subnormals out; starlark-go's own
+  math.rey passes in tests/upstream.
+  - Values out of Go's range (a year beyond 292 billion, a time.time
+    field given as 1 << 62) are computed exactly here, where Go wraps.
+
+## Known deviations / not yet done
+
+- Lists, tuples and materialized ranges hold at most 134,217,724
+  (2^27 - 4) elements: V8's largest GC array ("list too large", "range
+  too large to materialize"); starlark-go is limited only by memory. Such a
+  list takes over 1 GB; lifting the limit would mean chunked storage for
+  every list (a slower representation for all programs), so it stays.
+  Loops over ranges are not limited (they count).
+- Unicode data comes from the Go toolchain that ran tools/gen_unicode.go
+  (lib/unicode_tables.rey, Unicode 15.0 from Go 1.24); a starlark-go built
+  with a Go of another Unicode version may classify new characters
+  differently. Regenerate with `go run tools/gen_unicode.go >
+  lib/unicode_tables.rey`.
+- Small message differences that remain in rare paths, e.g. sorted() with
+  a positional None key (starlark-go: "for parameter key: got NoneType,
+  want callable"), unhashable values inside dict()/set() arguments
+  (starlark-go prefixes "dict: "), "{+0}".format (starlark-go parses the
+  field with strconv.Atoi, which accepts a sign).
+
+## Milestones
+
+1. [x] Encoder in Starlark; module returning 42; recursive i64 fact; loop macro.
+2. [x] WasmGC encoding; value representation; generated runtime (~70 funcs,
+       ~15 KB); differential test vs starlark-go (69 lines) + error goldens.
+3. [x] Lexer, parser, codegen; 10 differential programs (5 expected to fail)
+       vs starlark-go; 18 compile-error tests; compiled front end parses all
+       44 project .rey files identically to the interpreted one.
+3.5 [x] Functions as values: closures with cells, lambdas, nested defs,
+       dynamic calls, *args/**kwargs at call sites and in params. Tests:
+       closures.rey, funcvalues.rey, 4 err_* programs, 3 compile errors.
+4. [x] Self-host: % formatting, load(), freezing, sorted/all/any, builtins
+       as values; the compiler compiles its own ~5k lines.
+5. [x] Fixpoint: stage1 == stage2 == stage3, byte-identical; self-compiled
+       compiler passes the whole suite.
+
+6. [x] Runtime errors with starlark-go-identical tracebacks (file:line:col
+       per frame), zero runtime cost, via source markers + V8 stack offsets.
+
+7. [x] Prelude: ~45 builtins/methods written in Starlark on top of six
+       primitives; outputs and tracebacks identical to starlark-go
+       (tests/compile/prelude.rey + 51 error programs).
+
+8. [x] set: generated core + prelude methods; tests/compile/sets.rey and
+       25 error programs match starlark-go (incl. frozen sets).
+
+9. [x] REPL (replay-based) on the self-compiled compiler; host code split
+       into host/wasmhost.mjs.
+
+10. [x] Methods and builtins as values, getattr, struct, bytes, hash(),
+       print(sep=), cycle-safe repr; tests/compile/{values,structs,bytes,
+       hash,cycles}.rey + 63 error programs (tests/errors/value_*.rey)
+       match starlark-go.
+11. [x] Lazy range and string/bytes element sequences, as starlark-go;
+       tests/compile/{lazy,unpack_lazy}.rey + 41 error programs.
+12. [x] Floats; tests/compile/{floats,floats2}.rey + 43 error programs.
+13. [x] Unbounded ints; tests/compile/{bigint,bigint2}.rey (incl. divmod
+       identities over mixed big/small/negative operands) + 26 error programs.
+14. [x] Ranges of any length in loops; arrays up to V8's limit (lists grow
+       to 2^27 - 4 elements instead of trapping at 2^26); 64-bit range
+       len/indexing; tests/compile/bigrange.rey + 6 error programs.
+15. [x] Mutation during iteration is an error, as in starlark-go; lists
+       are iterated without copying; tests/compile/iteration.rey + 31
+       error programs.
+16. [x] The remaining deviations: comparison depth, Go rounding of %e/%f,
+       arguments checked at run time for every call, full builtin
+       signatures (int base, dict, enumerate start, fail sep, ...), Unicode
+       repr and case/classes from Go's tables. tests/compile/{unicode,
+       builtins_sig,fmtties,intdiv,compare_depth,startswith_bounds}.rey +
+       ~90 error programs.
+
+17. [x] starlark-go's own test files run against raisin
+       (tests/upstream/): 182 chunks, failures listed with reasons in
+       tests/upstream/known_failures.txt.
+18. [x] Every upstream chunk that can pass does (143 pass, 9 first-error,
+       3 compile-time, 26 dialect, 1 n/a); fixes listed under
+       "starlark-go's own tests". Static errors identical to starlark-go's.
+19. [x] Extensions kept separate (compiler/ext/, EXTENSIONS.md,
+       tests/extensions/); the first: dir() with no arguments, as Python.
+20. [x] The proto module (starlark-go's lib/proto) on generic library
+       objects; descriptor sets embedded at compile time; wire and text
+       formats; tests/compile/proto_{basic,wire}.rey, 166 error programs,
+       upstream proto.rey.
+
+21. [x] starlark-go's default dialect: `--globalreassign` (reassignment,
+       while, top-level control) and `--recursion` (checked statically),
+       both off by default; upstream: 148 pass, 13 first-error,
+       3 compile-time, 16 dialect, 1 n/a, 2 known (the static recursion
+       check).
+
+22. [x] The time module (starlark-go's lib/time) in Starlark, on library
+       objects with arithmetic and order; Go's layouts ported; zones from
+       the host (TZif files, else Intl); tests/compile/time_basic.rey, 92
+       error programs, upstream time.rey.
+
+23. [x] The math module (starlark-go's lib/math) in Starlark: Go's
+       portable math functions ported, bit for bit; two primitives (a
+       float's bits); tests/compile/math_basic.rey, 26 error programs,
+       upstream math.rey.
+
+Possible next steps: performance (unboxed int fast
+paths in codegen, static calls to nested defs, avoiding rt_iter snapshots);
+a checked-in boot compiler so starlark-go is only needed to rebuild it.

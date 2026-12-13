@@ -1,0 +1,11 @@
+# frp: 6.4.1 direct
+# Glitches in combineLatest (listings 6.10, 6.11): ones is 1 then 2,
+# hundreds is ones * 100, and sum is ones + hundreds. RxJS shows 101,
+# 102, 202 (102 is a glitch: a state the code says can't exist); Sodium
+# shows 101, 202. raisin recomputes definitions in source order, a
+# topological order, once each per update, and runs observers after: no
+# glitch.
+ones : 1
+hundreds : ones * 100
+total : ones + hundreds
+print(total)

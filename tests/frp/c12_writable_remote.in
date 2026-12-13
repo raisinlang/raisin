@@ -1,0 +1,11 @@
+# an edit before the value is known: ignored
+edit_day : struct(text = "3")
+remote : struct(known = True, year = 1980, month = 5, day = 17)
+# edit the day: the whole date is written
+edit_day : struct(text = "18")
+# the back end echoes it: no second write
+remote : struct(known = True, year = 1980, month = 5, day = 18)
+# another client changes the year
+remote : struct(known = True, year = 1981, month = 5, day = 18)
+edit_month : struct(text = "6")
+remote : struct(known = True, year = 1981, month = 6, day = 18)

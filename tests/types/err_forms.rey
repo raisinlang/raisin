@@ -1,0 +1,15 @@
+# forms: tests/types/err_forms
+# What forms post must fit: forms that disagree on a field, a field read
+# that no form sends, a field a member may lack read other than before a
+# ??, a block whose fields aren't what the form sends.
+
+an order:
+    id id: order_request.id
+    symbol: order_request.symbol
+    note: order_request.note
+    total: order_request.price * 2
+    fine: order_request.price ?? 0.0
+
+a fill:
+    qty: 1
+    side: "buy"

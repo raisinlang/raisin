@@ -1,0 +1,26 @@
+# preset $10
+keypad : struct(key = "1")
+keypad : struct(key = "0")
+# lift nozzle 1: FAST1, at 2.00
+nozzle1 : struct(up = True)
+# the price changes during the fill: the captured price stays
+price1 : 9.0
+pulses : struct(n = 30)
+# change the preset to $8 while still fast
+keypad : struct(key = "C")
+keypad : struct(key = "8")
+# near the preset: slow, and the keypad locks (the 9 is ignored, no beep)
+pulses : struct(n = 9)
+keypad : struct(key = "9")
+# reached: stopped
+pulses : struct(n = 2)
+# another nozzle is ignored; hanging up nozzle 1 sends the sale
+nozzle2 : struct(up = True)
+nozzle1 : struct(up = False)
+# locked until the point of sale clears it
+nozzle3 : struct(up = True)
+clear_sale : struct(cleared = True)
+# a new fill, no preset, at the new price
+nozzle3 : struct(up = True)
+pulses : struct(n = 5)
+nozzle3 : struct(up = False)

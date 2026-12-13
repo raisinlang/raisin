@@ -1,0 +1,9 @@
+# forms: examples/payment
+# A field template over two implicit relations that forms post to
+# (examples/payment/card.html, bank.html): their fields are the forms', so
+# *field is a field for each the two have in common (amount, time).
+
+a payment on card, bank:
+    id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
+    *field: card.field ?? bank.field
+    account: card.number ?? bank.iban

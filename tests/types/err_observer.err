@@ -1,0 +1,13 @@
+tests/types/err_observer.rey:10:1: error: an observer (a top-level expression statement that reads a reactive variable, rerun by updates) may mutate a collection that existed before it ran: stash() is called with the value of reactive variable 'log' as its parameter 'xs', which it mutates
+   10 | stash(log, n)                  # a reactive value, passed to a mutator
+      | ^
+tests/types/err_observer.rey:8:7: note: xs.append() mutates parameter 'xs'
+    8 |     xs.append(v)
+      |       ^
+tests/types/err_observer.rey:11:11: error: an observer (a top-level expression statement that reads a reactive variable, rerun by updates) may mutate a collection that existed before it ran: pairs[...].append() mutates the value of reactive variable 'pairs'
+   11 | pairs["a"].append(n)           # inside a reactive value
+      |           ^
+tests/types/err_observer.rey:12:10: error: an observer (a top-level expression statement that reads a reactive variable, rerun by updates) may mutate a collection that existed before it ran: log.pop() mutates the value of reactive variable 'log'
+   12 | print(log.pop() if log else n) # directly
+      |          ^
+3 type errors in tests/types/err_observer.rey

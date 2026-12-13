@@ -1,0 +1,19 @@
+# Logic that exists only for a while is a member of a relation of
+# instances: a press makes a drag (`a d on press: dragging(...)`), which
+# begins with fresh state, and deletes itself on mouse-up (`del` in what
+# it returns). Here the drag logic exists only while the button is down
+# (flatMapLatest's "removing invalid states"), counting the moves of each
+# drag from 0; the press it was made by (x0, y0) is fixed for its life.
+mouse:
+    kind: "none"
+    x: 0
+    y: 0
+press on mouse: struct(x = mouse.x, y = mouse.y) if mouse.kind == "down" else None
+
+def dragging(mouse, x0, y0):
+    moves on mouse: (moves ?? 0) + 1 if mouse.kind == "move" else None
+    pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
+    return struct(moves = moves ?? 0, by = pos, del = mouse.kind == "up", new = True)
+
+a d on press: dragging(mouse, press.x, press.y)
+print("drag:", repr(d[0]) if d else "(not dragging)")

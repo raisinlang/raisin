@@ -1,0 +1,13 @@
+<form method="post" action="/order_request">
+    <input name="symbol" required>
+    <input name="qty" type="number" step="any" required>
+    <input name="price" type="number" step="any">
+</form>
+<form method="post" action="/order_request">
+    <input name="symbol" required>
+    <input name="qty" type="number" required>
+</form>
+<form method="post" action="/fill">
+    <input name="qty" type="number" step="0.5" required>
+    <input name="side" type="checkbox">
+</form>

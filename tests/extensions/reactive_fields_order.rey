@@ -1,0 +1,47 @@
+# The fields of a struct block are computed in dependency order: each
+# after the fields of the block it reads, else in source order. So a field
+# may read one written below it and get its value from this update.
+
+request : struct(id = "", qty = 0)
+report : struct(id = "")
+
+# a lone block: total reads tax and net, both below it; tax reads net
+order:
+    total: net + tax
+    tax: net // 10
+    net: request.qty * 100
+    seen: report.id
+
+# partial updates follow the same order: in an update where only report
+# changes, late changes, and early (which also reads request) is
+# recomputed because a field it reads changed
+state:
+    early: late + request.qty
+    late: len(report.id) * 10
+
+print(order)
+print(state)
+
+# a relation: its member so far, likewise (double reads unit, below it)
+a line:
+    double: line.unit * 2
+    unit: request.qty
+    new: True          # (each request makes a line)
+
+print(line)
+
+# a read of another relation keyed by an id field (sku): price is the
+# member with the stock's sku, so value is computed after sku, though
+# written above it
+a price:
+    sku: ""
+    amount: 0
+item:
+    name: ""
+    sku: ""
+a stock on item:
+    id id: item.name
+    value: price.amount ?? 0
+    id sku: item.sku
+
+print("stock", [(s.id, s.value) for s in stock])

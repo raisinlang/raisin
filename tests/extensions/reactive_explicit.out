@@ -1,0 +1,5 @@
+values: None None None struct(id = 1, note = None, qty = None) None
+copy 1 gone 1
+values: None 3 None struct(id = 1, note = None, qty = None) None
+values: None 3 5 struct(id = 1, note = None, qty = 5) None
+values: None 3 5 struct(id = 1, note = None, qty = 5) 2

@@ -1,0 +1,27 @@
+size: 12
+big: False
+total: 33
+tagged {"item": 33}
+comp [0, 1] 3
+doubled 6
+calls so far 1
+size: 40
+big: True
+comp [0, 1] 10
+doubled 20
+comp [0, 1] 10
+size: 12
+big: False
+comp [0, 1] 6
+doubled 12
+total: 6
+tagged {"item": 6}
+total: 3
+tagged {"item": 3}
+tagged {"say \"hi\"\téA": 3}
+tagged {"single": 3}
+tagged {"raw\\n": 3}
+size: 30
+big: True
+total: 6
+tagged {"raw\\n": 6}

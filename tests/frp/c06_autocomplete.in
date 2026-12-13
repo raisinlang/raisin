@@ -1,0 +1,19 @@
+time : 1.0; key : struct(code = 65, text = "Wel")
+time : 1.05; key : struct(code = 76, text = "Well")
+# the user pauses: 100 ms after the last key (at 1.15), "Well" is looked up
+time : 1.3
+Lookup_reply : struct(q = "Well", items = ["Wellington, NZ", "Wellsford, NZ"])
+# a key that doesn't change the text (Shift), then a pause: calm, no lookup
+time : 1.5; key : struct(code = 16, text = "Well")
+time : 2.0
+# Tab looks up at once
+time : 2.1; key : struct(code = 78, text = "Welln")
+time : 2.12; key : struct(code = 9, text = "Welln")
+# the server echoes the query: no pop-up
+Lookup_reply : struct(q = "Welln", items = ["Welln"])
+time : 2.5; key : struct(code = 8, text = "Well")
+time : 3.0
+Lookup_reply : struct(q = "Well", items = ["Wellington, NZ", "Wellsford, NZ"])
+# pick a city: the pop-up hides, and its details are looked up
+picked : struct(city = "Wellington, NZ")
+Details_reply : struct(city = "Wellington, NZ", info = "pop. 215,000")

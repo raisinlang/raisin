@@ -1,0 +1,4 @@
+None []
+struct(first = True, id = 1, which = "click") ["click"]
+struct(first = False, id = 2, which = "key a") ["click", "key a"]
+struct(first = False, id = 3, which = "click") ["click", "key a", "click"]

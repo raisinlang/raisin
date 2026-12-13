@@ -1,0 +1,14 @@
+<form method="post" action="/order_request">
+    <input type="hidden" name="id" value="$order.id">
+    <input type="hidden" name="order.version" value="$order.version">
+    <input name="qty" type="number" value="$order.qty" required>
+    <label><input type="checkbox" name="urgent"> urgent</label>
+</form>
+<form method="post" action="/fill">
+    <input name="qty" type="number" required>
+    <select name="side"><option>buy<option>sell</select>
+    <input name="extra">
+</form>
+<form method="post" action="/limit">
+    <input name="limit" type="range" min="0" max="1" step="0.1">
+</form>

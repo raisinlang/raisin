@@ -1,0 +1,6 @@
+[]
+[]
+[struct(bar = 5, f = 10, id = 1, len = 2, n = 1, scale = 3, scaled = 15, size = struct(h = 1, w = 10), sw = 10, top = 5, xs = [5, 6])]
+[struct(bar = 12, f = 10, id = 1, len = 2, n = 2, scale = 3, scaled = 36, size = struct(h = 12, w = 14), sw = 14, top = 12, xs = [12, 13])]
+[struct(id = 1, item = "nut", total = 2)]
+[struct(id = 1, item = "nut", total = 5)]

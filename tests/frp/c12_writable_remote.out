@@ -1,0 +1,7 @@
+birth date fields: ["<empty>", "<empty>", "<empty>"] | editable: False
+birth date fields: ["1980", "5", "17"] | editable: True
+write 1980 5 18
+birth date fields: ["1980", "5", "18"] | editable: True
+birth date fields: ["1981", "5", "18"] | editable: True
+write 1981 6 18
+birth date fields: ["1981", "6", "18"] | editable: True

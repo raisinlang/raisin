@@ -1,0 +1,8 @@
+signup : struct(email = "a@x", handle = "a", name = "A")
+signup : struct(email = "b@x", handle = "b", name = "B")
+# a's email, b's handle: not applied
+signup : struct(email = "a@x", handle = "b", name = "?")
+# b's handle, a new email: b's email changes
+signup : struct(email = "c@x", handle = "b", name = "B2")
+# the key names user 1, the email user 2: not applied
+signup : struct(user_id = 1, email = "c@x", handle = "z", name = "?")

@@ -1,0 +1,52 @@
+"box." @4: width: int | height: int | name: str
+"box.w" @4: width: int
+"box.name.up" @9: upper: () -> str
+"boxes[0].he" @9: height: int
+"print(box.na" @10: name: str
+"x = 1 + box." @12: width: int | height: int | name: str
+"sizes.get(\"k\")." @15: append: (x: int) -> None | clear: () -> None | extend: (x: X) -> None | index: (x: int, start: int | None = ..., end: int | None = ...) -> int | insert: (i: int, x: int) -> None | pop: (i: int = ...) -> int | remove: (x: int) -> None
+"\"x\".st" @4: startswith: (prefix: Any, start: int | None = ..., end: int | None = ...) -> bool | strip: (chars: str | None = ...) -> str
+".type box.h" @10: height: int
+"bo" @0: bool | box | boxes
+"ar" @0: area | argv
+"ret" @0: return
+"re" @0: repr | return | reversed
+"wr" @0: 
+".t" @0: .type | .types
+"area(box)." @10: 
+"zz" @0: 
+"1." @2: 
+"nosuch." @7: 
+"box.width" @4: 
+"" @0: 
+"    return po" @11: point
+"    return point." @17: 
+"        b." @10: width: int | height: int | name: str
+"        total = factor * b.he" @27: height: int
+"        label.sp" @14: split: (sep: str | None = ..., maxsplit: int = ...) -> list[str] | splitlines: (keepends: bool = ...) -> list[str]
+"    return point." @17: width: T | depth: U
+"    return sizes." @17: clear: () -> None | get: (key: str, default: list[int] | None = ...) -> list[int] | None | items: () -> list[tuple[str, list[int]]] | keys: () -> list[str] | pop: (key: str, default: list[int] = ...) -> list[int] | popitem: () -> tuple[str, list[int]] | setdefault: (key: str, default: list[int] = ...) -> list[int] | update: (*args: X, **kwargs: list[int]) -> None | values: () -> list[list[int]]
+"return box." @11: width: int | height: int | name: str
+"        box." @12: width: int | height: int | name: str
+"greet(" @6: name = : str | punctuation = : str | loud = : bool
+"greet(\"a\", pu" @11: punctuation = : str
+"greet(\"a\", punctuation = \"?\", " @30: loud = : bool
+"greet(name = box.name, l" @23: loud = : bool | lambda | len | list | load
+"x = [greet(n" @11: name = : str | not
+"greet(\"a\" + n" @12: not
+"greet(len(boxes), " @18: punctuation = : str | loud = : bool
+"sorted(boxes, " @14: key = : (T) -> K | reverse = : bool
+"sorted(boxes, key = lambda b: b.width, r" @39: reverse = : bool | range | repr | return | reversed
+"(lambda first, second: first)(" @30: first = : T | second = : U
+"box.name.split(" @15: 
+"print(greet(" @12: name = : str | punctuation = : str | loud = : bool
+"len(" @4: 
+"    " @4: punctuation = : str | loud = : bool
+"    lo" @4: loud = : bool | load
+"    inner(" @10: text = : T | width = : int
+"    return inner(prefix, w" @25: width = : int | while | width
+input 2 "boxes = [bo" @9: bool | box | boxes
+input 1 "bo" @0: bool
+input 3 "    return box.w" @15: width: int
+input 3 "        b.he" @10: height: int
+input 2 ".t" @2: 

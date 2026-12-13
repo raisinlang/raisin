@@ -1,0 +1,47 @@
+# frp: 11.1 direct
+# The dictionary lookup client (11.1, listings 11.1 to 11.3): click Look
+# Up to fetch the definition of the word typed; the I/O is an action
+# Stream<A> -> Stream<B> whose result arrives in a later transaction,
+# errors are values (Optional: "ERROR!"), and IsBusy keeps a busy flag
+# (set by the request, cleared by the response) that disables the button
+# and shows "Looking up..." meanwhile.
+#
+# The I/O is the host's: a call is a new member of Define_call (as
+# bin/raisinserve does for gRPC), its result a member of Define_reply or,
+# for an error, Define_failure (given here on standard input, as the
+# server would). The request is a definition with a trigger, `request on
+# look_up`: only a click computes it, with a snapshot of the word and of
+# busy, so a click while busy is dropped for good (Sodium's gate), and an
+# answer clearing busy can't resend it. The call relation reads n and
+# the word through sent, a
+# plain struct that changes only with a new request (a struct block's
+# implicit id would change on every request computed, even a dropped one).
+word : ""
+look_up:
+    clicked: False
+a Define_reply:               # from the server: the definition
+    Define_call_id: 0
+    text: ""
+a Define_failure:             # from the server: an error
+    Define_call_id: 0
+    message: ""
+
+# answers: the call id of the latest, and the definition (or ERROR!)
+reply_n : Define_reply.Define_call_id ?? 0
+fail_n : Define_failure.Define_call_id ?? 0
+answered : max(reply_n, fail_n)
+definition : (Define_reply.text ?? "") if reply_n >= fail_n else "ERROR!"
+
+# a click: a new request, unless busy (then the same request: dropped)
+request on look_up: struct(n = request.n + 1, word = word) if request.n <= answered else request
+NONE = struct(n = 0, word = "")
+sent : request ?? NONE
+busy : sent.n > answered
+
+a Define_call:                # each new member is a call (bin/raisinserve: gRPC)
+    word: sent.word
+    new: True
+print("call", Define_call[-1].id, repr(Define_call[-1].word)) if Define_call else None
+
+output : "Looking up..." if busy else definition
+print("button enabled:", not busy, "| output:", repr(output))

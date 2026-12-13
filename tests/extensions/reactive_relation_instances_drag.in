@@ -1,0 +1,8 @@
+mouse : struct(kind = "move", x = 1, y = 1)
+mouse : struct(kind = "down", x = 10, y = 10)
+mouse : struct(kind = "move", x = 15, y = 12)
+mouse : struct(kind = "move", x = 20, y = 20)
+mouse : struct(kind = "up", x = 20, y = 20)
+mouse : struct(kind = "move", x = 30, y = 30)
+mouse : struct(kind = "down", x = 0, y = 0)
+mouse : struct(kind = "move", x = 1, y = 0)

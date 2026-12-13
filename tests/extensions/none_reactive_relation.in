@@ -1,0 +1,11 @@
+request : struct(id = 1, item = "apple", qty = 2)
+request : struct(id = 1, item = "kiwi", qty = 5)
+request : struct(id = 2, item = "kiwi", qty = 1)
+request : struct(id = 1, item = "pear", qty = 4)
+sale : struct(id = 7, item = "fig", price = None)
+sale : struct(id = 7, item = "fig", price = 9)
+rate : 5
+rate : 3
+rate : 2
+rate : 4
+rate : 9

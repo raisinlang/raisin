@@ -1,0 +1,12 @@
+# Observers (top-level expression statements that read a reactive
+# variable) are rerun by updates: like reactive definitions, they may not
+# mutate a collection that existed before they ran (mutation.rey).
+log : []
+n : 0
+pairs : {"a": [n]}
+def stash(xs, v):
+    xs.append(v)
+    return v
+stash(log, n)                  # a reactive value, passed to a mutator
+pairs["a"].append(n)           # inside a reactive value
+print(log.pop() if log else n) # directly

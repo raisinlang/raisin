@@ -1,0 +1,9 @@
+t=0.0 radius 0 | green at -120,0 blue at 0,-120
+t=0.125 radius 25 | green at -60,0 blue at 0,-60
+t=0.25 radius 50 | green at 0,0 blue at 0,0
+t=0.375 radius 75 | green at 60,0 blue at 0,60
+t=0.5 radius 100 | green at 120,0 blue at 0,120
+t=0.625 radius 75 | green at 60,0 blue at 0,60
+t=0.75 radius 50 | green at 0,0 blue at 0,0
+t=0.875 radius 25 | green at -60,0 blue at 0,-60
+t=1.0 radius 0 | green at -120,0 blue at 0,-120

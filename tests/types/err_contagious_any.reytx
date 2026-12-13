@@ -1,0 +1,5 @@
+limit: int
+other: int
+items: dict[str, Any]
+names: list
+getter: () -> int

@@ -1,0 +1,19 @@
+struct(clordid = "", id = 1, quantity = 0, side = "buy")
+struct(acked = True, clordid = "", id = 1, quantity = 0)
+struct(clordid = ["n1", ""], id = 1, quantity = 10, side = "buy")
+struct(id = 1, inner = struct(acked = True, clordid = "", quantity = 0), n = 1)
+[]
+struct(clordid = "n1", id = 2, quantity = 10, side = "buy")
+struct(acked = True, clordid = "", id = 2, quantity = 0)
+struct(clordid = ["n1", "r1"], id = 2, quantity = 10, side = "buy")
+struct(id = 2, inner = struct(acked = True, clordid = "", quantity = 0), n = 1)
+struct(clordid = "r1", id = 3, quantity = 20, side = "buy")
+struct(acked = True, clordid = "", id = 3, quantity = 0)
+struct(clordid = ["n1", "r1"], id = 3, quantity = 10, side = "buy")
+struct(id = 3, inner = struct(acked = True, clordid = "", quantity = 0), n = 1)
+[struct(clordid = "r1", id = 1, seen = True)]
+struct(clordid = "n1", id = 4, quantity = 10, side = "buy")
+struct(acked = True, clordid = "", id = 4, quantity = 0)
+struct(clordid = ["n1", "r1"], id = 4, quantity = 10, side = "buy")
+struct(id = 4, inner = struct(acked = True, clordid = "", quantity = 0), n = 1)
+[struct(clordid = "r1", id = 1, seen = True), struct(clordid = "x", id = 2, seen = True)]

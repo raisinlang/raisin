@@ -1,0 +1,20 @@
+foo: struct(id = 1, x = 1)
+n: 1
+plain: 1
+flag: mid
+foo: struct(id = 2, x = 3)
+foo: struct(id = 2, x = 4)
+foo: struct(id = 3, x = 5)
+n: 20
+n: 2
+plain: 2
+n: 20
+plain: 20
+n: 1
+plain: 1
+flag: low
+n: 99
+plain: 99
+flag: high
+n: 98
+plain: 98

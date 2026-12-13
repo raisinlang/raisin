@@ -1,0 +1,10 @@
+doc: ["tri@10,10", "hex@60,10"] | dragging: "" | lock: False
+doc: ["tri@10,10", "hex@60,10"] | dragging: "hex" | lock: False
+doc: ["tri@10,10", "hex@85,20"] | dragging: "hex" | lock: False
+doc: ["tri@10,10", "hex@85,10"] | dragging: "hex" | lock: True
+doc: ["tri@10,10", "hex@90,10"] | dragging: "hex" | lock: True
+doc: ["tri@10,10", "hex@90,35"] | dragging: "hex" | lock: False
+doc: ["tri@10,10", "hex@90,35"] | dragging: "" | lock: False
+doc: ["tri@10,10", "hex@90,35"] | dragging: "hex" | lock: False
+doc: ["tri@10,10", "hex@80,35"] | dragging: "hex" | lock: False
+doc: ["tri@10,10", "hex@80,35"] | dragging: "" | lock: False

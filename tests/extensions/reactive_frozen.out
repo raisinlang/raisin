@@ -1,0 +1,7 @@
+1 1
+y is 10 log ["start"]
+z is [1, 10] fresh [1, 10]
+y is 40 log ["start"]
+z is [4, 40] fresh [4, 40]
+y is 60 log ["start"]
+z is [6, 60] fresh [6, 60]

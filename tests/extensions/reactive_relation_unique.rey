@@ -1,0 +1,11 @@
+# Id fields (`id f: value`) are unique, and identify members: a booking's
+# slot is an id field, computed from the request (which has no field
+# slot), so a request for a taken slot updates that slot's booking; a
+# request that names one booking (booking_id) for another's slot fails
+# as a whole, as their id fields disagree (it is rolled back, and the
+# relation's errors get a member); one for a free slot moves it.
+a booking on request:
+    who: request.who
+    id slot: request.at // 30
+
+print("bookings", [(b.id, b.who, b.slot) for b in booking], "errors", [(e.booking_id, e.field) for e in booking_error])

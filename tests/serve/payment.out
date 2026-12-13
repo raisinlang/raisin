@@ -1,0 +1,182 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Payments</title>
+<header>
+  <h1>Payments</h1>
+  <nav>
+    <form method="post" action="/method"><input type="hidden" name="method" value="card"><button>By card</button></form>
+    <form method="post" action="/method"><input type="hidden" name="method" value="bank"><button>By bank transfer</button></form>
+  </nav>
+</header>
+<main>
+<form method="post" action="/card">
+  <label>Amount <input name="amount" type="number" min="0.01" step="0.01" required></label>
+  <label>Card number <input name="number" inputmode="numeric" autocomplete="cc-number" required></label>
+  <button>Pay by card</button>
+</form>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+    </thead>
+    <tbody>
+    </tbody>
+  </table>
+</main>
+
+== -e http://localhost:18473/ -d amount=12.50&number=4242424242424242 http://localhost:18473/card
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d method=bank http://localhost:18473/method
+HTTP/1.1 303 See Other
+Location: /
+
+
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Payments</title>
+<header>
+  <h1>Payments</h1>
+  <nav>
+    <form method="post" action="/method"><input type="hidden" name="method" value="card"><button>By card</button></form>
+    <form method="post" action="/method"><input type="hidden" name="method" value="bank"><button>By bank transfer</button></form>
+  </nav>
+</header>
+<main>
+<form method="post" action="/bank">
+  <label>Amount <input name="amount" type="number" min="0.01" step="0.01" required></label>
+  <label>IBAN <input name="iban" required></label>
+  <label>Reference <input name="reference"></label>
+  <button>Pay by bank transfer</button>
+</form>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>card-1</td>
+        <td>12.5</td>
+        <td>4242424242424242</td>
+        <td>-</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+
+== -e http://localhost:18473/ -d amount=99&iban=DE89370400440532013000&reference=rent http://localhost:18473/bank
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -e http://localhost:18473/ -d amount=abc&iban=X http://localhost:18473/bank
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Payments</title>
+<header>
+  <h1>Payments</h1>
+  <nav>
+    <form method="post" action="/method"><input type="hidden" name="method" value="card"><button>By card</button></form>
+    <form method="post" action="/method"><input type="hidden" name="method" value="bank"><button>By bank transfer</button></form>
+  </nav>
+</header>
+<main>
+  <p role="alert">amount must be a number</p>
+<form method="post" action="/bank">
+  <label>Amount <input name="amount" type="number" min="0.01" step="0.01" required aria-invalid="true" value="abc"></label>
+  <label>IBAN <input name="iban" required value="X"></label>
+  <label>Reference <input name="reference"></label>
+  <button>Pay by bank transfer</button>
+</form>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>card-1</td>
+        <td>12.5</td>
+        <td>4242424242424242</td>
+        <td>-</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+      <tr>
+        <td>bank-1</td>
+        <td>99.0</td>
+        <td>DE89370400440532013000</td>
+        <td>rent</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+
+== -e http://localhost:18473/ -d amount=5&number=5555 http://localhost:18473/card
+HTTP/1.1 303 See Other
+Location: /
+
+
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<link rel="stylesheet" href="/style.css">
+<title>Payments</title>
+<header>
+  <h1>Payments</h1>
+  <nav>
+    <form method="post" action="/method"><input type="hidden" name="method" value="card"><button>By card</button></form>
+    <form method="post" action="/method"><input type="hidden" name="method" value="bank"><button>By bank transfer</button></form>
+  </nav>
+</header>
+<main>
+<form method="post" action="/bank">
+  <label>Amount <input name="amount" type="number" min="0.01" step="0.01" required></label>
+  <label>IBAN <input name="iban" required></label>
+  <label>Reference <input name="reference"></label>
+  <button>Pay by bank transfer</button>
+</form>
+  <table>
+    <thead>
+      <tr><th>#</th><th>Amount</th><th>Account</th><th>Reference</th><th>Time</th></tr>
+    </thead>
+    <tbody>
+      <tr>
+        <td>card-1</td>
+        <td>12.5</td>
+        <td>4242424242424242</td>
+        <td>-</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+      <tr>
+        <td>bank-1</td>
+        <td>99.0</td>
+        <td>DE89370400440532013000</td>
+        <td>rent</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+      <tr>
+        <td>card-2</td>
+        <td>5.0</td>
+        <td>5555</td>
+        <td>-</td>
+        <td><time>2026-11-13T12:00:00Z</time></td>
+      </tr>
+    </tbody>
+  </table>
+</main>
+

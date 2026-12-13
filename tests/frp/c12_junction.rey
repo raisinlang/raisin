@@ -1,0 +1,36 @@
+# frp: 12.3 direct
+# Junction or client registry (12.3, listings 12.3 to 12.5): a phone's
+# notification area, which applications created at any time register
+# with (and deregister from) to push their notifications. Sodium's
+# CellJunction keeps a map from client id to each client's cell, updated
+# by add() and the returned unlisten(); the output is the combination
+# of all the clients' current values. The book notes this is
+# imperative: registration is a state change, in sequence.
+#
+# The applications themselves come from outside (standard input), but
+# the registry is a relation triggered by registrations (`a client on register`):
+# a member per application, with the id it is given (its key, that of
+# the registration: `id id: register.id`), which notify events for that id
+# update (a notify carries the client_id it is for: an event with a
+# relation's key updates that member), and which a leave event for it
+# deletes (likewise, with `del` True when the leave fired).
+# The notification area is a definition over all the members
+# (`for c in client`), as CellJunction's combination is.
+register:                     # an application registers
+    name: ""
+    notification: ""
+notify:                       # client client_id's notification changes
+    client_id: 0
+    text: ""
+leave:                        # client client_id deregisters
+    client_id: 0
+
+a client on register, notify, leave:
+    id id: register.id
+    name: register.name ?? client.name
+    notification: register.notification ?? notify.text ?? client.notification
+    del: (leave.client_id ?? 0) > 0
+
+area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]
+
+print("notifications:", area)

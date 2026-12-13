@@ -1,0 +1,3 @@
+# error: 3:38: cannot reassign top-level h
+load("../compile/modules/util.rey", h = "helper")
+load("../compile/modules/util.rey", h = "helper")
