@@ -1,66 +1,123 @@
-/* A generic, classless stylesheet for served pages: it styles plain
-   semantic HTML (header, nav, main, table, form, label, input, button,
-   footer, [role=alert]) and needs no classes in the templates. */
+/* The spa's stylesheet: a frosted card over the daisies, an elegant serif
+   for the name and a friendly sans for the rest, rounded buttons, and
+   checkboxes and radios on the same line as their words (the radios as
+   tiles to choose from). It styles the templates' plain semantic HTML
+   (header, main, form, label, fieldset, input, button, footer,
+   [role=alert]) and their one class, .choices. */
+
+@import url("https://fonts.googleapis.com/css2?family=Cormorant+Garamond:wght@500;600;700&family=Nunito+Sans:opsz,wght@6..12,400;6..12,600;6..12,700&display=swap");
 
 :root {
   color-scheme: light dark;
-  --fg: #1f2328;
-  --muted: #59636e;
-  --bg: #ffffff;
-  --surface: #f6f8fa;
-  --line: #d1d9e0;
-  --accent: #0969da;
+  --display: "Cormorant Garamond", "Iowan Old Style", "Palatino Linotype", Palatino, Georgia, serif;
+  --text: "Nunito Sans", system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
+  --fg: #22302c;
+  --muted: #5d6b67;
+  --card: rgba(255, 255, 255, 0.86);
+  --card-edge: rgba(255, 255, 255, 0.6);
+  --field: #ffffff;
+  --line: #cfdcd7;
+  --tile: rgba(255, 255, 255, 0.7);
+  --accent: #2f6e62;          /* deep sage */
+  --accent-2: #3f8a7b;
+  --accent-soft: #e3f0ec;
   --accent-fg: #ffffff;
-  --alert: #cf222e;
-  --alert-bg: #ffebe9;
-  --radius: 6px;
-  font-family: system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
-  line-height: 1.5;
+  --gold: #e7b84a;            /* the daisies' middles */
+  --alert: #b3261e;
+  --alert-bg: #fdecea;
+  --radius: 12px;
+  --shadow: 0 18px 50px rgba(30, 60, 50, 0.18), 0 2px 8px rgba(30, 60, 50, 0.08);
+  font-family: var(--text);
+  font-size: 17px;
+  line-height: 1.55;
 }
 
 @media (prefers-color-scheme: dark) {
   :root {
-    --fg: #e6edf3;
-    --muted: #9198a1;
-    --bg: #0d1117;
-    --surface: #151b23;
-    --line: #3d444d;
-    --accent: #4493f8;
-    --accent-fg: #0d1117;
-    --alert: #ff7b72;
-    --alert-bg: #2d1214;
+    --fg: #e7efec;
+    --muted: #a6b5b0;
+    --card: rgba(20, 30, 27, 0.86);
+    --card-edge: rgba(255, 255, 255, 0.08);
+    --field: #17221f;
+    --line: #34463f;
+    --tile: rgba(255, 255, 255, 0.04);
+    --accent: #6cc3ad;
+    --accent-2: #86d3bf;
+    --accent-soft: #1f3a33;
+    --accent-fg: #0d1a16;
+    --alert: #ff8a80;
+    --alert-bg: #3a1714;
+    --shadow: 0 18px 50px rgba(0, 0, 0, 0.5);
   }
 }
 
 * { box-sizing: border-box; }
 
 body {
-  margin: 0 auto;
-  max-width: 60rem;
-  padding: 1.5rem 1rem 3rem;
+  margin: 0;
+  min-height: 100vh;
+  padding: 2.5rem 1rem 3rem;
   color: var(--fg);
-  background: var(--bg);
+  background: #eef4f1 url("/static/daisy.svg") center / cover fixed;
+  -webkit-font-smoothing: antialiased;
+}
+@media (prefers-color-scheme: dark) {
+  body { background-color: #0f1715; background-blend-mode: multiply; }
 }
 
-header {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: baseline;
-  justify-content: space-between;
-  gap: 0.5rem 1rem;
-  margin-bottom: 1.5rem;
-  border-bottom: 1px solid var(--line);
+header, main, footer { max-width: 34rem; margin-left: auto; margin-right: auto; }
+
+header { text-align: center; margin-bottom: 1.25rem; }
+h1 {
+  margin: 0;
+  font-family: var(--display);
+  font-size: clamp(2.1rem, 6vw, 2.9rem);
+  font-weight: 600;
+  line-height: 1.1;
+  letter-spacing: 0.01em;
+  color: var(--fg);
+  text-shadow: 0 1px 12px rgba(255, 255, 255, 0.9);
 }
+h1::after {  /* a little gold rule under the name */
+  content: "";
+  display: block;
+  width: 3.5rem;
+  height: 3px;
+  margin: 0.7rem auto 0;
+  border-radius: 3px;
+  background: var(--gold);
+}
+@media (prefers-color-scheme: dark) { h1 { text-shadow: 0 1px 12px rgba(0, 0, 0, 0.8); } }
 
-h1 { margin: 0 0 0.5rem; font-size: 1.6rem; }
+nav { display: flex; justify-content: center; gap: 1rem; margin-top: 0.5rem; }
 
-nav { display: flex; gap: 1rem; }
+main {
+  padding: 2rem clamp(1.25rem, 5vw, 2.5rem);
+  background: var(--card);
+  border: 1px solid var(--card-edge);
+  border-radius: 20px;
+  box-shadow: var(--shadow);
+  -webkit-backdrop-filter: blur(10px) saturate(1.2);
+  backdrop-filter: blur(10px) saturate(1.2);
+}
+main > :first-child { margin-top: 0; }
+main > :last-child { margin-bottom: 0; }
+main p { margin: 0 0 1rem; }
 
-a { color: var(--accent); text-decoration: none; }
-a:hover, a:focus-visible { text-decoration: underline; }
+a { color: var(--accent); text-decoration: underline; text-decoration-color: color-mix(in srgb, currentColor 35%, transparent); text-underline-offset: 0.18em; }
+a:hover, a:focus-visible { text-decoration-color: currentColor; }
 
 footer, time { color: var(--muted); }
-footer { margin-top: 1.5rem; font-size: 0.9rem; }
+footer {
+  margin-top: 1.25rem;
+  padding: 0.5rem 1rem;
+  font-size: 0.88rem;
+  text-align: center;
+  background: var(--card);
+  border-radius: 999px;
+  width: fit-content;
+  max-width: 100%;
+}
 
 /* tables scroll sideways on narrow screens instead of the page */
 table {
@@ -70,74 +127,134 @@ table {
   border-collapse: collapse;
   font-variant-numeric: tabular-nums;
 }
-th, td {
-  padding: 0.5rem 0.75rem;
-  text-align: left;
-  white-space: nowrap;
-  border-bottom: 1px solid var(--line);
-}
-thead th {
-  color: var(--muted);
-  font-size: 0.85rem;
-  font-weight: 600;
-  background: var(--surface);
-}
-tbody tr:hover { background: var(--surface); }
+th, td { padding: 0.55rem 0.75rem; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--line); }
+thead th { color: var(--muted); font-size: 0.8rem; font-weight: 700; text-transform: uppercase; letter-spacing: 0.05em; }
+tbody tr:hover { background: var(--accent-soft); }
 
-form {
-  display: grid;
-  gap: 1rem;
-  max-width: 28rem;
-}
-label {
-  display: grid;
-  gap: 0.25rem;
-  font-weight: 600;
-}
+/* forms */
+form { display: grid; gap: 1.25rem; }
+form p { margin: 0; }
+main form:not(:last-child) { margin-bottom: 1.5rem; }
+label { display: grid; gap: 0.35rem; font-weight: 700; font-size: 0.95rem; }
+
 input, select, textarea {
   font: inherit;
-  font-weight: normal;
-  padding: 0.45rem 0.6rem;
+  font-size: 1rem;
+  font-weight: 400;
+  padding: 0.7rem 0.9rem;
   color: var(--fg);
-  background: var(--bg);
-  border: 1px solid var(--line);
+  background: var(--field);
+  border: 1.5px solid var(--line);
   border-radius: var(--radius);
+  transition: border-color 0.15s, box-shadow 0.15s;
 }
-input:focus-visible, select:focus-visible, textarea:focus-visible, button:focus-visible {
-  outline: 2px solid var(--accent);
-  outline-offset: 1px;
+textarea { min-height: 6rem; resize: vertical; }
+input::placeholder, textarea::placeholder { color: color-mix(in srgb, var(--muted) 70%, transparent); }
+input:hover, select:hover, textarea:hover { border-color: color-mix(in srgb, var(--accent) 45%, var(--line)); }
+input:focus-visible, select:focus-visible, textarea:focus-visible {
+  outline: none;
+  border-color: var(--accent);
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent);
 }
+
+/* a checkbox or radio and its words, on one line */
+label:has(> input[type="checkbox"]), label:has(> input[type="radio"]) {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+input[type="checkbox"], input[type="radio"] {
+  -webkit-appearance: none;
+  appearance: none;
+  flex: none;
+  display: inline-grid;
+  place-content: center;
+  width: 1.35rem;
+  height: 1.35rem;
+  margin: 0;
+  padding: 0;
+  background: var(--field);
+  border: 2px solid color-mix(in srgb, var(--accent) 55%, var(--line));
+  cursor: pointer;
+}
+input[type="checkbox"] { border-radius: 6px; }
+input[type="radio"] { border-radius: 50%; }
+input[type="checkbox"]::before {
+  content: "";
+  width: 0.75rem;
+  height: 0.75rem;
+  background: var(--accent-fg);
+  clip-path: polygon(14% 44%, 0 65%, 50% 100%, 100% 16%, 80% 0%, 43% 62%);
+  transform: scale(0);
+  transition: transform 0.12s ease-out;
+}
+input[type="radio"]::before {
+  content: "";
+  width: 0.6rem;
+  height: 0.6rem;
+  border-radius: 50%;
+  background: var(--accent);
+  transform: scale(0);
+  transition: transform 0.12s ease-out;
+}
+input[type="checkbox"]:checked { background: var(--accent); border-color: var(--accent); }
+input[type="checkbox"]:checked::before, input[type="radio"]:checked::before { transform: scale(1); }
+input[type="radio"]:checked { border-color: var(--accent); }
+input[type="checkbox"]:focus-visible, input[type="radio"]:focus-visible {
+  box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 25%, transparent);
+}
+
+/* a set of radios: tiles, the chosen one lit */
+fieldset { display: grid; gap: 0.6rem; margin: 0; padding: 0; border: 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 0.4rem; font-weight: 700; font-size: 0.95rem; }
+fieldset label:has(> input[type="radio"]) {
+  padding: 0.8rem 1rem;
+  background: var(--tile);
+  border: 1.5px solid var(--line);
+  border-radius: var(--radius);
+  transition: border-color 0.15s, background-color 0.15s, box-shadow 0.15s;
+}
+fieldset label:has(> input[type="radio"]):hover { border-color: color-mix(in srgb, var(--accent) 50%, var(--line)); }
+fieldset label:has(> input[type="radio"]:checked) {
+  background: var(--accent-soft);
+  border-color: var(--accent);
+  box-shadow: 0 0 0 1px var(--accent) inset;
+}
+fieldset label:has(> input:focus-visible) { box-shadow: 0 0 0 4px color-mix(in srgb, var(--accent) 22%, transparent); }
+fieldset label:has(> input:focus-visible) > input { box-shadow: none; }
+
+/* buttons */
 button {
   justify-self: start;
   font: inherit;
-  font-weight: 600;
-  padding: 0.5rem 1.25rem;
+  font-size: 1rem;
+  font-weight: 700;
+  letter-spacing: 0.01em;
+  padding: 0.8rem 1.6rem;
   color: var(--accent-fg);
-  background: var(--accent);
+  background: linear-gradient(180deg, var(--accent-2), var(--accent));
   border: 0;
-  border-radius: var(--radius);
+  border-radius: 999px;
+  box-shadow: 0 6px 16px color-mix(in srgb, var(--accent) 30%, transparent), inset 0 1px 0 rgba(255, 255, 255, 0.18);
   cursor: pointer;
+  transition: transform 0.12s ease, box-shadow 0.12s ease, filter 0.12s ease;
 }
-button:hover { filter: brightness(1.1); }
-[aria-invalid="true"] { border-color: var(--alert); outline: 1px solid var(--alert); }
+button:hover { filter: brightness(1.06); transform: translateY(-1px); box-shadow: 0 10px 22px color-mix(in srgb, var(--accent) 35%, transparent); }
+button:active { transform: translateY(0); box-shadow: 0 3px 8px color-mix(in srgb, var(--accent) 30%, transparent); }
+button:focus-visible { outline: 3px solid var(--gold); outline-offset: 2px; }
+@media (prefers-reduced-motion: reduce) { button, input, fieldset label { transition: none; } button:hover { transform: none; } }
 
-[role="status"] {
-  padding: 0.6rem 0.9rem;
-  border: 1px solid var(--accent);
+/* the days, the times: a grid of buttons */
+.choices { display: grid; grid-template-columns: repeat(auto-fill, minmax(9.5rem, 1fr)); gap: 0.7rem; }
+.choices button { justify-self: stretch; min-height: 3.25rem; padding: 0.6rem 1rem; }
+
+[aria-invalid="true"] { border-color: var(--alert); box-shadow: 0 0 0 3px color-mix(in srgb, var(--alert) 18%, transparent); }
+
+[role="status"]:not(:empty), [role="alert"] {
+  padding: 0.75rem 1rem;
   border-radius: var(--radius);
 }
-[role="alert"] {
-  padding: 0.6rem 0.9rem;
-  color: var(--alert);
-  background: var(--alert-bg);
-  border: 1px solid currentColor;
-  border-radius: var(--radius);
-}
-body {
-  background-image: url("/static/daisy.svg");
-  background-size: cover;
-  background-position: center;
-  background-attachment: fixed;
-}
-.choices { display: grid; gap: 0.5rem; max-width: 18rem; }
-.choices button { justify-self: stretch; min-height: 3rem; }
+[role="status"]:not(:empty) { color: var(--accent); background: var(--accent-soft); border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); }
+[role="alert"] { color: var(--alert); background: var(--alert-bg); border: 1px solid color-mix(in srgb, currentColor 45%, transparent); }

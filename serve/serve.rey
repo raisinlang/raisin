@@ -1429,9 +1429,12 @@ def _widget(server, name, f, kind, adding):
 
 def _guess_widget(server, name, f):
     """A time's or a date's input for field f of relation name, if every
-    value its members have is one (06:10, 2026-12-14), else None."""
+    value its members have is one (06:10, 2026-12-14), or, with none, if
+    the comment after the field is one (as an example), else None."""
     values = [m.get(f) for m in _members(server, name) if type(m) == "dict" and m.get(f) not in (None, "")]
-    if not values or [v for v in values if type(v) != "string"]:
+    if not values:
+        values = [server["reactives"][name].get("field_docs", {}).get(f, "").strip()]
+    if not values or [v for v in values if type(v) != "string" or v == ""]:
         return None
     def clock(v):
         return len(v) == 5 and v[2] == ":" and v[:2].isdigit() and v[3:].isdigit()
