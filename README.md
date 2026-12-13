@@ -4,6 +4,7 @@ A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) c
 
 Also: an attempt to make programming better overall! There is relatively little human-written documentation, more to come:
 * [INTRODUCTION](INTRODUCTION.md)
+* [SPEC](SPEC.md): the language's differences from Starlark, in the style of the Starlark spec
 * [Operator PRECEDENCE](PRECEDENCE.md)
 
 **[▶ Try the REPL in your browser](https://raisinlang.github.io/raisin/)**: the
