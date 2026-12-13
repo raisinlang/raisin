@@ -29,7 +29,7 @@ HTTP/1.1 200 OK
     </div>
   </form>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == http://localhost:18473/pick_time?slots.first=on&slots.prep=bath&slots.day=Monday&contact=212-555-1234
 HTTP/1.1 200 OK
@@ -58,7 +58,7 @@ HTTP/1.1 200 OK
   <p><a href="/pick_time?slots=Monday-bath-1110&amp;contact=212-555-1234&amp;textconfirm=">I need to come later.</a></p>
   <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == -e http://localhost:18473/pick_pay -d day=Monday&at=06:10&prep=bath&contact=212-555-1234&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
 HTTP/1.1 303 See Other
@@ -95,7 +95,7 @@ HTTP/1.1 422 Unprocessable Entity
     <button>Schedule my appointment!</button>
   </form>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == -e http://localhost:18473/pick_pay -d day=Monday&at=06:20&prep=bath&contact=212-555-1234&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
 HTTP/1.1 303 See Other
@@ -135,7 +135,7 @@ HTTP/1.1 200 OK
   <p><a href="/pick_time?slots=Monday-bath-1020&amp;contact=646-555-0000&amp;textconfirm=">I need to come earlier.</a></p>
   <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == -e http://localhost:18473/pick_pay -d day=Monday&at=06:20&prep=bath&contact=646-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
 HTTP/1.1 422 Unprocessable Entity
@@ -166,7 +166,7 @@ HTTP/1.1 422 Unprocessable Entity
     <button>Schedule my appointment!</button>
   </form>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == -e http://localhost:18473/pick_pay -d day=Someday&at=06:20&prep=bath&contact=646-555-0000&textconfirm=&payment=online&notes= http://localhost:18473/appointment_request?next=/scheduled
 HTTP/1.1 422 Unprocessable Entity
@@ -197,7 +197,7 @@ HTTP/1.1 422 Unprocessable Entity
     <button>Schedule my appointment!</button>
   </form>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == http://localhost:18473/attendant
 HTTP/1.1 200 OK
@@ -213,7 +213,7 @@ HTTP/1.1 200 OK
   <nav><a href="/admin">Admin</a> · <a href="/admin/day_config">Day hours</a> · <a href="/">Make an appointment</a></nav>
 <p><a href="/login?next=/attendant">Log in</a> to see the appointments.</p>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
 
 == -e http://localhost:18473/admin/day_config -d date=2026-12-14&opening=19:00&closing=&first_come_first_served= http://localhost:18473/day_config
 HTTP/1.1 303 See Other
@@ -256,11 +256,80 @@ HTTP/1.1 200 OK
     </table>
   </section>
 </main>
-<footer>Please text or call 929-266-6360 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+<footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== -b out/serve_spa_a.jar -c out/serve_spa_a.jar http://localhost:18473/admin/appointment_request/new
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Add appointment request | spa administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>spa <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>admin</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/appointment_request">appointment_request</a> › <span aria-current="page">Add</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/appointment_request">appointment_request</a> <a class="addlink" href="/admin/appointment_request/new" title="Add appointment request"><span class="visually-hidden">Add appointment request</span></a></li>
+    <li><a href="/admin/day_config">day_config</a> <a class="addlink" href="/admin/day_config/new" title="Add day config"><span class="visually-hidden">Add day config</span></a></li>
+    <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/appointment">appointment</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/admins">admins</a></li>
+    <li><a href="/admin/agenda">agenda</a></li>
+    <li><a href="/admin/alarm">alarm</a></li>
+    <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
+    <li><a href="/admin/days">days</a></li>
+    <li><a href="/admin/said">said</a></li>
+    <li><a href="/admin/slots">slots</a></li>
+    <li><a href="/admin/time">time</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Add appointment request</h1>
+  </div>
+  <p class="doc">What the forms of pick_pay.html send.</p>
+  <form method="post" action="/appointment_request?next=/admin/appointment_request" novalidate>
+  <fieldset class="module aligned">
+    <div class="form-row field-day"><label for="id_day">Day</label><div class="field"><input type="text" id="id_day" name="day"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-at"><label for="id_at">At</label><div class="field"><input type="time" id="id_at" name="at"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-prep"><label for="id_prep">Prep</label><div class="field"><select id="id_prep" name="prep"><option value="">---------</option><option value="bath">Bath at the spa</option><option value="shower">Shower at the spa</option><option value="athome">Prep at home</option></select><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-contact"><label for="id_contact">Contact</label><div class="field"><input type="tel" id="id_contact" name="contact"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-textconfirm"><label for="id_textconfirm">Textconfirm</label><div class="field"><input type="checkbox" id="id_textconfirm" name="textconfirm" value="yes"> <span class="widget-label">Send confirmation texts</span><input type="hidden" name="textconfirm" value=""><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-payment"><label for="id_payment" class="required">Payment</label><div class="field"><select id="id_payment" name="payment" required><option value="online">I will pay now, online.</option><option value="atspa">I will pay later. Remind me at the spa.</option><option value="notnow">I can&#39;t currently pay.</option></select><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-notes"><label for="id_notes">Notes</label><div class="field"><textarea rows="4" id="id_notes" name="notes" maxlength="2000"></textarea><div class="help"><code>str</code></div></div></div>
+  </fieldset>
+    <div class="submit-row save-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/appointment_request?next=/admin/appointment_request/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/appointment_request?next=/admin/appointment_request/new">Save and add another</button>
+    </div>
+  </form>
+</main>
+</div>
+</body>
+</html>
 
 == -b out/serve_spa_a.jar -c out/serve_spa_a.jar -e http://localhost:18473/admin/day_config -H Origin: http://localhost:18473 -d date=2026-12-14&opening=19:00&closing=&first_come_first_served= http://localhost:18473/day_config
 HTTP/1.1 303 See Other
 Location: /admin/day_config
+Set-Cookie: messages=...; Path=/; HttpOnly; SameSite=Lax
 
 
 == http://localhost:18473/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000
@@ -290,4 +359,9 @@ HTTP/1.1 200 OK
   <p>The earliest zman for tvilah is 05:07. Regular closing time is 09:00.</p>
 </main>
 <footer>Please text or call 212-555-1212 with questions. <a href="/static/privacy.html">Privacy</a></footer>
+
+== after a restart
+== http://localhost:18473/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000 -o /dev/null -w %{http_code}
+
+200
 

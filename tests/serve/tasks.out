@@ -249,91 +249,290 @@ forbidden: only the users in admins may use /admin
 HTTP/1.1 200 OK
 
 <!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Site administration | tasks administration</title>
 <link rel="stylesheet" href="/admin/style.css">
-<title>Admin</title>
-<header>
-  <h1>Admin</h1>
-  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="no-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>tasks <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>alice</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
 </header>
-<main>
-  <table>
-    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Errors</th></tr></thead>
-    <tbody>
-    <tr><td><a href="/admin/admins">admins</a></td><td>source</td><td>[&quot;alice&quot;]</td><td></td></tr>
-    <tr><td><a href="/admin/anonymous_posts">anonymous_posts</a></td><td>source</td><td>[&quot;user&quot;]</td><td></td></tr>
-    <tr><td><a href="/admin/board">board</a></td><td>computed</td><td>[{&quot;done&quot;: True, &quot;id&quot;: 1, &quot;owner&quot;: &quot;alice&quot;, &quot;title&quot;: &quot;Write docs&quot;, &quot;updated&quot;: &quot;20…</td><td></td></tr>
-    <tr><td><a href="/admin/open_count">open_count</a></td><td>computed</td><td>0</td><td></td></tr>
-    <tr><td><a href="/admin/said">said</a></td><td>computed</td><td>Saved “Write docs”</td><td></td></tr>
-    <tr><td><a href="/admin/task">task</a></td><td>computed relation</td><td>1</td><td></td></tr>
-    <tr><td><a href="/admin/task_request">task_request</a></td><td>source relation</td><td>1</td><td></td></tr>
-    <tr><td><a href="/admin/user">user</a></td><td>source relation</td><td>2</td><td></td></tr>
-    </tbody>
-  </table>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><span aria-current="page">Home</span></nav>
+<div class="shell">
+<main id="content">
+  <h1>Site administration</h1>
+  <div class="dashboard">
+  <div class="modules">
+  <section class="module app">
+    <table>
+      <caption>Data <span>sources: what the forms post</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/task_request">task_request</a></th><td class="count">1</td><td><a class="addlink" href="/admin/task_request/new">Add</a></td><td><a class="changelink" href="/admin/task_request">Change</a></td></tr>
+        <tr><th scope="row"><a href="/admin/user">user</a></th><td class="count">2</td><td><a class="addlink" href="/admin/user/new">Add</a></td><td><a class="changelink" href="/admin/user">Change</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Computed <span>relations the program makes</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/task">task</a></th><td class="count">1</td><td></td><td><a class="viewlink" href="/admin/task">View</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  <section class="module app">
+    <table>
+      <caption>Values <span>lone variables</span></caption>
+      <tbody>
+        <tr><th scope="row"><a href="/admin/admins">admins</a></th><td class="value"><code class="literal">[&quot;alice&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/admins">Change</a></td></tr>
+        <tr><th scope="row"><a href="/admin/anonymous_posts">anonymous_posts</a></th><td class="value"><code class="literal">[&quot;user&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/anonymous_posts">Change</a></td></tr>
+        <tr><th scope="row"><a href="/admin/board">board</a></th><td class="value">1 items</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/board">View</a></td></tr>
+        <tr><th scope="row"><a href="/admin/open_count">open_count</a></th><td class="value">0</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/open_count">View</a></td></tr>
+        <tr><th scope="row"><a href="/admin/said">said</a></th><td class="value">Saved “Write docs”</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/said">View</a></td></tr>
+      </tbody>
+    </table>
+  </section>
+  </div>
+  <aside class="module recent-actions">
+    <h2>Recent actions</h2>
+    <ul class="actionlist">
+      <li class="changelink"><a href="/admin/task_request/1">Write docs</a> <span class="mini">task_request · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time> · alice</span></li>
+      <li class="addlink"><a href="/admin/user/2">bob</a> <span class="mini">user · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+      <li class="addlink"><a href="/admin/task_request/1">Write &lt;docs&gt;</a> <span class="mini">task_request · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time> · alice</span></li>
+      <li class="addlink"><a href="/admin/user/1">alice</a> <span class="mini">user · <time datetime="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></span></li>
+    </ul>
+  </aside>
+  </div>
 </main>
+</div>
+</body>
+</html>
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin/task?sort=-title&q=docs
 HTTP/1.1 200 OK
 
 <!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Tasks | tasks administration</title>
 <link rel="stylesheet" href="/admin/style.css">
-<title>task · Admin</title>
-<header>
-  <h1>task</h1>
-  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>tasks <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>alice</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
 </header>
-<main>
-  <form method="get" action="/admin/task"><label>Search <input name="q" value="docs" type="search"></label></form>
-  <table>
-    <thead><tr><th><a href="/admin/task?sort=done&q=docs">done</a></th><th><a href="/admin/task?sort=id&q=docs">id</a></th><th><a href="/admin/task?sort=owner&q=docs">owner</a></th><th><a href="/admin/task?sort=title&q=docs">title ↓</a></th><th><a href="/admin/task?sort=updated&q=docs">updated</a></th></tr></thead>
-    <tbody>
-      <tr><td>True</td><td>1</td><td>alice</td><td>Write docs</td><td>2026-11-13T12:00:00Z</td></tr>
-    </tbody>
-  </table>
-  <p>1 task</p>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">task</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
+    <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li class="current" aria-current="page"><a href="/admin/task">task</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/admins">admins</a></li>
+    <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
+    <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/open_count">open_count</a></li>
+    <li><a href="/admin/said">said</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Tasks <code class="varname">task</code></h1>
+    <ul class="object-tools">
+      <li><a href="/admin/task?format=csv&amp;q=docs&amp;sort=-title">CSV</a></li>
+      <li><a href="/admin/task?format=json&amp;q=docs&amp;sort=-title">JSON</a></li>
+    </ul>
+  </div>
+  <dl class="deps">
+    <dt>Computed from</dt><dd><a class="chip" href="/admin/task_request">task_request</a></dd>
+    <dt>Read by</dt><dd><a class="chip" href="/admin/board">board</a> <a class="chip" href="/admin/open_count">open_count</a></dd>
+  </dl>
+  <div class="changelist filtered">
+  <div class="changelist-main">
+  <form class="toolbar" method="get" action="/admin/task" role="search">
+    <label for="searchbar" class="visually-hidden">Search tasks</label><input type="search" id="searchbar" name="q" value="docs" placeholder="Search…">
+    <input type="hidden" name="sort" value="-title">
+    <button type="submit">Search</button>
+  </form>
+  <form id="changelist-form" method="post" action="/admin/task/actions?q=docs&amp;sort=-title">
+    <div class="actions">
+      <label>Action: <select name="action" required><option value="">---------</option><option value="delete_selected">Delete selected tasks</option><option value="export_csv">Export selected as CSV</option><option value="export_json">Export selected as JSON</option></select></label>
+      <button type="submit" class="button" title="Run the selected action">Go</button>
+      <span class="action-counter" data-total="1" aria-live="polite">0 of 1 selected</span>
+    </div>
+    <div class="results"><table id="result_list">
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/task?q=docs&amp;sort=id">Id</a></th><th scope="col" class="column-owner"><a href="/admin/task?q=docs&amp;sort=owner">Owner</a></th><th scope="col" class="column-title sorted descending" aria-sort="descending"><a href="/admin/task?q=docs&amp;sort=title">Title <span class="sortarrow" aria-hidden="true">▼</span></a></th><th scope="col" class="column-done"><a href="/admin/task?q=docs&amp;sort=done">Done</a></th><th scope="col" class="column-updated"><a href="/admin/task?q=docs&amp;sort=updated">Updated</a></th></tr></thead>
+      <tbody>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Write docs"></td><th scope="row" class="num"><a href="/admin/task/1">1</a></th><td>alice</td><td>Write docs</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13T12:00:00Z" title="2026-11-13T12:00:00Z">2026-11-13 12:00 UTC</time></td></tr>
+      </tbody>
+    </table></div>
+  </form>
+  <p class="paginator">    1 task</p>
+  </div>
+  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">
+    <h2 id="changelist-filter-header">Filter</h2>
+    <details open><summary>By done</summary><ul>
+      <li class="selected"><a href="/admin/task?q=docs&amp;sort=-title">All</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/task?f.done=yes&amp;q=docs&amp;sort=-title">Yes</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+    <details open><summary>By updated</summary><ul>
+      <li class="selected"><a href="/admin/task?q=docs&amp;sort=-title">Any date</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/task?d.updated=today&amp;q=docs&amp;sort=-title">Today</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/task?d.updated=7d&amp;q=docs&amp;sort=-title">Past 7 days</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/task?d.updated=month&amp;q=docs&amp;sort=-title">This month</a> <span class="mini quiet">1</span></li>
+      <li><a href="/admin/task?d.updated=year&amp;q=docs&amp;sort=-title">This year</a> <span class="mini quiet">1</span></li>
+    </ul></details>
+  </aside>
+  </div>
 </main>
+</div>
+</body>
+</html>
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar http://localhost:18473/admin/user/2
 HTTP/1.1 200 OK
 
 <!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change user | tasks administration</title>
 <link rel="stylesheet" href="/admin/style.css">
-<title>user 2 · Admin</title>
-<header>
-  <h1>user 2</h1>
-  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>tasks <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>alice</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
 </header>
-<main>
-  <form method="post" action="/user?next=/admin/user">
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/user">user</a> › <span aria-current="page">bob</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
+    <li class="current" aria-current="page"><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/task">task</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/admins">admins</a></li>
+    <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
+    <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/open_count">open_count</a></li>
+    <li><a href="/admin/said">said</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <div class="title-row">
+    <h1>Change user</h1>
+    <ul class="object-tools"><li><a href="/admin/user/2/history">History</a></li></ul>
+  </div>
+  <h2 class="subhead">bob</h2>
+  <p class="doc">The users: what signup.html sends (the server checks that the name is free, and turns the password into its hash).</p>
+  <form method="post" action="/user?next=/admin/user" novalidate>
     <input type="hidden" name="id" value="2">
-    <label>name <input name="name" value="bob"></label>
-    <label>password <input name="password" type="password"></label>
-    <button>Save</button>
+  <fieldset class="module aligned">
+    <div class="form-row field-name"><label for="id_name" class="required">Name</label><div class="field"><input type="text" id="id_name" name="name" required maxlength="40" value="bob"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-password"><label for="id_password">Password</label><div class="field"><input type="password" id="id_password" name="password" minlength="8" autocomplete="new-password" placeholder="Leave empty to keep it"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">2</div></div>
+  </fieldset>
+    <div class="submit-row save-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/user?next=/admin/user/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
+    </div>
   </form>
 </main>
+</div>
+</body>
+</html>
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -e http://localhost:18473/admin/user/2 -d id=2&name=alice&password= http://localhost:18473/user?next=/admin/user
 HTTP/1.1 422 Unprocessable Entity
 
 <!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
 <meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Change user | tasks administration</title>
 <link rel="stylesheet" href="/admin/style.css">
-<title>user 2 · Admin</title>
-<header>
-  <h1>user 2</h1>
-  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>tasks <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>alice</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
 </header>
-<main>
-  <p role="alert">name alice is taken</p>
-  <form method="post" action="/user?next=/admin/user">
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <a href="/admin/user">user</a> › <span aria-current="page">bob</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
+    <li class="current" aria-current="page"><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/task">task</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/admins">admins</a></li>
+    <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
+    <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/open_count">open_count</a></li>
+    <li><a href="/admin/said">said</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <p class="errornote" role="alert">name alice is taken</p>
+  <div class="title-row">
+    <h1>Change user</h1>
+    <ul class="object-tools"><li><a href="/admin/user/2/history">History</a></li></ul>
+  </div>
+  <h2 class="subhead">bob</h2>
+  <p class="doc">The users: what signup.html sends (the server checks that the name is free, and turns the password into its hash).</p>
+  <form method="post" action="/user?next=/admin/user" novalidate>
     <input type="hidden" name="id" value="2">
-    <label>name <input name="name" aria-invalid="true" value="alice"></label>
-    <label>password <input name="password" type="password"></label>
-    <button>Save</button>
+  <fieldset class="module aligned">
+    <div class="form-row field-name"><label for="id_name" class="required">Name</label><div class="field"><input type="text" id="id_name" name="name" required maxlength="40" aria-invalid="true" value="alice"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-password"><label for="id_password">Password</label><div class="field"><input type="password" id="id_password" name="password" minlength="8" autocomplete="new-password" placeholder="Leave empty to keep it"><div class="help"><code>str</code></div></div></div>
+    <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">2</div></div>
+  </fieldset>
+    <div class="submit-row save-row">
+      <button type="submit" class="default" name="_save">Save</button>
+      <button type="submit" formaction="/user?next=/admin/user/{id}">Save and continue editing</button>
+      <button type="submit" formaction="/user?next=/admin/user/new">Save and add another</button>
+    </div>
   </form>
 </main>
+</div>
+</body>
+</html>
 
 == -b out/serve_tasks_a.jar -c out/serve_tasks_a.jar -d  http://localhost:18473/logout
 HTTP/1.1 303 See Other

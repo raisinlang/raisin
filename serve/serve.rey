@@ -7,6 +7,7 @@
 # to it:
 #
 #   read_file(path), write_file(path, data), is_file(path), list_dir(path)
+#   append_file(path, data)   data at the end of the file (the admin's history)
 #   spawn(argv)     start the program (once); its standard output and
 #                   standard error come back, in order, through recv()
 #   send(line)      write a line to the program's standard input
@@ -29,7 +30,8 @@
 
 load("../compiler/ext/field_template.rey", "expand_field_templates")
 load("../compiler/parser.rey", "parse_file")
-load("../template/template.rey", "USERS", "form_types", "refill", "render", "server_fields")
+load("../template/template.rey", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
+load("admin.rey", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 
 MARK = "%serve "
 SYNC = "_serve_sync"
@@ -122,6 +124,56 @@ def _dotted(x, name):
 
 _KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
 
+def _comment(line):
+    """The text of the comment at the end of a line of the program (after a
+    # that isn't in a string), or ""."""
+    quote = ""
+    i = 0
+    for c in line.elems():
+        if quote != "":
+            if c == quote:
+                quote = ""
+        elif c == "'" or c == '"':
+            quote = c
+        elif c == "#":
+            return line[i + 1:].strip()
+        i += 1
+    return ""
+
+def _doc_above(lines, line):
+    """The comment lines just above line (counted from 1) of the program,
+    as one paragraph: what the program says of a definition."""
+    out = []
+    i = line - 2
+    for _ in range(len(lines)):
+        if i < 0 or not lines[i].strip().startswith("#"):
+            break
+        out.insert(0, lines[i].strip()[1:].strip().strip("-=*~").strip())  # (without a rule's ---- or ====)
+        i -= 1
+    return " ".join([l for l in out if l != ""])
+
+def _delete_rule(x):
+    """What a relation's `del` (AST x) says deletes a member, if it is one
+    a form can send: (source, field, text) for `(source.field ?? ...) ==
+    "text"` (a form sends field=text), or `source.field ?? False` (a
+    checkbox: field=on); else None."""
+    def field(e):  # source.field, maybe as (source.field ?? default)
+        if e["kind"] == "binop" and e["op"] == "??":
+            e = e["x"]
+        if e["kind"] == "dot" and e["x"]["kind"] == "name":
+            return e["x"]["id"], e["name"]
+        return None
+    if x["kind"] == "binop" and x["op"] == "==":
+        for a, b in ((x["x"], x["y"]), (x["y"], x["x"])):
+            f = field(a)
+            if f != None and b["kind"] == "string":
+                return f[0], f[1], b["val"]
+        return None
+    if x["kind"] == "binop" and x["op"] == "??" and x["y"]["kind"] == "name" and x["y"]["id"] == "False":
+        f = field(x)
+        return (f[0], f[1], "on") if f != None else None
+    return None
+
 def analyze(src, filename, forms = {}):
     """The reactive variables of a program: name -> {"relation": is it one,
     "source": does its definition read no other reactive variable (then a
@@ -138,6 +190,7 @@ def analyze(src, filename, forms = {}):
     relation) that forms post to is a source, with the forms' fields and
     time ("implicit")."""
     defs = {}
+    lines = src.split("\n")
     for s in parse_file(src, filename):
         if s["kind"] == "reactive":
             defs[s["name"]] = s
@@ -157,14 +210,33 @@ def analyze(src, filename, forms = {}):
         info = {"relation": s.get("relation", False), "source": not reads and s.get("when") == None and s.get("on") == None,
                 "fields": None, "type": _kind(default) if default != None or name not in form else form[name][0], "form": form,
                 "checks": forms.get(name, {}).get("checks", {})}
+        # for the admin (_admin): what it reads, what the comments above it
+        # and after its fields say, its literal value, and, for a relation,
+        # the source whose key it has and the rule that deletes its members
+        info["reads"] = reads + [o["id"] for o in s.get("on") or [] if o.get("id") in known and o["id"] not in reads]
+        info["doc"] = _doc_above(lines, s["pos"][0])
+        info["default"] = default
+        info["field_docs"] = {}
         if _is_block(s["value"]):
             info["fields"] = []
             for a in s["value"]["args"]:
+                if a["name"] != None and "pos" in a["value"]:
+                    c = _comment(lines[a["value"]["pos"][0] - 1]) if a["value"]["pos"][0] <= len(lines) else ""
+                    if c != "":
+                        info["field_docs"][a["name"]] = c
+                if a["name"] == "id" and a.get("idfield", False):
+                    k = a["value"]
+                    if k["kind"] == "dot" and k["name"] == "id" and k["x"]["kind"] == "name" and k["x"]["id"] in known:
+                        info["key_of"] = k["x"]["id"]
+                if a["name"] == "del":
+                    info["delete"] = _delete_rule(a["value"])
                 if a["name"] == None or a["name"] == "id" or _is_block(a["value"]):
                     continue
                 d = _literal(a["value"])
                 kind = _kind(d) if d != None or a["name"] not in form else form[a["name"]][0]
                 info["fields"].append((a["name"], kind, d))
+            if info.get("delete") != None and info["delete"][0] != info.get("key_of"):
+                info["delete"] = None  # (a rule of another relation's member than the one with its key)
         out[name] = info
         if info["relation"]:
             out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
@@ -174,7 +246,8 @@ def analyze(src, filename, forms = {}):
         fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
         fields += [(f, _KINDS[k], None) for f, k in server_fields(forms)[name]]
         out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True,
-                     "checks": t["checks"]}
+                     "checks": t["checks"], "reads": [], "field_docs": {},
+                     "doc": "What the forms of %s send." % ", ".join(sorted({f: True for f, _ in t["forms"]}.keys()))}
         out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
     return out
 
@@ -186,6 +259,11 @@ def _forms(dir):
     if errors:
         fail("\n".join(["%s/%s:%d:%d: %s" % (dir, f, p[0], p[1], m) for f, p, m in errors]))
     return forms
+
+def _widgets(dir):
+    """template.rey's input_widgets of the templates in dir: how the site's
+    pages ask for each field (for the admin's forms)."""
+    return input_widgets([(n, read_file(dir + "/" + n)) for n in sorted(list_dir(dir)) if n.endswith(".html") and is_file(dir + "/" + n)])
 
 def _query_names(dir):
     """The names the templates in dir read of `query` ($query.day): a page
@@ -262,7 +340,13 @@ def start(config):
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
+        "widgets": _widgets(config["templates"]),
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
+        "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
+        "program": path,
+        # what changed, by whom (_record): kept beside the journal
+        "history_file": (config["journal"] + ".history") if config.get("journal", "") else "",
+        "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.rey last looked
@@ -274,6 +358,17 @@ def start(config):
     # startup's output (and a journal's replay), and the time now
     _exchange(server, ["time : %r" % now()] if server["timed"] else [])
     return server
+
+def _read_history(path):
+    """The entries of the admin's history file (a JSON object a line)."""
+    if not is_file(path):
+        return []
+    out = []
+    for l in read_file(path).split("\n"):
+        e = json.decode(l, default = None) if l.strip() != "" else None
+        if type(e) == "dict":
+            out.append(e)
+    return out
 
 def _exchange(server, lines):
     """Sends lines to the program, and reads what it prints for them: the
@@ -701,9 +796,11 @@ def _post(server, req, name, me = None):
             args.append("%s = %s" % (fname, _source(v)))
         line = "%s : struct(%s)" % (name, ", ".join(args))
     if not problems:
+        doomed = _doomed(server, name, form, member)
         changed, log = _exchange(server, [line])
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
+            admin_said = _log_post(server, req, name, member, doomed, me)
             if req.get("api", False):
                 v = server["values"][name]
                 if type(v) == "list":  # (the member made or changed: the last)
@@ -711,6 +808,8 @@ def _post(server, req, name, me = None):
                 return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
             headers = {"Location": _next(req, server, name)}
             said = [l for l in log if l.strip() != ""]
+            if _back(req).startswith("/admin"):  # (the admin's own message first)
+                said = [admin_said] + said
             if said:  # (what the program printed: the next page's messages)
                 headers["Set-Cookie"] = "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said)))
             if signup and ((member == None and me == None) or (member != None and me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
@@ -871,11 +970,18 @@ def _query(text):
 
 # ------------------------------------------------------------------- admin
 # /admin: pages made for every reactive variable, as Django's admin site:
-# a relation's members in a table (searched, sorted, a page at a time),
-# and, for a relation that is a source, forms to add and change members,
-# which post as a template's form would (_post).
+# an index of them (with the recent changes), a relation's members in a
+# table (searched, filtered, sorted, a page at a time, chosen for an
+# action: deleting, exporting), a member's page (a form to change it, for
+# a source; else its fields, read only), its history, deleting, and a
+# lone variable's value (and a form, for a source). The forms post as a
+# template's would (_post): the forms' checks and the program's rules
+# apply to the admins too. The HTML is admin.rey's.
 
 PER_PAGE = 50
+RECENT = 10  # changes on the index page
+FILTER_MAX = 12  # a field with at most this many values gets a filter
+LABELS = ("name", "title", "label", "subject", "symbol", "email", "username", "contact", "day", "date")
 
 def _admin_allowed(server, me):
     """May me use /admin? Without users, anyone (as anyone can post);
@@ -886,22 +992,24 @@ def _admin_allowed(server, me):
     admins = server["values"].get("admins")
     return me != None and type(admins) == "list" and me.get("name") in admins
 
-def _esc(v):
-    s = str(v) if type(v) != "string" else v
-    return s.replace("&", "&amp;").replace("<", "&lt;").replace(">", "&gt;").replace('"', "&quot;").replace("'", "&#39;")
+def _site(server):
+    """The program's name: examples/tasks/tasks.rey is tasks."""
+    base = server.get("program", "").rpartition("/")[2]
+    return base[:-len(".rey")] if base.endswith(".rey") else (base or "raisin")
 
-def _admin_page(title, body, error = None):
-    return 200, HTML, "\n".join([
-        "<!doctype html>",
-        '<meta name="viewport" content="width=device-width, initial-scale=1">',
-        '<link rel="stylesheet" href="/admin/style.css">',
-        "<title>%s</title>" % _esc(title if title == "Admin" else title + " · Admin"),
-        "<header>",
-        "  <h1>%s</h1>" % _esc(title),
-        '  <nav><a href="/admin">Admin</a> · <a href="/">Site</a></nav>',
-        "</header>",
-        "<main>",
-    ] + (['  <p role="alert">%s</p>' % _esc(error)] if error else []) + body + ["</main>", ""])
+def _label(m):
+    """What a member is called (Django's __str__): its name, title, ...
+    (LABELS), or its key."""
+    if type(m) != "dict":
+        return str(m)
+    for f in LABELS:
+        v = m.get(f)
+        if type(v) == "string" and v.strip() != "":
+            return v
+    for k, v in m.items():
+        if type(v) == "string" and v.strip() != "" and k not in ("id", "password", "time", "user", "owner") and not is_time(v):
+            return v
+    return str(m.get("id")) if "id" in m else repr(m)
 
 def _admin_fields(server, name):
     """The fields a form of relation name sends, each (field, kind), or
@@ -911,23 +1019,27 @@ def _admin_fields(server, name):
         return None
     return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")]
 
-def _columns(members):
+def _columns(members, order = None):
+    """The fields of members: the key first, then in the order the
+    program defines them (order, a list of names), else the label's
+    first, then the others as the members have them."""
     cols = []
     for m in members:
         if type(m) == "dict":
             for k in m:
                 if k not in cols and k != "password":
                     cols.append(k)
-    return cols
+    if order:
+        first = ["id"] + [f for f in order if f != "id"]
+        return [c for c in first if c in cols] + [c for c in cols if c not in first]
+    first = [c for c in ["id"] + list(LABELS) if c in cols][:2]
+    return first + [c for c in cols if c not in first]
 
-def _cell(v):
-    t = type(v)
-    if t == "NoneType":
-        return ""
-    if t in ("list", "dict", "tuple"):
-        s = repr(v)
-        return _esc(s[:80] + ("…" if len(s) > 80 else ""))
-    return _esc(v)
+def _order(server, name):
+    """The fields of relation name as its definition (or its forms) has
+    them, or None."""
+    fields = server["reactives"].get(name, {}).get("fields")
+    return [f for f, _, _ in fields] if fields else None
 
 def _sort_key(v):
     """A key that orders values of any type: by type, then value."""
@@ -935,92 +1047,853 @@ def _sort_key(v):
     if t in ("int", "float", "bool"):
         return (0, float(v), "")
     if t == "string":
-        return (1, 0.0, v)
+        return (1, 0.0, v.lower())
     return (2, 0.0, repr(v))
 
-def _admin(server, path, query, me, error = None):
-    """GET /admin/...: (status, headers, body)."""
-    parts = [p for p in path.split("/") if p != ""][1:]
-    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
-    if not parts:
-        rows = []
-        for n in names:
-            r = server["reactives"][n]
+def _names(server):
+    """The reactive variables the admin lists (not the relations of
+    errors), in groups: (sources' relations, computed relations, lone)."""
+    rs = server["reactives"]
+    names = sorted([n for n, r in rs.items() if r.get("errors_of") == None])
+    return ([n for n in names if rs[n]["relation"] and rs[n]["source"]],
+            [n for n in names if rs[n]["relation"] and not rs[n]["source"]],
+            [n for n in names if not rs[n]["relation"]])
+
+def _nav(server, current):
+    data, computed, lone = _names(server)
+    return sidebar([
+        ("Data", [(n, "/admin/" + n, ("/admin/%s/new" % n) if _admin_fields(server, n) != None else None) for n in data]),
+        ("Computed", [(n, "/admin/" + n, None) for n in computed]),
+        ("Values", [(n, "/admin/" + n, None) for n in lone]),
+    ], current)
+
+def _made_from(server, name):
+    """The source relation whose members name's are made from, key for key
+    (`id id: source.id`), or None."""
+    k = server["reactives"][name].get("key_of")
+    return k if k != None and _admin_fields(server, k) != None else None
+
+def _deleter(server, name):
+    """(relation, field, text): a form sending field=text to relation, with
+    the key of a member of name, deletes that member (the program's `del`:
+    _delete_rule); or None."""
+    return server["reactives"].get(name, {}).get("delete")
+
+def _members(server, name):
+    v = server["values"].get(name)
+    if type(v) != "list":
+        return []
+    return [_public(m) for m in v] if name == USERS else v
+
+def _find(members, id):
+    found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+    return found[-1] if found else None
+
+def _render(server, me, title, crumbs, body, current = None, messages = [], error = None, status = 200, headers = {}):
+    html = layout(_site(server), title, crumbs, body, user = me.get("name") if me != None else None,
+                  users = server.get("users", False), nav = _nav(server, current) if current != False else None,
+                  messages = messages, error = error)
+    return status, dict(HTML, **headers), html
+
+def _deps(server, name):
+    """What a variable reads, and what reads it, as links."""
+    rs = server["reactives"]
+    reads = [n for n in rs[name].get("reads", []) if n in rs]
+    read_by = sorted([n for n, r in rs.items() if name in r.get("reads", []) and r.get("errors_of") == None])
+    out = []
+    if reads or read_by:
+        out.append('  <dl class="deps">')
+        if reads:
+            out.append("    <dt>Computed from</dt><dd>%s</dd>" % " ".join(['<a class="chip" href="/admin/%s">%s</a>' % (n, n) for n in reads]))
+        if read_by:
+            out.append("    <dt>Read by</dt><dd>%s</dd>" % " ".join(['<a class="chip" href="/admin/%s">%s</a>' % (n, n) for n in read_by]))
+        out.append("  </dl>")
+    return out
+
+def _kind_of(server, name):
+    r = server["reactives"][name]
+    if r.get("errors_of") != None:
+        return "errors"
+    return ("source" if r["source"] else "computed") + (" relation" if r["relation"] else "")
+
+def _doc(server, name):
+    d = server["reactives"][name].get("doc", "")
+    return ['  <p class="doc">%s</p>' % esc(d)] if d else []
+
+def _when(entry):
+    t = entry.get("time", "")
+    return '<time datetime="%s">%s</time>' % (esc(t), esc(short_time(t))) if is_time(t) else esc(t)
+
+def _entry_link(server, e):
+    """A history entry's member, as a link to its page (if it is still there)."""
+    name, id = e.get("name", ""), e.get("id")
+    text = esc(e.get("label") or (str(id) if id != None else name))
+    if e.get("action") == "deleted" or name not in server["reactives"]:
+        return text
+    if id == None:
+        return '<a href="/admin/%s">%s</a>' % (quote(name), text)
+    if _find(_members(server, name), str(id)) == None:
+        return text
+    return '<a href="/admin/%s/%s">%s</a>' % (quote(name), quote(id), text)
+
+def _history(server, name, id):
+    """The history entries of a member (a lone variable: id None), oldest
+    first; a member made from a source's has the source member's too."""
+    names = [name]
+    src = _made_from(server, name) if id != None else None
+    if src != None:
+        names.append(src)
+    return [e for e in server.get("history", []) if e.get("name") in names and
+            (str(e.get("id")) == str(id) if id != None else e.get("id") == None)]
+
+def _admin_index(server, me, messages):
+    data, computed, lone = _names(server)
+    rs = server["reactives"]
+    def errors(n):
+        errs = server["values"].get(n + "_error") or []
+        return (' <a class="badge error" href="/admin/%s_error" title="%d errors">%d</a>' % (n, len(errs), len(errs))) if errs else ""
+    body = ['  <h1>Site administration</h1>', '  <div class="dashboard">', '  <div class="modules">']
+    if data:
+        body += ['  <section class="module app">', '    <table>', '      <caption>Data <span>sources: what the forms post</span></caption>', "      <tbody>"]
+        for n in data:
+            add = ('<a class="addlink" href="/admin/%s/new">Add</a>' % n) if _admin_fields(server, n) != None else ""
+            body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a>%s</th><td class="count">%d</td><td>%s</td><td><a class="changelink" href="/admin/%s">Change</a></td></tr>' % (
+                n, n, errors(n), len(_members(server, n)), add, n))
+        body += ["      </tbody>", "    </table>", "  </section>"]
+    if computed:
+        body += ['  <section class="module app">', '    <table>', '      <caption>Computed <span>relations the program makes</span></caption>', "      <tbody>"]
+        for n in computed:
+            body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a>%s</th><td class="count">%d</td><td></td><td><a class="viewlink" href="/admin/%s">View</a></td></tr>' % (
+                n, n, errors(n), len(_members(server, n)), n))
+        body += ["      </tbody>", "    </table>", "  </section>"]
+    if lone:
+        body += ['  <section class="module app">', '    <table>', '      <caption>Values <span>lone variables</span></caption>', "      <tbody>"]
+        for n in lone:
             v = server["values"][n]
-            what = ("%d" % len(v) if type(v) == "list" else "") if r["relation"] else _cell(v)
-            kind = ("source" if r["source"] else "computed") + (" relation" if r["relation"] else "")
-            errs = server["values"].get(n + "_error") or []
-            rows.append('    <tr><td><a href="/admin/%s">%s</a></td><td>%s</td><td>%s</td><td>%s</td></tr>' % (
-                n, n, kind, what, ('<a href="/admin/%s_error">%d</a>' % (n, len(errs))) if errs else ""))
-        return _admin_page("Admin", ["  <table>", "    <thead><tr><th>Name</th><th>Kind</th><th>Value</th><th>Errors</th></tr></thead>", "    <tbody>"] + rows + ["    </tbody>", "  </table>"], error)
-    name = parts[0]
-    r = server["reactives"].get(name)
-    if r == None:
-        return _status(404, "no reactive variable " + name)
-    value = server["values"][name]
-    if not r["relation"]:
-        return _admin_page(name, ["  <pre>%s</pre>" % _esc(repr(value))], error)
-    members = [_public(m) if name == USERS else m for m in value]
-    fields = _admin_fields(server, name)
-    if len(parts) > 1:  # a member's form
-        if fields == None:
-            return _status(404, "%s is computed: it has no form" % name)
-        id = parts[1]
-        found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
-        if id != "new" and not found:
-            return _status(404, "no %s %s" % (name, id))
-        title = "New %s" % name if id == "new" else "%s %s" % (name, id)
-        body = ['  <form method="post" action="/%s?next=/admin/%s">' % (name, name)]
-        if id != "new":
-            body.append('    <input type="hidden" name="id" value="%s">' % _esc(id))
-        for f, kind in fields:
-            if name == USERS and f == "password":
-                body.append('    <label>%s <input name="%s" type="password"%s></label>' % (f, f, " required" if id == "new" else ""))
-            elif kind == "bool":
-                body.append('    <label><input type="checkbox" name="%s"> %s</label>' % (f, f))
-            elif kind == "int":
-                body.append('    <label>%s <input name="%s" type="number" step="1"></label>' % (f, f))
-            elif kind == "float":
-                body.append('    <label>%s <input name="%s" type="number" step="any"></label>' % (f, f))
-            else:
-                body.append('    <label>%s <input name="%s"></label>' % (f, f))
-        body += ["    <button>Save</button>", "  </form>"]
-        status, headers, html = _admin_page(title, body, error)
-        if id != "new":
-            html = refill(html, name, _member_values(server, name, id) or {})
-        return status, headers, html
-    q = query.get("q", "").strip().lower()
+            link = ('<a class="changelink" href="/admin/%s">Change</a>' % n) if _settable(server, n) else ('<a class="viewlink" href="/admin/%s">View</a>' % n)
+            shown = ("%d items" % len(v)) if type(v) == "list" and v and type(v[0]) == "dict" else cell(v, 40)
+            body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a></th><td class="value">%s</td><td class="kind">%s</td><td>%s</td></tr>' % (
+                n, n, shown, "source" if rs[n]["source"] else "computed", link))
+        body += ["      </tbody>", "    </table>", "  </section>"]
+    body.append("  </div>")
+    recent = list(reversed(server.get("history", [])))[:RECENT]
+    body += ['  <aside class="module recent-actions">', "    <h2>Recent actions</h2>"]
+    if not recent:
+        body.append("    <p>None available</p>")
+    else:
+        body.append('    <ul class="actionlist">')
+        for e in recent:
+            body.append('      <li class="%s">%s <span class="mini">%s · %s%s</span></li>' % (
+                {"added": "addlink", "changed": "changelink", "deleted": "deletelink"}.get(e.get("action"), "changelink"),
+                _entry_link(server, e), esc(e.get("name", "")), _when(e), (" · " + esc(e["user"])) if e.get("user") else ""))
+        body.append("    </ul>")
+    body += ["  </aside>", "  </div>"]
+    return _render(server, me, "Site administration", [("Home", None)], body, current = False, messages = messages)
+
+def _params(query, keep):
+    """The changelist's query, as (name, value) pairs, of the names keep
+    says (a function of the name)."""
+    return [(k, query[k]) for k in sorted(query) if keep(k)]
+
+def _filters(members, cols, query, now):
+    """The filters of a changelist (Django's list_filter): for a field
+    that is a bool, a time, or has few values, a filter by each (f.<field>
+    =<text>, d.<field>=today|7d|month|year for times). Returns (the members
+    the query's filters choose, [(field, [(text, url query value or "",
+    count, chosen)])])."""
+    out = []
+    chosen = members
+    for c in cols:
+        if c in ("id", "password"):
+            continue
+        values = [m.get(c) for m in members if type(m) == "dict"]
+        scalar = [v for v in values if type(v) in ("string", "int", "bool", "NoneType")]
+        if len(scalar) != len(values) or not values:
+            continue
+        times = [v for v in values if is_time(v)]
+        if times and len(times) == len([v for v in values if v not in (None, "")]):
+            today = day(now) if is_time(now) else None
+            opts = [("Any date", "")]
+            if today != None:
+                opts += [("Today", "today"), ("Past 7 days", "7d"), ("This month", "month"), ("This year", "year")]
+            want = query.get("d." + c, "")
+            def keep(v, w):
+                if w == "" or not is_time(v):
+                    return w == ""
+                if w == "today":
+                    return v[:10] == now[:10]
+                if w == "7d":
+                    return day(v) > today - 7 and day(v) <= today
+                if w == "month":
+                    return v[:7] == now[:7]
+                return v[:4] == now[:4]
+            out.append((c, "d.", [(t, w, len([v for v in values if keep(v, w)]), want == w) for t, w in opts]))
+            if want != "":
+                chosen = [m for m in chosen if type(m) == "dict" and keep(m.get(c), want)]
+            continue
+        distinct = []
+        for v in scalar:
+            if v not in distinct:
+                distinct.append(v)
+        if len(distinct) > FILTER_MAX or (type(distinct[0]) != "bool" and (len(distinct) >= len(values) or len(distinct) < 2)):
+            continue
+        want = query.get("f." + c)
+        def text(v):
+            return "none" if v == None else (("yes" if v else "no") if type(v) == "bool" else str(v))
+        def shown(v):
+            return "None" if v == None else (("Yes" if v else "No") if type(v) == "bool" else (str(v) if v != "" else "(empty)"))
+        opts = [("All", "", len(values), want == None)]
+        for v in sorted(distinct, key = _sort_key):
+            opts.append((shown(v), text(v), len([x for x in values if x == v]), want == text(v)))
+        out.append((c, "f.", opts))
+        if want != None:
+            chosen = [m for m in chosen if type(m) == "dict" and text(m.get(c)) == want]
+    return chosen, out
+
+def _changelist(server, me, name, members, query, now, messages, error):
+    """The table of a relation's members, or of a list a variable computes."""
+    rs = server["reactives"]
+    r = rs[name]
+    fields = _admin_fields(server, name) if r["relation"] else None
+    deleter = _deleter(server, name) if r["relation"] else None
+    linked = r["relation"]
+    total = len(members)
+    cols = _columns(members, _order(server, name))
+    members, filters = _filters(members, cols, query, now)
+    q = query.get("q", "").strip()
     if q:
-        members = [m for m in members if q in repr(m).lower()]
-    cols = _columns(members)
+        words = q.lower().split()
+        def found(m):
+            text = " ".join([_text(v) for k, v in m.items() if k != "password"]).lower() if type(m) == "dict" else _text(m).lower()
+            return len([w for w in words if w not in text]) == 0
+        members = [m for m in members if found(m)]
     sort = query.get("sort", "")
     field, desc = (sort[1:], True) if sort.startswith("-") else (sort, False)
     if field in cols:
         members = sorted(members, key = lambda m: _sort_key(m.get(field) if type(m) == "dict" else None), reverse = desc)
     v, bad = _convert("int", query.get("page", "1"))
-    pages = max(1, (len(members) + PER_PAGE - 1) // PER_PAGE)
-    page = min(max(v if bad == None else 1, 1), pages)
-    shown = members[(page - 1) * PER_PAGE:page * PER_PAGE]
-    keep = "&q=" + _esc(query.get("q", "")) if q else ""
+    show_all = query.get("all", "") != ""
+    count = len(members)
+    npages = 1 if show_all else max(1, (count + PER_PAGE - 1) // PER_PAGE)
+    page = min(max(v if bad == None else 1, 1), npages)
+    shown = members if show_all else members[(page - 1) * PER_PAGE:page * PER_PAGE]
+    base = "/admin/" + quote(name)
+    def url_with(k, x):
+        ps = {kk: query[kk] for kk in query if kk in ("q", "sort", "all") or kk.startswith("f.") or kk.startswith("d.")}
+        ps[k] = x
+        return base + qs(sorted(ps.items()))
+    actions = []
+    if deleter != None:
+        actions.append(("delete_selected", "Delete selected %s" % noun(name, 2)))
+    if r["relation"]:
+        actions += [("export_csv", "Export selected as CSV"), ("export_json", "Export selected as JSON")]
+    title = ("Select %s to change" % noun(name)) if fields != None else humanize(noun(name, 2))
+    body = ['  <div class="title-row">', '    <h1>%s <code class="varname">%s</code></h1>' % (esc(title), esc(name)), '    <ul class="object-tools">']
+    if fields != None:
+        body.append('      <li><a class="addlink" href="%s/new">Add %s</a></li>' % (base, esc(noun(name))))
+    body.append('      <li><a href="%s">CSV</a></li>' % esc(url_with("format", "csv")))
+    body.append('      <li><a href="%s">JSON</a></li>' % esc(url_with("format", "json")))
+    body += ["    </ul>", "  </div>"] + _doc(server, name) + _deps(server, name)
+    body.append('  <div class="changelist%s">' % (" filtered" if filters else ""))
+    body.append('  <div class="changelist-main">')
+    body.append('  <form class="toolbar" method="get" action="%s" role="search">' % base)
+    body.append('    <label for="searchbar" class="visually-hidden">Search %s</label><input type="search" id="searchbar" name="q" value="%s" placeholder="Search…">' % (esc(noun(name, 2)), esc(query.get("q", ""))))
+    for k in sorted(query):
+        if k == "sort" or k.startswith("f.") or k.startswith("d."):
+            body.append('    <input type="hidden" name="%s" value="%s">' % (esc(k), esc(query[k])))
+    body.append('    <button type="submit">Search</button>')
+    if count != total:
+        body.append('    <span class="small quiet">%d result%s (<a href="%s">%d total</a>)</span>' % (count, "" if count == 1 else "s", base, total))
+    body.append("  </form>")
+    form = bool(actions) and linked
+    if form:
+        body.append('  <form id="changelist-form" method="post" action="%s/actions%s">' % (base, esc(qs(_params(query, lambda k: True)))))
+        body.append('    <div class="actions">')
+        body.append('      <label>Action: <select name="action" required><option value="">---------</option>%s</select></label>' % "".join(
+            ['<option value="%s">%s</option>' % (a, esc(t)) for a, t in actions]))
+        body.append('      <button type="submit" class="button" title="Run the selected action">Go</button>')
+        body.append('      <span class="action-counter" data-total="%d" aria-live="polite">0 of %d selected</span>' % (len(shown), len(shown)))
+        body.append("    </div>")
+    body.append('    <div class="results"><table id="result_list">')
     head = []
+    if form:
+        head.append('<th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th>')
     for c in cols:
         to = ("-" + c) if field == c and not desc else c
-        head.append('<th><a href="/admin/%s?sort=%s%s">%s%s</a></th>' % (name, to, keep, c, (" ↓" if desc else " ↑") if field == c else ""))
-    body = ['  <form method="get" action="/admin/%s"><label>Search <input name="q" value="%s" type="search"></label></form>' % (name, _esc(query.get("q", "")))]
-    if fields != None:
-        body.append('  <p><a href="/admin/%s/new">Add %s</a></p>' % (name, name))
-    body += ["  <table>", "    <thead><tr>%s%s</tr></thead>" % ("".join(head), "<th></th>" if fields != None else ""), "    <tbody>"]
+        arrow = ""
+        sorted_class = ""
+        if field == c:
+            arrow = ' <span class="sortarrow" aria-hidden="true">%s</span>' % ("▼" if desc else "▲")
+            sorted_class = " sorted " + ("descending" if desc else "ascending")
+        head.append('<th scope="col" class="column-%s%s"%s><a href="%s">%s%s</a></th>' % (
+            esc(c), sorted_class, ' aria-sort="%s"' % ("descending" if desc else "ascending") if field == c else "",
+            esc(url_with("sort", to)), esc(humanize(c)), arrow))
+    body.append("      <thead><tr>%s</tr></thead>" % "".join(head))
+    body.append("      <tbody>")
+    if not shown:
+        body.append('        <tr><td class="empty" colspan="%d">%s</td></tr>' % (len(cols) + (1 if form else 0) or 1,
+                    "No %s match." % noun(name, 2) if total else "There are no %s yet." % noun(name, 2)))
     for m in shown:
         if type(m) != "dict":
-            body.append("      <tr><td>%s</td></tr>" % _cell(m))
+            body.append("        <tr><td>%s</td></tr>" % cell(m))
             continue
-        edit = '<td><a href="/admin/%s/%s">Change</a></td>' % (name, _esc(m.get("id"))) if fields != None else ""
-        body.append("      <tr>%s%s</tr>" % ("".join(["<td>%s</td>" % _cell(m.get(c)) for c in cols]), edit))
-    body += ["    </tbody>", "  </table>", "  <p>%d %s%s</p>" % (len(members), name, (
-        " · page %d of %d%s%s" % (page, pages,
-            (' · <a href="/admin/%s?page=%d%s%s">previous</a>' % (name, page - 1, keep, "&sort=" + sort if sort else "")) if page > 1 else "",
-            (' · <a href="/admin/%s?page=%d%s%s">next</a>' % (name, page + 1, keep, "&sort=" + sort if sort else "")) if page < pages else "")) if pages > 1 else "")]
-    return _admin_page(name, body, error)
+        tds = []
+        if form:
+            tds.append('<td class="action-checkbox"><input type="checkbox" name="_selected" value="%s" aria-label="Select %s"></td>' % (esc(m.get("id")), esc(_label(m))))
+        for i, c in enumerate(cols):
+            x = m.get(c)
+            cls = ' class="num"' if numeric(x) and type(x) != "bool" else ""
+            if i == 0 and linked and "id" in m:
+                tds.append('<th scope="row"%s><a href="%s/%s">%s</a></th>' % (cls, base, quote(m["id"]), cell(x)))
+            else:
+                tds.append("<td%s>%s</td>" % (cls, cell(x)))
+        body.append("        <tr>%s</tr>" % "".join(tds))
+    body += ["      </tbody>", "    </table></div>"]
+    if form:
+        body.append("  </form>")
+    foot = ['    %d %s' % (count, noun(name, count))]
+    if npages > 1:
+        foot.insert(0, "    " + pages(page, npages, lambda n: url_with("page", str(n))))
+        foot.append('<a class="showall" href="%s">Show all</a>' % esc(url_with("all", "1")))
+    body.append('  <p class="paginator">%s</p>' % " ".join(foot))
+    body.append("  </div>")
+    if filters:
+        body.append('  <aside id="changelist-filter" aria-labelledby="changelist-filter-header">')
+        body.append('    <h2 id="changelist-filter-header">Filter</h2>')
+        for c, prefix, opts in filters:
+            body.append('    <details open><summary>By %s</summary><ul>' % esc(humanize(c).lower()))
+            for text, value, n, chosen in opts:
+                body.append('      <li%s><a href="%s">%s</a> <span class="mini quiet">%d</span></li>' % (
+                    ' class="selected"' if chosen else "", esc(url_with(prefix + c, value)), esc(text), n))
+            body.append("    </ul></details>")
+        if [k for k in query if k.startswith("f.") or k.startswith("d.")]:
+            body.append('    <p class="clear-all"><a href="%s">✕ Clear all filters</a></p>' % esc(base + qs(_params(query, lambda k: k in ("q", "sort")))))
+        body.append("  </aside>")
+    body.append("  </div>")
+    fmt = query.get("format", "")
+    if fmt in ("csv", "json"):
+        return _export(server, name, members, fmt)
+    return _render(server, me, title, [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
+
+def _export(server, name, members, fmt):
+    if fmt == "json":
+        return 200, {"Content-Type": "application/json", "Content-Disposition": 'attachment; filename="%s.json"' % name}, json.encode(_jsonable(members)) + "\n"
+    cols = _columns(members, _order(server, name)) or ["value"]
+    return 200, {"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="%s.csv"' % name}, csv(cols, members)
+
+def _widget(server, name, f, kind, adding):
+    """The input of field f (of type kind) of a form posting to name: as
+    the site's forms ask for it (their checks: required, min, a select's
+    options, a date ...), else by its type."""
+    r = server["reactives"][name]
+    c = r.get("checks", {}).get(f) or {}
+    attrs = ' id="id_%s" name="%s"' % (f, f)
+    if c.get("required") and (adding or kind != "string" or f != "password"):
+        attrs += " required"
+    for a in ("min", "max", "minlength", "maxlength"):
+        if c.get(a) != None:
+            attrs += ' %s="%s"' % (a, _num(c[a]))
+    w = c.get("widget")
+    site = server.get("widgets", {}).get(f) if kind == "string" else None  # (how any page asks for it: input_widgets)
+    labels = {v: l for v, l in (site or {}).get("options", [])}
+    if w == None and site != None:  # (the form posts it hidden, or as text: as another page asks for it)
+        if site["widget"] == "checkbox" and len(site["options"]) == 1 and c.get("options") == None:
+            v, label = site["options"][0]
+            # (not checked: the hidden input's "", as the page's would send
+            # nothing; checked, the first of the two is sent)
+            return '<input type="checkbox"%s value="%s"> <span class="widget-label">%s</span><input type="hidden" name="%s" value="">' % (
+                attrs.replace(" required", ""), esc(v), esc(label), f)
+        if site["options"] and site["widget"] in ("radio", "select", "buttons") and c.get("options") == None:
+            c = dict(c, options = [v for v, _ in site["options"]])
+        elif site["widget"] in ("date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color", "textarea"):
+            w = site["widget"]
+    if w == None and kind == "string":
+        w = _guess_widget(server, name, f)
+    if name == USERS and f == "password":
+        return '<input type="password"%s autocomplete="new-password"%s>' % (attrs.replace(" required", "") + (" required" if adding else ""),
+               "" if adding else ' placeholder="Leave empty to keep it"')
+    if kind == "bool":
+        return '<input type="checkbox"%s>' % attrs
+    if c.get("options") != None:
+        opts = "".join(['<option value="%s">%s</option>' % (esc(o), esc(labels[o] if labels.get(o) and labels[o] != o else o)) for o in c["options"]])
+        return '<select%s>%s%s</select>' % (attrs, "" if c.get("required") else '<option value="">---------</option>', opts)
+    if kind == "int":
+        return '<input type="number" step="1"%s>' % attrs
+    if kind == "float":
+        return '<input type="number" step="any"%s>' % attrs
+    if w == "textarea":
+        return '<textarea rows="4"%s></textarea>' % attrs
+    if w in ("date", "time", "datetime-local", "month", "week", "tel", "email", "url", "color"):
+        return '<input type="%s"%s>' % (w, attrs)
+    return '<input type="text"%s>' % attrs
+
+def _guess_widget(server, name, f):
+    """A time's or a date's input for field f of relation name, if every
+    value its members have is one (06:10, 2026-12-14), else None."""
+    values = [m.get(f) for m in _members(server, name) if type(m) == "dict" and m.get(f) not in (None, "")]
+    if not values or [v for v in values if type(v) != "string"]:
+        return None
+    def clock(v):
+        return len(v) == 5 and v[2] == ":" and v[:2].isdigit() and v[3:].isdigit()
+    if not [v for v in values if not clock(v)]:
+        return "time"
+    if not [v for v in values if not (len(v) == 10 and is_time(v))]:
+        return "date"
+    return None
+
+def _type_text(server, name, f, kind):
+    opt = server["reactives"][name].get("form", {}).get(f, (kind, False))[1]
+    return {"string": "str"}.get(kind, kind) + (" | None" if opt else "")
+
+def _field_rows(server, name, fields, adding, values = {}):
+    """The rows of a form's fields: each a label, its input, and what the
+    program's comment says of it, and its type."""
+    r = server["reactives"][name]
+    docs = r.get("field_docs", {})
+    out = ['  <fieldset class="module aligned">']
+    for f, kind in fields:
+        c = r.get("checks", {}).get(f) or {}
+        required = c.get("required", False) and (adding or f != "password")
+        help = []
+        if docs.get(f):
+            help.append(esc(docs[f]))
+        for n, x in sorted(server["reactives"].items()):
+            d = x.get("delete")
+            if d != None and d[0] == name and d[1] == f:
+                help.append("<code>%s=%s</code> deletes the %s made from it (its <code>del</code>)" % (esc(f), esc(d[2]), esc(noun(n))))
+        help.append("<code>%s</code>" % esc(_type_text(server, name, f, kind)))
+        if kind == "bool":
+            out.append('    <div class="form-row field-%s checkbox-row">%s<label for="id_%s">%s</label><div class="help">%s</div></div>' % (
+                f, _widget(server, name, f, kind, adding), f, esc(humanize(f)), " · ".join(help)))
+        else:
+            out.append('    <div class="form-row field-%s"><label for="id_%s"%s>%s</label><div class="field">%s<div class="help">%s</div></div></div>' % (
+                f, f, ' class="required"' if required else "", esc(humanize(f)), _widget(server, name, f, kind, adding), " · ".join(help)))
+    for f in ("id", "user", "owner", "time"):
+        if f in values and f not in [x for x, _ in fields]:
+            out.append('    <div class="form-row field-%s readonly"><span class="label">%s</span><div class="readonly">%s</div></div>' % (f, esc(humanize(f)), cell(values[f])))
+    out.append("  </fieldset>")
+    return out
+
+def _related(server, name, m):
+    """The members of other relations that go with member m of name: the
+    one made from it (key for key), the one it is made from, and those
+    with a field <name>_id naming it."""
+    rs = server["reactives"]
+    id = m.get("id")
+    out = []
+    if id == None:
+        return out
+    src = _made_from(server, name)
+    if src != None:
+        s = _find(_members(server, src), str(id))
+        if s != None:
+            out.append('<li>Made from <a href="/admin/%s/%s">%s %s</a> <span class="mini quiet">%s</span></li>' % (src, quote(id), esc(src), esc(id), esc(_label(s))))
+    for n in sorted(rs):
+        if rs[n].get("key_of") == name and n != name:
+            x = _find(_members(server, n), str(id))
+            if x != None:
+                out.append('<li>Makes <a href="/admin/%s/%s">%s %s</a> <span class="mini quiet">%s</span></li>' % (n, quote(id), esc(n), esc(id), esc(_label(x))))
+        if rs[n]["relation"] and rs[n].get("errors_of") == None:
+            for x in _members(server, n):
+                if type(x) == "dict" and x.get(name + "_id") == id and "id" in x:
+                    out.append('<li>Referenced by <a href="/admin/%s/%s">%s %s</a></li>' % (n, quote(x["id"]), esc(n), esc(x["id"])))
+    return (['  <section class="module related"><h2>Related</h2><ul>'] + ["    " + l for l in out] + ["  </ul></section>"]) if out else []
+
+def _deletable(server, name, m):
+    """The URL of the page that deletes member m of name, or None: a
+    relation whose `del` a form can say (_deleter), or the source whose
+    member makes such a member."""
+    if m == None or m.get("id") == None:
+        return None
+    if _deleter(server, name) != None:
+        return "/admin/%s/%s/delete" % (quote(name), quote(m["id"]))
+    for n, r in sorted(server["reactives"].items()):
+        if r.get("key_of") == name and r.get("delete") != None and r["delete"][0] == name and _find(_members(server, n), str(m["id"])) != None:
+            return "/admin/%s/%s/delete" % (quote(n), quote(m["id"]))
+    return None
+
+def _change_form(server, me, name, id, messages, error):
+    """The form that adds a member to source relation name (id "new"), or
+    changes one."""
+    fields = _admin_fields(server, name)
+    members = _members(server, name)
+    m = _find(members, id) if id != "new" else None
+    if id != "new" and m == None:
+        return _status(404, "no %s %s" % (name, id))
+    adding = id == "new"
+    title = ("Add %s" % noun(name)) if adding else ("Change %s" % noun(name))
+    base = "/admin/" + quote(name)
+    body = ['  <div class="title-row">', '    <h1>%s</h1>' % esc(title)]
+    if not adding:
+        body.append('    <ul class="object-tools"><li><a href="%s/%s/history">History</a></li></ul>' % (base, quote(id)))
+    body.append("  </div>")
+    if not adding:
+        body.append('  <h2 class="subhead">%s</h2>' % esc(_label(m)))
+    body += _doc(server, name)
+    body.append('  <form method="post" action="/%s?next=%s" novalidate>' % (name, quote(base)))
+    if not adding:
+        body.append('    <input type="hidden" name="id" value="%s">' % esc(id))
+    body += _field_rows(server, name, fields, adding, m or {})
+    body.append('    <div class="submit-row save-row">')
+    body.append('      <button type="submit" class="default" name="_save">Save</button>')
+    body.append('      <button type="submit" formaction="/%s?next=%s/{id}">Save and continue editing</button>' % (name, quote(base)))
+    body.append('      <button type="submit" formaction="/%s?next=%s/new">Save and add another</button>' % (name, quote(base)))
+    gone = _deletable(server, name, m) if not adding else None
+    if gone:
+        body.append('      <a class="deletelink" href="%s">Delete</a>' % esc(gone))
+    body.append("    </div>")
+    body.append("  </form>")
+    if m != None:
+        body += _related(server, name, m)
+    crumbs = [("Home", "/admin"), (name, base), ("Add" if adding else _label(m), None)]
+    status, headers, html = _render(server, me, title, crumbs, body, current = name, messages = messages, error = error)
+    if not adding:
+        html = refill(html, name, _member_values(server, name, id, me) or {})
+    return status, headers, html
+
+def _detail(server, me, name, id, messages, error):
+    """A member of a relation the program computes, read only, with the
+    way to change it (the member of the source it is made from) and to
+    delete it (the program's `del`)."""
+    m = _find(_members(server, name), id)
+    if m == None:
+        return _status(404, "no %s %s" % (name, id))
+    base = "/admin/" + quote(name)
+    src = _made_from(server, name)
+    title = "View %s" % noun(name)
+    tools = ['<li><a href="%s/%s/history">History</a></li>' % (base, quote(id))]
+    if src != None and _find(_members(server, src), id) != None:
+        tools.insert(0, '<li><a class="changelink" href="/admin/%s/%s">Change (%s %s)</a></li>' % (src, quote(id), esc(src), esc(id)))
+    body = ['  <div class="title-row">', "    <h1>%s</h1>" % esc(title), '    <ul class="object-tools">%s</ul>' % "".join(tools), "  </div>",
+            '  <h2 class="subhead">%s</h2>' % esc(_label(m))] + _doc(server, name)
+    docs = server["reactives"][name].get("field_docs", {})
+    body.append('  <fieldset class="module aligned">')
+    for k in _columns([m], _order(server, name)):
+        v = m[k]
+        help = ('<div class="help">%s</div>' % esc(docs[k])) if docs.get(k) else ""
+        body.append('    <div class="form-row field-%s readonly"><span class="label">%s</span><div class="readonly">%s%s</div></div>' % (esc(k), esc(humanize(k)), cell(v, 400), help))
+    body.append("  </fieldset>")
+    gone = _deletable(server, name, m)
+    body.append('  <div class="submit-row">%s<a class="button" href="%s">Back to the list</a></div>' % (
+        ('<a class="deletelink" href="%s">Delete</a>' % esc(gone)) if gone else "", base))
+    body += _related(server, name, m)
+    return _render(server, me, title, [("Home", "/admin"), (name, base), (_label(m), None)], body, current = name, messages = messages, error = error)
+
+def _history_page(server, me, name, id):
+    base = "/admin/" + quote(name)
+    if id != None:
+        m = _find(_members(server, name), id)
+        label = _label(m) if m != None else id
+        crumbs = [("Home", "/admin"), (name, base), (label, "%s/%s" % (base, quote(id))), ("History", None)]
+    else:
+        label = name
+        crumbs = [("Home", "/admin"), (name, base), ("History", None)]
+    entries = _history(server, name, id)
+    body = ["  <h1>Change history: %s</h1>" % esc(label)]
+    if not entries:
+        body.append("  <p>This %s has no history of changes made while the server kept one.</p>" % ("member" if id != None else "variable"))
+    else:
+        body += ['  <div class="results"><table id="change-history">',
+                 '    <thead><tr><th scope="col">Date/time</th><th scope="col">User</th><th scope="col">Action</th><th scope="col">Via</th></tr></thead>', "    <tbody>"]
+        for e in entries:
+            body.append("      <tr><th scope=\"row\">%s</th><td>%s</td><td>%s</td><td>%s</td></tr>" % (
+                _when(e), esc(e.get("user") or "—"), esc(e.get("change", e.get("action", ""))), esc(e.get("via", ""))))
+        body += ["    </tbody>", "  </table></div>"]
+    return _render(server, me, "Change history: %s" % label, crumbs, body, current = name)
+
+def _delete_page(server, me, name, ids, error = None, bulk = False, query = ""):
+    """The page that asks whether to delete members ids of name (Django's
+    "Are you sure?"), with what goes with them."""
+    members = _members(server, name)
+    found = [m for m in [_find(members, i) for i in ids] if m != None]
+    if not found:
+        return _status(404, "no %s %s" % (name, ", ".join(ids)))
+    base = "/admin/" + quote(name)
+    rs = server["reactives"]
+    d = _deleter(server, name)
+    if len(found) == 1 and not bulk:
+        title = "Are you sure?"
+        intro = "Are you sure you want to delete the %s “%s”? All of the following will go:" % (noun(name), _label(found[0]))
+        crumbs = [("Home", "/admin"), (name, base), (_label(found[0]), "%s/%s" % (base, quote(found[0]["id"]))), ("Delete", None)]
+        action = "%s/%s/delete" % (base, quote(found[0]["id"]))
+    else:
+        title = "Delete multiple %s" % noun(name, 2)
+        intro = "Are you sure you want to delete the selected %s? All of the following will go:" % noun(name, 2)
+        crumbs = [("Home", "/admin"), (name, base), ("Delete multiple %s" % noun(name, 2), None)]
+        action = "%s/actions%s" % (base, query)
+    body = ["  <h1>%s</h1>" % esc(title), "  <p>%s</p>" % esc(intro), '  <ul class="deleted-objects">']
+    for m in found:
+        cascade = []
+        for n in sorted(rs):
+            if rs[n]["relation"] and rs[n].get("errors_of") == None:
+                cascade += ['<li>%s: <a href="/admin/%s/%s">%s</a></li>' % (esc(n), n, quote(x["id"]), esc(_label(x)))
+                            for x in _members(server, n) if type(x) == "dict" and x.get(name + "_id") == m["id"] and "id" in x]
+        body.append('    <li>%s: <a href="%s/%s">%s</a>%s</li>' % (esc(noun(name)), base, quote(m["id"]), esc(_label(m)),
+                    ("<ul>%s</ul>" % "".join(cascade)) if cascade else ""))
+    body.append("  </ul>")
+    body.append('  <p class="small quiet">The program deletes it: the server sends %s the field <code>%s=%s</code> (its <code>del</code>).</p>' % (
+        esc(d[0]), esc(d[1]), esc(d[2])))
+    body.append('  <form method="post" action="%s">' % esc(action))
+    if bulk:
+        body.append('    <input type="hidden" name="action" value="delete_selected">')
+        body.append('    <input type="hidden" name="post" value="yes">')
+        body += ['    <input type="hidden" name="_selected" value="%s">' % esc(m["id"]) for m in found]
+    body.append('    <div class="submit-row"><button type="submit" class="danger">Yes, I’m sure</button> <a class="button cancel-link" href="%s">No, take me back</a></div>' % (
+        esc(base if bulk else "%s/%s" % (base, quote(found[0]["id"])))))
+    body.append("  </form>")
+    return _render(server, me, title, crumbs, body, current = name, error = error)
+
+def _value_page(server, me, name, query, now, messages, error):
+    """A lone variable: its value (a list of structs as a table), and, for a
+    source, a form that gives it another."""
+    r = server["reactives"][name]
+    v = server["values"][name]
+    if type(v) == "list" and v and len([m for m in v if type(m) == "dict"]) == len(v):
+        return _changelist(server, me, name, v, query, now, messages, error)
+    base = "/admin/" + quote(name)
+    body = ['  <div class="title-row">', "    <h1>%s <code class=\"varname\">%s</code></h1>" % (esc(humanize(name)), esc(name)),
+            '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r["source"] else "", "  </div>"]
+    body += _doc(server, name) + _deps(server, name)
+    if not _settable(server, name):
+        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % ("computed" if not r["source"] else "the server's"),
+                 '    <pre class="value">%s</pre>' % esc(_source(v)), "  </section>"]
+        return _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
+    if r["fields"] != None:  # a lone struct block: its fields' form, posted as the site's
+        body.append('  <form method="post" action="/%s?next=%s" novalidate>' % (name, quote(base)))
+        body += _field_rows(server, name, [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")], False)
+        body += ['    <div class="submit-row"><button type="submit" class="default">Save</button></div>', "  </form>"]
+        status, headers, html = _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
+        vals = {}
+        for k, x in (v if type(v) == "dict" else {}).items():
+            if x == True and type(x) == "bool":
+                vals[k] = "on"
+            elif x != None and x != False:
+                vals[k] = str(x)
+        return status, headers, refill(html, name, vals)
+    kind = _value_kind(server, name)
+    body.append('  <form method="post" action="%s" novalidate>' % base)
+    body.append('  <fieldset class="module aligned">')
+    if kind == "bool":
+        body.append('    <div class="form-row checkbox-row"><input type="checkbox" id="id_value" name="value"%s><label for="id_value">%s</label><div class="help"><code>bool</code></div></div>' % (
+            " checked" if v == True else "", esc(humanize(name))))
+    elif kind in ("int", "float"):
+        body.append('    <div class="form-row"><label for="id_value" class="required">%s</label><div class="field"><input type="number" step="%s" id="id_value" name="value" value="%s" required><div class="help"><code>%s</code></div></div></div>' % (
+            esc(humanize(name)), "1" if kind == "int" else "any", esc(_text(v)), kind))
+    elif kind == "string":
+        body.append('    <div class="form-row"><label for="id_value">%s</label><div class="field"><input type="text" id="id_value" name="value" value="%s"><div class="help"><code>str</code></div></div></div>' % (
+            esc(humanize(name)), esc(_text(v))))
+    else:
+        body.append('    <div class="form-row"><label for="id_value" class="required">%s</label><div class="field"><textarea id="id_value" name="value" rows="6" class="code" spellcheck="false">%s</textarea><div class="help">A %s, written as JSON: <code>%s</code></div></div></div>' % (
+            esc(humanize(name)), esc(json.encode(_jsonable(v)) if v != None else ""), esc(kind), esc(json.encode(_jsonable(v)) if v != None else "")))
+    body += ["  </fieldset>", '    <div class="submit-row"><button type="submit" class="default">Save</button></div>', "  </form>"]
+    status, headers, html = _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
+    return status, headers, html
+
+def _settable(server, name):
+    """May the admin give lone variable name a value? A source, but `time`
+    when the server moves it (EXTENSIONS.md, "Time")."""
+    r = server["reactives"][name]
+    return r["source"] and r.get("errors_of") == None and not (name == "time" and server.get("timed", False))
+
+def _value_kind(server, name):
+    """The type a lone source's value has: its value's, else its literal's."""
+    v = server["values"][name]
+    if v == None:
+        d = server["reactives"][name].get("default")
+        v = d[0] if d != None else ""
+    return type(v)
+
+def _admin(server, path, query, me, error = None, messages = [], now = ""):
+    """GET /admin/...: (status, headers, body)."""
+    parts = [p for p in path.split("/") if p != ""][1:]
+    if not parts:
+        return _admin_index(server, me, messages)
+    name = parts[0]
+    r = server["reactives"].get(name)
+    if r == None:
+        return _status(404, "no reactive variable " + name)
+    if not r["relation"]:
+        if len(parts) == 2 and parts[1] == "history":
+            return _history_page(server, me, name, None)
+        if len(parts) > 1:
+            return _status(404, "%s is a lone variable: it has no members" % name)
+        return _value_page(server, me, name, query, now, messages, error)
+    if len(parts) == 1:
+        return _changelist(server, me, name, _members(server, name), query, now, messages, error)
+    id = parts[1]
+    fields = _admin_fields(server, name)
+    if len(parts) == 2:
+        if fields != None:
+            return _change_form(server, me, name, id, messages, error)
+        if id == "new":
+            return _status(404, "%s is computed: it has no form" % name)
+        return _detail(server, me, name, id, messages, error)
+    if len(parts) == 3 and parts[2] == "history":
+        return _history_page(server, me, name, id)
+    if len(parts) == 3 and parts[2] == "delete":
+        if _deleter(server, name) == None:
+            return _status(404, "the program doesn't say how to delete a member of %s (with its del)" % name)
+        return _delete_page(server, me, name, [id], error)
+    return _status(404, "not found: " + path)
+
+def _admin_delete(server, req, me, name, ids):
+    """Deletes members ids of name, as the program says (its `del`: a form
+    to the source with the field it reads): (how many, the problems)."""
+    d = _deleter(server, name)
+    done = 0
+    problems = []
+    for id in ids:
+        status, _, body = _post(server, dict(req, form = {"id": id, d[1]: d[2]}, api = True, via = "admin"), d[0], me)
+        if status == 200:
+            done += 1
+        else:
+            problems.append(json.decode(body, default = {}).get("error", "the update was not applied"))
+    return done, problems
+
+def _flash(headers, lines):
+    """headers with the messages cookie of lines, for the next page."""
+    if not lines:
+        return headers
+    return dict(headers, **{"Set-Cookie": "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(lines)))})
+
+def _admin_post(server, req, me):
+    """POST /admin/...: a lone variable's new value, a delete, an action
+    on the members chosen."""
+    parts = [p for p in req["path"].split("/") if p != ""][1:]
+    if not parts or parts[0] not in server["reactives"]:
+        return _status(404, "not found: " + req["path"])
+    name = parts[0]
+    r = server["reactives"][name]
+    base = "/admin/" + quote(name)
+    form = req["form"]
+    if len(parts) == 1 and not r["relation"] and _settable(server, name) and r["fields"] == None:
+        kind = _value_kind(server, name)
+        text = form.get("value", "")
+        wrong = None
+        if kind == "bool":
+            v = text != ""
+        elif kind in ("string", "int", "float"):
+            v, wrong = _convert(kind, text)
+        else:
+            v = json.decode(text, default = _NOT_JSON)
+            if v == _NOT_JSON:
+                wrong = "isn't JSON"
+            elif kind == "tuple" and type(v) == "list":
+                v = tuple(v)
+            elif type(v) != kind and kind != "NoneType":
+                wrong = "must be a %s, not a %s" % ({"dict": "JSON object", "list": "JSON array"}.get(kind, kind), type(v))
+        if wrong == None:
+            before = server["values"][name]
+            changed, log = _exchange(server, ["%s : %s" % (name, _source(v))])
+            failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
+            if not failed and not [l for l in log if l.startswith("<stdin>:")]:
+                _record(server, {"time": req["time"], "user": (me or {}).get("name", ""), "action": "changed", "name": name, "id": None,
+                                 "label": name, "change": "Changed %s." % name if before != server["values"][name] else "No change.", "via": "admin"})
+                said = [l for l in log if l.strip() != ""]
+                return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
+            wrong = _program_error(log)
+        else:
+            wrong = "%s %s" % (name, wrong)
+        status, headers, body = _value_page(server, me, name, {}, req["time"], [], wrong)
+        return 422, headers, body.replace('name="value" value="%s"' % esc(_text(server["values"][name])), 'name="value" value="%s" aria-invalid="true"' % esc(text)) if kind in ("string", "int", "float") else body
+    if not r["relation"]:
+        return _status(405, "method not allowed")
+    if len(parts) == 3 and parts[2] == "delete":
+        if _deleter(server, name) == None:
+            return _status(404, "the program doesn't say how to delete a member of %s (with its del)" % name)
+        m = _find(_members(server, name), parts[1])
+        if m == None:
+            return _status(404, "no %s %s" % (name, parts[1]))
+        done, problems = _admin_delete(server, req, me, name, [parts[1]])
+        if problems:
+            status, headers, body = _delete_page(server, me, name, [parts[1]], "; ".join(problems))
+            return 422, headers, body
+        return 303, _flash({"Location": base}, ["The %s “%s” was deleted successfully." % (noun(name), _label(m))]), ""
+    if len(parts) == 2 and parts[1] == "actions":
+        action = form.get("action", "")
+        ids = req.get("form_all", {}).get("_selected") or ([form["_selected"]] if "_selected" in form else [])
+        back = base + qs(_params(req.get("query", {}), lambda k: True))
+        if not ids:
+            return 303, _flash({"Location": back}, ["Items must be selected in order to perform actions on them. No items have been changed."]), ""
+        members = _members(server, name)
+        chosen = [m for m in [_find(members, i) for i in ids] if m != None]
+        if action in ("export_csv", "export_json"):
+            return _export(server, name, chosen, action[len("export_"):])
+        if action == "delete_selected" and _deleter(server, name) != None:
+            if form.get("post") != "yes":
+                return _delete_page(server, me, name, ids, bulk = True, query = qs(_params(req.get("query", {}), lambda k: True)))
+            done, problems = _admin_delete(server, req, me, name, [str(m["id"]) for m in chosen])
+            lines = (["Successfully deleted %d %s." % (done, noun(name, done))] if done else []) + (["Not deleted: " + p for p in problems])
+            return 303, _flash({"Location": back}, lines), ""
+        return 303, _flash({"Location": back}, ["No action selected."]), ""
+    return _status(404, "not found: " + req["path"])
+
+_NOT_JSON = "\0not json"  # (json.decode's default: what no JSON text is)
+
+# ----------------------------------------------------------------- history
+# What changed, by whom, when: an entry for every POST that worked (the
+# site's forms, /api, and the admin's), kept in <journal>.history (JSON,
+# a line each) when there is a journal: the index's "Recent actions", and
+# each member's "History".
+
+def _record(server, entry):
+    server.setdefault("history", []).append(entry)
+    if server.get("history_file", ""):
+        append_file(server["history_file"], json.encode(_jsonable(entry)) + "\n")
+
+def _doomed(server, name, form, member):
+    """The members a post to name (form, about member) deletes, by the
+    program's `del` rules (_deleter): [(relation, member)]."""
+    out = []
+    if member == None:
+        return out
+    for n, r in sorted(server["reactives"].items()):
+        d = r.get("delete")
+        if d != None and d[0] == name and form.get(d[1]) == d[2]:
+            x = _find(_members(server, n), str(member.get("id")))
+            if x != None:
+                out.append((n, x))
+    return out
+
+def _log_post(server, req, name, before, doomed, me):
+    """Records a POST to name that worked (before: the member it changed,
+    or None; doomed: what it deletes), and returns what the admin says of
+    it (Django's "The task “x” was added successfully.")."""
+    r = server["reactives"][name]
+    via = req.get("via") or ("api" if req.get("api", False) else ("admin" if _back(req).startswith("/admin") else "site"))
+    user = (me or {}).get("name", "")
+    v = server["values"][name]
+    if not r["relation"]:
+        _record(server, {"time": req["time"], "user": user, "action": "changed", "name": name, "id": None, "label": name, "change": "Changed %s." % name, "via": via})
+        return "The value of %s was changed successfully." % name
+    if doomed:
+        for n, x in doomed:
+            _record(server, {"time": req["time"], "user": user, "action": "deleted", "name": n, "id": x.get("id"), "label": _label(x), "change": "Deleted.", "via": via})
+        return "The %s “%s” was deleted successfully." % (noun(doomed[0][0]), _label(doomed[0][1]))
+    after = None
+    if before != None:
+        after = _find(v, str(before.get("id")))
+    elif type(v) == "list" and v:
+        after = v[-1]
+    m = after or before or {}
+    if before == None:
+        change = "Added."
+    else:
+        fields = [k for k in after or {} if k not in ("id", "time") and (after or {}).get(k) != before.get(k)]
+        fields += [k for k in before if k not in ("id", "time") and k not in (after or {})]
+        change = ("Changed %s." % _and([humanize(f).lower() for f in fields])) if fields else "No fields changed."
+    _record(server, {"time": req["time"], "user": user, "action": "added" if before == None else "changed", "name": name,
+                     "id": m.get("id"), "label": _label(_public(m) if name == USERS else m), "change": change, "via": via})
+    said = "The %s “%s” was %s successfully." % (noun(name), _label(m), "added" if before == None else "changed")
+    nxt = req.get("query", {}).get("next", "")
+    if nxt.endswith("/new"):
+        said += " You may add another %s below." % noun(name)
+    elif nxt.endswith("/{id}"):
+        said += " You may edit it again below."
+    return said
+
+def _and(words):
+    return words[0] if len(words) == 1 else ", ".join(words[:-1]) + " and " + words[-1]
 
 # --------------------------------------------------------------------- api
 # /api/<name>: the reactive variables as JSON, and posts of JSON objects,
@@ -1093,7 +1966,8 @@ def handle(server, req):
 
 def _handle(server, req):
     """Answers the HTTP request req, a dict of method, path, query, form
-    (the posted fields), referer, host and time: (status, headers, body).
+    (the posted fields; form_all: every value of each, as a list), referer,
+    host and time: (status, headers, body).
 
       GET  /<page>     the template <page> (or <page>.html; / is
                        index.html), with every reactive variable (_vars)
@@ -1110,6 +1984,10 @@ def _handle(server, req):
         return _status(403, "forbidden: a page of another site posted this")
     if path == "/api" or path.startswith("/api/"):
         return _api(server, dict(req, method = method), me)
+    if method == "POST" and path.startswith("/admin/"):
+        if not _admin_allowed(server, me):
+            return _status(403, "forbidden: only the users in admins may use /admin")
+        return _admin_post(server, req, me)
     if method == "POST":
         name = path.strip("/")
         if server.get("users", False) and name == "login":
@@ -1133,12 +2011,19 @@ def _handle(server, req):
         return _status(405, "method not allowed", {"Allow": "GET, HEAD, POST"})
     if path == "/admin/style.css":
         return 200, {"Content-Type": STATIC[".css"]}, server["admin_css"]
+    if path == "/admin/admin.js":
+        return 200, {"Content-Type": STATIC[".js"]}, server["admin_js"]
     if path == "/admin" or path.startswith("/admin/"):
         if not _admin_allowed(server, me):
             if me == None and _template(server, "/login") != None:
                 return 303, {"Location": "/login?next=" + path}, ""
             return _status(403, "forbidden: only the users in admins may use /admin")
-        return _admin(server, path, req.get("query", {}), me)
+        token = req.get("cookies", {}).get(MESSAGES)
+        said = unsign(token) if token != None else None
+        status, headers, body = _admin(server, path, req.get("query", {}), me, messages = said.split("\n") if said else [], now = req.get("time", ""))
+        if token != None:
+            headers = dict(headers, **{"Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % MESSAGES})
+        return status, headers, body
     static = _static(server, path)
     if static != None:
         return static

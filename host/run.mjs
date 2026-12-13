@@ -384,6 +384,22 @@ function takeSnapshot(module, path, progArgs, n) {
   syncDir(path);
 }
 
+// Write all of data to fd. A pipe whose reader is slow (raisinserve, while
+// it reads a long value) takes only part of a write, or none (EAGAIN): one
+// writeSync would lose the rest of the line, so wait and go on.
+function writeAll(fd, data) {
+  const buf = typeof data === "string" ? Buffer.from(data) : data;
+  const pause = new Int32Array(new SharedArrayBuffer(4));
+  for (let off = 0; off < buf.length; ) {
+    try {
+      off += writeSync(fd, buf, off, buf.length - off);
+    } catch (e) {
+      if (e.code !== "EAGAIN") throw e;
+      Atomics.wait(pause, 0, 0, 10);
+    }
+  }
+}
+
 const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--contagiousnone | --starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.rey> [export [args...]] [-- program args...]
@@ -437,13 +453,13 @@ function main() {
     writeSync(2, (e instanceof CompileError ? e.message : `run.mjs: ${e.message}`) + "\n");
     return 1;
   }
-  const stderr = (text) => writeSync(2, text);
+  const stderr = (text) => writeAll(2, text);
   const readLine = journal ? journaled(journal, stdinLines(), { bytes, progArgs, stderr }) : unjournaled(stdinLines(), stderr);
   const status = runModule(module, {
     exportName,
     rawArgs,
     progArgs,
-    stdout: (bytes) => writeSync(1, bytes),
+    stdout: (bytes) => writeAll(1, bytes),
     stderr,
     readLine,
   });

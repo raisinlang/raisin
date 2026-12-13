@@ -1,7 +1,7 @@
 # Tests of template.rey. Run with any Starlark interpreter that resolves
 # load() relative to this file, e.g. bin/raisinhost template/template_test.rey
 
-load("template.rey", "form_types", "refill", "render", "render_string")
+load("template.rey", "form_types", "refill", "render", "render_string", "input_widgets")
 
 FILES = {
     "dog.html": "the dog barked\n",
@@ -140,11 +140,11 @@ def test_checks():
   <select name=s><option value=b>Buy<option>sell</option></select>
   <input type=radio name=r value=x required><input type=radio name=r value=y>
 </form>"""), {"a": {"required": True, "minlength": 2.0, "maxlength": 10.0}, "n": {"required": True, "min": 1.0, "max": 9.5},
-              "m": {"type": "email"}, "u": {"type": "url"}, "c": {}, "s": {"options": ["b", "sell"]},
-              "r": {"required": True, "options": ["x", "y"]}})
+              "m": {"type": "email", "widget": "email"}, "u": {"type": "url", "widget": "url"}, "c": {}, "s": {"options": ["b", "sell"], "widget": "select"},
+              "r": {"required": True, "options": ["x", "y"], "widget": "radio"}})
     eq("the loosest of two forms", checks("<form method=post action=/x><input name=n type=number min=1 max=5 required><select name=s><option>a</select></form>",
                                           "<form method=post action=/x><input name=n type=number min=0 required><select name=s><option>b</select><input name=o></form>"),
-       {"n": {"required": True, "min": 0.0}, "s": {"options": ["a", "b"]}, "o": {}})
+       {"n": {"required": True, "min": 0.0}, "s": {"options": ["a", "b"], "widget": "select"}, "o": {}})
 
 def test_refill():
     page = """<form method="post" action="/x?next=/">
@@ -165,6 +165,23 @@ def test_refill():
 </form>
 <form method="post" action="/y"><input name="a" value="other"></form>""")
 
+def test_input_widgets():
+    page = """<form method=get action=/next>
+  <input type=hidden name=contact value="$query.contact"><input name=contact type=tel>
+  <label><input name=slots.prep type=radio value=bath> Bath</label><label><input name=slots.prep type=radio value=home> At home</label>
+  <label><input name=ok type=checkbox value=yes> Text me</label>
+  <select name=kind><option value=a>Apple<option>pear</option><option value="$x">no</option></select>
+  <button name=day value=Monday>Mon</button><button name=at value="$t">$t</button>
+</form>"""
+    eq("input widgets", input_widgets([("p.html", page)]), {
+        "contact": {"widget": "tel", "options": []},
+        "prep": {"widget": "radio", "options": [("bath", "Bath"), ("home", "At home")]},
+        "ok": {"widget": "checkbox", "options": [("yes", "Text me")]},
+        "kind": {"widget": "select", "options": [("a", "Apple"), ("pear", "pear")]},
+        "day": {"widget": "buttons", "options": [("Monday", "Mon")]},
+        "at": {"widget": "buttons", "options": []},
+    })
+
 def test_all():
     test_vars()
     test_escape()
@@ -175,6 +192,7 @@ def test_all():
     test_forms()
     test_checks()
     test_refill()
+    test_input_widgets()
     print("template: ok")
 
 test_all()

@@ -2837,24 +2837,100 @@ reads no other becomes a line of the program's standard input.
   template.rey (`server_fields`, also the type checker's). Tests:
   tests/serve.sh, tests/serve/tasks.out.
 - Admin: `/admin` is made by the server for every program, as
-  Django's admin site is: every reactive variable, with its kind, its
-  value (a relation: how many members) and its errors (`x_error`); a
-  relation's members in a table (`/admin/order`), searched (`?q=`: text
-  in any field), sorted by a column (`?sort=qty`, `?sort=-qty`) and 50 to
-  a page (`?page=2`); and for a relation the server can post to (a
-  source: `order_request`, `user`), forms to add a member
-  (`/admin/order_request/new`) and change one (`/admin/order_request/3`),
-  one input per field, by its type. They post as a template's form
-  does, so the forms' checks and the program's rules apply (an admin
-  can't do what the program forbids), and a failure shows the form
-  again. Who may: without users, anyone (as anyone may post); with users,
-  the users named in the reactive variable `admins`, a list of names
-  (`admins : ["alice"]` in examples/tasks/; it could be computed from
-  the users); anyone else is sent to log in, or 403. An admin may change
-  any user (not passwords: the form leaves them out). Its stylesheet is
-  serve/admin.css. Not covered: deleting (a program's `del` says when),
-  lone variables' forms, other relations' members than by key. Code:
-  serve.rey (`_admin`, `_admin_allowed`).
+  Django's admin site is, from what the program and its forms already
+  say (there is nothing to register or configure):
+  - The index: the relations the forms post to ("Data", each with Add
+    and Change), those the program computes ("Computed"), and the lone
+    variables ("Values", each with its value), with the number of
+    members and of errors (`x_error`, a red badge); beside them, the
+    recent changes ("Recent actions"). Every other page has the
+    variables in a list beside it (with a filter as you type), breadcrumbs,
+    and who is logged in (Log out, View site).
+  - A relation's members (`/admin/order`): a table, the key's column
+    linking to the member's page; booleans as icons, None as a dash, times
+    as a person reads them; columns in the order the definition has its
+    fields. Searched (`?q=`: each word in some field), sorted by a column
+    (`?sort=qty`, `?sort=-qty`), 50 to a page (`?page=2`, with the pages'
+    numbers, or `?all=1`), and filtered (Django's `list_filter`, chosen
+    by the values: a field that is a bool, or has at most 12 values that
+    members share, `?f.done=yes`; a field of dates or RFC 3339 times,
+    `?d.updated=today`, or `7d`, `month`, `year`), each filter with its
+    counts. `?format=csv` and `?format=json` are the members shown (all
+    pages), as a file. Members chosen with their checkboxes get an action:
+    export them (CSV, JSON), or delete them (below). What the program's
+    comment just above the definition says is the page's description, and
+    the variables it is computed from, and those that read it, are links.
+  - A member's form, for a relation the server can post to (a source:
+    `order_request`, `user`): `/admin/order_request/new` adds one,
+    `/admin/order_request/3` changes it. An input per field, as the
+    site's forms ask for it: their checks (`required`, `min`, `max`,
+    `minlength`, `maxlength`) and their widgets (a select's options, a
+    date, a time, a textarea, an email ...). A field a form posts hidden
+    (examples/spa/'s pick_pay.html carries what earlier pages chose) is
+    asked for as any page of the site asks for it, a GET form's too
+    (`slots.prep`'s radio buttons are prep's select, with their labels;
+    a checkbox `value="yes"` sends `yes`, or `""` unchecked); a text
+    whose values are all times (`06:10`) or dates is a time's or a date's
+    input (with Now, Today). Else by the field's type; the
+    label in words ("First come first served"), bold if required; the
+    field's comment in the program (`name: item.name  # what the shop calls
+    it`) and its type under it; `id`, `user`, `owner` and `time` shown,
+    not changed (the server fills them). Save and add another, Save and
+    continue editing (`?next=/admin/x/{id}`), Save (the default: Enter). The forms post as a
+    template's form does, so the forms' checks and the program's rules
+    apply (an admin can't do what the program forbids), and a failure
+    shows the form again, with what was typed and what is wrong. A
+    member made from another relation's, key for key (`id id:
+    order_request.id`), is shown read only (`/admin/order/3`), with a link
+    to the member it is made from, which is the one to change; and each
+    shows the other ("Related"), and the members of other relations with
+    a field `order_id` naming it.
+  - Deleting: the program says how, with its `del`; the admin finds a
+    `del` a form can say, `(order_request.cancel ?? "") == "yes"` (or a
+    checkbox, `item.gone ?? False`), of a relation whose members have the
+    key of the source's (`id id: order_request.id`). Then the member's
+    page has Delete, which asks first (Django's "Are you sure?", listing
+    the members of other relations that name it), and posts `id=3&cancel=yes`
+    to the source, as the site's form would. Several at once: the action
+    "Delete selected orders", which asks too. A relation without such a
+    `del` has no Delete.
+  - A lone variable (`/admin/admins`): its value; a list of structs
+    (`board : sorted(task, ...)`) as a table, as a relation's. For a
+    source, a form: a bool a checkbox, a number or a string an input, a
+    list or a dict a textarea of JSON (`["alice", "bob"]`, which must be of
+    the type the value has); a lone struct block, its fields' form, as a
+    relation's member's. (`POST /admin/<name>` with `value`.)
+  - What an admin's post did is said on the next page ("The order “IBM”
+    was added successfully.", "Successfully deleted 2 orders."), before
+    what the program printed (see "Messages").
+  - History: every POST that works (the site's forms, `/api` and the
+    admin's) is an entry: when, who, what (added, changed which fields,
+    deleted), and through what (site, api, admin). The index shows the
+    last ten, a member's page links to its own (`/admin/order/3/history`;
+    a member made from a source's has that member's too), a lone
+    variable's its own (`/admin/page_size/history`). With `--journal`, the
+    entries are kept in `<journal>.history`, a JSON object a line, and are
+    back after a restart; without, they last as long as the server.
+  - Who may: without users, anyone (as anyone may post); with users, the
+    users named in the reactive variable `admins`, a list of names
+    (`admins : ["alice"]` in examples/tasks/; it could be computed from
+    the users); anyone else is sent to log in, or 403. An admin may change
+    any user (not passwords: an empty password keeps it), and sees
+    everyone's members (see "Owners").
+  - Looks: serve/admin.css (light and dark, as the system says or as the
+    header's toggle chose; narrow screens too) and serve/admin.js, which
+    only adds conveniences (the theme toggle, the list's filter,
+    choosing all rows and shift-click, a warning before leaving a changed
+    form): every page works without it.
+  - Not covered: inlines (a member's related members edited on its page),
+    deleting where the program has no `del` a form can say, permissions
+    per variable (an admin may do all), a history of what came before the
+    server kept one (the journal has the lines, not who sent them).
+  Code: serve.rey (`_admin`, `_admin_post`, `_changelist`, `_filters`,
+  `_change_form`, `_detail`, `_delete_page`, `_value_page`, `_log_post`;
+  `analyze` finds the comments, `key_of` and the `del` rule), serve/admin.rey
+  (the HTML), template.rey (`_checks`' `widget`, `input_widgets`). Tests: tests/serve.sh
+  (tests/serve/admin/, tests/serve/admin.out; tests/serve/tasks.out).
 - JSON: `/api/<name>` is every reactive variable as JSON, for clients
   other than browsers' pages (a script, a page's own JavaScript, an
   app). `GET /api` lists the names (whether each is a relation, and a
