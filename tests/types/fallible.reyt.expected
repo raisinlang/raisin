@@ -1,9 +1,9 @@
 # Types inferred from fallible.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in fallible.reytx instead.
 
-def ratio[T: Div[U, V], U, V](a: T, b: U) -> V | None
-def scaled[T: Div[U, V], U, V: (int, float)](a: T, b: U) -> V | None
-def safe[T: Div[U, int], U](a: T, b: U) -> int
+def ratio[T: GetItem[U, float], U](d: T, k: U) -> float | None
+def scaled[T: GetItem[U, float], U](d: T, k: U) -> float | None
+def safe[T: GetItem[U, float], U](d: T, k: U) -> float
 def half(n: float) -> float
 def sign[T: GetItem[U, tuple[V, W]], U, V, W](xs: T, i: U) -> V | None:
     a: V

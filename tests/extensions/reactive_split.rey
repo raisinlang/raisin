@@ -12,5 +12,6 @@ print("line:", repr(line ?? "-"), "| word:", repr(word ?? "-"), "| words:", coun
 
 nums : []
 d : *nums
-q : 100 // d
+SHARE = {5: 20, 4: 25, 50: 2}   # no share of 0
+q on d: SHARE[d]
 print("q:", q)

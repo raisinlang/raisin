@@ -134,7 +134,7 @@ const INPUTS = [
   "request : struct(id = 3, name = \"baz\", qty = 5)",
   // a None with a provenance
   "r : 1",
-  "inv : (10 // r) ?? None",
+  "inv : {1: 10, 2: 5, 5: 2}[r] ?? None",
   "r : 0",
   "r : 2",
   "r : 0",

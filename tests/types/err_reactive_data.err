@@ -16,7 +16,7 @@ tests/types/err_reactive_data.rey:20:1: error: k may hold a function, (x: _) -> 
 tests/types/err_reactive_data.rey:21:1: error: l may hold a function, (x: _) -> _ (it is Any, which may be one): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    21 | l : n or double                     # Any, from a function
       | ^
-tests/types/err_reactive_data.rey:22:1: error: m may hold a function, () -> Any (it is Any, which may be one): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.rey:22:1: error: m would hold a function, (x: _) -> int: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    22 | m : math.floor                      # a module's member
       | ^
 tests/types/err_reactive_data.rey:23:1: error: t would hold a function, () -> str: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called

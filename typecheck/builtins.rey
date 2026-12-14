@@ -53,7 +53,6 @@ def provenance(x: Any) -> list[tuple[str, str, str, int, int]]
 argv: list[str]
 proto: Any
 time: Any
-math: Any
 """
 
 METHODS = {
@@ -133,13 +132,48 @@ def elems(self: bytes) -> list[int]
 """,
 }
 
+# The math module (lib/math.rey): its functions take ints or floats. None of
+# them gives None for a number: a domain error (math.sqrt(-1), math.log(0))
+# is nan or an infinity, and math.floor or math.ceil of nan or an infinity
+# fails at run time, as int() of one does (EXTENSIONS.md).
+MATH = """
+def acos[X: (int, float)](self: math.Module, x: X) -> float
+def acosh[X: (int, float)](self: math.Module, x: X) -> float
+def asin[X: (int, float)](self: math.Module, x: X) -> float
+def asinh[X: (int, float)](self: math.Module, x: X) -> float
+def atan[X: (int, float)](self: math.Module, x: X) -> float
+def atan2[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def atanh[X: (int, float)](self: math.Module, x: X) -> float
+def ceil[X: (int, float)](self: math.Module, x: X) -> int
+def copysign[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def cos[X: (int, float)](self: math.Module, x: X) -> float
+def cosh[X: (int, float)](self: math.Module, x: X) -> float
+def degrees[X: (int, float)](self: math.Module, x: X) -> float
+def exp[X: (int, float)](self: math.Module, x: X) -> float
+def fabs[X: (int, float)](self: math.Module, x: X) -> float
+def floor[X: (int, float)](self: math.Module, x: X) -> int
+def gamma[X: (int, float)](self: math.Module, x: X) -> float
+def hypot[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def log[X: (int, float), B: (int, float)](self: math.Module, x: X, base: B = ...) -> float
+def mod[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def pow[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def radians[X: (int, float)](self: math.Module, x: X) -> float
+def remainder[X: (int, float), Y: (int, float)](self: math.Module, x: X, y: Y) -> float
+def round[X: (int, float)](self: math.Module, x: X) -> float
+def sin[X: (int, float)](self: math.Module, x: X) -> float
+def sinh[X: (int, float)](self: math.Module, x: X) -> float
+def sqrt[X: (int, float)](self: math.Module, x: X) -> float
+def tan[X: (int, float)](self: math.Module, x: X) -> float
+def tanh[X: (int, float)](self: math.Module, x: X) -> float
+"""
+
 def _scheme(st, d, file):
     cv = new_scope(st, file, {}, GENERIC)
     declare_tparams(cv, d["tparams"], GENERIC)
     return fn(to_params(cv, d["params"], None), to_type(cv, d["ret"]), {"file": file, "pos": d["pos"], "role": "builtin " + d["name"]})
 
 # the modules typed as Any, and their members that aren't functions
-MODULES = {"proto": [], "time": [], "math": ["pi", "e"]}
+MODULES = {"proto": [], "time": []}
 
 def load_builtins(st):
     """Fill st["methods"] and st["owners"], and return the builtin
@@ -157,7 +191,10 @@ def load_builtins(st):
         m = any_of([fn([], T_ANY, {"file": file, "pos": (0, 0), "role": "a member of module " + name})], some = True)  # (never None)
         m["plain"] = plain
         out[name] = ("var", m)
-    methods = {}
+    # the math module: math.Module, whose members are methods (owning no
+    # method names, like proto.Module's), and the floats pi and e
+    out["math"] = ("var", con("math.Module"))
+    methods = {"math.Module": {d["name"]: _scheme(st, d, "<builtins:math>") for d in parse_stubs(MATH, "<builtins:math>")}}
     owners = {}
     for tyname, text in METHODS.items():
         ms = {}

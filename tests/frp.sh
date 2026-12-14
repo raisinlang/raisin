@@ -1,9 +1,9 @@
 #!/bin/sh
 # The scenarios of "Functional Reactive Programming" (Blackheath and Jones,
 # Manning 2016), written as raisin reactive programs: tests/frp/*.rey.
-# Not run by test.sh: these record how raisin's approach compares with
-# the book's (Sodium's, and RxJS's etc. where the book shows them), gaps
-# included, and tests/frp/ANALYSIS.md discusses each.
+# They record how raisin's approach compares with the book's (Sodium's,
+# and RxJS's etc. where the book shows them), gaps included, and
+# tests/frp/ANALYSIS.md discusses each. test.sh runs them.
 #
 # Each tests/frp/<name>.rey must compile, run successfully on <name>.in
 # (if there is one; else no input) and print exactly <name>.out, with

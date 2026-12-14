@@ -1,16 +1,15 @@
 # Types inferred from contagious_stores.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in contagious_stores.reytx instead.
 
-def shifted(k: int) -> int | None
-def by_three(x: int) -> int
+def shifted(k: int) -> int
 def code[T: NotNone](s: T) -> int | None
 def parts(s: str, sep: str) -> list[str] | None
 def steps(n: int, k: int) -> range | None
-def rounded(x: float) -> int | None
+def rounded(x: float) -> int
 def first_two[X: Iterable[T], T](xs: X) -> T | None:
     a: T
     b: T
-def halved[T: FloorDiv[U, T], U](n: T | None, k: U) -> T | None
+def halved[T: FloorDiv[U, T], U](n: T, k: NonZero[U]) -> T
 def counter() -> () -> int | None:
     state: dict[str, int]
     def inc() -> int | None

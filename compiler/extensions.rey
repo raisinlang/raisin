@@ -14,7 +14,7 @@
 #   gen(mc, fc, e)               code for expression e (a value)
 #   gen_cond(mc, fc, e)          code for e as an i32 truth value
 #   gen_assign(mc, fc, t, value, posn)   code assigning code `value` to target t
-#   aug_fn(op)                   the runtime function of `x op= y`
+#   aug_fn(op, mc)               the runtime function of `x op= y`
 # plus the codegen contexts mc (module) and fc (function).
 #
 # Hook points:

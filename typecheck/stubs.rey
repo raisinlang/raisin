@@ -420,7 +420,7 @@ def _parse_prim(p):
 SIMPLE = {"int": True, "float": True, "str": True, "bytes": True, "bool": True, "None": True, "Any": True, "range": True}
 ARITY = {"list": 1, "set": 1, "dict": 2}
 KNOWN = ["int", "float", "str", "bytes", "bool", "None", "Any", "Data", "range", "list", "set", "dict", "tuple", "struct", "Literal", "Optional", "Callable",
-         "type", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.RepeatedField", "proto.MapField"]
+         "type", "NonZero", "math.Module", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.RepeatedField", "proto.MapField"]
 # PEP 484's capitalized names for the builtin generic types
 SYNONYMS = {"List": "list", "Dict": "dict", "Set": "set", "Tuple": "tuple"}
 MISNOMERS = {
@@ -637,6 +637,11 @@ def to_type(cv, a):
         return con("tuple", [to_type(cv, x) for x in args], _at(cv, pos))
     if name == "struct":
         return _bare_struct(cv, pos)
+    if name == "NonZero":
+        _err(cv, pos, "NonZero[T] is the type of a def's parameter (one it divides by), not of a value elsewhere")
+        return to_type(cv, args[0]) if args != None and len(args) == 1 else T_ANY
+    if name == "math.Module" and args == None:
+        return con(name, [], _at(cv, pos))
     pt = _proto_type(cv, name, args, pos)
     if pt != None:
         return pt
@@ -716,14 +721,23 @@ def to_params(cv, params, missing):
     gets the type `missing` (None: it is then an error, for function types)."""
     out = []
     for q in params:
-        if q["type"] != None:
+        nonzero = False
+        if q["type"] != None and q["type"]["t"] == "name" and q["type"]["name"] == "NonZero" and q["type"]["args"] != None and len(q["type"]["args"]) == 1:
+            # NonZero[T]: a T that isn't 0, a def's parameter it divides by
+            # (infer.rey, _check_divisor)
+            nonzero = True
+            t = to_type(cv, q["type"]["args"][0])
+        elif q["type"] != None:
             t = to_type(cv, q["type"])
         elif missing == None:
             _err(cv, q["pos"], "parameter '" + (q["name"] or "?") + "' of a function type needs a type")
             t = T_ANY
         else:
             t = missing
-        out.append(param(q["name"], t, q["opt"], q["star"], q["kw"]))
+        p = param(q["name"], t, q["opt"], q["star"], q["kw"])
+        if nonzero:
+            p["nonzero"] = (q["type"]["pos"] if "pos" in q["type"] else None)
+        out.append(p)
     return out
 
 def tail_check(cv, tparams, vars, t):

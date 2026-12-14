@@ -12,7 +12,7 @@ result: int
 named: struct[op: str, n: int]
 width: Data
 parsed: Data
-pi: Data
+pi: float
 wrapped: list[int]
 maybe: Data
 n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]

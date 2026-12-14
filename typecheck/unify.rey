@@ -1670,13 +1670,19 @@ def default_pending(st, level):
                 again = True
                 continue
             other = head(st, p["l"] if p["kind"] == "rbinop" else p["r"])
-            if level >= 0 and p["op"] in ["+", "-", "*", "//", "%"] and is_con(other, "int"):
+            conv = _conv_entry(st, other)
+            if level >= 0 and p["op"] in ["+", "-", "*", "//", "%"] and (is_con(other, "int") or conv != None):
                 # x <op> int, in a def about to generalize x: x is a number
-                # of either kind, and so is the result, of x's kind
+                # of either kind, and so is the result, of x's kind (also
+                # where the int is int(y) for a y not known yet, which may
+                # then be a number: x - int(x))
                 s["preds"] = [q for q in s["preds"] if q.get("id") != p["id"]]
                 if len([q for q in s["preds"] if q["kind"] == "among"]) == 0:
                     attach(st, s, pred("among", s, [], p["ctx"], ["int", "float"]))
-                unify_report(st, p["res"], s, p["ctx"])
+                opt = False
+                if conv != None:
+                    opt = not _decide_conv(st, conv)
+                unify_report(st, p["res"], mk_opt(s) if opt else s, p["ctx"])
                 again = True
                 continue
             if other["k"] == "con" and other["name"] in ["int", "float"]:
@@ -1689,6 +1695,46 @@ def default_pending(st, level):
         st["pending"] = keep + st["pending"]
         if not again:
             break
+    # int(x) or float(x) of an x whose type wasn't known (infer_call): a
+    # string makes it fallible (T | None), a number doesn't
+    for e in list(st["later_conv"]):
+        h = resolve(e["x"])
+        if is_con(h, "opt"):
+            h = resolve(h["args"][0])
+        if h["k"] == "var" and not h["rigid"] and (h["level"] <= level or h["level"] == GENERIC) and not h["num"] and not _numbers_only(h):
+            continue
+        _decide_conv(st, e)
+
+def _conv_entry(st, t):
+    """The pending int(x) or float(x) (st["later_conv"]) whose result is
+    type variable t, or None."""
+    if t["k"] != "var":
+        return None
+    for e in st.get("later_conv", []):
+        r = resolve(e["r"])
+        if r["k"] == "var" and r["id"] == t["id"]:
+            return e
+    return None
+
+def _decide_conv(st, e):
+    """Decide pending conversion e = {x, t, r, ctx, n}: r is t if x is a
+    number, else t | None (x may be a string). Returns whether x is a
+    number."""
+    x, t, r, ctx = e["x"], e["t"], e["r"], e["ctx"]
+    st["later_conv"] = [o for o in st["later_conv"] if o["n"] != e["n"]]
+    h = resolve(x)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    number = (h["k"] == "var" and (h["num"] or _numbers_only(h))) or is_con(h, "int") or is_con(h, "float") or is_con(h, "bool")
+    unify(st, r, t if number else mk_opt(t), ctx)
+    return number
+
+def _numbers_only(v):
+    """Does type variable v have the bound (int, float) (or one of them)?"""
+    for q in v["preds"]:
+        if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float"]]) == 0:
+            return True
+    return False
 
 def _waits_on(v, p):
     for q in v["preds"]:
@@ -1758,6 +1804,8 @@ def attr_type(st, t, name, ctx, level):
             t2 = _pb_attr(st, s, name, ctx, level)
             if t2 != None:
                 return t2
+        if n == "math.Module" and (name == "pi" or name == "e"):
+            return con("float", [], ctx)
         ms = st["methods"].get(n)
         if ms != None and name in ms:
             return method_type(st, s, n, name, ctx, level)

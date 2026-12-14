@@ -1,3 +1,3 @@
 Traceback (most recent call last):
-  tests/extensions/reactive_split.rey:15:9: in <toplevel>
-Error: floored division by zero
+  tests/extensions/reactive_split.rey:16:14: in <toplevel>
+Error: key 0 not in dict

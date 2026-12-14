@@ -497,7 +497,8 @@ standard input.
     fires: a change of it alone doesn't recompute the members). Only a relation's block has it (in a lone variable's,
     or a nested block, it is an error). The fields are all computed
     before the member is deleted, so they must make sense either way (a
-    division by a field that may be 0 needs a guard); a member deleted
+    division by a field that may be 0 needs a guard, as the type checker
+    requires: "Nonzero divisors"); a member deleted
     is deleted before its None fields count, so `del` can say "no member
     while there is nothing to make it from" (`del: (fill.qty ?? 0) <=
     0`). The type checker requires a bool. Tests:
@@ -1463,31 +1464,33 @@ relation that reads an empty relation).
 
 **An example.**
 
-    def ratio(a, b):
-        return a // b            # line 2
+    def nth(xs, i):
+        return xs[i]             # line 2
 
     n : 4
-    half : ratio(100, n)         # line 5
-    safe : ratio(100, n) ?? 0
-    print("half is", half)
+    items : [10, 20, 30, 40, 50]
+    item : nth(items, n)         # line 6
+    safe : nth(items, n) ?? 0
+    print("item is", item)
 
-Sending `n : 0` on standard input prints, on stderr,
+Sending `n : 9` on standard input prints, on stderr,
 
     Traceback (most recent call last):
-      prog.rey:5:13: in <toplevel>
-      prog.rey:2:14: in ratio
-    Error: floored division by zero
+      prog.rey:6:11: in <toplevel>
+      prog.rey:2:14: in nth
+    Error: list index 9 out of range [-5:4]
+      via function nth at prog.rey:2:5
 
-and nothing on stdout: `half` gets the error's None, which its definition
+and nothing on stdout: `item` gets the error's None, which its definition
 doesn't make explicit, so the update fails as a whole: every reactive
-variable keeps its value (`n` is still 4), and `half_error` gets a member
+variable keeps its value (`n` is still 4), and `item_error` gets a member
 that says why (see "Atomic updates" below). The program then waits for
-the next line, and `n : 5` prints `half is 20`. `safe` got the same
-error, but `??` replaced its None: had `half` been defined as `ratio(100,
-n) ?? None`, the update would stand, `half is None` would be printed, and
+the next line, and `n : 2` prints `item is 30`. `safe` got the same
+error, but `??` replaced its None: had `item` been defined as `nth(items,
+n) ?? None`, the update would stand, `item is None` would be printed, and
 nothing would be reported.
 
-- What: every Starlark error: a division by zero, an index out of range,
+- What: every Starlark error: an index out of range,
   a key not in a dict, a wrong type, a missing field or method, a wrong
   number of arguments, a failed unpacking, a frozen value, `fail(...)`,
   too deep a recursion.
@@ -1495,7 +1498,7 @@ nothing would be reported.
   given a value gets None, and the computation goes on from there, with
   the None contagious as ever:
   - an operator, an index, a slice, a field, a builtin call: that
-    expression is None (`100 // n` above);
+    expression is None (`xs[i]` above);
   - anything else in a function (a statement: an unpacking, an
     assignment to a frozen list, `fail`): the call of that function is
     None;
@@ -1570,14 +1573,15 @@ nothing would be reported.
   - in the None: its trace starts with the entry
     `("error", message, file, line, col)`: the error's message, and the
     file, line and column of the innermost frame of that traceback, i.e.
-    where it happened. So `provenance(half)` above is
-    `[("error", "floored division by zero", "prog.rey", 2, 14),
-    ("function", "ratio", "prog.rey", 2, 5), ("reactive", "half",
-    "prog.rey", 5, 8)]`: what went wrong and where, then how the None got
-    here. A program can act on it:
+    where it happened. So the provenance of the None `item` got above is
+    `[("error", "list index 9 out of range [-5:4]", "prog.rey", 2, 14),
+    ("function", "nth", "prog.rey", 2, 5), ("reactive", "item",
+    "prog.rey", 6, 8)]`: what went wrong and where, then how the None got
+    here. A program can act on it, where the None is allowed:
 
-        cause : [e for e in provenance(half) if e[0] == "error"]
-        print("half failed:", cause[0][1]) if cause else None
+        got : nth(items, n) ?? None
+        cause : [e for e in provenance(got) if e[0] == "error"]
+        print("nth failed:", cause[0][1]) if cause else None
 
 - What can still stop it: a startup that fails; an internal error (a
   Wasm trap, such as the engine's own stack overflowing: exit status 3);
@@ -2076,17 +2080,16 @@ types (but see None below) and no classes; types are structural.
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
   dialect): an operation that can fail
-  on values of the right types gives None there, so its type is `T |
-  None`: `/`, `//` and `%` (unless by a nonzero number written out, or
-  `%` formatting of a string written out), `<<` and `>>` (unless by a
-  count from 0 to 511 written out), and their augmented assignments
-  (`n //= k`); indexing (but not a tuple by
-  an int written out, nor a *record* by a key or index written out that
+  on values of the right types, depending on the data, gives None
+  there, so its type is `T | None`: `%` formatting (but of a format
+  written out: below); indexing (but not a tuple by
+  an int written out, nor a sequence by an index known to be in range
+  (see "Nonzero divisors"), nor a *record* by a key or index written out that
   it has: a variable bound once, to a dict or list literal, that nothing
   calls `.pop`, `.remove` or `.clear` on and that is only ever indexed or
   has a method called on it (not passed on, returned or aliased), as in
   `state = {"n": 0}` shared by closures, Starlark having no `nonlocal`),
-  `int` and `float` of a string (not one written out), `int` of a float,
+  `int` and `float` of a string (not one written out),
   `ord` (but of a one-character string written out), `chr` (but of an
   int written out), `.split` and `.rsplit` by a separator that may be
   empty (one not written out), `range` with a step that may be 0,
@@ -2100,8 +2103,10 @@ types (but see None below) and no classes; types are structural.
   types aren't known (a `%d`'s value not known yet must be a number,
   `(int, float)`), `.startswith` and `.endswith` by a prefix whose type
   isn't known, `read_file`, `getattr` without a default, `min` and `max`
-  of one sequence, and `fail`. So
-  `def f(a, b): return a / b` is `-> V | None`, and so is what calls it.
+  of one sequence that may be empty, and `fail`. So
+  `def f(xs, i): return xs[i]` is `-> V | None`, and so is what calls it.
+  An arithmetic failure isn't a None in the type: see "Nonzero
+  divisors".
   What is written out is checked instead, as a type error, since it fails
   whatever the values are: `int("zz")`, `int("12", 2)`, `float("1e")`,
   `chr(1114112)`, a `.format` whose fields the arguments can't fill or
@@ -2245,6 +2250,63 @@ types (but see None below) and no classes; types are structural.
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
   `maybe_any`), typecheck/types.rey (`ANY_SOME`), typecheck/main.rey
   (`check`).
+- **Nonzero divisors** (with contagious None, as "Fallible operations"):
+  arithmetic doesn't fail on data, as a None in the type would say, but
+  is checked or follows IEEE 754. `/` gives `+inf`, `-inf` or `nan` for
+  a division by 0 (`rt_div_ieee`; with `--starlarkcompat` it fails, as
+  Starlark's does); `math` functions give `nan` or an infinity for a
+  domain error (`math.sqrt(-1)`) and are typed (`math.sqrt(x)` is a
+  float, `math.floor(x)` an int). A shift by a negative or too large
+  count, and `int` (or `math.floor`, `math.ceil`) of an infinity or nan,
+  fail at run time, as errors, without a None in the type. The divisor
+  of `//` and of a number's `%` (and of `//=` and `%=`) must be known
+  not to be 0, a type error otherwise ("the divisor of // may be 0:
+  check it first (if d != 0: ...), or divide by a constant that isn't
+  0"). The checker knows a value isn't 0 from *facts*: a lower and upper
+  bound and whether it is nonzero, for a variable (its fact holds until
+  it is assigned), `len(xs)` (until something may change `xs`'s length:
+  a call of a method that does, or passing it on) and a field `p.x`, kept
+  with the narrowing of variables (above). A value is nonzero if it is:
+  - a nonzero number written out, or a module constant (a variable
+    assigned once at the top level, from numbers written out and other
+    constants: `TILE = 32`, `W = TILE * 4`);
+  - a value a test showed isn't 0: in the branch of `if d != 0:`, `if d
+    > 0:`, `if d:` (or the other branch of `if d == 0:`, `if not d:`), in
+    the rest of a block after `if d == 0: return ...` (or `fail`,
+    `break`, `continue`), in `... if d != 0 else ...`, `d != 0 and ...`
+    and a comprehension's or a `while`'s condition. A comparison bounds
+    a value by the other side's fact (`if n > 1:` makes `n - 1` at least
+    1);
+  - computed from such values: `-d`, `abs(d)`, `a + b` and `a - b` where
+    the bounds show it (`n + 1` of an `n >= 0`), `a * b` of nonzero ints,
+    `max(1, n)`, `min` of positive values, a conditional of two nonzero
+    values; the variable of a loop over `range(1, n)`;
+  - `len(xs)` after `if xs:` (or `if len(xs) > 0:`);
+  - a parameter of a `def` that it divides by, unassigned: then the
+    parameter's type is `NonZero[T]` (`def per(n: NonZero[int], k:
+    int) -> int`), and each call must pass a value known
+    not to be 0, or a parameter of its caller's own, which becomes
+    `NonZero` in turn ("argument 'n' of per() may be 0, and it divides
+    by it", with a note at the division). A default value must be
+    nonzero too. A `def` with a `NonZero` parameter can only be called
+    by name, not used as a value (passed, stored, returned), as its
+    callers couldn't be checked; a lambda's parameter can't be
+    `NonZero`, nor a declared `def`'s (in a `.reytx` file) unless the
+    declaration says so: `NonZero[T]` is written only as a parameter's
+    type.
+  The same facts make an index known to be in range, so not fallible:
+  `xs[0]` and `xs[-1]` of a list (or string, tuple, range) after `if
+  xs:`, `xs[2]` after `if len(xs) > 2:` (while nothing changes its
+  length; not `xs[i]` in `for i in range(len(xs))`: a fact is a pair of
+  numbers, not a bound by another value); and `min(xs)` and `max(xs)` of
+  a sequence known not to be empty. `int(x)` of an `x` whose type isn't
+  known yet is decided once it is, at the end of the module at the
+  latest: fallible of a string, not of a number (and fallible where it
+  stays unknown, in a generic `def`). Code: typecheck/facts.rey (the facts:
+  `meet`, `join`, `add`, `mul`, `compared`, `may_mutate`),
+  typecheck/infer.rey (`_fact`, `_test_facts`, `_check_divisor`,
+  `_in_range`, `_check_nonzero_calls`, `_module_consts`). Tests:
+  tests/types/contagious_nonzero.rey, err_contagious_nonzero.rey.
 - **A reactive variable's value is data**: it (a relation's member, too)
   may not hold a function (a def, a lambda, a builtin, a bound method such
   as `"x".upper`, a member of the `math`, `time` or `proto` module), nor

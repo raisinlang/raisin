@@ -26,7 +26,7 @@ def game_screen(input, sc):
     """The game: a score that counts ticks while its screen shows (not
     paused); over at 3; it ends when neither its screen nor the pause
     screen shows."""
-    score on input: (score if score else 0) + 1 if input.kind == "tick" and sc == "game" and (score if score else 0) < 3 else None
+    score on input: (score ?? 0) + 1 if input.kind == "tick" and sc == "game" and (score ?? 0) < 3 else None
     return struct(score = score ?? 0, over = (score ?? 0) >= 3, del = sc not in ("game", "pause"), new = True)
 
 def nav(s, k, over):

@@ -1,8 +1,7 @@
 Traceback (most recent call last):
   tests/extensions/none_reactive_errors.rey:35:13: in <toplevel>
-  tests/extensions/none_reactive_errors.rey:13:14: in ratio
-Error: floored division by zero
-  via function ratio at tests/extensions/none_reactive_errors.rey:13:5
+  tests/extensions/none_reactive_errors.rey:13:38: in ratio
+Error in fail: fail: division by zero
 Traceback (most recent call last):
   tests/extensions/none_reactive_errors.rey:36:14: in <toplevel>
 Error: key "zz" not in dict

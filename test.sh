@@ -83,6 +83,9 @@ tests/compile_errors.sh || fail=1
 tests/extensions.sh || fail=1
 tests/journal.sh || fail=1
 tests/snapshot.sh || fail=1
+# The scenarios of "Functional Reactive Programming" as reactive programs:
+# each must type check, and print its expected output.
+tests/frp.sh || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1

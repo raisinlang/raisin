@@ -34,10 +34,13 @@ print("last", last)
 
 # an error gives a None: the member isn't applied (one member, line_id 1; share
 # reads qty as just computed, so the update with rate 4 divides by zero)
+def per(a, b):
+    return a // b if b != 0 else fail("division by zero")
+
 rate : 1
 a line:
     id id: 1
-    share: 100 // (rate - line.qty)
+    share: per(100, rate - line.qty)
     qty: line.qty + 1 if line.qty <= rate else line.qty
 
 print("orders", order)

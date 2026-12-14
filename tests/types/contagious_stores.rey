@@ -2,16 +2,14 @@
 # checker knows every way a value may be None. These are the less obvious
 # ones.
 
-# Operations that can fail on values of the right types: shifts (unless by
-# a count written out), ord of a string that may not be one character,
-# chr, a split by a separator that may be empty, a range whose step may be
-# 0, int of a float (infinite or not a number), unpacking a list (of
-# another length), and their augmented assignments.
+# Operations that can fail on values of the right types: ord of a string
+# that may not be one character, chr, a split by a separator that may be
+# empty, a range whose step may be 0, unpacking a list (of another
+# length). An arithmetic failure isn't a None: a shift by a negative count,
+# or int of a float that is infinite or not a number, fails at run time,
+# and // and % need a divisor that isn't 0 (NonZero, below).
 def shifted(k):
-    return 1 << k
-
-def by_three(x):
-    return x << 3                    # an int written out: can't fail
+    return 1 << k                    # int: a bad count fails at run time
 
 def code(s):
     return ord(s)
@@ -23,14 +21,14 @@ def steps(n, k):
     return range(0, n, k)
 
 def rounded(x):
-    return int(x * 1.5)
+    return int(x * 1.5)              # int: an infinite x fails at run time
 
 def first_two(xs):
     a, b = list(xs)
     return a
 
 def halved(n, k):
-    n //= k
+    n //= k                          # k: NonZero (callers pass one that isn't 0)
     return n
 
 # A record (a dict or list literal bound once, as closures share state) has

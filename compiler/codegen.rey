@@ -790,7 +790,15 @@ def gen_binop(mc, fc, e):
         return if_(x, get(t), y, result = V)
     if COMPARE.get(op_) != None:
         return call("rt_bool", gen_cond(mc, fc, e))
-    return callat(mc, e["pos"], ARITH[op_], gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
+    return callat(mc, e["pos"], arith_fn(mc, op_), gen(mc, fc, e["x"]), gen(mc, fc, e["y"]))
+
+def arith_fn(mc, op_):
+    """The runtime function of binary operator op_. With contagious None, /
+    follows IEEE 754 (x / 0 is +inf, -inf or nan), as no other failure
+    could be handled by checking the divisor first."""
+    if op_ == "/" and mc != None and mc["contagious_none"]:
+        return "rt_div_ieee"
+    return ARITH[op_]
 
 def gen_cond(mc, fc, e):
     """Code leaving an i32 truth value."""
@@ -1715,13 +1723,15 @@ def gen_toplevel_def_stmt(mc, fc, s):
     code.append(gset("fv_" + name, make_func("dyn_" + name, "sig_" + name, null("Vals"), defaults)))
     return code
 
-def aug_fn(aug):
+def aug_fn(aug, mc = None):
     """The runtime function of augmented assignment `aug` ("+=", ...)."""
     op_ = aug[:-1]
-    return {"+": "rt_iadd", "|": "rt_ior"}.get(op_, ARITH.get(op_))
+    if op_ == "+" or op_ == "|":
+        return {"+": "rt_iadd", "|": "rt_ior"}[op_]
+    return arith_fn(mc, op_)
 
 def gen_augassign(mc, fc, s):
-    fn = aug_fn(s["op"])
+    fn = aug_fn(s["op"], mc)
     t = s["lhs"]
     if t["kind"] == "name":
         return gen_assign(mc, fc, t, callat(mc, s["oppos"], fn, gen_name(mc, fc, t), gen(mc, fc, s["rhs"])), s["oppos"])

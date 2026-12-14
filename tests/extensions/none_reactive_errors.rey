@@ -10,7 +10,7 @@ def show(label, v):
     print(label, repr(v), ["%s | %s | %s:%d:%d" % e for e in provenance(v)])
 
 def ratio(a, b):
-    return a // b
+    return a // b if b != 0 else fail("division by zero")
 
 def pick(xs, i):
     x, y = xs[i], xs[i + 1]

@@ -320,7 +320,7 @@ def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors, heads)
 
 def _self_field(x, f, posn):
     """x.f: a field of the member of relation x being computed."""
-    return {"kind": "dot", "x": {"kind": "name", "id": x, "pos": posn}, "name": f, "pos": posn}
+    return {"kind": "dot", "x": {"kind": "name", "id": x, "pos": posn}, "name": f, "pos": posn, "self_field": True}
 
 def _names_in(e):
     """The ids of the name nodes in expression e."""
@@ -351,7 +351,13 @@ def _subst(e, env, bound):
     k = e.get("kind")
     if k == "name":
         if e["id"] in env and not bound.get(e["id"], False):
-            return _copy(env[e["id"]])
+            r = _copy(env[e["id"]])
+            if r.get("self_field", False):
+                # (a definition of the component read in its body: where
+                # it is read, for errors there)
+                r["pos"] = e["pos"]
+                r["x"] = dict(r["x"], pos = e["pos"])
+            return r
         return dict(e)
     if k == "comp":
         out = dict(e)

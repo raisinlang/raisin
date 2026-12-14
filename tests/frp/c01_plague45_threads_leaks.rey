@@ -22,7 +22,7 @@ price : 10
 def view(price, closed):
     """The dialog's view of the price, counting its recomputations."""
     text : "price: %d" % price
-    computed on price: (computed if computed else 0) + 1
+    computed on price: (computed ?? 0) + 1
     shut on closed: closed             # (on closing: every dialog sees it)
     return struct(text = text, computed = computed ?? 0, del = shut ?? False, new = True)
 

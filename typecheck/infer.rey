@@ -32,6 +32,7 @@ load("../compiler/parser.rey", "parse_file")
 load("../compiler/ext/component.rey", "expand_components")
 load("../compiler/resolve.rey", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
 load("../compiler/spell.rey", "nearest")
+load("facts.rey", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.rey", "analyze_module")
 load("nones.rey", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.rey", "check_stmts")
@@ -207,6 +208,8 @@ def check_module(st, path, from_ctx = None):
 
     fc = {"scope": scope, "ret": None, "narrow": {}, "mod": mod, "def": None}
     declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, "")
+    if st["contagious"]:
+        _module_consts(st, scope, stmts)
     # a variable with triggers, or part of a conditional instance, may be
     # None: so its type says before anything reads it (a forward reference
     # may be inferred before the definition)
@@ -244,6 +247,8 @@ def check_module(st, path, from_ctx = None):
     if st.get("forms") != None:
         _form_outputs(st, scope, stmts, path)
     default_pending(st, -1)
+    if st["contagious"]:
+        _check_nonzero_calls(st)
     for v in st.get("optional_fields", []):
         # (a field of an implicit relation read only before ??, of a type
         # nothing told: anything, or None; not "None" alone)
@@ -518,9 +523,15 @@ def _declare_def_annotation(st, fc, b, d, cv):
     tvars = declare_tparams(inner, d["tparams"], GENERIC)
     params = to_params(inner, d["params"], _missing())
     np = _node_params(node)
+    nz = {}
     for i, p in enumerate(params):
         p["opt"] = np[i][2]
         p["kw"] = np[i][3]
+        if "nonzero" in p:
+            nz[p["name"]] = dict(actx, role = "declared NonZero")  # (callers give a value that isn't 0)
+    if nz:
+        b["nz"] = nz
+        st["nz_defs"].append(b)
     ret = to_type(inner, d["ret"]) if d["ret"] != None else _missing()
     t = fn(params, ret, {"file": cv["file"], "pos": d["pos"], "role": "declared here"})
     tail_check(inner, d["tparams"], tvars, t)
@@ -802,6 +813,8 @@ def lookup(st, fc, e):
     if k == "var":
         return b["type"]
     if k == "def":
+        if st["contagious"] and not e.get("callee", False):
+            st["nz_values"].append((b, _ctx(fc, pos, "'" + name + "' used as a value")))
         return _def_type(st, fc, b, pos)
     if k == "relation":
         # a relation reads as its list of members in an observer, and as
@@ -858,13 +871,80 @@ def _narrowable(st, fc, e):
 
 def cond_narrow(st, fc, e):
     """What test e tells about optional variables: (names -> types when it
-    holds, names -> types when it doesn't)."""
+    holds, names -> types when it doesn't); and, with contagious None, about
+    numbers (keys -> facts: _test_facts)."""
+    yes, no = _cond_narrow(st, fc, e)
+    if st["contagious"]:
+        fy, fn_ = _test_facts(st, fc, e)
+        yes = _merge(yes, fy)
+        no = _merge(no, fn_)
+    return yes, no
+
+def _merge(a, b):
+    """Narrowings a and b, both holding: a fact (a "#" key) is met with
+    the other's."""
+    out = dict(a)
+    for k, v in b.items():
+        if k.startswith("#") and k in out:
+            out[k] = meet(out[k], v)
+        else:
+            out[k] = v
+    return out
+
+def _test_facts(st, fc, e):
+    """What test e tells about numbers (facts.rey): (keys -> facts when it
+    holds, when it doesn't). A value is true if it isn't 0 (a number) or
+    empty (its length isn't 0); a comparison bounds each side that has a
+    key by the other's fact."""
+    k = e["kind"]
+    bl = _special(fc, "len")
+    if k == "name" or k == "dot" or k == "call":
+        kk = fact_key(e, bl)
+        if kk == None:
+            return {}, {}
+        yes = {kk: NONZERO}
+        no = {kk: point(0)}
+        lk = length_key(kk)
+        if lk != None:
+            yes[lk] = fact(1)
+            no[lk] = point(0)
+        else:
+            yes[kk] = fact(1)  # (a length that isn't 0)
+        return yes, no
+    if k == "unop" and e["op"] == "not":
+        yes, no = _test_facts(st, fc, e["x"])
+        return no, yes
+    if k == "binop":
+        op = e["op"]
+        if op in FLIP:
+            yes, no = {}, {}
+            for x, y, o in [(e["x"], e["y"], op), (e["y"], e["x"], FLIP[op])]:
+                kx = fact_key(x, bl)
+                if kx == None:
+                    continue
+                fy, fn_ = compared(o, _fact(st, fc, y))
+                if _int_expr(st, fc, x):
+                    fy, fn_ = as_int(fy), as_int(fn_)
+                if fy != None:
+                    yes = _merge(yes, {kx: fy})
+                if fn_ != None:
+                    no = _merge(no, {kx: fn_})
+            return yes, no
+        if op == "and" or op == "or":
+            y1, n1 = _test_facts(st, fc, e["x"])
+            y2, n2 = _test_facts(st, fc, e["y"])
+            if op == "and":
+                return _merge(y1, y2), {}
+            return {}, _merge(n1, n2)
+    return {}, {}
+
+def _cond_narrow(st, fc, e):
     k = e["kind"]
     if k == "name":
         name, t = _narrowable(st, fc, e)
         return ({name: t}, {}) if name != None else ({}, {})
     if k == "unop" and e["op"] == "not":
-        yes, no = cond_narrow(st, fc, e["x"])
+        yes, no = _cond_narrow(st, fc, e["x"])
         return no, yes
     if k == "binop":
         op = e["op"]
@@ -885,8 +965,8 @@ def cond_narrow(st, fc, e):
                     return ({name: t}, {}) if op == "!=" else ({}, {name: t})
             return {}, {}
         if op == "and" or op == "or":
-            y1, n1 = cond_narrow(st, fc, e["x"])
-            y2, n2 = cond_narrow(st, fc, e["y"])
+            y1, n1 = _cond_narrow(st, fc, e["x"])
+            y2, n2 = _cond_narrow(st, fc, e["y"])
             if op == "and":
                 y1.update(y2)
                 return y1, {}
@@ -895,10 +975,24 @@ def cond_narrow(st, fc, e):
     return {}, {}
 
 def _with(fc, more):
-    """fc's narrowings plus `more`, as a new dict."""
-    d = dict(fc["narrow"])
-    d.update(more)
-    return d
+    """fc's narrowings plus `more`, as a new dict (a fact met with what was
+    known)."""
+    return _merge(fc["narrow"], more)
+
+def _join_narrow(a, b):
+    """What holds after two branches: what holds at the end of both (a fact
+    joined with the other's)."""
+    out = {}
+    for n, t in a.items():
+        if n not in b:
+            continue
+        if n.startswith("#"):
+            j = fact_join(t, b[n])
+            if j != None:
+                out[n] = j
+        else:
+            out[n] = t
+    return out
 
 def _assigned(stmts, out):
     for s in stmts:
@@ -921,12 +1015,383 @@ def _assigned(stmts, out):
             _assigned(s["body"], out)
 
 def _forget(fc, stmts):
-    """Drop the narrowings of variables assigned in stmts."""
+    """Drop the narrowings of variables assigned in stmts (and the facts
+    about them); if stmts may change a list's length (may_mutate), the
+    facts about lengths too."""
     names = {}
     _assigned(stmts, names)
     for n in names:
-        if n in fc["narrow"]:
-            fc["narrow"].pop(n)
+        _forget_name(fc, n)
+    if may_mutate(stmts):
+        _forget_lengths(fc)
+
+def _forget_name(fc, n):
+    if n in fc["narrow"]:
+        fc["narrow"].pop(n)
+    for k in [k for k in fc["narrow"].keys() if k.startswith("#") and mentions(k, n)]:
+        fc["narrow"].pop(k)
+
+def _forget_lengths(fc):
+    for k in [k for k in fc["narrow"].keys() if k.startswith("#len(")]:
+        fc["narrow"].pop(k)
+
+# ---------------------------------------------------------------- facts
+# With contagious None, x // d and x % d need a d that can't be 0: a
+# nonzero constant, a value a test showed isn't 0 (if d != 0: ...), or a
+# parameter whose callers must pass one (NonZero). facts.rey says what a
+# fact is; here they are found.
+
+def _fact(st, fc, e):
+    """What is known of the value of number expression e, or None."""
+    k = e["kind"]
+    if k == "int" or k == "float":
+        return point(_number(e))
+    if k == "unop":
+        if e["op"] == "-":
+            return neg(_fact(st, fc, e["x"]))
+        if e["op"] == "+":
+            return _fact(st, fc, e["x"])
+        return None
+    if k == "binop":
+        op = e["op"]
+        if op == "+":
+            return add(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]))
+        if op == "-":
+            return sub(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]))
+        if op == "*":
+            return mul(_fact(st, fc, e["x"]), _fact(st, fc, e["y"]), _int_expr(st, fc, e["x"]) and _int_expr(st, fc, e["y"]))
+        return None
+    if k == "cond":
+        return fact_join(_fact(st, fc, e["then"]), _fact(st, fc, e["else_"]))
+    if k == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] in ["abs", "max", "min"] and _special(fc, e["fn"]["id"]):
+        args = e["args"]
+        if len([a for a in args if a["name"] != None or a["star"] != ""]) > 0 or len(args) == 0:
+            return None
+        n = e["fn"]["id"]
+        if n == "abs":
+            return abs_(_fact(st, fc, args[0]["value"])) if len(args) == 1 else None
+        if len(args) < 2:
+            return None  # (of a sequence)
+        f = _fact(st, fc, args[0]["value"])
+        for a in args[1:]:
+            g = _fact(st, fc, a["value"])
+            f = max_(f, g) if n == "max" else min_(f, g)
+        return f
+    kk = fact_key(e, _special(fc, "len"))
+    if kk == None:
+        return None
+    f = fc["narrow"].get(kk)
+    base = None
+    if kk.startswith("#len("):
+        base = NONNEG
+    elif k == "name":
+        b = _find(fc["scope"], e["id"])
+        if b != None and b["kind"] == "var":
+            if b.get("const_fact") != None:
+                base = b["const_fact"]
+            elif _nonzero_param(fc, e["id"]):
+                base = NONZERO
+    return meet(f, base)
+
+def _number(e):
+    """The value of a number literal (a float's is its text)."""
+    v = e["val"]
+    return float(v) if e["kind"] == "float" and type(v) == "string" else v
+
+def _int_expr(st, fc, e):
+    """Is e surely an int (a product of nonzero ints is nonzero; one of
+    floats may underflow to 0)?"""
+    k = e["kind"]
+    if k == "int":
+        return True
+    if k == "unop" and e["op"] in ["-", "+"]:
+        return _int_expr(st, fc, e["x"])
+    if k == "binop" and e["op"] in ["+", "-", "*", "//", "%"]:
+        return _int_expr(st, fc, e["x"]) and _int_expr(st, fc, e["y"])
+    if k == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] == "len" and _special(fc, "len"):
+        return True
+    if k == "name":
+        b = _find(fc["scope"], e["id"])
+        if b != None and b["kind"] == "var":
+            t = resolve(b["type"])
+            if is_con(t, "opt"):
+                t = resolve(t["args"][0])
+            return is_con(t, "int")
+    return False
+
+def _length_at_least(st, fc, x, n):
+    """Is len(x) known to be at least n (facts.rey)?"""
+    f = _fact(st, fc, {"kind": "call", "fn": {"kind": "name", "id": "len", "pos": x["pos"]}, "args": [{"name": None, "star": "", "value": x}], "pos": x["pos"]})
+    return f != None and f["lo"] != None and (f["lo"] > n - 1 if f["los"] else f["lo"] >= n)
+
+def _in_range(st, fc, e, ct):
+    """Is index e (x[i]) known to be in range: x a sequence (not a dict)
+    whose length is known to be more than i, or at least -i for an i
+    below 0?"""
+    h = resolve(ct)
+    if not (is_con(h, "list") or is_con(h, "str") or is_con(h, "bytes") or is_con(h, "vtuple") or is_con(h, "range")):
+        return False
+    fi = _fact(st, fc, e["i"])
+    if fi == None or fi["lo"] == None or fi["hi"] == None:
+        return False
+    if fi["lo"] >= 0:
+        return _length_at_least(st, fc, e["x"], fi["hi"] + 1)
+    if fi["hi"] < 0:
+        return fi["lo"] == fi["hi"] and _length_at_least(st, fc, e["x"], -fi["lo"])
+    return False
+
+def _numeric_left(t):
+    """Is t, the left operand of %, a number's type (else % may format)?"""
+    h = resolve(t)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    return is_con(h, "int") or is_con(h, "float") or (h["k"] == "var" and (h["num"] or _among_numbers(h)))
+
+def _range_fact(st, fc, target, it):
+    """For a loop over range(n) or range(a, b): the loop variable is at
+    least 0, or a."""
+    if not st["contagious"] or target["kind"] != "name" or it["kind"] != "call" or it["fn"]["kind"] != "name" or it["fn"]["id"] != "range" or not _special(fc, "range"):
+        return
+    args = it["args"]
+    if len([a for a in args if a["name"] != None or a["star"] != ""]) > 0:
+        return
+    if len(args) == 1:
+        f = NONNEG
+    elif len(args) == 2:
+        a = _fact(st, fc, args[0]["value"])
+        f = fact(a["lo"], a["los"]) if a != None and a["lo"] != None else None
+    else:
+        return
+    if f != None:
+        fc["narrow"]["#" + target["id"]] = f
+
+def _own_param(fc, name):
+    """The binding of name if it is a parameter of the def fc is in (not a
+    lambda, nor a def inferred where it stands), not starred, and never
+    assigned in its body; else None."""
+    d = fc.get("def")
+    if d == None or d.get("as_value", False) or d.get("kind") != "def" or d.get("node") == None or d["node"]["kind"] != "def" or d.get("locals") == None:
+        return None
+    b = _find(fc["scope"], name)
+    own = d["locals"]["vars"].get(name)
+    if b == None or own == None or not b.get("param", False) or b["pos"] != own["pos"]:
+        return None
+    for p in d["node"]["params"]:
+        if p["name"] == name and p["star"] != "":
+            return None
+    if "assigned" not in d:
+        names = {}
+        _assigned(d["node"]["body"], names)
+        d["assigned"] = names
+    if name in d["assigned"]:
+        return None
+    return b
+
+def _nonzero_param(fc, name):
+    """Is name a parameter of the def fc is in that its callers must give a
+    nonzero value (NonZero)?"""
+    d = fc.get("def")
+    return d != None and name in (d.get("nz") or {}) and _own_param(fc, name) != None
+
+def _check_divisor(st, fc, y, yt, op):
+    """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
+    not to be, or it is a parameter, which callers must then give a
+    nonzero value (NonZero: _check_nonzero_calls)."""
+    if nonzero(_fact(st, fc, y)):
+        return
+    h = resolve(yt)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    if h["k"] == "con" and h["name"] not in ["int", "float", "bool"]:
+        return  # (no number: the operator's own error, if any)
+    ctx = _ctx(fc, y["pos"], "divisor of " + op)
+    if y["kind"] == "name" and _own_param(fc, y["id"]) != None:
+        d = fc["def"]
+        if d.get("declared") != None:
+            report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +
+                            "] (its callers must pass a value that isn't 0), or check it first (if " + y["id"] + " != 0: ...)")
+            return
+        nz = d.get("nz") or {}
+        nz[y["id"]] = ctx
+        d["nz"] = nz
+        st["nz_defs"].append(d)
+        return
+    if y["kind"] == "name" or y["kind"] == "dot":
+        how = "check it first (if " + _dotted(y) + " != 0: ...)"
+    elif y["kind"] == "call" and fact_key(y, _special(fc, "len")) != None:
+        how = "check that it isn't empty first (if " + _dotted(y["args"][0]["value"]) + ": ...)"
+    else:
+        how = "name it and check it first (d = ...; if d != 0: ...)"
+    h = resolve(yt)
+    it = " (it is " + show(h) + ")" if h["k"] != "var" else ""
+    report(st, ctx, "the divisor of " + op + " may be 0" + it + ": " + how + ", or divide by a constant that isn't 0")
+
+def _dotted(e):
+    if e["kind"] == "name":
+        return e["id"]
+    return _dotted(e["x"]) + "." + e["name"]
+
+def _record_call(st, fc, e):
+    """A call of a def by name (e): what is known of each argument it gets
+    a value for, to check against the def's NonZero parameters once all
+    are known (_check_nonzero_calls)."""
+    b = _find(fc["scope"], e["fn"]["id"])
+    if b != None and b["kind"] == "alias":
+        b = b["to"]
+    if b == None or b["kind"] != "def" or b.get("as_value", False):
+        return
+    params = _node_params(b["node"])
+    positional = [p for p in params if p[1] == "" and not p[3]]
+    name = e["fn"]["id"]
+    given = {}
+    out = []
+    i = 0
+    starred = False
+    for a in e["args"]:
+        if a["star"] != "":
+            starred = True
+            continue
+        if a["name"] == None:
+            if i >= len(positional):
+                continue
+            pname = positional[i][0]
+            i += 1
+        else:
+            pname = a["name"]
+        given[pname] = True
+        x = a["value"]
+        cp = x["id"] if x["kind"] == "name" and _own_param(fc, x["id"]) != None else None
+        out.append((pname, nonzero(_fact(st, fc, x)), cp, _ctx(fc, x["pos"], "argument '" + pname + "' of " + name + "()")))
+    if starred:
+        for p in params:
+            if p[1] == "" and p[0] not in given:
+                out.append((p[0], False, None, _ctx(fc, e["pos"], "argument '" + p[0] + "' of " + name + "()")))
+    st["nz_calls"].append({"def": b, "args": out, "caller": fc.get("def")})
+
+def _check_nonzero_calls(st):
+    """Each call of a def with NonZero parameters must give each a value
+    known not to be 0, or a parameter of its own, which then becomes
+    NonZero too (until nothing changes); a default value must be one too,
+    and such a def can only be called by name, not used as a value."""
+    calls = st["nz_calls"]
+    for _ in range(len(calls) + 1):
+        changed = False
+        for c in calls:
+            nz = c["def"].get("nz") or {}
+            d = c["caller"]
+            for pname, ok, cp, ctx in c["args"]:
+                if pname in nz and not ok and cp != None and d.get("declared") == None:
+                    dn = d.get("nz") or {}
+                    if cp not in dn:
+                        dn[cp] = ctx
+                        d["nz"] = dn
+                        st["nz_defs"].append(d)
+                        changed = True
+        if not changed:
+            break
+    seen = {}
+    for c in calls:
+        nz = c["def"].get("nz") or {}
+        d = c["caller"]
+        for pname, ok, cp, ctx in c["args"]:
+            if pname not in nz or ok or (cp != None and cp in (d.get("nz") or {})):
+                continue
+            key = str(ctx.get("file")) + str(ctx.get("pos"))
+            if key in seen:
+                continue
+            seen[key] = True
+            msg = "argument '" + pname + "' of " + c["def"]["name"] + "() may be 0, and it divides by it: pass a value that isn't 0 " + \
+                  "(check it first: if x != 0: ...)"
+            if cp != None:
+                msg += ", or declare parameter '" + cp + "' NonZero"
+            where = nz[pname]
+            note = "'" + pname + "' is declared NonZero here" if where.get("role") == "declared NonZero" else "'" + pname + "' is a divisor here"
+            report(st, ctx, msg, [note_at(where, note)])
+    for d in st["nz_defs"]:
+        nz = d.get("nz") or {}
+        for p in d["node"]["params"]:
+            if p["name"] in nz and p["default"] != None:
+                dfc = {"scope": d["scope"], "narrow": {}, "def": None, "mod": d["scope"]["mod"]}
+                if not nonzero(_fact(st, dfc, p["default"])):
+                    key = str(d["scope"]["mod"]["path"]) + str(p["default"]["pos"])
+                    if key not in seen:
+                        seen[key] = True
+                        report(st, _ctx(dfc, p["default"]["pos"], "default value of parameter '" + p["name"] + "'"),
+                               "the default value of parameter '" + p["name"] + "' may be 0, and " + d["name"] + "() divides by it: give it a default that isn't 0")
+    for b, ctx in st["nz_values"]:
+        nz = b.get("nz") or {}
+        if nz:
+            names = sorted(nz.keys())
+            report(st, ctx, b["name"] + "() divides by its parameter '" + names[0] + "', which its callers must give a value that isn't 0 (NonZero): " +
+                            "it can only be called by name, not used as a value; or check '" + names[0] + "' inside " + b["name"] + "() (if " + names[0] + " != 0: ...)")
+    st["nz_calls"] = []
+    st["nz_values"] = []
+
+def _module_consts(st, scope, stmts):
+    """The facts of the module's constants: each variable assigned once, at
+    the top level, a number computed from numbers written out and other
+    constants (TILE = 32, W = TILE * 4)."""
+    counts = {}
+    _count_assigned(stmts, counts)
+    env = {}
+    for s in stmts:
+        if s["kind"] != "assign" or s["op"] != "=" or s["lhs"]["kind"] != "name":
+            continue
+        name = s["lhs"]["id"]
+        if counts.get(name, 0) != 1:
+            continue
+        v = _const_value(s["rhs"], env)
+        if v == None:
+            continue
+        env[name] = v
+        b = scope["vars"].get(name)
+        if b != None and b["kind"] == "var":
+            b["const_fact"] = point(v)
+
+def _count_assigned(stmts, counts):
+    for s in stmts:
+        k = s["kind"]
+        names = []
+        if k == "assign":
+            _targets(s["lhs"], names)
+        elif k == "for":
+            _targets(s["target"], names)
+        for n in names:
+            counts[n["id"]] = counts.get(n["id"], 0) + 1
+        if k == "if":
+            _count_assigned(s["body"], counts)
+            _count_assigned(s["else_"], counts)
+        elif k == "for" or k == "while":
+            _count_assigned(s["body"], counts)
+
+def _const_value(e, env):
+    """The number constant expression e computes, or None."""
+    k = e["kind"]
+    if k == "int" or k == "float":
+        return _number(e)
+    if k == "name":
+        return env.get(e["id"])
+    if k == "unop" and e["op"] in ["-", "+"]:
+        v = _const_value(e["x"], env)
+        if v == None:
+            return None
+        return -v if e["op"] == "-" else v
+    if k == "binop" and e["op"] in ["+", "-", "*", "//", "%"]:
+        a = _const_value(e["x"], env)
+        b = _const_value(e["y"], env)
+        if a == None or b == None:
+            return None
+        op = e["op"]
+        if op == "+":
+            return a + b
+        if op == "-":
+            return a - b
+        if op == "*":
+            return a * b
+        if b == 0:
+            return None
+        return a // b if op == "//" else a % b
+    return None
 
 # ---------------------------------------------------------------- statements
 
@@ -1118,6 +1583,11 @@ def _not_none(st, fc, t, pos, what):
     return s if s != None else t
 
 def infer_stmt(st, fc, s):
+    _infer_stmt(st, fc, s)
+    if st["contagious"] and s["kind"] in ["expr", "assign", "return"] and may_mutate(s):
+        _forget_lengths(fc)  # (what a call may have mutated: facts.rey)
+
+def _infer_stmt(st, fc, s):
     k = s["kind"]
     if k == "expr":
         if fc["def"] == None and fc["scope"]["level"] == 0:
@@ -1162,7 +1632,7 @@ def infer_stmt(st, fc, s):
         elif _exits(s["else_"]) and not _exits(s["body"]):
             fc["narrow"] = after_body
         else:
-            fc["narrow"] = {n: t for n, t in after_body.items() if n in after_else}
+            fc["narrow"] = _join_narrow(after_body, after_else)
     elif k == "for":
         it = _not_none(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], "what for iterates over")
         if st["contagious"] and is_con(resolve(it), "Any"):
@@ -1173,6 +1643,7 @@ def infer_stmt(st, fc, s):
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
         assign_target(st, fc, s["target"], elem, "loop variable")
+        _range_fact(st, fc, s["target"], s["iter"])
         infer_block(st, fc, s["body"])
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
@@ -1182,7 +1653,7 @@ def infer_stmt(st, fc, s):
         _forget(fc, s["body"])
         _not_none(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"], "the condition of while")
         yes, _ = cond_narrow(st, fc, s["test"])
-        fc["narrow"].update(yes)
+        fc["narrow"] = _merge(fc["narrow"], yes)
         infer_block(st, fc, s["body"])
         fc["narrow"] = dict(saved)
         _forget(fc, s["body"])
@@ -1218,6 +1689,7 @@ def _infer_as_value(st, fc, b):
         _declare(inner, name, {"kind": "var", "type": local, "pos": pnode["pos"], "param": True})
     b["type"] = fn(params, ifc["ret"], _ctx(fc, node["namepos"], "definition of " + node["name"]))
     b["state"] = "done"
+    b["as_value"] = True  # (its callers aren't followed: no NonZero parameters)
     b["locals"] = inner
     declare_scope(st, ifc, node["body"], new_conv(st, "", {}, 0), {}, {}, node["name"])
     infer_block(st, ifc, node["body"])
@@ -1230,7 +1702,10 @@ def _infer_assign(st, fc, s):
     lhs = s["lhs"]
     if op == "=":
         t = infer_expr(st, fc, s["rhs"])
+        f = _fact(st, fc, s["rhs"]) if st["contagious"] and lhs["kind"] == "name" else None
         assign_target(st, fc, lhs, t, "assignment", s["rhs"])
+        if f != None:
+            fc["narrow"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
     # augmented: x op= y is x = x op y
     lt = infer_expr(st, fc, lhs)
@@ -1239,10 +1714,18 @@ def _infer_assign(st, fc, s):
     bop = op[:-1]
     ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
-    if st["contagious"] and _fallible_op({"op": bop, "x": lhs, "y": s["rhs"]}):
+    if st["contagious"] and _fallible_op(st, {"op": bop, "x": lhs, "y": s["rhs"]}, lt):
         res = mk_opt(res)  # (x //= y: as x // y)
+    f = None
+    if st["contagious"]:
+        if bop == "//" or (bop == "%" and _numeric_left(lt)):
+            _check_divisor(st, fc, s["rhs"], rt, op)
+        if lhs["kind"] == "name" and bop in ["+", "-", "*"]:
+            f = _fact(st, fc, {"kind": "binop", "op": bop, "x": lhs, "y": s["rhs"], "pos": s["pos"]})
     if lhs["kind"] in ["name", "index", "dot"]:
         assign_target(st, fc, lhs, res, "result of " + op)
+    if f != None:
+        fc["narrow"]["#" + lhs["id"]] = f
 
 def _widen_elements(st, ct, t):
     """With contagious None: t, a value that may be None, stored as an
@@ -1298,8 +1781,7 @@ def assign_target(st, fc, target, t, what, value = None):
             return  # a def's name, or not declared: the compiler's error
         role = what + " to '" + name + "'" if what != "loop variable" else "loop variable '" + name + "'"
         ctx = _ctx(fc, pos, role)
-        if name in fc["narrow"]:
-            fc["narrow"].pop(name)
+        _forget_name(fc, name)
         if name == "_" and st.get("repl", False) and fc["def"] == None and fc["scope"]["level"] == 0:
             # the REPL's last value: each input gives it a new type
             b["type"] = t
@@ -1829,8 +2311,9 @@ def infer_expr(st, fc, e):
         ctx = _ctx(fc, pos, "indexing")
         add_pred(st, pred("getitem", ct, [it, res], ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None), ctx)
         # (with contagious None, a missing index or key gives None; but not
-        # a record's: _record_entry)
-        return mk_opt(res) if st["contagious"] and not _record_entry(fc, e) else res
+        # a record's: _record_entry; nor an index known to be in range of
+        # a sequence: _in_range)
+        return mk_opt(res) if st["contagious"] and not _record_entry(fc, e) and not _in_range(st, fc, e, ct) else res
     if k == "slice":
         ct = infer_expr(st, fc, e["x"])
         for part in ["lo", "hi", "step"]:
@@ -2061,9 +2544,11 @@ def _infer_binop(st, fc, e):
         a = sa if sa != None else a
         b = sb if sb != None else b
     t = _infer_binop_on(st, fc, e, a, b)
+    if st["contagious"] and (op == "//" or (op == "%" and e["x"]["kind"] != "string" and (_numeric_left(a) or e["y"]["kind"] in ["int", "float"]))):
+        _check_divisor(st, fc, e["y"], b, op)
     # (a format written out: checked against the values, _percent_check)
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
-    if maybe or (st["contagious"] and (_fallible_op(e) or pct)):
+    if maybe or (st["contagious"] and (_fallible_op(st, e, a) or pct)):
         return mk_opt(t)
     if st["contagious"] and op == "%" and _formats(e["x"]):
         # formatting with values that may have a None inside (in a tuple or
@@ -2220,24 +2705,29 @@ def _formats(x):
 
 COMPARISONS = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": True, "in": True, "not in": True}
 
-def _fallible_op(e):
-    """Can binary operation e fail on operands of the right types (and so,
-    with contagious None, give None)? Division and remainder, unless by a
-    nonzero number written out; `%` formatting with a string written out
-    is taken to be right; shifts, unless by a count from 0 to 511 written
-    out."""
-    op = e["op"]
-    y = e["y"]
-    if op == "<<" or op == ">>":
-        # by a negative count, or one too large
-        return not (y["kind"] == "int" and y["val"] >= 0 and y["val"] < 512)
-    if op != "/" and op != "//" and op != "%":
+def _fallible_op(st, e, a):
+    """Can binary operation e (a: its left operand's type) fail on operands of the right types (and so,
+    with contagious None, give None)? Only `%` formatting with a format
+    not written out (one that is is checked against its values). An
+    arithmetic failure isn't a None in the type: / is IEEE 754's (x / 0 is
+    an infinity or nan), // and % need a divisor that isn't 0 (nonzero
+    facts: _check_divisor), and a shift by a negative or too large count
+    fails at run time."""
+    if e["op"] != "%" or e["x"]["kind"] == "string":
         return False
-    if (y["kind"] == "int" or y["kind"] == "float") and y["val"] != 0:
-        return False
-    if op == "%" and e["x"]["kind"] == "string":
-        return False
-    return True
+    if e["y"]["kind"] in ["int", "float"]:
+        return False  # (by a number written out: taken to be a modulo)
+    h = resolve(a)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    # (a number's % is no formatting; one of a type not known yet may be)
+    return not (is_con(h, "int") or is_con(h, "float") or (h["k"] == "var" and (h["num"] or _among_numbers(h))))
+
+def _among_numbers(v):
+    for q in v["preds"]:
+        if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float"]]) == 0:
+            return True
+    return False
 
 def _infer_binop_on(st, fc, e, a, b):
     op = e["op"]
@@ -2284,8 +2774,7 @@ def _infer_comp(st, fc, e):
             _targets(c["target"], names)
             for n in names:
                 _declare(inner, n["id"], {"kind": "var", "type": _fresh(st, fc), "pos": n["pos"]})
-                if n["id"] in cfc["narrow"]:
-                    cfc["narrow"].pop(n["id"])
+                _forget_name(cfc, n["id"])
     first = True
     for c in e["clauses"]:
         if c["kind"] == "for":
@@ -2298,10 +2787,11 @@ def _infer_comp(st, fc, e):
             ctx = _ctx(fc, c["iter"]["pos"], "comprehension over it")
             add_pred(st, pred("iter", it, [elem], ctx), ctx)
             assign_target(st, cfc, c["target"], elem, "loop variable")
+            _range_fact(st, cfc, c["target"], c["iter"])
         else:
             _not_none(st, cfc, infer_expr(st, cfc, c["test"]), c["test"]["pos"], "the condition of a comprehension")
             yes, _ = cond_narrow(st, cfc, c["test"])
-            cfc["narrow"].update(yes)
+            cfc["narrow"] = _merge(cfc["narrow"], yes)
     if e["comp"] == "dict":
         kt = infer_expr(st, cfc, e["body"][0])
         vt = infer_expr(st, cfc, e["body"][1])
@@ -2479,8 +2969,12 @@ def infer_call(st, fc, e):
                 return t
         ft = attr_type(st, rt, name, _ctx(fc, f["pos"], "." + name + " is used here"), fc["scope"]["level"])
     else:
+        if f["kind"] == "name":
+            f["callee"] = True  # (a def called, not used as a value: lookup)
         ft = infer_expr(st, fc, f)
     args = [{"name": a["name"], "star": a["star"], "type": infer_expr(st, fc, a["value"]), "pos": a["value"]["pos"], "x": a["value"]} for a in e["args"]]
+    if st["contagious"] and f["kind"] == "name":
+        _record_call(st, fc, e)
     maybe = False
     if st["contagious"]:
         # an argument that may be None makes the result of a builtin None
@@ -2561,7 +3055,16 @@ def infer_call(st, fc, e):
             # (*args, **kwargs: how many there are, and what names, isn't
             # checked; a call that doesn't fit fails, and gives None)
             maybe = True
-    if maybe or (st["contagious"] and (_fallible_call(st, e, args) or pb_fails)):
+    fails = st["contagious"] and _fallible_call(st, e, args)
+    if fails == "later" and not maybe and not pb_fails:
+        # int(x) or float(x) of an x whose type isn't known yet: None if it
+        # turns out to be a string (decided where x's def is generalized:
+        # default_pending, which may make it a number first)
+        r = _fresh(st, fc)
+        st["nconv"] = st.get("nconv", 0) + 1
+        st["later_conv"].append({"x": args[0]["type"], "t": t, "r": r, "ctx": _ctx(fc, pos, "conversion of what may be a string"), "n": st["nconv"]})
+        return r
+    if maybe or fails == True or pb_fails:
         t = mk_opt(t)
     return t
 
@@ -2825,8 +3328,14 @@ def _fallible_call(st, e, args):
             return True
         if len(args) == 0 or e["args"][0]["value"]["kind"] in ["string", "int", "float"]:
             return False
+        # (int of a float that is infinite or nan fails at run time: an
+        # arithmetic failure, not a None in the type)
         t = resolve(args[0]["type"])
-        return not (is_con(t, "int") or (is_con(t, "float") and n == "float"))
+        if is_con(t, "opt"):
+            t = resolve(t["args"][0])
+        if t["k"] == "var" and not t["rigid"] and t["lit"] == None:
+            return "later" if not (t["num"] or _among_numbers(t)) else False
+        return not (is_con(t, "int") or is_con(t, "float") or is_con(t, "bool"))
     if n == "ord":
         # of a string that isn't one character
         return not (first != None and first["kind"] == "string" and len(first["val"]) == 1)
@@ -3084,7 +3593,8 @@ def _sp_minmax(st, fc, e):
     if st["contagious"]:
         # of one sequence, which may be empty; a None among the values
         # (inside one too), or returned by key, gives None
-        lift = len(pos_args) == 1
+        # (not one known not to be empty: facts.rey)
+        lift = len(pos_args) == 1 and not (not stars and _length_at_least(st, fc, pos_args[0]["value"], 1))
         found, unknown = _inner_nones(st, t)
         if found:
             t = _without_nones(t)
