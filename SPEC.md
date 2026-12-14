@@ -155,47 +155,32 @@ The types are Starlark's. Unless the program is compiled with
 
 ### Operator precedence
 
-Raisin parses expressions with Starlark's grammar and precedence, and
-`??` is added at the lowest binary level. The type checker then rejects
-any expression that mixes two operators without parentheses where
-programmers don't agree (or likely don't remember) on how the mix reads.
-The model is Jeff Walker's
-[intransitive precedence](https://blog.adamant-lang.org/2019/operator-precedence/).
-Every expression the checker accepts parses as it would in Starlark. The
-checker only refuses some of them.
+Raisin parses expressions with Starlark's grammar and precedence,
+but then rejects expressions whose precedence is not obvious.
 
-The binary operators fall into groups:
+Precedence is obvious with any of:
+* grouping using parentheses and their ilk, or
+* an operator binding more tightly than a neighborind operator, or
+* operators that chain, and bind equally tightly,
+in which case the terms evaluate left to right.
 
-| group | operators | chains with itself |
-| --- | --- | --- |
-| coalesce | `??` | yes, from the left |
-| or | `or` | yes |
-| and | `and` | yes |
-| compare | `==` `!=` `<` `>` `<=` `>=` `in` `not in` `is` `is not` | no |
-| bitor | `\|` | yes |
-| bitxor | `^` | yes |
-| bitand | `&` | yes |
-| shift | `<<` `>>` | no |
-| add | `+` `-` | yes |
-| mul | `*` | yes |
-| div | `/` `//` | no |
-| mod | `%` | no |
+The only operators that chain in raisin are:
+* `+` and `-` with each other,
+* and each of these only with itself: `or` `and` `*` `&` `|`, `^`, `??`
 
-"Binds more tightly" is a relation between groups. It is declared by the
-chains below and is **not transitive**: in each chain, every set of
-groups binds less tightly than every set after it, and the relation holds
-nowhere else.
+There are only a handful of rules for operators that bind more tightly than others,
+and those are **not transitive**. That is, if X binds more tightly than Y,
+and Y more tightly than Z, that does not mean X binds more tightly Z.
 
-    or  <  and  <  not                    (prefix not)
-    {or, and}  <  compare
-    compare  <  add  <  {mul, div, mod}
-    {bitor, bitxor}  <  {bitand, shift}
+These are the only relative precedence rules:
+* `*` `/` `//` `%` are higher precedence than `+` `-`; all are higher than comparison operators
+* `not` is higher precedence than `and`; both are higher than `or`
+* comparison operators are higher precedence than `and` `or`
+* `&` `>>` `<<` are higher precedence than `|` `^`
 
-An operand of a binary operator may be an unparenthesized expression of
-another operator only if that operator's group binds more tightly by
-this relation. An operand may be an expression of the same group only if
-the group chains with itself. So:
+* the comparison operators: `==` `!=` `<` `>` `<=` `>=` `in` `not in` `is` `is not`
 
+Examples:
     a + b * c          # ok: mul binds more tightly than add
     a - b + c          # ok: add chains with itself, from the left
     x + 1 < y          # ok
@@ -203,20 +188,15 @@ the group chains with itself. So:
     not a and b or c   # ok
     a | b << 4         # ok
 
-    a & b == c         # error: bitand and compare are unrelated
-    a and x + y        # error: and < compare < add does not give and < add
-    x / y * z          # error: div and mul are unrelated
-    a / b / c          # error: div doesn't chain
-    a < b == c         # error (already a syntax error in Starlark)
-    not a == b         # error: not and compare are unrelated
-    1 << n - 1         # error: shift and add are unrelated
+    a & b == c         # error: no relative precedence
+    a and x + y        # error
+    x / y * z          # error
+    a < b == c         # error
+    not a == b         # error
+    1 << n - 1         # error
     x ?? 0 + 1         # error: ?? is related to nothing
     a ?? b or c        # error
-
-`??` is related to no other operator, so `(x ?? 0) + 1` and
-`x ?? (0 + 1)` both need their parentheses. The prefix operators `-`,
-`+` and `~` always apply to a single term, so they never need
-parentheses. Prefix `not` is placed by the first chain.
+    a / b / c          # error: div doesn't chain
 
 **Spacing.** Where operators are mixed, the spacing must not contradict
 the grouping. An operator's *width* is the number of spaces or tabs on
@@ -233,6 +213,8 @@ An operator with a line break, comment or backslash continuation on
 either side has no width and is not checked. Neither is a prefix operator
 that directly follows another operator (`a * -b`).
 
+TODO improve from here down
+
 ### The coalescing operator `??`
 
     CoalesceExpr = Test '??' Test .
@@ -241,10 +223,10 @@ that directly follows another operator (`a * -b`).
 is the value. Otherwise the value is `x`, and `y` is not evaluated. Only
 None is replaced: `0 ?? 1` is `0`, and `"" ?? "a"` is `""`.
 
-`??` binds less tightly than every other binary operator, `or` included,
-and more tightly than the conditional expression and `lambda`. It groups
-from the left, so `a ?? b ?? c` gives the first operand that isn't None
-(or `c`). With contagious None, `??` is how a program ends a contagion:
+`??` more tightly than the conditional expression and `lambda`, but needs
+parenthese to disambiguate its precedence relative to most other operators.
+It groups from the left, so `a ?? b ?? c` gives the first operand that isn't
+None (or `c`). With contagious None, `??` is how a program ends a contagion:
 `(x.price * qty) ?? 0`, `[v for v in xs] ?? []`, `if ready ?? False:`.
 
 `??` exists in every program, with contagious None or without. There is

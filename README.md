@@ -2,10 +2,25 @@
 
 A self-hosting [Starlark](https://starlark-lang.org/) → WebAssembly (WasmGC) compiler, written in Starlark.
 
-Also: an attempt to make programming better overall! There is relatively little human-written documentation, more to come:
+Also: an attempt to make programming better overall! Features on top of Starlark:
+* first class reactivity
+* full type inference with row polymorphism
+* type safe contagious None with provenance
+* unambiguous operator precedence
+* transparent persistence and event sourcing
+* a light django-esque web framework
+
+The web repl has amenities:
+* local storage for persistence
+* tab completion
+* you can change code on previous lines
+
+Still working on documentation written by humans for humans:
+
 * [INTRODUCTION](INTRODUCTION.md)
-* [SPEC](SPEC.md): the language's differences from Starlark, in the style of the Starlark spec
-* [Operator PRECEDENCE](PRECEDENCE.md)
+* [SPEC](SPEC.md): raisin's differences from Starlark
+
+See the bottom of the page for links to generated documentation.
 
 **[▶ Try the REPL in your browser](https://raisinlang.github.io/raisin/)**: the
 compiler, compiled to Wasm by itself, runs in the page and compiles each
@@ -25,25 +40,15 @@ at the top of the checkout:
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
     bin/raisinserve examples/order/order.rey             # a reactive program as a web site: http://localhost:8080/
     bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
-        --grpc=localhost:50061 examples/grpc/prices.rey  # ... or a gRPC server (and client: EXTENSIONS.md, "gRPC")
+        --grpc=localhost:50061 examples/grpc/prices.rey  # ... or a gRPC client and server
 
     ./test.sh                                            # build and test everything
 
 A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.
 
-For a lot of text, see Claude's [NOTES as it goes along](NOTES.md) and its
-[attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its [comparison to Sodium FRP and other reactive platforms](https://github.com/raisinlang/raisin/blob/main/tests/frp/ANALYSIS.md).
+For a lot more detail, see Claude's [NOTES as it goes along](NOTES.md) and its
+[attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its
+[comparison to Sodium FRP and other reactive platforms](https://github.com/raisinlang/raisin/blob/main/tests/frp/ANALYSIS.md).
 
-Here's the summary of language features on top of starlark:
-* first class reactivity
-* full type inference with row polymorphism
-* type safe contagious None with provenance
-* unambiguous operator precedence
-* transparent persistence and event sourcing
-* basic templating and a simple web framework
 
-The web repl has amenities:
-* local storage for persistence
-* tab completion
-* editing any line
