@@ -2137,6 +2137,11 @@ def _infer_reactive(st, fc, s):
         rfc["narrow"] = _with(rfc, yes)
     if s.get("when") != None:
         infer_expr(st, rfc, s["when"])
+    if not s.get("relation", False) and s["value"].get("block", False) and b != None and b["kind"] == "var":
+        # a lone struct block: what it reads of itself (`x.count`, or
+        # `count` by name) is its fields, before a field's use could say
+        # otherwise (count is a str method: x would be taken for a str)
+        _shape_self(st, fc, s, own if own != None else b["type"])
     t = infer_expr(st, rfc, s["value"])
     if s.get("spread") != None:
         # `name : *list`: name is an element of the list, None until one
@@ -2167,6 +2172,22 @@ def _infer_reactive(st, fc, s):
         flow_report(st, t, mk_opt(own), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         t = mk_opt(own)  # None until a trigger fires
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+
+def _shape_self(st, fc, s, t):
+    """Make t, the type lone struct block s reads itself as, a struct with
+    the block's fields (and maybe more: its id), if s reads itself and t
+    isn't known to be something else."""
+    h = head(st, t)
+    if h["k"] != "var" and h["k"] != "rec":
+        return
+    names = [a["name"] for a in s["value"]["args"] if a["name"] != None and a["name"] != "id"]
+    uses = []
+    free_names(s["value"], {}, uses)
+    if not names or not [u for u in uses if u["id"] == s["name"]]:
+        return  # (it doesn't read itself)
+    at = _ctx(fc, s["pos"], "a field of '" + s["name"] + "'")
+    items = [field(lit(f), _fresh(st, fc), at) for f in names]
+    unify(st, t, rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), at), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _marked_none(e):
     """Does reactive definition (or block field) e allow None: is it

@@ -7,7 +7,7 @@ inverse: int | None
 k: int | None
 key: int | None
 big: int | None
-last: struct[seen: int, id: int, v: int] | None
+last: struct[v: int, seen: int, id: int] | None
 n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
 d_error: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
 inverse_error: list[struct[id: int, inverse_id: int | None, trigger: str, field: str, value: None]]
