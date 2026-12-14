@@ -373,13 +373,16 @@ make the trace grow.
 ### Expression statements
 
 In Starlark, an expression statement may be any expression. In raisin it
-must have an effect, and only a call can have one. An expression
-statement with no call anywhere in it (inside a lambda counts) is a
-compile error: "this expression has no effect: use its value, or print
+must have an effect, and only a call can have one: not a call of a
+builtin that has none but its value (`abs`, `len`, `str`, `sorted`, ...,
+unless the program binds that name, or with a `key` function). An
+expression statement with no other call anywhere in it (inside a lambda
+counts) is a compile error: "this expression has no effect: use its value, or print
 it". A docstring is still allowed: a string literal as the first
 statement of a module or a `def`. `--starlarkcompat` lifts the rule.
 
     x == 1                       # error: an assertion that asserts nothing
+    abs(-1)                      # error: its value is all it gives
     x == 1 or fail("x is not 1") # ok
 
 In a reactive program, a top-level expression statement that reads a

@@ -135,14 +135,19 @@ function checkedCode(src, num) {
     : { num, code: `_ = (\n${src}\n)`, offset: 1 };
 }
 
-// Whether the expression src has a call in it (outside strings and
-// comments): a "(" after a name (not a keyword), a ")" or a "]". An
-// expression statement without one has no effect, which the compiler
-// rejects (compiler/codegen.rey, check_effects), and the REPL prints it
-// (printCode).
+// Whether the expression src may have an effect: a call in it (outside
+// strings and comments), a "(" after a name (not a keyword), a ")" or a
+// "]", but for a call of a builtin that has none (PURE_BUILTINS, as
+// compiler/codegen.rey's, unless the session binds its name: shadowed; and
+// not with a key function, `key =`). An expression statement without one
+// has no effect, which the compiler rejects (check_effects), and the REPL
+// prints it (printCode).
 const NOT_CALLEES = new Set(["and", "or", "not", "in", "is", "if", "else", "for", "lambda", "return"]);
-function hasCall(src) {
-  let quote = null, prev = "";
+const PURE_BUILTINS = new Set(["abs", "all", "any", "bool", "bytes", "chr", "dict", "dir", "enumerate", "float",
+  "getattr", "hasattr", "hash", "int", "len", "list", "max", "min", "ord", "range",
+  "repr", "reversed", "set", "sorted", "str", "tuple", "type", "zip"]);
+function hasCall(src, shadowed = new Set()) {
+  let quote = null, prev = "", word = "", dot = false;
   for (let i = 0; i < src.length; i++) {
     const c = src[i];
     if (quote) {
@@ -154,12 +159,16 @@ function hasCall(src) {
     if (c === '"' || c === "'") { quote = src.startsWith(c.repeat(3), i) ? c.repeat(3) : c; i += quote.length - 1; continue; }
     if (/\s/.test(c)) continue;
     if (/[A-Za-z_0-9]/.test(c)) {
-      const word = /^[A-Za-z_0-9]+/.exec(src.slice(i))[0];
+      word = /^[A-Za-z_0-9]+/.exec(src.slice(i))[0];
       i += word.length - 1;
+      dot = prev === ".";
       prev = /^[0-9]/.test(word) || NOT_CALLEES.has(word) ? "0" : "name";
       continue;
     }
-    if (c === "(" && (prev === "name" || prev === ")" || prev === "]")) return true;
+    if (c === "(" && (prev === "name" || prev === ")" || prev === "]")) {
+      const pure = prev === "name" && !dot && PURE_BUILTINS.has(word) && !shadowed.has(word);
+      if (!pure || /\bkey\s*=/.test(src)) return true;
+    }
     prev = c;
   }
   return false;
@@ -255,6 +264,22 @@ function guardedDef(stmt) {
 }
 
 const codeOf = (entries) => entries.filter((c) => !c.update && !c.snapshot);
+
+// The names the session's code binds at the top level (`def name`,
+// `name = ...`, loads, loop variables: roughly), which may shadow a builtin
+// (hasCall).
+function boundNames(entries) {
+  const names = new Set();
+  for (const c of codeOf(entries)) {
+    for (const m of c.code.matchAll(/^[ \t]*(?:def[ \t]+([A-Za-z_]\w*)|for[ \t]+([^:]*?)[ \t]+in\b|([A-Za-z_][\w, \t]*?)[ \t]*[-+*\/%|&^]?=(?!=))/gm)) {
+      for (const n of (m[1] ?? m[2] ?? m[3]).split(/[\s,()]+/)) if (n) names.add(n);
+    }
+    for (const m of c.code.matchAll(/\bload\(([^)]*)\)/g)) {
+      for (const n of m[1].matchAll(/([A-Za-z_]\w*)[ \t]*=|"([^"]*)"/g)) names.add(n[1] ?? n[2]);
+    }
+  }
+  return names;
+}
 
 function reactiveNames(entries) {
   // (a relation x also defines x_error, its relation of errors)
@@ -1375,7 +1400,7 @@ export class Session {
     if (asUpdate) candidates.push({ src: line, typed: src, num, update: true });
     if (asUpdate && !redefine) {
       // (only the update)
-    } else if (!asUpdate && !looksLikeStatement(src) && !reactiveDefs(src).length && !hasCall(src)) {
+    } else if (!asUpdate && !looksLikeStatement(src) && !reactiveDefs(src).length && !hasCall(src, boundNames(history))) {
       const printed = printCode(src);
       return [{ src: printed, num, ...statementCode(printed, num, reactiveNames(history), echoedNames(history), why) }];
     } else if (!asUpdate && !looksLikeStatement(src)) {

@@ -8,3 +8,17 @@ def f(x):
     return x * 2
 
 print(f(2))
+
+# a builtin's name, rebound, may have an effect; so may a builtin's
+# argument, or a key function
+def len(v):
+    print("my len")
+    return 0
+
+len([1])
+abs(f(1))
+sorted([2, 1], key = lambda v: print(v) or v)
+
+def g(abs):
+    abs(3)
+g(print)

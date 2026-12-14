@@ -1,0 +1,4 @@
+# error: noeffect_err_builtin.rey:4:1: this expression has no effect: use its value, or print it (--starlarkcompat allows it)
+# A call of a builtin that has no effect (abs, len, sorted, ...), with
+# arguments that have none, has none either.
+abs(-1)

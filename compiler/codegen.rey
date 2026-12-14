@@ -1840,22 +1840,64 @@ def has_call(x):
                 return True
     return False
 
-def check_effects(mc, stmts):
+# Builtins whose call has no effect but its value (or an error): a call of
+# one (not shadowed), with arguments that have none, has no effect. (Not
+# sorted, min and max with a key: the key function may have one.)
+PURE_BUILTINS = {n: True for n in ["abs", "all", "any", "bool", "bytes", "chr", "dict", "dir", "enumerate", "float",
+                                   "getattr", "hasattr", "hash", "int", "len", "list", "max", "min", "ord", "range",
+                                   "repr", "reversed", "set", "sorted", "str", "tuple", "type", "zip"]}
+
+def has_effect(x, shadowed):
+    """Whether the expression x (a parsed node) may have an effect: a call
+    in it, but for one of a builtin that has none (PURE_BUILTINS, unless its
+    name is in shadowed: bound by the program)."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "call":
+            f = x["fn"]
+            pure = f["kind"] == "name" and PURE_BUILTINS.get(f["id"], False) and not shadowed.get(f["id"], False)
+            if not pure or [a for a in x["args"] if a.get("name") == "key"]:
+                return True
+        for v in x.values():
+            if has_effect(v, shadowed):
+                return True
+    elif t == "list" or t == "tuple":
+        for v in x:
+            if has_effect(v, shadowed):
+                return True
+    return False
+
+def check_effects(mc, stmts, shadowed = None):
     """Without --starlarkcompat: an expression statement must have an
     effect, which only a call can have (`x == 1` alone is a mistake, not a
-    test), but for a docstring: a string first in a module or def."""
+    test; so is `abs(x)`, a call of a builtin that has none), but for a
+    docstring: a string first in a module or def. shadowed: the names
+    bound around stmts (a builtin's name, rebound, may have one)."""
+    if shadowed == None:
+        shadowed = {}
+        _bound_besides_defs(stmts, shadowed, False)
+        for s in stmts:
+            if s["kind"] == "def":
+                shadowed[s["name"]] = True
     for i, s in enumerate(stmts):
         k = s["kind"]
         if k == "expr":
-            if not has_call(s["x"]) and not (i == 0 and s["x"]["kind"] == "string"):
+            if not has_effect(s["x"], shadowed) and not (i == 0 and s["x"]["kind"] == "string"):
                 cerr(mc, s["pos"], "this expression has no effect: use its value, or print it (--starlarkcompat allows it)")
         elif k == "def":
-            check_effects(mc, s["body"])
+            inner = dict(shadowed)
+            for p in s["params"]:
+                inner[p["name"]] = True
+            _bound_besides_defs(s["body"], inner, False)
+            for d in s["body"]:
+                if d["kind"] == "def":
+                    inner[d["name"]] = True
+            check_effects(mc, s["body"], inner)
         elif k == "for" or k == "while":
-            check_effects(mc, s["body"])
+            check_effects(mc, s["body"], shadowed)
         elif k == "if":
-            check_effects(mc, s["body"])
-            check_effects(mc, s["else_"])
+            check_effects(mc, s["body"], shadowed)
+            check_effects(mc, s["else_"], shadowed)
 
 def check_loads(mc, stmts, within):
     """starlark-go's resolver checks of load statements, in source order:

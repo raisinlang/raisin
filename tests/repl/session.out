@@ -1,59 +1,62 @@
 3
+1
 [1, 2, 3]
 40
 hi
 None
-<input 9>:1:7: undefined: y
+<input 10>:1:7: undefined: y
 Traceback (most recent call last):
-  <input 10>:1:8: in <toplevel>
+  <input 11>:1:8: in <toplevel>
 Error: list index 9 out of range [-3:2]
 [1, 2, 3]
 40
 set([1, 2, 3, 7])
 printed
 {"a": 1}
-<input 18>:1:1: for loop not within a function
+<input 19>:1:1: for loop not within a function
 doc
 string
 [3, 2, 1]
 # <input 1>
 print(1 + 2)
 # <input 2>
-x = [1, 2]
+print(abs(-1))
 # <input 3>
-x.append(3)
+x = [1, 2]
 # <input 4>
-print(x)
+x.append(3)
 # <input 5>
+print(x)
+# <input 6>
 def f(n):
     return n * 10
-# <input 6>
-f(4)
 # <input 7>
-print("hi")
+f(4)
 # <input 8>
+print("hi")
+# <input 9>
 print(None)
-# <input 11>
-print(x)
 # <input 12>
-print(_)
+print(x)
 # <input 13>
-s = set(x)
+print(_)
 # <input 14>
-s | set([7])
+s = set(x)
 # <input 15>
-print("printed")
+print(s | set([7]))
 # <input 16>
+print("printed")
+# <input 17>
 d = {
   "a": 1,
 }
-# <input 17>
+# <input 18>
 print(d)
-# <input 19>
+# <input 20>
 print("""doc
 string""")
-# <input 20>
-sorted(x, reverse = True)
+# <input 21>
+print(sorted(x, reverse = True))
 session cleared
 doc
 string
