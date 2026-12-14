@@ -1,0 +1,66 @@
+# With contagious None (on here: the program has a reactive variable),
+# x // d and x % d need a divisor that can't be 0, which the checker must
+# know: a number written out, a constant (assigned once at the top level,
+# from numbers written out), a value a test showed isn't 0, or a
+# parameter, whose callers must then give a value that isn't 0: its type
+# is NonZero[T]. (/ needs nothing: x / 0 is an infinity or nan. And a % of
+# a value whose type isn't known may be formatting, which may fail: T | None.)
+TILE = 32
+COLS = TILE * 4
+
+def cell(x):
+    return x // TILE                    # a constant
+
+def column(x):
+    return x // COLS                    # one computed from constants
+
+def per(total, n):
+    return total // n                   # n: NonZero (its callers')
+
+def checked(a, b):
+    if b != 0:                          # a test
+        return a // b
+    return 0
+
+def early(a, b):
+    if b == 0:                          # a test that returns
+        return 0
+    return a // b
+
+def above(a, n):
+    if n > 1:                           # n >= 2, so n - 1 >= 1
+        return a // (n - 1)
+    return a
+
+def loop(a, n):
+    out = 0
+    for i in range(1, n):               # i >= 1
+        out += a // i
+    return out
+
+def mean(xs):
+    if xs:                              # not empty: len(xs) >= 1
+        return sum_of(xs) // len(xs)
+    return 0
+
+def sum_of(xs):
+    t = 0
+    for x in xs:
+        t += x
+    return t
+
+def at_least_one(a, n):
+    return a // max(1, n)               # max(1, n) >= 1
+
+def assigned(a, n):
+    d = abs(n) + 1                      # d >= 1
+    return a // d
+
+def forwards(k):
+    return per(10, 3) + per(10, k)      # k: NonZero, as per's n
+
+def halves(n):
+    return n / 0                        # +inf, -inf or nan
+
+tick : 1
+print(cell(5), column(300), per(7, 2), checked(5, 0), early(4, 0), above(9, 3), loop(6, 4), mean([1, 2, 3]), at_least_one(5, 0), assigned(7, -3), forwards(2), halves(1))

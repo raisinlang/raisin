@@ -1584,6 +1584,8 @@ def _floats(m):
     binop("rt_fsub", "-", op("f64.sub", x, y))
     binop("rt_fmul", "*", op("f64.mul", x, y))
     binop("rt_div", "/", op("f64.div", x, y), "floating-point division by zero")
+    # (with contagious None, / is IEEE 754's: x / 0 is +inf, -inf or nan)
+    binop("rt_div_ieee", "/", op("f64.div", x, y))
     binop("rt_ffloordiv", "//", op("f64.floor", op("f64.div", x, y)), "floored division by zero")
     # Go's x.Mod(y): fmod, then the sign of y
     binop("rt_fmod", "%", [

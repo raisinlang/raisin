@@ -196,7 +196,7 @@ def parse_stmt(p, out):
         # reactive variables; compiler/ext/component.rey)
         t = advance(p)
         n = node("return", t)
-        n["value"] = parse_struct_block(p, t, True)
+        n["value"] = parse_struct_block(p, t)
         n["block_return"] = True
         out.append(n)
     elif k == "return" and _starts_return_on(p):
@@ -208,7 +208,7 @@ def parse_stmt(p, out):
         n["on"] = _parse_triggers(p)
         if not (tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline"):
             error_here(p, "`return on t:` is followed by a struct block: one `field: value` per line")
-        n["value"] = parse_struct_block(p, t, True)
+        n["value"] = parse_struct_block(p, t)
         n["block_return"] = True
         out.append(n)
     elif k == "if":
@@ -281,7 +281,7 @@ def parse_struct_def(p, relation, article = None):
         n["relation"] = True
         n["implicit_id"] = True
         return n
-    n["value"] = parse_struct_block(p, t, False, relation, True)
+    n["value"] = parse_struct_block(p, t, relation, True)
     # without an explicit key field id, the extension adds one: the
     # previous value's + 1, or for relations the triggering change's key
     # (compiler/ext/reactive.rey)
@@ -336,7 +336,7 @@ def parse_on_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    p["filter_ok"] = True
+    p["reactive_value"] = True
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -367,12 +367,10 @@ def starts_struct_block(p, k = 0):
     return (i + 3 < len(toks) and toks[i + 1]["kind"] == ":" and
             toks[i + 2]["kind"] == "newline" and toks[i + 3]["kind"] == "indent")
 
-def parse_struct_block(p, t, filters = False, relation = False, top = False):
+def parse_struct_block(p, t, relation = False, top = False):
     """The block after `name` (t) in a struct block, from its ":": one
     `field : value` per line (a value may itself be a struct block), up
-    to the dedent. Returns the call struct(field = value, ...). filters:
-    a field's value may be a filter, `value if cond` without else (only
-    in a component's `return:` block, whose fields are definitions).
+    to the dedent. Returns the call struct(field = value, ...).
     relation: a relation's block, whose fields may be id fields,
     `id f: value` (each member's value of f differs from the others')."""
     colon = consume(p, ":")
@@ -408,7 +406,7 @@ def parse_struct_block(p, t, filters = False, relation = False, top = False):
         triggers = None
         if starts_struct_block(p):
             advance(p)
-            value = parse_struct_block(p, ft, filters)
+            value = parse_struct_block(p, ft)
         else:
             advance(p)
             if tok(p) == "name" and peek(p)["val"] == "on":
@@ -423,8 +421,7 @@ def parse_struct_block(p, t, filters = False, relation = False, top = False):
                         break
                     advance(p)
             consume(p, ":")
-            if filters:
-                p["filter_ok"] = True
+            p["reactive_value"] = True
             value = parse_expr(p, False)
             if tok(p) != "eof":
                 consume(p, "newline")
@@ -467,7 +464,7 @@ def _parse_field_template(p):
     if tok(p) != ":":
         error_here(p, "got " + token_name(tok(p)) + ", want ':' (a field template is `*f: value` or `*f in a, b: value`)")
     consume(p, ":")
-    p["filter_ok"] = True
+    p["reactive_value"] = True
     value = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -607,7 +604,7 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         _parse_spread(p, n)
-        p["filter_ok"] = True
+        p["reactive_value"] = True
         n["value"] = parse_expr(p, False)
         return n
     n = node("expr", t)
@@ -691,22 +688,19 @@ def parse_exprs(p, elems, allow_trailing_comma):
 def parse_test(p):
     t = peek(p)
     # (the whole value of a reactive definition, or of a struct block's
-    # field, may be `value if cond` without else: a filter, extension:
-    # reactive variables; only this call, not the expressions inside it)
-    filter_ok = p.pop("filter_ok", False)
+    # field: its error says how to write "no event" or "keep the value",
+    # extension: reactive variables; only this call, not the expressions
+    # inside it)
+    reactive_value = p.pop("reactive_value", False)
     if t["kind"] == "lambda":
         return parse_lambda(p, True)
     x = parse_test_prec(p, 0)
     if tok(p) == "if":
         iftok = advance(p)
         test = parse_test_prec(p, 0)
-        if tok(p) != "else" and filter_ok:
-            n = node("cond", t)
-            n["then"] = x
-            n["test"] = test
-            n["else_"] = None
-            n["filter"] = pos(iftok)  # (ext/component.rey, _fill_filters, gives it its else)
-            return n
+        if tok(p) != "else" and reactive_value:
+            error_at(p, iftok, "conditional expression without else clause (in a reactive definition too: " +
+                               "`else None` is no event, in one with triggers; `else x` keeps x's value)")
         if tok(p) != "else":
             error_at(p, iftok, "conditional expression without else clause")
         advance(p)

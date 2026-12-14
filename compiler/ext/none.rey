@@ -710,7 +710,7 @@ def stmt(cg, mc, fc, s):
     value = [
         set(a, cur),
         set(b, cg["gen"](mc, fc, s["rhs"])),
-        _first_none([a, b], _protect(cg, mc, fc, cg["callat"](mc, s["oppos"], cg["aug_fn"](s["op"]), get(a), get(b))), _spread(mc, s["op"], s["oppos"])),
+        _first_none([a, b], _protect(cg, mc, fc, cg["callat"](mc, s["oppos"], cg["aug_fn"](s["op"], mc), get(a), get(b))), _spread(mc, s["op"], s["oppos"])),
     ]
     return [setup, cg["gen_assign"](mc, fc, target, value, s["oppos"])]
 

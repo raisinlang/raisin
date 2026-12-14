@@ -7,7 +7,7 @@ count 2 []
 safe 25 []
 row []
 observer 1
-half_error n None ["error | floored division by zero | tests/extensions/none_reactive_errors.rey:13:14", "function | ratio | tests/extensions/none_reactive_errors.rey:13:5", "reactive | half | tests/extensions/none_reactive_errors.rey:35:8"]
+half_error n None ["error | fail: division by zero | tests/extensions/none_reactive_errors.rey:13:38", "reactive | half | tests/extensions/none_reactive_errors.rey:35:8"]
 half 20 []
 pair 5 []
 ok 5 []

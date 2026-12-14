@@ -33,15 +33,20 @@ a Details_reply:
 time : 0.0
 DEBOUNCE = 0.1
 last_key on key: time
-idle on time: time if time >= last_key + DEBOUNCE and (idle if idle else -1.0) < last_key else None
-alarm : ((last_key + DEBOUNCE) if (idle ?? -1.0) < last_key else None) ?? None
+idle on time: time if last_key is not None and time >= last_key + DEBOUNCE and (idle ?? -1.0) < last_key else None
+alarm : ((last_key + DEBOUNCE) if last_key is not None and (idle ?? -1.0) < last_key else None) ?? None
 
 ev : key ?? picked ?? idle
 text : ev.text if ev == key else (ev.city if ev == picked else (text if text else ""))
 
 # what to look up: the text when idle or on Tab, calmed
 idle_at : idle ?? -1.0        # (None until the first pause)
-query : text if (ev == idle_at or (ev == key and ev.code == 9)) and text else (query if query else "")
+# (what ev is: a comparison of it, Any, may be None, so each is ?? False)
+pressed : (ev == key) ?? False
+code : (ev.code ?? 0) if pressed else 0
+paused : (ev == idle_at) ?? False
+picking : (ev == picked) ?? False
+query : text if (paused or (pressed and code == 9)) and text else (query if query else "")
 a Lookup_call:
     q: query
     new: True                 # (each query is a call)
@@ -50,14 +55,14 @@ print("lookup", repr(Lookup_call[-1].q)) if Lookup_call else None
 # the pop-up: the last reply's items, unless the server echoes the query;
 # hidden by Esc, Enter or a pick
 def shown(items, q):
-    return [] if len(items) == 1 and items[0] in ("", "%s", q) else items
+    return [] if len(items) == 1 and (items[0] ?? "") in ("", "%s", q) else items
 
-hide : (ev == key and ev.code in (13, 27)) or ev == picked
+hide : (pressed and code in (13, 27)) or picking
 popup : [] if hide else shown(Lookup_reply.items, Lookup_reply.q)
 print("popup:", popup)
 
 # Enter or a pick: look the city's details up
-entered : ev.city if ev == picked else (text if ev == key and ev.code == 13 else (entered if entered else ""))
+entered : ev.city if picking else (text if pressed and code == 13 else (entered if entered else ""))
 a Details_call:
     city: entered
     new: True

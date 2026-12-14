@@ -28,7 +28,7 @@ IDS = [1, 2, 3]               # name, email, OK, top to bottom
 
 def hit(y):
     i = (y // HEIGHT) ?? 0
-    return IDS[i] if i >= 0 and i < len(IDS) else 0
+    return (IDS[i] ?? 0) if i >= 0 and i < len(IDS) else 0
 
 def text_field(event, focus, id):
     """A text field: the keys typed while it has the focus."""
@@ -37,7 +37,7 @@ def text_field(event, focus, id):
 
 def button(event, id):
     """A button: how many times it was pressed."""
-    presses on event: ((presses if presses else 0) + 1) if event.kind == "click" and hit(event.y) == id else None
+    presses on event: ((presses ?? 0) + 1) if event.kind == "click" and hit(event.y) == id else None
     return presses ?? 0
 
 # the focus: what a click hits (a click on the button doesn't take it)

@@ -435,9 +435,8 @@ a reactive program. The compiler enforces these rules:
   [Forward references](#forward-references)). So there are no cycles,
   and source order is a valid order of computation.
 
-A definition's value may be the whole of a conditional with no `else`
-(a [filter](#filters)), and the whole of `*expr` (a
-[split](#splits)). Neither form is allowed anywhere else.
+A definition's value may be the whole of `*expr` (a
+[split](#splits)). That form is allowed nowhere else.
 
 #### Self-reference
 
@@ -688,15 +687,14 @@ feedback loops without creating cycles.
 
 #### Filters
 
-The whole value of a reactive definition may be a conditional with no `else`:
+There is no special form for a filter: a conditional needs its `else`
+everywhere, as in Starlark. With triggers, `else None` is "no event"
+(a literal `None` as the whole value, see [Triggers](#triggers)). Without
+triggers, `else x` (a [self-reference](#self-reference)) keeps the
+previous value:
 
-    big on reading: reading.v if reading.v > 100
-    value: n if n >= 0
-
-With triggers, the missing `else` is None ("no event"). Without triggers,
-it is the variable's own previous value. The same form is allowed as the
-whole value of a field in a component's `return:` block. Everywhere else
-a conditional needs its `else`.
+    big on reading: reading.v if reading.v > 100 else None
+    value: n if n >= 0 else value
 
 #### Merges
 
@@ -759,7 +757,7 @@ main file.
 
 `return:` followed by a struct block declares each field as a definition
 of the component and returns them all as a struct. A field may have
-triggers of its own (`pos on tick: ...`) and may be a filter.
+triggers of its own (`pos on tick: ...`).
 `return on t1, t2:` gives every field those triggers. The fields are also
 computed when the instance is made, and there a field's read of itself
 gives None, not the identity.
@@ -893,7 +891,8 @@ Record Types for Tabular Data". Types are structural. The types are:
 - An operator or builtin applied to a value of unknown type puts a
   *bound* on that type parameter: `Iterable[E]`, `GetItem[K, V]`,
   `Sized`, `Ordered`, `Add[B, R]`, `HasAttr["name", T]`, `(int, float)`,
-  `NotNone`, and so on. Bounds are checked at each call.
+  `NotNone`, and so on. Bounds are checked at each call. A parameter's
+  type may be `NonZero[T]`: a value that isn't 0 (see below).
 - With a descriptor set, values of the `proto` module get types from the
   schema. Message types are nominal.
 
@@ -901,12 +900,40 @@ Record Types for Tabular Data". Types are structural. The types are:
 `T` is accepted where a `T | None` is wanted, but not the reverse.
 Unless the program is checked with `--starlarkcompat`:
 
-- An operation that can fail on values of the right types is *fallible*,
-  and its result is `T | None`. Examples: `/`, `//` and `%` (except by a
-  nonzero literal), indexing (except a tuple by a literal int), `int` of
-  a string, `.index`, `.pop` without a default, `getattr` without a
-  default, unpacking a list, and `fail`. A `def` that contains one, or
-  that unpacks a possibly-None value, returns `T | None`.
+- An operation that can fail on values of the right types, depending on
+  the data, is *fallible*, and its result is `T | None`. Examples:
+  indexing (except a tuple by a literal int, or a sequence by an index
+  known to be in range, below), `int` and `float` of a string, `min` and
+  `max` of a sequence that may be empty, `.index`, `.pop` without a
+  default, `getattr` without a default, `%` formatting with a format not
+  written out, unpacking a list, and `fail`. A `def` that contains one,
+  or that unpacks a possibly-None value, returns `T | None`.
+- An arithmetic failure is not a None in the type. `/` follows IEEE 754:
+  `x / 0` is `+inf`, `-inf` or `nan`. A shift by a negative or too large
+  count, and `int` (or `math.floor`, `math.ceil`) of an infinity or nan,
+  fail at run time. The functions of `math` give `nan` or an infinity for
+  a domain error (`math.sqrt(-1)`).
+- The divisor of `//` and `%` (a number's `%`, not formatting), and of
+  `//=` and `%=`, must be known not to be 0. It is if it is:
+  - a nonzero number written out, or a module constant: a variable
+    assigned once at the top level, from numbers written out and other
+    constants (`TILE = 32`, `W = TILE * 4`);
+  - a value a test showed isn't 0: in the branch of `if d != 0:`,
+    `if d > 0:`, `if d:` (or the other branch of `d == 0`, `not d`), in
+    the rest of a block after `if d == 0: return ...`, in `... if d != 0
+    else ...` and `d != 0 and ...`; a test bounds `d` by the other side
+    (`n > 1` makes `n - 1` at least 1);
+  - computed from such values: `-d`, `abs(d)`, `a + b` of positive values,
+    `a * b` of nonzero ints, `max(1, n)`; a variable assigned one, and the
+    variable of a loop over `range(1, n)`;
+  - `len(xs)` where a test showed `xs` isn't empty (`if xs:`), unless
+    something since may have changed its length;
+  - a parameter of a `def`: then the parameter's type is `NonZero[T]`, and
+    each call must pass a value known not to be 0 (or a parameter of its
+    own, which becomes `NonZero` too). Such a `def` can only be called by
+    name, not used as a value; a lambda's parameter can't be `NonZero`.
+  The same facts make an index of a sequence in range (`xs[0]` and
+  `xs[-1]` after `if xs:`), and `min(xs)` and `max(xs)` not fallible.
 - An operation on a `T | None` gives `T | None`. Only `x ?? y` gives back
   a `T`. `x is None` and `x is not None` narrow a variable.
 - These values must not be None: their type may not be `T | None`, nor
@@ -991,20 +1018,19 @@ These productions extend the
 Starlark's.
 
     Statement       = ... | ReactiveStmt .
-    SimpleStmt      = ... | identifier ':' ['*'] ReactiveValue .
+    SimpleStmt      = ... | identifier ':' ['*'] Test .
 
-    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] ReactiveValue NEWLINE | StructBlock)
+    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' StructBlock
                     | ('a' | 'an') identifier 'on' TriggerList ':' Call NEWLINE
                     .
     TriggerList     = identifier {',' identifier} .
-    ReactiveValue   = Test ['if' Test] .        (a conditional without else: a filter)
 
     StructBlock     = ':' NEWLINE INDENT FieldLine {FieldLine} OUTDENT .
-    FieldLine       = ['id'] identifier ['on' TriggerList] ':' ReactiveValue NEWLINE
+    FieldLine       = ['id'] identifier ['on' TriggerList] ':' Test NEWLINE
                     | identifier StructBlock
-                    | '*' identifier ['in' identifier {',' identifier}] ':' ReactiveValue NEWLINE
+                    | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
                     | ('del' | 'new') ':' Test NEWLINE
                     .
 
@@ -1014,10 +1040,8 @@ Starlark's.
     Comparison      = ... | Test 'is' ['not'] 'None' .
 
 `a`, `an`, `on`, `id` and `new` are recognized only where these
-productions use them. A filter (`ReactiveValue` with `if` and no `else`)
-and a field with triggers are accepted only in a component's `return`
-block; a filter is also accepted as the whole value of a top-level
-reactive definition. The [precedence](#operator-precedence) and
+productions use them. A field with triggers is accepted only in a
+component's `return` block. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 
 ## Appendix B: implementation limits

@@ -352,11 +352,15 @@ def show_row(r, nm):
             parts.append("...")
     return ", ".join(parts)
 
-def show_params(params, nm):
+def show_params(params, nm, nonzero = None):
+    """nonzero: the names of the parameters whose values may not be 0
+    (NonZero[T])."""
     parts = []
     star_seen = False
     for p in params:
         t = _show(resolve(p["type"]), nm, 0)
+        if nonzero != None and p["name"] in nonzero:
+            t = "NonZero[" + t + "]"
         if p["star"] != "":
             if p["star"] == "*":
                 star_seen = True

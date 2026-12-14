@@ -48,7 +48,7 @@ def walk(b, t):
     x, y = b.x + b.dx, b.y + b.dy
     if t - b.t0 >= b.period or (x, y) in HOLES or x < 0 or x >= W or y < 0 or y >= H:
         seed, r = rand(b.seed)
-        d = DIRS[r % 4]
+        d = DIRS[r % 4] ?? DIRS[0]       # (r % 4 is in range: ?? for the checker)
         seed, r = rand(seed)
         b = struct(x = b.x, y = b.y, dx = d[0], dy = d[1], t0 = t, period = 1 + r % 3, seed = seed)
         x, y = b.x + b.dx, b.y + b.dy
@@ -60,9 +60,9 @@ def chase(b, t, chars):
     """A zombie's next body: a step toward the nearest human, every other
     tick."""
     humans = [c.body for c in chars if c.kind == "human"]
-    if (t % 2) or not humans:
+    if t % 2 == 1 or not humans:
         return b              # half speed
-    near = humans[0]
+    near = humans[0] ?? b     # (not empty: ?? for the checker)
     for h in humans:
         if abs(h.x - b.x) + abs(h.y - b.y) < abs(near.x - b.x) + abs(near.y - b.y):
             near = h

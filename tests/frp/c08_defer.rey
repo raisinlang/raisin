@@ -19,7 +19,7 @@ timeout : False
 msg on initiate: initiate.msg
 retry on timeout: *[True]                 # defer: a new update
 send on initiate, retry: msg if idle ?? True else None   # (idle: below, before this update)
-idle on timeout, send: (send and False) ?? True          # a timeout sets it, a send clears it
+idle on timeout, send: send is None                      # a timeout sets it, a send clears it
 log on send: log + [send]
 
 print("sent:", log ?? [], "| idle:", idle ?? True)

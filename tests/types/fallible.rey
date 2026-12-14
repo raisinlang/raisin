@@ -2,17 +2,17 @@
 # operation that can fail on values of the right types gives None, so its
 # type is T | None, as is a def's that returns one or loops over or
 # unpacks one. ?? gives back a T.
-def ratio(a, b):
-    return a / b
+def ratio(d, k):
+    return d[k] / 2                  # a key d may not have
 
-def scaled(a, b):
-    return ratio(a, b) * 10          # an operation on T | None: T | None
+def scaled(d, k):
+    return ratio(d, k) * 10          # an operation on T | None: T | None
 
-def safe(a, b):
-    return ratio(a, b) ?? 0
+def safe(d, k):
+    return ratio(d, k) ?? 0.0
 
 def half(n):
-    return n / 2                     # by a nonzero number written out
+    return n / 2                     # / can't fail: n / 0 is an infinity or nan
 
 def sign(xs, i):
     a, b = xs[i]                     # an unpacking of what may be None fails

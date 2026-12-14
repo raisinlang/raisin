@@ -114,7 +114,7 @@ def _render_def(b, indent, parent, out):
     start = len(nm["order"])
     collect_generic(t, nm)
     tparams = show_tparams(nm, start)
-    line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm) + ") -> " + show(t["ret"], nm)
+    line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm, b.get("nz")) + ") -> " + show(t["ret"], nm)
     nm["closed"] = True
     inner = []
     if b["locals"] != None:
@@ -265,6 +265,10 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         "errors": [],
         "seen": {},
         "pending": [],
+        "later_conv": [],
+        "nz_calls": [],
+        "nz_values": [],
+        "nz_defs": [],
         "methods": {},
         "owners": {},
         "modules": {},

@@ -1,3 +1,4 @@
 Traceback (most recent call last):
-  tests/extensions/none_reactive_relation.rey:40:16: in <toplevel>
-Error: floored division by zero
+  tests/extensions/none_reactive_relation.rey:43:15: in <toplevel>
+  tests/extensions/none_reactive_relation.rey:38:38: in per
+Error in fail: fail: division by zero
