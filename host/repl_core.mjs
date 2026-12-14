@@ -876,7 +876,7 @@ export class Session {
     this.buffer = []; // lines of an unfinished input
     // .check: true (on), false (off) or "defs" (only inputs that define a
     // function: a def's body doesn't run when it is entered, so its type
-    // errors would otherwise wait for a call; the browser REPL starts so)
+    // errors would otherwise wait for a call)
     this.checking ??= false;
     this.checkerModule = null;
     this.compiled = null; // the last session compiled: {code, bytes}

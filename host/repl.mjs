@@ -9,7 +9,7 @@
 // --check (the default): each input is type checked before it runs, and
 // one with type errors is reported and not run (as after `.check on`);
 // --checkdefs: only inputs that define a function (a def) are checked, as
-// after `.check defs` (as the browser REPL starts): a def's body doesn't
+// after `.check defs`: a def's body doesn't
 // run when it is entered, so its type errors would otherwise wait for a
 // call; --nocheck: inputs are not checked until `.check on`; but for those
 // of a session with reactive variables, which always are (as host/run.mjs

@@ -2570,9 +2570,8 @@ of different types from one input to the next.
   way. `.check off` runs everything, but in a session with reactive
   variables, or for an input that defines one: those are always
   checked, as host/run.mjs checks a program with reactive variables
-  ("Static types"). In the terminal REPL checking is on from the start
-  (`--checkdefs`: defs, `--nocheck`: off); in the browser it starts at
-  defs.
+  ("Static types"). Checking is on from the start, in the terminal REPL
+  (`--checkdefs`: defs, `--nocheck`: off) and in the browser.
   Updates of reactive variables (`x : 5`) are not checked: they are
   literals, which the program checks.
 - Modules that the session `load()`s are checked with their `.reytx`

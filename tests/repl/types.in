@@ -17,6 +17,7 @@ area(box)
 .type (
 .types
 .check
+.check off
 area("box")
 .check on
 area("box")
