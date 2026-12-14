@@ -1,0 +1,3 @@
+# error: a split (item : *list) has no condition: filter the list instead
+items : []
+item if items: *items

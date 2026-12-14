@@ -1,0 +1,17 @@
+# Types inferred from reactive_guard.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in reactive_guard.reytx instead.
+
+n: int
+d: dict[str, int]
+inverse: int | None
+k: int | None
+key: int | None
+big: int | None
+last: struct[seen: int, id: int, v: int] | None
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+d_error: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
+inverse_error: list[struct[id: int, inverse_id: int | None, trigger: str, field: str, value: None]]
+k_error: list[struct[id: int, k_id: int | None, trigger: str, field: str, value: None]]
+key_error: list[struct[id: int, key_id: int | None, trigger: str, field: str, value: None]]
+big_error: list[struct[id: int, big_id: int | None, trigger: str, field: str, value: None]]
+last_error: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]

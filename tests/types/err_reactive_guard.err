@@ -1,0 +1,7 @@
+tests/types/err_reactive_guard.rey:5:7: error: the condition of 'x' may be None (it is int | None): give a value that isn't None (x ?? default)
+    5 | x if d.get("a"): 1
+      |       ^
+tests/types/err_reactive_guard.rey:7:9: error: argument 1 of abs() may be None (it is int | None): give a value that isn't None (x ?? default)
+    7 | z : abs(y)
+      |         ^
+2 type errors in tests/types/err_reactive_guard.rey

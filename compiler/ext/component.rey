@@ -212,6 +212,8 @@ def _instantiate(inst, call, comps, posn, stack, errors):
         d = dict(s)
         d["name"] = inst + "." + s["name"]
         d["value"] = _subst(s["value"], env, {})
+        if s.get("cond") != None:
+            d["cond"] = _subst(s["cond"], env, {})
         if s.get("on") != None:
             d["on"] = _triggers(s, c, env, {}, errors)
         out.append(d)
@@ -296,6 +298,10 @@ def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors, heads)
         f = "%" + prefix + d["name"]
         if d.get("spread") != None:
             errors.append((d["spread"], "in a relation of instances, " + c["name"] + "." + d["name"] + " can't be a split"))
+            continue
+        if d.get("cond") != None:
+            errors.append((d["ifpos"], "in a relation of instances, " + c["name"] + "." + d["name"] + " can't have a condition (if): " +
+                                       "write its else (`else None`, no event, with triggers)"))
             continue
         inner = _component_of(d["value"], comps)
         if inner != None:

@@ -1,0 +1,5 @@
+# error: reactive variable big has a condition (if): it can't be redefined
+# option:globalreassign
+n : 0
+big if n > 1: n
+big : n

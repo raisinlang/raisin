@@ -234,6 +234,8 @@ def parse_stmt(p, out):
         out.append(parse_struct_def(p, True, article))
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
+    elif k == "name" and starts_guarded_def(p):
+        out.append(parse_guarded_def(p))
     elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
         error_at(p, p["toks"][p["i"] + 1], "an instance that exists for a while is a member of a relation of instances: " +
                      "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
@@ -329,14 +331,80 @@ def parse_on_def(p):
     n = node("reactive", t)
     n["name"] = t["val"]
     n["on"] = triggers
+    if tok(p) == "if":
+        _parse_header_cond(p, n)
     n["colon"] = pos(peek(p))
-    if starts_struct_block(p, -1):
+    if tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
         n["value"] = parse_struct_block(p, t, top = True)
         n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    p["reactive_value"] = True
+    if n.get("spread") != None and n.get("cond") != None:
+        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
+    p["reactive_value"] = n["name"]
+    n["value"] = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return n
+
+def _parse_header_cond(p, n):
+    """`if cond` in the header of reactive definition n, after its name or
+    its triggers: an update in which cond doesn't hold leaves it as it is
+    (extension: reactive variables). Sets n["cond"] and n["ifpos"]."""
+    n["ifpos"] = pos(advance(p))
+    n["cond"] = parse_test(p)
+    if tok(p) == ",":
+        error_here(p, "a reactive definition's condition (if) is a single expression: join conditions with `and`")
+    if tok(p) == "name" and peek(p)["val"] == "on":
+        error_here(p, "a reactive definition's triggers (on) come before its condition: `" + n["name"] + " on t if cond:`")
+    if tok(p) != ":":
+        error_here(p, "got " + token_name(tok(p)) + ", want ':' after the condition of " + n["name"])
+
+def starts_guarded_def(p):
+    """At `name if cond:` (a lone reactive definition with a condition): a
+    `:` at the top level of the line, after the `if` (one that isn't a
+    lambda's)?"""
+    i = p["i"]
+    toks = p["toks"]
+    if i + 2 >= len(toks) or toks[i + 1]["kind"] != "if":
+        return False
+    depth = 0
+    lambdas = 0
+    for j in range(i + 2, len(toks)):
+        k = toks[j]["kind"]
+        if k in ("(", "[", "{"):
+            depth += 1
+        elif k in (")", "]", "}"):
+            depth -= 1
+        elif depth == 0 and k in ("newline", "eof", ";"):
+            return False
+        elif depth == 0 and k == "lambda":
+            lambdas += 1
+        elif depth == 0 and k == ":":
+            if lambdas == 0:
+                return True
+            lambdas -= 1
+    return False
+
+def parse_guarded_def(p):
+    """`name if cond: expr`, or `name if cond:` + a struct block: a lone
+    reactive definition that an update changes only where cond holds
+    (extension: reactive variables; see compiler/ext/reactive.rey)."""
+    t = advance(p)
+    n = node("reactive", t)
+    n["name"] = t["val"]
+    _parse_header_cond(p, n)
+    n["colon"] = pos(peek(p))
+    if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
+        n["value"] = parse_struct_block(p, t, top = True)
+        n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
+        return n
+    consume(p, ":")
+    _parse_spread(p, n)
+    if n.get("spread") != None:
+        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
+    p["reactive_value"] = n["name"]
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -604,7 +672,7 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         _parse_spread(p, n)
-        p["reactive_value"] = True
+        p["reactive_value"] = n["name"]
         n["value"] = parse_expr(p, False)
         return n
     n = node("expr", t)
@@ -688,19 +756,24 @@ def parse_exprs(p, elems, allow_trailing_comma):
 def parse_test(p):
     t = peek(p)
     # (the whole value of a reactive definition, or of a struct block's
-    # field: its error says how to write "no event" or "keep the value",
-    # extension: reactive variables; only this call, not the expressions
-    # inside it)
-    reactive_value = p.pop("reactive_value", False)
+    # field: its error says where a condition goes, extension: reactive
+    # variables; only this call, not the expressions inside it.
+    # reactive_value: the variable's name, in a definition; True, in a
+    # field)
+    reactive_value = p.pop("reactive_value", None)
     if t["kind"] == "lambda":
         return parse_lambda(p, True)
     x = parse_test_prec(p, 0)
     if tok(p) == "if":
         iftok = advance(p)
         test = parse_test_prec(p, 0)
-        if tok(p) != "else" and reactive_value:
-            error_at(p, iftok, "conditional expression without else clause (in a reactive definition too: " +
-                               "`else None` is no event, in one with triggers; `else x` keeps x's value)")
+        if tok(p) != "else" and type(reactive_value) == "string":
+            nm = reactive_value
+            error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its header: `" +
+                               nm + " if cond: value`, or `" + nm + " on t if cond: value`; or write the else)")
+        if tok(p) != "else" and reactive_value == True:
+            error_at(p, iftok, "conditional expression without else clause (in a struct block's field too: `else None` is no event, " +
+                               "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)")
         if tok(p) != "else":
             error_at(p, iftok, "conditional expression without else clause")
         advance(p)

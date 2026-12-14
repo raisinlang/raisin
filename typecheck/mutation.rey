@@ -740,6 +740,8 @@ def analyze_module(st, path, stmts, loaded, scope):
             _expr(cx, rf, s["value"], {})
             if s.get("when") != None:
                 _expr(cx, rf, s["when"], {})
+            if s.get("cond") != None:
+                _expr(cx, rf, s["cond"], {})
         for s, of in observers:
             _expr(cx, of, s["x"], {})
         # top-level variables that end up holding a mutating function

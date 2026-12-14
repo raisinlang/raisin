@@ -1,0 +1,30 @@
+# A condition in a definition's header, `x if cond: ...` (as a relation's,
+# `a x if cond:`): an update in which cond doesn't hold leaves x as it is.
+# With triggers, `x on t if cond: ...`, that is "no event": x doesn't
+# change (until one fires, it is None). Without, x keeps its value; until
+# cond first holds, x is None, as one with triggers before it fires. A
+# struct block may have one too: its id counts the updates it took. The
+# value is computed only where cond holds, which the type checker knows
+# (`100 // n` after `n != 0`).
+n : 0
+value if n >= 0: n
+big on n if n > 10: n
+inverse if n != 0: 100 // n
+last if n > 0:
+    v: n
+    double: n * 2
+rising if n > (rising ?? -100): n
+a log on n:
+    v: n
+    new: True
+print("value", value ?? "-", "big", big ?? "-", "inverse", inverse ?? "-", "log", [e.v for e in log])
+print("last", last ?? "-", "rising", rising)
+
+def gate(src):
+    passed on src if src > 0: src
+    tens if src > 0: src * 10
+    return:
+        v: passed ?? -1
+        w: tens ?? -1
+g : gate(n)
+print("gate", g.v, g.w)

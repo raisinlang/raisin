@@ -466,6 +466,18 @@ def _defines(e, name):
 def _str(s, posn):
     return {"kind": "string", "val": s, "pos": posn}
 
+def _guard(v, cond, name, on, main, posn):
+    """v, the value of lone variable name, where its definition has a
+    condition (cond; else v itself): `v if cond else ...`, where ... leaves
+    name as it is: with triggers (on), "no event" (_r_skip, for _r_on);
+    without, its value so far (_r_kept: on startup, a None that says it
+    hasn't been set yet, as a variable with triggers before one fires)."""
+    if cond == None:
+        return v
+    where = [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
+    other = _prelude_call("_r_skip", where, posn) if on else _prelude_call("_r_kept", [_name(VALUES, posn)] + where, posn)
+    return {"kind": "cond", "then": v, "test": _copy(cond), "else_": other, "pos": posn, "ifpos": cond["pos"], "gen": True}
+
 def _value_ref(n, posn):
     """%reactive["n"]"""
     return {"kind": "index", "x": _name(VALUES, posn), "i": _str(n, posn), "pos": posn, "gen": True}
@@ -817,6 +829,19 @@ def transform(cg, mc):
                                        first_none = s.get("start", False))
             # (a lone block reading itself: computed field by field, _so_far)
             so_far = lone_block and has_self
+            # its condition (`name if c: ...`, `name on t if c: ...`): an
+            # update in which it doesn't hold leaves name as it is (_guard)
+            cond = s.get("cond")
+            if cond != None:
+                if redefined.get(name, False):
+                    _err(main, s["ifpos"], "reactive variable " + name + " has a condition (if): it can't be redefined")
+                cdeps, cself = _top_uses(cx, defined, cond, name, reader = reader,
+                                         triggers = {tr["id"]: True for tr in on} if on != None else None)
+                cdeps = [d for d in cdeps if d not in deps]
+                if cself:
+                    _in_context(cond)
+                if on == None:
+                    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_guarded", [_name(STATE, posn), _str(name, posn)], posn)})
             if on != None:
                 deps = deps + [tr["id"] for tr in on if tr["id"] not in deps]
             if merged != None:
@@ -917,6 +942,8 @@ def transform(cg, mc):
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
                 value = _so_far(_copy(s["value"]), name) if so_far else s["value"]
+                if cond != None:
+                    value = _guard(value, _copy(cond), name, False, main, posn)
                 # (an unhandled None on startup makes it fail: _r_init)
                 value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
                                                   _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
@@ -934,6 +961,7 @@ def transform(cg, mc):
                 v = _copy(s["value"])
                 if so_far:
                     v = _so_far(v, name)
+                v = _guard(v, cond, name, True, main, posn)
                 v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), v], posn)
                 body = [{"kind": "return", "value": v, "pos": posn}]
                 if keyed:
@@ -943,6 +971,7 @@ def transform(cg, mc):
                 v = _partial(_copy(s["value"]), name, relation)
                 if so_far:
                     v = _so_far(v, name)
+                v = _guard(v, cond, name, False, main, posn)
                 body = [{"kind": "return", "value": v, "pos": posn}]
                 if keyed:
                     body = [_tid_stmt(name, deps, relation, posn)] + body
@@ -1564,6 +1593,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("guarded", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("hid", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -2228,8 +2258,9 @@ def _r_bad(values, state, name, v):
     (name, the id of v if it has one, the trigger, the field, the None)."""
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
-    if name in state["on"]:
-        # (`name on ...`: a field whose trigger hasn't fired yet is None)
+    if name in state["on"] or name in state["guarded"]:
+        # (`name on ...`: a field whose trigger hasn't fired yet is None;
+        # `name if c: ...`, before c first holds)
         nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
     if not nones:
         return False
@@ -2377,6 +2408,9 @@ def _r_init(state, name, v, file, line):
     over, the program fails (_r_startup)."""
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
+    if name in state["guarded"]:
+        # (`name if c: ...` before c first holds)
+        nones = [(f, x) for f, x in nones if not _r_is_unfired(x, name)]
     state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
 
@@ -2552,6 +2586,23 @@ def _r_prev(values, state, name):
 
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
+
+def _r_guarded(state, name):
+    """Lone variable name has a condition and no triggers (`name if c:
+    ...`): until c first holds, it is a None that says so (_r_kept)."""
+    state["guarded"][name] = True
+
+def _r_skip(name, file, line, col):
+    """The value of `name on t if c: v` where c doesn't hold: no event
+    (_r_on keeps its value)."""
+    return _n_tag(None, "absent", name, file, line, col)
+
+def _r_kept(values, name, file, line, col):
+    """The value of `name if c: v` where c doesn't hold: its value so
+    far; on startup, a None that says it hasn't been set yet."""
+    if name in values:
+        return values[name]
+    return _r_unfired(name, file, line, col)
 
 def _r_unfired(name, file, line, col = 0):
     """x's value before a trigger has fired: a None that says so."""
