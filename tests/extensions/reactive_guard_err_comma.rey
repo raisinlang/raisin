@@ -1,0 +1,3 @@
+# error: a reactive definition's condition (if) is a single expression: join conditions with `and`
+n : 0
+big if n > 1, n < 9: n

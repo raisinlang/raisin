@@ -1,8 +1,0 @@
-value 0 big - log []
-kept 0 none -
-value 5 big - log [5]
-kept 5 none -
-value 5 big - log [5, -3]
-value 20 big 20 log [5, -3, 20]
-kept 20 none 20
-value 20 big 20 log [5, -3, 20, -1]

@@ -126,6 +126,8 @@ def _ua_stmt(s, d, cx):
     if k == "reactive":
         if s.get("when") != None:
             _ua_expr(s["when"], d, cx, {})
+        if s.get("cond") != None:
+            _ua_expr(s["cond"], d, cx, {})
         _ua_expr(s["value"], d, cx, {})
         d = dict(d)
         d[s["name"]] = True

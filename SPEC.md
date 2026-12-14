@@ -32,7 +32,7 @@ be fixed to conform to this page.
   - [Reactive definitions](#reactive-definitions)
   - [Struct blocks](#struct-blocks)
   - [Relations](#relations)
-  - [Triggers, filters, merges and splits](#triggers-filters-merges-and-splits)
+  - [Triggers, conditions, merges and splits](#triggers-conditions-merges-and-splits)
   - [Components](#components)
 - [Execution of a reactive program](#execution-of-a-reactive-program)
   - [Startup](#startup)
@@ -388,8 +388,9 @@ changes one of the variables it reads.
 
 ### Reactive definitions
 
-    ReactiveStmt = identifier [Triggers] ':' ['*'] Test
-                 | identifier [Triggers] ':' StructBlock
+    ReactiveStmt = identifier [Triggers] ':' '*' Test
+                 | identifier [Triggers] ['if' Test] ':' Test
+                 | identifier [Triggers] ['if' Test] ':' StructBlock
                  | ('a' | 'an') identifier [Triggers] ['if' Test] ':' StructBlock
                  | ('a' | 'an') identifier Triggers ':' Call
                  .
@@ -640,7 +641,7 @@ variable whose change caused the update. `field` is the field that would
 have been None (`""` if the whole definition failed). `value` is the None
 itself, with its provenance. Defining `x_error` yourself is an error.
 
-### Triggers, filters, merges and splits
+### Triggers, conditions, merges and splits
 
 #### Triggers
 
@@ -667,20 +668,27 @@ defined later in the program (and is not a trigger) gives that variable's
 value from before the update. It is not a dependency. This closes
 feedback loops without creating cycles.
 
-#### Filters
+#### Conditions
 
-The whole value of a reactive definition, on its first line, may be a
-conditional with no `else`, a *filter*:
+    big on reading if reading.v > 100: reading.v
+    value if n >= 0: n
+    last if n > 0:
+        v: n
 
-    big on reading: reading.v if reading.v > 100
-    value: n if n >= 0
+A definition may have a condition in its header, after any triggers, as
+a [relation](#relations) may. In an update in which it isn't True, the
+variable is left as it is: with triggers, that is "no event" (see
+[Triggers](#triggers)); without, the variable keeps its value and
+doesn't count as changed. The value is computed only where the condition
+holds. Until the condition first holds, a variable without triggers is
+None, as one with triggers is until one fires (in its own definition and
+condition, the identity). This is how events are filtered. A condition
+is a single expression (join several with `and`). A [split](#splits) has
+none, and a definition that has one can't be
+[redefined](#redefinition).
 
-With triggers, the missing `else` is `None`, "no event" (see
-[Triggers](#triggers)). Without triggers, it is the variable's own
-previous value (a [self-reference](#self-reference)). So these mean
-`else None` and `else value`, which may also be written out. Everywhere
-else, a struct block's field and a split's list included, a conditional
-needs its `else`.
+A conditional expression needs its `else` everywhere, the whole value of
+a definition and a struct block's field included.
 
 #### Merges
 
@@ -934,8 +942,8 @@ Unless the program is checked with `--starlarkcompat`:
     arguments of `.format`; the key of `.get` and `.setdefault`). These
     take the None as Starlark does: `str(d.get(k))` is a `str`.
   - A value evaluated for its truth: the condition of `if`, `while`, a
-    conditional expression, a comprehension's `if` and a relation's
-    `if`, the operand of `not`, and the left operand of `and` and `or`.
+    conditional expression, a comprehension's `if` and a reactive
+    definition's `if`, the operand of `not`, and the left operand of `and` and `or`.
     A comparison that may meet a None may be None, so testing one needs
     `??`: `if (x > 0) ?? False:`.
   - What a `for` statement or a comprehension iterates over.

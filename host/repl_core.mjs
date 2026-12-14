@@ -214,9 +214,44 @@ function reactiveDefs(text) {
       // (`name on t1, t2: ...`: a definition with triggers, not a relation)
       // (or `name when cond: component(args)`: a conditional instance)
       /^(?:)([A-Za-z_]\w*)(?=[ \t]+(?:on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:|when\b[^\n]*:))/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
-    if (m && !NOT_NAMES.has(m[2])) defs.push({ name: m[2], rest: stmt.slice((m[1] ?? "").length + m[2].length), relation: m[1] !== undefined });
+    const g = m ? null : guardedDef(stmt);
+    if (g && !NOT_NAMES.has(g[2])) defs.push({ name: g[2], rest: stmt.slice((g[1] ?? "").length + g[2].length), relation: g[1] !== undefined });
+    else if (m && !NOT_NAMES.has(m[2])) defs.push({ name: m[2], rest: stmt.slice((m[1] ?? "").length + m[2].length), relation: m[1] !== undefined });
   });
   return defs;
+}
+
+// A definition with a condition in its header: `name if cond: ...`,
+// `name on t1, t2 if cond: ...` or `a name [on t] if cond:` (a ":" at the
+// top level of the statement, after the if: not a lambda's, not in
+// brackets or strings, as compiler/parser.rey's starts_guarded_def).
+// Returns [match, article or undefined, name], or null.
+function guardedDef(stmt) {
+  const h = /^(an?[ \t]+)?([A-Za-z_]\w*)(?:[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)?[ \t]+if\b/.exec(stmt);
+  if (!h) return null;
+  let depth = 0, quote = null, lambdas = 0;
+  for (let i = h[0].length; i < stmt.length; i++) {
+    const ch = stmt[i];
+    if (quote) {
+      if (ch === "\\") { i++; continue; }
+      if (stmt.startsWith(quote, i)) { i += quote.length - 1; quote = null; }
+      continue;
+    }
+    if (ch === "#") { while (i + 1 < stmt.length && stmt[i + 1] !== "\n") i++; continue; }
+    if (ch === '"' || ch === "'") { quote = stmt.startsWith(ch.repeat(3), i) ? ch.repeat(3) : ch; i += quote.length - 1; continue; }
+    if ("([{".includes(ch)) depth++;
+    else if (")]}".includes(ch)) depth--;
+    else if (depth === 0 && (ch === "\n" || ch === ";")) return null;
+    else if (depth === 0 && /[A-Za-z_]/.test(ch) && !/[\w]/.test(stmt[i - 1] ?? "")) {
+      const word = /^\w+/.exec(stmt.slice(i))[0];
+      if (word === "lambda") lambdas++;
+      i += word.length - 1;
+    } else if (depth === 0 && ch === ":") {
+      if (lambdas === 0) return [h[0], h[1], h[2]];
+      lambdas--;
+    }
+  }
+  return null;
 }
 
 const codeOf = (entries) => entries.filter((c) => !c.update && !c.snapshot);

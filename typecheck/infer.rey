@@ -225,7 +225,7 @@ def check_module(st, path, from_ctx = None):
             if b != None and b["kind"] == "relation":
                 unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
-        if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and s.get("on") == None and s.get("spread") == None and s["value"].get("block", False) and ndefs[s["name"]] == 1:
+        if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and s.get("on") == None and s.get("cond") == None and s.get("spread") == None and s["value"].get("block", False) and ndefs[s["name"]] == 1:
             # (a lone struct block: a field that allows None, `... ?? None`,
             # is T | None before a field reads it, its own previous value
             # included: _marked_none)
@@ -236,7 +236,7 @@ def check_module(st, path, from_ctx = None):
                 items = [field(lit(f), mk_opt(_fresh(st, fc)), at) for f in marked]
                 unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), at), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
-        if s["kind"] == "reactive" and (s.get("on") != None or s.get("spread") != None):
+        if s["kind"] == "reactive" and (s.get("on") != None or s.get("spread") != None or (s.get("cond") != None and not s.get("relation", False))):
             b = scope["vars"].get(s["name"])
             if b != None and b["kind"] == "var":
                 unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -1409,6 +1409,8 @@ def _forward_order(stmts):
         uses = []
         if s["kind"] == "reactive":
             free_names(s["value"], {}, uses)
+            if s.get("cond") != None:
+                free_names(s["cond"], {}, uses)
         elif s["kind"] == "expr":
             free_names(s["x"], {}, uses)
         reads.append({u["id"]: True for u in uses})
@@ -2121,6 +2123,18 @@ def _infer_reactive(st, fc, s):
                     rfc["narrow"][tr["id"]] = stripped if stripped != None else tt
         own = _fresh(st, fc)
         rfc["narrow"][s["name"]] = own
+    if s.get("cond") != None and not s.get("relation", False):
+        # `name if c: ...`: an update in which c doesn't hold leaves name as
+        # it is; without triggers, it is None till c first holds (as one
+        # with triggers is till one fires), and reads itself as one does
+        if own == None:
+            rfc["narrow"] = dict(fc["narrow"])
+            own = _fresh(st, fc)
+            rfc["narrow"][s["name"]] = own
+        _not_none(st, rfc, infer_expr(st, rfc, s["cond"]), s["cond"]["pos"], "the condition of '" + s["name"] + "'")
+        yes, _ = cond_narrow(st, rfc, s["cond"])
+        rfc = dict(rfc)
+        rfc["narrow"] = _with(rfc, yes)
     if s.get("when") != None:
         infer_expr(st, rfc, s["when"])
     t = infer_expr(st, rfc, s["value"])

@@ -1,0 +1,8 @@
+# A reactive definition's condition must not be None; and the variable
+# may be None (until the condition first holds), where a value is needed.
+d : {"a": 1}
+n : 1
+x if d.get("a"): 1
+y if n > 1: n
+z : abs(y)
+print(x ?? 0, z)

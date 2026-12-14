@@ -961,25 +961,36 @@ standard input.
     with none yet, whose trigger hasn't fired, is None). So `total` above
     is `count * 100` on a click and the price on a change of price.
   - A None written in the program as the whole value is "no event" too: x
-    keeps its value. That is a filter: `big on reading: reading.v if
-    reading.v > 100 else None`. (A None from an error is not: the update
+    keeps its value: `big on reading: reading.v if reading.v > 100 else
+    None` (which a condition says better, below). (A None from an error is not: the update
     fails, as for any None.)
-  - A filter: the whole value of a definition, on its header line
-    (`x on t: ...` or `x : ...`, also in a component's body), may be
-    `value if cond` without else. With triggers, its else is None, "no
-    event" (above): `big on reading: reading.v if reading.v > 100`.
-    Without, it is x's previous value: `value : n if n >= 0` is `value :
-    n if n >= 0 else value` (on startup, a false cond reads value with no
-    previous value, None, which makes startup fail: give it triggers,
-    `value on n: n if n >= 0`, to be None till then). The parser marks
-    it (`filter`, parse_test) and ext/component.rey fills in its else
-    (`_fill_filters`), before anything else sees it. Only there: inside an
-    expression, in a struct block's field (a relation's included: its
-    message says what to write, `else None` or `else x.f`), in a
-    `return:` block and as a split's list (`x : *xs if c`), a conditional
-    needs its else, as in Starlark. Test:
-    tests/extensions/reactive_filter.rey, reactive_filter_err_inner.rey,
-    reactive_filter_err_split.rey, reactive_struct_err_filter.rey.
+  - A condition in the header, after the triggers (`x on t if cond:
+    ...`; and without triggers, `x if cond: ...`, below): an update in
+    which cond isn't True leaves x as it is, "no event", and x's value
+    isn't computed (so it may count on cond: `inverse on n if n != 0: 100
+    // n`). That is a filter: `big on reading if reading.v > 100:
+    reading.v`. Code: the parser's `_parse_header_cond` (and
+    `parse_guarded_def`, `starts_guarded_def` for `x if cond:`),
+    ext/reactive.rey's `_guard`, which makes the value `v if cond else
+    _r_skip(...)`: a None that says no event, which `_r_on` keeps x's
+    value for. A conditional expression needs its else everywhere, as in
+    Starlark: as the whole value of a definition its message says to put
+    the condition in the header, and in a struct block's field what to
+    write (`else None`, `else x.f`). Tests: tests/extensions/reactive_guard*.rey,
+    tests/types/reactive_guard.rey, err_reactive_guard.rey.
+  - Without triggers, `x if cond: ...` (or `x if cond:` and a struct
+    block) is recomputed as any definition is, when what it or cond reads
+    changes; an update in which cond isn't True leaves x as it is: it
+    keeps its value and doesn't change (`value if n >= 0: n`). Until cond
+    first holds (on startup, if it doesn't), x is a None that says so, as
+    an unfired variable's (`_r_kept`; `_r_guarded` lets `_r_init` and
+    `_r_bad` take it), and reads itself as the identity: the type checker
+    makes x a `T | None`. A struct block's implicit id counts the updates
+    it took. The REPL finds these definitions as the parser does
+    (`guardedDef`, host/repl_core.mjs), relations' `a x if cond:` too. Not
+    allowed: a condition for a split (filter its list instead), in a
+    relation of instances' component, or for a definition that is
+    redefined (--globalreassign).
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on startup (nothing has fired). Until a
