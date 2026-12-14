@@ -1481,6 +1481,16 @@ def solve_binop(st, p, ctx):
             return
     l = head(st, l)
     r = head(st, r)
+    if op in NUMERIC_OPS:
+        # a number type parameter and what isn't known yet (the result of
+        # another operation still waiting, `x + 9 % 7`): wait for it
+        for me, other, kind, key in [(l, r, "rbinop", "r"), (r, l, "binop", "l")]:
+            if _numeric_param(me) and other["k"] == "var" and not other["rigid"] and not other["num"] and other["lit"] == None:
+                p["kind"] = kind
+                p["subj"] = p[key]
+                p["args"] = [p["l"] if kind == "rbinop" else p["r"], p["res"]]
+                attach(st, other, p)
+                return
     if l["k"] == "var":
         if l["rigid"]:
             p["kind"] = "binop"
@@ -1683,6 +1693,13 @@ def default_pending(st, level):
                 if conv != None:
                     opt = not _decide_conv(st, conv)
                 unify_report(st, p["res"], mk_opt(s) if opt else s, p["ctx"])
+                again = True
+                continue
+            if level >= 0 and p["op"] in NUMERIC_OPS and other["k"] == "var" and other["id"] == s["id"] and _numbers_only(s):
+                # x <op> x, of a number x (`x + x * 2`): of x's kind, a
+                # float for /
+                s["preds"] = [q for q in s["preds"] if q.get("id") != p["id"]]
+                unify_report(st, p["res"], con("float") if p["op"] == "/" else s, p["ctx"])
                 again = True
                 continue
             if other["k"] == "con" and other["name"] in ["int", "float"]:
