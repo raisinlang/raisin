@@ -81,6 +81,9 @@ async function init(flags, journal, schema) {
   session = new Session({
     compiler,
     dialectFlags: flags,
+    // inputs that define a function are type checked before they run
+    // (.check defs); .check on checks them all, .check off none
+    checking: "defs",
     descriptorSet: schema ? SCHEMA : undefined,
     help: helpText({ web: true }),
     sessionPath: "session.rey",

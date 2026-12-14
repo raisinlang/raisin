@@ -1,6 +1,6 @@
 // repl.mjs — an interactive Starlark session on top of the compiler.
 //
-//   node host/repl.mjs [--check | --nocheck] [--starlarkcompat]
+//   node host/repl.mjs [--check | --checkdefs | --nocheck] [--starlarkcompat]
 //                       [--globalreassign] [--globalredefine] [--recursion]
 //                       [--descriptor_set=FILE] [compiler.wasm]
 //                       (default: compiler/main.rey, compiled when needed
@@ -8,8 +8,11 @@
 //
 // --check (the default): each input is type checked before it runs, and
 // one with type errors is reported and not run (as after `.check on`);
-// --nocheck: inputs are not checked until `.check on`, but for those of a
-// session with reactive variables, which always are (as host/run.mjs
+// --checkdefs: only inputs that define a function (a def) are checked, as
+// after `.check defs` (as the browser REPL starts): a def's body doesn't
+// run when it is entered, so its type errors would otherwise wait for a
+// call; --nocheck: inputs are not checked until `.check on`; but for those
+// of a session with reactive variables, which always are (as host/run.mjs
 // checks a program with reactive variables).
 // --starlarkcompat: the "contagious None" extension (EXTENSIONS.md), on
 // otherwise, is off in the whole session (which then can't have reactive
@@ -90,7 +93,7 @@ import { pastedInput, Session } from "./repl_core.mjs";
 
 const args = process.argv.slice(2);
 const DIALECT_FLAGS = new Set(["--globalreassign", "--globalredefine", "--recursion", "--starlarkcompat"]);
-const CHECK_FLAGS = new Set(["--check", "--nocheck"]);
+const CHECK_FLAGS = new Set(["--check", "--checkdefs", "--nocheck"]);
 const isOption = (a) => a.startsWith("-") && a !== "-";
 const known = (a) => DIALECT_FLAGS.has(a) || CHECK_FLAGS.has(a) || a.startsWith("--descriptor_set=");
 // an unknown option: the usage, which is the comment at the top of this file
@@ -102,7 +105,8 @@ if (args.some((a) => isOption(a) && !known(a))) {
   process.exit(help ? 0 : 2);
 }
 const dialectFlags = args.filter((a) => DIALECT_FLAGS.has(a));
-const checking = args.filter((a) => CHECK_FLAGS.has(a)).pop() !== "--nocheck";
+const checkFlag = args.filter((a) => CHECK_FLAGS.has(a)).pop() ?? "--check";
+const checking = checkFlag === "--checkdefs" ? "defs" : checkFlag === "--check";
 const descriptorSet = args.filter((a) => a.startsWith("--descriptor_set=")).map((a) => a.slice("--descriptor_set=".length)).pop();
 const otherArgs = args.filter((a) => !known(a));
 if (descriptorSet !== undefined && !existsSync(descriptorSet)) {
@@ -216,7 +220,7 @@ const session = new Session({
   checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.rey", import.meta.url)), TOOL_FLAGS,
     otherArgs[0] !== undefined ? readFileSync(compilerPath) : null)),
 });
-session.checking = checking; // --check (the default) or --nocheck
+session.checking = checking; // --check (the default), --checkdefs or --nocheck
 
 // ---- input loop
 

@@ -143,6 +143,7 @@
   Pasting from a REPL session (lines with the <code>&gt;&gt;&gt;</code> prompt) enters what was typed there, not what was printed.
   ↑/↓ history, Ctrl-L (or Clear) clears the screen, Tab completes names, and after a <code>.</code> the fields or methods of the value's type.
   Type errors in what you type are marked in red; point at one for the type checker's message.
+  A function (<code>def</code>) with type errors isn't run; <code>.check on</code> checks every input before it runs, <code>.check off</code> none.
   Click an earlier input (or type <code>.edit N</code>) to change it, a definition say: it then runs in place of the old one, followed by the inputs after it.
   The session is saved in this browser and restored when you come back; <code>.reset</code> clears it and the screen.
   <b>Schema…</b> loads a protobuf descriptor set (<code>protoc --include_imports --descriptor_set_out=set.binpb</code>) for <code>proto.file()</code>; it is kept until removed.

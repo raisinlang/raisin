@@ -2563,11 +2563,16 @@ of different types from one input to the next.
 - `.types` prints the types of everything defined so far, as a `.reyt`
   file would have them.
 - `.check on` checks each input before it runs: one with type errors is
-  reported and not run (so not kept). `.check off` runs everything, but
-  in a session with reactive variables, or for an input that defines
-  one: those are always checked, as host/run.mjs checks a program with
-  reactive variables ("Static types"). In the terminal REPL checking is
-  on from the start (`--nocheck`: off); in the browser it starts off.
+  reported and not run (so not kept). `.check defs` checks only the
+  inputs that define a function (a `def`), whose body doesn't run when
+  it is entered, so that its type errors would otherwise wait for a
+  call; editing an input in the browser (`.edit N`) checks it the same
+  way. `.check off` runs everything, but in a session with reactive
+  variables, or for an input that defines one: those are always
+  checked, as host/run.mjs checks a program with reactive variables
+  ("Static types"). In the terminal REPL checking is on from the start
+  (`--checkdefs`: defs, `--nocheck`: off); in the browser it starts at
+  defs.
   Updates of reactive variables (`x : 5`) are not checked: they are
   literals, which the program checks.
 - Modules that the session `load()`s are checked with their `.reytx`

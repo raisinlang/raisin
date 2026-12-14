@@ -30,3 +30,13 @@ def bad(x):
 .check off
 .type n
 .check maybe
+.check defs
+.check
+def worse(x):
+    return x.upper() + 1
+
+def fine(x):
+    return x.upper() + "!"
+
+fine("a")
+fine(3)
