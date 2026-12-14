@@ -99,7 +99,7 @@ One more option turns two of the extensions off:
 
 | option | effect |
 | --- | --- |
-| `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
+| `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect, and any at the top level](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
 
 Contagious None is on in every program that isn't compiled with `--starlarkcompat`.
 
@@ -377,10 +377,23 @@ must have an effect, and only a call can have one. An expression
 statement with no call anywhere in it (inside a lambda counts) is a
 compile error: "this expression has no effect: use its value, or print
 it". A docstring is still allowed: a string literal as the first
-statement of a module or a `def`. `--starlarkcompat` lifts the rule.
+statement of a module or a `def`.
 
-    x == 1                       # error: an assertion that asserts nothing
-    x == 1 or fail("x is not 1") # ok
+At the top level of a module, a statement is a definition (`def`, `load`,
+an assignment, a reactive definition) or a call of `print`, `write_file`
+or `fail`; such a call may be a branch of a conditional expression whose
+other branch is `None` or another such call, or come after `or`/`and`.
+Any other expression statement there is a compile error: "at the top
+level, a statement is a definition or a call of print, write_file or
+fail: print this value, or compute it in a definition". (A call of
+another function, `abs(-1)` or `log.append(x)`, belongs in a definition.)
+
+`--starlarkcompat` lifts both rules.
+
+    x == 1                                # error: an assertion that asserts nothing
+    x == 1 or fail("x is not 1")          # ok
+    abs(-1)                               # error at the top level; ok in a def
+    print(x) if x > 0 else None           # ok
 
 In a reactive program, a top-level expression statement that reads a
 reactive variable is an *observer*. It is re-run after every update that

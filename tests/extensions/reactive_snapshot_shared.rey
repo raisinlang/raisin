@@ -3,8 +3,12 @@
 # program from its snapshots): a change made through one place shows
 # through the others, after a restart too.
 FROZEN = [1, 2]
-CYC = [0]
-CYC.append(CYC)  # (frozen once the top level has run)
+def cycle():
+    l = [0]
+    l.append(l)
+    return l
+
+CYC = cycle()  # (frozen once the top level has run)
 
 def made(n):
     l = [n]
@@ -27,17 +31,19 @@ an item:
     v: made(req.n)
 
 def show(poke, items):
+    lines = []
     for i in items:
         v = i.v
         v.shared["a"].append(poke)
         v.tags[0].add(poke)
-        print(i.n, v.loop[1][1][1][0], len(v.loop),
-              v.shared["b"], v.shared["t"][0], v.shared["t"][1].x,
-              v.back.back[1].back[1].back[0],
-              sorted(v.tags[1][0]), v.frozen[1][0], v.frozen[2][1][1][0])
+        lines.append(" ".join([str(a) for a in (i.n, v.loop[1][1][1][0], len(v.loop),
+                                                v.shared["b"], v.shared["t"][0], v.shared["t"][1].x,
+                                                v.back.back[1].back[1].back[0],
+                                                sorted(v.tags[1][0]), v.frozen[1][0], v.frozen[2][1][1][0])]))
+    return "\n".join(lines)
 
 poke : 0
-show(poke, item)
+print(show(poke, item)) if item else None
 
 # a relation's members, shared with another variable
 everyone : [i for i in item]

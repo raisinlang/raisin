@@ -19,13 +19,13 @@ width : 3
 height : 4
 size : area(width, height)
 big : size > 20               # changes less often than size
-describe("size", size)
+print(describe("size", size))
 print("big:", big)            # re-run only when big changes
 
 prices : [10, 20]
 tax : 10
 price_total : total(prices, tax)
-describe("total", price_total)
+print(describe("total", price_total))
 
 label : "item"
 tagged : {label: price_total}
@@ -40,6 +40,9 @@ def scale(width):
 
 doubled : scale(width)
 print("doubled", doubled)
-calls.append("done")          # startup may still mutate
-print("calls so far", len(calls))
+def note(call):
+    calls.append(call)            # startup may still mutate
+    return len(calls)
+
+print("calls so far", note("done"))
 

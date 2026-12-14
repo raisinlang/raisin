@@ -102,6 +102,18 @@ error, "this expression has no effect: use its value, or print it
 
 - An expression has an effect if there is a call anywhere in it
   (`x == 1 or fail("...")`, `[print(i) for i in xs]`), even in a lambda.
+- At the top level of a module, more is asked: an expression statement
+  is a call of print, write_file or fail, and nothing else ("at the top
+  level, a statement is a definition or a call of print, write_file or
+  fail: print this value, or compute it in a definition"). The call may
+  be a branch of a conditional expression whose other branch is None or
+  such a call (`print(x) if x else None`), or come after `or`/`and`
+  (`ok or fail("...")`). So `abs(-1)` is an error there, and so is a call
+  of a function for what it does (`log.append(x)`, `run()`): that goes in
+  a definition, whose value is printed or kept. (Every effect but print
+  is to move to reactive variables; until then this is the whole list.)
+  The compiler sees print, write_file and fail by name, unless the module
+  defines or binds the name itself.
 - A docstring is allowed: a string literal first in a module or a def.
 - `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
   bin/raisinserve; the "Starlark compatibility" checkbox in the browser
@@ -111,15 +123,18 @@ error, "this expression has no effect: use its value, or print it
   tests/errors/ and tests/compile_errors/ (starlark-go's programs), and
   raisin's own tools (the compiler, the type checker: plain Starlark,
   which starlark-go runs too) are compiled with it.
-- In the REPL, an expression input with no effect is taken as
-  `print(expr)` (`x + 1` prints what `print(x + 1)` does), and that is the
-  input the session holds: `.history` and the browser REPL show it, and
-  errors point into it. An expression with a call is echoed as in Python
-  (its repr, unless None, saved in `_`). host/repl_core.mjs tells calls
-  apart by its own scan (hasCall), as the compiler does by the parse.
-- Code: check_effects in compiler/codegen.rey, on each module as it is
-  parsed (discover), before any extension rewrites it.
-- Tests: tests/extensions/noeffect_*.rey.
+- In the REPL, an expression input that isn't such a call is taken as
+  `print(expr)` (`abs(-1)` prints what `print(abs(-1))` does, and its
+  value is saved in `_`), and that is the input the session holds:
+  `.history` and the browser REPL show it, and errors point into it.
+  Reading reactive variables, it is that statement, an observer, printed
+  again when they change. A call of a method that changes a collection
+  (`x.append(3)`, `d.pop(k)`) is not printed but echoed as in Python (its
+  repr, unless None, saved in `_`), and held as typed. host/repl_core.mjs
+  tells these apart by its own look at the text (isEffect, isMutation).
+- Code: check_effects and _top_effect in compiler/codegen.rey, on each
+  module as it is parsed (discover), before any extension rewrites it.
+- Tests: tests/extensions/noeffect_*.rey, tests/repl/session.in.
 
 ## Reactive variables
 
@@ -1323,8 +1338,8 @@ standard input.
   as `name = value` (e.g. `b = 12` after `a : 2`, with `b : a + 10`), via a
   hidden observer it adds after the definition; variables defined by
   literals change only when assigned, which isn't echoed. An expression
-  typed at the prompt is evaluated once, like any other, even if it reads
-  reactive variables (it can't be saved in `_`, though).
+  typed at the prompt that reads reactive variables is `print(expr)`, an
+  observer: printed again whenever they change (and not saved in `_`).
 - `.snapshot` in the REPL (terminal or browser) replaces the updates at the
   end of the session, back to the last input of code, with the state they
   leave (a snapshot, as above), so that a replay of the session doesn't

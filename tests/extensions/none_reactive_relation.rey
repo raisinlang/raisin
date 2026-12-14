@@ -51,13 +51,12 @@ print("lines", line)
 # Each relation has a relation of errors, <name>Error: a member for the
 # None that made an update fail (the first one met)
 def show(label, errors):
-    for id, e in errors:
-        print(label, id, e.trigger, repr(e.field), [p[:2] for p in provenance(e.value)][:1])
+    return "\n".join(["%s %s %s %s %s" % (label, id, e.trigger, repr(e.field), str([p[:2] for p in provenance(e.value)][:1])) for id, e in errors])
 
-show("order_error", [(e.id, e) for e in order_error])
+print(show("order_error", [(e.id, e) for e in order_error])) if order_error else None
 print("order ids", [e.order_id for e in order_error])
-show("parcel_error", [(e.id, e) for e in parcel_error])
-show("sale_error", [(e.id, e) for e in sale_error])
+print(show("parcel_error", [(e.id, e) for e in parcel_error])) if parcel_error else None
+print(show("sale_error", [(e.id, e) for e in sale_error])) if sale_error else None
 print("line ids", [(e.line_id, e.field) for e in line_error])
 
 # and it is a relation like any other: read in a definition, it is its

@@ -4,4 +4,4 @@ def f():
     for v in None:
         print(v)
 
-f()
+print(f())

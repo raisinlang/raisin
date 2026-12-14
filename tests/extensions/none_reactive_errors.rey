@@ -7,7 +7,7 @@
 # isn't, as the None that pair got came from its first.
 
 def show(label, v):
-    print(label, repr(v), ["%s | %s | %s:%d:%d" % e for e in provenance(v)])
+    return "%s %s %s" % (label, repr(v), str(["%s | %s | %s:%d:%d" % e for e in provenance(v)]))
 
 def ratio(a, b):
     return a // b if b != 0 else fail("division by zero")
@@ -44,22 +44,21 @@ a row:                        # one member, while n > 0
     n: n
     r: 100 // n if n > 0 else 0
     del: row.n <= 0
-show("half", half)
-show("entry", entry)
-show("pair", pair)
-show("ok", ok)
-show("both", both)
-show("count", count)
-show("safe", safe)
+print(show("half", half))
+print(show("entry", entry))
+print(show("pair", pair))
+print(show("ok", ok))
+print(show("both", both))
+print(show("count", count))
+print(show("safe", safe))
 print("row", row)
 print("observer", items[n - 4])
 
 def errors(label, es):
-    for e in es:
-        show(label + "_error " + e.trigger, e.value)
-errors("half", half_error)
-errors("entry", entry_error)
-errors("pair", pair_error)
-errors("count", count_error)
-errors("n", n_error)
-errors("items", items_error)
+    return "\n".join([show(label + "_error " + e.trigger, e.value) for e in es])
+print(errors("half", half_error)) if half_error else None
+print(errors("entry", entry_error)) if entry_error else None
+print(errors("pair", pair_error)) if pair_error else None
+print(errors("count", count_error)) if count_error else None
+print(errors("n", n_error)) if n_error else None
+print(errors("items", items_error)) if items_error else None

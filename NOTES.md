@@ -303,10 +303,11 @@ was already printed is shown. Sound because Starlark is deterministic and
 hermetic (read_file/write_file are replayed too). ~50 ms per input once V8
 has warmed up the compiler.
 
-- A bare expression with no effect (no call in it) is taken as
-  `print(expr)`, and the session holds it so (.history shows it), since
-  the compiler rejects such a statement (EXTENSIONS.md); one with a call
-  prints its repr (unless None) and sets `_`.
+- An expression that isn't a call of print, write_file or fail is taken
+  as `print(expr)` (its value also saved in `_`), and the session holds it
+  so (.history shows it), since the compiler rejects such a statement at
+  the top level (EXTENSIONS.md); a call of a method that changes a
+  collection (`x.append(3)`) prints its repr (unless None) and sets `_`.
 - The session is one file in the default dialect, so rebinding a
   top-level name in a later input is an error, as within a file, and so
   are top-level for/if, while and recursion; `_` is exempt (compiler

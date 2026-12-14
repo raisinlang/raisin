@@ -8,3 +8,10 @@ def f(x):
     return x * 2
 
 print(f(2))
+
+# At the top level: calls of print, write_file and fail; one of them in a
+# conditional, or after `or` (an assertion).
+N = f(1)
+print("N is", N) if N > 1 else None
+print("never") if N > 5 else None
+N == 2 or fail("N is %r" % N)

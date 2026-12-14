@@ -19,10 +19,13 @@ def make_counter():
 
 bump = make_counter()
 
+def start():
+    log.append("start")
+    return len(log)
+
 # all of these mutate freely during startup
-log.append("start")
 counts["n"] += 1
-print(remember(1), bump())
+print(start(), remember(1), bump())
 
 x : 1
 y : x * 10

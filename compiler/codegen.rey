@@ -1840,22 +1840,56 @@ def has_call(x):
                 return True
     return False
 
-def check_effects(mc, stmts):
-    """Without --starlarkcompat: an expression statement must have an
+# What a top-level expression statement may call (a direct call, not a
+# shadowed name): the program's effects at the top level, until effects
+# other than logging are reactive variables. Elsewhere a value is defined.
+TOP_EFFECTS = {"print": True, "write_file": True, "fail": True}
+
+def check_effects(mc, stmts, top = True, shadowed = None):
+    """Without --starlarkcompat: at the top level (top), a statement is a
+    definition (def, load, an assignment, a reactive definition) or a
+    direct call of print, write_file or fail (`print(...) if c else None`
+    and `ok or fail(...)` too: _top_effect); in a def, an expression statement must have an
     effect, which only a call can have (`x == 1` alone is a mistake, not a
-    test), but for a docstring: a string first in a module or def."""
+    test). A docstring is allowed: a string first in a module or def.
+    shadowed: the names the module binds (a rebound print is no print)."""
+    if shadowed == None:
+        shadowed = {}
+        _bound_besides_defs(stmts, shadowed, False)
+        for s in stmts:
+            if s["kind"] == "def":
+                shadowed[s["name"]] = True
     for i, s in enumerate(stmts):
         k = s["kind"]
         if k == "expr":
-            if not has_call(s["x"]) and not (i == 0 and s["x"]["kind"] == "string"):
+            if i == 0 and s["x"]["kind"] == "string":
+                continue
+            if not has_call(s["x"]):
                 cerr(mc, s["pos"], "this expression has no effect: use its value, or print it (--starlarkcompat allows it)")
+            elif top and not _top_effect(s["x"], shadowed):
+                cerr(mc, s["pos"], "at the top level, a statement is a definition or a call of print, write_file or fail: " +
+                                   "print this value, or compute it in a definition (--starlarkcompat allows it)")
         elif k == "def":
-            check_effects(mc, s["body"])
+            check_effects(mc, s["body"], False, shadowed)
         elif k == "for" or k == "while":
-            check_effects(mc, s["body"])
+            check_effects(mc, s["body"], top, shadowed)
         elif k == "if":
-            check_effects(mc, s["body"])
-            check_effects(mc, s["else_"])
+            check_effects(mc, s["body"], top, shadowed)
+            check_effects(mc, s["else_"], top, shadowed)
+
+def _top_effect(x, shadowed):
+    """Is expression x a direct call of print, write_file or fail (not
+    shadowed), a conditional of such calls and None (`print(x) if c else
+    None`), or one after `or` or `and` (`ok or fail("...")`)?"""
+    if x["kind"] == "call":
+        f = x["fn"]
+        return f["kind"] == "name" and TOP_EFFECTS.get(f["id"], False) and not shadowed.get(f["id"], False)
+    if x["kind"] == "binop" and x["op"] in ("or", "and"):
+        return _top_effect(x["y"], shadowed)  # (an assertion: `ok or fail(...)`)
+    if x["kind"] == "cond" and x.get("else_") != None:
+        e = x["else_"]
+        return _top_effect(x["then"], shadowed) and ((e["kind"] == "name" and e["id"] == "None") or _top_effect(e, shadowed))
+    return False
 
 def check_loads(mc, stmts, within):
     """starlark-go's resolver checks of load statements, in source order:

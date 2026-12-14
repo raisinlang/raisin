@@ -19,4 +19,5 @@ type checking of inputs is on
 sw.p3.Scalars(i32=4)
 p3: proto.FileDescriptor["p3.proto"]
 n: sw.p3.Node | None
+_: sw.p3.Scalars
 s: sw.p3.Scalars
