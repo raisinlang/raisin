@@ -113,6 +113,34 @@ r = await session.edit(3, "a : 7");
 assert.ok(r.ok, r.error);
 assert.deepEqual(outs(r.transcript), ["", "", "b = 107\n", "107\n"]);
 
+// an input that was refused, fixed, goes in its place: after the inputs
+// typed before it (Session.insert); a number the session has, or hasn't
+// given out, gets a new one, at the end
+await feed(".reset");
+session.checking = "defs";
+await feed("n = 2");
+shown = "";
+await feed("def g(x):", '    return len(x) + "s"', "");
+assert.match(shown, /<input 2>:2:19: error: cannot apply \+ to int and str/);
+await feed("m = n * 3");
+assert.deepEqual(session.history.map((c) => c.num), [1, 3]);
+r = await session.insert(2, 'def g(x):\n    return len(x) + 1\n');
+assert.ok(r.ok, r.error);
+assert.equal(r.num, 2);
+assert.deepEqual(r.transcript.map((t) => t.num), [1, 2, 3]);
+assert.deepEqual(outs(r.transcript), ["", "", ""]);
+r = await session.insert(2, 'def g(x):\n    return len(x) + "s"');
+assert.ok(!r.ok);
+assert.match(r.error, /cannot apply \+ to int and str/);
+assert.deepEqual(session.history.map((c) => c.num), [1, 2, 3]);
+r = await session.insert(2, "print(g([1]) + m)");
+assert.ok(r.ok, r.error);
+assert.ok(r.num > 3);
+assert.deepEqual(outs(r.transcript), ["", "", "", "8\n"]);
+r = await session.insert(1, "  # nothing");
+assert.ok(!r.ok);
+session.checking = false;
+
 // an unfinished input is in the way
 await feed("def h():");
 r = await session.edit(1, "a : 2");

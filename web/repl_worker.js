@@ -19,9 +19,11 @@
 // text} asks for those of the line being typed, answered with
 // {type: "checked", id, marks};
 // {type: "clear"} instead for .reset (the screen is cleared too),
-// {type: "out" | "err", text}, {type: "prompt", more, accepted, src} after
-// each line (accepted: the number of the input it completed, if the session
-// kept it, else null; src: that input as the session holds it, else null),
+// {type: "out" | "err", text}, {type: "prompt", more, accepted, src,
+// refused} after each line (accepted: the number of the input it completed,
+// if the session kept it, else null; src: that input as the session holds
+// it, else null; refused: the number of the input it completed, if the
+// session refused it, else null),
 // {type: "fatal", text} if the compiler can't be loaded, and
 // {type: "journal", journal} whenever the inputs accepted change, to save:
 // the session's journal() plus `files`, the files in memory (base64), which
@@ -34,6 +36,9 @@
 // {type: "edit", num, src} replaces it and replays the session, answered
 // with {type: "edited", num, ok, error, transcript} (transcript: the
 // session's inputs, each with what it printed, to redraw the screen with).
+// {type: "insert", num, key, src} adds an input that was refused, fixed,
+// in its place (Session.insert), answered the same way, with key (the
+// page's) and num (the number it got).
 //
 // .snapshot (Session.snapshot) runs the session's program in a worker of
 // this worker's (snapshot_worker.js), with a copy of the files; the
@@ -180,6 +185,17 @@ onmessage = ({ data: m }) => {
       post({ type: "edited", num: m.num, ...r });
     });
   }
+  else if (m.type === "insert") {
+    busy = busy.then(async () => {
+      let r = { ok: false, error: "the session isn't loaded\n" };
+      try {
+        if (session) r = await session.insert(m.num, m.src);
+      } catch (e) {
+        r = { ok: false, error: `internal error: ${e.stack || e}\n` };
+      }
+      post({ type: "edited", num: m.num, key: m.key, ...r });
+    });
+  }
   else if (m.type === "line") {
     busy = busy.then(async () => {
       let r = null;
@@ -219,7 +235,9 @@ onmessage = ({ data: m }) => {
       const accepted = r !== "more" && last && last.num > lastNum ? last.num : null;
       // (and the input as the session holds it, which may differ from what
       // was typed: `x` is held as `print(x)`; the page shows that)
-      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted, src: accepted ? session.source(accepted) : null });
+      // (an input refused: its number, for insert)
+      const refused = r !== "more" && !accepted && session && session.inputNum > lastNum ? session.inputNum : null;
+      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted, src: accepted ? session.source(accepted) : null, refused });
     });
   }
 };
