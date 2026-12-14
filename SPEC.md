@@ -669,14 +669,18 @@ feedback loops without creating cycles.
 
 #### Filters
 
-There is no special form for a filter: a conditional needs its `else`
-everywhere, as in Starlark. With triggers, `else None` is "no event"
-(a literal `None` as the whole value, see [Triggers](#triggers)). Without
-triggers, `else x` (a [self-reference](#self-reference)) keeps the
-previous value:
+The whole value of a reactive definition, on its first line, may be a
+conditional with no `else`, a *filter*:
 
-    big on reading: reading.v if reading.v > 100 else None
-    value: n if n >= 0 else value
+    big on reading: reading.v if reading.v > 100
+    value: n if n >= 0
+
+With triggers, the missing `else` is `None`, "no event" (see
+[Triggers](#triggers)). Without triggers, it is the variable's own
+previous value (a [self-reference](#self-reference)). So these mean
+`else None` and `else value`, which may also be written out. Everywhere
+else, a struct block's field and a split's list included, a conditional
+needs its `else`.
 
 #### Merges
 

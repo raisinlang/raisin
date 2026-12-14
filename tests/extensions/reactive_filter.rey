@@ -1,11 +1,15 @@
-# What a filter was, written out: a reactive definition's conditional has
-# its else like any other. In a definition with triggers, `else None` is
-# "no event" (it keeps its value, or stays unfired); in a plain one,
-# `else value` (a self-reference) keeps the previous value.
+# A filter: `value if cond` without else, as the whole value of a reactive
+# definition (its header line; not a struct block's field). In a
+# definition with triggers it is "no event" when cond is false (it keeps
+# its value, or stays unfired); in a plain one it keeps its previous
+# value. Written out, the same is `else None` and `else value`.
 n : 0
-value : n if n >= 0 else value
-big on n: n if n > 10 else None
+value : n if n >= 0
+big on n: n if n > 10
+kept : n if n >= 0 else kept
+none on n: n if n > 10 else None
 a log on n:
     v: n
     new: True
 print("value", value, "big", big ?? "-", "log", [e.v for e in log])
+print("kept", kept, "none", none ?? "-")

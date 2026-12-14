@@ -964,19 +964,22 @@ standard input.
     keeps its value. That is a filter: `big on reading: reading.v if
     reading.v > 100 else None`. (A None from an error is not: the update
     fails, as for any None.)
-  - Filters have no form of their own: a conditional needs its else
-    everywhere, as in Starlark (`x if cond` alone is "conditional
-    expression without else clause", whose message, in a reactive
-    definition, says how to write one). With triggers, `else None` is "no
-    event" (above). Without, `else x` keeps x's previous value:
-    `value : n if n >= 0 else value` (on startup, a false cond reads value
-    with no previous value, None, which makes startup fail: give it
-    triggers, `value on n: n if n >= 0 else None`, to be None till then).
-    A form `value if cond` that filled in its else (None with triggers,
-    the previous value without) was removed: the two meanings of the
-    missing else, told apart only by `on`, hid state. Test:
-    tests/extensions/reactive_filter.rey, reactive_filter_err_whole.rey,
-    reactive_struct_err_filter.rey.
+  - A filter: the whole value of a definition, on its header line
+    (`x on t: ...` or `x : ...`, also in a component's body), may be
+    `value if cond` without else. With triggers, its else is None, "no
+    event" (above): `big on reading: reading.v if reading.v > 100`.
+    Without, it is x's previous value: `value : n if n >= 0` is `value :
+    n if n >= 0 else value` (on startup, a false cond reads value with no
+    previous value, None, which makes startup fail: give it triggers,
+    `value on n: n if n >= 0`, to be None till then). The parser marks
+    it (`filter`, parse_test) and ext/component.rey fills in its else
+    (`_fill_filters`), before anything else sees it. Only there: inside an
+    expression, in a struct block's field (a relation's included: its
+    message says what to write, `else None` or `else x.f`), in a
+    `return:` block and as a split's list (`x : *xs if c`), a conditional
+    needs its else, as in Starlark. Test:
+    tests/extensions/reactive_filter.rey, reactive_filter_err_inner.rey,
+    reactive_filter_err_split.rey, reactive_struct_err_filter.rey.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on startup (nothing has fired). Until a

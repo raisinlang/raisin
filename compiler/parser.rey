@@ -336,7 +336,7 @@ def parse_on_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    p["reactive_value"] = True
+    p["reactive_value"] = "spread" if n.get("spread") != None else "header"
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -421,7 +421,7 @@ def parse_struct_block(p, t, relation = False, top = False):
                         break
                     advance(p)
             consume(p, ":")
-            p["reactive_value"] = True
+            p["reactive_value"] = "field"
             value = parse_expr(p, False)
             if tok(p) != "eof":
                 consume(p, "newline")
@@ -464,7 +464,7 @@ def _parse_field_template(p):
     if tok(p) != ":":
         error_here(p, "got " + token_name(tok(p)) + ", want ':' (a field template is `*f: value` or `*f in a, b: value`)")
     consume(p, ":")
-    p["reactive_value"] = True
+    p["reactive_value"] = "field"
     value = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -604,7 +604,7 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         _parse_spread(p, n)
-        p["reactive_value"] = True
+        p["reactive_value"] = "spread" if n.get("spread") != None else "header"
         n["value"] = parse_expr(p, False)
         return n
     n = node("expr", t)
@@ -687,20 +687,30 @@ def parse_exprs(p, elems, allow_trailing_comma):
 
 def parse_test(p):
     t = peek(p)
-    # (the whole value of a reactive definition, or of a struct block's
-    # field: its error says how to write "no event" or "keep the value",
-    # extension: reactive variables; only this call, not the expressions
-    # inside it)
-    reactive_value = p.pop("reactive_value", False)
+    # (the whole value of a reactive definition, its header: "header",
+    # may be `value if cond` without else, a filter; extension: reactive
+    # variables; only this call, not the expressions inside it. A struct
+    # block's field, "field", or a split's list, "spread", may not: its
+    # error says what to write instead)
+    reactive_value = p.pop("reactive_value", None)
     if t["kind"] == "lambda":
         return parse_lambda(p, True)
     x = parse_test_prec(p, 0)
     if tok(p) == "if":
         iftok = advance(p)
         test = parse_test_prec(p, 0)
-        if tok(p) != "else" and reactive_value:
-            error_at(p, iftok, "conditional expression without else clause (in a reactive definition too: " +
-                               "`else None` is no event, in one with triggers; `else x` keeps x's value)")
+        if tok(p) != "else" and reactive_value == "header":
+            n = node("cond", t)
+            n["ifpos"] = pos(iftok)
+            n["then"] = x
+            n["test"] = test
+            n["else_"] = None
+            n["filter"] = pos(iftok)  # (ext/component.rey, _fill_filters, gives it its else)
+            return n
+        if tok(p) != "else" and reactive_value == "field":
+            error_at(p, iftok, "conditional expression without else clause (a filter, `value if cond`, is only the whole value " +
+                               "of a reactive definition: in a field, `else None` is no event, in one with triggers; " +
+                               "`else x.f` keeps the field's value)")
         if tok(p) != "else":
             error_at(p, iftok, "conditional expression without else clause")
         advance(p)
