@@ -1,0 +1,10 @@
+# Types inferred from numeric_params.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in numeric_params.reytx instead.
+
+def shifted[T: (int, float)](x: T) -> T
+def nested[T: (int, float)](x: T) -> T
+def triple[T: (int, float)](x: T) -> T
+def twice_then[T: (int, float)](x: T) -> T
+def around[T: (int, float)](x: T) -> T
+def halfway(x: float) -> float
+def mix[T: (int, float) & Add[U, V], U: (int, float), V](a: T, b: U) -> V
