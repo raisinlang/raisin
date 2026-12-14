@@ -16,6 +16,7 @@ const files = new Map();
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
 const session = new Session({
   compiler,
+  checking: true, // (as web/repl_worker.js starts it)
   sessionPath: "session.rey",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),

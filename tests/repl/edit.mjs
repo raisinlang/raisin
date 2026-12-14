@@ -66,6 +66,18 @@ assert.ok(!r.ok);
 assert.match(r.error, /<input 2>:1:1: undefined: f/);
 assert.equal(session.history.length, 4);
 
+// with .check defs (as the browser REPL starts), a function edited to
+// have a type error in its body is refused with the type checker's
+// message, as it would be typed; other inputs run unchecked
+session.checking = "defs";
+r = await session.edit(1, 'def f(x):\n    return len(x) + "s"');
+assert.ok(!r.ok);
+assert.match(r.error, /<input 1>:2:19: error: cannot apply \+ to int and str/);
+r = await session.edit(2, "f(5) + 1");
+assert.ok(r.ok, r.error);
+assert.deepEqual(outs(r.transcript), ["", "16\n", "", "30\n"]);
+session.checking = false;
+
 // removing an input (it becomes nothing)
 r = await session.edit(2, "  # gone\n");
 assert.ok(r.ok, r.error);

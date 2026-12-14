@@ -21,6 +21,7 @@ int
 def area[T: Mul[U, V], U, V, **R](shape: struct[width: T, height: U, **R]) -> V
 box: struct[width: int, height: int, name: str]
 _: int
+type checking of inputs is on
 type checking of inputs is off
 Traceback (most recent call last):
   <input 5>:1:5: in <toplevel>
@@ -48,4 +49,14 @@ type checking of inputs is on
       |                      ^
 type checking of inputs is off
 n: int
-usage: .check on|off
+usage: .check on|defs|off
+type checking of inputs is on for functions (inputs with a def)
+type checking of inputs is on for functions (inputs with a def)
+<input 12>:2:22: error: cannot apply + to str and int
+      |     return x.upper() + 1
+      |                      ^
+"A!"
+Traceback (most recent call last):
+  <input 15>:1:5: in <toplevel>
+  <input 13>:2:13: in fine
+Error: int has no .upper field or method

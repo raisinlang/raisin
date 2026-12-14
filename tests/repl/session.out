@@ -3,7 +3,9 @@
 40
 hi
 None
-<input 9>:1:7: undefined: y
+<input 9>:1:1: error: undefined: y
+      | y
+      | ^
 Traceback (most recent call last):
   <input 10>:1:8: in <toplevel>
 Error: list index 9 out of range [-3:2]
