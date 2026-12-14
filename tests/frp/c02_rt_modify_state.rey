@@ -6,15 +6,21 @@
 # error, which (with contagious None) becomes a None. A definition that
 # gets it fails its update, which is undone and reported, and the program
 # goes on; and the type checker rejects definitions that mutate what they
-# didn't make (host/typecheck.mjs). Below, an observer keeps a log the
-# "listener" way: after startup, its append is a None that nothing keeps,
-# so it is dropped, silently; record's assignment fails as a statement,
-# which makes the call None, and the update is refused.
+# didn't make (host/typecheck.mjs). And the compiler allows only
+# definitions and calls of print, write_file and fail at the top level,
+# so an observer can't keep a log the "listener" way (`log.append(total)`
+# is a compile error); one that calls a function that does gets a None
+# from the append after startup. Below, record's assignment fails as a
+# statement, which makes the call None, and the update is refused.
 log = []
 price : 1
 total : price * 3
-log.append(total)             # startup may mutate: it runs once
-print("log:", log)
+
+def note(x):
+    log.append(x)             # startup may mutate: after it, an error
+    return log
+
+print("log:", note(total))
 
 seen = {}
 

@@ -4,4 +4,4 @@ def area(w, h):
     return w * h
 
 def describe(label, value):
-    print("%s: %r" % (label, value))
+    return "%s: %r" % (label, value)

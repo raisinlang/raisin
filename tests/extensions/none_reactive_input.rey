@@ -9,7 +9,7 @@
 # that None); an error whose None `??` replaces (req.note) isn't reported.
 
 def show_errors(label, errs):
-    print(label, [(e.field, [p[1] for p in provenance(e.value) if p[0] == "error"]) for e in errs])
+    return label + " " + str([(e.field, [p[1] for p in provenance(e.value) if p[0] == "error"]) for e in errs])
 
 def double(v):
     print("double got", v)
@@ -17,11 +17,11 @@ def double(v):
 
 qs : [1, 2]
 print("qs", qs)
-show_errors("qs errors", qs_error)
+print(show_errors("qs errors", qs_error))
 
 q : 3
 print("q", q)
-show_errors("q errors", q_error)
+print(show_errors("q errors", q_error))
 
 an order:
     id id: req.id
@@ -32,4 +32,4 @@ first : order.qty
 seen : double(first)
 print("seen", seen)
 print("orders", order)
-show_errors("req errors", req_error)
+print(show_errors("req errors", req_error))

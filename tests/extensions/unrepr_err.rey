@@ -4,4 +4,4 @@
 def f():
     pass
 
-unrepr(repr([1, f]))
+print(unrepr(repr([1, f])))

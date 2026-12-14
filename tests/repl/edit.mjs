@@ -39,7 +39,7 @@ assert.deepEqual(session.history.map((c) => c.num), [1, 2, 3, 4]);
 let r = await session.edit(1, "def f(x):\n    return x * 3\n");
 assert.ok(r.ok, r.error);
 assert.deepEqual(r.transcript.map((t) => [t.num, t.src]),
-  [[1, "def f(x):\n    return x * 3"], [2, "f(3)"], [3, "y = f(10)"], [4, "print(y)"]]);
+  [[1, "def f(x):\n    return x * 3"], [2, "print(f(3))"], [3, "y = f(10)"], [4, "print(y)"]]);
 assert.deepEqual(outs(r.transcript), ["", "9\n", "", "30\n"]);
 assert.equal(session.printed, "9\n30\n");
 assert.equal(session.source(1), "def f(x):\n    return x * 3");
@@ -63,7 +63,7 @@ assert.equal(session.printed, "13\n30\n");
 // error is that input's
 r = await session.edit(1, "def g(x):\n    return x");
 assert.ok(!r.ok);
-assert.match(r.error, /<input 2>:1:1: undefined: f/);
+assert.match(r.error, /<input 2>:1:7: undefined: f/);
 assert.equal(session.history.length, 4);
 
 // removing an input (it becomes nothing)

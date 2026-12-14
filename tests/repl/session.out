@@ -8,7 +8,7 @@ Traceback (most recent call last):
   <input 10>:1:8: in <toplevel>
 Error: list index 9 out of range [-3:2]
 [1, 2, 3]
-40
+[1, 2, 3]
 set([1, 2, 3, 7])
 printed
 {"a": 1}
@@ -28,7 +28,7 @@ print(x)
 def f(n):
     return n * 10
 # <input 6>
-f(4)
+print(f(4))
 # <input 7>
 print("hi")
 # <input 8>
@@ -40,7 +40,7 @@ print(_)
 # <input 13>
 s = set(x)
 # <input 14>
-s | set([7])
+print(s | set([7]))
 # <input 15>
 print("printed")
 # <input 16>
@@ -53,7 +53,7 @@ print(d)
 print("""doc
 string""")
 # <input 20>
-sorted(x, reverse = True)
+print(sorted(x, reverse = True))
 session cleared
 doc
 string
@@ -67,6 +67,7 @@ a-5
 session cleared
 h is 5
 h = 2
+h is 2
 2
 Traceback (most recent call last):
   <input 3>:1:9: in <toplevel>
@@ -78,7 +79,9 @@ Error: key 0 not in dict
 <input 10>:1:5: reactive variable r can only be used in a reactive definition (name : expr) or a top-level expression statement
 g 4
 h = 1
+h is 1
 1
+g 2
 # <input 1>
 def half(n):
     return {2: 5, 5: 2, 10: 1}[n]
@@ -194,3 +197,18 @@ order_error = struct(field = "quantity", id = 1, order_id = 1, trigger = "new", 
 session cleared
 # <input 1>
 a=1 #foo
+1
+6
+[5, 7]
+# <input 1>
+a=1 #foo
+# <input 2>
+print(abs(-1))
+# <input 3>
+l = [5, 6]
+# <input 4>
+l.pop()
+# <input 5>
+l.append(7)
+# <input 6>
+print(l)

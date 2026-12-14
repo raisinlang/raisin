@@ -4,26 +4,26 @@
 # of it gives a None that starts there.
 
 def show(label, v):
-    print(label + ":", repr(v), ["%s %s:%d:%d" % (k, n, line, col) for k, n, _, line, col in provenance(v)])
+    return "%s: %s %s" % (label, repr(v), str(["%s %s:%d:%d" % (k, n, line, col) for k, n, _, line, col in provenance(v)]))
 
 n = None
 l = [3, n, 1]
 
-show("sorted", sorted(l))
-show("join", ",".join(["a", n]))
-show("format", "%d items" % (n,))
-show("compare", [n] < [1])
-show("tuples", (1, n) >= (1, 2))
-show("max", max(l))
-show("min with key", min(l, key = lambda v: v))
-show("dict", dict([n]))
-show("update", {}.update([n]))
-show("bytes", bytes([65, n]))
-show("spread", abs(*[n]))
-show("spread 2", "abc".replace("a", *[n]))
-show("range", range(*l))
-show("through a value", [f(l) for f in [sorted, max, len]])
-show("a method value", [m(["a", n]) for m in [",".join]])
+print(show("sorted", sorted(l)))
+print(show("join", ",".join(["a", n])))
+print(show("format", "%d items" % (n,)))
+print(show("compare", [n] < [1]))
+print(show("tuples", (1, n) >= (1, 2)))
+print(show("max", max(l)))
+print(show("min with key", min(l, key = lambda v: v)))
+print(show("dict", dict([n])))
+print(show("update", {}.update([n])))
+print(show("bytes", bytes([65, n])))
+print(show("spread", abs(*[n])))
+print(show("spread 2", "abc".replace("a", *[n])))
+print(show("range", range(*l)))
+print(show("through a value", [f(l) for f in [sorted, max, len]]))
+print(show("a method value", [m(["a", n]) for m in [",".join]]))
 
 # as a condition, None still
 def conds():
@@ -63,13 +63,13 @@ print(augmented(), sorted([3, 1, 2], key = lambda v: -v), sorted(l, key = lambda
 # a comparison written here that meets a None among its operands' elements
 # is that None, as if the None were an operand
 x = None
-show("eq", [x] == [None])
-show("eq 2", [n] == [x])
-show("ne", (1, x) != (1, 2))
-show("deep", {"a": [1, (x,)]} == {"a": [1, (2,)]})
-show("in", 1 in [x, 1])
-show("not in", 3 not in (1, x))
-show("lt", [1, x] < [1, 2])
+print(show("eq", [x] == [None]))
+print(show("eq 2", [n] == [x]))
+print(show("ne", (1, x) != (1, 2)))
+print(show("deep", {"a": [1, (x,)]} == {"a": [1, (2,)]}))
+print(show("in", 1 in [x, 1]))
+print(show("not in", 3 not in (1, x)))
+print(show("lt", [1, x] < [1, 2]))
 print([1, 2] == [1, 2], 2 in [1, 2], [x] == [None] ?? "no", [x][0] == x, "a" in {"a": x, None: 1}, {None: 1}.get(x))
 
 # everything else is as ever

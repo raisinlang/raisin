@@ -6,9 +6,11 @@ dirmod ["helper"]
 ["args", "kwargs", "p", "q"]
 ["args", "kwargs", "p", "q", "x"]
 ["args", "kwargs", "p", "q", "x"]
+1
 ["args", "kwargs", "p", "q"]
 ["args", "kwargs", "p", "q", "x"]
 ["args", "kwargs", "p", "q", "x", "y"]
+1
 ["a", "dfn", "f", "public"]
 ["inner", "unused", "v", "w"]
 ["v", "w"]
@@ -16,10 +18,12 @@ dirmod ["helper"]
 [["i", "n"]]
 [(0, 0, ["i", "j", "n"]), (1, 0, ["i", "j", "n"])]
 {"n": ["k", "n"]}
+None
 [["a", "comp", "dfn", "f", "outer", "public", "t"]]
 ["a", "comp", "dfn", "f", "outer", "public"]
 mine
 ["c", "d", "g"]
+<function lambda>
 a 8
 ["append", "clear", "extend"] ["y", "z"]
 ["a", "cells", "comp", "d", "dfn", "f", "outer", "public", "shadow"]

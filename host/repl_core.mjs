@@ -135,43 +135,38 @@ function checkedCode(src, num) {
     : { num, code: `_ = (\n${src}\n)`, offset: 1 };
 }
 
-// Whether the expression src has a call in it (outside strings and
-// comments): a "(" after a name (not a keyword), a ")" or a "]". An
-// expression statement without one has no effect, which the compiler
-// rejects (compiler/codegen.rey, check_effects), and the REPL prints it
-// (printCode).
-const NOT_CALLEES = new Set(["and", "or", "not", "in", "is", "if", "else", "for", "lambda", "return"]);
-function hasCall(src) {
-  let quote = null, prev = "";
-  for (let i = 0; i < src.length; i++) {
-    const c = src[i];
-    if (quote) {
-      if (c === "\\") { i++; continue; }
-      if (src.startsWith(quote, i)) { i += quote.length - 1; quote = null; prev = '"'; }
-      continue;
-    }
-    if (c === "#") { while (i + 1 < src.length && src[i + 1] !== "\n") i++; continue; }
-    if (c === '"' || c === "'") { quote = src.startsWith(c.repeat(3), i) ? c.repeat(3) : c; i += quote.length - 1; continue; }
-    if (/\s/.test(c)) continue;
-    if (/[A-Za-z_0-9]/.test(c)) {
-      const word = /^[A-Za-z_0-9]+/.exec(src.slice(i))[0];
-      i += word.length - 1;
-      prev = /^[0-9]/.test(word) || NOT_CALLEES.has(word) ? "0" : "name";
-      continue;
-    }
-    if (c === "(" && (prev === "name" || prev === ")" || prev === "]")) return true;
-    prev = c;
-  }
-  return false;
+// An expression input that is a statement as typed: a call of print,
+// write_file or fail (or one in a conditional, `print(x) if x else None`,
+// or after `or`/`and`, `ok or fail("...")`), which is all an expression
+// statement at the top level may be (compiler/codegen.rey, check_effects).
+// A rough look, as the compiler checks.
+function isEffect(src) {
+  return /^\s*(print|write_file|fail)\s*\(/.test(src) || /\b(or|and)\s+(print|write_file|fail)\s*\(/.test(src);
 }
 
-// An expression with no effect as the REPL runs it: printed. (A ")" after
-// a comment on the last line goes on a line of its own.)
+// A call of a method that changes a collection (`x.append(3)`, `d["k"].pop()`):
+// not printed (append's None), but evaluated as `_ = (...)`, and echoed if
+// not None.
+const MUTATORS = "append|extend|insert|pop|remove|clear|update|setdefault|discard|add|popitem";
+function isMutation(src) {
+  return new RegExp(`^\\s*[A-Za-z_][\\w.]*(\\[[^\\]\\n]*\\])*\\.(${MUTATORS})\\s*\\(`).test(src);
+}
+
+// An expression as the REPL runs it: printed, `print(expr)`, which is the
+// input as the session holds it. (A ")" after a comment on the last line
+// goes on a line of its own.)
 function printCode(src) {
   const text = src.replace(/\s+$/, "");
   const last = text.slice(text.lastIndexOf("\n") + 1);
   const end = commentAt(last);
   return end !== null && end < last.length ? `print(${text}\n)` : `print(${text})`;
+}
+
+// The code for that: the value saved in `_` too, then printed. (Its first
+// line indented as far as "print(" is long, so that positions in the code
+// are those in print(expr).)
+function printedCode(src) {
+  return { code: `_ = (\n      ${src.replace(/\s+$/, "")}\n)\nprint(_)`, offset: 1 };
 }
 
 function looksLikeStatement(src) {
@@ -306,13 +301,15 @@ function statementCode(src, num, names, echoed = new Set(), why = true) {
       // "#why\t<x.field>\t<the provenance entry>" that mapValues makes a
       // comment of)
       const what = JSON.stringify(name);
+      const last = `${shownName}[-1]`;
       const whyCode = shownName === name + "_error" && why
-        ? `, print("${WHY}" + (${what} + "." + v[-1].field if v[-1].field else ${what}) + "\\t" + repr(provenance(v[-1].value)[0])) if provenance(v[-1].value) else None`
+        ? `print("${WHY}" + (${what} + "." + ${last}.field if ${last}.field else ${what}) + "\\t" + repr(provenance(${last}.value)[0])) if provenance(${last}.value) else None`
         : "";
       code += `\n${seen} = []\n` + (relation
-        ? `(lambda v, seen: (print(${shown} + repr(v[-1]))${whyCode}) if seen and v else None)(${shownName}, ${seen})`
-        : `(lambda v, seen: print(${shown} + (repr(v) ?? "None")) if seen else None)(${shownName}, ${seen})`) +
-        `\n${seen}.append(True)`;
+        ? `print(${shown} + repr(${shownName}[-1])) if ${seen} and ${shownName} else None` +
+          (whyCode ? `\n(${whyCode}) if ${seen} and ${shownName} else None` : "")
+        : `print(${shown} + (repr(${shownName}) ?? "None")) if ${seen} else None`) +
+        `\n${seen}_set = ${seen}.append(True) ?? True`;
     }
   }
   return { code, offset: 0 };
@@ -580,25 +577,10 @@ export function runApart(bytes, queue, readFile) {
 
 const isDerived = (err, name) => err.includes(`${name} is computed from other reactive variables (`);
 
-// The code for an expression input: evaluate into `_`, print its repr.
+// The code for a mutating call: evaluate into `_`, print its repr unless None.
 function echoCode(src) {
   // (a conditional expression: no `if` at top level in the default dialect)
   return { code: `_ = (\n${src}\n)\nprint(repr(_)) if (type(_) ?? "NoneType") != "NoneType" else None`, offset: 1 };
-}
-
-// An expression reading reactive variables can't be saved in `_` (a plain
-// variable would go stale), and it is evaluated only once: as a top-level
-// expression statement it is an observer, so _once<N>, set by the plain
-// statement after it, makes its later runs skip it. (If it reads a variable
-// not set yet, computed from a relation with no member, it is skipped at
-// first too, so it prints nothing.)
-function onceCode(src, num) {
-  const once = `_once${num}`;
-  return {
-    code: `${once} = []\n` +
-      `None if ${once} else (lambda v: print(repr(v)) if (type(v) ?? "NoneType") != "NoneType" else None)(\n${src}\n)\n${once}.append(True)`,
-    offset: 2,
-  };
 }
 
 // ---- types (the type checker: typecheck/, EXTENSIONS.md "Static types")
@@ -609,8 +591,8 @@ function onceCode(src, num) {
 // entries {num, code, offset} as mapPositions wants them.
 function typedEntries(entries) {
   return codeOf(entries).map((c) => {
-    const expr = c.offset > 0; // compiled by echoCode or onceCode
-    return expr ? { num: c.num, code: `_ = (\n${c.src}\n)`, offset: 1 }
+    const expr = c.offset > 0; // compiled by echoCode or printedCode
+    return expr ? { num: c.num, code: `_ = (\n${c.expr ?? c.src}\n)`, offset: 1 }
       : { num: c.num, code: c.src.replace(/\s+$/, ""), offset: 0 };
   });
 }
@@ -1375,12 +1357,15 @@ export class Session {
     if (asUpdate) candidates.push({ src: line, typed: src, num, update: true });
     if (asUpdate && !redefine) {
       // (only the update)
-    } else if (!asUpdate && !looksLikeStatement(src) && !reactiveDefs(src).length && !hasCall(src)) {
-      const printed = printCode(src);
-      return [{ src: printed, num, ...statementCode(printed, num, reactiveNames(history), echoedNames(history), why) }];
-    } else if (!asUpdate && !looksLikeStatement(src)) {
-      candidates.push({ src, num, ...echoCode(src) });
-      candidates.push({ src, num, ...onceCode(src, num) });
+    } else if (!asUpdate && !looksLikeStatement(src) && !reactiveDefs(src).length && !isEffect(src)) {
+      if (isMutation(src)) candidates.push({ src, num, ...echoCode(src) });
+      else {
+        // (reading reactive variables, it can't be saved in `_`: then it is
+        // the statement print(expr), an observer)
+        const printed = printCode(src);
+        return [{ src: printed, expr: src, num, ...printedCode(src) },
+          { src: printed, num, ...statementCode(printed, num, reactiveNames(history), echoedNames(history), why) }];
+      }
     }
     if (!candidates.length || !candidates[0].update || redefine) candidates.push({ src, num, ...statementCode(src, num, reactiveNames(history), echoedNames(history), why) });
     return candidates;

@@ -8,7 +8,7 @@ def double(n):
     return n * 2
 
 def show(label, v):
-    print(label, repr(v), ["%s %s %s:%d:%d" % e for e in provenance(v)])
+    return "%s %s %s" % (label, repr(v), str(["%s %s %s:%d:%d" % e for e in provenance(v)]))
 
 prices = {"apple": 3}
 item : "apple"
@@ -24,12 +24,12 @@ order:
     note: order.note + item
     sub:
         price: price
-show("total", total)
-show("running", running)
-show("big", big)
-show("order", order.cost)
-show("order.sub", order.sub.price)
+print(show("total", total))
+print(show("running", running))
+print(show("big", big))
+print(show("order", order.cost))
+print(show("order.sub", order.sub.price))
 print(order, type(total) ?? "NoneType")
-show("sale", sale)
+print(show("sale", sale))
 print("price_error", [(e.trigger, e.field, provenance(e.value)[0][:2]) for e in price_error])
 print("total_error", [(e.trigger, e.field, provenance(e.value)[0][:2]) for e in total_error])

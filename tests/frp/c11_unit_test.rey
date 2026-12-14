@@ -27,12 +27,10 @@ def keypad(keys_in, clear, active):
     return kp ?? K0
 
 # the pure function, tested directly (at load time)
-def assert_eq(what, got, want):
-    if got != want:
-        fail("%s: got %r, want %r" % (what, got, want))
-
-assert_eq("1 then 7", key_step(key_step(K0, struct(key = "1"), False, True), struct(key = "7"), False, True).value, 17)
-assert_eq("a fourth digit doesn't beep", key_step(struct(value = 123, beeps = 3), struct(key = "4"), False, True), struct(value = 123, beeps = 3))
+SEVENTEEN = key_step(key_step(K0, struct(key = "1"), False, True), struct(key = "7"), False, True).value
+SEVENTEEN == 17 or fail("1 then 7: got %r, want 17" % SEVENTEEN)
+FULL = key_step(struct(value = 123, beeps = 3), struct(key = "4"), False, True)
+FULL == struct(value = 123, beeps = 3) or fail("a fourth digit doesn't beep: got %r" % FULL)
 
 # the component, under test: its inputs, and its outputs observed
 key:

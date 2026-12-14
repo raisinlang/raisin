@@ -195,3 +195,9 @@ a=1 #foo
 #foo
   # indented
 .history
+abs(-1)
+l = [5, 6]
+l.pop()
+l.append(7)
+l
+.history
