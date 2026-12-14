@@ -101,12 +101,7 @@ error, "this expression has no effect: use its value, or print it
 (--starlarkcompat allows it)", at the expression.
 
 - An expression has an effect if there is a call anywhere in it
-  (`x == 1 or fail("...")`, `[print(i) for i in xs]`), even in a lambda,
-  but for a call of a builtin that has none but its value (`abs`, `len`,
-  `str`, `sorted`, ...: PURE_BUILTINS), whose arguments have none
-  either: `abs(-1)` alone is an error too. Not where the program binds
-  the builtin's name (a def, an assignment, a load, a parameter), nor
-  with a key function (`sorted(xs, key = f)`): those may have one.
+  (`x == 1 or fail("...")`, `[print(i) for i in xs]`), even in a lambda.
 - A docstring is allowed: a string literal first in a module or a def.
 - `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
   bin/raisinserve; the "Starlark compatibility" checkbox in the browser
@@ -119,11 +114,9 @@ error, "this expression has no effect: use its value, or print it
 - In the REPL, an expression input with no effect is taken as
   `print(expr)` (`x + 1` prints what `print(x + 1)` does), and that is the
   input the session holds: `.history` and the browser REPL show it, and
-  errors point into it (`abs(-1)` is `print(abs(-1))`). An expression
-  with a call that may have an effect is echoed as in Python (its repr,
-  unless None, saved in `_`). host/repl_core.mjs tells them apart by its
-  own scan (hasCall, with the names the session binds: boundNames), as
-  the compiler does by the parse.
+  errors point into it. An expression with a call is echoed as in Python
+  (its repr, unless None, saved in `_`). host/repl_core.mjs tells calls
+  apart by its own scan (hasCall), as the compiler does by the parse.
 - Code: check_effects in compiler/codegen.rey, on each module as it is
   parsed (discover), before any extension rewrites it.
 - Tests: tests/extensions/noeffect_*.rey.
