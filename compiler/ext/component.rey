@@ -32,13 +32,12 @@ load("field_template.rey", "expand_field_templates")
 
 def expand_components(stmts, known = {}):
     """stmts with the components' defs removed and their instances
-    expanded; and the errors, as [(pos, message)]. (First, filters get
-    their else: _fill_filters; and `return:` blocks become definitions:
-    _block_returns; before both, field templates are expanded:
-    ext/field_template.rey; known: as for expand_field_templates.)"""
+    expanded; and the errors, as [(pos, message)]. (First, `return:`
+    blocks become definitions: _block_returns; before that, field
+    templates are expanded: ext/field_template.rey; known: as for
+    expand_field_templates.)"""
     errors = expand_field_templates(stmts, known)
     _block_returns(stmts)
-    _fill_filters(stmts)
     comps = {}
     for s in stmts:
         if s["kind"] == "def" and _is_component(s):
@@ -108,30 +107,6 @@ def _block_returns(stmts):
             args.append({"name": a["name"], "star": "", "pos": a["pos"], "value": {"kind": "name", "id": a["name"], "pos": a["pos"]}})
         value = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": block["pos"]}, "args": args, "pos": block["pos"], "lparen": block["pos"]}
         d["body"] = d["body"][:-1] + defs + [{"kind": "return", "value": value, "pos": ret["pos"]}]
-
-def _fill_filters(stmts):
-    """A filter, `value if cond` without else (the whole value of a
-    reactive definition or of a struct block's field), gets its else: in
-    a definition (or field) with triggers, None, "no event" (it keeps its
-    value); else its own previous value (a self-reference: x, or the field
-    x.f). In the reactive definitions of stmts and of components' bodies."""
-    for s in stmts:
-        if s["kind"] == "def":
-            _fill_filters(s["body"])
-        elif s["kind"] == "reactive":
-            _fill(s["value"], s.get("on") != None and not s.get("relation", False), {"kind": "name", "id": s["name"], "pos": s["pos"]})
-
-def _fill(v, on, self):
-    """Fill the filter of value v (on: it has triggers; self: what reads its
-    previous value), and of a struct block's fields."""
-    if v.get("block", False):
-        for a in v["args"]:
-            if a["name"] != None:
-                _fill(a["value"], on or a.get("on") != None, {"kind": "dot", "x": self, "name": a["name"], "pos": a["pos"]})
-        return
-    if v.get("kind") == "cond" and v.get("filter") != None and v["else_"] == None:
-        p = v["filter"]
-        v["else_"] = {"kind": "name", "id": "None", "pos": p} if on else _copy(self)
 
 def _is_component(d):
     """A def holding reactive definitions and ending with a return. (Without

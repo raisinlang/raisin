@@ -2074,7 +2074,7 @@ def _r_spread(values, state, name, items):
     """The value of `name : *items` in an update: no event now (name keeps
     its value); each element of items will be one, in an update of its
     own once this one is done (_r_splits). A None (a trigger that didn't
-    fire, a filter) splits nothing."""
+    fire, or `... if cond else None`) splits nothing."""
     if _n_none(items):
         return items
     if type(items) != "list" and type(items) != "tuple":
@@ -2584,7 +2584,7 @@ def _r_absent(v):
 def _r_no_event(v):
     """Is v, the whole value of `x on ...: v`, "no event": a None from a
     trigger that didn't fire, or one written in the program (`... if cond
-    else None`, a filter)? (Not one from an error: that fails, as ever.)"""
+    else None`)? (Not one from an error: that fails, as ever.)"""
     if _r_absent(v):
         return True
     o = _n_origin(v) if _n_none(v) else ()

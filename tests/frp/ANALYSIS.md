@@ -82,7 +82,7 @@ How the primitives map:
 | `map` on a stream | `y on x: f(x)` |
 | `merge` / `orElse` | `x : a ?? b` (the leftmost that changed), or `x on a, b: ...` (all that fired: merge with a combining function) |
 | `snapshot` | a read in a definition with triggers (not a trigger) |
-| `filter` | `x on t: v if ok` (no else: "no event"); `x : v if ok` keeps the value |
+| `filter` | `x on t: v if ok else None` ("no event"); `x : v if ok else x` keeps the value |
 | accumulator (`accum`, `CellLoop`) | a self-reference: `count on click: count + 1` |
 | `CellLoop` / `StreamLoop` between variables | a forward reference: a definition with triggers reads a later variable as it was before the update |
 | `constant` | a plain global |
@@ -168,7 +168,7 @@ How the primitives map:
   before the update, as Sodium's snapshot does. The order of definitions
   chooses.
 - **hold, filter, accumulators** are a definition with triggers keeping
-  its value between events, `v if ok` (a filter: without else, "no
+  its value between events, `v if ok else None` (a filter: "no
   event"), and a self-reference (the previous value; the first time,
   the identity, so `count + 1` counts from 0 with no initial value).
 - **Referential transparency** is enforced rather than asked for:

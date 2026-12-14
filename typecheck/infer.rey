@@ -1387,10 +1387,19 @@ def _on_optional(s, a):
     trigger fires for the member it makes)?"""
     if a.get("on") == None or s.get("on") == None:
         return False
-    if a["value"].get("filter") != None:
-        return True  # (a filter: maybe no event when the member is made)
+    if _writes_none(a["value"]):
+        return True  # (`... else None`: maybe no event when the member is made)
     heads = [tr["id"] for tr in s["on"]]
     return len([tr for tr in a["on"] if tr["id"] in heads]) == 0
+
+def _writes_none(v):
+    """Is value v None written in the program, or a conditional with such a
+    branch (`v if cond else None`: "no event")?"""
+    if v.get("kind") == "name" and v["id"] == "None":
+        return True
+    if v.get("kind") == "cond":
+        return _writes_none(v["then"]) or _writes_none(v["else_"])
+    return False
 
 def _id_type(st, fc, s, at):
     """The type of the keys of relation s's members (its field id):

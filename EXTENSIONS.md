@@ -963,18 +963,19 @@ standard input.
     keeps its value. That is a filter: `big on reading: reading.v if
     reading.v > 100 else None`. (A None from an error is not: the update
     fails, as for any None.)
-  - Filters: the whole value of a reactive definition, or of a field of a
-    component's `return:` (or `return on t:`) block, can be `value if
-    cond` without else (anywhere else, a conditional needs its else; a
-    field of another struct block is an error, so a relation narrows its
-    events with its header's `if`). With triggers, the else is None, "no
-    event": `big on reading: reading.v if reading.v > 100`. Without, it
-    is the variable's (or the field's) own previous value: `value : n if n >= 0` keeps the value
-    when n is negative (on startup, a false cond leaves it None, as a
-    self-reference with no previous value does, which makes startup
-    fail: give it triggers, `value on n: n if n >= 0`, to be None till
-    then). Test:
-    tests/extensions/reactive_filter.rey, reactive_struct_err_filter.rey.
+  - Filters have no form of their own: a conditional needs its else
+    everywhere, as in Starlark (`x if cond` alone is "conditional
+    expression without else clause", whose message, in a reactive
+    definition, says how to write one). With triggers, `else None` is "no
+    event" (above). Without, `else x` keeps x's previous value:
+    `value : n if n >= 0 else value` (on startup, a false cond reads value
+    with no previous value, None, which makes startup fail: give it
+    triggers, `value on n: n if n >= 0 else None`, to be None till then).
+    A form `value if cond` that filled in its else (None with triggers,
+    the previous value without) was removed: the two meanings of the
+    missing else, told apart only by `on`, hid state. Test:
+    tests/extensions/reactive_filter.rey, reactive_filter_err_whole.rey,
+    reactive_struct_err_filter.rey.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on startup (nothing has fired). Until a
@@ -1040,7 +1041,7 @@ standard input.
     doesn't change; it is computed as a definition with triggers is (its
     triggers, or else what it reads), isn't computed on startup,
     and reads as None until an item comes (`n ?? 0`). A None as the list
-    (a trigger that didn't fire, a filter `... if cond else None`)
+    (a trigger that didn't fire, `... if cond else None`)
     splits nothing, as does an empty list; anything else but a list or
     tuple is an error. Its type is the list's element type, `T | None`.
   - Rules: the `*` is the whole value of a lone definition; it must read

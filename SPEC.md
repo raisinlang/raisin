@@ -435,9 +435,8 @@ a reactive program. The compiler enforces these rules:
   [Forward references](#forward-references)). So there are no cycles,
   and source order is a valid order of computation.
 
-A definition's value may be the whole of a conditional with no `else`
-(a [filter](#filters)), and the whole of `*expr` (a
-[split](#splits)). Neither form is allowed anywhere else.
+A definition's value may be the whole of `*expr` (a
+[split](#splits)). That form is allowed nowhere else.
 
 #### Self-reference
 
@@ -703,16 +702,14 @@ feedback loops without creating cycles.
 
 #### Filters
 
-The whole value of a reactive definition may be a conditional with no
-`else`:
+There is no special form for a filter: a conditional needs its `else`
+everywhere, as in Starlark. With triggers, `else None` is "no event"
+(a literal `None` as the whole value, see [Triggers](#triggers)). Without
+triggers, `else x` (a [self-reference](#self-reference)) keeps the
+previous value:
 
-    big on reading: reading.v if reading.v > 100
-    value : n if n >= 0
-
-With triggers, the missing `else` is None ("no event"). Without triggers,
-it is the variable's own previous value. The same form is allowed as the
-whole value of a field in a component's `return:` block. Everywhere else
-a conditional needs its `else`.
+    big on reading: reading.v if reading.v > 100 else None
+    value : n if n >= 0 else value
 
 #### Merges
 
@@ -772,7 +769,7 @@ main file.
 
 `return:` followed by a struct block declares each field as a definition
 of the component and returns them all as a struct. A field may have
-triggers of its own (`pos on tick: ...`) and may be a filter.
+triggers of its own (`pos on tick: ...`).
 `return on t1, t2:` gives every field those triggers. The fields are also
 computed when the instance is made, and there a field's read of itself
 gives None, not the identity.
@@ -1004,20 +1001,19 @@ These productions extend the
 Starlark's.
 
     Statement       = ... | ReactiveStmt .
-    SimpleStmt      = ... | identifier ':' ['*'] ReactiveValue .
+    SimpleStmt      = ... | identifier ':' ['*'] Test .
 
-    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] ReactiveValue NEWLINE | StructBlock)
+    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' StructBlock
                     | ('a' | 'an') identifier 'on' TriggerList ':' Call NEWLINE
                     .
     TriggerList     = identifier {',' identifier} .
-    ReactiveValue   = Test ['if' Test] .        (a conditional without else: a filter)
 
     StructBlock     = ':' NEWLINE INDENT FieldLine {FieldLine} OUTDENT .
-    FieldLine       = ['id'] identifier ['on' TriggerList] ':' ReactiveValue NEWLINE
+    FieldLine       = ['id'] identifier ['on' TriggerList] ':' Test NEWLINE
                     | identifier StructBlock
-                    | '*' identifier ['in' identifier {',' identifier}] ':' ReactiveValue NEWLINE
+                    | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
                     | ('del' | 'new') ':' Test NEWLINE
                     .
 
@@ -1027,10 +1023,8 @@ Starlark's.
     Comparison      = ... | Test 'is' ['not'] 'None' .
 
 `a`, `an`, `on`, `id` and `new` are recognized only where these
-productions use them. A filter (`ReactiveValue` with `if` and no `else`)
-and a field with triggers are accepted only in a component's `return`
-block; a filter is also accepted as the whole value of a top-level
-reactive definition. The [precedence](#operator-precedence) and
+productions use them. A field with triggers is accepted only in a
+component's `return` block. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 
 ## Appendix B: implementation limits
