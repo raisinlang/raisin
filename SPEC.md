@@ -133,7 +133,7 @@ Some words have special meaning:
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
 | `new` | the name of a field in a relation's struct block |
 
-The token `:` also appears in a new statement form, `name : expr` (see
+The token `:` also appears in a new statement form, `name: expr` (see
 [Reactive definitions](#reactive-definitions)). Indentation, comments and
 line joining are as in Starlark.
 
@@ -413,7 +413,7 @@ changes one of the variables it reads.
                  .
     Triggers     = 'on' identifier {',' identifier} .
 
-A top-level statement `name : expr` defines the *reactive variable*
+A top-level statement `name: expr` defines the *reactive variable*
 `name`, whose value is `expr`. Any program with a reactive definition is
 a reactive program. The compiler enforces these rules:
 
@@ -440,7 +440,7 @@ A definition's value may be the whole of `*expr` (a
 
 #### Self-reference
 
-A definition may read the variable it defines: `total : total + n`. The
+A definition may read the variable it defines: `total: total + n`. The
 read gives the value from the last time the variable was computed. It is
 not a dependency, so it doesn't cause recomputation. The first time
 there is no previous value, and the read gives the *identity*: a value
@@ -460,7 +460,7 @@ that acts as the identity element of whatever it is combined with.
 - `x ?? y` gives `y`, and `x is None` is True.
 - Two identities combine to the identity.
 
-So `count : count + 1` counts from 1, and `log : log + [entry]` starts
+So `count: count + 1` counts from 1, and `log: log + [entry]` starts
 from an empty list.
 
 #### Redefinition
@@ -468,10 +468,10 @@ from an empty list.
 With `--globalreassign`, a reactive variable may be defined again. The
 last definition replaces the earlier ones everywhere:
 
-    a : 1
-    x : a + 1
-    y : x * 10
-    x : a + 2          # y is now 30, and follows a + 2 from here on
+    a: 1
+    x: a + 1
+    y: x * 10
+    x: a + 2          # y is now 30, and follows a + 2 from here on
 
 On startup each definition runs where it stands. A redefinition counts as
 a change of the variable, so everything that reads it is recomputed.
@@ -488,13 +488,13 @@ relation and a lone variable stays lone.
                 .
 
 A definition whose `:` ends its line, followed by an indented block of
-`field : value` lines, is sugar for a struct:
+`field: value` lines, is sugar for a struct:
 
     order:
         item: "apple"
         qty: 1
 
-means `order : struct(item = "apple", qty = 1, id = ...)`. The block has
+means `order: struct(item = "apple", qty = 1, id = ...)`. The block has
 one field per line. A value may still span lines inside brackets. A
 field whose `:` ends its line opens a nested block, which is a nested
 struct. `struct` is looked up by name, like any other name.
@@ -504,7 +504,7 @@ previous value's `id` plus 1, which is 1 the first time. Outside the
 variable `x`, the key is called `x_id`. An explicit key must be written
 as an [id field](#id-fields), `id id: expr`. A plain `id: expr` is an
 error. Nested blocks don't get a key, and neither does a plain
-`x : struct(...)`.
+`x: struct(...)`.
 
 **Fields by name.** Inside a block, a field of the block can be read
 without the variable's name. A nested block's own fields come first, then
@@ -552,8 +552,7 @@ exception: any top-level struct block may write `id id:`.
 A struct block preceded by `a` or `an` defines a *relation*: a reactive
 list of structs, its *members*. All other reactive variables are *lone*.
 Only a struct block can define a relation ("a relation (an x) must be
-defined by a struct block"). The one exception is a
-[relation of instances](#relations-of-instances).
+defined by a struct block").
 
     an order on request:
         id id: request.id
@@ -659,18 +658,6 @@ variable whose change caused the update. `field` is the field that would
 have been None (`""` if the whole definition failed). `value` is the None
 itself, with its provenance. Defining `x_error` yourself is an error.
 
-#### Relations of instances
-
-    a d on press: dragging(mouse, press.x, press.y)
-
-A relation defined by `on` and a call of a [component](#components) is a
-relation whose members are instances of that component. Each member has
-its own state. The component must end in `return struct(...)`, and
-that struct's fields are the member's fields. `del = cond` and
-`new = cond` act as the relation's `del` and `new`. An argument that reads
-a trigger is computed when the member is made, and is kept. Every other
-argument is read live.
-
 ### Triggers, filters, merges and splits
 
 #### Triggers
@@ -685,10 +672,8 @@ reactive variables defined before `x`, and not `x` itself.
 - In `expr`, a trigger that didn't fire in this update reads as None. If
   `expr` is None only because of that, `x` keeps its value and doesn't
   count as changed.
-- A literal `None` as the whole value means "no event": `x` keeps its
-  value.
-- When `x` is computed, it counts as changed even if its value is the
-  same.
+- A literal `None` as the whole value means "no event": `x` keeps its value.
+- When `x` is computed, it counts as changed even if its value is the same.
 - `x` isn't computed on startup. Until a trigger fires, it reads as None
   (in its own definition, as the identity).
 - `x` can't be assigned from standard input.
@@ -709,7 +694,7 @@ triggers, `else x` (a [self-reference](#self-reference)) keeps the
 previous value:
 
     big on reading: reading.v if reading.v > 100 else None
-    value : n if n >= 0 else value
+    value: n if n >= 0 else value
 
 #### Merges
 
@@ -717,7 +702,7 @@ A definition that is only `??` between bare names of lone reactive
 variables, with at least two operands and none of them `x` itself, is a
 *merge*:
 
-    foo : bar ?? baz
+    foo: bar ?? baz
 
 In an update, `foo` is the first operand, in the order written, that
 changed and isn't None. If every operand that changed is None, `foo`
@@ -728,9 +713,9 @@ other than a bare name: `nickname ?? (real_name + "")`.
 
 #### Splits
 
-    n : *packet
+    n: *packet
 
-`name : *expr` (or `name on t: *expr`) makes each element of the list
+`name: *expr` (or `name on t: *expr`) makes each element of the list
 `expr` an event of `name`, each in an update of its own. The updates run
 after the one that produced the list, in order, before the next line of
 input. A None or an empty list splits nothing, and any other value that
@@ -740,12 +725,15 @@ must read a reactive variable.
 
 ### Components
 
+This feature is expected to change.
+
     def spinner(plus, minus, init = 0):
         value on plus, minus: (value ?? init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
-        text : "[%d]" % (value ?? init)
-        return struct(value = value ?? init, text = text)
+        return:
+            value: value ?? init
+            text: "[%d]" % (value ?? init)
 
-    s1 : spinner(plus1, minus1)
+    s1: spinner(plus1, minus1)
 
 A `def` whose body contains reactive definitions is a *component*. Its
 body may hold only an optional docstring, reactive definitions (lone,
@@ -754,7 +742,7 @@ final `return`. Its parameters are named: no `*args` or `**kwargs`.
 
 A component is not a function. It can only be *instantiated*, by a
 top-level reactive definition whose value is a call of it:
-`name : component(args)`. The instance is expanded at compile time. Each
+`name: component(args)`. The instance is expanded at compile time. Each
 of the component's definitions `x` becomes a reactive variable `name.x`,
 a name the program can't write, and `name` itself is the value of the
 `return`. An argument that is a reactive variable is passed by
@@ -778,7 +766,7 @@ gives None, not the identity.
 
 ### Startup
 
-The program runs from top to bottom as written. `x : e` sets `x` at that
+The program runs from top to bottom as written. `x: e` sets `x` at that
 point, and errors and tracebacks are what the same program with `=`
 would give, except that each error becomes a None (see
 [Transactions and errors](#transactions-and-errors)). Startup is a
@@ -869,7 +857,7 @@ value shows. Otherwise the update fails, as for an unhandled None.
 
 A program that declares a source named `time` and defines a variable
 named `alarm` gets its alarms at exactly their time. Before applying an
-input that moves `time` forward to `t`, the runtime applies `time : a`
+input that moves `time` forward to `t`, the runtime applies `time: a`
 as an update of its own for each alarm `a` with `time < a <= t`, in
 order, recomputing `alarm` after each one. Time moves only when the host
 moves it.
