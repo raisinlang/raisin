@@ -35,7 +35,7 @@ export function helpText({ web = false } = {}) {
     `  .history        show inputs so far
   .type expr      name or expression
   .types          all types so far
-  .check on|off   types on each line
+  .check on|off   types on each line (defs: of functions)
   .snapshot       keep the state, not the updates, and show it
   .reset          start over
 ${web ? "  .edit N         change input N (or click it)\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
@@ -63,7 +63,7 @@ const STATEMENT_KEYWORDS = new Set(["def", "if", "for", "while", "load", "return
 
 // Scan Starlark text: bracket depth, open triple quote, top-level "=".
 function scan(text) {
-  let depth = 0, quote = null, assign = false;
+  let depth = 0, quote = null, assign = false, defines = false;
   for (let i = 0; i < text.length; i++) {
     const c = text[i];
     if (quote) {
@@ -80,9 +80,12 @@ function scan(text) {
       const prev = text[i - 1], next = text[i + 1];
       if (next !== "=" && !"=!<>".includes(prev ?? "")) assign = true; // =, +=, -=, ...
       if (next === "=") i++;
+    } else if (c === "d" && depth === 0 && /^def[ \t]/.test(text.slice(i, i + 4)) &&
+               /^[ \t]*$/.test(text.slice(text.lastIndexOf("\n", i - 1) + 1, i))) {
+      defines = true; // a def statement (at the start of a line)
     }
   }
-  return { depth, tripleOpen: quote !== null && quote.length === 3, assign };
+  return { depth, tripleOpen: quote !== null && quote.length === 3, assign, defines };
 }
 
 /** Whether text (the lines typed so far) needs more lines. */
@@ -853,7 +856,10 @@ export class Session {
     this.live = null; // the program of the session, alive (see startProgram)
     this.inputNum = 0;
     this.buffer = []; // lines of an unfinished input
-    this.checking = false; // .check on
+    // .check: true (on), false (off) or "defs" (only inputs that define a
+    // function: a def's body doesn't run when it is entered, so its type
+    // errors would otherwise wait for a call)
+    this.checking ??= false;
     this.checkerModule = null;
     this.compiled = null; // the last session compiled: {code, bytes}
     this.snapshots = Promise.resolve(); // the snapshots asked for, done in turn
@@ -1270,14 +1276,16 @@ export class Session {
              stateLines(state).map((l) => "  " + l + "\n").join(""));
   }
 
-  // Is an input src after `history` type checked? With .check on; and
-  // always in a session with reactive variables, or for an input that
-  // defines one: the run time relies on what the checker proves (a
-  // reactive variable's value is data; observers don't mutate reactive
-  // values), as host/run.mjs's does, and there is no way around it.
+  // Is an input src after `history` type checked? With .check on; with
+  // .check defs, if it defines a function (def); and always in a session
+  // with reactive variables, or for an input that defines one: the run
+  // time relies on what the checker proves (a reactive variable's value is
+  // data; observers don't mutate reactive values), as host/run.mjs's does,
+  // and there is no way around it.
   // (Updates, `x : value`, are literals: the program checks them.)
   checksAll(history, src = "") {
-    return this.checking || reactiveNames(history).size > 0 || reactiveDefs(src).length > 0;
+    return this.checking === true || (this.checking === "defs" && scan(src).defines) ||
+      reactiveNames(history).size > 0 || reactiveDefs(src).length > 0;
   }
 
   /** Run one complete input (src: its lines joined by "\n"). */
@@ -1428,7 +1436,13 @@ export class Session {
     } else {
       const line = updateLine(src);
       const asUpdate = line !== null && reactiveNames(before).has(nameOf(line));
-      ({ result, accepted } = await this.attempt(this.candidates(src, num, before, asUpdate), before, after, num, line, true));
+      const candidates = this.candidates(src, num, before, asUpdate);
+      if (this.checksAll(before, src) && !candidates[0].update) {
+        // checked as if typed after the inputs before it (as submit does)
+        const t = await this.typecheck(before, [], checkedCode(src, num));
+        if (!t.ok) return { ok: false, error: t.error };
+      }
+      ({ result, accepted } = await this.attempt(candidates, before, after, num, line, true));
       if (!accepted) return { ok: false, error: result.error || "the session failed\n" };
     }
     if (!result.ok) return { ok: false, error: result.error || "the session failed\n" };
@@ -1515,10 +1529,11 @@ export class Session {
       return this.showType(cmd.slice(5).trim()).then(() => null);
     } else if (/^\.check(\s|$)/.test(cmd)) {
       const arg = cmd.slice(6).trim();
-      if (arg === "on" || arg === "off") this.checking = arg === "on";
-      const always = !this.checking && this.checksAll(this.history);
-      this.out(arg === "on" || arg === "off" || arg === ""
-        ? `type checking of inputs is ${this.checking || always ? "on" : "off"}${always ? " (always, with reactive variables)" : ""}\n` : "usage: .check on|off\n");
+      if (arg === "on" || arg === "off" || arg === "defs") this.checking = arg === "defs" ? "defs" : arg === "on";
+      const always = this.checking !== true && reactiveNames(this.history).size > 0;
+      const state = this.checking === true || always ? "on" : this.checking === "defs" ? "on for functions (inputs with a def)" : "off";
+      this.out(arg === "on" || arg === "off" || arg === "defs" || arg === ""
+        ? `type checking of inputs is ${state}${always ? " (always, with reactive variables)" : ""}\n` : "usage: .check on|defs|off\n");
     } else if (cmd === ".history") {
       for (const c of this.history) {
         if (c.snapshot) this.out(`# <input ${c.num}> ${snapshotNote(c).slice(2)}\n`);

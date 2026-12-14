@@ -315,7 +315,8 @@ has warmed up the compiler.
   flags on, and `--descriptor_set=FILE` the proto module's descriptor set
   (to the compiler and the type checker). Contagious None is on unless
   `--starlarkcompat`, as everywhere, and by default it type checks each
-  input (`.check on`; `--nocheck` turns that off, but for a session with
+  input (`.check on`, as the browser REPL does; `--checkdefs` only those
+  that define a function, `.check defs`; `--nocheck` none, but for a session with
   reactive variables, which is always checked); an unknown option
   prints the comment at the top of host/repl.mjs.
 - A failing input (compile or runtime error) is dropped, so state stays as
@@ -391,8 +392,12 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   in the input field, which web/repl.js asks 200 ms after the last edit.
   An <input> can't color part of its text: when the line has marks,
   #marks shows it over the field, whose own text is then transparent; any
-  edit removes the marks until the next check. Nothing is blocked: the
-  input runs as before unless .check is on. tests/repl/diagnose.mjs.
+  edit removes the marks until the next check. The marks block nothing
+  themselves, but the page starts with `.check on` (Session's `checking: true`), as the
+  terminal REPL does, so an input with type errors (a def's body too) is
+  reported and not run when entered, as is an edit (Session.edit) that
+  would give one; `.check defs` checks only defs, `.check off` nothing.
+  tests/repl/types.in, tests/repl/edit.mjs. tests/repl/diagnose.mjs.
 - Earlier inputs can be edited (a definition, say, which retyping can't
   change in the default dialect): clicking an input's lines, or `.edit N`,
   opens it in a text box in its place (Enter indents as "..." lines do,
