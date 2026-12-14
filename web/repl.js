@@ -372,6 +372,22 @@ function send(line) {
   worker.postMessage({ type: "line", line });
 }
 
+// Replace a text field's text from..to with text, the cursor after it, as
+// typing it would: undo (Ctrl-Z) then takes it back, and what was typed
+// before it too. (setRangeText leaves it out of the browser's undo history,
+// which then stops there: undoing after Enter in an input's text box, say.)
+// execCommand acts on the focused field; elsewhere (or where it isn't
+// supported) setRangeText.
+function typeText(field, text, from, to) {
+  if (document.activeElement === field && typeof document.execCommand === "function") {
+    field.setSelectionRange(from, to);
+    try {
+      if (text === "" ? from === to || document.execCommand("delete") : document.execCommand("insertText", false, text)) return;
+    } catch {}
+  }
+  field.setRangeText(text, from, to, "end");
+}
+
 // ---- Tab completion: the worker asks the session (Session.complete in
 // host/repl_core.mjs: after a "." the fields and methods that the type
 // checker finds for the expression before it, else the names in scope).
@@ -392,7 +408,7 @@ function complete(field = input, done = edited, editorBox = null) {
   if (/^\s*$/.test(text.slice(start, cursor))) {
     // at the start of a line Tab indents (a block's lines), with a tab as
     // the indentation that "..." lines start with
-    field.setRangeText("\t", cursor, field.selectionEnd ?? cursor, "end");
+    typeText(field, "\t", cursor, field.selectionEnd ?? cursor);
     done();
     return;
   }
@@ -413,7 +429,7 @@ function completed(m) {
   let common = names[0];
   for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
   if (common.length > m.to - m.from) {
-    field.setRangeText(common, offset + m.from, offset + m.to, "end");
+    typeText(field, common, offset + m.from, offset + m.to);
     done();
     return;
   }
@@ -479,7 +495,7 @@ input.addEventListener("paste", (e) => {
   if (typed === text && !text.includes("\n")) return;
   e.preventDefault();
   if (!typed.includes("\n")) {
-    input.setRangeText(typed, input.selectionStart, input.selectionEnd, "end");
+    typeText(input, typed, input.selectionStart, input.selectionEnd);
     edited();
     return;
   }
@@ -703,7 +719,7 @@ function openEditor(num, src, refused = null) {
       // a new line, indented as the block is there (as "..." lines are)
       e.preventDefault();
       const at = ta.selectionStart;
-      ta.setRangeText("\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd, "end");
+      typeText(ta, "\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd);
       fit();
     } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
       // complete the name, field or method before the cursor (at the start
@@ -713,7 +729,7 @@ function openEditor(num, src, refused = null) {
       if (!e.shiftKey) complete(ta, fit, box);
       else {
         const lead = /^(\t| {1,4})/.exec(ta.value.slice(start));
-        if (lead) ta.setRangeText("", start, start + lead[0].length, "end");
+        if (lead) typeText(ta, "", start, start + lead[0].length);
         fit();
       }
     } else if (e.key === "Escape") {
