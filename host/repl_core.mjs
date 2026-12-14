@@ -1428,7 +1428,40 @@ export class Session {
     if (this.history.slice(at).some((c) => c.snapshot)) {
       return { ok: false, error: `input ${num} is in a snapshot, or before one, which holds the state it left: it can't be changed\n` };
     }
-    const before = this.history.slice(0, at), after = this.history.slice(at + 1);
+    return this.replaceNow(at, 1, num, src);
+  }
+
+  /**
+   * Add an input that the session refused (a def with type errors, say),
+   * fixed: src (as edit's) as input num, the number it had when it was
+   * refused, in its place among the accepted inputs (after those numbered
+   * below it), and replay the session with it, as edit does: the inputs
+   * after it must still run. (A number the session has, or hasn't given
+   * out, as after .reset: a new one, at the end.)
+   * Returns {ok: true, num, transcript}, or {ok: false, error}: the
+   * session is left as it was.
+   */
+  insert(num, src) {
+    return this.exclusive(() => this.insertNow(num, src));
+  }
+
+  async insertNow(num, src) {
+    if (this.buffer.length) return { ok: false, error: "an input is being typed: finish it first\n" };
+    if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) return { ok: false, error: "there is nothing to run\n" };
+    if (!Number.isInteger(num) || num < 1 || num > this.inputNum || this.history.some((c) => c.num === num)) num = ++this.inputNum;
+    let at = this.history.findIndex((c) => c.num > num);
+    if (at < 0) at = this.history.length;
+    if (this.history.slice(at).some((c) => c.snapshot)) {
+      return { ok: false, error: `input ${num} would come before a snapshot, which holds the state the inputs before it left: run it as a new input\n` };
+    }
+    const r = await this.replaceNow(at, 0, num, src);
+    return r.ok ? { ...r, num } : r;
+  }
+
+  // edit and insert: replace the `drop` inputs at history[at] with src, as
+  // input num.
+  async replaceNow(at, drop, num, src) {
+    const before = this.history.slice(0, at), after = this.history.slice(at + drop);
     src = src.replace(/\s+$/, "");
     let result, accepted = null;
     if (src.split("\n").every((l) => stripComment(l)?.trim() === "")) {

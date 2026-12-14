@@ -421,9 +421,13 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   An input the session refused (a def or a reactive definition with type
   errors, or one that failed) opens the same way, from its echoed lines
   (which carry a key of their own, data-refused, and entry[4] in the
-  screen saved; not a command's): the session never had it, so running
-  the box enters its text as a new input, line by line, at the end
-  (completions come from the whole session).
+  screen saved; not a command's). The key holds the number the input had
+  (the worker reports it with the prompt, `refused`), so running the box
+  adds it in its place, after the inputs numbered below it, and replays
+  the session as an edit does (Session.insert: a number taken or not given
+  out, as after .reset, gets a new one, at the end); the screen is redrawn
+  the same way. A key saved without a number enters the text as a new
+  input, line by line. (Completions come from the whole session.)
 - Stop terminates the worker (a long computation) and restores the session
   without that input; Stop during a restore drops the saved session. A
   change of dialect (--globalreassign with --globalredefine, one toggle;
