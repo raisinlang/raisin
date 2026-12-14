@@ -417,6 +417,12 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   is used and the output goes with the last input. The page keeps each
   echoed line's input number (data-num, and in the screen saved); the
   worker reports it with the prompt (`accepted`). tests/repl/edit.mjs.
+  An input the session refused (a def or a reactive definition with type
+  errors, or one that failed) opens the same way, from its echoed lines
+  (which carry a key of their own, data-refused, and entry[4] in the
+  screen saved; not a command's): the session never had it, so running
+  the box enters its text as a new input, line by line, at the end
+  (completions come from the whole session).
 - Stop terminates the worker (a long computation) and restores the session
   without that input; Stop during a restore drops the saved session. A
   change of dialect (--globalreassign with --globalredefine, one toggle;

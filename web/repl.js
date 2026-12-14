@@ -13,8 +13,9 @@
 // text box in its place; running that replaces the input and replays the
 // session (Session.edit in host/repl_core.mjs), and the screen is redrawn
 // as the session would look typed in from the start: each input, then what
-// it prints now.
-import { nextIndent, pastedInput } from "./host/repl_core.mjs";
+// it prints now. An input the session refused (a def with type errors,
+// say) opens the same way, and runs as a new input.
+import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
 
 const $ = (id) => document.getElementById(id);
 const out = $("out"), input = $("input"), promptEl = $("prompt"), status = $("status");
@@ -335,6 +336,11 @@ function start(note) {
           if (m.src) showHeld(m.src);
           for (const { span, entry } of echoes) setNum(span, entry, m.accepted);
           saveScreenSoon();
+        } else if (refusable(echoes)) {
+          // (an input the session didn't keep can be edited and run again)
+          const key = `r${Date.now().toString(36)}${++refusedCount}`;
+          for (const { span, entry } of echoes) setRefused(span, entry, key);
+          saveScreenSoon();
         }
         echoes = []; // the next line starts another input
       }
@@ -389,7 +395,8 @@ function complete(field = input, done = edited, editorBox = null) {
     return;
   }
   const req = { id: (asked?.id ?? 0) + 1, text: text.slice(start, text.indexOf("\n", cursor) < 0 ? text.length : text.indexOf("\n", cursor)), cursor: cursor - start };
-  if (editorBox) req.at = { num: Number(editorBox.dataset.num), lines: start ? text.slice(0, start - 1).split("\n") : [] };
+  // (a refused input's box: in the session as it is now)
+  if (editorBox) req.at = { num: editorBox.dataset.refused ? Number.MAX_SAFE_INTEGER : Number(editorBox.dataset.num), lines: start ? text.slice(0, start - 1).split("\n") : [] };
   asked = { ...req, field, value: text, offset: start, done, editorBox };
   worker.postMessage({ type: "complete", ...req });
 }
@@ -497,6 +504,12 @@ term.addEventListener("click", (e) => {
     worker.postMessage({ type: "source", num: Number(typed.dataset.num) });
     return;
   }
+  // one that was refused: edit it, to run it again
+  const refused = e.target.closest?.("#out [data-refused]");
+  if (refused && worker && !loading) {
+    openEditor(null, refusedSource(refused.dataset.refused), refused.dataset.refused);
+    return;
+  }
   input.focus();
 });
 
@@ -600,11 +613,40 @@ function setNum(span, entry, num) {
   entry[3] = num;
 }
 
+// Inputs the session refused (one with type errors, or one that failed):
+// their echoed lines carry a key of their own (data-refused, and in the
+// screen saved, entry[4]); clicking one opens it in a text box too, and
+// running that enters it again as a new input, at the end of the session
+// (the session never had it, so there is nothing to replace).
+let refusedCount = 0;
+function setRefused(span, entry, key) {
+  span.dataset.refused = key;
+  span.classList.add("typed");
+  entry[2] ??= null;
+  entry[3] ??= null;
+  entry[4] = key;
+}
+// Whether the lines echoed of an input that wasn't kept are one to edit:
+// not a command (".type x"), nor nothing.
+function refusable(lines) {
+  const first = lines[0]?.entry[1].slice(PROMPT) ?? "";
+  return lines.length > 0 && !/^\s*\.[A-Za-z]/.test(first) && lines.some(({ entry }) => entry[1].slice(PROMPT).trim() !== "");
+}
+// The text of a refused input, from its echoed lines (without their
+// prompts, and the empty line that ended a block).
+function refusedSource(key) {
+  return [...out.querySelectorAll(`[data-refused="${key}"]`)].map((el) => el.textContent)
+    .join("").split("\n").map((l) => l.slice(PROMPT)).join("\n").replace(/\s+$/, "");
+}
+// The lines on the screen of the input that a text box edits.
+const linesOf = (box) => out.querySelectorAll(box.dataset.refused ? `[data-refused="${box.dataset.refused}"]` : `[data-num="${box.dataset.num}"]`);
+
 // (pointing at one line of an input shows all of its lines as one)
 out.addEventListener("pointerover", (e) => {
-  const typed = e.target.closest?.("#out [data-num]");
-  for (const el of out.querySelectorAll(".typed.hover")) if (el.dataset.num !== typed?.dataset.num) el.classList.remove("hover");
-  if (typed) for (const el of out.querySelectorAll(`[data-num="${typed.dataset.num}"]`)) el.classList.add("hover");
+  const typed = e.target.closest?.("#out [data-num], #out [data-refused]");
+  const same = (el) => typed && (typed.dataset.num ? el.dataset.num === typed.dataset.num : el.dataset.refused === typed.dataset.refused);
+  for (const el of out.querySelectorAll(".typed.hover")) if (!same(el)) el.classList.remove("hover");
+  if (typed) for (const el of out.querySelectorAll(".typed")) if (same(el)) el.classList.add("hover");
 });
 out.addEventListener("pointerleave", () => {
   for (const el of out.querySelectorAll(".typed.hover")) el.classList.remove("hover");
@@ -612,25 +654,28 @@ out.addEventListener("pointerleave", () => {
 
 function closeEditor() {
   if (!editor) return;
-  for (const el of out.querySelectorAll(`[data-num="${editor.dataset.num}"]`)) el.hidden = false;
+  for (const el of linesOf(editor)) el.hidden = false;
   editor.remove();
   editor = null;
 }
 
-function openEditor(num, src) {
+// num: the input's number; or refused: the key of an input that was refused
+function openEditor(num, src, refused = null) {
   closeEditor();
   const box = document.createElement("div");
   box.className = "editor";
-  box.dataset.num = num;
+  if (refused) box.dataset.refused = refused;
+  else box.dataset.num = num;
   box.innerHTML = `<div class="editor-head"></div><textarea spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>` +
     `<div class="editor-bar"><button class="run">Run</button><button class="cancel">Cancel</button><span class="editor-hint"></span></div><pre class="editor-list note"></pre><div class="editor-err err"></div>`;
-  box.querySelector(".editor-head").textContent = `editing input ${num}`;
-  box.querySelector(".editor-hint").textContent =
-    "Ctrl-Enter runs it in place of the old one, then the inputs after it; Tab completes; Esc cancels; empty, it removes the input";
+  box.querySelector(".editor-head").textContent = refused ? "editing an input that wasn't run" : `editing input ${num}`;
+  box.querySelector(".editor-hint").textContent = refused
+    ? "Ctrl-Enter runs it as a new input; Tab completes; Esc cancels"
+    : "Ctrl-Enter runs it in place of the old one, then the inputs after it; Tab completes; Esc cancels; empty, it removes the input";
   const ta = box.querySelector("textarea");
   ta.value = src;
-  ta.setAttribute("aria-label", `input ${num}`);
-  const lines = [...out.querySelectorAll(`[data-num="${num}"]`)];
+  ta.setAttribute("aria-label", refused ? "the input that wasn't run" : `input ${num}`);
+  const lines = [...linesOf(box)];
   if (lines.length) {
     out.insertBefore(box, lines[0]);
     for (const el of lines) el.hidden = true;
@@ -682,6 +727,20 @@ function openEditor(num, src) {
 
 function runEdit() {
   if (!editor || !worker || loading || editor.classList.contains("running")) return;
+  if (editor.dataset.refused) {
+    // a refused input: typed again, as a new input
+    const src = editor.querySelector("textarea").value.replace(/\s+$/, "");
+    if (promptEl.textContent === "... ") {
+      editor.querySelector(".editor-err").textContent = "an input is being typed: finish it first\n";
+      return;
+    }
+    closeEditor();
+    if (src.trim() === "") return;
+    for (const line of src.split("\n")) send(line);
+    if (needsMore(src)) send(""); // (the empty line that ends a block)
+    if (!matchMedia("(pointer: coarse)").matches) input.focus();
+    return;
+  }
   editor.classList.add("running");
   editor.querySelector(".run").disabled = true;
   editor.querySelector(".editor-err").textContent = "";
@@ -736,6 +795,10 @@ if (saved && Array.isArray(saved.flags)) {
 }
 const shown = load("screen");
 if (Array.isArray(shown)) {
-  for (const [cls, text, marks, num] of shown) if (typeof text === "string") write(text, cls, true, Array.isArray(marks) ? marks : null, Number.isInteger(num) ? num : null);
+  for (const [cls, text, marks, num, refused] of shown) {
+    if (typeof text !== "string") continue;
+    const w = write(text, cls, true, Array.isArray(marks) ? marks : null, Number.isInteger(num) ? num : null);
+    if (typeof refused === "string" && /^r\w+$/.test(refused)) setRefused(w.span, w.entry, refused);
+  }
 }
 start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);
