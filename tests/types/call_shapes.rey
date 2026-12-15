@@ -1,0 +1,25 @@
+# The type of a function that is only called (a parameter, say) is the
+# shape of its calls. A call may give more arguments than an earlier one,
+# or fewer, and the function passed must take every call: a parameter
+# that some call leaves out needs a default. Named arguments go to the
+# parameter of that name, as Starlark binds them.
+
+def power(base, exponent = 2):
+    return base * exponent
+
+def call2(f):
+    return f(3) + f(3, 4)
+
+r = call2(power)
+
+def call_kw(f):
+    return f(x = 1)
+
+a = call_kw(lambda x: x + 1)
+k = call_kw(lambda **kw: len(kw))
+
+def both_ways(f):
+    return (f(1, 2), f(1))
+
+t = both_ways(lambda a, b = 0: a + b)
+v = both_ways(lambda *xs: len(xs))

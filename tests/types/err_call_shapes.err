@@ -1,0 +1,31 @@
+tests/types/err_call_shapes.rey:7:11: error: argument 'f' of call2(): expected (int, int = ...) -> _, got (x: int) -> int: it is called with 2 positional arguments, but takes at most 1
+    7 | r = call2(lambda x: x)
+      |           ^
+tests/types/err_call_shapes.rey:5:12: note: (int, int = ...) -> _ is expected because of this (call of f())
+    5 |     return f(3) + f(3, 4)
+      |            ^
+tests/types/err_call_shapes.rey:12:13: error: argument 'f' of call_kw(): expected (*, x: int) -> _, got (y: _) -> _: it is called with argument 'x', but has no parameter of that name
+   12 | a = call_kw(lambda y: y)
+      |             ^
+tests/types/err_call_shapes.rey:10:12: note: (*, x: int) -> _ is expected because of this (call of f())
+   10 |     return f(x = 1)
+      |            ^
+tests/types/err_call_shapes.rey:13:13: error: argument 'f' of call_kw(): expected (*, x: int) -> _, got (x: str) -> str (str vs int)
+   13 | b = call_kw(lambda x: x + "s")
+      |             ^
+tests/types/err_call_shapes.rey:10:18: note: int is expected because of this (an int literal)
+   10 |     return f(x = 1)
+      |                  ^
+tests/types/err_call_shapes.rey:18:15: error: argument 'f' of both_ways(): expected (int, int = ...) -> _, got (a: int, b: int) -> int: its parameter 'b' has no default, but some call leaves it out
+   18 | t = both_ways(lambda a, b: a + b)
+      |               ^
+tests/types/err_call_shapes.rey:16:13: note: (int, int = ...) -> _ is expected because of this (call of f())
+   16 |     return (f(1, 2), f(1))
+      |             ^
+tests/types/err_call_shapes.rey:23:11: error: argument 'f' of twice(): expected (int, *, x: int) -> _, got (x: int) -> int: it is called with argument 'x' both by position and by name
+   23 | w = twice(lambda x: x)
+      |           ^
+tests/types/err_call_shapes.rey:21:12: note: (int, *, x: int) -> _ is expected because of this (call of f())
+   21 |     return f(1, x = 2)
+      |            ^
+5 type errors in tests/types/err_call_shapes.rey
