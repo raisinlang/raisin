@@ -59,6 +59,15 @@ def report(st, ctx, msg, notes = []):
     st["seen"][key] = True
     st["errors"].append({"file": ctx["file"], "pos": ctx["pos"], "msg": msg, "notes": notes})
 
+def warn(st, ctx, msg, notes = []):
+    """A warning: printed with the errors, or alone (main.rey), but not
+    an error: the program is still checked (and run)."""
+    key = "warning:" + ctx["file"] + ":" + str(ctx["pos"][0]) + ":" + str(ctx["pos"][1]) + ":" + msg
+    if key in st["seen"]:
+        return
+    st["seen"][key] = True
+    st.setdefault("warnings", []).append({"file": ctx["file"], "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": True})
+
 def note_at(origin, msg):
     return {"file": origin["file"], "pos": origin["pos"], "msg": msg}
 

@@ -887,8 +887,9 @@ export class Session {
 
   // Run the type checker on entries (accepted inputs, plus `extra`: more
   // text, e.g. an expression to type). args: more options for it. Returns
-  // {ok, stdout, error}: error is the diagnostics (or why it can't run),
-  // with positions as "<input N>:line:col".
+  // {ok, stdout, error, warning}: error is the diagnostics (or why it
+  // can't run), with positions as "<input N>:line:col"; warning, when ok,
+  // the warnings (the checker's comments after the types' header).
   async typecheck(entries, args = [], extra = null) {
     if (!this.checker) return { ok: false, stdout: "", error: "the type checker is not available here\n" };
     try {
@@ -920,7 +921,15 @@ export class Session {
       },
     });
     const stdout = concatText(out);
-    if (status === 0) return { ok: true, stdout, error: "" };
+    if (status === 0) {
+      // (the header's comment lines, then the warnings')
+      const comments = [];
+      for (const l of stdout.split("\n")) {
+        if (!l.startsWith("#")) break;
+        if (comments.length || /^# \S+:\d+:\d+: warning: /.test(l)) comments.push(l);
+      }
+      return { ok: true, stdout, error: "", warning: comments.length ? this.mapPositions(comments.map((l) => l.slice(2)).join("\n") + "\n", typed, path) : "" };
+    }
     // diagnostics on stdout, then fail("typecheck: N type errors in ...");
     // a syntax error is a fail("file:line:col: message") alone
     const m = /Error(?: in fail)?: (?:fail: )?(.*)$/.exec(err.trimEnd().split("\n").pop() ?? "");
@@ -935,9 +944,10 @@ export class Session {
   /**
    * The type errors in the input that `line` would continue (the lines of
    * the unfinished input, then it), found by the type checker without
-   * running anything: [{line, from, to, message}], the characters
+   * running anything: [{line, from, to, message, warning}], the characters
    * [from, to) of that line of the input (from 0) and the checker's
-   * message, with its notes: none ([]) if it has no type errors; null if
+   * message, with its notes (warning: true for a warning, which isn't an
+   * error): none ([]) if it has no type errors or warnings; null if
    * that can't be told (an input that doesn't parse yet, or no checker),
    * so that marks made before are kept rather than cleared.
    */
@@ -948,12 +958,12 @@ export class Session {
     const src = lines.join("\n");
     if (src.trim() === "") return [];
     const r = await this.typecheck(this.history, [], checkedCode(src, "?"));
-    if (r.ok) return [];
+    if (r.ok && !r.warning) return [];
     const found = [];
     let at = null; // the diagnostic that notes belong to, if it is in this input
-    let checked = false; // (else it didn't parse: the checker said only that)
-    for (const l of r.error.split("\n")) {
-      const m = /^<input ([^>]*)>:(\d+):(\d+): (error|note): (.*)$/.exec(l);
+    let checked = r.ok; // (else it didn't parse: the checker said only that)
+    for (const l of (r.ok ? r.warning : r.error).split("\n")) {
+      const m = /^<input ([^>]*)>:(\d+):(\d+): (error|warning|note): (.*)$/.exec(l);
       if (!m) continue;
       checked = true;
       if (m[4] === "note") {
@@ -964,7 +974,7 @@ export class Session {
       const n = Number(m[2]) - 1;
       if (m[1] !== "?" || n >= lines.length) continue;
       const [from, to] = diagnosticRange(lines[n], Number(m[3]) - 1);
-      found.push(at = { line: n, from, to, message: m[5] });
+      found.push(at = { line: n, from, to, message: m[5], ...(m[4] === "warning" ? { warning: true } : {}) });
     }
     return checked ? found : null;
   }

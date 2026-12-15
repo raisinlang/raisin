@@ -1,0 +1,16 @@
+tests/types/err_unfired_read.rey:19:12: error: replace may not have fired in this update: test `replace is not None` before reading it
+   19 | 	quantity: replace.quantity if replace.acked else new.quantity
+      | 	          ^
+tests/types/err_unfired_read.rey:19:32: error: replace may not have fired in this update: test `replace is not None` before reading it
+   19 | 	quantity: replace.quantity if replace.acked else new.quantity
+      | 	                              ^
+tests/types/err_unfired_read.rey:19:39: error: the condition of a conditional expression may be None (it is bool | None): give a value that isn't None (x ?? default)
+   19 | 	quantity: replace.quantity if replace.acked else new.quantity
+      | 	                                     ^
+tests/types/err_unfired_read.rey:19:51: error: new may not have fired in this update: test `new is not None` before reading it
+   19 | 	quantity: replace.quantity if replace.acked else new.quantity
+      | 	                                                 ^
+tests/types/err_unfired_read.rey:20:33: warning: ?? hides that execution may not have fired in this update: test `execution is not None` instead
+   20 | 	filled: (order.filled ?? 0) + (execution.quantity ?? 0)
+      | 	                               ^
+4 type errors in tests/types/err_unfired_read.rey

@@ -92,6 +92,7 @@ load(
     "report",
     "unify",
     "unify_report",
+    "warn",
     "setter",
     "hint",
     "watch",
@@ -2434,17 +2435,22 @@ UNFIRED_READ_IS_ERROR = True
 
 def _unfired_read(st, fc, x):
     """x, read through (x.f, x[i]): if it is a trigger that may not have
-    fired in this update (_unfired), it must be tested first, unless the
-    read is in a `??`, which replaces its None (when
-    UNFIRED_READ_IS_ERROR)."""
-    if not UNFIRED_READ_IS_ERROR:
-        return
-    if x.get("kind") != "name" or not fc.get("unfired", {}).get(x["id"], False) or fc.get("coalesce", False):
+    fired in this update (_unfired), it must be tested first (when
+    UNFIRED_READ_IS_ERROR). In a `??`, which replaces its None, that is a
+    warning instead: the `??` hides the error (and any other None the
+    read gives, a missing field's)."""
+    if x.get("kind") != "name" or not fc.get("unfired", {}).get(x["id"], False):
         return
     t = fc["narrow"].get(x["id"])
     if t == None or _strip_opt(t) == None:
         return
-    report(st, _ctx(fc, x["pos"]), x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` before reading it")
+    c = fc.get("coalesce", False)
+    if c == "fallback":
+        return
+    if c:
+        warn(st, _ctx(fc, x["pos"]), "?? hides that " + x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` instead")
+    elif UNFIRED_READ_IS_ERROR:
+        report(st, _ctx(fc, x["pos"]), x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` before reading it")
 
 def _unfired(fc, names, strict = True):
     """fc, where triggers names may not have fired in this update: each
@@ -2597,10 +2603,14 @@ def _infer_binop(st, fc, e):
     pos = e["pos"]
     if op == "??":
         # x ?? y: x unless it is None, else y (a trigger that may not have
-        # fired can be read through in it: its None is replaced: _unfired_read)
+        # fired, read through in x: its None is replaced, which hides the
+        # error: a warning, _unfired_read)
         saved = fc.get("coalesce", False)
-        fc["coalesce"] = True
+        fc["coalesce"] = "hide"
         a = infer_expr(st, fc, e["x"])
+        # (in y, read when x is None, it is no error: `card.amount ??
+        # bank.amount`, card and bank exclusive)
+        fc["coalesce"] = "fallback"
         b = infer_expr(st, fc, e["y"])
         fc["coalesce"] = saved
         s = maybe_none(st, a) if st["contagious"] else _strip_opt(a)

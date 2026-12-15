@@ -90,4 +90,11 @@ await session.feed("");
 // nothing was run or added to the session (but, after the reset, the
 // relations and the update)
 assert.equal(session.history.length, 3);
+// a warning (a `??` that hides that a trigger may not have fired) is
+// marked as one
+for (const l of ["a seen on replace_request, execution_report:", "\tnew: True"]) await session.feed(l);
+assert.deepEqual(await marks("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"),
+  [[2, "replace_request", "?? hides that replace_request may not have fired in this update: test `replace_request is not None` instead"],
+   [2, "execution_report", "?? hides that execution_report may not have fired in this update: test `execution_report is not None` instead"]]);
+assert.equal((await session.diagnose("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"))[0].warning, true);
 console.log("ok");

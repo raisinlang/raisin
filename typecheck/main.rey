@@ -70,15 +70,19 @@ def _excerpt(st, file, pos):
     pad = "".join(["\t" if c == "\t" else " " for c in text.codepoints()][:col - 1])
     return [gutter + text, " " * 5 + " | " + pad + "^"]
 
-def format_errors(st, main):
-    """The diagnostics, sorted by position (those of the main file first)."""
+def format_errors(st, main, items = None):
+    """The diagnostics (items: the errors and warnings), sorted by position
+    (those of the main file first)."""
     out = []
-    errors = sorted(st["errors"], key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
+    if items == None:
+        items = st["errors"] + st.get("warnings", [])
+    errors = sorted(items, key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
     for i, e in enumerate(errors):
         if i == MAX_SHOWN:
-            out.append("(" + str(len(errors) - i) + " more errors not shown)")
+            out.append("(" + str(len(errors) - i) + " more not shown)")
             break
-        out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": error: " + e["msg"])
+        kind = "warning" if e.get("warning", False) else "error"
+        out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": " + kind + ": " + e["msg"])
         out += _excerpt(st, e["file"], e["pos"])
         for n in e["notes"]:
             if n["file"].startswith("<"):
@@ -122,13 +126,15 @@ def _render_def(b, indent, parent, out):
     out.append(line + (":" if inner else ""))
     out.extend(inner)
 
-def render_types(mod):
-    """The contents of the .reyt file of a checked module."""
+def render_types(mod, warnings = []):
+    """The contents of the .reyt file of a checked module (warnings: lines
+    of comment after its header)."""
     path = mod["path"]
     base = path.split("/")[-1]
     out = [
         "# Types inferred from " + base + " by raisin's type checker (typecheck/main.rey).",
         "# Rewritten by every check: put annotations in " + base + "tx instead.",
+    ] + warnings + [
         "",
     ]
     nm = new_namer(True, mod.get("contagious", False))
@@ -367,7 +373,12 @@ def main():
     if only != None:
         print(render_one(mod, only))
         return
-    text = render_types(mod)
+    # warnings (no errors): printed; with the types (--print, the .reyt
+    # file), as comments after their header
+    warnings = format_errors(st, path, st.get("warnings", []))
+    if warnings and not printing:
+        print("\n".join(warnings))
+    text = render_types(mod, ["# " + l if l else "#" for l in warnings])
     if printing:
         print(text[:-1])
     else:

@@ -2092,7 +2092,13 @@ types (but see None below) and no classes; types are structural.
   `??`. To keep a field's value when no trigger it wants fired, say so:
   `replace.quantity if replace is not None and replace.acked else
   new.quantity if new is not None else quantity`. (UNFIRED_READ_IS_ERROR
-  turns the error off.)
+  turns the error off.) In the left operand of `??` the read is a warning
+  instead ("?? hides that mouse may not have fired in this update: test
+  `mouse is not None` instead"): the `??` replaces its None, and with it
+  any other None, so a mistake goes unnoticed. In the right operand,
+  read only when the left is None, it is neither (`card.amount ??
+  bank.amount`), and so is `self ?? init`, which reads no trigger. Tests:
+  tests/types/reactive_unfired.rey, err_unfired_read.rey.
   Code:
   typecheck/infer.rey (`_unfired`, `_unfired_read`, `_other_fired`,
   `_alone_trigger`; `_cond_narrow`, `_narrowable`).
@@ -2530,6 +2536,16 @@ Positions in `.reytx` files are reported the same way: unknown names
 most 100 are printed per program. The exit status is 1 if there are any;
 `prog.reyt` is then not written. A syntax error (in the program or the
 `.reytx` file) is reported alone, as the compiler does.
+
+Warnings (`file:line:col: warning: message`, with the source line, and
+notes) are not errors: the program is still checked, run and served. With
+errors they are listed among them; without, they are printed (on standard
+output) and kept as comments after the header of `prog.reyt` (and of the
+types `--print` prints). The browser REPL marks them in what is typed as
+it marks type errors, in a softer color (amber, a dotted line). There is
+one so far: a `??` whose left operand reads through a trigger that may not
+have fired, which hides the error that read would be (below, "Triggers
+that didn't fire").
 
 The checker also reports operators mixed without parentheses where their
 precedence is not a shared convention (`a & b == c`, `not x == y`,
