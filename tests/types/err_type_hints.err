@@ -1,0 +1,19 @@
+tests/types/err_type_hints.rey:16:12: error: argument 'x' of double(): expected int or float, got str; the def takes it to be a number, as an operand of *: if it is meant for other types too, annotate the def in a .reytx with a type parameter bounded by the operator, Mul[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)
+   16 | s = double("ab")
+      |            ^
+tests/types/err_type_hints.rey:4:14: note: required here (operand of *)
+    4 |     return x * 2               # x is taken to be a number (annotate: [T: Mul[int, T]])
+      |              ^
+tests/types/err_type_hints.rey:17:26: error: argument 'b' of apply_both(): expected int, got str; apply_both() passes it to its parameter 'f', a function, and a function a def is given takes arguments of one type in it, even a generic one (nor can a .reytx say otherwise): give values of one type, or pass a separate function for each
+   17 | p = apply_both(ident, 1, "s")
+      |                          ^
+tests/types/err_type_hints.rey:17:23: note: int is expected because of this (argument 'a' of apply_both())
+   17 | p = apply_both(ident, 1, "s")
+      |                       ^
+tests/types/err_type_hints.rey:18:13: error: argument 'm' of get(): expected a field name, got str: a field name must be a string literal, so that it can be checked against the struct's fields; to take a name computed, annotate the parameter as str in a .reytx, and the struct too, with its type (def get(r: struct[x: int, y: int], m: str) -> int)
+   18 | v = get(pt, "x" if s else "y")
+      |             ^
+tests/types/err_type_hints.rey:13:23: note: a field name is expected because of this (field name of getattr())
+   13 |     return getattr(r, m)       # m must be a field name (annotate: m: str)
+      |                       ^
+3 type errors in tests/types/err_type_hints.rey

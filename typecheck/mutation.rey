@@ -128,6 +128,7 @@ def _frame(cx, kind, name, node, parent, params):
         "params": params,
         "pnames": pnames,
         "locals": {},  # name -> True (bound in the body)
+        "binds": {},  # local name -> {position of a statement binding it: True}
         "defs": {},  # nested def name -> frame
         "env": {},  # local name -> V
         "ret": _v(),
@@ -161,12 +162,14 @@ def _collect(cx, fr, stmts):
             for n in names:
                 if n not in fr["pnames"]:
                     fr["locals"][n] = True
+                    fr["binds"].setdefault(n, {})[s["pos"]] = True
         elif k == "for":
             names = []
             target_names(s["target"], names)
             for n in names:
                 if n not in fr["pnames"]:
                     fr["locals"][n] = True
+                    fr["binds"].setdefault(n, {})[s["pos"]] = True
             _collect(cx, fr, s["body"])
         elif k == "def":
             fr["locals"][s["name"]] = True
@@ -287,10 +290,21 @@ def _record(cx, fr, src, w):
         return
     _set(cx, fr, "nonlocal", w)
 
-def _mutates(cx, fr, v, pos, what):
-    """fr mutates the objects of v (the receiver of `what`)."""
+UNKNOWN_HINT = (" (what a call of a function it can't follow returns: a collection that may have existed " +
+                "before; to change one of its own, copy it first, with list(...), dict(...) or set(...))")
+
+def _mutates(cx, fr, v, pos, what, x = None, hint = ""):
+    """fr mutates the objects of v (the receiver of `what`, expression
+    x)."""
+    rebound = ""
+    r = _root(x) if x != None else None
+    if r != None and r["id"] in fr["locals"] and len(fr["binds"].get(r["id"], {})) > 1:
+        # (flow-insensitive: each of its values is any of them)
+        rebound = (" ('" + r["id"] + "' is assigned more than once, and the analysis doesn't tell its values " +
+                   "apart: if this one is a collection of its own, give it a name of its own)")
     for src in v["t"]:
-        _record(cx, fr, src, _w(fr, pos, what + " mutates " + _describe(cx, src)))
+        h = UNKNOWN_HINT if src == "?" else (rebound or hint)
+        _record(cx, fr, src, _w(fr, pos, what + " mutates " + _describe(cx, src) + h))
 
 def _effects(f):
     """A witness of anything function frame f mutates other than its own
@@ -431,7 +445,7 @@ def _bind(cx, fr, target, v, cenv):
         rv = _expr(cx, fr, target["x"], cenv)
         if k == "index":
             _expr(cx, fr, target["i"], cenv)
-        _mutates(cx, fr, rv, target["pos"], "assigning to " + _text(target))
+        _mutates(cx, fr, rv, target["pos"], "assigning to " + _text(target), target["x"])
         _store(cx, fr, target, v, cenv)
 
 # ---------------------------------------------------------------- expressions
@@ -501,7 +515,7 @@ def _expr(cx, fr, e, cenv):
         x = _expr(cx, fr, e["x"], cenv)
         if e["name"] in MUTATORS:
             # a bound method, as a value: whoever calls it mutates x
-            _mutates(cx, fr, x, e["pos"], _text(e["x"]) + "." + e["name"])
+            _mutates(cx, fr, x, e["pos"], _text(e["x"]) + "." + e["name"], e["x"])
             return EMPTY
         return {"t": x["e"], "e": x["e"]}
     if k == "lambda":
@@ -524,7 +538,7 @@ def _call(cx, fr, e, cenv):
         args = _args(cx, fr, e, cenv)
         m = fn["name"]
         if m in MUTATORS:
-            _mutates(cx, fr, x, fn["pos"], _text(fn["x"]) + "." + m + "()")
+            _mutates(cx, fr, x, fn["pos"], _text(fn["x"]) + "." + m + "()", fn["x"])
             for a, v in args:
                 if m in ("extend", "update"):
                     _store(cx, fr, fn["x"], {"t": v["e"], "e": v["e"]}, cenv)
@@ -579,9 +593,22 @@ def _getattr(cx, fr, e, args):
     what = "getattr(" + _text(args[0][0]["value"]) + ", "
     if ne["kind"] == "string":
         if ne["val"] in MUTATORS:
-            _mutates(cx, fr, x, e["fn"]["pos"], what + repr(ne["val"]) + ")")
+            _mutates(cx, fr, x, e["fn"]["pos"], what + repr(ne["val"]) + ")", args[0][0]["value"])
     elif _may_have_mutators(e.get("receiver")):
-        _mutates(cx, fr, x, e["fn"]["pos"], what + "...), which may be a method that mutates its receiver,")
+        t = e.get("receiver")
+        hint = ""
+        if t == None or not _known_collection(t):
+            hint = (" (its type isn't known to be a struct, whose fields getattr would give: if it is one, " +
+                    "say so with a .reytx annotation, e.g. struct[x: int, y: int])")
+        _mutates(cx, fr, x, e["fn"]["pos"], what + "...), which may be a method that mutates its receiver,",
+                 args[0][0]["value"], hint)
+
+def _known_collection(t):
+    """Is t known to be a list, a dict or a set (maybe None)?"""
+    t = resolve(t)
+    if t["k"] == "con" and t["name"] == "opt":
+        t = resolve(t["args"][0])
+    return t["k"] == "con" and t["name"] in ("list", "dict", "set")
 
 def _may_have_mutators(t):
     """May a value of type t (None: not known) have a method that
@@ -632,7 +659,8 @@ def _call_function(cx, fr, e, callee, args):
             continue
         for src in _all(v):
             _record(cx, fr, src, _w(fr, pos, show + " is called with " + _describe(cx, src) +
-                                             " as its parameter '" + p + "', which it mutates", w))
+                                             " as its parameter '" + p + "', which it mutates" +
+                                             (UNKNOWN_HINT if src == "?" else ""), w))
     if callee["nonlocal"] != None:
         _set(cx, fr, "nonlocal", _w(fr, pos, show + " is called here", callee["nonlocal"]))
         if callee["escape"] != None:
@@ -670,7 +698,7 @@ def _stmts(cx, fr, stmts):
                 # number or a string (a list += 1 fails: nothing changes)
                 t = _expr(cx, fr, s["lhs"], {})
                 if s["op"] in ("+=", "|=") and s["rhs"]["kind"] not in ("int", "float", "string"):
-                    _mutates(cx, fr, t, s["lhs"]["pos"], _text(s["lhs"]) + " " + s["op"])
+                    _mutates(cx, fr, t, s["lhs"]["pos"], _text(s["lhs"]) + " " + s["op"], s["lhs"])
                 if s["lhs"]["kind"] in ("index", "dot"):
                     _bind(cx, fr, s["lhs"], v, {})
                 else:

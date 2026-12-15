@@ -1,0 +1,18 @@
+# Correct programs that the type checker rejects, as it infers types:
+# each error says how to get past it.
+def double(x):
+    return x * 2               # x is taken to be a number (annotate: [T: Mul[int, T]])
+
+def apply_both(f, a, b):
+    return (f(a), f(b))        # f takes arguments of one type
+
+def ident(x):
+    return x
+
+def get(r, m):
+    return getattr(r, m)       # m must be a field name (annotate: m: str)
+
+pt = struct(x = 1, y = 2)
+s = double("ab")
+p = apply_both(ident, 1, "s")
+v = get(pt, "x" if s else "y")

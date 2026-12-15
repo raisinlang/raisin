@@ -28,7 +28,7 @@ tests/types/err_mismatch.rey:20:11: error: cannot apply + to int and str
 tests/types/err_mismatch.rey:21:12: error: argument 'x' of len(): int has no len()
    21 | size = len(5)
       |            ^
-tests/types/err_mismatch.rey:22:16: error: argument 'n' of double(): expected int or float, got str
+tests/types/err_mismatch.rey:22:16: error: argument 'n' of double(): expected int or float, got str; the def takes it to be a number, as an operand of *: if it is meant for other types too, annotate the def in a .reytx with a type parameter bounded by the operator, Mul[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)
    22 | limit = double("x") + 1
       |                ^
 tests/types/err_mismatch.rey:8:14: note: required here (operand of *)
