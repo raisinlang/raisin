@@ -98,6 +98,12 @@ T_ANY = con("Any")
 # no difference.
 ANY_SOME = {"k": "con", "name": "Any", "args": [], "at": None, "some": True}
 
+# In an any_of's `of`, con(ATTRS, [t]): a field or a method of a value of
+# type t (getattr with a computed name). Data if t is a struct whose
+# fields are, or a type without methods; a list's, a string's, ... may be
+# a bound method (unify.rey, _data).
+ATTRS = "attrs"
+
 def any_of(of, some = False, at = None):
     """An Any made from values of types `of` (getattr of a struct with a
     computed name, struct(**kw), a or b of different types, a module of

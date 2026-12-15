@@ -863,7 +863,11 @@ standard input.
   hold numbers, strings, bools or None are never collections. Passing,
   storing or returning a function that mutates counts as mutating, as it
   may later be called with anything. So does a top-level variable that
-  holds one (`bump = make_counter()`).
+  holds one (`bump = make_counter()`). A mutating method got as a value
+  counts too, called or not: `xs.append` and `getattr(xs, "append")`
+  mutate xs, as does `getattr(xs, name)` with a name computed if the
+  inferred types say xs may be a list, a dict or a set (not if it is a
+  struct, whose fields getattr gives).
 
   Each error has notes down the chain of calls to the mutation itself.
   Observers (top-level expression statements that read a reactive
@@ -2361,7 +2365,10 @@ types (but see None below) and no classes; types are structural.
   it from values that are data"; reported only if there is no other
   error, as a type error leaves an Any behind). Where the checker knows
   what an Any is made from, it follows that: `getattr(x, name)` with a
-  name it doesn't know is one of x's fields (or the default),
+  name it doesn't know is one of x's fields (or the default), or, if x
+  is a list, a dict, a set, a string or bytes, may be one of its methods
+  ("j may hold a method of list[int] (got with getattr, by a name it
+  computes)"),
   `struct(**kw)` holds kw's values, `a or b` and `a ?? b` of different
   types are a or b, and a module's members are functions (but `math.pi`,
   `math.e`). Such an Any, and what comes out of it (its fields,
@@ -2373,7 +2380,11 @@ types (but see None below) and no classes; types are structural.
   program constrains in a reactive value: `xs : []` is `list[Data]`), a
   module's value that isn't a function; so is one made only from data
   (`getattr` of a struct of data). A call's result is data. The bound is
-  `Data` too. Tests: tests/types/reactive_data.rey,
+  `Data` too. A .reytx annotation `Data` is checked, not taken on trust:
+  what is given as one must be data (`table = [double]` with `table:
+  Data`: "an element of the value annotated as Data would hold a
+  function"), or a module that loads it could put a function in a
+  reactive value through it (tests/types/err_data_annotation.rey). Tests: tests/types/reactive_data.rey,
   err_reactive_data.rey, err_reactive_any.rey. Code:
   typecheck/unify.rey (`data_pred`, `_data`, `_any_with`), types.rey
   (`any_of`, `_any_none`), infer.rey (`_reactive_data`, `_some_any`,

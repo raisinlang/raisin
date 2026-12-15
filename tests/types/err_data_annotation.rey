@@ -1,0 +1,16 @@
+# An annotation Data (err_data_annotation.reytx) is checked, not taken on
+# trust: what it is given must be data, as a reactive variable's value
+# must be, or a module that loads this one could put a function in one.
+def double(x):
+    return x * 2
+
+table = [double]                 # a function, in what is annotated Data
+
+def pick(k):
+    return {"d": double}.get(k)  # its result, annotated Data
+
+def keep(x):
+    return [x]
+
+kept = keep(len)                 # a parameter annotated Data
+fine = {"a": [1, 2], "b": []}  # data

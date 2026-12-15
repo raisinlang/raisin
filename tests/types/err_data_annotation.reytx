@@ -1,0 +1,4 @@
+table: Data
+def pick(k: str) -> Data | None
+def keep(x: Data) -> list[Data]
+fine: Data
