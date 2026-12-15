@@ -1,0 +1,21 @@
+# In a relation's block, reading through a trigger that may not have
+# fired in the update, without testing it, is an error; in the left
+# operand of ??, which hides that error, a warning (EXTENSIONS.md,
+# "Triggers that didn't fire").
+new:
+	clordid: ""
+	quantity: 0
+
+replace:
+	clordid: ""
+	quantity: 0
+	acked: False
+
+execution:
+	quantity: 0
+
+an order on new, replace, execution:
+	new: new is not None
+	quantity: replace.quantity if replace.acked else new.quantity
+	filled: (order.filled ?? 0) + (execution.quantity ?? 0)
+	tested: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else tested

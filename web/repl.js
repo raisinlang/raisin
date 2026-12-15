@@ -76,7 +76,8 @@ let histAt = history.length;
 const screen = [];
 
 // Show text in el, the characters [from, to) of each of marks ([{from,
-// to, message}]) as a type error, which says its message when pointed at.
+// to, message, warning}]) as a type error (or, warning: true, a warning,
+// in a softer color), which says its message when pointed at.
 function render(el, text, marks) {
   el.textContent = "";
   let at = 0;
@@ -89,7 +90,7 @@ function render(el, text, marks) {
     }
     el.append(text.slice(at, from));
     const span = document.createElement("span");
-    span.className = "terr";
+    span.className = m.warning ? "twarn" : "terr";
     span.dataset.message = m.message;
     span.textContent = text.slice(from, to);
     el.append(span);
@@ -137,7 +138,7 @@ function mark(marks, typed) {
   if (marks !== null) {
     echoes.forEach(({ span, entry }, n) => {
       const text = entry[1];
-      entry[2] = of(n).map((m) => ({ from: m.from + PROMPT, to: m.to + PROMPT, message: m.message }));
+      entry[2] = of(n).map((m) => ({ from: m.from + PROMPT, to: m.to + PROMPT, message: m.message, ...(m.warning ? { warning: true } : {}) }));
       if (!entry[2].length) entry[2] = null;
       render(span, text, entry[2] ?? []);
     });
@@ -169,6 +170,7 @@ input.addEventListener("scroll", () => (marksEl.scrollLeft = input.scrollLeft));
 
 function showTip(el) {
   if (tip.textContent !== el.dataset.message) tip.textContent = el.dataset.message;
+  tip.classList.toggle("warn", el.classList.contains("twarn"));
   tip.style.display = "block";
   // below the mark, or above it at the bottom of the window
   const r = el.getBoundingClientRect(), t = tip.getBoundingClientRect();
@@ -179,14 +181,14 @@ function hideTip() {
   tip.style.display = "none";
 }
 out.addEventListener("pointerover", (e) => {
-  const el = e.target.closest?.(".terr");
+  const el = e.target.closest?.(".terr, .twarn");
   if (el) showTip(el);
   else hideTip();
 });
 out.addEventListener("pointerleave", hideTip);
 // (the marks of the input field are under the pointer, but not its target)
 input.addEventListener("pointermove", (e) => {
-  const el = [...marksEl.querySelectorAll(".terr")].find((s) => {
+  const el = [...marksEl.querySelectorAll(".terr, .twarn")].find((s) => {
     const r = s.getBoundingClientRect();
     return e.clientX >= r.left && e.clientX < r.right && e.clientY >= r.top && e.clientY < r.bottom;
   });

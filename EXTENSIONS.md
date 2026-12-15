@@ -161,8 +161,8 @@ standard input.
   - Functions (defs and lambdas, at any depth) may not refer to a reactive
     variable: they get reactive values as arguments, so what a computation
     depends on is visible at top level. A parameter or local of the same
-    name is fine. (A def holding reactive definitions is a component, not
-    a function: see "Components" below.)
+    name is fine. (A def whose body is `return:` + a struct block is a
+    component, not a function: see "Components" below.)
   - At top level, a reactive variable may be read only in a reactive
     definition or in an expression statement (not in `w = x + 1`, a
     default value, an `if` or a loop: those would run once and silently go
@@ -293,15 +293,15 @@ standard input.
   side: value`. So
 
       an order:
-          *f: replace.f if (replace.acked ?? False) else new.f
+          *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
           side: new.side
 
   with replace's fields clordid, quantity, acked and new's clordid,
   quantity, side, is
 
       an order:
-          clordid: replace.clordid if (replace.acked ?? False) else new.clordid
-          quantity: replace.quantity if (replace.acked ?? False) else new.quantity
+          clordid: replace.clordid if replace is not None and replace.acked else new.clordid if new is not None else clordid
+          quantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity
           side: new.side
 
   and `*f: f ?? new.f` sets each of new's fields once. The fields are
@@ -322,9 +322,11 @@ standard input.
   a variable lacks or that the block defines itself, a field written by
   two templates, a template named as a field of the block (`*a` beside
   `a:`), templates whose fields depend on each other (a cycle), and a
-  template in a component's `return:` block. Code:
-  ext/field_template.rey (`expand_field_templates`, run first by
-  ext/component.rey's `expand_components`) and parser.rey
+  template in a function's `return:` block. (A component's block may
+  have templates: they are expanded in its instances, as in any block.)
+  Code: ext/field_template.rey (`expand_field_templates`, run by
+  ext/component.rey's `expand_components` once instances are expanded)
+  and parser.rey
   (`_parse_field_template`); tests: tests/extensions/reactive_template.rey,
   reactive_template_err_*.rey.
   Code: parser.rey (`parse_struct_block`; it sets `implicit_id`) and
@@ -377,9 +379,7 @@ standard input.
     alone doesn't recompute members: in `a task on task_request:` a field
     `who: user.display` keeps the name the user had when the task was
     made (a page that wants the user's name now looks it up in `user`).
-    (In a relation of instances, a change of a component's definition
-    with triggers, which steps its state, recomputes every member, each
-    keeping its place.) In the member an event makes or updates, its
+    In the member an event makes or updates, its
     trigger reads as the event (a relation trigger as its member that
     fired), and the other triggers as unfired (None, so `??` says what
     to do), even one that fired in the same update for other members.
@@ -460,8 +460,8 @@ standard input.
     (`an order:` reading `request`, a lone variable or a relation of
     requests: is each request a new order, or a change to every order?).
     `new: True` makes a member each time. Only a relation's block has
-    `new`, at the top; in a relation of instances, the component's return
-    block (or struct) writes it. Tests:
+    `new`, at the top; in a relation of instances, the component's block
+    writes it. Tests:
     tests/extensions/reactive_relation_new.rey,
     tests/types/err_reactive_new.rey.
   - Condition: `a name if cond:`, or `a name on t1, t2 if cond:` (after
@@ -486,11 +486,8 @@ standard input.
   - Members are computed field by field, in dependency order, as a lone
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
-    update, the others as they were (for a new member, the identity). (In
-    a relation of instances, a component's definition with triggers,
-    which becomes a hidden field of the member, reads one written after it
-    as it was before the update, as a definition with triggers reads a
-    later variable, so that field is computed after it.) A field that
+    update, the others as they were (for a new member, the identity). A
+    field that
     reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
     whenever its member is; another, when something it reads changed (a
     field of the member that it reads included); a new member's,
@@ -521,15 +518,12 @@ standard input.
     reactive_relation_err_del_lone.rey.
   - A field can't have triggers of its own (`f on t:` in a block is an
     error: "a field of a struct block can't have triggers (on)"). State
-    that each member keeps and steps on its own events is a component's,
-    in a relation of instances (below): its `return on t:` block's
-    definitions are computed when the member is made and when a trigger
-    fires. With `a zombie on spawn: new_zombie(spawn, tick, ...)`, a
-    zombie starts where it spawned and steps on each tick
-    (tests/extensions/reactive_component_return_on.rey). Or the state
-    is the member's own fields, stepped by an event that names no member
-    with `new` False ("New members"): `a char on arrival, tick:` steps
-    every character on each tick, each from what it was. In a member,
+    that each member keeps and steps on its own events is the member's
+    own fields, stepped by an event that names no member with `new`
+    False ("New members"): `a char on arrival, tick:` steps every
+    character on each tick, each from what it was (so does a relation of
+    instances, `a zombie on spawn, tick: new_zombie(spawn, tick, ...)`:
+    tests/extensions/reactive_relation_instances.rey). In a member,
     the relation's own triggers read as None unless they fired for it:
     an existing member never takes the value of an event that made
     another.
@@ -1003,9 +997,8 @@ standard input.
     makes x a `T | None`. A struct block's implicit id counts the updates
     it took. The REPL finds these definitions as the parser does
     (`guardedDef`, host/repl_core.mjs), relations' `a x if cond:` too. Not
-    allowed: a condition for a split (filter its list instead), in a
-    relation of instances' component, or for a definition that is
-    redefined (--globalreassign).
+    allowed: a condition for a split (filter its list instead), or for a
+    definition that is redefined (--globalreassign).
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
   - x isn't computed on startup (nothing has fired). Until a
@@ -1111,128 +1104,105 @@ standard input.
     serve/serve.rey (`tick`, the time sent with each update),
     host/serve/main.go (`now()`, the ticker). Test:
     tests/extensions/reactive_time.rey.
-- Components: a `def` whose body holds reactive definitions is a
-  component, a piece of reactive logic that the program instantiates as
-  many times as it likes, each instance with its own state:
+- Components: a component is a struct block with parameters, a piece of
+  reactive logic that the program instantiates as many times as it
+  likes:
 
       def spinner(plus, minus, init = 0):
-          value on plus, minus: (value if value else init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
-          text : "[%d]" % (value ?? init)
-          return struct(value = value ?? init, text = text)
+          """+ and - buttons and a value."""
+          return:
+              value: (value ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0)
+              text: "[%d]" % value
 
-      s1 : spinner(plus1, minus1)
-      s2 : spinner(plus2, minus2, init = 10)
-      print(s1.text, s2.text)
+      s1 on plus1, minus1: spinner(plus1, minus1)
+      s2 on plus2, minus2: spinner(plus2, minus2, init = 10)
+      print(s1.text ?? "[0]", s2.text ?? "[10]")
 
-  - An instance is a top-level reactive definition whose value is a call
-    of the component, `name : component(args)`. It is expanded where it
-    stands, at compile time: each of the component's definitions `x`
-    becomes the instance's reactive variable `name.x` (a name the program
-    can't write, so instances never clash; it shows in errors and in the
-    type checker's output), and `name` itself is the value of the
-    component's `return` (read as fields: `s1.text`).
-  - The arguments replace the parameters wherever the component reads
-    them: a reactive variable given is read by reference (a dependency,
-    or a trigger); any other expression is evaluated where the
-    parameter is read; a parameter with a default may be left out. A
-    parameter used as a trigger (`on plus`) must be given a reactive
-    variable. Names bound inside the component (a comprehension's, a
-    lambda's) aren't replaced, and a name that is neither a parameter nor
-    the component's is the program's (a reactive variable or a global).
-  - `return:` + a struct block: a component whose outputs are its state
-    can say so once. Each field is one of its definitions (a field with
-    triggers, `pos on tick: ...`, is one with triggers; the others read it
-    by name), and the component returns them all as a struct:
+  - A component is a `def` whose body is `return:` + a struct block (a
+    docstring may come first; nothing else). Its parameters are named
+    (no `*args`).
+  - An instance is a reactive definition whose value is a call of the
+    component: lone (`x: f(args)`, `x on t: f(args)`, `x if c:
+    f(args)`) or a relation (`a x on t: f(args)`, `a x if c: f(args)`).
+    It is expanded where it stands, at compile time, into that
+    definition with the component's struct block as its value, the
+    arguments in place of the parameters: `s1 on plus1, minus1:` + the
+    block. From then on it is an ordinary struct block (or relation's
+    block), with every rule of one: every definition of the component
+    is a field of the value or of each member (`s1.value`), so an
+    instance has no hidden state; a field reads the others by name, and
+    itself as it was (`value ?? init`: the identity, the first time); a
+    field has no triggers of its own (the instance's header names them,
+    and a trigger that didn't fire for an update reads None); like any
+    `x on t:`, an instance with triggers is None until one fires (`s1.text
+    ?? "[0]"`). A field of the block that is itself an instance (`sp:
+    spinner(plus, minus, init = x)` in `labeled`) is a nested block
+    (`l1.sp.value`), which can't have `new`, `del`, `id` or id fields.
+  - The arguments replace the parameters wherever the block reads them:
+    a reactive variable given is read by reference (a dependency, or,
+    named in the instance's header, a trigger); any other expression is
+    put where the parameter is read (an expression has no effects, so it
+    is the same value wherever it is read); a parameter with a default
+    may be left out. Names bound inside the block (a comprehension's, a
+    lambda's) aren't replaced, and a name that is neither a parameter
+    nor a field is the program's (a reactive variable or a global). An
+    argument may not read a name that is a field of the block (it would
+    read the field: "argument x of c reads d, which in c's block is its
+    field"), nor a field share a parameter's name.
+  - A component may instantiate components, but not itself. A component
+    isn't a function: it can only be instantiated, not called (else
+    "component c can only be instantiated by a reactive definition").
+    The old forms are errors: a def holding reactive definitions and
+    returning a struct ("a component is a struct block with
+    parameters"), `return on t:` ("a component's block has no
+    triggers"), and a field with triggers.
+  - Relations of instances: `a name on t: component(args)` is the
+    relation whose block is the component's, each member an instance
+    made and deleted as the program runs (Sodium's switch:
+    flatMapLatest's drag that exists only while dragging, a game's
+    screens, a TV's channels):
 
-        def new_zombie(start, tick, humans, others):
+        def dragging(press, mouse):
             return:
-                pos on tick: step(pos ?? start, humans, others)
-                del: (pos ?? start) in HOLES
+                new: press is not None
+                x0: press.x
+                y0: press.y
+                moves: moves + 1 if mouse is not None and mouse.kind == "move" else (moves ?? 0)
+                by: (mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (by ?? (0, 0))
+                del: mouse is not None and mouse.kind == "up"
 
-    is `pos on tick: ...`, `del : ...` and `return struct(pos = pos, del
-    = del)`. A field with triggers is None in what it returns until one
-    fires (`z.pos ?? 0` outside; its type is `T | None`). Test:
-    tests/extensions/reactive_component_return.rey.
-  - `return on t1, t2:` + a struct block: the same, but each field is a
-    definition with those triggers that is also computed when the
-    instance is made (a lone instance: on startup; in a relation of
-    instances: when the relation's trigger makes the member), and in
-    which the field reads itself, the first time, as None (not the
-    identity, as `x on t:` does):
+        a drag on press, mouse: dragging(press, mouse)
 
-        def new_zombie(start, tick, human, others):
-            return on tick:
-                pos: step(pos, human, others) ?? start
-                moves: (moves + 1) ?? 0
-                del: pos in HOLES
-
-    A zombie starts at `start` (step gets None, its error becomes a
-    None, `??` replaces it, and nothing is reported), then steps on each
-    tick, and on nothing else. Code: parser.rey (`_starts_return_on`),
-    component.rey (`_block_returns` marks the definitions "start";
-    `_member_fields` adds the relation's triggers to theirs),
-    reactive.rey (`_r_self_first`; `_r_rel_member`). Test:
-    tests/extensions/reactive_component_return_on.rey.
-  - A component may instantiate components (`sp : spinner(plus, minus)`
-    inside `labeled`: `l1.sp.value`), but not itself.
-  - The body is reactive definitions (lone ones, with or without
-    triggers, struct blocks, instances) and ends with `return <outputs>`;
-    a docstring may come first. No relations, no other statements; the
-    parameters are named (no `*args`). A component isn't a function: it
-    can only be instantiated, not called (else "component c can only be
-    instantiated by a top-level reactive definition").
-  - Relations of instances: `a name on t: component(args)` is a relation
-    whose members are instances of a component, each with its own state,
-    made and deleted as the program runs (Sodium's switch: flatMapLatest's drag that exists only while dragging, a
-    game's screens, a TV's channels):
-
-        def dragging(mouse, x0, y0):
-            moves on mouse: (moves ?? 0) + 1 if mouse.kind == "move" else None
-            pos : ((mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (0, 0))
-            return struct(moves = moves ?? 0, by = pos, del = mouse.kind == "up", new = True)
-
-        a d on press: dragging(mouse, press.x, press.y)
-
-    As for any relation with triggers, each firing of a trigger (here a
-    press) updates the member it matches or makes one (`new = True`: a
-    press names no drag). The member
-    is the struct the component returns, which must be written
-    `return struct(field = value, ...)`: its fields are the member's,
-    `del = cond` (a keyword argument there, though a reserved word) deletes
-    it, as a relation's field `del` does (with the members of relations
-    that name it by an id field), and `new = cond` is the relation's field
-    `new` (in a `return:` or `return on t:` block, a field `new`, which
-    has no triggers of its own). The component can't have a definition
-    named `id` (the member's key). So an instance can end itself
-    (a drag on mouse-up), or be told to end through an argument (a game
-    given the screen). The component's own definitions (`moves`, `pos`)
-    are the instance's state: they aren't fields of the member (nothing
-    outside can read them), and a new member begins with fresh state.
-  - Arguments: one that reads a trigger of the relation (`press.x`) is
-    computed when the member is made (or remade, by a trigger firing for
-    it), and kept: an instance keeps the event it was made by. Every other
-    argument is read live, as by a plain instance (`mouse`, and a list of
-    the other members, `[z.pos for z in zombie]`, as they were before the
-    update).
+    Which events make a member is the block's field `new` ("New
+    members"): a press makes a drag; a mouse event (which names no
+    drag, and for which `new` is False) recomputes every member, each
+    from what it was; `del` ends one. Each event is one trigger firing:
+    in it the others read None, so a field reading the mouse first tests
+    `mouse is not None`, which narrows it ("Triggers that didn't fire",
+    under "Static types"). A field that reads one trigger and no other
+    field (`x0: press.x`) is recomputed only when that trigger fires: it
+    keeps the event the member was made by. Only what the header names
+    is a trigger: `a drag on press: dragging(press, mouse)` would read
+    the mouse when a press comes, and get no mouse events.
+  - A field reads the trigger, not the value it had: to read a trigger's
+    current value in an event it didn't fire for, give the component a
+    plain copy of it (`feeds : struct(one = one, two = two)` in
+    tests/frp/c07_tv_remote.rey, `current : remote` in
+    c12_writable_remote.rey). A field that reads no trigger that fired
+    isn't recomputed (partial updates), so a counter on ticks reads the
+    tick (`left - 1 if tick is not None else left`).
   - Logic that exists only for a while, one of a known set, is a relation
     of zero or one instances: an event makes it, keyed so that there is
     at most one (`pick on button: struct(tuned_id = button.channel, ...)`,
-    for `a tuned on pick:`), and
-    `del` ends it (`del = button.channel != ch`).
-  - It is compiled as a relation's struct block (component.rey,
-    `_member_block`): the arguments that read a trigger, then the
-    component's definitions (nested instances' too) as hidden fields
-    (`%name`, which the runtime keeps apart from the member:
-    reactive.rey, `values[name + "{}"]`), then the returned fields. The
-    type checker types the member as the returned struct (the hidden
-    fields only in the relation's own block). The component's definitions
-    can't be triggered by one another (a trigger is a reactive variable)
-    nor be splits. Tests: tests/extensions/reactive_relation_instances*.rey.
+    for `a tuned on pick, button, one, two:`), and `del` ends it
+    (`del: button is not None and button.channel != ch`).
   - For now components are defined in the main file only.
   - Code: compiler/ext/component.rey (`expand_components`, run first by
     reactive.rey's `transform`, and by the type checker's
-    `check_module`). Tests: tests/extensions/reactive_component.rey,
-    reactive_component_err_*.rey.
+    `check_module`; field templates are expanded after it, so a
+    component's block may have them). Tests:
+    tests/extensions/reactive_component*.rey,
+    reactive_relation_instances*.rey, tests/frp/c07_*.rey.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None
@@ -1461,8 +1431,8 @@ transaction.
 
 - it is a literal `None` written in the definition itself (`x : None`,
   `view : None if closed else "open"`, a field `note: None`; also a
-  field of a component's `return:` block, or an argument written in an
-  instance, which is substituted into its definitions); not a None that
+  field of a component's block, or an argument written in an instance,
+  which is substituted into its block); not a None that
   reaches it another way: from a global (`NOTHING = None`, then `x :
   NOTHING`), a parameter, or what a function returns;
 - or the definition (or the field of its struct block) allows it, by
@@ -2106,6 +2076,32 @@ types (but see None below) and no classes; types are structural.
   (With contagious None, below, comparing with None is an error instead,
   and so is testing, looping over or calling a method of an `x` that may
   be None, `if x:` or `x or y`: `x is not None` narrows.)
+- **Triggers that didn't fire**: in a definition with several triggers
+  (`x on t1, t2:`, and a relation's block), a trigger that may not have
+  fired in the update is a `T | None`, and `t is not None` (or `t is
+  None`) narrows it, in a conditional expression or after `and`
+  (`mouse is not None and mouse.kind == "move"`). In a relation's block
+  each event is one trigger firing, so where one of two triggers didn't
+  fire the other did: `card.amount if card is not None else
+  bank.amount` needs nothing more. Reading through a trigger that may
+  not have fired, untested, is an error: "mouse may not have fired in
+  this update: test `mouse is not None` before reading it", in a
+  relation's block, but for a trigger that fired for every event that
+  recomputes the field (the only trigger, and a field reading one
+  trigger and no other field, such as `x0: press.x`), and not inside
+  `??`. To keep a field's value when no trigger it wants fired, say so:
+  `replace.quantity if replace is not None and replace.acked else
+  new.quantity if new is not None else quantity`. (UNFIRED_READ_IS_ERROR
+  turns the error off.) In the left operand of `??` the read is a warning
+  instead ("?? hides that mouse may not have fired in this update: test
+  `mouse is not None` instead"): the `??` replaces its None, and with it
+  any other None, so a mistake goes unnoticed. In the right operand,
+  read only when the left is None, it is neither (`card.amount ??
+  bank.amount`), and so is `self ?? init`, which reads no trigger. Tests:
+  tests/types/reactive_unfired.rey, err_unfired_read.rey.
+  Code:
+  typecheck/infer.rey (`_unfired`, `_unfired_read`, `_other_fired`,
+  `_alone_trigger`; `_cond_narrow`, `_narrowable`).
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
   dialect): an operation that can fail
@@ -2540,6 +2536,16 @@ Positions in `.reytx` files are reported the same way: unknown names
 most 100 are printed per program. The exit status is 1 if there are any;
 `prog.reyt` is then not written. A syntax error (in the program or the
 `.reytx` file) is reported alone, as the compiler does.
+
+Warnings (`file:line:col: warning: message`, with the source line, and
+notes) are not errors: the program is still checked, run and served. With
+errors they are listed among them; without, they are printed (on standard
+output) and kept as comments after the header of `prog.reyt` (and of the
+types `--print` prints). The browser REPL marks them in what is typed as
+it marks type errors, in a softer color (amber, a dotted line). There is
+one so far: a `??` whose left operand reads through a trigger that may not
+have fired, which hides the error that read would be (below, "Triggers
+that didn't fire").
 
 The checker also reports operators mixed without parentheses where their
 precedence is not a shared convention (`a & b == c`, `not x == y`,

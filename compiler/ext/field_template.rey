@@ -2,7 +2,7 @@
 # "Field templates").
 #
 #   an order:
-#       *f: replace.f if (replace.acked ?? False) else new.f
+#       *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
 #
 # A line `*f: value` in a struct block is one field per name, `f`
 # standing for the name: `replace.f` is replace's field of that name (as
@@ -16,8 +16,8 @@
 # replace's fields clordid, quantity, acked and new's clordid, quantity,
 # side, the line above is
 #
-#       clordid: replace.clordid if (replace.acked ?? False) else new.clordid
-#       quantity: replace.quantity if (replace.acked ?? False) else new.quantity
+#       clordid: replace.clordid if replace is not None and replace.acked else new.clordid if new is not None else clordid
+#       quantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity
 #
 # An AST pass on the main module (and on components' bodies), before the
 # components are expanded (ext/component.rey's expand_components runs it

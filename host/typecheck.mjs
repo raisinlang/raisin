@@ -7,7 +7,9 @@
 // annotations in <file>.reytx if that file exists, and writes the
 // inferred types to <file>.reyt (--print: to standard output instead).
 // Type errors go to standard error, as "file:line:col: error: message"
-// with the source line; nothing is written then. Exit status: 0 no
+// with the source line; nothing is written then. Warnings ("file:line:col:
+// warning: message") go with them, or, without errors, to standard
+// output (and, as comments, into the types). Exit status: 0 no
 // errors, 1 type errors (or a syntax error), 2 usage, 3 internal error.
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).

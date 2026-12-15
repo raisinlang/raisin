@@ -85,7 +85,9 @@ for src in tests/types/*.rey; do
   cp "$src" out/types_rt/
   cp "$want" "out/types_rt/$name.reytx"
   rstarts=$(for f in out/types_rt/modules/*.reytx; do printf ' --start=%s' "$f"; done)
-  if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
+  # (warnings, comments in the types, name the copy: named as the original)
+  if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.raw ||
+     ! sed "s#^\# out/types_rt/#\# tests/types/#" out/types_rt.raw > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
     echo "types/$name: ROUND TRIP MISMATCH ($name.reyt.expected as $name.reytx; expected vs got)"
     diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'
     fail=1; continue

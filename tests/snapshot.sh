@@ -59,7 +59,7 @@ check tests/extensions/reactive_basic.rey tests/extensions/reactive_basic.in 15
 check tests/extensions/reactive_merge.rey tests/extensions/reactive_merge.in 12
 check tests/extensions/none_reactive_relation.rey tests/extensions/none_reactive_relation.in 8
 check tests/extensions/reactive_relation_instances.rey tests/extensions/reactive_relation_instances.in 9
-check tests/extensions/reactive_component_return_on.rey tests/extensions/reactive_component_return_on.in 9
+check tests/extensions/reactive_relation_instances_drag.rey tests/extensions/reactive_relation_instances_drag.in 4
 check tests/extensions/reactive_snapshot_shared.rey tests/extensions/reactive_snapshot_shared.in 6
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become

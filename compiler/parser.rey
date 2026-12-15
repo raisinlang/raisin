@@ -196,7 +196,7 @@ def parse_stmt(p, out):
         # reactive variables; compiler/ext/component.rey)
         t = advance(p)
         n = node("return", t)
-        n["value"] = parse_struct_block(p, t)
+        n["value"] = parse_struct_block(p, t, relation = True)
         n["block_return"] = True
         out.append(n)
     elif k == "return" and _starts_return_on(p):
@@ -273,8 +273,8 @@ def parse_struct_def(p, relation, article = None):
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
         error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
     n["colon"] = pos(peek(p))
-    if relation and n.get("on") != None and not starts_struct_block(p, -1):
-        # `a name on t: component(args)`: a relation of instances
+    if relation and not starts_struct_block(p, -1):
+        # `a name [on t] [if c]: component(args)`: a relation of instances
         # (compiler/ext/component.rey)
         consume(p, ":")
         n["value"] = parse_expr(p, False)

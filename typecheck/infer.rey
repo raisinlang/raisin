@@ -92,6 +92,7 @@ load(
     "report",
     "unify",
     "unify_report",
+    "warn",
     "setter",
     "hint",
     "watch",
@@ -860,6 +861,11 @@ def _narrowable(st, fc, e):
     if e["kind"] != "name" or e["id"] in ["None", "True", "False"]:
         return None, None
     if e["id"] in fc["narrow"]:
+        # (a trigger that may not have fired in this update: _unfired)
+        if e["id"] in fc.get("unfired", {}):
+            t = _strip_opt(fc["narrow"][e["id"]])
+            if t != None:
+                return e["id"], t
         return None, None
     b = _find(fc["scope"], e["id"])
     if b == None or b["kind"] != "var":
@@ -953,7 +959,11 @@ def _cond_narrow(st, fc, e):
             name, t = _narrowable(st, fc, e["x"])
             if name == None:
                 return {}, {}
-            return ({name: t}, {}) if op == "is not" else ({}, {name: t})
+            known = {name: t}
+            other = _other_fired(fc, name)
+            if other != None:
+                return (known, other) if op == "is not" else (other, known)
+            return (known, {}) if op == "is not" else ({}, known)
         if (op == "!=" or op == "==") and not st["contagious"]:
             # (with contagious None, comparing with None is an error)
             x, y = e["x"], e["y"]
@@ -1876,6 +1886,22 @@ def _on_optional(s, a):
     heads = [tr["id"] for tr in s["on"]]
     return len([tr for tr in a["on"] if tr["id"] in heads]) == 0
 
+def _alone_trigger(s, a, lone):
+    """The one trigger of relation s that field a reads, if it reads no
+    other trigger and no other field of the block: such a field is
+    recomputed only when that trigger fires (a change of what else it
+    reads doesn't recompute it), so there it has fired. Else None."""
+    uses = []
+    free_names(a["value"], {}, uses)
+    fields = {f["name"]: True for f in s["value"]["args"] if f["name"] != None}
+    trigs = {}
+    for u in uses:
+        if u["id"] in lone:
+            trigs[u["id"]] = True
+        elif u["id"] == s["name"] or (fields.get(u["id"], False) and u["id"] != a["name"]):
+            return None  # (it reads the block's fields: recomputed when they change)
+    return list(trigs.keys())[0] if len(trigs) == 1 else None
+
 def _writes_none(v):
     """Is value v None written in the program, or a conditional with such a
     branch (`v if cond else None`: "no event")?"""
@@ -1967,6 +1993,10 @@ def _infer_on_relation(st, fc, s, b):
             lt = resolve(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
             if lt["k"] == "con" and lt["name"] == "list":
                 lone[tr["id"]] = lt["args"][0]
+    if len(lone) == 2 and len(s["on"]) == 2:
+        # (each event is one trigger's firing: where one didn't fire, the
+        # other did: _cond_narrow)
+        rfc["exclusive"] = sorted(lone.keys())
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
     if s.get("cond") != None:
@@ -1977,6 +2007,8 @@ def _infer_on_relation(st, fc, s, b):
         for t0, tt in lone.items():
             stripped = _strip_opt(tt)
             cfc["narrow"][t0] = (stripped if stripped != None else tt) if len(s["on"]) == 1 else mk_opt(tt)
+            if len(s["on"]) != 1:
+                _unfired(cfc, [t0])
         _not_none(st, cfc, infer_expr(st, cfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
     for a in s["value"]["args"]:
         if a["name"] == None:
@@ -1989,11 +2021,16 @@ def _infer_on_relation(st, fc, s, b):
                 tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
                 stripped = _strip_opt(tt)
                 ffc["narrow"][tr["id"]] = mk_opt(tt) if len(trig) > 1 else (stripped if stripped != None else tt)
+                if len(trig) > 1:
+                    _unfired(ffc, [tr["id"]])
+        alone = _alone_trigger(s, a, lone) if a.get("on") == None else None
         for t0, tt in lone.items():
             stripped = _strip_opt(tt)
             sure = stripped if stripped != None else tt
-            only = len(s["on"]) == 1 and (a.get("on") == None or trig == [t0])
+            only = (len(s["on"]) == 1 and (a.get("on") == None or trig == [t0])) or alone == t0
             ffc["narrow"][t0] = sure if only else mk_opt(tt)
+            if not only:
+                _unfired(ffc, [t0])
         t = infer_expr(st, ffc, a["value"])
         if a["name"] == "del" or a["name"] == "new":
             _check_del(st, fc, a, t)
@@ -2117,6 +2154,7 @@ def _infer_reactive(st, fc, s):
                 tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
                 if len(s["on"]) > 1:
                     rfc["narrow"][tr["id"]] = mk_opt(tt)
+                    _unfired(rfc, [tr["id"]], strict = False)
                 else:
                     # a lone trigger has always fired: never None here
                     stripped = _strip_opt(tt)
@@ -2332,6 +2370,7 @@ def infer_expr(st, fc, e):
     if k == "call":
         return infer_call(st, fc, e)
     if k == "index":
+        _unfired_read(st, fc, e["x"])
         ct = infer_expr(st, fc, e["x"])
         it = infer_expr(st, fc, e["i"])
         h = resolve(ct)
@@ -2365,6 +2404,7 @@ def infer_expr(st, fc, e):
                 return mk_opt(res)
         return res
     if k == "dot":
+        _unfired_read(st, fc, e["x"])
         xt = infer_expr(st, fc, e["x"])
         return attr_type(st, xt, e["name"], _ctx(fc, pos, "." + e["name"] + " is used here"), fc["scope"]["level"])
     if k == "comp":
@@ -2372,6 +2412,55 @@ def infer_expr(st, fc, e):
     if k == "lambda":
         return _infer_lambda(st, fc, e)
     return T_ANY
+
+def _other_fired(fc, name):
+    """In a relation's block with two triggers (exclusive), where trigger
+    name didn't fire the other did: {other: its type without None}, or
+    None."""
+    ex = fc.get("exclusive")
+    if ex == None or name not in ex:
+        return None
+    o = ex[0] if ex[1] == name else ex[1]
+    t = fc["narrow"].get(o)
+    if t == None or _strip_opt(t) == None or o not in fc.get("unfired", {}):
+        return None
+    return {o: _strip_opt(t)}
+
+# Whether reading through a trigger that may not have fired, untested, is
+# an error (_unfired_read). Off, such a read is None, and a field that is
+# None only because of it keeps its value; on, the program says so
+# (`... else new.quantity if new is not None else quantity`,
+# EXTENSIONS.md "Triggers that didn't fire").
+UNFIRED_READ_IS_ERROR = True
+
+def _unfired_read(st, fc, x):
+    """x, read through (x.f, x[i]): if it is a trigger that may not have
+    fired in this update (_unfired), it must be tested first (when
+    UNFIRED_READ_IS_ERROR). In a `??`, which replaces its None, that is a
+    warning instead: the `??` hides the error (and any other None the
+    read gives, a missing field's)."""
+    if x.get("kind") != "name" or not fc.get("unfired", {}).get(x["id"], False):
+        return
+    t = fc["narrow"].get(x["id"])
+    if t == None or _strip_opt(t) == None:
+        return
+    c = fc.get("coalesce", False)
+    if c == "fallback":
+        return
+    if c:
+        warn(st, _ctx(fc, x["pos"]), "?? hides that " + x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` instead")
+    elif UNFIRED_READ_IS_ERROR:
+        report(st, _ctx(fc, x["pos"]), x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` before reading it")
+
+def _unfired(fc, names, strict = True):
+    """fc, where triggers names may not have fired in this update: each
+    reads as maybe None, which `t is not None` narrows (_narrowable).
+    strict (in a relation's block): a read through it is an error until
+    it is tested (_unfired_read)."""
+    u = dict(fc.get("unfired", {}))
+    for n in names:
+        u[n] = strict
+    fc["unfired"] = u
 
 def _lit_fields(r):
     """The fields of struct type r, [(name, item)], if it lists them all
@@ -2513,9 +2602,17 @@ def _infer_binop(st, fc, e):
     op = e["op"]
     pos = e["pos"]
     if op == "??":
-        # x ?? y: x unless it is None, else y
+        # x ?? y: x unless it is None, else y (a trigger that may not have
+        # fired, read through in x: its None is replaced, which hides the
+        # error: a warning, _unfired_read)
+        saved = fc.get("coalesce", False)
+        fc["coalesce"] = "hide"
         a = infer_expr(st, fc, e["x"])
+        # (in y, read when x is None, it is no error: `card.amount ??
+        # bank.amount`, card and bank exclusive)
+        fc["coalesce"] = "fallback"
         b = infer_expr(st, fc, e["y"])
+        fc["coalesce"] = saved
         s = maybe_none(st, a) if st["contagious"] else _strip_opt(a)
         if s != None:
             a = s

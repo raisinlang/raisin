@@ -1,0 +1,26 @@
+# A trigger that may not have fired is T | None, narrowed by `t is not
+# None` (EXTENSIONS.md, "Triggers that didn't fire"): in a conditional
+# expression, after `and`, and, of two triggers of a relation (one fires
+# per event), the other one where it is None.
+press:
+	x: 0
+
+mouse:
+	kind: ""
+	x: 0
+
+card:
+	amount: 0.
+
+bank:
+	amount: 0.
+
+a drag on press, mouse:
+	new: press is not None
+	x0: press.x
+	moved: mouse is not None and mouse.kind == "move"
+	x: mouse.x if mouse is not None else x0
+
+a payment on card, bank:
+	new: True
+	amount: card.amount if card is not None else bank.amount

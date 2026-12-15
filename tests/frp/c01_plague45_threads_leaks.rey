@@ -11,21 +11,25 @@
 # listen) ends it. Here nothing is registered, so nothing leaks; and a
 # part of the program that should stop (a dialog closed) is an instance
 # of a component, a member of a relation of instances made when it is
-# opened (`a dialog on opened: view(price, closed)`) and deleted when it is
-# closed (`del` in what it returns, from a definition triggered by
-# closed): then nothing in it is computed any more (its count of
-# recomputations stops).
+# opened (`new: opened is not None`) and deleted when it is closed
+# (`del`): then nothing in it is computed any more (its count of
+# recomputations stops). The price is a trigger of the dialog (a change
+# recomputes it), so it reads None in an event it didn't fire for; the
+# dialog shows it from latest, a plain copy of it.
 opened : False                # an event: the dialog opens
 closed : False
 price : 10
 
-def view(price, closed):
-    """The dialog's view of the price, counting its recomputations."""
-    text : "price: %d" % price
-    computed on price: (computed ?? 0) + 1
-    shut on closed: closed             # (on closing: every dialog sees it)
-    return struct(text = text, computed = computed ?? 0, del = shut ?? False, new = True)
+latest : price
 
-a dialog on opened: view(price, closed)
+def view(opened, price, closed, latest):
+    """The dialog's view of the price, counting its recomputations."""
+    return:
+        new: opened is not None
+        text: "price: %d" % latest
+        computed: computed + 1 if price is not None else (computed ?? 0)
+        del: closed is not None and closed     # (on closing: every dialog sees it)
+
+a dialog on opened, price, closed: view(opened, price, closed, latest)
 d : [(x.text, x.computed) for x in dialog]
 print(d[0][0] if d else "(closed)", "- computed", str(d[0][1]) if d else "no more", "times")

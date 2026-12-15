@@ -77,7 +77,7 @@ await session.feed("");
 await session.feed(".reset");
 for (const l of ["a replace on replace_request, execution_report:", "\tnew: True", "\tclordid: replace_request.clordid",
   "\tquantity: replace_request.quantity", "\tacked: (replace.clordid == execution_report.clordid) ?? False", "",
-  "an order on new, replace, execution:", "\tnew: True", "\tquantity: replace.quantity if (replace.acked ?? False) else new.quantity",
+  "an order on new, replace, execution:", "\tnew: True", "\tquantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity",
   "\tfilled_quantity: order.filled_quantity + (execution.quantity ?? 0)", ""]) await session.feed(l);
 await session.feed("replace_request:");
 assert.deepEqual((await marks('\tclordid:"123"')).map((m) => m[1]), ["replace_request"]);
@@ -90,4 +90,11 @@ await session.feed("");
 // nothing was run or added to the session (but, after the reset, the
 // relations and the update)
 assert.equal(session.history.length, 3);
+// a warning (a `??` that hides that a trigger may not have fired) is
+// marked as one
+for (const l of ["a seen on replace_request, execution_report:", "\tnew: True"]) await session.feed(l);
+assert.deepEqual(await marks("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"),
+  [[2, "replace_request", "?? hides that replace_request may not have fired in this update: test `replace_request is not None` instead"],
+   [2, "execution_report", "?? hides that execution_report may not have fired in this update: test `execution_report is not None` instead"]]);
+assert.equal((await session.diagnose("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"))[0].warning, true);
 console.log("ok");

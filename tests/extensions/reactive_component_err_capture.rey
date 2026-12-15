@@ -1,0 +1,6 @@
+# error: argument x of c reads d, which in c's block is its field
+d : 1
+def c(x):
+    return:
+        d: x + 1
+b : c(d)
