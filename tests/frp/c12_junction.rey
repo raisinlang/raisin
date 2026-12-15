@@ -27,8 +27,8 @@ leave:                        # client client_id deregisters
 
 a client on register, notify, leave:
     id id: register.id
-    name: register.name ?? client.name
-    notification: register.notification ?? notify.text ?? client.notification
+    name: register.name if register is not None else client.name
+    notification: register.notification if register is not None else notify.text if notify is not None else client.notification
     del: (leave.client_id ?? 0) > 0
 
 area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]

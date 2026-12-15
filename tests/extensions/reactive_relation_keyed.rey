@@ -14,8 +14,8 @@ a fill:
 # (order_id); a request that didn't fire reads as None
 an order on request, fill:
     id id: request.id
-    qty: request.qty ?? order.qty
-    executed: order.executed + (fill.qty ?? 0)
+    qty: request.qty if request is not None else order.qty
+    executed: order.executed + (fill.qty if fill is not None else 0)
 
 # A fill names its shipment (shipment_id, the shipment's key) and its
 # order (order_id, an id field here): the shipment reads that order.

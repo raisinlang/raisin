@@ -88,14 +88,14 @@ start:                        # standard input: a character comes in
 portal on tick: struct(kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
 arrival : start ?? portal
 
-# (arrival.kind ?? ...: a character being made takes the arrival's kind
+# (arrival is not None: a character being made takes the arrival's kind
 # and body; one that exists steps on a tick, and sees no arrival, even
-# one in the same update (the portal's): only the tick fired for it.
-# tick.n ?? 0: tick didn't fire for an arrival. char is the character as
-# it was, its kind as computed in this update once that is.)
+# one in the same update (the portal's): only the tick fired for it, so
+# it reads tick.n. char is the character as it was, its kind as computed
+# in this update once that is.)
 a char on arrival, tick:
-    kind: arrival.kind ?? turn(char, [c for c in char])
-    body: arrival.body ?? (chase(char.body, tick.n ?? 0, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n ?? 0))
+    kind: arrival.kind if arrival is not None else turn(char, [c for c in char])
+    body: arrival.body if arrival is not None else chase(char.body, tick.n, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n)
     new: arrival is not None                 # an arrival makes a character; a tick doesn't
     del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES   # (7.5: destroyed)
 

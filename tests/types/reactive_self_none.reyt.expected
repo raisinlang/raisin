@@ -1,17 +1,5 @@
 # Types inferred from reactive_self_none.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in reactive_self_none.reytx instead.
-# tests/types/reactive_self_none.rey:13:41: warning: ?? hides that replace may not have fired in this update: test `replace is not None` instead
-#    13 | an order on new, replace if (clordid == replace.clordid) ?? False:
-#       |                                         ^
-# tests/types/reactive_self_none.rey:16:11: warning: ?? hides that new may not have fired in this update: test `new is not None` instead
-#    16 | 	clordid: new.clordid ?? clordid
-#       | 	         ^
-# tests/types/reactive_self_none.rey:17:10: warning: ?? hides that replace may not have fired in this update: test `replace is not None` instead
-#    17 | 	price: (replace.price if acked else new.price ?? price) ?? None
-#       | 	        ^
-# tests/types/reactive_self_none.rey:17:38: warning: ?? hides that new may not have fired in this update: test `new is not None` instead
-#    17 | 	price: (replace.price if acked else new.price ?? price) ?? None
-#       | 	                                    ^
 
 new: struct[id: int, clordid: str, price: float]
 replace: struct[id: int, clordid: str, price: float, acked: bool]

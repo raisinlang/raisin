@@ -3,8 +3,8 @@
 # the update fails (rolled back; the relation's errors get a member).
 # Events that match a member update it whatever new says.
 an account on open, deposit:
-    id number: open.number ?? deposit.number
-    balance: balance + (deposit.amount ?? 0)
+    id number: open.number if open is not None else deposit.number
+    balance: balance + (deposit.amount if deposit is not None else 0)
     new: open is not None
 
 print("accounts", [(a.number, a.balance) for a in account], "errors", [(e.field, e.trigger) for e in account_error])

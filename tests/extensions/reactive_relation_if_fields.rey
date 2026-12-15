@@ -13,10 +13,10 @@ new:
 execution_report:
     clordid: ""
     lastqty: 0
-an order on new, execution_report if (new.clordid ?? "") != "" or ((execution_report.lastqty <= quantity - filled) ?? False):
-    id clordid: new.clordid ?? execution_report.clordid
-    quantity: new.quantity ?? quantity
-    filled: filled + (execution_report.lastqty ?? 0)
-    new: (new.clordid ?? "") != ""
+an order on new, execution_report if (new is not None and new.clordid != "") or (execution_report is not None and ((execution_report.lastqty <= quantity - filled) ?? False)):
+    id clordid: new.clordid if new is not None else execution_report.clordid
+    quantity: new.quantity if new is not None else quantity
+    filled: filled + (execution_report.lastqty if execution_report is not None else 0)
+    new: new is not None and new.clordid != ""
 
 print([(o.clordid, o.quantity, o.filled) for o in order], [e.field for e in order_error])

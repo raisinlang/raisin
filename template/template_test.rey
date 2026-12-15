@@ -183,6 +183,7 @@ def test_input_widgets():
     })
 
 def test_all():
+    """Runs every test (each fails at its first mismatch): what to print."""
     test_vars()
     test_escape()
     test_line()
@@ -193,6 +194,6 @@ def test_all():
     test_checks()
     test_refill()
     test_input_widgets()
-    print("template: ok")
+    return "template: ok"
 
-test_all()
+print(test_all())

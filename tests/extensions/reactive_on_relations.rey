@@ -1,18 +1,19 @@
 # A relation with two relation triggers (EXTENSIONS.md, "Triggers"): in
 # the member made for one's event, the other reads as None (not as its
 # member with the key), in the member's own id too, which picks it. So
-# card and bank, whose ids both count from 1, each make their own
-# payment; and a field template takes the fields of whichever fired.
+# each field tests which fired (`card is not None`); card and bank, whose
+# ids both count from 1, each make their own payment; and a field
+# template takes the fields of whichever fired.
 
 a payment on card, bank:
-    id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
-    *field in amount, time: card.field ?? bank.field
-    account: card.number ?? bank.iban
+    id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
+    *field in amount, time: card.field if card is not None else bank.field
+    account: card.number if card is not None else bank.iban
 
 # without an id field that card or bank has, an event matches no member:
 # each makes its own (card 1 and bank 1 are different events)
 a total on card, bank:
-    amount: card.amount ?? bank.amount
+    amount: card.amount if card is not None else bank.amount
 
 print(payment)
 print(total)
