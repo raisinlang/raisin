@@ -1,0 +1,15 @@
+# A function that is given itself can't be typed: its type would contain
+# itself. (A recursive data type is Any instead: tests/types/recursion.rey,
+# a tree. As Any, such a function's calls would give Any, which any
+# type takes, and the def would claim to return what it doesn't: here,
+# wrap(n, 3, wrap) + 1 would check, and fail when run, as list + int.)
+def wrap(x, k, again):
+    if k == 0:
+        return x
+    return again([x], k - 1, again)
+
+def run(obj, n):
+    return obj.step(obj, n)    # in a struct it is given
+
+n : 1
+w : wrap(n, 3, wrap) + 1
