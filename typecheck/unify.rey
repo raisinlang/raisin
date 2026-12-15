@@ -24,6 +24,7 @@ load(
     "types.rey",
     "GENERIC",
     "ANY_SOME",
+    "ATTRS",
     "T_ANY",
     "any_of",
     "con",
@@ -429,6 +430,8 @@ def unify(st, a0, b0, ctx):
     if bk == "var":
         return _bind_var(st, b, a, a0, b0, ctx)
     if ak == "con" and a["name"] == "Any" or bk == "con" and b["name"] == "Any":
+        _demand_data(st, a, b, ctx)
+        _demand_data(st, b, a, ctx)
         return None
     if ak == "con" and bk == "con":
         an = a["name"]
@@ -465,6 +468,14 @@ def unify(st, a0, b0, ctx):
     if ak == "fn" and bk == "fn":
         return unify_fn(st, a, b, a0, b0, ctx)
     return failure(a0, b0)
+
+def _demand_data(st, d, t, ctx):
+    """If d is an annotation's Data (stubs.rey), t, which flows into it or
+    is unified with it, must be data: it is not taken on trust."""
+    if d.get("demand", False) and not (is_con(t, "Any") and (t.get("of") == [] or t.get("demand", False))):
+        p = data_pred(t, ctx, "the value annotated as Data")
+        p["why"] = "Data is data, which can't hold one (a .reytx annotation: give the value's own type, or Any)"
+        add_pred(st, p, ctx)
 
 def _any_with(a, t):
     """Any a (in a join), which may now be a t as well: if t may hold a
@@ -884,6 +895,7 @@ def flow(st, actual, expected, ctx):
         # (an Any of a .reytx file, with contagious None: not None)
         return failure(actual, expected, "the value may be None")
     if is_con(e, "Any"):
+        _demand_data(st, e, a, ctx)
         return None  # used as Any: nothing is learned about the value
     if is_con(a, "Any"):
         if e["k"] == "var" and not e["rigid"] and e["lit"] == None and not e["num"]:
@@ -1097,10 +1109,15 @@ def add_pred(st, p, ctx):
         return
     if k == "data" or k == "notnone":
         r = resolve(p["subj"])
-        if r["k"] == "var" and (r["num"] or r["lit"] != None):
-            return  # (a number's or a string's: data, not None, and head would settle its type too soon)
+        if r["k"] == "var" and r["num"]:
+            return  # (a number's: data, not None, and head would settle its type too soon)
+        if r["k"] == "var" and r["lit"] != None and not (k == "data" and p["op"] == ATTRS):
+            return  # (a string's: data, not None)
     s = head(st, p["subj"])
     if s["k"] == "var":
+        if s["rigid"] and k == "data" and p["op"] == ATTRS:
+            _data(st, s, p, ctx)
+            return
         if s["rigid"] and k == "data":
             return  # (a type parameter: what it stands for is checked where it is used)
         if s["rigid"] and k == "notnone":
@@ -1162,12 +1179,24 @@ def data_pred(t, ctx, where):
     p["via"] = None  # (inside an Any made from t: what holds that Any)
     return p
 
+def _why_data(p):
+    """Why the value of constraint data p can't hold a function."""
+    if p.get("why") != None:
+        return p["why"]
+    return "a reactive variable's value can't hold one (it is kept in snapshots, as its repr)"
+
 def _data(st, s, p, ctx):
     """Solve constraint data (data_pred) for s, now known."""
     where = p["where"]
     via = p["via"]
     k = s["k"]
     inner = []  # (type, where)
+    attrs = p["op"] == ATTRS  # (s is what getattr took a field or method of)
+    if attrs and not (k in ("rec", "row", "fn") or is_con(s, TYPE) or (k == "con" and s["name"] in ("Any", "opt"))):
+        if k == "var" or (k == "con" and s["name"] in ("list", "dict", "set", "str", "bytes")):
+            msg = (via if via != None else where) + " may hold a method of " + ("a value of type parameter '" + (s["name"] or "?") + "'" if k == "var" else show(s))
+            _pred_error(st, p, ctx, msg + " (got with getattr, by a name it computes): " + _why_data(p) + "; give getattr a struct, or a literal name")
+        return  # (a number, a tuple, None, ...: no methods; getattr of a field fails)
     if k == "fn" or is_con(s, TYPE):
         what = ("a function, " if k == "fn" else "a type, ") + show(s)
         if via == None:
@@ -1176,7 +1205,7 @@ def _data(st, s, p, ctx):
             msg = via + " may hold " + what + " (it is Any, which may be one)"
         else:
             msg = via + " may hold " + what + " (it is Any, made from a value that holds one: " + where + ")"
-        _pred_error(st, p, ctx, msg + ": a reactive variable's value can't hold one (it is kept in snapshots, as its repr)" +
+        _pred_error(st, p, ctx, msg + ": " + _why_data(p) +
                                 ("; keep a name instead, and look the function up where it is called" if k == "fn" else ""))
         return
     if k == "rec" or k == "row":
@@ -1198,8 +1227,7 @@ def _data(st, s, p, ctx):
                 errors = st["errors"]
                 st["errors"] = st.setdefault("later", [])
                 _pred_error(st, p, ctx, msg + " is Any, which may be anything, a function too (nothing is known " +
-                                        "about it): a reactive variable's value can't hold one (it is kept in snapshots, " +
-                                        "as its repr); give it a type (a .reytx annotation: Data, for any data), or make " +
+                                        "about it): " + _why_data(p) + "; give it a type (a .reytx annotation: Data, for any data), or make " +
                                         "it from values that are data")
                 st["errors"] = errors
                 return
@@ -1207,9 +1235,18 @@ def _data(st, s, p, ctx):
                 via = where
                 where = "it"
             inner = [(t, where) for t in s["of"]]
+            if attrs:
+                inner = [(con(ATTRS, [t]), where) for t in s["of"]]
             s["data"] = True  # (shown as Data: if one of them isn't, that is an error)
         elif n == "opt":
-            inner = [(s["args"][0], where)]
+            inner = [(con(ATTRS, [s["args"][0]]) if attrs else s["args"][0], where)]
+        elif n == ATTRS:
+            q = data_pred(s["args"][0], p["ctx"], where)
+            q["via"] = via
+            q["why"] = p.get("why")
+            q["op"] = ATTRS
+            add_pred(st, q, ctx)
+            return
         elif n == "tuple":
             inner = [(t, "element " + str(i) + " of " + where) for i, t in enumerate(s["args"])]
         elif n in ["list", "set", "vtuple", REPEATED]:
@@ -1219,6 +1256,7 @@ def _data(st, s, p, ctx):
     for t, w in inner:
         q = data_pred(t, p["ctx"], w)
         q["via"] = via
+        q["why"] = p.get("why")
         add_pred(st, q, ctx)
 
 def _rigid_pred(st, v, p, ctx):

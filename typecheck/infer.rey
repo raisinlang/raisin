@@ -52,6 +52,7 @@ load(
 load(
     "types.rey",
     "ANY_SOME",
+    "ATTRS",
     "GENERIC",
     "T_ANY",
     "any_of",
@@ -3774,6 +3775,7 @@ def _sp_getattr(st, fc, e):
     if len(args) < 2 or len(args) > 3 or len([a for a in args if a["name"] != None or a["star"] != ""]) > 0:
         return None
     xt = infer_expr(st, fc, args[0]["value"])
+    e["receiver"] = xt  # (what mutation.rey asks: may it be a bound method of a list's?)
     nt = infer_expr(st, fc, args[1]["value"])
     npos = args[1]["value"]["pos"]
     rn = resolve(nt)
@@ -3786,14 +3788,14 @@ def _sp_getattr(st, fc, e):
             for it in [x for x in _fields(h) if x[0] == rn["lit"]]:
                 return join(st, it[1], dt, _ctx(fc, args[2]["value"]["pos"], "the default of getattr() and the field have different types"))
             return dt
-        return any_of([xt, dt], at = _ctx(fc, e["pos"], "result of getattr()"))  # (any field of x's, or the default)
+        return any_of([con(ATTRS, [xt]), dt], at = _ctx(fc, e["pos"], "result of getattr()"))  # (any field or method of x's, or the default)
     if rn["k"] == "var" and rn["lit"] != None:
         # getattr(x, "name") is x.name
         return attr_type(st, xt, rn["lit"], _ctx(fc, npos, "field '" + rn["lit"] + "' is used here"), level)
     if is_con(rn, "str") or is_con(rn, "Any"):
         # any string: nothing is known about the field, but that it is
-        # one of x's
-        return any_of([xt], at = _ctx(fc, e["pos"], "result of getattr()"))
+        # one of x's (or, of a list's, a dict's, a string's, a method)
+        return any_of([con(ATTRS, [xt])], at = _ctx(fc, e["pos"], "result of getattr()"))
     # a field name that is a value (the paper's first-class labels): x is
     # {L: T | R} and the name is an L
     label = new_var(st, "label", level)

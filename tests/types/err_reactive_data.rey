@@ -17,6 +17,7 @@ f : double                          # a function
 g : wrap(double)                    # in a list, through a generic def
 h : struct(op = lambda x: x, k = 1) # in a field
 i : getattr(OPS, "do" + "uble")     # Any, from a struct of functions
+j : getattr([n], "co" + "unt")      # Any, a method of a list's
 k : struct(**{"a": double})         # Any, from a dict of functions
 l : n or double                     # Any, from a function
 m : math.floor                      # a module's member

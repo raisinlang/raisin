@@ -1,5 +1,5 @@
-tests/types/err_mutation.rey:36:5: error: reactive variable 'a' may mutate a collection that existed before it was computed: via() is called here
-   36 | a : via(n)                     # transitively, a global
+tests/types/err_mutation.rey:40:5: error: reactive variable 'a' may mutate a collection that existed before it was computed: via() is called here
+   40 | a : via(n)                     # transitively, a global
       |     ^
 tests/types/err_mutation.rey:14:12: note: record() is called here
    14 |     return record(x) + 1
@@ -7,20 +7,20 @@ tests/types/err_mutation.rey:14:12: note: record() is called here
 tests/types/err_mutation.rey:10:8: note: log.append() mutates global variable 'log'
    10 |     log.append(x)
       |        ^
-tests/types/err_mutation.rey:37:5: error: reactive variable 'b' may mutate a collection that existed before it was computed: fill() is called with global variable 'log' as its parameter 'out', which it mutates
-   37 | b : fill(log, n)               # a global, passed to a function that mutates it
+tests/types/err_mutation.rey:41:5: error: reactive variable 'b' may mutate a collection that existed before it was computed: fill() is called with global variable 'log' as its parameter 'out', which it mutates
+   41 | b : fill(log, n)               # a global, passed to a function that mutates it
       |     ^
 tests/types/err_mutation.rey:18:12: note: out.append() mutates parameter 'out'
    18 |         out.append(i)
       |            ^
-tests/types/err_mutation.rey:38:5: error: reactive variable 'c' may mutate a collection that existed before it was computed: remember() is called here
-   38 | c : remember(n)                # a default value, kept between calls
+tests/types/err_mutation.rey:42:5: error: reactive variable 'c' may mutate a collection that existed before it was computed: remember() is called here
+   42 | c : remember(n)                # a default value, kept between calls
       |     ^
 tests/types/err_mutation.rey:22:9: note: seen.append() mutates the default value of parameter 'seen' of remember()
    22 |     seen.append(x)
       |         ^
-tests/types/err_mutation.rey:39:5: error: reactive variable 'd' may mutate a collection that existed before it was computed: 'bump' holds a function that mutates what it is given or keeps
-   39 | d : bump()                     # a closure's captured variable
+tests/types/err_mutation.rey:43:5: error: reactive variable 'd' may mutate a collection that existed before it was computed: 'bump' holds a function that mutates what it is given or keeps
+   43 | d : bump()                     # a closure's captured variable
       |     ^
 tests/types/err_mutation.rey:32:8: note: make_counter() is called here
    32 | bump = make_counter()
@@ -31,28 +31,37 @@ tests/types/err_mutation.rey:30:12: note: bump(), which mutates what it is given
 tests/types/err_mutation.rey:28:12: note: assigning to box[...] mutates a collection that make_counter() made, and a function it made keeps
    28 |         box[0] += 1
       |            ^
-tests/types/err_mutation.rey:40:9: error: reactive variable 'e' may mutate a collection that existed before it was computed: pair.append() mutates the value of reactive variable 'pair'
-   40 | e : pair.append(n)             # another reactive variable's value
+tests/types/err_mutation.rey:44:9: error: reactive variable 'e' may mutate a collection that existed before it was computed: pair.append() mutates the value of reactive variable 'pair'
+   44 | e : pair.append(n)             # another reactive variable's value
       |         ^
-tests/types/err_mutation.rey:41:11: error: reactive variable 'f' may mutate a collection that existed before it was computed: counts.update() mutates global variable 'counts'
-   41 | f : counts.update(n = n)       # directly
+tests/types/err_mutation.rey:45:11: error: reactive variable 'f' may mutate a collection that existed before it was computed: counts.update() mutates global variable 'counts'
+   45 | f : counts.update(n = n)       # directly
       |           ^
-tests/types/err_mutation.rey:42:21: error: reactive variable 'g' may mutate a collection that existed before it was computed: record(), which mutates what it is given or keeps, is used as a value here
-   42 | g : [h(n) for h in [record]]   # a mutating function, as a value
+tests/types/err_mutation.rey:46:21: error: reactive variable 'g' may mutate a collection that existed before it was computed: record(), which mutates what it is given or keeps, is used as a value here
+   46 | g : [h(n) for h in [record]]   # a mutating function, as a value
       |                     ^
 tests/types/err_mutation.rey:10:8: note: log.append() mutates global variable 'log'
    10 |     log.append(x)
       |        ^
-tests/types/err_mutation.rey:43:5: error: reactive variable 'i' may mutate a collection that existed before it was computed: note() is called here
-   43 | i : note(n)                    # a loaded module's global
+tests/types/err_mutation.rey:47:5: error: reactive variable 'i' may mutate a collection that existed before it was computed: note() is called here
+   47 | i : note(n)                    # a loaded module's global
       |     ^
 tests/types/modules/journal.rey:7:12: note: entries.append() mutates global variable 'entries'
     7 |     entries.append(x)
       |            ^
-tests/types/err_mutation.rey:44:5: error: reactive variable 'j' may mutate a collection that existed before it was computed: collect() is called with global variable 'log' as its parameter 'out', which it mutates
-   44 | j : collect(log, n)            # ... and a loaded function's parameter
+tests/types/err_mutation.rey:48:5: error: reactive variable 'j' may mutate a collection that existed before it was computed: collect() is called with global variable 'log' as its parameter 'out', which it mutates
+   48 | j : collect(log, n)            # ... and a loaded function's parameter
       |     ^
 tests/types/modules/journal.rey:11:8: note: out.append() mutates parameter 'out'
    11 |     out.append(x)
       |        ^
-9 type errors in tests/types/err_mutation.rey
+tests/types/err_mutation.rey:49:5: error: reactive variable 'k' may mutate a collection that existed before it was computed: push() is called with global variable 'log' as its parameter 'xs', which it mutates
+   49 | k : push(log, n)               # through getattr
+      |     ^
+tests/types/err_mutation.rey:35:5: note: getattr(xs, "append") mutates parameter 'xs'
+   35 |     getattr(xs, "append")(x)   # a mutating method, by its name
+      |     ^
+tests/types/err_mutation.rey:50:5: error: reactive variable 'q' may mutate a collection that existed before it was computed: getattr(log, ...), which may be a method that mutates its receiver, mutates global variable 'log'
+   50 | q : getattr(log, "ap" + "pend")(n)   # a method of a list, by a name computed
+      |     ^
+11 type errors in tests/types/err_mutation.rey

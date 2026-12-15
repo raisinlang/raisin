@@ -631,7 +631,11 @@ def to_type(cv, a):
         return to_type(inner, alias["type"])
     if name == "Data" and args == None:
         # data: an Any with no function in it (types.rey, any_of)
-        return any_of([], some = _some_any(cv), at = _at(cv, pos))
+        # (what flows into it, or is unified with it, must be data:
+        # unify.rey, _demand_data)
+        out = any_of([], some = _some_any(cv), at = _at(cv, pos))
+        out["demand"] = True
+        return out
     if name in SIMPLE:
         if args != None:
             _err(cv, pos, name + " takes no type arguments")

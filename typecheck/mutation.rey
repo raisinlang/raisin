@@ -559,6 +559,8 @@ def _call(cx, fr, e, cenv):
                 inner = {}
                 for a, v in args:
                     inner.update(_all(v))
+                if name == "getattr" and len(args) >= 2:
+                    _getattr(cx, fr, e, args)
                 if name in ELEMENT_BUILTINS:
                     return {"t": inner, "e": inner}
                 return {"t": _fresh(fr), "e": inner}
@@ -567,6 +569,34 @@ def _call(cx, fr, e, cenv):
     _expr(cx, fr, fn, cenv)
     _args(cx, fr, e, cenv)
     return {"t": {"?": True}, "e": {"?": True}}  # (an unknown function: see _function_value)
+
+def _getattr(cx, fr, e, args):
+    """getattr(x, name) may be a bound method of x's, as x.name is: one
+    that mutates x (MUTATORS), if name says so or, computed, if x may be
+    a list, a dict or a set (the type inferred, infer.rey's _sp_getattr)."""
+    ne = args[1][0]["value"]
+    x = args[0][1]
+    what = "getattr(" + _text(args[0][0]["value"]) + ", "
+    if ne["kind"] == "string":
+        if ne["val"] in MUTATORS:
+            _mutates(cx, fr, x, e["fn"]["pos"], what + repr(ne["val"]) + ")")
+    elif _may_have_mutators(e.get("receiver")):
+        _mutates(cx, fr, x, e["fn"]["pos"], what + "...), which may be a method that mutates its receiver,")
+
+def _may_have_mutators(t):
+    """May a value of type t (None: not known) have a method that
+    mutates it?"""
+    if t == None:
+        return True
+    t = resolve(t)
+    for _ in range(100):
+        if t["k"] == "con" and t["name"] == "opt":
+            t = resolve(t["args"][0])
+        else:
+            break
+    if t["k"] == "var":
+        return not t.get("num", False) and t.get("lit") == None
+    return t["k"] == "con" and t["name"] in ("list", "dict", "set", "Any")
 
 def _bindings(callee, args):
     """param name -> V of what the call passes it."""

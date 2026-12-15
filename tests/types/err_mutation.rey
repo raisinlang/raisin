@@ -31,6 +31,10 @@ def make_counter():
 
 bump = make_counter()
 
+def push(xs, x):
+    getattr(xs, "append")(x)   # a mutating method, by its name
+    return len(xs)
+
 n : 1
 pair : [n, 2]
 a : via(n)                     # transitively, a global
@@ -42,3 +46,5 @@ f : counts.update(n = n)       # directly
 g : [h(n) for h in [record]]   # a mutating function, as a value
 i : note(n)                    # a loaded module's global
 j : collect(log, n)            # ... and a loaded function's parameter
+k : push(log, n)               # through getattr
+q : getattr(log, "ap" + "pend")(n)   # a method of a list, by a name computed
