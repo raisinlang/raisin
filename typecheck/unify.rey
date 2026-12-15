@@ -531,7 +531,22 @@ def unify_label(st, a, b, a0, b0, ctx):
         return failure(a0, b0, "'" + (v["name"] or "?") + "' is a type parameter: it stands for any field name")
     return bind(st, v, l, ctx)
 
+def _shape_free(t):
+    """Is t the shape of the calls of an unknown function (infer.rey,
+    apply) that none of them made with *args or **kwargs?"""
+    return t.get("shape", False) and len([p for p in t["params"] if p["star"] != ""]) == 0
+
 def unify_fn(st, a, b, a0, b0, ctx):
+    if a.get("shape", False) != b.get("shape", False) and (_shape_free(a) or _shape_free(b)):
+        # what a function was called with, and a function: the function
+        # must take those calls, as Starlark binds their arguments
+        shape_first = a.get("shape", False)
+        s, f = (a, b) if shape_first else (b, a)
+        s["shape"] = False  # (settled: later calls must fit what it is now)
+        return _unify_calls(st, s, f, a0, b0, ctx, shape_first)
+    if a.get("shape", False) or b.get("shape", False):
+        a["shape"] = False
+        b["shape"] = False
     pa = [p for p in a["params"] if p["star"] == "" and not p["kw"]]
     pb = [p for p in b["params"] if p["star"] == "" and not p["kw"]]
     n = min(len(pa), len(pb))
@@ -541,9 +556,19 @@ def unify_fn(st, a, b, a0, b0, ctx):
             return err
     sa = [p for p in a["params"] if p["star"] == "*"]
     sb = [p for p in b["params"] if p["star"] == "*"]
-    for longer, shorter_star in [(pa, sb), (pb, sa)]:
+    kwonly_a = {p["name"]: p for p in a["params"] if p["kw"] and p["star"] == ""}
+    kwonly_b = {p["name"]: p for p in b["params"] if p["kw"] and p["star"] == ""}
+    for longer, shorter_star, other_kw in [(pa, sb, kwonly_b), (pb, sa, kwonly_a)]:
         for p in longer[n:]:
-            if not p["opt"] and not shorter_star:
+            q = other_kw.get(p["name"]) if p["name"] != None else None
+            if q != None:
+                # (a parameter that may be given by name: the other's
+                # keyword-only parameter of that name, `(*, x: T)`)
+                err = unify(st, p["type"], q["type"], ctx)
+                if err != None:
+                    return err
+                continue
+            if (not p["opt"] or p.get("demand", False)) and not shorter_star:
                 return failure(a0, b0, "functions of " + str(len(pa)) + " and " + str(len(pb)) + " parameters")
             if shorter_star:
                 # (a positional parameter that the other's *args takes)
@@ -563,6 +588,62 @@ def unify_fn(st, a, b, a0, b0, ctx):
             if err != None:
                 return err
     return unify(st, a["ret"], b["ret"], ctx)
+
+def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
+    """s: the shape of the calls made of an unknown function (positional
+    arguments, then named ones; a parameter that some call leaves out is
+    opt), f: a function that is to be that function. Each argument goes
+    to the parameter of f that Starlark binds it to: a positional one to
+    f's parameter in that place (else its *args), a named one to f's
+    parameter of that name, positional or keyword-only (else its
+    **kwargs). Every argument must have somewhere to go, and every
+    parameter of f without a default must be given by every call."""
+    fparams = [p for p in f["params"] if p["star"] == ""]
+    fpos = [p for p in fparams if not p["kw"]]
+    fstar = [p for p in f["params"] if p["star"] == "*"]
+    fkw = [p for p in f["params"] if p["star"] == "**"]
+    spos = [p for p in s["params"] if p["name"] == None]
+    snamed = [p for p in s["params"] if p["name"] != None]
+    given = {}  # name of f's parameter -> always given (by every call)
+    for i, p in enumerate(spos):
+        if i < len(fpos):
+            q = fpos[i]
+            err = _unify_in(st, p["type"], q["type"], ctx, shape_first)
+            if err != None:
+                return err
+            given[q["name"]] = not p["opt"]
+        elif fstar:
+            err = _unify_in(st, p["type"], fstar[0]["type"], ctx, shape_first)
+            if err != None:
+                return err
+        else:
+            n = len(fpos)
+            return failure(a0, b0, "it is called with " + str(i + 1) + " positional argument" + ("" if i == 0 else "s") +
+                                   ", but takes " + ("none" if n == 0 else "at most " + str(n)))
+    for p in snamed:
+        q = [x for x in fparams if x["name"] == p["name"]]
+        if q:
+            if q[0]["name"] in given:
+                return failure(a0, b0, "it is called with argument '" + p["name"] + "' both by position and by name")
+            err = _unify_in(st, p["type"], q[0]["type"], ctx, shape_first)
+            if err != None:
+                return err
+            given[p["name"]] = not p["opt"]
+        elif fkw:
+            err = _unify_in(st, p["type"], fkw[0]["type"], ctx, shape_first)
+            if err != None:
+                return err
+        else:
+            return failure(a0, b0, "it is called with argument '" + p["name"] + "', but has no parameter of that name" + hint(p["name"], [x["name"] for x in fparams if x["name"] != None]))
+    for q in fparams:
+        if not q["opt"] and not given.get(q["name"], False):
+            why = "some call leaves it out" if q["name"] in given else "no call gives it"
+            return failure(a0, b0, "its parameter '" + (q["name"] or "?") + "' has no default, but " + why)
+    return _unify_in(st, s["ret"], f["ret"], ctx, shape_first)
+
+def _unify_in(st, x, y, ctx, x_first):
+    """unify x and y, in the order of the types they come from."""
+    return unify(st, x, y, ctx) if x_first else unify(st, y, x, ctx)
 
 # ---------------------------------------------------------------- rows
 #
@@ -2043,8 +2124,17 @@ def _inst(st, t, level, memo):
             return t
         return con(t["name"], [_inst(st, resolve(a), level, memo) for a in t["args"]], t["at"])
     if k == "fn":
-        ps = [param(p["name"], _inst(st, resolve(p["type"]), level, memo), p["opt"], p["star"], p["kw"]) for p in t["params"]]
-        return fn(ps, _inst(st, resolve(t["ret"]), level, memo), t["at"])
+        ps = []
+        for p in t["params"]:
+            q = param(p["name"], _inst(st, resolve(p["type"]), level, memo), p["opt"], p["star"], p["kw"])
+            if p.get("demand", False):
+                q["demand"] = True
+            ps.append(q)
+        f = fn(ps, _inst(st, resolve(t["ret"]), level, memo), t["at"])
+        if t.get("shape", False):
+            f["shape"] = True
+            f["level"] = level
+        return f
     if k == "rec":
         items = []
         for it in flatten(t["row"]):

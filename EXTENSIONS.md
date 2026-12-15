@@ -2421,6 +2421,17 @@ types (but see None below) and no classes; types are structural.
   (int, float)](x: T) -> T`, so `inc(1)` is an int and `inc(1.5)` a
   float); next to a float, or divided, it is a float (`x * 0.5`, `x / 2`
   make `x` a float, which an int may be passed as).
+- **Calls of an unknown function**: a value of unknown type that is
+  called (a parameter `f`, say) gets the type of what it is called with.
+  Later calls may give more arguments or fewer: `f(3)` then `f(3, 4)`
+  makes it `(int, int = ...) -> R`, a function that must take one or two
+  arguments, and `power(base, exponent = 2)` can be passed for it, but
+  `lambda x: x` can't. The function passed must take every call as
+  Starlark binds its arguments: a positional argument goes to the
+  parameter in its place (or `*args`), a named one to the parameter of
+  that name, keyword-only or not (or `**kwargs`), and a parameter that
+  some call leaves out needs a default. So `f(x = 1)` takes `lambda x:
+  ...` and `lambda **kw: ...`, but not `lambda y: ...`.
 - **Methods**: `x.append(1)` with an `x` of unknown type makes `x` a list
   (`append` is only a list method); a name that no builtin type has makes
   `x` a struct with that field.

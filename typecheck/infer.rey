@@ -3570,6 +3570,33 @@ def _fallible_call(st, e, args):
         return not (is_con(t, "str") or is_con(t, "bytes") or (t["k"] == "var" and t["lit"] != None))
     return n == "fail" or n == "read_file"  # (a file that can't be read)
 
+def _widen_shape(st, h, args):
+    """h, the type of a function value, is the shape of the calls made of
+    an unknown function so far (apply): a call with more positional
+    arguments, or with a named one it doesn't have yet, adds a parameter
+    for it (opt: the earlier calls didn't give it; demand: the function
+    must take it all the same). Returns whether h is such a shape (then a
+    parameter that a call leaves out becomes opt, in apply)."""
+    if not h.get("shape", False) or [p for p in h["params"] if p["star"] != ""] or [a for a in args if a["star"] != ""]:
+        return False
+    params = h["params"]
+    npos = len([p for p in params if p["name"] == None])
+    level = h.get("level", 0)
+    # (the positional parameters come first: a call's positional
+    # arguments come before its named ones)
+    for j in range(npos, len([a for a in args if a["name"] == None])):
+        p = param(None, new_var(st, "type", level), True)
+        p["demand"] = True
+        params.insert(j, p)
+    names = {p["name"]: True for p in params if p["name"] != None}
+    for a in args:
+        if a["name"] != None and a["star"] == "" and a["name"] not in names:
+            p = param(a["name"], new_var(st, "type", level), True, "", True)
+            p["demand"] = True
+            params.append(p)
+            names[a["name"]] = True
+    return True
+
 def apply(st, fc, ft, args, pos, fname):
     """The type of calling a value of type ft with args ({name, star,
     type, pos}), checking them against its parameters."""
@@ -3583,15 +3610,23 @@ def apply(st, fc, ft, args, pos, fname):
         if h["rigid"]:
             report(st, ctx, "cannot call " + fname + ": its type is the type parameter '" + (h["name"] or "?") + "', which stands for any type")
             return T_ANY
-        # an unknown function: it takes what it is given
+        # an unknown function: it takes what it is given. Its type is the
+        # shape of its calls (shape): later calls may give more arguments,
+        # or fewer (_widen_shape), and the function it turns out to be must
+        # take them all (unify.rey, _unify_calls)
         params = []
         for a in args:
             if a["star"] != "":
                 params.append(param("args" if a["star"] == "*" else "kwargs", _fresh(st, fc), False, a["star"]))
             else:
-                params.append(param(a["name"], a["type"], False, "", a["name"] != None))
+                p = param(a["name"], a["type"], False, "", a["name"] != None)
+                p["demand"] = True
+                params.append(p)
         ret = _fresh(st, fc)
-        unify_report(st, h, fn(params, ret, ctx), ctx)
+        f = fn(params, ret, ctx)
+        f["shape"] = True
+        f["level"] = h["level"]
+        unify_report(st, h, f, ctx)
         return ret
     if h["k"] != "fn":
         if is_con(h, "opt"):
@@ -3599,6 +3634,7 @@ def apply(st, fc, ft, args, pos, fname):
         else:
             report(st, ctx, "cannot call " + fname + ": it is " + show(h) + ", not a function")
         return T_ANY
+    shape = _widen_shape(st, h, args)
     params = h["params"]
     positional = [p for p in params if p["star"] == "" and not p["kw"]]
     named = {p["name"]: p for p in params if p["star"] == "" and p["name"] != None}
@@ -3685,6 +3721,9 @@ def apply(st, fc, ft, args, pos, fname):
     for j, p in enumerate(positional):
         if p["opt"] or any_star:
             continue
+        if shape and p["name"] == None and j >= i:
+            p["opt"] = True  # (this call leaves it out: the function must have a default for it)
+            continue
         if p["name"] != None and (used.get(p["name"], False) or any_kw):
             continue
         if p["name"] == None and j < i:
@@ -3694,6 +3733,9 @@ def apply(st, fc, ft, args, pos, fname):
         missing.append("'" + p["name"] + "'" if p["name"] != None else "#" + str(j + 1))
     for p in params:
         if p["kw"] and p["star"] == "" and not p["opt"] and not used.get(p["name"], False) and not any_kw:
+            if shape:
+                p["opt"] = True
+                continue
             missing.append("'" + p["name"] + "'")
     if missing:
         report(st, ctx, fname + " is missing argument" + ("s " if len(missing) > 1 else " ") + ", ".join(missing), defined)
