@@ -4,7 +4,9 @@
 # EXTENSIONS.md ("Static types") documents the language.
 #
 #   file    = { decl }
-#   decl    = NAME ":" type                                  a variable
+#   decl    = NAME ":" [tparams] type                        a variable
+#             (type parameters: only of a variable that a lambda is
+#             assigned, whose type is then generic: `k: [T](x: T) -> T`)
 #           | "def" NAME [tparams] "(" [params] ")" ["->" type] [":" body]
 #           | "type" NAME [tparams] "=" type                 an alias
 #   body    = "..." | "pass" | NEWLINE INDENT { decl } DEDENT
@@ -36,7 +38,7 @@
 #   name {name, args (or None)}   struct {fields: ("f", name, type, pos) |
 #   ("row", name, pos)}   literal {val}   fn {params, ret}   opt {arg}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
-# Declarations: {d: "var", name, type, pos}
+# Declarations: {d: "var", name, tparams, type, pos}
 #   {d: "def", name, tparams, params, ret (or None), body (or None), pos}
 #   {d: "alias", name, tparams, type, pos}
 #   tparam: {name, kind: "type" | "row" | "label", bounds: [...], pos}
@@ -135,9 +137,29 @@ def _parse_decl(p):
     if _tok(p) != ":":
         _error(p, _peek(p), "got " + token_name(_tok(p)) + " after " + t["val"] + ", want ':' and its type (`" + t["val"] + ": type`)")
     _advance(p)
-    d = {"d": "var", "name": t["val"], "pos": _pos(t), "type": _parse_type(p)}
+    tparams = _parse_tparams(p) if _tparams_ahead(p) else []
+    d = {"d": "var", "name": t["val"], "pos": _pos(t), "tparams": tparams, "type": _parse_type(p)}
     _end_line(p)
     return d
+
+def _tparams_ahead(p):
+    """Does a type parameter list start here, `[T](x: T) -> T`? (A type
+    can start with "[" too, [A, B] in Callable, but isn't followed by
+    "(".)"""
+    if _tok(p) != "[":
+        return False
+    depth = 0
+    for k in range(len(p["toks"])):
+        t = _peek(p, k)["kind"]
+        if t == "eof" or t == "newline":
+            return False
+        if t == "[":
+            depth += 1
+        elif t == "]":
+            depth -= 1
+            if depth == 0:
+                return _peek(p, k + 1)["kind"] == "("
+    return False
 
 def _parse_def(p):
     _advance(p)

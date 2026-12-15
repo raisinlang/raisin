@@ -284,10 +284,12 @@ def _targets(e, out):
 def _is_none(e):
     return e != None and e["kind"] == "name" and e["id"] == "None"
 
-def collect_bound(stmts, bound, order):
+def collect_bound(stmts, bound, order, top = True):
     """The names the statements bind in their scope (not those of nested
     defs): name -> {pos, none (assigned the literal None somewhere), defs,
-    assigned, load, reactive}."""
+    assigned, load, reactive, binds (how many assignments and loops bind
+    it), lambda (an assignment `name = lambda ...` among the statements
+    themselves (top), not inside an if, for or while)}."""
     for s in stmts:
         k = s["kind"]
         if k == "def":
@@ -298,19 +300,24 @@ def collect_bound(stmts, bound, order):
             for n in names:
                 info = _bound(bound, order, n["id"], n["pos"])
                 info["assigned"] = True
+                info["binds"] += 1
                 if s["op"] == "=" and s["lhs"]["kind"] == "name" and _is_none(s["rhs"]):
                     info["none"] = True
+                if top and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["rhs"]["kind"] == "lambda":
+                    info["lambda"] = s
         elif k == "for":
             names = []
             _targets(s["target"], names)
             for n in names:
-                _bound(bound, order, n["id"], n["pos"])["assigned"] = True
-            collect_bound(s["body"], bound, order)
+                info = _bound(bound, order, n["id"], n["pos"])
+                info["assigned"] = True
+                info["binds"] += 1
+            collect_bound(s["body"], bound, order, False)
         elif k == "if":
-            collect_bound(s["body"], bound, order)
-            collect_bound(s["else_"], bound, order)
+            collect_bound(s["body"], bound, order, False)
+            collect_bound(s["else_"], bound, order, False)
         elif k == "while":
-            collect_bound(s["body"], bound, order)
+            collect_bound(s["body"], bound, order, False)
         elif k == "load":
             for i, (local, orig) in enumerate(s["names"]):
                 info = _bound(bound, order, local, s["localpos"][i])
@@ -356,10 +363,24 @@ def _implicit_relations(stmts, scope, bound, order):
 def _bound(bound, order, name, pos):
     info = bound.get(name)
     if info == None:
-        info = {"pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None}
+        info = {"pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None, "binds": 0, "lambda": None}
         bound[name] = info
         order.append(name)
     return info
+
+def _let_lambda(info):
+    """The assignment `name = lambda ...` if it is the only way the
+    statements bind the name, and the lambda's parameters have no default
+    values: its type is then generalized, as a def's is
+    (_assign_lambda). (A default value is evaluated once, so a mutable one
+    is shared by all calls: its type is not generalized.)"""
+    s = info["lambda"]
+    if s == None or info["binds"] != 1 or info["defs"] or info["load"] != None or info["reactive"] != None:
+        return None
+    for p in s["rhs"]["params"]:
+        if p["default"] != None:
+            return None
+    return s
 
 def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     """Declare in fc's scope the names that stmts bind. cv: how the types
@@ -457,7 +478,22 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                        "'" + name + "' is a function in " + mod["path"] + ": declare it as `def " + name + "(...) -> type`")
             continue
         d = ann_vars.get(name)
-        if d != None:
+        lam = _let_lambda(info)
+        scheme = False
+        if d != None and d.get("tparams"):
+            # (name: [T](x: T) -> T, a variable that a lambda is assigned)
+            dctx = {"file": cv["file"], "pos": d["pos"], "role": None}
+            if lam == None:
+                report(st, dctx, "'" + name + "' has type parameters, but only a variable assigned a lambda once (and bound in no other way) can have them")
+            inner = child_scope(cv)
+            inner["level"] = GENERIC
+            tvars = declare_tparams(inner, d["tparams"], GENERIC)
+            t = to_type(inner, d["type"])
+            tail_check(inner, d["tparams"], tvars, t)
+            scheme = lam != None
+            if lam == None:
+                t = T_ANY
+        elif d != None:
             t = to_type(cv, d["type"])
         else:
             t = _fresh(st, fc)
@@ -466,7 +502,11 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             if name in ann_defs:
                 report(st, {"file": cv["file"], "pos": ann_defs[name]["pos"], "role": None},
                        "'" + name + "' is not (only) a function in " + mod["path"] + ": declare it as `" + name + ": type`")
-        _declare(scope, name, {"kind": "var", "type": t, "pos": pos, "declared": d != None})
+        vb = {"kind": "var", "type": t, "pos": pos, "declared": d != None}
+        if lam != None and (d == None or scheme):
+            vb["lambda"] = lam["pos"]
+            vb["scheme"] = scheme
+        _declare(scope, name, vb)
         if info["reactive"] != None:
             st.setdefault("reactive_vars", {})[name] = True  # (_check_new)
             _reactive_data(st, fc, t, pos, name)
@@ -812,6 +852,10 @@ def lookup(st, fc, e):
         b = b["to"]
         k = b["kind"]
     if k == "var":
+        if b.get("scheme", False):
+            return instantiate(st, b["type"], fc["scope"]["level"])
+        if b.get("lambda") != None:
+            b["used"] = True  # (before its lambda is assigned: not generalized)
         return b["type"]
     if k == "def":
         if st["contagious"] and not e.get("callee", False):
@@ -1709,9 +1753,43 @@ def _infer_as_value(st, fc, b):
     if not terminates(node["body"]):
         flow(st, con("None"), ifc["ret"], _ctx(fc, node["namepos"]))
 
+def _assign_lambda(st, fc, b, s):
+    """`name = lambda ...`, the only binding of name (_let_lambda): the
+    lambda is inferred one level deeper and its type generalized, as a
+    def's, so that each use of name gets a fresh copy. With an annotation
+    that has type parameters, the lambda is checked against it instead
+    (its parameters rigid). If name was used before (in a def inferred
+    earlier, or in the lambda itself), it keeps the one type of a
+    variable."""
+    name = s["lhs"]["id"]
+    level = fc["scope"]["level"]
+    lfc = dict(fc)
+    lfc["scope"] = new_scope(fc["scope"], level + 1, fc["mod"])
+    t = _infer_lambda(st, lfc, s["rhs"])
+    _forget_name(fc, name)
+    ctx = _ctx(fc, s["lhs"]["pos"], "assignment to '" + name + "'")
+    if b.get("scheme", False):
+        memo = {}
+        want = instantiate(st, b["type"], level + 1, memo)
+        for v in memo.values():
+            v["rigid"] = True
+        flow_report(st, t, want, ctx)
+        return
+    if b.get("used", False):
+        flow_report(st, t, b["type"], ctx)
+        return
+    generalize(st, t, level, ctx)
+    b["type"] = t
+    b["scheme"] = True
+
 def _infer_assign(st, fc, s):
     op = s["op"]
     lhs = s["lhs"]
+    if op == "=" and lhs["kind"] == "name" and s["rhs"]["kind"] == "lambda":
+        b = fc["scope"]["vars"].get(lhs["id"])
+        if b != None and b["kind"] == "var" and b.get("lambda") == s["pos"]:
+            _assign_lambda(st, fc, b, s)
+            return
     if op == "=":
         t = infer_expr(st, fc, s["rhs"])
         f = _fact(st, fc, s["rhs"]) if st["contagious"] and lhs["kind"] == "name" else None

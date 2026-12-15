@@ -105,7 +105,13 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
         k = b["kind"]
         if b.get("loaded", False) or (skip_params and b.get("param", False)) or (only != None and name != only):
             continue
-        if k == "var":
+        if k == "var" and b.get("scheme", False):
+            # a lambda's generalized type (infer.rey, _assign_lambda)
+            cn = _child_namer(nm)
+            start = len(cn["order"])
+            collect_generic(b["type"], cn)
+            out.append(indent + name + ": " + show_tparams(cn, start) + show(b["type"], cn))
+        elif k == "var":
             out.append(indent + name + ": " + show(b["type"], nm))
         elif k == "relation":
             out.append(indent + name + ": list[" + show(b["type"], nm) + "]")

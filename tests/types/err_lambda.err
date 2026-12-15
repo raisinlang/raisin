@@ -1,0 +1,13 @@
+tests/types/err_lambda.rey:3:1: error: assignment to 'add1': type parameter 'T' stands for any type, but must be an operand of + here (give it a bound, or a more specific type)
+    3 | add1 = lambda x: x + 1
+      | ^
+tests/types/err_lambda.rey:3:20: note: required here (operand of +)
+    3 | add1 = lambda x: x + 1
+      |                    ^
+tests/types/err_lambda.rey:6:14: error: cannot apply + to int and str
+    6 | r = ident(1) + ident("s")
+      |              ^
+tests/types/err_lambda.reytx:3:1: error: 'one' has type parameters, but only a variable assigned a lambda once (and bound in no other way) can have them
+    3 | one: [T](x: T) -> T
+      | ^
+3 type errors in tests/types/err_lambda.rey

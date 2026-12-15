@@ -878,7 +878,8 @@ optional. The checker never changes what a program means, and the
 compiler doesn't use the types.
 
 **The type system.** Types are inferred without annotations by
-Hindley-Milner inference, with let-polymorphism for `def`s. Structs are
+Hindley-Milner inference, with let-polymorphism for `def`s, and for a
+lambda assigned to a variable that nothing else binds. Structs are
 extensible records over rows, after Paszke and Xie, "Infix-Extensible
 Record Types for Tabular Data". Types are structural. The types are:
 
@@ -994,6 +995,7 @@ file. The syntax follows Python stub files (PEP 484, with PEP 695 type
 parameters):
 
     name: type
+    name: [T](x: T) -> T                # a variable a lambda is assigned
     def name[T: Bound, **R, L: str](a: type, b: type = ..., *args: type, **kw: type) -> type
     def name(a, b: type):
         local: type
