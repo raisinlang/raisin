@@ -1,0 +1,6 @@
+# error: a component is a struct block with parameters
+a : 1
+def c(x):
+    d : x
+    return struct(d = d)
+b : c(a)

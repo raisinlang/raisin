@@ -1,7 +1,7 @@
-# error: a component (c) holds reactive definitions and ends with `return <outputs>`: no other statements
+# error: a component (c) is `return:` + a struct block, after an optional docstring: no other statements
 a : 1
 def c(x):
     y = 1
-    d : x + y
-    return d
+    return:
+        d: x + y
 b : c(a)

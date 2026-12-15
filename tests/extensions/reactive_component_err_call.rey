@@ -1,6 +1,6 @@
-# error: component c can only be instantiated by a top-level reactive definition (name : c(...))
+# error: component c can only be instantiated by a reactive definition
 a : 1
 def c(x):
-    d : x
-    return d
+    return:
+        d: x
 print(c(a))

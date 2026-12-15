@@ -11,7 +11,7 @@
 def key_step(k, key, cleared, active):
     if cleared:
         return struct(value = 0, beeps = k.beeps)
-    if not key or not active or key.key == "":
+    if key is None or not active or key.key == "":
         return k
     if key.key == "C":
         return struct(value = 0, beeps = k.beeps + 1)
@@ -23,8 +23,8 @@ def key_step(k, key, cleared, active):
 K0 = struct(value = 0, beeps = 0)
 
 def keypad(keys_in, clear, active):
-    kp on keys_in, clear: key_step(kp if kp else K0, keys_in ?? False, clear ?? False, active)
-    return kp ?? K0
+    return:
+        k: key_step(k ?? K0, keys_in, clear is not None, active)
 
 # the pure function, tested directly (at load time)
 SEVENTEEN = key_step(key_step(K0, struct(key = "1"), False, True), struct(key = "7"), False, True).value
@@ -38,5 +38,6 @@ key:
 clear:
     cleared: True
 active : True
-ke : keypad(key, clear, active)
+kp on key, clear: keypad(key, clear, active)
+ke : kp.k ?? K0               # (None until a key or a clear)
 print("value", ke.value, "beeps", ke.beeps)

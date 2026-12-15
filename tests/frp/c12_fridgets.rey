@@ -32,21 +32,24 @@ def hit(y):
 
 def text_field(event, focus, id):
     """A text field: the keys typed while it has the focus."""
-    text on event: ((text if text else "") + event.key) if event.kind == "key" and focus == id else None
-    return text ?? ""
+    return:
+        text: (text ?? "") + event.key if event.kind == "key" and focus == id else (text ?? "")
 
 def button(event, id):
     """A button: how many times it was pressed."""
-    presses on event: ((presses ?? 0) + 1) if event.kind == "click" and hit(event.y) == id else None
-    return presses ?? 0
+    return:
+        presses: (presses ?? 0) + 1 if event.kind == "click" and hit(event.y) == id else (presses ?? 0)
 
 # the focus: what a click hits (a click on the button doesn't take it)
 focus on event: hit(event.y) if event.kind == "click" and hit(event.y) != 3 else None
 f : focus ?? 0
 
-name_f : text_field(event, f, 1)
-email_f : text_field(event, f, 2)
-ok : button(event, 3)
+name_w on event: text_field(event, f, 1)
+email_w on event: text_field(event, f, 2)
+ok_w on event: button(event, 3)
+name_f : name_w.text ?? ""
+email_f : email_w.text ?? ""
+ok : ok_w.presses ?? 0
 
 submit on ok: {1: name_f, 2: email_f}
 print("focus:", f, "| fields:", [name_f, email_f])

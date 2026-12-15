@@ -6,8 +6,8 @@
 # Sodium builds the email rows, their validation cells and the chain of
 # lifts for allValid in a for loop.
 #
-# Each email row is a component (email_row: its field, whether it's
-# enabled, its error), instantiated four times, each row separately
+# Each email row is a component (email_row: a struct block of whether
+# its field is enabled and its error), instantiated four times, each row separately
 # reactive: editing one email recomputes only its row. The loop of the
 # book is the four instances (instances are written out: they can't be
 # made in a loop).
@@ -26,9 +26,9 @@ def email_problem(i, e, n):
     return "" if i >= n else "<-- enter something" if e.strip() == "" else "<-- must contain @" if "@" not in e else ""
 
 def email_row(email, number, i):
-    enabled : i < number
-    error : email_problem(i, email, number)
-    return struct(enabled = enabled, error = error)
+    return:
+        enabled: i < number
+        error: email_problem(i, email, number)
 
 row1 : email_row(email1, number, 0)
 row2 : email_row(email2, number, 1)

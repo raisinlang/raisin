@@ -1,5 +1,5 @@
 s1 [0] s2 [10]
-count: [3] [2]
+count: (not yet)
 twice s1: 0
 s1 [1] s2 [10]
 twice s1: 2
@@ -10,4 +10,3 @@ count: [2] [2]
 twice s1: 2
 s1 [1] s2 [10]
 count: [3] [2]
-count: [3] [10]

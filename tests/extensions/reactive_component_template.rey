@@ -1,0 +1,11 @@
+# A component's block may have field templates: an instance is an
+# ordinary struct block, whose templates are expanded as any block's
+# (here, one field per field of s).
+s:
+    a: 1
+    b: 2
+def plus(x):
+    return:
+        *f: s.f + x
+k : plus(10)
+print(k.a, k.b)

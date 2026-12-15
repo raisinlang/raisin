@@ -12,14 +12,17 @@
 #
 # The back end's value comes in (remote, here from standard input) and
 # writes go out (Write_call, as gRPC calls would). Each form field is a
-# component, date_field (the book's VTextField on a lens): it shows its
-# part of the remote value (the lens's getter) and, on an edit of its own,
-# writes the whole date with that part replaced (the setter), reading the
-# remote value as a snapshot (`write on edit`), so the back end's echo
-# doesn't write again; until the value is known, an edit writes nothing
-# (`... else None`: a None written in an `on` definition is "no event").
-# The three fields' writes are merged into the calls (a `??` merge: the
-# book's StreamJunction).
+# component, date_field (the book's VTextField on a lens), an instance
+# triggered by its own edits and by the remote value: it shows its part
+# of the remote value (the lens's getter) and, on an edit of its own,
+# writes the whole date with that part replaced (the setter), so the back
+# end's echo doesn't write again; until the value is known, an edit
+# writes nothing. The remote value is read through current, a plain copy
+# (remote itself, a trigger, reads None in an edit's event). A field is
+# None until its first event (`?? "<empty>"`), and one made before it
+# wrote anything has written n = 0 times: that isn't a call. The three
+# fields' writes are merged into the calls (a `??` merge: the book's
+# StreamJunction).
 remote:                       # from the back end
     known: False
     year: 0
@@ -38,28 +41,29 @@ def parse_int(t):
 def setter(r, part, v):       # the lens's setter: the date with one part replaced
     return struct(year = v if part == "year" else r.year, month = v if part == "month" else r.month, day = v if part == "day" else r.day)
 
-def date_field(edit, remote, part):
-    """A text field editing one part of the remote date."""
-    write on edit: struct(part = part, n = (write.n if write else 0) + 1, date = setter(remote, part, parse_int(edit.text))) if remote.known else None
-    wrote : write ?? struct(part = part, n = 0, date = None)
-    text : str(getattr(remote, part)) if remote.known else "<empty>"    # the lens's getter
-    return struct(wrote = wrote, text = text)
+current : remote               # (the remote value, whichever trigger fired)
 
-year : date_field(edit_year, remote, "year")
-month : date_field(edit_month, remote, "month")
-day : date_field(edit_day, remote, "day")
+def date_field(edit, remote, current, part):
+    """A text field editing one part of the remote date."""
+    return:
+        wrote: struct(part = part, n = (wrote.n ?? 0) + 1, date = setter(current, part, parse_int(edit.text))) if edit is not None and current.known else (wrote ?? struct(part = part, n = 0, date = setter(current, part, 0)))
+        text: str(getattr(current, part)) if current.known else "<empty>"    # the lens's getter
+
+year on edit_year, remote: date_field(edit_year, remote, current, "year")
+month on edit_month, remote: date_field(edit_month, remote, current, "month")
+day on edit_day, remote: date_field(edit_day, remote, current, "day")
 
 # the writes of the three fields, merged: each new one is a call
 wy : year.wrote
 wm : month.wrote
 wd : day.wrote
 latest : wy ?? wm ?? wd
-a Write_call:
+a Write_call if latest.n > 0:      # (n 0: a field made before it wrote anything)
     new: True
     year: latest.date.year
     month: latest.date.month
     day: latest.date.day
 print("write", Write_call[-1].year, Write_call[-1].month, Write_call[-1].day) if Write_call else None
 
-texts : [year.text, month.text, day.text]
+texts : [year.text ?? "<empty>", month.text ?? "<empty>", day.text ?? "<empty>"]
 print("birth date fields:", texts, "| editable:", remote.known)

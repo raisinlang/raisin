@@ -9,7 +9,7 @@
 #
 # Here, as FRP's switch, each drag is an instance of a component, a
 # member of a relation of instances made by a press on an element
-# (`a dr on grab: drag(...)`) and deleted by the release: it exists only
+# (`new: grab is not None`) and deleted by the release (`del`): it exists only
 # while an element is held, so it has no "am I dragging?" check (see
 # c07_drag_invalid_states). The document shown is a lift of the drag and
 # the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
@@ -22,7 +22,7 @@ mouse:
 shift : False                 # axis lock while held
 
 DOC = [struct(id = "tri", x = 10, y = 10, w = 20, h = 20), struct(id = "hex", x = 60, y = 10, w = 20, h = 20)]
-NO_DRAG = struct(dr_id = 0, elem = "", dx = 0, dy = 0)
+NO_DRAG = struct(id = 0, elem = "", x0 = 0, y0 = 0, dx = 0, dy = 0)
 
 def find(doc, x, y):
     for e in doc:
@@ -43,13 +43,19 @@ doc : released ?? DOC
 # a press on an element grabs it (a press elsewhere is no event)
 grab on mouse: struct(elem = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y) if mouse.kind == "down" and find(doc, mouse.x, mouse.y) != "" else None
 
-def drag(mouse, elem, x0, y0):
-    """The drag of element elem, grabbed at (x0, y0): it exists only while
-    dragging, so it can assume it is; the release ends it."""
-    at on mouse: struct(x = mouse.x, y = mouse.y) if mouse.kind == "move" else None
-    return struct(elem = elem, dx = (at.x ?? x0) - x0, dy = (at.y ?? y0) - y0, del = mouse.kind == "up", new = True)
+def drag(grab, mouse):
+    """The drag of the grabbed element: it exists only while dragging, so
+    it can assume it is; the release ends it."""
+    return:
+        new: grab is not None
+        elem: grab.elem
+        x0: grab.x0
+        y0: grab.y0
+        dx: mouse.x - x0 if mouse is not None and mouse.kind == "move" else (dx ?? 0)
+        dy: mouse.y - y0 if mouse is not None and mouse.kind == "move" else (dy ?? 0)
+        del: mouse is not None and mouse.kind == "up"
 
-a dr on grab: drag(mouse, grab.elem, grab.x0, grab.y0)
+a dr on grab, mouse: drag(grab, mouse)
 d : dr ?? NO_DRAG
 
 # the document as shown: the dragged element moved (with the lock)

@@ -1,7 +1,6 @@
-# error: a component (c) can't define a relation
+# error: component c has id fields (id name), so its instances are relations
 a : 1
 def c(x):
-    an r:
-        v: x
-    return r
+    return:
+        id name: x
 b : c(a)

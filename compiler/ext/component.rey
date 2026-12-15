@@ -1,155 +1,116 @@
 # ext/component.rey — reactive components (EXTENSIONS.md, "Components").
 #
-#   def spinner(plus, minus, init = 0):        # a component: a def whose body
-#       value on plus, minus: ...              # holds reactive definitions
-#       text : str(value ?? init)
-#       return struct(value = value ?? init, text = text)
+#   def spinner(plus, minus, init = 0):        # a component: a struct block
+#       return:                                # with parameters
+#           value: (value ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0)
+#           text: "[%d]" % value
 #
-#   s1 : spinner(plus1, minus1)                # an instance
-#   s2 : spinner(plus2, minus2, init = 10)
+#   s1 on plus1, minus1: spinner(plus1, minus1)     # an instance
+#   a drag on press, mouse: dragging(press, mouse)  # a relation of instances
 #
 # An AST pass on the main module, before ext/reactive.rey's transform (and
-# the type checker's inference): each instance is expanded in place into
-# the component's definitions, renamed under the instance (`value` becomes
-# the reactive variable `s1.value`, a name the program can't write, so
-# instances can't clash), with the arguments substituted for the
-# parameters (a reactive variable passed is read by reference; any other
-# argument is an expression evaluated where the parameter is read), then
-# `s1 : <the return value>`, so the program reads an instance's outputs as
-# fields (`s1.text`). Components can instantiate components. The
-# component's def itself is removed: it isn't a function at run time.
-#
-#   a zombie on spawn: new_zombie(spawn, tick)  # a relation of instances
-#
-# A relation with triggers defined by a call of a component has a member
-# per instance, made and deleted as the program runs: it is expanded into
-# a relation's struct block (_member_block), whose fields are the
-# component's definitions, hidden ("%pos": ext/reactive.rey keeps them
-# out of the member), then the fields of the struct the component returns
-# (`del` among them deletes the member).
+# the type checker's inference): each instance is the component's block,
+# with the arguments in place of the parameters, as the instance's value:
+# `s1 on plus1, minus1:` + the block, an ordinary struct block (or
+# relation's block) from then on. Every definition of the component is a
+# field of the value (or of each member): it has no hidden state. A
+# reactive variable given as an argument is read by reference; any other
+# argument is an expression, put where the parameter is read (the same
+# value each time: an expression has no effects). A name that is neither
+# a parameter nor a field is the program's. A field whose value is an
+# instance of a component is a nested block. The component's def itself
+# is removed: it isn't a function at run time.
 
 load("field_template.rey", "expand_field_templates")
 
 def expand_components(stmts, known = {}):
     """stmts with the components' defs removed and their instances
-    expanded; and the errors, as [(pos, message)]. (First, `return:`
-    blocks become definitions: _block_returns; before that, field
-    templates are expanded: ext/field_template.rey; known: as for
+    expanded; and the errors, as [(pos, message)]. (Then field templates
+    are expanded: ext/field_template.rey; known: as for
     expand_field_templates.)"""
-    errors = expand_field_templates(stmts, known)
-    _block_returns(stmts)
+    errors = []
     comps = {}
     for s in stmts:
         if s["kind"] == "def" and _is_component(s):
             comps[s["name"]] = s
-    if not comps:
-        for s in stmts:
-            if s["kind"] == "reactive" and s.get("relation", False) and not s["value"].get("block", False):
-                errors.append((s["value"]["pos"], "a relation with triggers is defined by a struct block or a call of a component (a def holding reactive definitions)"))
-        return stmts, errors
+        elif s["kind"] == "def":
+            _old_form(s, errors)
     for c in comps.values():
-        _check_body(c, comps, errors)
+        _check_body(c, errors)
     out = []
     for s in stmts:
         if s["kind"] == "def" and s["name"] in comps:
             continue
-        if s["kind"] == "reactive" and s.get("relation", False) and not s["value"].get("block", False):
-            if _component_of(s["value"], comps) == None:
-                errors.append((s["value"]["pos"], "a relation with triggers is defined by a struct block or a call of a component (a def holding reactive definitions)"))
-                continue
-            out.append(_member_block(s, comps, errors))
+        if s["kind"] == "reactive" and not s["value"].get("block", False) and _component_of(s["value"], comps) != None:
+            out.append(_instance(s, comps, errors))
             continue
-        if s["kind"] == "reactive" and _component_of(s["value"], comps) != None:
-            if s.get("on") != None:
-                errors.append((s["pos"], "an instance of a component is a plain definition (name : " + s["value"]["fn"]["id"] + "(...)), not one with triggers " +
-                                         "(a relation of instances is `a name on t: " + s["value"]["fn"]["id"] + "(...)`)"))
-                continue
-            out.extend(_instantiate(s["name"], s["value"], comps, s["pos"], [], errors))
+        if s["kind"] == "reactive" and s.get("relation", False) and not s["value"].get("block", False):
+            errors.append((s["value"]["pos"], "a relation is defined by a struct block or by an instance of a component " +
+                                              "(a def whose body is `return:` + a struct block)"))
             continue
         _no_calls(s, comps, errors)
         out.append(s)
+    errors.extend(expand_field_templates(out, known))
     return out, errors
 
-def _block_returns(stmts):
-    """A def ending in `return:` + a struct block: each field becomes one of
-    its reactive definitions (`f: v` is `f : v`, `f on t: v` is
-    `f on t: v`, a nested block a struct block), and it returns
-    struct(f = f, ...) of them all (so it is a component). With `return
-    on t1, t2:`, each field is a definition with those triggers (and its
-    own, if it has some) that is also computed when the instance is made
-    ("start": _instantiate, _member_fields; ext/reactive.rey), and in
-    which it reads itself, the first time, as None (not the identity).
-    A field new (in a component instantiated per member of a relation:
-    whether an event makes an instance) is returned as written."""
-    for d in stmts:
-        if d["kind"] != "def" or not d["body"] or not d["body"][-1].get("block_return", False):
-            continue
-        ret = d["body"][-1]
-        block = ret["value"]
-        defs = []
-        args = []
-        for a in block["args"]:
-            if a["name"] == "new" and a.get("on") == None:
-                # (whether an event makes an instance: the member's field
-                # new, as written, not a definition of the instance)
-                args.append({"name": "new", "star": "", "pos": a["pos"], "value": a["value"]})
-                continue
-            n = {"kind": "reactive", "name": a["name"], "pos": a["pos"], "colon": a["pos"], "value": a["value"]}
-            if a.get("on") != None:
-                n["on"] = a["on"]
-            if ret.get("on") != None:
-                own = n.get("on") or []
-                n["on"] = [dict(tr) for tr in ret["on"]] + [tr for tr in own if tr["id"] not in [x["id"] for x in ret["on"]]]
-                n["start"] = True
-            if a["value"].get("block", False):
-                n["implicit_id"] = len([x for x in a["value"]["args"] if x["name"] == "id"]) == 0
-            defs.append(n)
-            args.append({"name": a["name"], "star": "", "pos": a["pos"], "value": {"kind": "name", "id": a["name"], "pos": a["pos"]}})
-        value = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": block["pos"]}, "args": args, "pos": block["pos"], "lparen": block["pos"]}
-        d["body"] = d["body"][:-1] + defs + [{"kind": "return", "value": value, "pos": ret["pos"]}]
-
 def _is_component(d):
-    """A def holding reactive definitions and ending with a return. (Without
-    the return it isn't one: its reactive definitions are just misplaced,
-    which ext/reactive.rey reports.)"""
+    """A def ending in `return:` + a struct block."""
+    return len(d["body"]) > 0 and d["body"][-1].get("block_return", False)
+
+def _old_form(d, errors):
+    """A def holding reactive definitions and ending in a return: a
+    component of the old form. (Without the return its reactive
+    definitions are just misplaced, which ext/reactive.rey reports.)"""
     if not d["body"] or d["body"][-1]["kind"] != "return":
-        return False
+        return
     for s in d["body"]:
         if s["kind"] == "reactive":
-            return True
-    return False
+            errors.append((s["pos"], "a component is a struct block with parameters, `def " + d["name"] + "(...): return:` + a block: " +
+                                     "its definitions are the block's fields (`" + s["name"] + ": ...`)"))
+            return
 
 def _component_of(e, comps):
-    if e.get("kind") == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] in comps:
+    if e.get("kind") == "call" and e["fn"].get("kind") == "name" and e["fn"]["id"] in comps:
         return comps[e["fn"]["id"]]
     return None
 
-def _check_body(c, comps, errors):
-    """A component's body: reactive definitions (lone ones, with or
-    without triggers, struct blocks, instances of components), then a
-    return; a docstring may come first."""
+def _check_body(c, errors):
+    """A component's body: `return:` + a struct block; a docstring may
+    come first. Its fields are a block's: no triggers of their own."""
     body = c["body"]
     for i, s in enumerate(body):
-        k = s["kind"]
-        if k == "reactive":
-            if s.get("relation", False):
-                errors.append((s["pos"], "a component (" + c["name"] + ") can't define a relation: only lone reactive variables"))
+        if i == len(body) - 1:
+            if s.get("on") != None:
+                errors.append((s["pos"], "a component's block has no triggers (`return on t:`): its instance has them " +
+                                         "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
+            _no_field_on(c, s["value"], errors)
             continue
-        if k == "return" and i == len(body) - 1 and s["value"] != None:
+        if i == 0 and s["kind"] == "expr" and s["x"]["kind"] == "string":
             continue
-        if k == "expr" and i == 0 and s["x"]["kind"] == "string":
-            continue
-        errors.append((s["pos"], "a component (" + c["name"] + ") holds reactive definitions and ends with `return <outputs>`: no other statements"))
+        errors.append((s["pos"], "a component (" + c["name"] + ") is `return:` + a struct block, after an optional docstring: no other statements"))
     for p in c["params"]:
         if p["star"]:
             errors.append((p["pos"], "a component's parameters are named: no *args or **kwargs"))
+    names = [p["name"] for p in c["params"]]
+    for a in body[-1]["value"]["args"]:
+        if a["name"] in names:
+            errors.append((a["pos"], "component " + c["name"] + " has a field and a parameter named " + a["name"]))
+
+def _no_field_on(c, block, errors):
+    for a in block["args"]:
+        if a.get("on") != None:
+            errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
+                                     "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
+        if a["value"].get("block", False):
+            _no_field_on(c, a["value"], errors)
 
 def _no_calls(x, comps, errors):
     """Report a call of a component anywhere but as an instance."""
     t = type(x)
     if t == "dict":
         if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"]["id"] in comps:
-            errors.append((x["pos"], "component " + x["fn"]["id"] + " can only be instantiated by a top-level reactive definition (name : " + x["fn"]["id"] + "(...))"))
+            errors.append((x["pos"], "component " + x["fn"]["id"] + " can only be instantiated by a reactive definition (name : " +
+                                     x["fn"]["id"] + "(...)) or a field of a component"))
         for v in x.values():
             _no_calls(v, comps, errors)
     elif t == "list" or t == "tuple":
@@ -186,147 +147,59 @@ def _bind(c, call, errors):
                 env[p["name"]] = {"kind": "name", "id": "None", "pos": call["pos"]}
     return env
 
-def _instantiate(inst, call, comps, posn, stack, errors):
-    """The statements of instance inst of component call["fn"]: its
-    definitions renamed under inst, then inst : <its return value>."""
+def _instance(s, comps, errors):
+    """Reactive definition s, whose value is an instance of a component:
+    s with the component's block as its value."""
+    name = s["value"]["fn"]["id"]
+    block = _block(s["value"], comps, [], errors, s["pos"])
+    out = dict(s, value = block)
+    out["implicit_id"] = len([a for a in block["args"] if a["name"] == "id"]) == 0
+    if not s.get("relation", False):
+        for a in block["args"]:
+            if a.get("idfield", False):
+                errors.append((s["pos"], "component " + name + " has id fields (id " + a["name"] + "), so its instances are relations: `a " +
+                                         s["name"] + " on t: " + name + "(...)`"))
+                break
+    return out
+
+def _block(call, comps, stack, errors, posn):
+    """The block of instance call of a component: a copy of its `return:`
+    block with the arguments in place of the parameters (a field that is
+    itself an instance: a nested block)."""
     c = comps[call["fn"]["id"]]
     if c["name"] in stack:
         errors.append((posn, "component " + c["name"] + " instantiates itself (" + " -> ".join(stack + [c["name"]]) + ")"))
-        return []
+        return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": [], "pos": posn, "lparen": posn, "block": True}
     env = _bind(c, call, errors)
-    locals = [s["name"] for s in c["body"] if s["kind"] == "reactive"]
-    for n in locals:
-        if n in env:
-            errors.append((posn, "component " + c["name"] + " defines " + n + ", which is also a parameter"))
-        env[n] = {"kind": "name", "id": inst + "." + n, "pos": posn}
-    out = []
-    for s in c["body"]:
-        if s["kind"] != "reactive":
-            continue
-        inner = _component_of(s["value"], comps)
-        if inner != None:
-            sub = dict(s["value"])
-            sub["args"] = [dict(a, value = _subst(a["value"], env, {})) for a in s["value"]["args"]]
-            out.extend(_instantiate(inst + "." + s["name"], sub, comps, s["pos"], stack + [c["name"]], errors))
-            continue
-        d = dict(s)
-        d["name"] = inst + "." + s["name"]
-        d["value"] = _subst(s["value"], env, {})
-        if s.get("cond") != None:
-            d["cond"] = _subst(s["cond"], env, {})
-        if s.get("on") != None:
-            d["on"] = _triggers(s, c, env, {}, errors)
-        out.append(d)
-    ret = c["body"][-1] if c["body"] and c["body"][-1]["kind"] == "return" else None
-    value = _subst(ret["value"], env, {}) if ret != None else {"kind": "name", "id": "None", "pos": posn}
-    out.append({"kind": "reactive", "name": inst, "pos": posn, "colon": posn, "value": value, "instance": c["name"]})
-    return out
+    ret = c["body"][-1]["value"]
+    fields = {a["name"]: True for a in ret["args"]}
+    for p, e in env.items():
+        for n in _names_in(e):
+            if fields.get(n, False):
+                errors.append((e["pos"], "argument " + p + " of " + c["name"] + " reads " + n + ", which in " + c["name"] +
+                                         "'s block is its field: rename one"))
+    return _subst_block(ret, env, comps, stack + [c["name"]], errors)
 
-def _triggers(s, c, env, local, errors):
-    """The triggers of definition s of component c, its parameters'
-    replaced by the reactive variables given for them. local: the names of
-    the instance's own definitions (in a relation of instances, these are
-    fields of the member, which can't be triggers)."""
-    out = []
-    for tr in s["on"]:
-        v = env.get(tr["id"])
-        if local.get(tr["id"], False):
-            errors.append((tr["pos"], "in a relation of instances, " + c["name"] + "." + s["name"] + " can't be triggered by " + tr["id"] +
-                                      ", one of the instance's own definitions (a field of the member)"))
-        elif v == None:
-            out.append(tr)  # a reactive variable of the program
-        elif v["kind"] == "name":
-            out.append({"id": v["id"], "pos": tr["pos"]})
+def _subst_block(block, env, comps, stack, errors):
+    args = []
+    for a in block["args"]:
+        a2 = dict(a)
+        if _component_of(a["value"], comps) != None:
+            sub = dict(a["value"])
+            sub["args"] = [dict(x, value = _subst(x["value"], env, {})) for x in a["value"]["args"]]
+            nested = _block(sub, comps, stack, errors, a["pos"])
+            for f in nested["args"]:
+                if f.get("idfield", False) or f["name"] in ("id", "del", "new"):
+                    errors.append((a["pos"], "field " + a["name"] + " is an instance of " + sub["fn"]["id"] + ", a nested block: it can't have " +
+                                             ("id fields" if f.get("idfield", False) else "a field " + f["name"])))
+                    break
+            a2["value"] = nested
+        elif a["value"].get("block", False):
+            a2["value"] = _subst_block(a["value"], env, comps, stack, errors)
         else:
-            errors.append((tr["pos"], "trigger " + tr["id"] + " of " + c["name"] + "." + s["name"] + " must be given a reactive variable, not an expression"))
-    return out
-
-# ---- a relation of instances: `a x on t1, t2: component(args)`
-
-def _member_block(s, comps, errors):
-    """Relation s, `a x on t: component(args)`, as a relation with a struct
-    block: its fields are, in order, the arguments that read a trigger of
-    x ("%(param)": computed when the member is made, or remade by its
-    trigger, and kept: an existing member doesn't take a later event's
-    value), the component's definitions ("%name"; a nested instance's,
-    "%inst.name", and its return value "%inst"), read as fields of the
-    member (x.%name), and the fields of the struct the component returns
-    (the member; `del` among them deletes it)."""
-    x = s["name"]
-    posn = s["pos"]
-    call = s["value"]
-    heads = {tr["id"]: True for tr in s["on"]}
-    fields = []
-    c = comps[call["fn"]["id"]]
-    env = _bind(c, call, errors)
-    for p in c["params"]:
-        v = env.get(p["name"])
-        if v != None and [n for n in _names_in(v) if heads.get(n, False)]:
-            f = "%(" + p["name"] + ")"
-            fields.append({"name": f, "star": "", "value": v, "pos": v.get("pos", posn)})
-            env[p["name"]] = _self_field(x, f, posn)
-    ret = _member_fields(x, c, env, comps, [c["name"]], "", posn, fields, errors, s["on"])
-    if ret == None or ret.get("kind") != "call" or ret["fn"].get("kind") != "name" or ret["fn"]["id"] != "struct" or \
-       [a for a in ret["args"] if a["name"] == None]:
-        errors.append((ret["pos"] if ret != None else posn, "a component instantiated per member of a relation (" + c["name"] +
-                                                            ") returns the member's fields: `return struct(field = value, ...)`"))
-        return dict(s, value = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": [], "pos": posn, "lparen": posn, "block": True})
-    for a in ret["args"]:
-        if a["name"].startswith("%") or a["name"] == "id":
-            errors.append((a["pos"], "a member's field can't be named " + a["name"] + " (id is its key)"))
-        fields.append({"name": a["name"], "star": "", "value": a["value"], "pos": a["pos"]})
-    block = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": fields, "pos": posn, "lparen": posn, "block": True}
-    return dict(s, value = block, implicit_id = True, instance = c["name"])
-
-def _member_fields(x, c, env, comps, stack, prefix, posn, fields, errors, heads):
-    """Append to fields the definitions of component c (an instance in
-    relation x, under prefix: "" or "inst." for a nested one) as hidden
-    fields; return c's return value, its names replaced. heads: x's
-    triggers, which make a member: a definition computed when the
-    instance is made ("start") has them among its own."""
-    env = dict(env)
-    local = {}
-    for d in c["body"]:
-        if d["kind"] == "reactive":
-            if d["name"] in env:
-                errors.append((d["pos"], "component " + c["name"] + " defines " + d["name"] + ", which is also a parameter"))
-            local[d["name"]] = True
-            env[d["name"]] = _self_field(x, "%" + prefix + d["name"], posn)
-    for d in c["body"]:
-        if d["kind"] != "reactive":
-            continue
-        f = "%" + prefix + d["name"]
-        if d.get("spread") != None:
-            errors.append((d["spread"], "in a relation of instances, " + c["name"] + "." + d["name"] + " can't be a split"))
-            continue
-        if d.get("cond") != None:
-            errors.append((d["ifpos"], "in a relation of instances, " + c["name"] + "." + d["name"] + " can't have a condition (if): " +
-                                       "write its else (`else None`, no event, with triggers)"))
-            continue
-        inner = _component_of(d["value"], comps)
-        if inner != None:
-            if inner["name"] in stack:
-                errors.append((d["pos"], "component " + inner["name"] + " instantiates itself (" + " -> ".join(stack + [inner["name"]]) + ")"))
-                continue
-            sub = dict(d["value"])
-            sub["args"] = [dict(a, value = _subst(a["value"], env, {})) for a in d["value"]["args"]]
-            ienv = _bind(inner, sub, errors)
-            r = _member_fields(x, inner, ienv, comps, stack + [inner["name"]], prefix + d["name"] + ".", d["pos"], fields, errors, heads)
-            fields.append({"name": f, "star": "", "value": r if r != None else {"kind": "name", "id": "None", "pos": d["pos"]}, "pos": d["pos"]})
-            continue
-        field = {"name": f, "star": "", "value": _subst(d["value"], env, {}), "pos": d["pos"]}
-        if d.get("on") != None:
-            field["on"] = _triggers(d, c, env, local, errors)
-            if d.get("start", False):
-                field["on"] += [dict(tr) for tr in heads if tr["id"] not in [t["id"] for t in field["on"]]]
-                field["start"] = True
-        fields.append(field)
-    ret = c["body"][-1] if c["body"] and c["body"][-1]["kind"] == "return" else None
-    return _subst(ret["value"], env, {}) if ret != None else None
-
-def _self_field(x, f, posn):
-    """x.f: a field of the member of relation x being computed."""
-    return {"kind": "dot", "x": {"kind": "name", "id": x, "pos": posn}, "name": f, "pos": posn, "self_field": True}
+            a2["value"] = _subst(a["value"], env, {})
+        args.append(a2)
+    return dict(block, args = args)
 
 def _names_in(e):
     """The ids of the name nodes in expression e."""
@@ -358,11 +231,8 @@ def _subst(e, env, bound):
     if k == "name":
         if e["id"] in env and not bound.get(e["id"], False):
             r = _copy(env[e["id"]])
-            if r.get("self_field", False):
-                # (a definition of the component read in its body: where
-                # it is read, for errors there)
-                r["pos"] = e["pos"]
-                r["x"] = dict(r["x"], pos = e["pos"])
+            if r.get("kind") == "name":
+                r["pos"] = e["pos"]  # (a reactive variable, read here: errors here)
             return r
         return dict(e)
     if k == "comp":

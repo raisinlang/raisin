@@ -10,20 +10,20 @@
 # NotifyPointOfSale, Keypad, Preset) wired by Inputs and Outputs, two
 # StreamLoops and a CellLoop.
 #
-# Here the modules are components (a def holding reactive definitions,
+# Here the modules are components (struct blocks with parameters,
 # instantiated at top level): life_cycle (LifeCycle and the point of
 # sale's lock), fill (Fill: liters, the price captured at the start,
 # dollars), keypad (Keypad) and preset (Preset), their inputs parameters
-# and their outputs the return value. The keypad's gate reads
-# keypadActive, which Preset computes from the keypad's value: a loop,
-# a CellLoop in Sodium. Here it is a forward reference: the keypad is
-# given `pr.active`, the preset instance defined after it, and its
-# definition with triggers reads that as its value before the update
-# (as Sodium's snapshot of the loop does). The point of sale's
-# notification and the outputs are at top level. Each fold is a
-# definition with triggers: recomputed only when one of its events
-# fires, reading the rest as snapshots, with the events that didn't fire
-# reading as None.
+# and their outputs fields. An instance with triggers folds its events
+# (recomputed only when one of them fires, reading the rest as
+# snapshots, with the events that didn't fire reading as None), and is
+# None until one fires: the pump reads it through `??` (lc, fl, ke). The
+# keypad's gate reads keypadActive, which Preset computes from the
+# keypad's value: a loop, a CellLoop in Sodium. Here it is a forward
+# reference: the keypad is given `pr.active`, the preset instance defined
+# after it, and as an instance with triggers it reads that as its value
+# before the update (as Sodium's snapshot of the loop does). The point of
+# sale's notification and the outputs are at top level.
 
 # ---- inputs
 nozzle1:
@@ -61,24 +61,24 @@ def phase_step(p, nozzles, cleared):
 P0 = struct(phase = "IDLE", fuel = 0, flowing = 0, starts = 0, ends = 0)
 
 def life_cycle(nozzle1, nozzle2, nozzle3, clear_sale):
-    pos on nozzle1, nozzle2, nozzle3, clear_sale: phase_step(pos if pos else P0,
-        [n for n in [nozzle1 ?? False, nozzle2 ?? False, nozzle3 ?? False] if n], clear_sale ?? False)
-    return pos ?? P0
+    return:
+        p: phase_step(p ?? P0, [n for n in [nozzle1, nozzle2, nozzle3] if n is not None], clear_sale is not None)
 
 # ---- Fill: liters, the price captured at the start, dollars
 def meter(total, pulses, cleared):
-    return (0 if cleared else total) + (pulses.n if pulses else 0)
+    return (0 if cleared else total) + (pulses.n if pulses is not None else 0)
 
 def price_of(fuel, p1, p2, p3):
     return p1 if fuel == 1 else p2 if fuel == 2 else p3 if fuel == 3 else 0.0
 
-def fill(pulses, clear_sale, calibration, price1, price2, price3, lc):
-    total on pulses, clear_sale: meter(total if total else 0, pulses ?? False, clear_sale ?? False)
-    liters : (total ?? 0) * calibration
-    starts : lc.starts
-    fill_price on starts: price_of(lc.fuel, price1, price2, price3)      # capturePrice
-    price : fill_price ?? 0.0
-    return struct(liters = liters, price = price, dollars = liters * price)
+def fill(pulses, clear_sale, starts, calibration, price1, price2, price3, lc):
+    return:
+        total: meter(total ?? 0, pulses, clear_sale is not None)
+        liters: total * calibration
+        price: price_of(lc.fuel, price1, price2, price3) if starts is not None else (price ?? 0.0)   # capturePrice
+        dollars: liters * price
+
+F0 = struct(id = 0, total = 0, liters = 0.0, price = 0.0, dollars = 0.0)
 
 # ---- Keypad and Preset
 def speed_of(preset, price, dollars, liters):
@@ -94,7 +94,7 @@ def keypad_active_of(flowing, speed):
 def key_step(k, key, cleared, active):
     if cleared:
         return struct(value = 0, beeps = k.beeps)
-    if not key or not active or key.key == "":
+    if key is None or not active or key.key == "":
         return k
     if key.key == "C":
         return struct(value = 0, beeps = k.beeps + 1)
@@ -108,19 +108,24 @@ K0 = struct(value = 0, beeps = 0)
 def keypad(keys_in, clear_sale, active):
     """Keypad: up to three digits, beeping on each key that has an effect,
     keys ignored while not active."""
-    kp on keys_in, clear_sale: key_step(kp if kp else K0, keys_in ?? False, clear_sale ?? False, active)
-    return kp ?? K0
+    return:
+        k: key_step(k ?? K0, keys_in, clear_sale is not None, active)
 
 def preset(ke, lc, fl):
     """Preset: the speed (fast, slow near the preset, stopped at it), and
     whether the keypad may be used."""
-    speed : speed_of(ke.value, fl.price, fl.dollars, fl.liters)
-    return struct(speed = speed, active = keypad_active_of(lc.flowing, speed))
+    return:
+        speed: speed_of(ke.value, fl.price, fl.dollars, fl.liters)
+        active: keypad_active_of(lc.flowing, speed)
 
 # ---- the pump
-lc : life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
-fl : fill(pulses, clear_sale, calibration, price1, price2, price3, lc)
-ke : keypad(keypad, clear_sale, pr.active)   # (pr: below, a forward reference)
+cycle on nozzle1, nozzle2, nozzle3, clear_sale: life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
+lc : cycle.p ?? P0
+starts : lc.starts
+meter_ on pulses, clear_sale, starts: fill(pulses, clear_sale, starts, calibration, price1, price2, price3, lc)
+fl : meter_ ?? F0
+kp on keypad, clear_sale: keypad(keypad, clear_sale, pr.active)   # (pr: below, a forward reference)
+ke : kp.k ?? K0
 pr : preset(ke, lc, fl)
 
 def delivery_of(flowing, speed):

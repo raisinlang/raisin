@@ -1,0 +1,6 @@
+# error: a component's block has no triggers (`return on t:`)
+a : 1
+def c(t):
+    return on t:
+        d: 1
+b : c(a)

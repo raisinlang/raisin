@@ -10,16 +10,19 @@ def total(xs):
 
 tick : 0
 
-# (a component: its `return on tick:` definitions are computed when the
-# job is made or remade by a request, and on each tick; the request, a
-# trigger of job, reads as None in a job it didn't make or remake)
-def countdown(tick):
-    return on tick:
-        name: request.name ?? name
-        left: request.qty ?? (left - 1)
+# (a component: a job is made by a request that names none (`new`), and
+# remade by one that names it; on each tick, which names no job, every
+# job counts down (left reads tick: a field reading no trigger that fired
+# isn't recomputed). The request reads as None in a job it didn't make or
+# remake, and the tick in one it did.)
+def countdown(request, tick):
+    return:
+        new: request is not None
+        name: request.name if request is not None else name
+        left: request.qty if request is not None else left - 1 if tick is not None else left
         del: left <= 0
 
-a job on request: countdown(tick)
+a job on request, tick: countdown(request, tick)
 
 busy : total([j.left for j in job])
 

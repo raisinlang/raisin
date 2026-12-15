@@ -121,15 +121,14 @@ The keywords and reserved words are Starlark's. Two reserved words gain a use:
 
 - `is` is an operator, but only in `x is None` and `x is not None`.
 - `del` is the name of a field in a relation's struct block (see
-  [Relations](#relations)), and the name of a keyword argument in a
-  component's `return struct(...)`. Everywhere else it stays reserved.
+  [Relations](#relations)). Everywhere else it stays reserved.
 
 Some words have special meaning:
 
 | word | special where |
 | --- | --- |
 | `a`, `an` | first on a top-level line, followed by a name and then `:`, `on` or `if`: [a relation](#relations) |
-| `on` | after the defined name in a reactive definition (`x on t:`), or after `return` in a component (`return on t:`) |
+| `on` | after the defined name in a reactive definition (`x on t:`) |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
 | `new` | the name of a field in a relation's struct block |
 
@@ -734,40 +733,42 @@ must read a reactive variable.
 
 This feature is expected to change.
 
-    def spinner(plus, minus, init = 0):
-        value on plus, minus: (value ?? init) + (1 if plus ?? False else 0) - (1 if minus ?? False else 0)
+    def dragging(press, mouse):
         return:
-            value: value ?? init
-            text: "[%d]" % (value ?? init)
+            new: press is not None
+            x0: press.x
+            y0: press.y
+            moves: moves + 1 if mouse is not None and mouse.kind == "move" else (moves ?? 0)
+            by: (mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (by ?? (0, 0))
+            del: mouse is not None and mouse.kind == "up"
 
-    s1: spinner(plus1, minus1)
+    a drag on press, mouse: dragging(press, mouse)
 
-A `def` whose body contains reactive definitions is a *component*. Its
-body may hold only an optional docstring, reactive definitions (lone,
-with triggers, struct blocks and instances, but no relations), and a
-final `return`. Its parameters are named: no `*args` or `**kwargs`.
+A *component* is a struct block with parameters: a `def` whose body is
+`return:` followed by a struct block, after an optional docstring. Its
+parameters are named: no `*args` or `**kwargs`.
+
+    ComponentReturn = 'return' StructBlock .
 
 A component is not a function. It can only be *instantiated*, by a
-top-level reactive definition whose value is a call of it:
-`name: component(args)`. The instance is expanded at compile time. Each
-of the component's definitions `x` becomes a reactive variable `name.x`,
-a name the program can't write, and `name` itself is the value of the
-`return`. An argument that is a reactive variable is passed by
-reference, as a dependency or a trigger. Any other argument expression is
-evaluated wherever the parameter is read. A parameter used as a trigger
-must be given a reactive variable. A component may instantiate other
-components, but not itself. For now, components are defined only in the
-main file.
-
-    ComponentReturn = 'return' ':' StructBlock
-                    | 'return' 'on' identifier {',' identifier} ':' StructBlock .
-
-`return:` followed by a struct block declares each field as a definition
-of the component and returns them all as a struct. A field may have
-triggers of its own (`pos on tick: ...`).
-`return on t1, t2:` gives every field those triggers. The fields are also
-computed when the instance is made, and there a field's read of itself
-gives None, not the identity.
+reactive definition whose value is a call of it: lone (`x: f(args)`,
+`x on t: f(args)`, `x if c: f(args)`) or a relation (`a x on t: f(args)`,
+`a x if c: f(args)`), or by a field of another component's block, which
+becomes a nested block. The instance is expanded at compile time into
+that definition with the component's struct block as its value, the
+arguments in place of the parameters. From then on it is an ordinary
+struct block or relation block, with every rule of one: every definition
+of the component is a field of the value (or of each member), so an
+instance has no hidden state; its fields have no triggers of their own
+(the instance's header has them); `new`, `del` and id fields mean what
+they mean in a relation's block, and only a relation's instance may have
+them. An argument that is a reactive variable is read by reference,
+where the parameter is read (a dependency, or, named in the header, a
+trigger). Any other argument is an expression, put where the parameter
+is read. A name that is neither a parameter nor a field is the
+program's. An argument may not read a name that is a field of the
+component's block. A component may instantiate other components, but
+not itself. For now, components are defined only in the main file.
 
 ## Execution of a reactive program
 
@@ -1030,7 +1031,7 @@ Starlark's.
     ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' StructBlock
-                    | ('a' | 'an') identifier 'on' TriggerList ':' Call NEWLINE
+                    | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' Call NEWLINE
                     .
     TriggerList     = identifier {',' identifier} .
 
@@ -1041,14 +1042,13 @@ Starlark's.
                     | ('del' | 'new') ':' Test NEWLINE
                     .
 
-    ReturnStmt      = ... | 'return' ['on' TriggerList] StructBlock .   (in a component)
+    ReturnStmt      = ... | 'return' StructBlock .   (in a component)
 
     Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
     Comparison      = ... | Test 'is' ['not'] 'None' .
 
 `a`, `an`, `on`, `id` and `new` are recognized only where these
-productions use them. A field with triggers is accepted only in a
-component's `return` block. The [precedence](#operator-precedence) and
+productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 
 ## Appendix B: implementation limits

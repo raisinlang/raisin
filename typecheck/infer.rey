@@ -2425,10 +2425,20 @@ def _other_fired(fc, name):
         return None
     return {o: _strip_opt(t)}
 
+# Whether reading through a trigger that may not have fired, untested, is
+# an error (_unfired_read). Off: such a read is None, and a field or
+# definition that is None only because of it keeps its value, which
+# programs rely on (`replace.quantity if (replace.acked ?? False) else
+# new.quantity`, EXTENSIONS.md).
+UNFIRED_READ_IS_ERROR = False
+
 def _unfired_read(st, fc, x):
     """x, read through (x.f, x[i]): if it is a trigger that may not have
     fired in this update (_unfired), it must be tested first, unless the
-    read is in a `??`, which replaces its None."""
+    read is in a `??`, which replaces its None (when
+    UNFIRED_READ_IS_ERROR)."""
+    if not UNFIRED_READ_IS_ERROR:
+        return
     if x.get("kind") != "name" or not fc.get("unfired", {}).get(x["id"], False) or fc.get("coalesce", False):
         return
     t = fc["narrow"].get(x["id"])

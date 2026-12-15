@@ -1,6 +1,6 @@
-# error: trigger t of c.d must be given a reactive variable, not an expression
+# error: a field of a struct block can't have triggers (on)
 a : 1
 def c(t):
-    d on t: 1
-    return d
-b : c(a + 1)
+    return:
+        d on t: 1
+b on a: c(a)
