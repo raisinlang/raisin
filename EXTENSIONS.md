@@ -869,6 +869,15 @@ standard input.
   inferred types say xs may be a list, a dict or a set (not if it is a
   struct, whose fields getattr gives).
 
+  Where the analysis can't tell a correct program from a wrong one, the
+  note says how to write it so that it can: a collection that a call of a
+  function it can't follow returns (a parameter `f`'s) may have existed
+  before, so copy it first (`list(f())`); a local variable assigned more
+  than once has, to it, any of its values at every use, so give a
+  collection of its own a name of its own; and the receiver of `getattr`
+  with a computed name, if its type isn't known, may be a list, so
+  annotate it as the struct it is.
+
   Each error has notes down the chain of calls to the mutation itself.
   Observers (top-level expression statements that read a reactive
   variable, rerun by updates) are held to the same rule: "an observer
@@ -2431,7 +2440,23 @@ types (but see None below) and no classes; types are structural.
   the result, of its kind (`def inc(x): return x + 1` is `def inc[T:
   (int, float)](x: T) -> T`, so `inc(1)` is an int and `inc(1.5)` a
   float); next to a float, or divided, it is a float (`x * 0.5`, `x / 2`
-  make `x` a float, which an int may be passed as).
+  make `x` a float, which an int may be passed as). Passing such a def
+  something else says how to write it for other types too: "expected int
+  or float, got str; the def takes it to be a number, as an operand of
+  *: ... annotate the def in a .reytx with a type parameter bounded by
+  the operator" (`def double[T: Mul[int, T]](x: T) -> T`).
+- **Workarounds, in the messages**: where the checker rejects a program
+  that is correct, because of how it infers, the error says what to
+  write instead. Besides the operand above: a function that a def is
+  given takes arguments of one type, even a generic one, and no
+  annotation says otherwise (rank-2 types): "apply_both() passes it to
+  its parameter 'f', a function, ...: give values of one type, or pass a
+  separate function for each". A field name that a def's caller
+  computes: "expected a field name, got str: ... to take a name computed,
+  annotate the parameter as str in a .reytx, and the struct too, with
+  its type". The mutation analysis's (under "Reactive variables",
+  "Mutation") are in its notes. Tests: tests/types/err_type_hints.rey,
+  err_mutation_hints.rey.
 - **Calls of an unknown function**: a value of unknown type that is
   called (a parameter `f`, say) gets the type of what it is called with.
   Later calls may give more arguments or fewer: `f(3)` then `f(3, 4)`

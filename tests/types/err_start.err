@@ -1,4 +1,4 @@
-tests/types/err_start.rey:10:23: error: field name of getattr(): T vs str: 'T' is a type parameter: it stands for any type
+tests/types/err_start.rey:10:23: error: field name of getattr(): T vs a field name: 'T' is a type parameter: it stands for any type
    10 |     return getattr(r, field)
       |                       ^
 tests/types/err_start.rey:13:13: error: cannot tell which field 'id' of struct[**R, id: int, L: str, x: int] this is: before it come other fields, which may include one named 'id', and the first field of a name is the one that counts

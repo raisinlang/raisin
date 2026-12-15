@@ -1,7 +1,7 @@
 tests/types/err_load.rey:2:37: error: module modules/broken.rey has no 'thrd' (did you mean 'third'?)
     2 | load("modules/broken.rey", "half", "thrd")
       |                                     ^
-tests/types/err_load.rey:5:10: error: argument 'n' of half(): expected int or float, got str
+tests/types/err_load.rey:5:10: error: argument 'n' of half(): expected int or float, got str; the def takes it to be a number, as an operand of //: if it is meant for other types too, annotate the def in a .reytx with a type parameter bounded by the operator, FloorDiv[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)
     5 | y = half("four")
       |          ^
 tests/types/modules/broken.rey:2:14: note: required here (operand of //)

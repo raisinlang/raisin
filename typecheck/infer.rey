@@ -3598,6 +3598,33 @@ def _widen_shape(st, h, args):
             names[a["name"]] = True
     return True
 
+def _rank2_hint(ctx, h, p, fname):
+    """ctx, for checking an argument for parameter p of function type h,
+    with a hint for a type error (unify.rey, describe_failure) if p's type
+    is also what a function parameter of h's takes: the arguments of a
+    function a def is given all have one type, however generic the
+    function is (ctx["hint"])."""
+    t = p["type"]
+    if t["k"] != "var":
+        return ctx
+    for q in h["params"]:
+        f = resolve(q["type"])
+        if q["name"] == p["name"] or f["k"] != "fn":
+            continue
+        for x in f["params"]:
+            if x["type"]["k"] == "var" and x["type"]["id"] == t["id"]:
+                ctx["hint"] = ("; " + fname + " passes it to its parameter '" + (q["name"] or "?") + "', a function, and a " +
+                               "function a def is given takes arguments of one type in it, even a generic one " +
+                               "(nor can a .reytx say otherwise): give values of one type, or pass a separate function for each")
+                return ctx
+    return ctx
+
+def _flow_arg(st, t, h, p, ctx, fname):
+    """An argument of type t, for parameter p of function type h."""
+    _rank2_hint(ctx, h, p, fname)
+    flow_report(st, t, p["type"], ctx)
+    ctx.pop("hint", None)  # (only for this check: ctx is kept by constraints)
+
 def apply(st, fc, ft, args, pos, fname):
     """The type of calling a value of type ft with args ({name, star,
     type, pos}), checking them against its parameters."""
@@ -3682,7 +3709,7 @@ def apply(st, fc, ft, args, pos, fname):
                     used[p["name"]] = True
                 else:
                     used[i] = True
-                flow_report(st, a["type"], p["type"], _ctx(fc, a["pos"], label))
+                _flow_arg(st, a["type"], h, p, _ctx(fc, a["pos"], label), fname)
             elif star and loose_star:
                 flow(st, a["type"], star[0]["type"], _ctx(fc, a["pos"]))
             elif star:
@@ -3698,7 +3725,7 @@ def apply(st, fc, ft, args, pos, fname):
             if used.get(a["name"], False):
                 report(st, _ctx(fc, a["pos"]), "argument '" + a["name"] + "' of " + fname + " is given twice")
             used[a["name"]] = True
-            flow_report(st, a["type"], p["type"], _ctx(fc, a["pos"], "argument '" + a["name"] + "' of " + fname))
+            _flow_arg(st, a["type"], h, p, _ctx(fc, a["pos"], "argument '" + a["name"] + "' of " + fname), fname)
         elif kwstar and loose_kw:
             flow(st, a["type"], kwstar[0]["type"], _ctx(fc, a["pos"]))
         elif kwstar:

@@ -25,6 +25,7 @@ load(
     "GENERIC",
     "ANY_SOME",
     "ATTRS",
+    "BINOP_NAMES",
     "T_ANY",
     "any_of",
     "con",
@@ -92,12 +93,20 @@ def hint(name, candidates):
     n = nearest(name, candidates)
     return " (did you mean '" + n + "'?)" if n != "" else ""
 
+def _show_failed(t, nm):
+    """t shown in a type error: a field name that isn't known yet (shown
+    as str elsewhere) as what it is."""
+    r = resolve(t)
+    if r["k"] == "lab" and resolve_label(r["label"])["k"] != "lit":
+        return "a field name"
+    return show(t, nm)
+
 def describe_failure(st, ctx, actual, expected, err, flowing):
     """The message and notes for a failure to make `actual` and `expected`
     the same type (flowing: to use actual where expected is wanted)."""
     nm = new_namer(False, st.get("contagious", False))
-    a = show(actual, nm)
-    e = show(expected, nm)
+    a = _show_failed(actual, nm)
+    e = _show_failed(expected, nm)
     role = ctx.get("role") or "type mismatch"
     notes = list(err["notes"])
     if "field" in err:
@@ -118,12 +127,13 @@ def describe_failure(st, ctx, actual, expected, err, flowing):
         msg = role + ": expected " + e + ", got " + a
     else:
         msg = role + ": " + a + " vs " + e
-    ia = show(err["a"], nm)
-    ib = show(err["b"], nm)
+    ia = _show_failed(err["a"], nm)
+    ib = _show_failed(err["b"], nm)
     if err["msg"] != None:
         msg += ": " + err["msg"]
     elif ia != a or ib != e:
         msg += " (" + ia + " vs " + ib + ")"
+    msg += ctx.get("hint") or ""
     notes += _origin_note(ctx, err["b"], "is expected because of this" if flowing else "comes from here", ib)
     for n in _origin_note(ctx, err["a"], "comes from here", ia):
         if n["file"] != ctx["file"] or n["pos"][0] != ctx["pos"][0]:
@@ -462,7 +472,9 @@ def unify(st, a0, b0, ctx):
         l = resolve_label(a["label"] if ak == "lab" else b["label"])
         if l["k"] == "lit":
             return None  # a field name is a string
-        return failure(a0, b0, "any string is not a field name: a string literal is needed")
+        return failure(a0, b0, "a field name must be a string literal, so that it can be checked against the struct's " +
+                               "fields; to take a name computed, annotate the parameter as str in a .reytx, and the struct " +
+                               "too, with its type (def get(r: struct[x: int, y: int], m: str) -> int)")
     if ak == "rec" and bk == "rec":
         return unify_rows(st, a["row"], b["row"], ctx)
     if ak == "fn" and bk == "fn":
@@ -1141,6 +1153,17 @@ def add_pred(st, p, ctx):
     dispatch(st, s, p, ctx)
     st["outer"] = outer
 
+def _number_hint(p):
+    """For constraint among p, int or float that a def's operator asked
+    of what it is given: how to write the def for other types too."""
+    role = p["ctx"].get("role") or ""
+    op = role.partition("operand of ")[2]
+    if not p.get("inst") or op not in BINOP_NAMES or p["op"] != ["int", "float"]:
+        return ""
+    return ("; the def takes it to be a number, as an operand of " + op + ": if it is meant for other types too, " +
+            "annotate the def in a .reytx with a type parameter bounded by the operator, " + BINOP_NAMES[op] +
+            "[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)")
+
 def _pred_error(st, p, ctx, msg):
     """A constraint failed while checking ctx."""
     notes = []
@@ -1485,7 +1508,8 @@ def dispatch(st, s, p, ctx):
             _pred_error(st, p, ctx, show(s) + " values cannot be ordered with < or >")
     elif k == "among":
         if name not in p["op"]:
-            _pred_error(st, p, ctx, "expected " + " or ".join(p["op"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else ""))
+            _pred_error(st, p, ctx, "expected " + " or ".join(p["op"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else "") +
+                                    ("" if name in ("opt", "None") else _number_hint(p)))
     elif k == "hasattr":
         t = attr_type(st, s, p["op"], pctx, _level_of(args[0]))
         _check(st, p, ctx, args[0], t, None, False)

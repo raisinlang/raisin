@@ -1,0 +1,19 @@
+tests/types/err_mutation_hints.rey:24:5: error: reactive variable 'a' may mutate a collection that existed before it was computed: from_unknown() is called here
+   24 | a : from_unknown(make, n)
+      |     ^
+tests/types/err_mutation_hints.rey:8:7: note: xs.append() mutates a value from an unknown source (what a call of a function it can't follow returns: a collection that may have existed before; to change one of its own, copy it first, with list(...), dict(...) or set(...))
+    8 |     xs.append(n)
+      |       ^
+tests/types/err_mutation_hints.rey:25:5: error: reactive variable 'b' may mutate a collection that existed before it was computed: rebound() is called here
+   25 | b : rebound(n)
+      |     ^
+tests/types/err_mutation_hints.rey:16:7: note: xs.append() mutates global variable 'log' ('xs' is assigned more than once, and the analysis doesn't tell its values apart: if this one is a collection of its own, give it a name of its own)
+   16 |     xs.append(n)
+      |       ^
+tests/types/err_mutation_hints.rey:26:5: error: reactive variable 'c' may mutate a collection that existed before it was computed: get() is called with global variable 'pt' as its parameter 'r', which it mutates
+   26 | c : get(pt, "x" if n else "y")
+      |     ^
+tests/types/err_mutation_hints.rey:20:12: note: getattr(r, ...), which may be a method that mutates its receiver, mutates parameter 'r' (its type isn't known to be a struct, whose fields getattr would give: if it is one, say so with a .reytx annotation, e.g. struct[x: int, y: int])
+   20 |     return getattr(r, m)       # r: Any (err_mutation_hints.reytx); a struct would do
+      |            ^
+3 type errors in tests/types/err_mutation_hints.rey
