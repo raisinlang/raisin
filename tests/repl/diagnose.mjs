@@ -77,7 +77,7 @@ await session.feed("");
 await session.feed(".reset");
 for (const l of ["a replace on replace_request, execution_report:", "\tnew: True", "\tclordid: replace_request.clordid",
   "\tquantity: replace_request.quantity", "\tacked: (replace.clordid == execution_report.clordid) ?? False", "",
-  "an order on new, replace, execution:", "\tnew: True", "\tquantity: replace.quantity if (replace.acked ?? False) else new.quantity",
+  "an order on new, replace, execution:", "\tnew: True", "\tquantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity",
   "\tfilled_quantity: order.filled_quantity + (execution.quantity ?? 0)", ""]) await session.feed(l);
 await session.feed("replace_request:");
 assert.deepEqual((await marks('\tclordid:"123"')).map((m) => m[1]), ["replace_request"]);

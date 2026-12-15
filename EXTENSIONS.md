@@ -293,15 +293,15 @@ standard input.
   side: value`. So
 
       an order:
-          *f: replace.f if (replace.acked ?? False) else new.f
+          *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
           side: new.side
 
   with replace's fields clordid, quantity, acked and new's clordid,
   quantity, side, is
 
       an order:
-          clordid: replace.clordid if (replace.acked ?? False) else new.clordid
-          quantity: replace.quantity if (replace.acked ?? False) else new.quantity
+          clordid: replace.clordid if replace is not None and replace.acked else new.clordid if new is not None else clordid
+          quantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity
           side: new.side
 
   and `*f: f ?? new.f` sets each of new's fields once. The fields are
@@ -2084,14 +2084,15 @@ types (but see None below) and no classes; types are structural.
   each event is one trigger firing, so where one of two triggers didn't
   fire the other did: `card.amount if card is not None else
   bank.amount` needs nothing more. Reading through a trigger that may
-  not have fired, untested, is allowed: it is None, and a field that is
-  None only because of it keeps its value (`replace.quantity if
-  (replace.acked ?? False) else new.quantity`). (The checker can make it
-  an error, UNFIRED_READ_IS_ERROR: "mouse may not have fired in this
-  update: test `mouse is not None` before reading it", in a relation's
-  block, but for a trigger that fired for every event that recomputes
-  the field: the only trigger, and a field reading one trigger and no
-  other field, such as `x0: press.x`; and not inside `??`. It is off.)
+  not have fired, untested, is an error: "mouse may not have fired in
+  this update: test `mouse is not None` before reading it", in a
+  relation's block, but for a trigger that fired for every event that
+  recomputes the field (the only trigger, and a field reading one
+  trigger and no other field, such as `x0: press.x`), and not inside
+  `??`. To keep a field's value when no trigger it wants fired, say so:
+  `replace.quantity if replace is not None and replace.acked else
+  new.quantity if new is not None else quantity`. (UNFIRED_READ_IS_ERROR
+  turns the error off.)
   Code:
   typecheck/infer.rey (`_unfired`, `_unfired_read`, `_other_fired`,
   `_alone_trigger`; `_cond_narrow`, `_narrowable`).

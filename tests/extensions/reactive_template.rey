@@ -20,7 +20,7 @@ replace:
 
 # clordid and quantity (replace and new have both); side is the block's own
 order:
-    *f: replace.f if (replace.acked ?? False) else new.f
+    *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
     side: new.side
 
 # a bare f is the block's own field: here, each field is set once

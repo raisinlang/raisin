@@ -530,7 +530,7 @@ fields the block defines itself. A line can list the names instead:
 ordinary fields.
 
     an order:
-        *f: replace.f if (replace.acked ?? False) else new.f
+        *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
         side: new.side
 
 #### Id fields
