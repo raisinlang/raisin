@@ -1,14 +1,5 @@
 # Types inferred from forms_template.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in forms_template.reytx instead.
-# tests/types/forms_template.rey:7:25: warning: ?? hides that card may not have fired in this update: test `card is not None` instead
-#     7 |     id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
-#       |                         ^
-# tests/types/forms_template.rey:8:13: warning: ?? hides that card may not have fired in this update: test `card is not None` instead
-#     8 |     *field: card.field ?? bank.field
-#       |             ^
-# tests/types/forms_template.rey:9:14: warning: ?? hides that card may not have fired in this update: test `card is not None` instead
-#     9 |     account: card.number ?? bank.iban
-#       |              ^
 
 payment: list[struct[id: str, amount: float, time: str, account: str]]
 payment_error: list[struct[id: int, payment_id: int | None, trigger: str, field: str, value: None]]

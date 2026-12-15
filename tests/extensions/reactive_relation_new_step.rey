@@ -10,8 +10,8 @@ tick : 0
 limit : 10
 
 a counter on start, tick:
-    n: start.n ?? (counter.n + tick)
-    new: (start.n ?? -1) >= 0
+    n: start.n if start is not None else counter.n + tick
+    new: start is not None and start.n >= 0
     del: counter.n >= limit
 
 a mark on counter:

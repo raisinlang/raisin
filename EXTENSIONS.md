@@ -394,8 +394,9 @@ standard input.
     made (a page that wants the user's name now looks it up in `user`).
     In the member an event makes or updates, its
     trigger reads as the event (a relation trigger as its member that
-    fired), and the other triggers as unfired (None, so `??` says what
-    to do), even one that fired in the same update for other members.
+    fired), and the other triggers as unfired (None, so `t is not None`
+    says which fired), even one that fired in the same update for other
+    members.
   - Keys: a relation x's members are keyed by their field `id`, x's
     implicit id field (as a lone struct block's implicit key is); outside
     x, x's key is called `x_id`, so `order_id` names an order. An event
@@ -453,16 +454,16 @@ standard input.
     trigger. So
 
         an account on open, deposit:
-            id number: open.number ?? deposit.number
-            balance: balance + (deposit.amount ?? 0)
+            id number: open.number if open is not None else deposit.number
+            balance: balance + (deposit.amount if deposit is not None else 0)
             new: open is not None
 
     makes an account only when one is opened (`open` didn't fire for a
     deposit: None): a deposit to a number that has none fails. And
 
         a char on arrival, tick:
-            kind: arrival.kind ?? turn(char, [c for c in char])
-            body: arrival.body ?? step(char, tick.n ?? 0)
+            kind: arrival.kind if arrival is not None else turn(char, [c for c in char])
+            body: arrival.body if arrival is not None else step(char, tick.n)
             new: arrival is not None
             del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES
 
@@ -482,15 +483,15 @@ standard input.
     comma is an error) that narrows the events that update the relation:
     for each event, after its key is found, cond is evaluated with the
     trigger as its value (a relation trigger as its member that fired),
-    the other triggers unfired (None, so `??` says what to do), and the
-    relation's name (and the block's fields by name) the member the event
-    would update (the identity for a new one). When cond isn't True the
+    the other triggers unfired (None, so `t is not None` says which
+    fired), and the relation's name (and the block's fields by name) the
+    member the event would update (the identity for a new one). When cond isn't True the
     event does nothing. A condition doesn't choose members, which keys
     and id fields do; it doesn't need `on`.
 
-        a stock on item, sale if (sale.minprice ?? -1) < (price.amount ?? 0):
-            id name: item.name ?? sale.name
-            total: stock.total + (item.qty ?? 0) - (sale.qty ?? 0)
+        a stock on item, sale if sale is None or sale.minprice < (price.amount ?? 0):
+            id name: item.name if item is not None else sale.name
+            total: stock.total + (item.qty if item is not None else 0) - (sale.qty if sale is not None else 0)
 
     An item makes or updates the stock with its name, a sale updates it
     if the price is high enough. Tests:
@@ -574,8 +575,8 @@ standard input.
 
         an order on request, fill:
             id id: request.id
-            qty: request.qty ?? order.qty
-            executed: order.executed + (fill.qty ?? 0)
+            qty: request.qty if request is not None else order.qty
+            executed: order.executed + (fill.qty if fill is not None else 0)
         a shipment on fill:
             id order_id: fill.order_id
             of: order.qty
@@ -975,9 +976,9 @@ standard input.
     provenance: `("absent", t, file, line, col)`). So does a relation
     trigger, in a member made or recomputed for another trigger's event
     (and in the block's id fields, which find the member), rather than
-    its member for this one: `a payment on card, bank:` with `*field: card.field ??
-    bank.field` takes the fields of whichever fired (test:
-    tests/extensions/reactive_on_relations.rey). If expr is None only
+    its member for this one: `a payment on card, bank:` with `*field:
+    card.field if card is not None else bank.field` takes the fields of
+    whichever fired (test: tests/extensions/reactive_on_relations.rey). If expr is None only
     because of that, x keeps its value and doesn't count as changed; in a
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
@@ -2844,9 +2845,9 @@ reads no other becomes a line of the program's standard input.
   template can read it without listing them (see "Field templates"):
 
       a payment on card, bank:                  # card.html posts to /card, bank.html to /bank
-          id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
-          *field: card.field ?? bank.field      # amount, time: what both forms send
-          account: card.number ?? bank.iban
+          id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
+          *field: card.field if card is not None else bank.field   # amount, time: what both forms send
+          account: card.number if card is not None else bank.iban
 
   raisinserve lists them in its copy of the program (`*field in amount,
   time:`), and the type checker (`--forms`) expands the template the same

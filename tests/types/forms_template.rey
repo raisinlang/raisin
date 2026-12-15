@@ -4,6 +4,6 @@
 # *field is a field for each the two have in common (amount, time).
 
 a payment on card, bank:
-    id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
-    *field: card.field ?? bank.field
-    account: card.number ?? bank.iban
+    id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
+    *field: card.field if card is not None else bank.field
+    account: card.number if card is not None else bank.iban

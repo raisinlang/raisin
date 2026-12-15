@@ -23,7 +23,7 @@
 method : "card"    # which form the page shows (one for everyone)
 
 a payment on card, bank:
-    id id: ("card-%d" % card.id) ?? ("bank-%d" % bank.id)
-    *field: card.field ?? bank.field
-    account: card.number ?? bank.iban
-    reference: bank.reference ?? "-"
+    id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
+    *field: card.field if card is not None else bank.field
+    account: card.number if card is not None else bank.iban
+    reference: bank.reference if bank is not None else "-"

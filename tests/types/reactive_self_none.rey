@@ -10,11 +10,11 @@ replace:
 	price: 0.
 	acked: False
 
-an order on new, replace if (clordid == replace.clordid) ?? False:
-	new: (new.clordid ?? "") != ""
-	acked: replace.acked ?? False
-	clordid: new.clordid ?? clordid
-	price: (replace.price if acked else new.price ?? price) ?? None
+an order on new, replace if replace is not None and ((clordid == replace.clordid) ?? False):
+	new: new is not None and new.clordid != ""
+	acked: replace is not None and replace.acked
+	clordid: new.clordid if new is not None else clordid
+	price: (replace.price if replace is not None and acked else new.price if new is not None else price) ?? None
 
 a quote:
 	new: True

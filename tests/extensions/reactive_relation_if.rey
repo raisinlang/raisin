@@ -17,11 +17,11 @@ sale:                          # an event: a sale from the stock of a name
     minprice: 0
 
 # a sale only if the price is above its minimum (an item: always)
-a stock on item, sale if (sale.minprice ?? -1) < (price.amount ?? 0):
-    id name: item.name ?? sale.name
-    id sku: item.sku ?? stock.sku
-    total: stock.total + (item.qty ?? 0) - (sale.qty ?? 0)
+a stock on item, sale if sale is None or sale.minprice < (price.amount ?? 0):
+    id name: item.name if item is not None else sale.name
+    id sku: item.sku if item is not None else stock.sku
+    total: stock.total + (item.qty if item is not None else 0) - (sale.qty if sale is not None else 0)
     value: total * (price.amount ?? 0)
-    new: (item.qty ?? 0) > 0
+    new: item is not None and item.qty > 0
 
 print("stock", [(s.name, s.total, s.value) for s in stock], "errors", [(e.field, e.trigger) for e in stock_error])
