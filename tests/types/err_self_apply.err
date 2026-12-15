@@ -1,0 +1,7 @@
+tests/types/err_self_apply.rey:9:12: error: call of again(): _ vs (list[_], _, _) -> _: the type would contain itself, through a function's: a function that is given itself (f(f), or in a struct or a list that it is given) can't be typed; call it by its name instead (which needs --recursion)
+    9 |     return again([x], k - 1, again)
+      |            ^
+tests/types/err_self_apply.rey:12:15: error: call of .step(): _ vs (struct[step: _, ...], _) -> _: the type would contain itself, through a function's: a function that is given itself (f(f), or in a struct or a list that it is given) can't be typed; call it by its name instead (which needs --recursion)
+   12 |     return obj.step(obj, n)    # in a struct it is given
+      |               ^
+2 type errors in tests/types/err_self_apply.rey
