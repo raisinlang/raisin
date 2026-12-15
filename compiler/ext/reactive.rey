@@ -713,6 +713,9 @@ def transform(cg, mc):
         r = reactive[name]
         reactive[ename] = {"kind": "reactive", "name": ename, "relation": True, "pos": r["pos"], "value": {"args": []}}
         relations[ename] = True
+    # what dir() at top level lists besides the module's globals (ext/dir.rey):
+    # each name is bound once its entry in %reactive is there
+    main["reactive_names"] = sorted(reactive)
 
     # nothing else may bind a reactive variable at top level
     for n in bound:
@@ -723,7 +726,7 @@ def transform(cg, mc):
                 _err(main, r["pos"], "cannot define reactive variable " + n + ": " + n + " is already bound")
             _err(main, bound[n], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
 
-    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": []}
+    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": own.get("dir") == None}
     defined = {}
     first = stmts[0]["pos"]
     out = [
@@ -977,6 +980,8 @@ def transform(cg, mc):
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
         elif k == "expr":
+            if cx["dir"]:
+                _dir_of_relations(cx, s["x"])
             deps, _ = _top_uses(cx, defined, s["x"], observer = True)
             required = []
             out.append(s)
@@ -1624,6 +1629,31 @@ def _mentions(x, name):
     if t == "list" or t == "tuple":
         return any([_mentions(v, name) for v in x])
     return False
+
+def _dir_of_relations(cx, e):
+    """In an observer (a top-level expression statement), where a relation
+    reads as its list of members: `dir(x)`, x a relation and dir the
+    builtin, becomes %prelude._r_dir(x), which is [] as for a tuple, not
+    the list's methods (x is still read, so the observer runs when it
+    changes). Not through a value (`m = x` then `dir(m)`), and not inside a
+    lambda (which may bind dir)."""
+    todo = [e]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        x = todo.pop()
+        t = type(x)
+        if t == "list" or t == "tuple":
+            todo.extend(x)
+            continue
+        if t != "dict" or x.get("kind") == "lambda":
+            continue
+        if x.get("kind") == "call" and not x.get("gen", False):
+            fn, args = x["fn"], x["args"]
+            if (fn["kind"] == "name" and fn["id"] == "dir" and len(args) == 1 and args[0]["name"] == None and
+                args[0]["star"] == "" and args[0]["value"]["kind"] == "name" and cx["relations"].get(args[0]["value"]["id"], False)):
+                x["fn"] = _name("%prelude._r_dir", fn["pos"])
+        todo.extend([v for k, v in x.items() if k != "pos"])
 
 def _call(fn, args, posn):
     # (each argument gets its own column: codegen used to tell a call's
@@ -3387,6 +3417,12 @@ def _r_read(values, state, name, reader, file, line, col):
     if _is_unset(v):
         return _n_tag(None, "relation", name, file, line, col)
     return v
+
+def _r_dir(members):
+    """dir(x) for a relation x read as its list of members: [], as for a
+    tuple (its members are changed only by updates, so no list method
+    applies; _dir_of_relations)."""
+    return []
 
 def _r_relation(values, name):
     """Relation name, empty."""

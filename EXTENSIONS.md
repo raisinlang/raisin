@@ -45,7 +45,12 @@ as in Python.
 - In a function: parameters, locals already assigned, and captured
   variables (those the function or its inner functions use) that are
   bound. At top level: the module's globals, defs and loaded names bound
-  so far (a loaded module's `_private` names included). Inside a
+  so far (a loaded module's `_private` names included), and in the main
+  file the reactive variables and relations defined so far, each with its
+  relation of errors (`x` and `x_error`; an implicit relation from the
+  start). Names the compiler or the REPL makes up never are: the
+  runtime's `%` variables, and the REPL's `_shown<n>_<x>` and
+  `_shown<n>_<x>_set`, which echo a reactive variable's new values. Inside a
   comprehension, its variables too (after the first iterable, as Python
   >= 3.12); they don't outlive it. Builtins are never listed.
 - Code: compiler/ext/dir.rey (hooks direct_call and dynamic_call).
@@ -63,7 +68,15 @@ as in Python.
   arguments, so a builtin can't call dir on your behalf.
 - In the REPL, `_` is a module variable, so it shows up once an
   expression has been entered (Python keeps it in builtins).
-- Tests: tests/extensions/dir_scope.rey (+ modules/dir_mod.rey).
+- `dir(x)` of a relation x, in an observer (where x reads as its list of
+  members), is `[]`, as for a tuple: its members change only by updates,
+  so no list method applies. Only a direct call naming the relation (not
+  `m = x` then `dir(m)`); inside a definition, where x stands for its
+  current member, `dir(x)` lists that member's fields, as for any struct.
+  Code: ext/reactive.rey (`_dir_of_relations`, `_r_dir`).
+- Tests: tests/extensions/dir_scope.rey (+ modules/dir_mod.rey),
+  dir_reactive.rey (reactive variables and relations), and dir() in
+  tests/repl/session.in.
   dir_scope.out agrees with CPython 3.13 except that CPython also lists
   `__builtins__` at top level, and a top-level comprehension there sees
   only its own variables (CPython inlines comprehensions only inside
@@ -1376,7 +1389,7 @@ standard input.
   with `--globalreassign`.
 - Not covered: dependency cycles (impossible as written, since a variable
   must be defined before it is read); reactive variables in loaded
-  modules; dir() at top level doesn't list reactive variables; a loop or
+  modules; a loop or
   comprehension cut short by an error in an update leaves its list or
   dict marked as being iterated (as test_catch does), so later mutations
   of it fail.
