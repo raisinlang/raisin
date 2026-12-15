@@ -6,19 +6,18 @@ Also: an attempt to make programming better overall! Features on top of Starlark
 * first class reactivity
 * full type inference with row polymorphism
 * type safe contagious None with provenance
-* unambiguous operator precedence
 * transparent persistence and event sourcing
 * a light django-esque web framework
 
 The web repl has amenities:
 * local storage for persistence
-* tab completion
-* you can change code on previous lines
+* tab completion and type checking
+* previous lines can be edited
 
 Still working on documentation written by humans for humans:
 
 * [INTRODUCTION](INTRODUCTION.md)
-* [SPEC](SPEC.md): raisin's differences from Starlark
+* [SPECIFICATION](SPECIFICATION.md): raisin's differences from Starlark
 
 See the bottom of the page for links to generated documentation.
 

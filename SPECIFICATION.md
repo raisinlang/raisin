@@ -1,10 +1,10 @@
 # Raisin specification
 
-Raisin is a dialect of Python with some large design differences intended
+Raisin is a dialect of Python with a couple of large design differences, intended
 to make it even better for general high level general programming.
-Since it builds on top of the <a href=https://starlark-lang.org/>Starlark</a> dialect,
-this document only describes differences from
-<a href=https://starlark-lang.org/spec.html>the starlark specification</a>.
+It builds on top of the <a href=https://starlark-lang.org/>Starlark</a> dialect,
+and this document only describes differences from
+<a href=https://starlark-lang.org/spec.html>the Starlark specification</a>.
 A program compiled with `--starlarkcompat`
 (see [Dialects and options](#dialects-and-options)) means exactly what
 it means in starlark-go. Any other difference from starlark-go in such a
@@ -12,9 +12,8 @@ program is a bug, unless it is listed in
 [Appendix B](#appendix-b-implementation-limits).
 
 This page is the specification, maintained by human beings.
-[EXTENSIONS.md](EXTENSIONS.md) has the full account of how the language was build by AI,
-and a lot more detail. Where the two disagree, generally the language should
-be fixed to conform to this page.
+[EXTENSIONS.md](EXTENSIONS.md) has the full account of how the language was built by AI,
+and a lot more detail. Where the two disagree, this page is authoritative.
 
 ## Contents
 
@@ -84,24 +83,14 @@ journal of events.
 
 ## Dialects and options
 
-starlark-go has dialect options, and so does raisin, under the same
-defaults. Without options, a program may not rebind a top-level name, may
-not use `while`, may not put `if`, `for` or `while` at top level, and may
-not recurse. Three flags lift these limits:
+starlark-go has dialect options, and so does raisin.
 
 | option | effect |
 | --- | --- |
 | `--globalreassign` | starlark-go's `AllowGlobalReassign`: rebinding globals, `while`, top-level control flow. A reactive variable may then be redefined (see [Redefinition](#redefinition)). |
 | `--globalredefine` | `--globalreassign`, and a top-level `def` may be bound again. starlark-go has no such option. |
 | `--recursion` | starlark-go's `Recursion`. Without it, a cycle of statically known calls is a **compile-time** error ("function f called recursively"), not a run-time one. |
-
-One more option turns two of the extensions off:
-
-| option | effect |
-| --- | --- |
 | `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect, and any at the top level](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
-
-Contagious None is on in every program that isn't compiled with `--starlarkcompat`.
 
 An option applies to the whole program: the main file and every module it loads.
 
@@ -155,33 +144,35 @@ The types are Starlark's. Unless the program is compiled with
 ### Operator precedence
 
 Raisin parses expressions with Starlark's grammar and precedence,
-but then rejects expressions whose precedence is not obvious.
+and raises a compile-time error when it isn't obvious which terms should
+be evaluated first.
 
-Precedence is obvious with any of:
-* grouping using parentheses and their ilk, or
-* an operator binding more tightly than a neighborind operator, or
-* operators that chain, and bind equally tightly,
-in which case the terms evaluate left to right.
+Evaluation order is obvious when either:
+* an operator binds more tightly than a neighboring other operator, or
+* a "chaining" operator repeats, in which case its terms evaluate left to right.
 
 The only operators that chain in raisin are:
-* `+` and `-` with each other,
-* and each of these only with itself: `or` `and` `*` `&` `|`, `^`, `??`
+* each of these chains only with itself: `or` `and` `*` `&` `|`, `^`, `??`
+* `+` and `-` chain with themselves and each other,
 
 There are only a handful of rules for operators that bind more tightly than others,
-and those are **not transitive**. That is, if X binds more tightly than Y,
-and Y more tightly than Z, that does not mean X binds more tightly Z.
+and those rules are **not necessarily transitive**. That is, if X binds more tightly than Y,
+and Y more tightly than Z, that does **not** mean that X binds more tightly Z.
 
-These are the only relative precedence rules:
-* `*` `/` `//` `%` are higher precedence than `+` `-`; all are higher than comparison operators
-* `not` is higher precedence than `and`; both are higher than `or`
-* comparison operators are higher precedence than `and` `or`
-* `&` `>>` `<<` are higher precedence than `|` `^`
+These are the relative precedence rules, transitive only within each line:
+<table>
+<tr><th colspan=2>tighest binding</th><th colspan=2>loosest binding</th></tr>
+<tr><td>`*` `/` `//` `%`</td><td>`+` `-`</td><td colspan=2>comparison operators</td></tr>
+<tr><td colspan=2>comparison operators</td><td colspan=2>`and` `or`</td></tr>
+<tr><td>`not`</td><td>`and`</td><td colspan=2>`or`</td></tr>
+<tr><td>`~`</td><td>`>>` `<<`</td><td>`&`</td><td>`|` `^`</td></tr>
+</table>
 
 * the comparison operators: `==` `!=` `<` `>` `<=` `>=` `in` `not in` `is` `is not`
 
 Examples:
     a + b * c          # ok: mul binds more tightly than add
-    a - b + c          # ok: add chains with itself, from the left
+    a - b + c          # ok: + and - chain
     x + 1 < y          # ok
     a == b and c       # ok
     not a and b or c   # ok
@@ -730,8 +721,6 @@ rest of the list. The `*` must be the whole value, and the definition
 must read a reactive variable.
 
 ### Components
-
-This feature is expected to change.
 
     def dragging(press, mouse):
         return:
