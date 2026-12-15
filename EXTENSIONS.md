@@ -2037,7 +2037,8 @@ every call are checked against that. A mistake such as `column(stock,
 
 ### The type system
 
-Hindley-Milner inference (unification, let-polymorphism for `def`s), with
+Hindley-Milner inference (unification, let-polymorphism for `def`s and
+lambdas assigned to a name), with
 the record calculus of Adam Paszke and Ningning Xie, "Infix-Extensible
 Record Types for Tabular Data" (TyDe '23), for structs; Max Bernstein's
 "Adding row polymorphism to Damas-Hindley-Milner" is a gentler
@@ -2385,8 +2386,16 @@ types (but see None below) and no classes; types are structural.
 - **Polymorphism**: a `def`'s type is generalized over what its body
   doesn't fix, and each use gets its own copy (`identity`, `first`).
   Defs may be used before they are defined and may be recursive; defs
-  that call each other in a cycle are generalized together. Only defs are
-  polymorphic: a lambda or a variable has one type.
+  that call each other in a cycle are generalized together. A variable
+  that a lambda is assigned is polymorphic too, as the def it could be,
+  if that assignment is the only way its scope binds it (no other
+  assignment, loop or load), is not inside an `if`, `for` or `while`,
+  and the lambda's parameters have no default values (a default is
+  evaluated once, and shared by all calls): `ident = lambda x: x` is
+  `ident: [T](x: T) -> T`, so `(ident(1), ident("s"))` is a `tuple[int,
+  str]`. A use before the assignment (in a def inferred first, or a
+  recursive lambda) keeps it to one type. Any other variable, and a
+  lambda that isn't assigned this way, has one type.
 - **Bounds**: operators and builtins work on several types (`+` on
   numbers, strings, lists, tuples, structs; `len`; `for`; `x[i]`; `in`).
   Where a def uses one on a value whose type is otherwise free, that
@@ -2494,6 +2503,7 @@ checker's output can be pasted into (or used as) a `.reytx` file.
 Comments, strings and indentation are Starlark's.
 
     name: type                                  # a variable
+    name: [T](x: T) -> T                        # one a lambda is assigned
     def name[params](a: type, b: type = ..., *args: type, **kw: type) -> type
     def name(a, b: type):                       # locals and nested defs,
         local: type                             # in the def's block
@@ -2519,6 +2529,9 @@ Comments, strings and indentation are Starlark's.
   the rest of the arguments), and `L: str` (a field name; in `struct[L:
   T]`, a name that is such a parameter is the parameter, and `"L": T` is
   the field called L). Nested defs see the enclosing def's parameters.
+  A variable that a lambda is assigned (as above: once, and bound in no
+  other way) may have type parameters too, in brackets before its type:
+  the lambda is checked against them, as a def's body is.
 - `= ...` marks a parameter that has a default; `: ...` or `: pass` may
   end a def line, as in a stub.
 - In a `.reytx` file everything is optional: declare only some names,

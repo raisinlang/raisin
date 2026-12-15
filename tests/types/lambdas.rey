@@ -1,0 +1,30 @@
+# A variable assigned a lambda once, and bound in no other way, is
+# generalized as a def is: each use gets a fresh copy of its type.
+
+ident = lambda x: x
+both = (ident(1), ident("s"))
+
+inc = lambda x: x + 1
+nums = (inc(1), inc(2.5))
+
+pair = lambda a, b: (a, b)
+p = pair(1, "x")
+
+def local(y):
+    wrap = lambda z: [z]
+    return (wrap(y), wrap("s"))
+
+# not generalized: recursive, assigned twice, or a default value (shared
+# by every call)
+fact = lambda n: 1 if n <= 1 else n * fact(n - 1)
+twice = lambda x: x
+twice = lambda x: x
+withdefault = lambda x, acc = []: acc + [x]
+w = withdefault(1)
+
+# used before the assignment (by a def inferred first): one type
+def early():
+    return later(1)
+
+e = early()
+later = lambda x: x
