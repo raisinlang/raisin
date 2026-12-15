@@ -298,6 +298,7 @@ function statementCode(src, num, names, echoed = new Set(), why = true) {
       // shows it already)
       if (echoed.has(shownName)) continue;
       echoed.add(shownName);
+      // (dir() leaves these names out: compiler/ext/dir.rey, _repl_echo)
       const seen = `_shown${num}_${shownName}`;
       const shown = JSON.stringify(shownName + " = ");
       // (a member of x_error: and where its None started, as a line

@@ -166,6 +166,8 @@ struct(id = 4, name = "baz", qty = 6)
 struct(id = 4, name = "baz", qty = 6)
 big_order = struct(id = 4, product = "baz", size = 6)
 [struct(id = 3, product = "baz", size = 5), struct(id = 4, product = "baz", size = 6)]
+["big_order", "big_order_error", "order", "order_error", "product_request", "product_request_error", "request", "request_error", "response", "response_error"]
+[]
 session cleared
 []
 invoice = struct(id = 1, total = 6)

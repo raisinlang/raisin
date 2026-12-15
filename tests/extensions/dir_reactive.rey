@@ -1,0 +1,36 @@
+# dir() at the top level of a program with reactive variables: they are
+# listed once defined, with their relations of errors (x_error), as the
+# module's globals are; the runtime's own names ("%reactive", ...) never
+# are. And dir() of a relation read as its list of members is [], as
+# for a tuple, not the list's methods. Input: dir_reactive.in.
+limit = 3
+print("start", dir())
+d = dir
+print("by value", d())
+
+price : 10
+print("after price", dir())
+
+an order:
+    id id: request.id
+    qty: request.qty
+
+total : price * 2
+print("after total", dir())
+
+clicks:
+    n: 0
+count on clicks: count + 1
+print("all", dir())
+
+print("dir(order)", dir(order), "members", len(order))
+print("dir(tuple)", dir((1, 2)), "dir(list)", dir([])[:2])
+
+# in a definition, a relation stands for its current member (a struct)
+fields : dir(order) if order else []
+print("member fields", fields ?? "none yet")
+
+def f():
+    return dir()
+
+print("in a function", f())

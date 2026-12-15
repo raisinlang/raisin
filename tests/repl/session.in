@@ -106,6 +106,8 @@ request : struct(id = 3, name = "baz", qty = 2)
 request : struct(id = 3, name = "baz", qty = 5)
 request : struct(id = 4, name = "baz", qty = 6)
 big_order
+dir()
+dir(order)
 .reset
 an invoice:
     id id: purchase.id
