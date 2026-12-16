@@ -723,8 +723,8 @@ def _tolerant(name, a, i):
     if a["star"] != "":
         return False
     if a["name"] != None:
-        return mask & KW != 0
-    return i < 16 and mask & (1 << i) != 0
+        return (mask & KW) != 0
+    return i < 16 and (mask & (1 << i)) != 0
 
 def _args(cg, mc, fc, e):
     """Evaluate e's arguments into locals. Returns (code, the call's

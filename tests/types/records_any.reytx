@@ -1,0 +1,11 @@
+type Token = dict[str, Any]
+type Node = dict[str, Any]
+
+def node(kind: str, tok: Token) -> Node
+def parse(toks: list[Token]) -> list[Node]:
+    out: list[Node]
+def first(toks: list[Token]) -> Token
+def emit(code: list[Any], x, wide)
+def walk(e: Node, out)
+state: dict[str, Any]
+toks: list[Token]

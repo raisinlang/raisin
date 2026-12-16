@@ -1,0 +1,56 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of compiler/parser.rey. The parser's state, tokens and AST nodes
+# are dicts used as records, whose values have several types.
+type Parser = dict[str, Any]
+type Token = dict[str, Any]
+type Node = dict[str, Any]
+
+def peek(p: Parser) -> Token
+def tok(p: Parser)
+def advance(p: Parser) -> Token
+def fail_at(p: Parser, line, col, msg)
+def error_here(p: Parser, msg)
+def error_at(p: Parser, t: Token, msg)
+def consume(p: Parser, kind) -> Token
+def pos(t: Token)
+def node(kind, t: Token) -> Node
+def parse_stmt(p: Parser, out)
+def parse_struct_def(p: Parser, relation, article = ...)
+def starts_relation(p: Parser)
+def _starts_return_on(p: Parser)
+def starts_on_def(p: Parser)
+def parse_on_def(p: Parser)
+def _parse_header_cond(p: Parser, n: Node)
+def starts_guarded_def(p: Parser)
+def parse_guarded_def(p: Parser)
+def _parse_spread(p: Parser, n: Node)
+def _parse_triggers(p: Parser)
+def starts_struct_block(p: Parser, k = ...)
+def parse_struct_block(p: Parser, t: Token, relation = ..., top = ...)
+def _parse_field_template(p: Parser)
+def parse_def(p: Parser)
+def parse_params(p: Parser)
+def parse_if(p: Parser)
+def parse_suite(p: Parser)
+def parse_for_loop_vars(p: Parser)
+def parse_simple_stmt(p: Parser, out, consume_nl)
+def parse_small_stmt(p: Parser)
+def parse_load(p: Parser)
+def parse_ident(p: Parser)
+def parse_expr(p: Parser, in_parens)
+def parse_exprs(p: Parser, elems, allow_trailing_comma)
+def parse_test(p: Parser)
+def parse_test_nocond(p: Parser)
+def parse_lambda(p: Parser, allow_cond)
+def parse_test_prec(p: Parser, prec)
+def parse_binop_expr(p: Parser, prec)
+def parse_primary_with_suffix(p: Parser)
+def parse_slice_suffix(p: Parser, x)
+def parse_args(p: Parser)
+def parse_primary(p: Parser)
+def parse_list(p: Parser)
+def parse_dict(p: Parser)
+def parse_comp_clauses(p: Parser, end):
+    clauses: list[Node]
+def parse_file(src, filename) -> list[Node]:
+    p: Parser

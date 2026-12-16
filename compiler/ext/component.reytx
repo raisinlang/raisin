@@ -1,0 +1,22 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of compiler/ext/component.rey. AST nodes (compiler/parser.rey) are dicts used as
+# records, whose values have several types.
+type Node = dict[str, Any]
+type Pos = tuple[int, int]
+
+def expand_components(stmts: list[Node], known = ...)
+def _is_component(d: Node)
+def _old_form(d: Node, errors: list[tuple[Pos, str]])
+def _component_of(e: Node, comps)
+def _check_body(c: Node, errors: list[tuple[Pos, str]])
+def _no_field_on(c: Node, block: Node, errors: list[tuple[Pos, str]])
+def _no_calls(x: Any, comps, errors: list[tuple[Pos, str]])
+def _bind(c: Node, call: Node, errors: list[tuple[Pos, str]])
+def _instance(s: Node, comps, errors: list[tuple[Pos, str]])
+def _block(call: Node, comps, stack, errors: list[tuple[Pos, str]], posn) -> Node
+def _subst_block(block: Node, env, comps, stack, errors: list[tuple[Pos, str]]):
+    sub: Node
+def _names_in(e: Node):
+    todo: list[Any]
+def _subst(e: Any, env, bound)
+def _copy(x: Any)

@@ -1,17 +1,17 @@
-compiler/codegen.rey: 6174 type errors
-compiler/ext/component.rey: 190 type errors
-compiler/ext/dir.rey: 2480 type errors
-compiler/ext/field_template.rey: 134 type errors
-compiler/ext/none.rey: 4731 type errors
-compiler/ext/reactive.rey: 3486 type errors
-compiler/extensions.rey: 5504 type errors
-compiler/lexer.rey: 44 type errors
-compiler/main.rey: 6175 type errors
-compiler/parser.rey: 184 type errors
-compiler/recursion.rey: 102 type errors
-compiler/resolve.rey: 65 type errors
+compiler/codegen.rey: ok
+compiler/ext/component.rey: ok
+compiler/ext/dir.rey: ok
+compiler/ext/field_template.rey: ok
+compiler/ext/none.rey: ok
+compiler/ext/reactive.rey: ok
+compiler/extensions.rey: ok
+compiler/lexer.rey: ok
+compiler/main.rey: ok
+compiler/parser.rey: ok
+compiler/recursion.rey: ok
+compiler/resolve.rey: ok
 compiler/spell.rey: ok
-examples/demo.rey: 292 type errors
+examples/demo.rey: 262 type errors
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
 examples/grpc/shop.rey: ok
@@ -22,39 +22,39 @@ examples/spa/calendar.rey: ok
 examples/spa/spa.rey: ok
 examples/tasks/tasks.rey: ok
 examples/total.rey: ok
-lib/builtins.rey: 4212 type errors
-lib/dsl.rey: 94 type errors
+lib/builtins.rey: ok
+lib/dsl.rey: ok
 lib/math.rey: ok
 lib/prelude.rey: ok
 lib/proto.rey: ok
-lib/runtime.rey: 2472 type errors
+lib/runtime.rey: ok
 lib/time.rey: ok
 lib/unicode_tables.rey: ok
-lib/wasm.rey: 79 type errors
-partition/partition.rey: 272 type errors
+lib/wasm.rey: ok
+partition/partition.rey: 3 type errors
 serve/admin.rey: ok
-serve/grpc.rey: 917 type errors
-serve/serve.rey: 886 type errors
-template/template.rey: 76 type errors
-template/template_test.rey: 156 type errors
-template/testdata/errors/cycle.rey: 77 type errors
-template/testdata/errors/else_alone.rey: 77 type errors
-template/testdata/errors/endif.rey: 77 type errors
-template/testdata/errors/include_path.rey: 77 type errors
-template/testdata/errors/include_tag.rey: 77 type errors
-template/testdata/errors/inline.rey: 77 type errors
-template/testdata/errors/logic.rey: 77 type errors
-template/testdata/errors/mismatch.rey: 77 type errors
-template/testdata/errors/missing.rey: 77 type errors
-template/testdata/errors/mixed.rey: 77 type errors
-template/testdata/errors/nested_error.rey: 77 type errors
-template/testdata/errors/noclose.rey: 77 type errors
-template/testdata/errors/noclose2.rey: 77 type errors
-template/testdata/errors/nomatch.rey: 77 type errors
-template/testdata/errors/none.rey: 77 type errors
-template/testdata/errors/notlist.rey: 77 type errors
-template/testdata/errors/unclosed.rey: 77 type errors
-template/testdata/errors/undefined.rey: 77 type errors
+serve/grpc.rey: 499 type errors
+serve/serve.rey: 481 type errors
+template/template.rey: 40 type errors
+template/template_test.rey: 119 type errors
+template/testdata/errors/cycle.rey: 41 type errors
+template/testdata/errors/else_alone.rey: 41 type errors
+template/testdata/errors/endif.rey: 41 type errors
+template/testdata/errors/include_path.rey: 41 type errors
+template/testdata/errors/include_tag.rey: 41 type errors
+template/testdata/errors/inline.rey: 41 type errors
+template/testdata/errors/logic.rey: 41 type errors
+template/testdata/errors/mismatch.rey: 41 type errors
+template/testdata/errors/missing.rey: 41 type errors
+template/testdata/errors/mixed.rey: 41 type errors
+template/testdata/errors/nested_error.rey: 41 type errors
+template/testdata/errors/noclose.rey: 41 type errors
+template/testdata/errors/noclose2.rey: 41 type errors
+template/testdata/errors/nomatch.rey: 41 type errors
+template/testdata/errors/none.rey: 41 type errors
+template/testdata/errors/notlist.rey: 41 type errors
+template/testdata/errors/unclosed.rey: 41 type errors
+template/testdata/errors/undefined.rey: 41 type errors
 tests/compile/bigint.rey: ok
 tests/compile/bigint2.rey: 1 type error
 tests/compile/bigrange.rey: ok
@@ -1105,13 +1105,13 @@ tests/frp/c14_player.rey: ok
 tests/grpc/caller.rey: ok
 tests/grpc/quotes.rey: ok
 tests/grpc_refire/refire.rey: ok
-tests/lexer_test.rey: 44 type errors
-tests/parser_test.rey: 185 type errors
+tests/lexer_test.rey: ok
+tests/parser_test.rey: ok
 tests/partition/edge.rey: ok
 tests/partition/shop.rey: ok
 tests/partition/timed.rey: ok
-tests/precedence_test.rey: 212 type errors
-tests/runtime/build.rey: 4268 type errors
+tests/precedence_test.rey: 27 type errors
+tests/runtime/build.rey: ok
 tests/runtime/expect.rey: 13 type errors
 tests/selfhost/frontend_driver.rey: 4 type errors
 tests/selfhost/gen_frontend_test.rey: ok
@@ -1201,18 +1201,18 @@ tests/types/recursion.rey: ok
 tests/types/redefine.rey: ok
 tests/types/rows.rey: ok
 tests/types/self_apply.rey: ok
-tests/types_test.rey: 1443 type errors
+tests/types_test.rey: 1236 type errors
 tests/upstream/assert.star: 13 type errors
-tests/upstream/parse_only.rey: 184 type errors
-tests/wasm_test.rey: 89 type errors
-typecheck/builtins.rey: 1446 type errors
+tests/upstream/parse_only.rey: ok
+tests/wasm_test.rey: 1 type error
+typecheck/builtins.rey: 1239 type errors
 typecheck/facts.rey: 28 type errors
-typecheck/infer.rey: 3629 type errors
-typecheck/main.rey: 3730 type errors
-typecheck/mutation.rey: 336 type errors
-typecheck/nones.rey: 23 type errors
+typecheck/infer.rey: 3140 type errors
+typecheck/main.rey: 3239 type errors
+typecheck/mutation.rey: 270 type errors
+typecheck/nones.rey: 22 type errors
 typecheck/precedence.rey: 26 type errors
 typecheck/proto.rey: 148 type errors
-typecheck/stubs.rey: 1427 type errors
+typecheck/stubs.rey: 1220 type errors
 typecheck/types.rey: 85 type errors
-typecheck/unify.rey: 1104 type errors
+typecheck/unify.rey: 1093 type errors

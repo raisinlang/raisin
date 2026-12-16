@@ -210,6 +210,7 @@ def check_module(st, path, from_ctx = None):
 
     fc = {"scope": scope, "ret": None, "narrow": {}, "mod": mod, "def": None}
     declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, "")
+    _mark_noreturn(st, mod, stmts)
     if st["contagious"]:
         _module_consts(st, scope, stmts)
     # a variable with triggers, or part of a conditional instance, may be
@@ -641,7 +642,65 @@ def _returns(stmts, out):
             _returns(s["body"], out)
 
 def _is_fail(s):
-    return s["kind"] == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name" and s["x"]["fn"]["id"] == "fail"
+    """Is s a statement that never ends: a call of fail(), or of a def that
+    never returns (_mark_noreturn)?"""
+    return s["kind"] == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name" and (s["x"]["fn"]["id"] == "fail" or s["x"].get("noreturn", False))
+
+def _mark_noreturn(st, mod, stmts):
+    """The module's defs that never return, as fail() doesn't (an error
+    helper, `def error_at(p, t, msg): fail(...)`): each has no return
+    statement and its body terminates, a call of fail() or of such a def
+    (of the module's, or loaded) ending each path. mod["noreturn"] names
+    them; each call of one as a statement, in the module's defs, is marked
+    noreturn, which _is_fail takes as a fail(). (Not if the name is bound
+    otherwise too, or is a parameter or local of the def calling it.)"""
+    names = {}
+    binds = {}
+    for s in stmts:
+        if s["kind"] == "load":
+            m = st["modules"].get(path_join(mod["path"], s["module"]))
+            for local, orig in s["names"]:
+                binds[local] = binds.get(local, 0) + 1
+                if m != None and orig in m.get("noreturn", {}):
+                    names[local] = True
+        elif s["kind"] == "def":
+            binds[s["name"]] = binds.get(s["name"], 0) + 1
+        elif s["kind"] == "assign" and s["lhs"]["kind"] == "name":
+            binds[s["lhs"]["id"]] = binds.get(s["lhs"]["id"], 0) + 1
+    defs = [s for s in stmts if s["kind"] == "def" and binds[s["name"]] == 1]
+    for _ in range(len(defs) + 1):
+        more = False
+        for d in defs:
+            if d["name"] in names:
+                continue
+            _mark_calls(d["body"], names, {q["name"]: True for q in d["params"]})
+            out = {}
+            _returns(d["body"], out)
+            if not out and terminates(d["body"]):
+                names[d["name"]] = True
+                more = True
+        if not more:
+            break
+    mod["noreturn"] = {n: True for n in names if binds.get(n, 0) == 1}
+    for d in defs:
+        _mark_calls(d["body"], mod["noreturn"], {q["name"]: True for q in d["params"]})
+
+def _mark_calls(stmts, names, shadow):
+    """Mark the statements of stmts (nested blocks too, not nested defs)
+    that call a def of names (not shadowed) noreturn."""
+    for s in stmts:
+        k = s["kind"]
+        if k == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name":
+            n = s["x"]["fn"]["id"]
+            if n in names and n not in shadow:
+                s["x"]["noreturn"] = True
+        elif k == "assign" and s["lhs"]["kind"] == "name":
+            shadow[s["lhs"]["id"]] = True
+        elif k == "if":
+            _mark_calls(s["body"], names, shadow)
+            _mark_calls(s["else_"], names, shadow)
+        elif k == "for" or k == "while":
+            _mark_calls(s["body"], names, shadow)
 
 def terminates(stmts):
     """Does control never reach the end of the block?"""
@@ -1700,7 +1759,7 @@ def _infer_stmt(st, fc, s):
         if s["value"] == None:
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
-            t = infer_expr(st, fc, s["value"])
+            t = infer_want(st, fc, s["value"], fc["ret"])
         pos = s["value"]["pos"] if s["value"] != None else s["pos"]
         if st["contagious"] and fc["def"] != None and fc["def"].get("outer_ret") != None and is_con(resolve(t), "opt"):
             # a T | None returned by a def whose return type isn't declared:
@@ -1822,6 +1881,96 @@ def _assign_lambda(st, fc, b, s):
     b["type"] = t
     b["scheme"] = True
 
+def _plain_any(t):
+    """Is t an Any that may be anything (not Data, which is checked)?"""
+    return is_con(t, "Any") and "of" not in t
+
+def _has_any(t, depth = 0):
+    """Does t have an Any in it, one that may be anything (not Data), not
+    looking further than a few levels?"""
+    t = resolve(t)
+    if is_con(t, "Any"):
+        return _plain_any(t)
+    if t["k"] != "con" or depth > 4:
+        return False
+    for a in t["args"]:
+        if _has_any(a, depth + 1):
+            return True
+    return False
+
+def infer_want(st, fc, e, want):
+    """The type of e, which goes where a want is wanted (a declared
+    variable, a def's declared result). A list, dict or tuple literal whose
+    elements go where want has an Any (`dict[str, Any]`) is checked element
+    by element against want's elements, rather than its elements against
+    each other: so `{"kind": "name", "line": 1}` can be a `dict[str, Any]`,
+    as the annotation says. Anything else: infer_expr."""
+    k = e["kind"]
+    w = resolve(want)
+    if is_con(w, "opt"):
+        w = resolve(w["args"][0])
+    if k == "cond" and _has_any(w):
+        # (each branch goes there: they needn't agree but where it says)
+        _not_none(st, fc, infer_expr(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
+        yes, no = cond_narrow(st, fc, e["test"])
+        saved = fc["narrow"]
+        fc["narrow"] = _with(fc, yes)
+        flow_report(st, infer_want(st, fc, e["then"], want), want, _ctx(fc, e["then"]["pos"], "a branch of a conditional expression"))
+        fc["narrow"] = _with({"narrow": saved}, no)
+        flow_report(st, infer_want(st, fc, e["else_"], want), want, _ctx(fc, e["else_"]["pos"], "a branch of a conditional expression"))
+        fc["narrow"] = saved
+        return want
+    if k == "binop" and e["op"] == "+" and (_plain_any(w) or (is_con(w, "list") and _has_any(w))):
+        # (a list concatenated: each operand goes there)
+        flow_report(st, infer_want(st, fc, e["x"], want), want, _ctx(fc, e["x"]["pos"], "operand of +"))
+        flow_report(st, infer_want(st, fc, e["y"], want), want, _ctx(fc, e["y"]["pos"], "operand of +"))
+        return want
+    if _plain_any(w) and k in ("list", "dict", "tuple"):
+        # (what goes where anything does: its elements needn't agree)
+        if k == "tuple":
+            return con("tuple", [infer_want(st, fc, x, w) for x in e["elems"]], _ctx(fc, e["pos"], "a tuple"))
+        if k == "list":
+            for x in e["elems"]:
+                infer_want(st, fc, x, w)
+            return con("list", [w], _ctx(fc, e["pos"], "a list"))
+        kt = _fresh(st, fc)
+        first = True
+        for key, val in e["entries"]:
+            k1 = infer_expr(st, fc, key)
+            kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
+            first = False
+            infer_want(st, fc, val, w)
+        return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
+    if k == "list" and is_con(w, "list") and _has_any(w["args"][0]):
+        for x in e["elems"]:
+            flow_report(st, infer_want(st, fc, x, w["args"][0]), w["args"][0], _ctx(fc, x["pos"], "list element"))
+        return con("list", [w["args"][0]], _ctx(fc, e["pos"], "a list"))
+    if k == "dict" and is_con(w, "dict") and _has_any(w["args"][1]):
+        for key, val in e["entries"]:
+            flow_report(st, infer_want(st, fc, key, w["args"][0]), w["args"][0], _ctx(fc, key["pos"], "dict key"))
+            flow_report(st, infer_want(st, fc, val, w["args"][1]), w["args"][1], _ctx(fc, val["pos"], "dict value"))
+        return con("dict", [w["args"][0], w["args"][1]], _ctx(fc, e["pos"], "a dict"))
+    if k == "tuple" and is_con(w, "tuple") and len(w["args"]) == len(e["elems"]) and _has_any(w):
+        return con("tuple", [infer_want(st, fc, x, w["args"][i]) for i, x in enumerate(e["elems"])], _ctx(fc, e["pos"], "a tuple"))
+    return infer_expr(st, fc, e)
+
+def _item_want(st, fc, lhs, rhs):
+    """For `x[k] = rhs`, where x is a variable or an item of one, and rhs a
+    list, dict or tuple literal or a conditional expression: the type of
+    x's values, where it has an Any in it (for infer_want); else None."""
+    if lhs["kind"] != "index" or rhs["kind"] not in ("list", "dict", "tuple", "cond", "binop"):
+        return None
+    x = lhs["x"]
+    for _ in range(8):
+        if x["kind"] != "index" or x["i"]["kind"] not in ("string", "int"):
+            break
+        x = x["x"]
+    if x["kind"] != "name":
+        return None
+    h = resolve(infer_expr(st, fc, lhs["x"]))
+    w = h if _plain_any(h) else h["args"][1] if is_con(h, "dict") else h["args"][0] if is_con(h, "list") else None
+    return w if w != None and _has_any(w) else None
+
 def _infer_assign(st, fc, s):
     op = s["op"]
     lhs = s["lhs"]
@@ -1831,7 +1980,14 @@ def _infer_assign(st, fc, s):
             _assign_lambda(st, fc, b, s)
             return
     if op == "=":
-        t = infer_expr(st, fc, s["rhs"])
+        b = fc["scope"]["vars"].get(lhs["id"]) if lhs["kind"] == "name" else None
+        w = _item_want(st, fc, lhs, s["rhs"])
+        if b != None and b["kind"] == "var" and b.get("declared", False):
+            t = infer_want(st, fc, s["rhs"], b["type"])
+        elif w != None:
+            t = infer_want(st, fc, s["rhs"], w)
+        else:
+            t = infer_expr(st, fc, s["rhs"])
         f = _fact(st, fc, s["rhs"]) if st["contagious"] and lhs["kind"] == "name" else None
         assign_target(st, fc, lhs, t, "assignment", s["rhs"])
         if f != None:
@@ -2657,7 +2813,8 @@ def _sp_dict_update(st, fc, e, h):
     pos_args = [a for a in e["args"] if a["name"] == None]
     if pos_args:
         x = pos_args[0]["value"]
-        t = head(st, infer_expr(st, fc, x))
+        # (a dict literal for a dict whose values may be Any: infer_want)
+        t = head(st, infer_want(st, fc, x, h) if x["kind"] == "dict" and _has_any(h["args"][1]) else infer_expr(st, fc, x))
         ctx = _ctx(fc, x["pos"], "argument of .update()")
         if is_con(t, "dict"):
             _dict_store(st, fc, h, t["args"][0], t["args"][1], ctx)
@@ -3219,7 +3376,8 @@ def infer_call(st, fc, e):
         if f["kind"] == "name":
             f["callee"] = True  # (a def called, not used as a value: lookup)
         ft = infer_expr(st, fc, f)
-    args = [{"name": a["name"], "star": a["star"], "type": infer_expr(st, fc, a["value"]), "pos": a["value"]["pos"], "x": a["value"]} for a in e["args"]]
+    wants = _param_wants(ft, e["args"], _calls_builtin(fc, f, ft))
+    args = [{"name": a["name"], "star": a["star"], "type": infer_want(st, fc, a["value"], wants[i]) if wants[i] != None else infer_expr(st, fc, a["value"]), "pos": a["value"]["pos"], "x": a["value"]} for i, a in enumerate(e["args"])]
     if st["contagious"] and f["kind"] == "name":
         _record_call(st, fc, e)
     maybe = False
@@ -3314,6 +3472,37 @@ def infer_call(st, fc, e):
     if maybe or fails == True or pb_fails:
         t = mk_opt(t)
     return t
+
+def _param_wants(ft, args, builtin):
+    """For each argument of a call of a function of type ft: the type of
+    its parameter, where that has an Any in it and the argument is a list,
+    dict or tuple literal or a conditional expression (for infer_want);
+    else None. (Not a builtin's parameter that is just Any, such as
+    bytes'; its literal's elements must agree, which tells their types.)"""
+    h = resolve(ft)
+    out = [None for a in args]
+    if _plain_any(h):
+        # (a function nothing is known of: its parameters take anything)
+        return [h if a["star"] == "" and a["value"]["kind"] in ("list", "dict", "tuple", "cond") else None for a in args]
+    if h["k"] != "fn":
+        return out
+    ps = [p for p in h["params"] if p["star"] == ""]
+    i = 0
+    for j, a in enumerate(args):
+        if a["star"] != "":
+            continue
+        p = None
+        if a["name"] == None:
+            if i < len(ps) and not ps[i]["kw"]:
+                p = ps[i]
+            i += 1
+        else:
+            for q in ps:
+                if q["name"] == a["name"]:
+                    p = q
+        if p != None and a["value"]["kind"] in ("list", "dict", "tuple", "cond") and _has_any(p["type"]) and not (builtin and is_con(resolve(p["type"]), "Any")):
+            out[j] = p["type"]
+    return out
 
 def _calls_builtin(fc, f, ft):
     """Does call expression f (of type ft) call a builtin function or method

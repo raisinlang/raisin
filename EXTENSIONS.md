@@ -2720,7 +2720,15 @@ types (but see None below) and no classes; types are structural.
   an Any returns Any (`def wrap(x, k)` returning `x` or `wrap([x], k -
   1)` is `-> Any | None`, not a result of whatever type the caller
   likes: tests/types/recursion.rey). Annotate with `Any` (e.g.
-  `dict[str, Any]`) to opt a value out of checking. (With contagious None,
+  `dict[str, Any]`) to opt a value out of checking. Where the type wanted
+  is known and has an `Any` in it (a declared variable or result, a
+  parameter, `x[k] = ...` into a dict or list of `Any`, `d.update({...})`),
+  a list, dict or tuple literal, a conditional `a if c else b` and a `+`
+  are checked against it, each element on its own: `out: list[Any]` takes
+  `out.append([1, "a"])`, `n["kids"] = [a, b] + rest`, and `return x if c
+  else None` for a `dict[str, Any]` result, though `[1, "a"]` alone is an
+  error. An element of an `Any` (iterated, indexed, sliced, a field) is
+  `Any`. (With contagious None,
   an inferred Any may be None, `Any | None`, and one in a `.reytx` file
   isn't: see "Fallible operations". So is what nothing tells the type
   of, shown as `Any | None` in a `.reyt` file, but in a reactive
@@ -2732,6 +2740,13 @@ types (but see None below) and no classes; types are structural.
   it).
 - `load()`ed modules are inferred too, each with its own `.reytx` file if
   it has one; a loaded def is as polymorphic as where it is defined.
+- **Defs that never return**: a top-level def bound once, with no
+  `return`, whose body always ends in `fail()` (or a call of another such
+  def, loaded ones included) counts as `fail()` where it is called as a
+  statement: `def error_at(tok, msg): fail(...)` ends a branch as `fail`
+  does, for narrowing and for what a def returns
+  (tests/types/records_any.rey). Code: `_mark_noreturn` in
+  typecheck/infer.rey.
 - **Protocol buffers**: given the descriptor set the program runs with
   (`node host/typecheck.mjs --descriptor_set=set.binpb prog.rey`, as for
   `host/run.mjs`), the values of the `proto` module have types from the
@@ -3005,8 +3020,10 @@ reads as empty, and the exit status).
 - Union types other than `T | None`, recursive types, and dicts as
   records: a dict has one key type and one value type, so `{"name": "x",
   "qty": 1}` is an error unless annotated `dict[str, Any]` (use a struct).
-  Programs written that way (this compiler is one) need annotations with
-  `Any` to check.
+  Programs written that way need annotations with `Any` to check: the
+  compiler and lib/ do, with `.reytx` files beside each module
+  (compiler/*.reytx, compiler/ext/*.reytx, lib/*.reytx) that type its
+  tokens, nodes and state as `dict[str, Any]`.
 - Flow typing other than for None: `x = int(x)` for a string `x` is an
   error, and `type(x) == "int"` narrows nothing.
 - An accumulator that starts as an int literal and is added floats that
@@ -3034,9 +3051,10 @@ reproduce itself);
 `tests/typecheck_all.sh`: every `.rey` and `.star` file in the repository,
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs), must give its result recorded in
-`tests/typecheck_all.expected`: ok, or its number of errors. (The tools,
-written in plain Starlark, don't type check yet; `--update` records a
-change.)
+`tests/typecheck_all.expected`: ok, or its number of errors. (The
+compiler and lib/ check without errors; the other tools, typecheck/,
+serve/, template/ and partition/, written in plain Starlark, don't
+yet. `--update` records a change.)
 
 ## Serving reactive programs
 

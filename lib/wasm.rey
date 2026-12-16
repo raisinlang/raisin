@@ -88,6 +88,7 @@ def uleb(n):
             out.append(b)
             return out
         out.append(b | 0x80)
+    fail("uleb: %d is too large" % n)
 
 def sleb(n):
     """Signed LEB128 encoding of an int, as a list of bytes."""
@@ -99,6 +100,7 @@ def sleb(n):
             out.append(b)
             return out
         out.append(b | 0x80)
+    fail("sleb: %d is too large" % n)
 
 def _check_range(n, bits, what):
     if bits == 64:

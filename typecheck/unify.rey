@@ -1440,14 +1440,14 @@ def dispatch(st, s, p, ctx):
         _none_free(st, s, p, ctx)
         return
     if name == "Any":
-        # (with contagious None: what comes out of an Any, its elements,
-        # items, slices, methods, is an Any that may be None; of one made
+        # (what comes out of an Any, its elements, items, slices, methods,
+        # is an Any, which with contagious None may be None; of one made
         # from types that may hold a function, one made from them too)
         out = {"iter": 0, "getitem": 1, "slice": 0, "hasattr": 0}.get(k)
         if out != None and resolve(args[out])["k"] == "var":
             if "of" in s:
                 unify(st, args[out], any_of(s["of"], at = pctx), pctx)
-            elif st.get("contagious"):
+            else:
                 unify(st, args[out], T_ANY, pctx)
         return
     if name == "opt" and k in ["among", "ordered"] and st.get("contagious"):

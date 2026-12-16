@@ -1,0 +1,23 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of compiler/lexer.rey. The scanner's state and the tokens are dicts
+# used as records, whose values have several types.
+type State = dict[str, Any]
+type Token = dict[str, Any]
+
+def byte_at(st: State, i)
+def rune_len(st: State, i)
+def is_cont(st: State, i)
+def lex_error(st: State, msg, line, col)
+def here_error(st: State, msg)
+def emit(st: State, kind: str, val: Any, line, col)
+def skip_to(st: State, j)
+def skip_ascii(st: State, j)
+def read_newline(st: State)
+# a string, or for bytes a list of byte values
+def unquote(st: State, quoted: str, raw, is_bytes, triple, line, col) -> Any:
+    out: list[Any]
+def scan_string(st: State, start, raw, is_bytes, line, col)
+def scan_number(st: State)
+def next_token(st: State)
+def lex(src, filename) -> list[Token]:
+    st: State

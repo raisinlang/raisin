@@ -1,0 +1,91 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of compiler/codegen.rey. AST nodes (compiler/parser.rey) and the code
+# generator's state (mc: the compilation and its module, fc: a function)
+# are dicts used as records, whose values have several types; code is
+# lib/dsl.rey's: an instruction, or a list of code.
+type Node = dict[str, Any]
+type Ctx = dict[str, Any]
+type Code = Any
+
+CG: dict[str, Any]
+
+def cerr(mc: Ctx, posn: Any, msg)
+def new_fc(name: str, fscope, has_env) -> Ctx
+def temp(fc: Ctx, typ)
+def lookup(mc: Ctx, fc: Ctx, name, posn: Any, early: list[str] | None = ...)
+def is_builtin(mc: Ctx, name)
+def visible_names(mc: Ctx, fc: Ctx)
+def lookup_module(mc: Ctx, mod: Ctx, name)
+def at(mc: Ctx, posn: Any, builtin = ..., dotpos: Any = ...)
+def callat(mc: Ctx, posn: Any, f, *args) -> Code
+def callbi(mc: Ctx, posn: Any, builtin, f, *args) -> Code
+def callmeth(mc: Ctx, posn: Any, dotpos: Any, method, f, *args) -> Code
+def checked(mc: Ctx, get_code, kind, name, posn: Any) -> Code
+def free_cell(idx)
+def cell_ref(mc: Ctx, fc: Ctx, name, posn: Any)
+def gen(mc: Ctx, fc: Ctx, e: Node)
+def float_const(mc: Ctx, text)
+def gen_name(mc: Ctx, fc: Ctx, e: Node)
+def bparam(name, star = ..., default = ...) -> dict[str, Any]
+def builtin_wrapper(mc: Ctx, name)
+def add_wrapper(mc: Ctx, wname, display: str, params, kind, recv: Any, body)
+def builtin_value(mc: Ctx, name, posn: Any)
+def method_func(mc: Ctx, name)
+def gen_binop(mc: Ctx, fc: Ctx, e: Node)
+def arith_fn(mc: Ctx | None, op_)
+def gen_cond(mc: Ctx, fc: Ctx, e: Node)
+def check_plain_args(mc: Ctx, e: Node, what)
+def has_star_args(e: Node)
+def gen_call(mc: Ctx, fc: Ctx, e: Node, no_obj = ...)
+def gen_method_call(mc: Ctx, fc: Ctx, e: Node, recv: Any):
+    rx: dict[str, Any]
+def gen_bound_call(mc: Ctx, fc: Ctx, e: Node, recv: Any)
+def gen_dynamic_call(mc: Ctx, fc: Ctx, callee, e: Node)
+def gen_sorted(mc: Ctx, fc: Ctx, e: Node)
+def gen_print(mc: Ctx, fc: Ctx, e: Node, name)
+def gen_builtin_call(mc: Ctx, fc: Ctx, name, e: Node)
+def param_slots(params: list[Node]) -> Ctx
+def gen_user_call(mc: Ctx, fc: Ctx, fdef: Node, e: Node, builtin = ...)
+def const_str(s: str)
+def add_sig(mc: Ctx, gname, display, shape, kind = ..., recv: Any = ...)
+def prelude_kind(fdef: Node)
+def gen_function(mc: Ctx, node: Node, wasm_name, has_env, is_lambda)
+def depth_leave(fc: Ctx)
+def first_pos(mc: Ctx, fc: Ctx, node: Node)
+def first_stmt_leaf(mc: Ctx, fc: Ctx, stmts: list[Node])
+def first_leaf(mc: Ctx, fc: Ctx, e: Node)
+def last_leaf(mc: Ctx, fc: Ctx, e: Node)
+def gen_dyn_entry(mc: Ctx, dyn_name, body_name, has_env, nslots, node: Node | None = ...)
+def gen_closure(mc: Ctx, fc: Ctx, node: Node, display: str, params: list[Node])
+def loop_setup(mc: Ctx, fc: Ctx, iter_e, posn: Any)
+def as_i64(mc: Ctx, fc: Ctx, e: Node, posn: Any, param)
+def gen_comp(mc: Ctx, fc: Ctx, e: Node)
+def gen_clauses(mc: Ctx, fc: Ctx, e: Node, i, res)
+def gen_assign(mc: Ctx, fc: Ctx, t, value, posn: Any)
+def gen_block(mc: Ctx, fc: Ctx, stmts: list[Node])
+def gen_stmt(mc: Ctx, fc: Ctx, s: Node)
+def gen_toplevel_def_stmt(mc: Ctx, fc: Ctx, s: Node)
+def aug_fn(aug, mc: Ctx | None = ...)
+def gen_augassign(mc: Ctx, fc: Ctx, s: Node)
+def qualify(mod: Ctx, name)
+def discover(mc: Ctx, path: str, src: str):
+    mod: dict[str, Any]
+def check_effects(mc: Ctx, stmts: list[Node], top = ..., shadowed: dict[str, bool] | None = ...)
+def check_loads(mc: Ctx, stmts: list[Node], within)
+def _bound_besides_defs(stmts: list[Node], out, top)
+def redefined_funcs(stmts: list[Node])
+def declare_module(mc: Ctx, mod: Ctx)
+def compile_module_funcs(mc: Ctx, mod: Ctx)
+def compile_module_init(mc: Ctx, mod: Ctx)
+def new_refs() -> dict[str, Any]
+def collect_refs(x: Any, refs)
+def add_prelude(mc: Ctx):
+    mod: dict[str, Any]
+    def want_refs(node: Any, user)
+def compile_program(src, filename, test = ..., descriptor_set: str | None = ..., globalreassign = ..., repl = ..., recursion = ..., globalredefine = ..., starlarkcompat = ...):
+    mc: Ctx
+def def_key(mc: Ctx, mod: Ctx, name)
+def mod_err(mc: Ctx, mod: Ctx, posn: Any, msg)
+def pos_section(mc: Ctx)
+def debug_section(mc: Ctx)
+def compile(src, filename, test = ..., descriptor_set: str | None = ..., globalreassign = ..., repl = ..., recursion = ..., globalredefine = ..., starlarkcompat = ...)

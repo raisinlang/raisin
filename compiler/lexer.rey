@@ -197,7 +197,10 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
             if v >= 256:
                 o = "%o" % v
                 lex_error(st, "invalid escape sequence \\" + "0" * (3 - len(o)) + o, line, col)
-            out.append(v if is_bytes else chr(v))
+            if is_bytes:
+                out.append(v)
+            else:
+                out.append(chr(v))
             i = j
         elif e == "x":
             if len(rest) < 4:
@@ -208,7 +211,10 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
             if not is_bytes and v > 127:
                 h = hex_text(v, True, 4)
                 lex_error(st, "non-ASCII hex escape " + rest[:4] + " (use \\u" + h + " for the UTF-8 encoding of U+" + h + ")", line, col)
-            out.append(v if is_bytes else chr(v))
+            if is_bytes:
+                out.append(v)
+            else:
+                out.append(chr(v))
             i = k + 4
         elif e == "u" or e == "U":
             sz = 6 if e == "u" else 10

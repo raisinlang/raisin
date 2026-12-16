@@ -194,12 +194,12 @@ def walk_expr(ctx, e, sc):
         elif k == "comp":
             cs = e["scope"]
             first = True
-            for c in e["clauses"]:
-                if c["kind"] == "for":
-                    stack.append((c["iter"], sc if first else cs))
+            for cl in e["clauses"]:
+                if cl["kind"] == "for":
+                    stack.append((cl["iter"], sc if first else cs))
                     first = False
                 else:
-                    stack.append((c["test"], cs))
+                    stack.append((cl["test"], cs))
             if e["comp"] == "dict":
                 stack.append((e["body"][0], cs))
                 stack.append((e["body"][1], cs))

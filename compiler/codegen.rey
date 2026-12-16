@@ -1172,9 +1172,9 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
                 kv.append(argcode[ai])
             out.append(call("rt_dict_from_pairs", arr_fixed("Vals", *kv)))
         else:
-            ai = assigned.get(p["name"])
-            if ai != None:
-                out.append(argcode[ai])
+            given = assigned.get(p["name"])
+            if given != None:
+                out.append(argcode[given])
             elif p["default"] != None:
                 out.append(gget("d_" + fdef["fkey"] + "_" + p["name"]))
             else:
@@ -1699,7 +1699,10 @@ def gen_stmt(mc, fc, s):
         code = [callat(mc, s["pos"], "init" + str(s["mod"]))]
         child = mc["mods"][s["mod"]]
         for local, remote in s.get("rebind", []):
-            kind, x = lookup_module(mc, child, remote)
+            found = lookup_module(mc, child, remote)
+            if found == None:
+                fail("load: no %s in module %d" % (remote, s["mod"]))  # (bound when loaded: can't happen)
+            kind, x = found
             value = gget("fv_" + x) if kind == "func" else gget(x)
             code.append(gset(mc["mod"]["globals"][local], value))
         return code

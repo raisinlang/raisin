@@ -1,0 +1,36 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of compiler/resolve.rey. AST nodes (compiler/parser.rey) and scopes
+# are dicts used as records, whose values have several types.
+type Node = dict[str, Any]
+type Scope = dict[str, Any]
+
+def target_names(t: Node, out)
+def collect_bindings(stmts: list[Node], out)
+def free_names(e: Node, bound, out)
+def called_names(x: Any, out)
+def dotted_names(x: Any, out)
+def resolve_fields(stmts: list[Node], is_builtin)
+def _fields_block(v: Node, path, scopes: list[dict[str,tuple[list[str],bool]]], what, is_builtin, relation, errors)
+def _mark_dot_bases(x: Any, on)
+def _fields_expr(e: Node, scopes: list[dict[str,tuple[list[str],bool]]], what, is_builtin, relation, errors):
+    x: Node
+def read_fields(x: Any, name, out, guarded = ...)
+def new_scope(kind, parent) -> Scope
+def bind(sc: Scope, name, is_param)
+def resolve_ref(sc: Scope, name)
+def resolve_module(stmts: list[Node], filename, reassign = ..., repl = ...)
+def bind_top(sc: Scope, name, posn, kind)
+def check_control(sc: Scope, s: Node, what)
+def module_of(sc: Scope)
+def runs_at_top(sc: Scope)
+def see(sc: Scope, name)
+def rerr(sc: Scope, posn, msg)
+def check_call_args(sc: Scope, e: Node)
+def walk_stmts(stmts: list[Node], sc: Scope)
+def walk_stmt(s: Node, sc: Scope)
+def start_of(e: Node)
+def check_target(sc: Scope, t: Node, augmented)
+def check_params(sc: Scope, params: list[Node])
+def walk_target(t: Node, sc: Scope)
+def walk_function(node: Node, sc: Scope, params: list[Node], body: Any, is_lambda)  # a lambda's body is an expression
+def walk_expr(e: Node, sc: Scope)

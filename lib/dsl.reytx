@@ -1,0 +1,48 @@
+# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
+# infer of lib/dsl.rey. A code fragment (Code) is an instruction (a tuple
+# or a string) or a list of fragments, nested as deep as the code is.
+type Code = Any
+
+def get(x: Any) -> Code
+def set(x: Any, v: Any) -> Code
+def tee(x: Any, v: Any) -> Code
+def gget(g: Any) -> Code
+def gset(g: Any, v: Any) -> Code
+def i32(n: Any) -> Code
+def i64(n: Any) -> Code
+def op(name: Any, *args: Any) -> Code
+def call(f: Any, *args: Any) -> Code
+def ret(*vals: Any) -> Code
+def drop(v: Any) -> Code
+def eqz(v: Any) -> Code
+def inc(x: Any, n: Any = ...) -> Code
+def if_(cond: Any, then: Any, else_: Any = ..., result: Any = ..., label: Any = ...) -> Code:
+    head: Any
+    out: list[Code]
+def select_(cond: Any, a: Any, b: Any, result: Any) -> Code
+def and_(a: Any, b: Any) -> Code
+def or_(a: Any, b: Any) -> Code
+def block(label: Any, body: Any, result: Any = ...) -> Code
+def loop(label: Any, body: Any, result: Any = ...) -> Code
+def br(label: Any) -> Code
+def br_if(label: Any, cond: Any) -> Code
+def while_(cond: Any, body: Any, label: Any = ...) -> Code
+def for_i32(var: Any, start: Any, end: Any, body: Any, label: Any = ...) -> Code
+def unreachable() -> Code
+def new(T: Any, *fields: Any) -> Code
+def field(T: Any, f: Any, obj: Any) -> Code
+def setfield(T: Any, f: Any, obj: Any, v: Any) -> Code
+def arr_new(T: Any, init: Any, n: Any) -> Code
+def arr_new_default(T: Any, n: Any) -> Code
+def arr_fixed(T: Any, *elems: Any) -> Code
+def arr_get(T: Any, a: Any, i: Any) -> Code
+def arr_get_u(T: Any, a: Any, i: Any) -> Code
+def arr_set(T: Any, a: Any, i: Any, v: Any) -> Code
+def arr_len(a: Any) -> Code
+def arr_copy(T: Any, dst: Any, di: Any, src: Any, si: Any, n: Any) -> Code
+def null(ht: Any) -> Code
+def is_null(v: Any) -> Code
+def non_null(v: Any) -> Code
+def ref_eq(a: Any, b: Any) -> Code
+def is_(T: Any, v: Any) -> Code
+def as_(T: Any, v: Any) -> Code
