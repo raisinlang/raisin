@@ -657,7 +657,9 @@ def _type_tested(x, out):
 
 def _returns(stmts, out):
     """out["value"]: some `return <expr>` (not the literal None);
-    out["none"]: some `return` or `return None`."""
+    out["none"]: some `return` or `return None`; out["tuples"]: the
+    tuples written out that are returned (out["other"]: something else
+    is)."""
     for s in stmts:
         k = s["kind"]
         if k == "return":
@@ -665,11 +667,33 @@ def _returns(stmts, out):
                 out["none"] = True
             else:
                 out["value"] = True
+            if s["value"] != None and s["value"]["kind"] == "tuple":
+                out["tuples"].append(s["value"])
+            else:
+                out["other"] = True
         elif k == "if":
             _returns(s["body"], out)
             _returns(s["else_"], out)
         elif k == "for" or k == "while":
             _returns(s["body"], out)
+
+def _tuple_ret(st, rs, level):
+    """The return type of a def whose returns are all tuples of n elements
+    written out (_returns), some with None as element i and some not: a
+    tuple whose element i may be None (return None, x / return y, x).
+    None if not."""
+    ts = rs["tuples"]
+    if rs["other"] or len(ts) < 2 or len({len(t["elems"]): 1 for t in ts}) != 1:
+        return None
+    n = len(ts[0]["elems"])
+    nones = [len([1 for t in ts if _is_none(t["elems"][i])]) for i in range(n)]
+    if len([1 for i in range(n) if nones[i] > 0 and nones[i] < len(ts)]) == 0:
+        return None
+    elems = []
+    for i in range(n):
+        v = new_var(st, "type", level)
+        elems.append(mk_opt(v) if nones[i] > 0 and nones[i] < len(ts) else v)
+    return con("tuple", elems)
 
 def _is_fail(s):
     """Is s a statement that never ends: a call of fail(), or of a def that
@@ -704,9 +728,9 @@ def _mark_noreturn(st, mod, stmts):
             if d["name"] in names:
                 continue
             _mark_calls(d["body"], names, {q["name"]: True for q in d["params"]})
-            out = {}
+            out = {"value": False, "none": False, "tuples": [], "other": False}
             _returns(d["body"], out)
-            if not out and terminates(d["body"]):
+            if not out["value"] and not out["none"] and terminates(d["body"]):
                 names[d["name"]] = True
                 more = True
         if not more:
@@ -834,14 +858,16 @@ def infer_def(st, b):
             fc["narrow"][p["name"]] = local
             local = mk_opt(local)
         _declare(scope, p["name"], {"kind": "var", "type": local, "pos": ppos, "param": True})
-    rs = {"value": False, "none": False}
+    rs = {"value": False, "none": False, "tuples": [], "other": False}
     _returns(node["body"], rs)
     falls = not terminates(node["body"])
     declared_ret = ret != None
     if ret == None:
-        ret = new_var(st, "type", level)
-        if rs["value"] and (rs["none"] or falls):
-            ret = mk_opt(ret)
+        ret = _tuple_ret(st, rs, level)
+        if ret == None:
+            ret = new_var(st, "type", level)
+            if rs["value"] and (rs["none"] or falls):
+                ret = mk_opt(ret)
     fc["ret"] = ret
     # with contagious None, a def that may fail (_fails) gives None: its
     # type's return is then the returned values' or None
@@ -4281,11 +4307,21 @@ def _sp_dict(st, fc, e):
         t = infer_expr(st, fc, a)
         h = head(st, t)
         ctx = _ctx(fc, a["pos"], "argument of dict()")
+        if is_rdict(h) and len([a for a in e["args"] if a["name"] != None]) == 0:
+            return _rdict_copy(st, fc, h, _ctx(fc, e["pos"], "result of dict()"))
         if is_con(h, "dict") or is_con(h, MAP):
             kt, vt = h["args"][0], h["args"][1]
-        elif h["k"] == "var":
+        elif h["k"] == "var" and len([a for a in e["args"] if a["name"] != None]) == 0:
             # a type not known yet: a dict (copied) or pairs, as .update's
-            # argument (def f(d): return dict(d) copies a dict)
+            # argument (def f(d): return dict(d) copies a dict). The copy
+            # is a record (of the entries of a dict given, once known).
+            vt = soft_var(st, fc["scope"]["level"])
+            r = rdict(st, fc["scope"]["level"], kt, vt, [], _ctx(fc, e["pos"], "result of dict()"))
+            add_pred(st, pred("updates", t, [kt, vt, r], ctx), ctx)
+            if st["contagious"]:
+                _hashable(st, fc, kt, a["pos"])
+            return r
+        elif h["k"] == "var":
             add_pred(st, pred("updates", t, [kt, vt], ctx), ctx)
             if st["contagious"]:
                 _hashable(st, fc, kt, a["pos"])
@@ -4306,6 +4342,13 @@ def _sp_dict(st, fc, e):
             first = False
     t = con("dict", [kt, vt], _ctx(fc, e["pos"], "result of dict()"))
     return mk_opt(t) if none_pair else t
+
+def _rdict_copy(st, fc, h, at):
+    """A copy of h, a dict used as a record: the same entries, each of its
+    own (soft) type, so that changing the copy doesn't change h's."""
+    level = fc["scope"]["level"]
+    items = [field(f["label"], soft_from(st, level, f["type"], at), at) for f in rdict_fields(h)]
+    return rdict(st, level, h["args"][0], soft_from(st, level, h["args"][1], at), items, at)
 
 def _sp_unrepr(st, fc, e):
     """unrepr(s): a value read from a literal, which is data (no function

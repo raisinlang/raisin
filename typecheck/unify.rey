@@ -50,6 +50,7 @@ load(
     "show_label",
     "soft_var",
     "is_rdict",
+    "rdict_fields",
 )
 load("../compiler/spell.rey", "nearest")
 load("proto.rey", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
@@ -1702,6 +1703,11 @@ def dispatch(st, s, p, ctx):
             if not added:
                 flow_soft(st, args[1], ft, pctx)
             view_add(st, s["args"][1], args[1], pctx)
+        elif name == "dict" and len(s["args"]) == 3:
+            # a dict used as a record, by a key not written out: its
+            # values are of the type stored if they can be (else Any)
+            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
+            view_add(st, s["args"][1], args[1], pctx)
         elif name == "dict":
             _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
             _check(st, p, ctx, args[1], s["args"][1], "dict value", True)
@@ -1719,7 +1725,16 @@ def dispatch(st, s, p, ctx):
     elif k == "updates":
         # (dict.update's or dict()'s argument: a dict, or pairs, of keys args[0] and
         # values args[1])
-        if name == "dict" or name == MAP:
+        if len(args) == 3 and (name == "dict" or name == MAP):
+            # (dict(d) for a d not known then: args[2] is the copy, a record)
+            _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
+            if is_rdict(s):
+                for f in rdict_fields(s):
+                    l = resolve_label(f["label"])
+                    if l["k"] == "lit":
+                        dict_field(st, args[2], l["name"], _level_of(args[1]), pctx, f["type"])
+            view_add(st, args[1], s["args"][1], pctx)
+        elif name == "dict" or name == MAP:
             _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
             _check(st, p, ctx, s["args"][1], args[1], "value of the dict given", True)
         elif name in ["list", "set", "vtuple", "tuple"]:

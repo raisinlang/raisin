@@ -93,8 +93,8 @@ def gen_dir(cg, mc, fc):
         for d in [mod["funcs"], mod["globals"], mod["aliases"]]:
             for name in d:
                 names[name] = True
-        values = mod["globals"].get("%reactive")
-        if values != None:
+        values = mod["globals"].get("%reactive", "")
+        if values != "":
             for name in mod.get("reactive_names", []):
                 names[name] = True
                 reactive[name] = True

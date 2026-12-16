@@ -73,6 +73,7 @@ load(
     "add_tag",
     "add_type",
     "array_type",
+    "func_sig",
     "import_func",
     "ref",
     "struct_type",
@@ -327,7 +328,7 @@ def _declare(m, test = False):
         ("frozen", I32, True),
     ]))
     # Dynamic entry: (function, positional args, kwargs dict or null) -> result
-    add_type(m, "Code", ("func", (ref("Func"), VALS, V), (V,)))
+    add_type(m, "Code", func_sig([ref("Func"), VALS, V], [V]))
     add_type(m, "Bound", struct_type([("recv", V, False), ("fn", ref("Func"), False), ("name", STR, False)]))
 
     import_func(m, "host", "write", [I32, I32, I32], [], as_name = "host_write")

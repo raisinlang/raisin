@@ -139,7 +139,7 @@ def _fn(cx, fname, params, body, bound, is_lambda):
 
 def _expr(cx, e, bound, fn):
     """Walk expression e. Reads of reactive variables are errors inside
-    functions (fn: the innermost function's name, "lambda", or None at top
+    functions (fn: the innermost function's name, "lambda", or "" at top
     level), else appended to cx["uses"]. bound: names of enclosing
     functions and comprehensions, which hide module variables."""
     if e == None:
@@ -148,7 +148,7 @@ def _expr(cx, e, bound, fn):
     if k == "name":
         n = e["id"]
         if cx["reactive"].get(n) != None and not bound.get(n, False):
-            if fn != None:
+            if fn != "":
                 what = "lambda" if fn == "lambda" else "function " + fn
                 _err(cx["mod"], e["pos"], what + " refers to reactive variable " + n + " (pass it as an argument instead)")
             cx["uses"].append(e)
@@ -290,7 +290,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     `return on t:` block, which reads itself the first time as None, not
     the identity (_r_self_first)."""
     cx["uses"] = []
-    _expr(cx, e, {}, None)
+    _expr(cx, e, {}, "")
     deps = []
     has_self = False
     if forward == None:
@@ -358,8 +358,6 @@ CONVERSIONS = {"str": True, "int": True, "float": True, "bool": True, "len": Tru
 def _in_context(e):
     """e, with its operations rewritten as calls of the prelude's _r_*
     functions (nodes are replaced in place)."""
-    if e == None:
-        return e
     k = e["kind"]
     posn = e["pos"]
     new = None
@@ -1025,7 +1023,7 @@ def transform(cg, mc):
             if k == "expr" and cx["dir"]:
                 _dir_of_relations(cx, s["x"])
             cx["uses"] = []
-            _stmts(cx, [s], {}, None)
+            _stmts(cx, [s], {}, "")
             if cx["uses"]:
                 u = cx["uses"][0]
                 if cx["repl"]:
@@ -1293,10 +1291,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
         return None, deps
     tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in xs]}
-    call = _prelude_call("_r_rel_fn", seq(_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
+    call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
                                        {"kind": "tuple", "pos": posn, "elems": fields},
                                        _name("True" if head != None else "False", posn), tup(deps),
-                                       cfn if cfn != None else _none(posn)), posn)
+                                       cfn if cfn != None else _none(posn)], posn)
     return call, deps
 
 # ---- partial updates: in an update, a struct block's field that reads
@@ -1416,7 +1414,8 @@ def _in_order(block):
     if order == None:
         return block["args"]
     idx = {f: i for i, f in enumerate(order)}
-    return sorted(block["args"], key = lambda a: -1 if a["name"] == None else idx.get(a["name"], len(order)))
+    n = len(order)
+    return sorted(block["args"], key = lambda a: -1 if a["name"] == None else idx.get(a["name"], n))
 
 def _so_far(block, name):
     """block, a lone struct block that reads itself, computed field by

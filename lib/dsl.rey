@@ -20,7 +20,7 @@
 # takes. So every fragment is of one type, and so is every instruction:
 # the type checker infers them without annotations.
 
-load("wasm.rey", "I32", "NO_TYPE", "ref")
+load("wasm.rey", "I32", "NO_TYPE", "OPS", "ref")
 
 # ---- instructions
 
@@ -32,7 +32,14 @@ def _ins(t):
 def I(op, a = "", b = ""):
     """Instruction op, whose immediates (if any) are names: I("i32.add"),
     I("local.get", "x"), I("struct.get", "Str", "b")."""
+    if a == "":
+        f = _PLAIN.get(op)
+        if f != None:
+            return f
     return _ins((op, a, b, 0, NO_TYPE, NO_TYPE))
+
+# The instructions without immediates, made once.
+_PLAIN = {op: _ins((op, "", "", 0, NO_TYPE, NO_TYPE)) for op in OPS if not OPS[op][1]}
 
 def In(op, n):
     """Instruction op, whose immediate is a number: In("i32.const", 1)."""
@@ -56,8 +63,12 @@ def Ibr(op, label, t1, t2):
     return _ins((op, label, "", 0, t1, t2))
 
 def seq(*parts):
-    """Fragments one after another."""
-    return seq_of(parts)
+    """Fragments one after another; None among them is no code."""
+    def emit(out):
+        for p in parts:
+            if p != None:
+                p(out)
+    return emit
 
 def seq_of(parts):
     """The fragments of list (or tuple) parts one after another; None in

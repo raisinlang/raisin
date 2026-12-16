@@ -52,12 +52,19 @@ I31REF = ref("i31", True)
 FUNCREF = ref("func", True)
 EXTERNREF = ref("extern", True)
 
+# A composite type is a dict: its "kind" (struct, array or func), and the
+# entries of that kind.
+
 def struct_type(fields):
     """fields: list of (name, storage type, mutable)."""
-    return ("struct", fields)
+    return {"kind": "struct", "fields": fields}
 
 def array_type(elem, mutable):
-    return ("array", elem, mutable)
+    return {"kind": "array", "elem": elem, "mutable": mutable}
+
+def func_sig(params, results):
+    """The function type params -> results (lists of value types)."""
+    return {"kind": "func", "params": params, "results": results}
 
 _SEC_CUSTOM = 0
 _SEC_TYPE = 1
@@ -352,15 +359,15 @@ def add_type(m, tname, comp, supers = [], final = True):
         fail("add_type: bad or duplicate type name %r" % tname)
     m["type_index"][tname] = len(m["types"])
     m["types"].append({"name": tname, "comp": comp, "supers": supers, "final": final})
-    if comp[0] == "struct":
-        m["fields"][tname] = {f[0]: i for i, f in enumerate(comp[1])}
+    if comp["kind"] == "struct":
+        m["fields"][tname] = {f[0]: i for i, f in enumerate(comp["fields"])}
 
 def func_type(m, params, results):
     """Index of the (deduplicated) function type params -> results."""
     key = (tuple(params), tuple(results))
     if key not in m["functype_index"]:
         m["functype_index"][key] = len(m["types"])
-        m["types"].append({"name": None, "comp": ("func", key[0], key[1]), "supers": [], "final": True})
+        m["types"].append({"name": None, "comp": func_sig(list(key[0]), list(key[1])), "supers": [], "final": True})
     return m["functype_index"][key]
 
 def _declare(m, fname):
@@ -399,7 +406,7 @@ def add_func(m, fname, params, results, body, locals = [], export = None, typ = 
         "params": params,
         "results": results,
         "locals": locals,
-        "body": body,
+        "body": instructions(body),  # (now: its fragments needn't be kept)
         "type": tidx,
     })
     if export:
@@ -458,16 +465,16 @@ def _valtype(m, t, what = "valtype"):
 def _comptype(m, t):
     comp = t["comp"]
     what = "type %s" % (t["name"] or "<func>")
-    if comp[0] == "func":
-        return [0x60] + vec([_valtype(m, p, what) for p in comp[1]]) + vec([_valtype(m, r, what) for r in comp[2]])
-    if comp[0] == "struct":
-        return [0x5f] + vec([_valtype(m, ft, what) + [1 if mut else 0] for _, ft, mut in comp[1]])
-    if comp[0] == "array":
-        return [0x5e] + _valtype(m, comp[1], what) + [1 if comp[2] else 0]
+    if comp["kind"] == "func":
+        return [0x60] + vec([_valtype(m, p, what) for p in comp["params"]]) + vec([_valtype(m, r, what) for r in comp["results"]])
+    if comp["kind"] == "struct":
+        return [0x5f] + vec([_valtype(m, ft, what) + [1 if mut else 0] for _, ft, mut in comp["fields"]])
+    if comp["kind"] == "array":
+        return [0x5e] + _valtype(m, comp["elem"], what) + [1 if comp["mutable"] else 0]
     fail("%s: bad composite type %r" % (what, comp))
 
 def _type_section(m):
-    plain = all([t["comp"][0] == "func" and t["final"] and not t["supers"] for t in m["types"]])
+    plain = all([t["comp"]["kind"] == "func" and t["final"] and not t["supers"] for t in m["types"]])
     if plain:
         # MVP-compatible encoding when there are no GC types.
         return vec([_comptype(m, t) for t in m["types"]])
@@ -486,10 +493,10 @@ def _resolve_label(ctx, lab, op):
             return depth
     fail("%s: %s to unknown label %r" % (ctx["what"], op, lab))
 
-def _encode_instrs(m, ctx, body):
+def _encode_instrs(m, ctx, instrs):
     what = ctx["what"]
     out = []
-    for ins in instructions(body):
+    for ins in instrs:
         op, a, b, n, t, u = ins
 
         # Source marker: no bytes; remembers where the next instruction
@@ -611,7 +618,7 @@ def _encode_body(m, f, refs):
 
 def _const_expr(m, what, body, refs):
     ctx = {"what": what, "locals": {}, "labels": [], "refs": refs, "marks": []}
-    return _encode_instrs(m, ctx, body)
+    return _encode_instrs(m, ctx, instructions(body))
 
 def add_custom(m, cname, data):
     """Append a custom section (name, list of byte values)."""
@@ -637,8 +644,8 @@ def _name_section(m):
     types = [(i, t["name"]) for i, t in enumerate(m["types"]) if t["name"]]
     field_maps = []
     for i, t in enumerate(m["types"]):
-        if t["comp"][0] == "struct" and t["comp"][1]:
-            field_maps.append(uleb(i) + _namemap([(j, fl[0]) for j, fl in enumerate(t["comp"][1])]))
+        if t["comp"]["kind"] == "struct" and t["comp"]["fields"]:
+            field_maps.append(uleb(i) + _namemap([(j, fl[0]) for j, fl in enumerate(t["comp"]["fields"])]))
     globals_ = [(i, g["name"]) for i, g in enumerate(m["globals"])]
 
     payload = name("name")

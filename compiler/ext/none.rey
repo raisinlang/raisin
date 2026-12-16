@@ -621,7 +621,7 @@ def cond(cg, mc, fc, e):
         t = cg["temp"](fc, V)
         if must == "comp":
             _block(cg, mc, fc, e, "if")
-            none = [_comp_none(mc, t), i32(0)]
+            none = seq(_comp_none(mc, t), i32(0))
         else:
             _block(cg, mc, fc, e, must, error = True)
             none = _fail(cg, mc, e["pos"], must + ": the condition is None")
@@ -744,7 +744,7 @@ def _args(cg, mc, fc, e):
         a2["value"] = _code(t, a["value"])
         args2.append(a2)
         pairs.append((a, t))
-    return setup, args2, pairs
+    return seq_of(setup), args2, pairs
 
 def _block_args(cg, mc, fc, e, name):
     """Compile errors for the arguments of call e that make it None when
@@ -791,7 +791,7 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
     if pos or named:
         r = cg["temp"](fc, V)
         skip = call("rt_none_skip", get(f), arr_fixed("Vals", *pos), arr_fixed("Vals", *named))
-        code = [set(r, skip), if_(is_null(get(r)), seq_of(code), get(r), result = V)]
+        code = seq(set(r, skip), if_(is_null(get(r)), code, get(r), result = V))
     if stars:
         code = _first_none(stars, code)
     return code
@@ -822,7 +822,7 @@ def _call(cg, mc, fc, e):
                 setup, args2, pairs = _args(cg, mc, fc, e)
                 code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)))
                 stars = [t for a, t in pairs if a["star"] != ""]
-                return [setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code]
+                return seq(setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code)
     if builtin != None:
         _block_args(cg, mc, fc, e, builtin)
         setup, args2, pairs = _args(cg, mc, fc, e)
@@ -830,7 +830,7 @@ def _call(cg, mc, fc, e):
         if builtin != "fail":
             code = _protect(cg, mc, fc, code, [t for _, t in pairs])
         code = _result(mc, e, builtin, code)
-        return [setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e)))]
+        return seq(setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e))))
 
     # through a value
     _block(cg, mc, fc, fn, "call of")
@@ -892,9 +892,9 @@ def _reactive_op(cg, mc, fc, e, name):
     if idxs == None:
         return None
     args = e["args"]
-    if name == "_r_conv" and _tolerant(args[0]["value"].get("val"), args[1], 0):
+    if name == "_r_conv" and _tolerant(args[0]["value"].get("val", ""), args[1], 0):
         idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
-    strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val"), False)
+    strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val", ""), False)
     what = args[0]["value"]["val"] if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
     setup = []
     temps = []
