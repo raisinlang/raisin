@@ -10,6 +10,10 @@
 #   root <relation> <field>         an input relation of it, and the field
 #                                   of a line's struct that is the key
 #   excluded <relation> <reason>    a relation that can't be partitioned
+#   transaction                     the program reads transaction (run.mjs
+#                                   gives it in the global copy)
+#   time                            it has a source time (run.mjs gives a
+#                                   line's time to the global copy)
 #   off <reason>                    nothing can be (then nothing else)
 #
 # A partition is a set of relations, each made from one other of the set
@@ -35,14 +39,13 @@
 #     run.mjs merges), no relation outside the partition, no function
 #     they call;
 #   - what x calls doesn't write files (write_file: which shard's write
-#     would come last?);
-#   - the program doesn't read `transaction` (but in raisinserve's
-#     observer), which every event, a partition's too, gives a value that
-#     the rest would read;
-#   - and it has no source `time`: the host gives it with each event
-#     (`time : t; x : ...`, bin/raisinserve's), and its alarms fire
-#     before the event, a line that would be the global copy's and a
-#     shard's at once.
+#     would come last?).
+#
+# transaction (raisin's) and a source time are the global copy's: a shard
+# says what transaction each of its events gives, and the global copy
+# gives it, in the order of the lines; the time a line gives with an event
+# (`time : t; x : ...`, bin/raisinserve's) goes to the global copy, and
+# the event to its shard.
 
 load("../compiler/parser.rey", "parse_file")
 load("../compiler/resolve.rey", "called_names", "collect_bindings", "dotted_names", "free_names")
@@ -137,19 +140,25 @@ def plan(src, path):
                 if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
                     implicit[n] = True
     known = dict(implicit, **{n: True for n in reactive})
+    # transaction (raisin's, if the program doesn't define it): each event
+    # gives it a value, which run.mjs gives in the global copy, as each
+    # shard says it, in the order of the lines
+    head = []
     if "transaction" not in known and "transaction" not in bound:
         for s in stmts:
-            if _host_observer(s):
-                continue  # (raisinserve's: run.mjs prints it as one program would)
             seen = {}
             _names(s, seen)
             if "transaction" in seen:
-                return ["off the program reads transaction, which every event gives a value"]
+                known["transaction"] = True
+                head.append("transaction")
+                break
+    # time (a source): the host gives it with each event, `time : t; x :
+    # ...`, the time to the global copy, the rest to x's
     if "time" in reactive:
         seen = {}
         _names(reactive["time"], seen)
         if len([n for n in seen if n in known and n != "time"]) == 0:
-            return ["off the program has time (a source): its events come with the time, which the rest reads"]
+            head.append("time")
     # what each function reads, transitively: reactive names and write_file
     defs = {s["name"]: s for s in stmts if s["kind"] == "def"}
     reads = {}
@@ -310,6 +319,8 @@ def plan(src, path):
             out.append("excluded %s %s" % (n, excluded[n]))
     if i == 0:
         out.insert(0, "off no relations can be partitioned")
+    else:
+        out += head
     return out
 
 def main():

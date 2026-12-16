@@ -1,1 +1,5 @@
-off the program has time (a source): its events come with the time, which the rest reads
+off no relations can be partitioned
+excluded appointment its id field isn't `source.field`
+excluded appointment_request appointment reads appointment_request
+excluded day_config appointment reads day_config
+excluded user nothing is made from it

@@ -1836,8 +1836,10 @@ def _reactive_input(values, nodes, state, before):
         if line == None:
             return
         if line.startswith("\x00"):
-            _r_command(values, state, line[1:])  # (from the host: not a line of standard input)
+            _r_command(values, nodes, state, line[1:])  # (from the host: not a line of standard input)
             continue
+        quiet = state.get("quiet", False)  # (the host's "quiet": for this line only)
+        state["quiet"] = False
         state["lineno"] += 1
         p = {"s": line, "i": 0, "err": None, "depth": 0, "lineno": state["lineno"]}
         assigns = _r_line(p, values, nodes, state)
@@ -1850,10 +1852,14 @@ def _reactive_input(values, nodes, state, before):
         # (_n_tag, _n_none, _n_skip: ext/none.rey; a None assigned here
         # passed through the variable, at this line)
         state["at"] = p["ats"]  # (where each value is on the line: _r_col)
+        state["quiet_event"] = quiet
         _r_event(values, nodes, state, [
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], p["ats"][i][""] + 1))
             for i in range(len(assigns))
         ])
+        state["quiet_event"] = False
+        if state.get("report", False):
+            print("\x00applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
 
 # ---- snapshots
 #
@@ -1867,6 +1873,20 @@ def _reactive_input(values, nodes, state, before):
 #                         (_r_dump), one line
 #   "\x00restore <text>"  put back the state that text (dump's, after
 #                         "snapshot ") holds (_r_restore)
+#   "\x00report"         from now on, an event doesn't give transaction its
+#                         value: it prints a NUL byte, "transaction ", and
+#                         repr of the value instead, one line (_r_event);
+#                         and after a line's event, a NUL byte, "applied ",
+#                         and 1 if it stood, else 0
+#   "\x00alarms <t>"     fire the alarms due by time t (as a line giving
+#                         time that value would, first: _r_alarms)
+#   "\x00quiet"          the next line's event (not its alarms') gives
+#                         transaction no value
+#   "\x00transaction <text>"  give transaction the value text (repr of a
+#                         struct) holds, in an update of its own (as an
+#                         event does: _r_event)
+# (host/shards.mjs runs a program partitioned: an event that one copy
+# applies has its transaction given in another, by these.)
 # The state is what updates change: the reactive values (%reactive: the
 # variables, each relation's members and its members' hidden fields) and
 # the number of input lines read (positions in messages and in the
@@ -1895,11 +1915,25 @@ _R_DATA = {"NoneType": True, "bool": True, "int": True, "float": True, "string":
            "list": True, "tuple": True, "dict": True, "set": True, "struct": True, "range": True}
 _R_DUMP_DEPTH = 1000
 
-def _r_command(values, state, cmd):
+def _r_command(values, nodes, state, cmd):
     if cmd == "dump":
         print("\x00snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
+    elif cmd == "report":
+        state["report"] = True
+    elif cmd == "quiet":
+        state["quiet"] = True
+    elif cmd.startswith("alarms "):
+        _r_alarms(values, nodes, state, [("time", unrepr(cmd[len("alarms "):]))])
+    elif cmd.startswith("transaction "):
+        if state["txn"]:
+            outer = state["defer"]
+            state["defer"] = []
+            _r_transact(values, nodes, state, [("transaction", unrepr(cmd[len("transaction "):]))], 0)
+            splits = state["defer"]
+            state["defer"] = outer
+            _r_splits(values, nodes, state, splits)
     else:
         fail("unknown command from the host: " + repr(cmd))
 
@@ -2156,10 +2190,15 @@ def _r_event(values, nodes, state, assigns):
     state["event_due"] = True  # (_reactive_update notes the event)
     ok = _r_transact(values, nodes, state, assigns, 0)
     state["event_due"] = False
-    if state["txn"]:
+    if state["split_depth"] == 0:
+        state["applied"] = ok  # (a line's event: "\x00report")
+    if state["txn"] and not state.get("quiet_event", False):
         name, v = state["event"] if state["event"] != None else assigns[-1]
         said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
-        _r_transact(values, nodes, state, [("transaction", said)], 0)
+        if state.get("report", False):
+            print("\x00transaction " + repr(said))  # (the host gives it in another copy: _r_command)
+        else:
+            _r_transact(values, nodes, state, [("transaction", said)], 0)
     splits = state["defer"]
     state["defer"] = outer
     done = _r_splits(values, nodes, state, splits)
