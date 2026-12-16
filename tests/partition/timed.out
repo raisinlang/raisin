@@ -1,0 +1,38 @@
+tick 0 at 0
+refused []
+%serve order []
+%serve transaction None
+tick 0 at 500
+%serve order [struct(id = 1, total = 5)]
+%serve transaction struct(errors = [], event = struct(id = 1, size = "small"), event_name = "order_request")
+tick 1 at 1000
+%serve transaction struct(errors = [], event = 1000, event_name = "time")
+tick 2 at 2000
+%serve transaction struct(errors = [], event = 2000, event_name = "time")
+tick 3 at 3000
+%serve transaction struct(errors = [], event = 3000, event_name = "time")
+tick 3 at 3000
+%serve transaction struct(errors = [], event = 3000, event_name = "time")
+tick 3 at 3100
+%serve order [struct(id = 1, total = 5), struct(id = 2, total = 50)]
+%serve transaction struct(errors = [], event = 3100, event_name = "time")
+%serve order [struct(id = 1, total = 5), struct(id = 2, total = 50), struct(id = 3, total = 5)]
+%serve transaction struct(errors = [], event = struct(id = 3, size = "small"), event_name = "order_request")
+tick 4 at 4000
+%serve transaction struct(errors = [], event = 4000, event_name = "time")
+tick 4 at 4200
+%serve order [struct(id = 2, total = 50), struct(id = 3, total = 5), struct(id = 1, total = 50)]
+%serve transaction struct(errors = [], event = struct(id = 1, size = "big"), event_name = "order_request")
+%serve order [struct(id = 2, total = 50), struct(id = 3, total = 5), struct(id = 1, total = 50), struct(id = 7, total = 50)]
+%serve transaction struct(errors = [], event = struct(id = 7, size = "big"), event_name = "order_request")
+tick 5 at 5000
+%serve transaction struct(errors = [], event = 5000, event_name = "time")
+refused [struct(id = 8, what = "order_request", why = "order_error")]
+%serve transaction struct(errors = ["order_error"], event = struct(id = 8, size = "huge"), event_name = "order_request")
+tick 5 at 5600
+%serve order [struct(id = 2, total = 50), struct(id = 3, total = 5), struct(id = 1, total = 50), struct(id = 7, total = 50), struct(id = 9, total = 5)]
+%serve transaction struct(errors = [], event = 5600, event_name = "time")
+tick 6 at 6000
+%serve transaction struct(errors = [], event = 6000, event_name = "time")
+refused [struct(id = 8, what = "order_request", why = "order_error"), struct(id = 10, what = "order_request", why = "order_error")]
+%serve transaction struct(errors = ["order_error"], event = struct(id = 10, size = "huge"), event_name = "order_request")

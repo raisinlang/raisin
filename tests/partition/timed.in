@@ -1,0 +1,10 @@
+time : 500; order_request : struct(size = "small")
+time : 3000
+order_request : struct(size = "big"); time : 3100
+order_request : struct(size = "small")
+time : 4200; order_request : struct(id = 1, size = "big")
+order_request : struct(size = "big", id = 7)
+time : 4300; order_request : struct(size = "small"
+time : 5500; order_request : struct(size = "huge")
+order_request : struct(size = "small"); time : 5600
+time : 6100; order_request : struct(size = "huge")

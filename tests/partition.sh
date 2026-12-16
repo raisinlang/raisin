@@ -4,7 +4,8 @@
 # tests/partition/shop.rey with --shards=3 against its expected output
 # (tests/partition/shop.out, .err: as a run as one, but for the
 # differences the section lists); a sharded run equal to a run as one on
-# input those differences don't touch; and a sharded run interrupted and
+# input those differences don't touch; the same for a program with time
+# and a reader of transaction (tests/partition/timed.rey); and a sharded run interrupted and
 # restarted on its journal, equal to one run on all the input.
 cd "$(dirname "$0")/.."
 mkdir -p out
@@ -12,7 +13,7 @@ fail=0
 n=0
 for f in examples/order/order.rey examples/tasks/tasks.rey examples/grpc/shop.rey examples/grpc/prices.rey \
     examples/spa/spa.rey examples/payment/payment.rey tests/serve/txn/shop.rey \
-    tests/extensions/reactive_transaction.rey tests/extensions/reactive_time.rey tests/partition/shop.rey tests/partition/edge.rey; do
+    tests/extensions/reactive_transaction.rey tests/extensions/reactive_time.rey tests/partition/shop.rey tests/partition/edge.rey tests/partition/timed.rey; do
   name=$(echo "$f" | sed 's#^[a-z]*/##; s#/#_#g; s#\.rey$##')
   if node host/partition.mjs "$f" > out/partition.plan 2>&1 &&
      diff -u "tests/partition/plans/$name.plan" out/partition.plan; then
@@ -41,6 +42,24 @@ if cmp -s out/partition_one.out out/partition_sharded.out; then
   echo "partition sharded = as one: ok"
 else
   echo "partition sharded = as one: MISMATCH"; diff -u out/partition_one.out out/partition_sharded.out; fail=1
+fi
+
+# A program with time and a reader of transaction (run.mjs gives both in
+# the global copy): its expected output, and equal to a run as one on its
+# first 6 lines (after them: a line the router refuses, and keys that one
+# program gives again).
+t=tests/partition/timed
+node host/run.mjs --shards=3 $t.rey < $t.in > out/partition_timed.out 2> out/partition_timed.err
+head -6 $t.in | node host/run.mjs $t.rey > out/partition_timed_one.out 2>&1
+head -6 $t.in | node host/run.mjs --shards=3 $t.rey > out/partition_timed_sharded.out 2>&1
+if cmp -s out/partition_timed.out $t.out && cmp -s out/partition_timed.err $t.err &&
+   cmp -s out/partition_timed_one.out out/partition_timed_sharded.out; then
+  echo "partition time and transaction: ok"
+else
+  echo "partition time and transaction: MISMATCH"
+  diff -u $t.out out/partition_timed.out; diff -u $t.err out/partition_timed.err
+  diff -u out/partition_timed_one.out out/partition_timed_sharded.out
+  fail=1
 fi
 
 # Interrupted after 8 lines (the .echo is the 9th: echoes aren't journaled).

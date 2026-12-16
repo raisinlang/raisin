@@ -17,16 +17,22 @@
 // more than any it has seen for that root (so a key isn't given twice,
 // even if the member it was given to wasn't made: the update failed, or
 // it was deleted), and refuses (with a message) what it can't route: a
-// line that gives values to variables of different copies, a root's
+// line that gives values to variables of different copies (but a time
+// with a shard's event), a root's
 // member that isn't a struct, or that lacks the field it is routed by
 // (when that isn't `id`), or that would move a key to another shard.
 //
 // raisinserve's observers (`%serve x <value>`) print a relation of a
 // partition as each copy has it: the router prints the relation as one
 // program would have it instead, every copy's members, in the order they
-// were last changed in. And `%serve transaction ...`, which a copy prints
-// only when its own value changes, is printed again when a line's copy
-// has another one than the last printed.
+// were last changed in.
+//
+// transaction (plan.transaction) and time (plan.time) are copy 0's: a
+// shard says (the host command \0report: ext/reactive.rey) what
+// transaction each of its events gives, and whether the event stood;
+// copy 0 then gets the line (only its time, if it gives one with the
+// event, and only if the event stood, after the alarms due by then), and
+// the transactions, in the order of the lines.
 //
 // --journal=FILE: each line (as routed: with its key) is appended to FILE
 // before it is applied, and FILE's lines are replayed on start; snapshots
@@ -46,14 +52,16 @@ function shardWorker() {
   const sig = new Int32Array(signal);
   let seen = 0;
   let line = -1; // the line being applied (-1: startup)
+  let got = 0; // the messages read (each done when the next is asked for)
   const readLine = (before) => {
     if (before !== 0) return null;
-    port.postMessage({ t: "next", line });
+    port.postMessage({ t: "next", line, got });
     for (;;) {
       const m = receiveMessageOnPort(port);
       if (m) {
         if (m.message.eof) return null;
         line = m.message.n;
+        got++;
         return Buffer.from(m.message.text);
       }
       Atomics.wait(sig, 0, seen, 100);
@@ -66,8 +74,8 @@ function shardWorker() {
       exportName,
       rawArgs,
       progArgs,
-      stdout: (b) => port.postMessage({ t: "out", fd: 1, data: Buffer.from(b), line }),
-      stderr: (s) => port.postMessage({ t: "out", fd: 2, data: Buffer.from(s), line }),
+      stdout: (b) => port.postMessage({ t: "out", fd: 1, data: Buffer.from(b), line, seq: got }),
+      stderr: (s) => port.postMessage({ t: "out", fd: 2, data: Buffer.from(s), line, seq: got }),
       readLine,
     });
   } catch (e) {
@@ -189,7 +197,7 @@ function assignments(s) {
   while (i < toks.length) {
     const n = toks[i];
     if (n.k !== "name" || toks[i + 1]?.v !== ":") return null;
-    const a = { name: n.v, value: null };
+    const a = { name: n.v, value: null, start: n.at, stop: 0, valueAt: toks[i + 2]?.at ?? n.at };
     let j = i + 2;
     if (toks[j]?.k === "name" && toks[j].v === "struct" && toks[j + 1]?.v === "(") {
       const fields = {};
@@ -209,6 +217,7 @@ function assignments(s) {
       j = skipValue(toks, j);
       if (j < 0) return null;
     }
+    a.stop = toks[j - 1].end;
     out.push(a);
     if (j < toks.length && toks[j].v !== ";") return null;
     i = j + 1;
@@ -303,6 +312,20 @@ function journalOpen(path) {
 
 // ---------------------------------------------------------------- router
 
+// text with assignment a (and a ";" beside it) blanked out: what is left
+// keeps its columns
+function blank(text, a) {
+  let from = a.start;
+  let to = a.stop;
+  const after = /^\s*;/.exec(text.slice(to));
+  if (after) to += after[0].length;
+  else {
+    const before = /;\s*$/.exec(text.slice(0, from));
+    if (before) from -= before[0].length;
+  }
+  return text.slice(0, from) + " ".repeat(to - from) + text.slice(to);
+}
+
 /**
  * Run the program (its module's bytes) partitioned as plan says (host/
  * partition.mjs's partitionPlan), in shards + 1 copies. Resolves to the
@@ -328,9 +351,6 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     const startupOut = [];
     // the merging of %serve lines: relation -> copy -> [[text, line]]
     const lists = {};
-    const lastTxn = []; // copy -> its last %serve transaction text
-    let shownTxn = null;
-    let txnSeen = false;
     const pending = []; // a copy's partial stdout line, by copy
     const emitStdoutLine = (copy, entry, text) => {
       const m = /^%serve ([A-Za-z_][A-Za-z0-9_]*) (.*)$/s.exec(text);
@@ -359,12 +379,6 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           return;
         }
       }
-      if (m && m[1] === "transaction") {
-        txnSeen = true;
-        lastTxn[copy] = m[2];
-        shownTxn = m[2];
-        if (entry) entry.txnShown = true;
-      }
       write(1, Buffer.from(text + "\n"));
     };
     const emitOut = (copy, entry, chunk) => {
@@ -380,33 +394,40 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       if (pending[copy]?.length) write(1, pending[copy]);
       pending[copy] = Buffer.alloc(0);
     };
+    // whether copy c is done with its idx-th message
+    const doneWith = (c, idx) => copies[c].got >= idx || copies[c].exited;
     const pump = () => {
       if (!startupDone) {
-        if (copies[0].done < -1 && !copies[0].exited) return;
+        if (copies[0].got < 0 && !copies[0].exited) return;
         startupDone = true;
-        for (const o of startupOut) emitOut(0, null, o);
+        for (const o of startupOut) emitOut(0, null, o.data);
         flushPending(0);
-        for (let c = 1; c < copies.length; c++) lastTxn[c] = lastTxn[0];
-        if (copies[0].exited && copies[0].done < -1) return finish();
+        if (copies[0].exited && copies[0].got < 0) return finish();
       }
       while (emitted < entries.length) {
         const e = entries[emitted];
         if (e.echo !== undefined) {
           write(1, Buffer.concat([e.echo, Buffer.from("\n")]));
         } else {
-          const c = copies[e.owner];
-          if (c.done < e.n && !c.exited) break;
-          for (const o of e.out) emitOut(e.owner, e, o);
-          flushPending(e.owner);
-          // (a copy prints transaction only when its own changes)
-          if (txnSeen && e.event && !e.txnShown && lastTxn[e.owner] !== undefined && lastTxn[e.owner] !== shownTxn &&
-              !e.out.some((o) => o.fd === 2 && /^<stdin>:\d+:\d+: /.test(o.data.toString()))) {
-            shownTxn = lastTxn[e.owner];
-            write(1, Buffer.from(`%serve transaction ${shownTxn}\n`));
+          if (e.wait || Object.entries(e.need).some(([c, idx]) => !doneWith(Number(c), idx))) break;
+          // copy 0's part of the line (the alarms due by the line's time,
+          // and the time), the event's copy's, then copy 0's after (the
+          // update giving the event's transaction)
+          const own = e.outs.filter((o) => o.copy === e.owner);
+          const order = e.owner === 0 ? own : [
+            ...e.outs.filter((o) => o.copy === 0 && o.seq < (e.split0 ?? Infinity)),
+            ...own,
+            ...e.outs.filter((o) => o.copy === 0 && o.seq >= (e.split0 ?? Infinity)),
+          ];
+          for (const o of order) {
+            emitOut(o.copy, e, o.data);
+            if (o.data.fd === 1 && o !== order[order.length - 1] && order[order.indexOf(o) + 1].copy !== o.copy) flushPending(o.copy);
           }
+          flushPending(e.owner);
+          flushPending(0);
           if (e.refused) write(2, Buffer.from(e.refused));
         }
-        e.out = null;
+        e.outs = null;
         emitted++;
       }
       if (ended && emitted === entries.length && !closed) {
@@ -423,10 +444,54 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       journalFile?.close();
       resolve(status);
     };
+    // send a message to a copy: its number (1, 2, ...), which the copy is
+    // done with when copy.got reaches it
     const send = (c, msg) => {
       c.port.postMessage(msg === null ? { eof: true } : msg);
       Atomics.add(c.sig, 0, 1);
       Atomics.notify(c.sig, 0);
+      return ++c.sent;
+    };
+    // copy 0's messages, in order; one waits for a shard's event, to give
+    // copy 0 the transactions it says (plan.transaction)
+    const queue0 = [];
+    const reports = plan.transaction || plan.time; // (shards say what their events did)
+    const feed0 = () => {
+      while (queue0.length > 0) {
+        const q = queue0[0];
+        if (q.wait) {
+          // the shard is done with the event: copy 0 gets the line (its
+          // time, if the event stood, after the alarms due by then, as one
+          // program fires them), then the event's transactions
+          const e = q.wait;
+          if (!doneWith(e.owner, e.need[e.owner])) return;
+          const c0 = copies[0];
+          let line = "";
+          if (e.time && e.applied !== undefined) {
+            send(c0, { n: e.n, text: "\0alarms " + e.time.value });
+            if (e.applied) {
+              if (plan.transaction) send(c0, { n: e.n, text: "\0quiet" });
+              line = e.time.text;
+            }
+          }
+          e.need[0] = send(c0, { n: e.n, text: line });
+          e.split0 = e.need[0] + 1; // (what copy 0 prints after: the transactions')
+          e.txns.forEach((t, i) => {
+            // (a line whose last value is the time: that is its event, as
+            // one program has it, with the errors of the shard's event)
+            if (i === 0 && e.time?.last) {
+              const m = /^struct\(errors = (\[.*?\]), event = /.exec(t);
+              if (m) t = `struct(errors = ${m[1]}, event = ${e.time.value}, event_name = "time")`;
+            }
+            e.need[0] = send(c0, { n: e.n, text: "\0transaction " + t });
+          });
+          e.wait = false;
+        } else {
+          const idx = send(copies[0], q.msg);
+          if (q.entry) q.entry.need[0] = idx;
+        }
+        queue0.shift();
+      }
     };
     for (let k = 0; k <= shards; k++) {
       const { port1, port2 } = new MessageChannel();
@@ -436,15 +501,40 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         transferList: [port2],
         resourceLimits: { stackSizeMb: 256 },
       });
-      const c = { k, worker, port: port1, sig: new Int32Array(signal), done: -2, exited: false, status: null };
+      const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, recv: "" };
       copies.push(c);
+      // a shard says its events' transactions, instead of giving them
+      if (k > 0 && reports) send(c, { n: -1, text: "\0report" });
       port1.on("message", (m) => {
         if (m.t === "out") {
-          const data = { fd: m.fd, data: Buffer.from(m.data) };
-          if (m.line < 0) { if (k === 0) startupOut.push(data); }
-          else if (entries[lineAt[m.line]]?.owner === k) entries[lineAt[m.line]].out.push(data);
+          const e = m.line < 0 ? null : entries[lineAt[m.line]];
+          let data = Buffer.from(m.data);
+          if (k > 0 && m.fd === 1 && reports) {
+            // (lines "\0transaction <value>" and "\0applied 0|1": the line's
+            // event's, for copy 0)
+            const text = c.recv + data.toString("latin1");
+            const cut = text.lastIndexOf("\n") + 1;
+            c.recv = text.slice(cut);
+            const kept = [];
+            for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
+              if (l.startsWith("\0transaction ")) e?.txns.push(Buffer.from(l.slice("\0transaction ".length), "latin1").toString());
+              else if (l.startsWith("\0applied ")) { if (e) e.applied = l.endsWith("1"); }
+              else kept.push(l + "\n");
+            }
+            data = Buffer.from(kept.join(""), "latin1");
+            if (data.length === 0) return;
+          }
+          const chunk = { fd: m.fd, data };
+          if (m.line < 0) { if (k === 0) startupOut.push({ data: chunk }); }
+          else if (e && (e.owner === k || k === 0)) e.outs.push({ copy: k, seq: m.seq, data: chunk });
         } else if (m.t === "next") {
-          c.done = m.line;
+          c.got = m.got;
+          if (c.recv) {
+            // (a partial line: the program's own)
+            const e = entries[lineAt[m.line]];
+            if (e && e.owner === k) e.outs.push({ copy: k, seq: m.got, data: { fd: 1, data: Buffer.from(c.recv, "latin1") } });
+            c.recv = "";
+          }
         } else if (m.t === "exit") {
           c.exited = true;
           c.status = m.status;
@@ -453,6 +543,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           port1.close();
           if (m.status !== 0 && m.line < 0 && k === 0) { pump(); return finish(); }
         }
+        feed0();
         pump();
         if (exited === copies.length) finish();
       });
@@ -461,6 +552,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         failed = true;
         c.exited = true;
         exited++;
+        feed0();
         pump();
         if (exited === copies.length) finish();
       });
@@ -483,21 +575,28 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         return;
       }
       let owner = 0;
-      let out = line;
+      let out = text;
+      let timeAt = null; // the time it gives with a shard's event (plan.time)
       let refused = null;
       const as = assignments(text);
-      const event = as !== null && as.length > 0;
       if (as === null) {
         // (not a line the router understands: the program says what is
         // wrong with it, unless it may be a root's member)
-        const m = /^\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/.exec(text);
-        if (m && roots[m[1]] !== undefined) refused = "can't read it: a key it gives isn't plain";
+        // (any of its parts: `time : 1; x : ...` too)
+        for (const m of text.matchAll(/(?:^|;)\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/g)) {
+          if (roots[m[1]] !== undefined) refused = "can't read it: a root's line is read by the router, and this one has a syntax error, or what the router doesn't read (an escape such as \\x or \\u, bytes)";
+        }
       } else {
         const owners = new Set();
-        let rewritten = text;
-        for (const a of as) {
+        for (let ai = as.length - 1; ai >= 0; ai--) {
+          // (from the last: a key added doesn't move what is before it)
+          const a = as[ai];
           const field = roots[a.name];
-          if (field === undefined) { owners.add(0); continue; }
+          if (field === undefined) {
+            if (plan.time && a.name === "time" && timeAt === null) timeAt = a;
+            else owners.add(0);
+            continue;
+          }
           if (a.value === null) { refused = `${a.name}'s member isn't a struct(...)`; break; }
           const { fields, toks } = a.value;
           let key;
@@ -507,7 +606,11 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
             next[a.name] = id;
             key = `n:${id}`;
             // (the key, before the struct's ")": nothing before it moves)
-            rewritten = rewritten.slice(0, a.value.close) + (a.value.empty ? "" : ", ") + `id = ${id}` + rewritten.slice(a.value.close);
+            const add = (a.value.empty ? "" : ", ") + `id = ${id}`;
+            out = out.slice(0, a.value.close) + add + out.slice(a.value.close);
+            if (timeAt !== null && timeAt.start > a.value.close) {
+              timeAt = { start: timeAt.start + add.length, stop: timeAt.stop + add.length, valueAt: timeAt.valueAt + add.length };
+            }
           } else {
             const kt = keyText(toks, fields[field]);
             if (kt === null) { refused = `${a.name}'s ${field} isn't a plain key (a number, a string, a bool)`; break; }
@@ -531,16 +634,46 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           }
           owners.add(s);
         }
+        if (timeAt !== null && (owners.size === 0 || owners.has(0))) { owners.add(0); timeAt = null; }
         if (!refused && owners.size > 1) refused = "it gives values to variables that run apart (a line can give one shard's, or the rest of the program's)";
         if (!refused && owners.size === 1) owner = [...owners][0];
-        if (!refused && rewritten !== text) out = Buffer.from(rewritten);
       }
-      if (journalFile && !journaled) journalFile.append(out);
-      const entry = { n, owner: refused ? 0 : owner, out: [], event: event && !refused, refused: refused && `run.mjs: line ${n + 1}: ${refused}: not applied\n` };
+      if (refused) { owner = 0; out = text; timeAt = null; }
+      const outLine = out === text ? line : Buffer.from(out);
+      if (journalFile && !journaled) journalFile.append(outLine);
+      const entry = { n, owner, outs: [], need: {}, txns: [], wait: false, refused: refused && `run.mjs: line ${n + 1}: ${refused}: not applied\n` };
       lineAt[n] = entries.length;
       entries.push(entry);
-      for (const c of copies) send(c, { n, text: refused || c.k !== entry.owner ? "" : out });
+      if (refused) {
+        queue0.push({ msg: { n, text: "" }, entry });
+        for (const c of copies.slice(1)) send(c, { n, text: "" });
+      } else if (owner === 0) {
+        queue0.push({ msg: { n, text: out }, entry });
+        for (const c of copies.slice(1)) send(c, { n, text: "" });
+      } else {
+        // (the time to copy 0, the event to its shard: each blanks out the
+        // other's part)
+        const own = timeAt === null ? out : blank(out, timeAt);
+        for (const c of copies.slice(1)) {
+          const idx = send(c, { n, text: c.k === owner ? own : "" });
+          if (c.k === owner) entry.need[owner] = idx;
+        }
+        if (timeAt !== null) {
+          entry.time = {
+            text: out.slice(0, timeAt.stop).replace(/[^\s]/g, (ch, i) => (i < timeAt.start ? " " : ch)),
+            value: out.slice(timeAt.valueAt, timeAt.stop),
+            last: out.slice(timeAt.stop).trim() === "",
+          };
+        }
+        if (reports) {
+          entry.wait = true;
+          queue0.push({ wait: entry });
+        } else {
+          queue0.push({ msg: { n, text: "" }, entry });
+        }
+      }
       n++;
+      feed0();
       pump();
     };
     let journalFile = null;

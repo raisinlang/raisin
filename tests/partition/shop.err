@@ -1,4 +1,4 @@
-run.mjs: line 11: can't read it: a key it gives isn't plain: not applied
+run.mjs: line 11: can't read it: a root's line is read by the router, and this one has a syntax error, or what the router doesn't read (an escape such as \x or \u, bytes): not applied
 <stdin>:12:9: price should be an int, not a string like "x"
 <stdin>:13:1: nosuch is not a reactive variable
 Traceback (most recent call last):

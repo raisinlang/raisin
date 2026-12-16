@@ -1707,13 +1707,10 @@ relations that
   outside the set, nor are their `x_error`s (but raisinserve's
   observers, `print("%serve", "x", repr(x))`, see below);
 - don't make files written (`write_file`: which shard's write would be
-  the last?);
+  the last?).
 
-in a program that doesn't read `transaction` (each event gives it a
-value that the rest would read; but raisinserve's observer of it) and
-has no source `time` (bin/raisinserve gives the time with each event,
-`time : t; x : ...`, and the alarms fire before it: the global copy's and
-a shard's at once).
+`transaction` ("Transactions") and a source `time` (with its alarms)
+are the global copy's (below).
 
     an order:                         # a partition: order_request (its root) and order
         id id: order_request.id
@@ -1729,8 +1726,9 @@ a shard's at once).
 `node host/partition.mjs prog.rey` prints the plan: `partition <n>
 <relations>`, `root <relation> <field>` (the field its members are
 routed by: `id`, or the `g` of `id k: root.g`), and `excluded
-<relation> <why>` for each relation left out (`board reads task`), or
-`off <why>`. A plan with no partition runs the program as one, with a
+<relation> <why>` for each relation left out (`board reads task`),
+`transaction` if the program reads it, `time` if it has a source
+`time`; or `off <why>`. A plan with no partition runs the program as one, with a
 message (`run.mjs: --shards: no relations can be partitioned: run as
 one`).
 
@@ -1741,6 +1739,26 @@ other line to copy 0; the other copies get an empty line instead, so each
 counts lines as one program does (`<stdin>:12:9: ...`). The copies run
 at once; output is put back in the order of the lines (a line's output is
 its copy's; startup's, copy 0's).
+
+- `transaction`: each event gives it a value, which the rest of the
+  program may read (`a refused on transaction ...`, raisinserve's
+  pages). A shard doesn't give it: it says what it would give (the
+  host's command `\0report`: ext/reactive.rey, "snapshots"), and copy 0
+  gives it (`\0transaction <value>`) in the order of the lines. So copy
+  0 takes a line that a shard applies only once the shard is done with
+  it; the shards don't wait (the benchmark below takes the same time
+  with raisinserve's observer of `transaction`).
+- `time`: bin/raisinserve gives the time with each event, `time : t; x :
+  ...`. The router gives the event to its shard, and the time to copy 0
+  (each part blanked out in the other's line, so columns in messages
+  stay), once the shard says whether the event stood (`\0applied`): the
+  alarms due by t fire then (`\0alarms t`), and the time is given if the
+  event stood, as one program, which applies the line as one update,
+  does. (A line whose last value is the time has the time as its
+  transaction's event, as in one program, with the errors of the
+  shard's event.) What copy 0 prints for the line's time comes before
+  what the shard prints, and what the update giving transaction prints
+  after.
 
 What differs from a run as one:
 
@@ -1759,28 +1777,30 @@ What differs from a run as one:
   `struct(...)`, that lacks the field it is routed by, whose key isn't a
   plain literal (a number, a string, a bool), or that would move a key
   to another shard (a member given again with another routing field); and
-  a root's line it can't read, which one program would report as a
-  syntax error.
+  a line with a root's part that it can't read: a syntax error (which one
+  program would report as such), or what the router doesn't read (an
+  escape such as `\x` in a string, bytes).
 - `.snapshot` isn't supported (it is ignored, with a message; the journal
   is replayed whole), nor a journal with a snapshot.
 
 raisinserve's observers print a relation as each copy has it: the router
 prints instead the relation as one program would have it, every copy's
-members, in the order they last changed. And `transaction`, which a copy
-prints when its own changes, is printed again when a line's copy has
-another than the last printed: each page gets the transaction of its own
-POST, as with one program. (gRPC works the same: tests/grpc.sh passes
-with `--shards`, its request ids being the server's.)
+members, in the order they last changed. `transaction` being copy 0's,
+each page gets the transaction of its own POST, as with one program.
+(gRPC works the same: tests/grpc.sh passes with `--shards`, its request
+ids being the server's.)
 
 200 updates of a relation that each cost a few milliseconds
 (`result: work(...)`) take 2.4 s as one program, 1.3 s with
-`--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included).
+`--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included),
+and the same with an observer of `transaction`.
 
 Code: partition/partition.rey (`plan`), host/partition.mjs
 (`partitionPlan`), host/shards.mjs (`runSharded`), host/run.mjs
 (`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
 tests/partition/shop.rey with its output, a run as one, and a journal's
-restart).
+restart; tests/partition/timed.rey, with time, alarms and a reader of
+`transaction`).
 
 ### The rest
 
