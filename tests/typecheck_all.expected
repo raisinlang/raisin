@@ -14,19 +14,13 @@ compiler/spell.rey: ok
 examples/demo.rey: 292 type errors
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
-examples/grpc/prices.serve.star: ok
 examples/grpc/shop.rey: ok
-examples/grpc/shop.serve.star: ok
 examples/hello.rey: ok
 examples/order/order.rey: ok
-examples/order/order.serve.star: ok
 examples/payment/payment.rey: ok
-examples/payment/payment.serve.star: ok
 examples/spa/calendar.rey: ok
 examples/spa/spa.rey: ok
-examples/spa/spa.serve.star: exit 3, Error in read_file: read_file: cannot read examples/spa/calendar.star
 examples/tasks/tasks.rey: ok
-examples/tasks/tasks.serve.star: ok
 examples/total.rey: ok
 lib/builtins.rey: 4212 type errors
 lib/dsl.rey: 94 type errors
@@ -1109,10 +1103,8 @@ tests/frp/c13_drag_refactor.rey: ok
 tests/frp/c14_immutable_library.rey: ok
 tests/frp/c14_player.rey: ok
 tests/grpc/caller.rey: ok
-tests/grpc/caller.serve.star: ok
 tests/grpc/quotes.rey: ok
 tests/grpc_refire/refire.rey: ok
-tests/grpc_refire/refire.serve.star: ok
 tests/lexer_test.rey: 44 type errors
 tests/parser_test.rey: 185 type errors
 tests/partition/edge.rey: ok
@@ -1125,7 +1117,6 @@ tests/selfhost/frontend_driver.rey: 4 type errors
 tests/selfhost/gen_frontend_test.rey: ok
 tests/serve/admin/shop.rey: ok
 tests/serve/forms/forms.rey: ok
-tests/serve/forms/forms.serve.star: ok
 tests/serve/txn/shop.rey: ok
 tests/types/annotated.rey: ok
 tests/types/call_shapes.rey: ok
