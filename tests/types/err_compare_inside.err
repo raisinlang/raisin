@@ -1,0 +1,19 @@
+tests/types/err_compare_inside.rey:15:17: error: argument 'xs' of same_list(): a value compared may have a None in it (it holds int | None), which would make the comparison None, and a test of None fails: replace the None first (x ?? default)
+   15 | print(same_list([1, None], [1, None]))
+      |                 ^
+tests/types/err_compare_inside.rey:5:11: note: required here (the condition of if)
+    5 |     if xs == ys:
+      |           ^
+tests/types/err_compare_inside.rey:15:28: error: argument 'ys' of same_list(): a value compared may have a None in it (it holds int | None), which would make the comparison None, and a test of None fails: replace the None first (x ?? default)
+   15 | print(same_list([1, None], [1, None]))
+      |                            ^
+tests/types/err_compare_inside.rey:5:11: note: required here (the condition of if)
+    5 |     if xs == ys:
+      |           ^
+tests/types/err_compare_inside.rey:16:11: error: argument 'xs' of has(): a value compared may have a None in it (it holds None), which would make the comparison None, and a test of None fails: replace the None first (x ?? default)
+   16 | print(has([struct(a = None)], struct(a = 1)))
+      |           ^
+tests/types/err_compare_inside.rey:11:14: note: required here (the condition of if)
+   11 |         if x == y:
+      |              ^
+3 type errors in tests/types/err_compare_inside.rey

@@ -1,0 +1,16 @@
+# A tested comparison of values that may hold a None inside: the test
+# would fail at run time (if: the condition is None), so the call is an
+# error, not a call that gives None.
+def same_list(xs, ys):
+    if xs == ys:
+        return "equal"
+    return "different"
+
+def has(xs, y):
+    for x in xs:
+        if x == y:
+            return True
+    return False
+
+print(same_list([1, None], [1, None]))
+print(has([struct(a = None)], struct(a = 1)))

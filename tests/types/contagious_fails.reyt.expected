@@ -11,9 +11,9 @@ def returned[T: NotNone](c: T) -> int:
     y: int
 LIMIT: int
 def global_read[T: (int, float)](n: T) -> T
-def depth[T: Contagious & (int, float)](n: T) -> int | None
-def ping[T: Contagious & (int, float)](n: T) -> int | None
-def pong[T: Contagious & (int, float)](n: T) -> int | None
+def depth[T: (int, float)](n: T) -> int | None
+def ping[T: (int, float)](n: T) -> int | None
+def pong[T: (int, float)](n: T) -> int | None
 def counts[T: Iterable[U], U: Hashable](words: T) -> dict[U, int]:
     seen: dict[U, int]
     w: U

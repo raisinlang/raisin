@@ -1,8 +1,8 @@
 # Types inferred from self_apply.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in self_apply.reytx instead.
 
-def wrap[T: Contagious & (int, float)](x: Any | None, k: T, again: Any) -> Any | None
-def fact[T: (int, float) & Contagious](n: T, again: Any) -> Any | None
+def wrap[T: (int, float)](x: Any | None, k: T, again: Any) -> Any | None
+def fact[T: (int, float)](n: T, again: Any) -> Any | None
 def run[**R, T](obj: struct[step: Any, **R], n: T) -> Any | None
 w: Any | None
 f: Any | None

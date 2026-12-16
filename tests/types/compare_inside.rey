@@ -1,0 +1,17 @@
+# A comparison looks inside its operands (SPECIFICATION.md, "Comparisons
+# look inside"): [x] == [1] is None when x is. Where the comparison is
+# tested (if, while, a condition), a None inside an operand would make
+# the test fail, so the operands may have no None anywhere in them
+# (NoneFree); where its result is only kept, a None inside makes the
+# result None, and the call None (Contagious).
+def same_list(xs, ys):
+    if xs == ys:
+        return "equal"
+    return "different"
+
+def wrapped_equal(a, b):
+    return [a] == [b]
+
+print(same_list([1, 2], [1, 2]))
+print(wrapped_equal(1, 2))
+maybe = wrapped_equal({"a": 1}.get("b"), 1)   # bool | None: a None inside

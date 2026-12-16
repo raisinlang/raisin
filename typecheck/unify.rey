@@ -298,6 +298,10 @@ def attach(st, v, p):
                 return
     if p["kind"] == "notnone" and _excludes_none(v):
         return
+    if p["kind"] == "nonefree" and len([q for q in v["preds"] if q["kind"] == "among"]) > 0:
+        return  # (a number, or a string: nothing in it, and never None)
+    if p["kind"] == "among":
+        v["preds"] = [q for q in v["preds"] if q["kind"] != "nonefree"]
     if p["kind"] in EXCLUDE_NONE:
         # (NotNone says no more: Iterable and (int, float) don't take a None)
         v["preds"] = [q for q in v["preds"] if q["kind"] != "notnone"]
@@ -410,13 +414,17 @@ def _solve_watch(st, p):
             attach(st, r, p)
             return
     for r in parts:
-        if r["k"] == "var" and r["rigid"] and r["kind"] == "type" and not _has_mark(r):
+        if r["k"] == "var" and r["rigid"] and r["kind"] == "type" and not _has_mark(r) and not _none_free_bound(r):
             # a type parameter of an annotation: whether it may be None is
             # the caller's, which the bound says
             report(st, p["ctx"], "type parameter '" + (r["name"] or "?") + "' may stand for a type with a None in it, " +
                                  "which would make this None: give it the bound Contagious")
             r["preds"].append({"kind": "contagious", "subj": r, "args": [], "op": None, "ctx": p["ctx"]})
     _watch_fire(st, p, False)
+
+def _none_free_bound(v):
+    """Has type parameter v the bound NoneFree (no None anywhere in it)?"""
+    return len([q for q in v["preds"] if q["kind"] == "nonefree"]) > 0
 
 def _watch_fire(st, p, opt):
     what, x = p["op"][0], p["op"][1]
@@ -429,7 +437,7 @@ def _watch_fire(st, p, opt):
     elif opt:
         x["fails"] = True
 
-MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True, "data": True, "notnone": True}
+MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "slice": True, "hasattr": True, "hashable": True, "data": True, "notnone": True, "nonefree": True}
 
 def head(st, t):
     """t resolved, for code about to look at what kind of type it is: a
@@ -1173,7 +1181,7 @@ def add_pred(st, p, ctx):
             msg, notes = describe_failure(st, c, p["args"][0], p["args"][1], err, p["op"])
             report(st, c, msg, extra + notes)
         return
-    if k == "data" or k == "notnone":
+    if k == "data" or k == "notnone" or k == "nonefree":
         r = resolve(p["subj"])
         if r["k"] == "var" and r["num"]:
             return  # (a number's: data, not None, and head would settle its type too soon)
@@ -1186,8 +1194,10 @@ def add_pred(st, p, ctx):
             return
         if s["rigid"] and k == "data":
             return  # (a type parameter: what it stands for is checked where it is used)
+        if s["rigid"] and k == "nonefree" and len([q for q in s["preds"] if q["kind"] == "among"]) > 0:
+            return  # (a number, or a string: nothing in it, and never None)
         if s["rigid"] and k == "notnone":
-            if not _excludes_none(s) and len([q for q in s["preds"] if q["kind"] == "notnone"]) == 0:
+            if not _excludes_none(s) and len([q for q in s["preds"] if q["kind"] in ("notnone", "nonefree")]) == 0:
                 # (a type parameter of an annotation: what it stands for may
                 # be None, unless a bound says it can't)
                 role = p["ctx"].get("role")
@@ -1244,6 +1254,39 @@ def _not_none(st, s, p, ctx):
     role = p["ctx"].get("role")
     what = role if role and _same_place(p["ctx"], ctx) else "the value"
     _pred_error(st, p, ctx, what + " may be None (it is " + it + "): give a value that isn't None (x ?? default)")
+
+def _none_free(st, s, p, ctx):
+    """Solve constraint nonefree (NoneFree: with contagious None, no None
+    anywhere in the value: an operand of a comparison that is tested, which
+    a None inside would make None) for s, now known: s may not be None,
+    nor may the types it contains (but a function's, which a comparison
+    doesn't look inside)."""
+    if (is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s)) and not p.get("inside"):
+        _not_none(st, s, p, ctx)  # (the value itself: as NotNone says it)
+        return
+    if is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s):
+        it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
+        if p.get("inst"):
+            ctx = st.get("outer") or ctx
+        else:
+            ctx = p["ctx"]
+        role = p["ctx"].get("role")
+        what = role if role and _same_place(p["ctx"], ctx) else "a value compared"
+        it = "it holds " + it
+        _pred_error(st, p, ctx, what + " may have a None in it (" + it + "), which would make the comparison None, " +
+                                "and a test of None fails: replace the None first (x ?? default)")
+        return
+    inner = []
+    if s["k"] == "con":
+        inner = list(s["args"])
+    elif s["k"] == "rec":
+        inner = [it["type"] for it in flatten(s["row"]) if it["k"] == "f"]
+    for t in inner:
+        q = pred("nonefree", t, [], p["ctx"])
+        if p.get("inst"):
+            q["inst"] = True
+        q["inside"] = True
+        add_pred(st, q, ctx)
 
 def data_pred(t, ctx, where):
     """The constraint that a value of type t (where, e.g. "x": what the
@@ -1392,6 +1435,9 @@ def dispatch(st, s, p, ctx):
         return
     if k == "notnone":
         _not_none(st, s, p, ctx)
+        return
+    if k == "nonefree":
+        _none_free(st, s, p, ctx)
         return
     if name == "Any":
         # (with contagious None: what comes out of an Any, its elements,
@@ -1866,26 +1912,25 @@ def default_pending(st, level):
                 continue
             if p["kind"] == "watch":
                 s["preds"] = [q for q in s["preds"] if q.get("id") != p["id"]]
-                # the def about to be generalized can't tell if what it
-                # watches will be None: it is marked Contagious, so that a
-                # call where it may be makes the call None (apply_contagious)
-                parts = []
-                for t in p["args"]:
-                    _parts(t, True, parts)
-                for r in parts:
-                    if r["k"] == "var" and r["kind"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
-                        mark_contagious(st, r, p["ctx"])
                 # a comparison whose result may not be None (it is tested:
-                # NotNone): nor may its operands be (a None inside them
-                # still makes it None: Contagious)
+                # NotNone): nor may its operands have a None anywhere in
+                # them (NoneFree: a None inside would make it None, and
+                # the test fail, not the call give None)
                 res = resolve(p["op"][1]) if p["op"][0] == "res" else None
                 nn = [q for q in res["preds"] if q["kind"] == "notnone"] if res != None and res["k"] == "var" else []
                 if nn:
                     for t in p["args"]:
-                        r = resolve(t)
-                        if r["k"] == "var" and r["kind"] == "type" and not r["rigid"] and r["lit"] == None and not r["num"] and \
-                           r["level"] > level and r["level"] != GENERIC:
-                            add_pred(st, pred("notnone", r, [], nn[0]["ctx"]), nn[0]["ctx"])
+                        add_pred(st, pred("nonefree", t, [], nn[0]["ctx"]), nn[0]["ctx"])
+                else:
+                    # the def about to be generalized can't tell if what it
+                    # watches will be None: it is marked Contagious, so that a
+                    # call where it may be makes the call None (apply_contagious)
+                    parts = []
+                    for t in p["args"]:
+                        _parts(t, True, parts)
+                    for r in parts:
+                        if r["k"] == "var" and r["kind"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
+                            mark_contagious(st, r, p["ctx"])
                 _watch_fire(st, p, False)
                 again = True
                 continue
