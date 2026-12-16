@@ -38,6 +38,11 @@
 //                   the snapshot, then replays the lines after it (see
 //                   "Snapshots" below)
 //
+// A line `.echo TEXT` of standard input isn't passed on to the program
+// either (nor journaled): TEXT is printed on standard output when the
+// program asks for its next line, after the output of the lines before
+// it (echoing() below).
+//
 // The export defaults to "main". Int args are passed to the export (as
 // Number, or BigInt for i64 params). Arguments after "--" are what the
 // program sees as `argv`. Exit status: 0 ok, 1 Starlark error, 3 internal
@@ -199,6 +204,21 @@ function segments(path) {
 
 const restoreLine = (text) => Buffer.concat([Buffer.from("\0restore "), text]);
 const isSnapshotCommand = (line) => line.toString().trim() === ".snapshot";
+
+// readLine, with a line `.echo TEXT` not passed on (nor journaled): TEXT is
+// printed on standard output instead, when the program asks for its next
+// line, i.e. once the lines before it are done with, their output printed.
+// A caller can tell from it where a line's output ends (bin/raisinserve
+// does), without an update of the program's own.
+function echoing(readLine, stdout) {
+  return (before) => {
+    for (;;) {
+      const line = readLine(before);
+      if (line === null || !line.subarray(0, 6).equals(Buffer.from(".echo ")) && line.toString() !== ".echo") return line;
+      stdout(Buffer.concat([line.subarray(6), Buffer.from("\n")]));
+    }
+  };
+}
 
 // readLine, with .snapshot and lines starting with a NUL byte refused
 // (there is no journal to keep a snapshot in)
@@ -456,7 +476,8 @@ function main() {
     return 1;
   }
   const stderr = (text) => writeAll(2, text);
-  const readLine = journal ? journaled(journal, stdinLines(), { bytes, progArgs, stderr }) : unjournaled(stdinLines(), stderr);
+  const input = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
+  const readLine = journal ? journaled(journal, input, { bytes, progArgs, stderr }) : unjournaled(input, stderr);
   const status = runModule(module, {
     exportName,
     rawArgs,

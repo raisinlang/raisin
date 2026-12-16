@@ -1253,6 +1253,13 @@ standard input.
   and the program stops (an internal error, exit status 3) without
   applying it. Programs without reactive variables never open FILE. Code:
   `journaled` in host/run.mjs; test: tests/journal.sh.
+- `.echo TEXT`: a line of standard input that host/run.mjs doesn't pass on
+  to the program (nor journal, nor count in `<stdin>` line numbers): it
+  prints TEXT on standard output when the program asks for its next
+  line, i.e. after the output of the lines before it. So whoever feeds
+  the program can tell where a line's output ends without an update
+  (which would be an event: "Transactions"); bin/raisinserve does. Code:
+  `echoing` in host/run.mjs.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
   program's state in FILE.snapshot, and the journal goes on from there:
@@ -1623,6 +1630,65 @@ nothing would be reported.
   runs, on startup, becomes a None too, but a None left in its globals
   isn't checked), and `write_file` called from a loaded module (it isn't
   held, nor checked for a None).
+
+### Transactions
+
+`transaction` is a reactive variable that the program doesn't define:
+raisin gives it a value after each event (a line of standard input, an
+assignment in the REPL, an alarm's time), once the event's updates are
+done, whether they stood or failed:
+
+    struct(event = 3, event_name = "count", errors = [])
+
+- `event`: the value the event gave (for a struct given to a relation,
+  with the key it was given: `struct(id = 4, qty = 3)`);
+- `event_name`: the variable it gave it to (of a line that gives several
+  their values, `a : 1; b : 2`, which is one event, the last one: here
+  `b`);
+- `errors`: the relations of errors (`x_error`, see "Atomic updates")
+  that got a member in the course of the event, in order; `[]` if the
+  event succeeded.
+
+It is None until the first event (it hasn't fired), so what reads it
+tests that first (`transaction is not None and ...`, or a trigger: `on
+transaction`, which fires after every event, even one that failed).
+Its type is `struct[event: Data, event_name: str, errors: list[str]] |
+None`. A program that reads it nowhere doesn't have it (nothing is done
+for it); one that defines `transaction` itself has its own, an ordinary
+variable. Standard input can't give it a value ("transaction is given
+its value after each event, by raisin: it can't be given one"). Giving
+`transaction` its value is an update of its own, after the event's:
+what reads it is recomputed then, and observers run; if that update
+fails, `transaction_error` gets a member, and `transaction` keeps its
+value. So an event that fails can still have an answer, made from its
+`transaction`, though the event itself was undone:
+
+    an order:
+        id id: request.id
+        qty: request.qty
+        cost: COSTS.get(request.qty)       # None for a qty without a cost: the update fails
+
+    a refused on transaction if transaction.errors:
+        id id: transaction.event.id ?? 0   # (an event that wasn't a struct with a key: 0)
+        what: transaction.event_name
+        why: ", ".join(transaction.errors)
+
+After `request : struct(qty = 0)`, order has no new member, order_error
+has one, and refused gets `struct(id = 2, what = "request", why =
+"order_error")`. (A failed request's key is free again: the next request
+gets it. bin/raisinserve's gRPC requests are given keys of their own,
+"gRPC", for that reason.) `errors` lists only the relations of errors: an
+event that fails without a None that is rejected, such as one whose
+observer fails, has `errors == []`.
+
+bin/raisinserve gives each page the transaction of the POST it answers
+("Serving reactive programs"), and gRPC can answer a request whose update
+failed with a response made from `transaction` ("gRPC").
+
+Code: ext/reactive.rey (`_r_event`, `_r_transaction`, `_r_transact`,
+`_reactive_update`), typecheck/infer.rey (`_implicit_transaction`). Tests:
+tests/extensions/reactive_transaction.rey,
+tests/types/reactive_transaction.rey, reactive_transaction_errors.rey.
 
 ### The rest
 
@@ -2980,13 +3046,17 @@ reads no other becomes a line of the program's standard input.
   (to find the reactive variables, which read others, and the fields'
   types; and the templates, for their forms), and runs it with `node host/run.mjs`, unchanged but for
   observers added at the end (in a copy, `<name>.serve.rey` next to it):
-  one per reactive variable, printing it when it changes, and a counter,
-  which each request sets after its line, so that its echo marks the end
-  of that update's output:
+  one per reactive variable, printing it when it changes:
 
-      _serve_sync : ""
       print("%serve", "order", repr(order))
-      print("%serve", "sync", _serve_sync)
+
+  After each request's line it sends `.echo %serve sync <n>`, which
+  host/run.mjs doesn't pass on to the program (nor journal) but prints
+  once the program asks for its next line: the end of that update's
+  output, without an update of the program's own (which would be an
+  event, and change `transaction`). (Servers before it set a variable,
+  `_serve_sync : "<n>"`, which the copy still defines, for their
+  journals.)
 
   The printed values are read back with the compiler's parser (one that
   isn't made of literals and structs is kept as its text). The compiler
@@ -2999,8 +3069,7 @@ reads no other becomes a line of the program's standard input.
   another program's templates and link it.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
-  (host/run.mjs's: the data is back after a restart; the journal also
-  holds the counter's lines), and the compiler's
+  (host/run.mjs's: the data is back after a restart), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
@@ -3185,6 +3254,23 @@ reads no other becomes a line of the program's standard input.
   messages framework (in a signed cookie, for one page). A page has
   `messages` always (empty, but after a POST). examples/tasks/ says
   `Saved “...”`.
+- Transactions: a page's `transaction` ("Transactions" under
+  "Contagious None") is that of the POST it answers, not the program's
+  last one (which may be someone else's): on the page a POST that fails
+  renders again (`errors` says which relations of errors got a member:
+  `<p $for="transaction.errors">failed: $transaction.errors</p>`), and on
+  the page a POST that works redirects to (in a signed cookie, for one
+  page, as `messages`; with users, without a password's hash); on any
+  other page it is None (shown as nothing: put what reads its fields
+  under `$if="transaction"`). An answer of `POST /api/<name>` has the
+  field `"transaction"` too. These need the program, or a template, to
+  read `transaction` (raisinserve's own observers read it, so it is
+  always there, as an implicit variable, unless the program defines
+  its own). It can't be posted to (405: "transaction is given its value
+  by raisin, after each event"), isn't in `GET /api` nor in the admin,
+  and a POST that fails says which field would have been None (`order.left
+  would be None`) when the program printed nothing about it.
+  tests/serve/txn/, tests/serve/txn.out.
 - Static files: `GET /<file>` of the templates' directory, or of its
   directory `static/` (`/static/img/logo.png`), with an extension the
   server knows (`.css`, `.js`, `.txt`, `.json`, images: `.png`, `.jpg`,
@@ -3289,7 +3375,9 @@ reading these relations:
   A request has every field but a message that isn't set and the members
   of a oneof that aren't (so a field read may be missing); its key is
   `id`, the message's field `id` if it has one that is set, else the
-  next one (outside, `M_request_id`). Going the other way (`M_response`,
+  next one (outside, `M_request_id`), which raisinserve gives it (one
+  more than any request's and answer's so far), so that a request whose
+  update failed, which is no member, leaves its key to no other. Going the other way (`M_response`,
   `M_call`), the struct's fields named like the message's are its fields
   (an enum by name or number; a map from a list of `struct(key, value)`
   or a dict; None leaves a field out); its other fields (its key,
@@ -3310,7 +3398,20 @@ reading these relations:
   names the variable that would be None) is `INVALID_ARGUMENT`, and
   `INTERNAL` if that is `M_response` itself (an update that fails is
   undone as a whole, the request with it), as is a member of
-  `M_response_error` for the request in a later update; no answer before the
+  `M_response_error` for the request in a later update. Unless the
+  program answers it all the same: a request whose update fails is
+  still the event of a `transaction` ("Transactions"), whose `event` has
+  the request's key; a member of `M_response` that names it, made in
+  the update `transaction` gets, is the answer (tests/grpc/quotes.rey,
+  which has no price for every sku):
+
+      a Quote_response on Quote_request, transaction if Quote_request is not None or (
+              transaction is not None and transaction.event_name == "Quote_request" and len(transaction.errors) > 0):
+          id Quote_request_id: Quote_request.id if Quote_request is not None else transaction.event.id
+          sku: Quote_request.sku if Quote_request is not None else "no price for %s" % transaction.event.sku
+          price: PRICES[Quote_request.sku] if Quote_request is not None else None   # (None: not sent)
+
+  No answer before the
   request's deadline (or `--grpc_timeout`, 30s by default) is
   `DEADLINE_EXCEEDED`; a method the program doesn't define `M_response` for
   is `UNIMPLEMENTED`. raisinserve stops at the start if the program serves

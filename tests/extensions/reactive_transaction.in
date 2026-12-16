@@ -1,0 +1,6 @@
+request : struct(qty = 2)
+request : struct(qty = 0)
+closed : True
+request : struct(qty = 5); closed : False
+transaction : 1
+request : struct(qty = 5)

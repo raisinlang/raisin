@@ -1654,6 +1654,10 @@ def solve_binop(st, p, ctx):
     l = _nhead(st, resolve(p["l"]))
     r = _nhead(st, resolve(p["r"]))
     pctx = p["ctx"]
+    if op == "%" and is_con(l, "str") and is_con(r, "Any"):
+        # (a format: text, whatever it formats)
+        unify(st, p["res"], con("str", [], pctx), pctx)
+        return
     if is_con(l, "Any") or is_con(r, "Any"):
         unify(st, p["res"], T_ANY, pctx)
         return

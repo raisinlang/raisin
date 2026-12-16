@@ -89,6 +89,7 @@ VALUES = "%reactive"  # module variable holding the reactive values
 NODES = "%nodes"  # module variable listing what to recompute
 STATE = "%rstate"  # module variable: {"lineno": input lines read}
 ERRORS = "_error"  # relation x's implicit relation of errors is x_error
+TRANSACTION = "transaction"  # what the runtime says of each event (_r_event)
 
 # ---------------------------------------------------------------- checks
 
@@ -692,8 +693,8 @@ def transform(cg, mc):
                 # as `request = value` does: the REPL sends it as standard
                 # input when the compiler says so (host/repl_core.mjs).
                 _err(main, r["pos"], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
-            if r != None or n.startswith("%") or called.get(n, False) or not dotted.get(n, False):
-                continue
+            if r != None or n.startswith("%") or called.get(n, False) or not dotted.get(n, False) or n == TRANSACTION:
+                continue  # (transaction, not defined, is the runtime's: below)
             if bound.get(n) != None and not (mc["repl"] and bound[n] > s["pos"]):
                 continue
             if cg["is_builtin"](mc, n):
@@ -701,6 +702,22 @@ def transform(cg, mc):
             reactive[n] = {"kind": "reactive", "name": n, "relation": True, "pos": u["pos"], "value": {"args": []}}
             relations[n] = True
             implicit.append(n)
+    # transaction: a lone variable that the runtime gives a value after
+    # each event (_r_event), implicit where a definition, an observer or a top-level
+    # assignment (the REPL's `_ = (...)`) reads it and nothing defines it
+    txn = None
+    if reactive.get(TRANSACTION) == None and bound.get(TRANSACTION) == None and not cg["is_builtin"](mc, TRANSACTION):
+        for s in stmts:
+            if s["kind"] not in ("reactive", "expr", "assign"):
+                continue
+            uses = []
+            for part in [s.get("when"), s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+                free_names(part, {}, uses)
+            uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
+            if uses:
+                txn = uses[0]["pos"]
+                reactive[TRANSACTION] = {"kind": "reactive", "name": TRANSACTION, "relation": False, "pos": txn, "value": {"args": []}}
+                break
     # each reactive variable has an implicit relation, <name>_error (see
     # _r_reject): a definition with no fields, which is never evaluated (an
     # unhandled None makes an update fail: _r_transact)
@@ -745,6 +762,14 @@ def transform(cg, mc):
             init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (posn[0], posn[1] + i))
             out.append({"kind": "expr", "pos": posn, "x": init})
             defined[n] = True
+    if txn != None:
+        # (a None that says no event has come yet, till the first one)
+        args = [_name(VALUES, txn), _name(STATE, txn), _str(main["path"], txn),
+                {"kind": "int", "val": txn[0], "pos": txn}, {"kind": "int", "val": txn[1], "pos": txn}]
+        out.append({"kind": "expr", "pos": txn, "x": _prelude_call("_r_transaction", args, txn)})
+        out.append({"kind": "expr", "pos": txn, "x": _prelude_call("_r_relation", [_name(VALUES, txn), _str(TRANSACTION + ERRORS, txn)], txn)})
+        defined[TRANSACTION] = True
+        defined[TRANSACTION + ERRORS] = True
     # Redefinitions (--globalreassign): every definition of x assigns it
     # in place on startup, as written; once a later one has run, its
     # node replaces the earlier one's in %nodes (_r_add_node), which puts
@@ -1608,6 +1633,11 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("split_depth", posn), {"kind": "int", "val": 0, "pos": posn}),
+        (_str("txn", posn), _name("False", posn)),
+        (_str("defer", posn), _none(posn)),
+        (_str("txn_errors", posn), {"kind": "list", "elems": [], "pos": posn}),
+        (_str("event", posn), _none(posn)),
+        (_str("event_due", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("sofar", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -1820,10 +1850,10 @@ def _reactive_input(values, nodes, state, before):
         # (_n_tag, _n_none, _n_skip: ext/none.rey; a None assigned here
         # passed through the variable, at this line)
         state["at"] = p["ats"]  # (where each value is on the line: _r_col)
-        _r_transact(values, nodes, state, [
+        _r_event(values, nodes, state, [
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], p["ats"][i][""] + 1))
             for i in range(len(assigns))
-        ], 0)
+        ])
 
 # ---- snapshots
 #
@@ -2036,7 +2066,7 @@ def _r_alarms(values, nodes, state, assigns):
         if type(a) not in ("int", "float") or type(now) not in ("int", "float") or a <= now or a > t:
             return
         a = float(a) if type(now) == "float" else a
-        _r_transact(values, nodes, state, [("time", a)], 0)
+        _r_event(values, nodes, state, [("time", a)])
         if values["time"] != a:
             return            # (that update failed)
 
@@ -2094,6 +2124,9 @@ def _r_transact(values, nodes, state, assigns, depth):
                 _r_report(nodes, state, aborted)
         _report_error(None)
         if aborted and depth == 0 and ok:
+            for name, _, _, _, _ in aborted:
+                if name + "_error" not in state["txn_errors"]:
+                    state["txn_errors"].append(name + "_error")
             _r_transact(values, nodes, state, [
                 (name + "_error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
                 for name, mid, trigger, f, x in aborted
@@ -2101,7 +2134,42 @@ def _r_transact(values, nodes, state, assigns, depth):
         return False
     _txn(1)
     _report_error(None)
+    if state["defer"] != None:
+        state["defer"] += splits  # (_r_event applies them, once it has said what this event did)
+        return True
     return _r_splits(values, nodes, state, splits)
+
+def _r_event(values, nodes, state, assigns):
+    """An event: a line of standard input (assigns), an alarm's time, a
+    split's item. Applies it (_r_transact, with the update of the
+    relations of errors if it fails), then, if the program reads
+    transaction, says what it did there, in an update of its own:
+    struct(event = the value given (the last, if a line gives several;
+    with its key, for a relation's member), event_name = the variable
+    given it, errors = the relations of errors this event gave a member,
+    by name: [] if it was applied). Then the splits it made, each an event
+    of its own. Returns whether it was applied (and its splits too)."""
+    outer = state["defer"]
+    state["defer"] = []
+    state["txn_errors"] = []
+    state["event"] = None
+    state["event_due"] = True  # (_reactive_update notes the event)
+    ok = _r_transact(values, nodes, state, assigns, 0)
+    state["event_due"] = False
+    if state["txn"]:
+        name, v = state["event"] if state["event"] != None else assigns[-1]
+        said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
+        _r_transact(values, nodes, state, [("transaction", said)], 0)
+    splits = state["defer"]
+    state["defer"] = outer
+    done = _r_splits(values, nodes, state, splits)
+    return ok and done
+
+def _r_transaction(values, state, file, line, col):
+    """The program reads transaction (_r_event): until the first event,
+    it is a None that says none has come (as a trigger that hasn't fired)."""
+    state["txn"] = True
+    values["transaction"] = _r_unfired("transaction", file, line, col)
 
 _R_SPLIT_DEPTH = 100  # splits whose items make splits, at most this deep
 
@@ -2122,7 +2190,7 @@ def _r_splits(values, nodes, state, splits):
     ok = True
     for name, items in splits:
         for x in items:
-            if not _r_transact(values, nodes, state, [(name, x)], 0):
+            if not _r_event(values, nodes, state, [(name, x)]):
                 ok = False
                 break
         if not ok:
@@ -2235,10 +2303,14 @@ def _reactive_update(values, nodes, state, assigns, observers):
     state["removed"] = {}
     ats = state.get("at") or []  # (from _reactive_input: this update's only)
     state["at"] = None
+    due = state["event_due"]  # (an event's own update, not its errors': _r_event)
+    state["event_due"] = False
     for i in range(len(assigns)):
         name, v = assigns[i]
         state["inat"] = ats[i] if i < len(ats) else None
         v = _r_with_id(values, name, v, name in rels)
+        if due:
+            state["event"] = (name, v)
         state["trigger"] = name
         if _r_input_bad(values, state, name, v):
             return
@@ -2311,6 +2383,8 @@ def _r_input_bad(values, state, name, v):
     relation of errors, whose members hold a None.)"""
     if not _n_on() or _n_none(v) or (name.endswith("_error") and name[:-6] in state["shapes"]):
         return False
+    if name == "transaction" and state["txn"]:
+        return False  # (the runtime's: _r_event)
     nullable = state["nullable"].get(name, ())
     found = []
     if "*" not in nullable:
@@ -3839,6 +3913,8 @@ def _r_line(p, values, nodes, state):
             return _r_fail(p, "want a reactive variable name, then : and a value", t["pos"])
         if t["v"] not in values:
             return _r_fail(p, t["v"] + " is not a reactive variable", t["pos"])
+        if t["v"] == "transaction" and state["txn"]:
+            return _r_fail(p, "transaction is given its value after each event, by raisin: it can't be given one", t["pos"])
         ds = _r_derived(nodes, t["v"])
         if ds:
             return _r_fail(p, t["v"] + " is computed from other reactive variables (" + ", ".join(ds) +

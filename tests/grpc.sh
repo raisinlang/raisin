@@ -4,7 +4,9 @@
 # that calls prices) and tests/grpc/caller.rey (a client, driven by
 # posting forms to it with curl), and compares the caller's page, which
 # shows the replies and failures, with tests/grpc/caller.out. Then stops
-# the price server, and the shop, and checks the failures.
+# the price server, and the shop, and checks the failures; and last,
+# serves prices with tests/grpc/quotes.rey, which answers a request whose
+# update fails with a response made from `transaction`.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "grpc: skipped (no curl)"; exit 0
@@ -48,6 +50,17 @@ kill $prices; wait $prices 2> /dev/null
 post order 'customer=ed&sku=pear' 5    # the shop gets no price: no answer in time
 kill $shop; wait $shop 2> /dev/null
 post order 'customer=fay' 6            # no shop
+# a price server whose answer to a request that fails is made from
+# `transaction` (tests/grpc/quotes.rey), where prices.rey was
+bin/raisinserve --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.rey > out/grpc_quotes.log 2>&1 &
+quotes=$!
+trap 'kill $prices $shop $caller $quotes 2> /dev/null; wait $prices $shop $caller $quotes 2> /dev/null' EXIT
+for _ in $(seq 150); do
+  grep -q '^raisinserve: grpc://' out/grpc_quotes.log && break
+  sleep 0.2
+done
+post ask 'sku=kiwi' 7                  # no price: the update fails, and transaction answers it
+post ask 'sku=pear' 8
 curl -s $u/ | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/\[::1\]:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
 if cmp -s tests/grpc/caller.out out/grpc_caller.got; then
   echo "grpc: ok ($(wc -l < out/grpc_caller.got | tr -d ' ') answers)"

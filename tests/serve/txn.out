@@ -1,0 +1,91 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Shop</title>
+<ul>
+</ul>
+<form method="post" action="/buy">
+  <input name="fruit" required>
+  <input name="qty" type="number" required>
+  <button>Buy</button>
+</form>
+
+== -c out/serve_txn.jar -e http://localhost:18473/ -d fruit=pear&qty=2 http://localhost:18473/buy
+HTTP/1.1 303 See Other
+Location: /
+Set-Cookie: transaction=eyJlcnJvcnMiOltdLCJldmVudCI6eyJmcnVpdCI6InBlYXIiLCJpZCI6MSwicXR5IjoyLCJ0aW1lIjoiMjAyNi0xMS0xM1QxMjowMDowMFoifSwiZXZlbnRfbmFtZSI6ImJ1eSJ9...; Path=/; HttpOnly; SameSite=Lax
+
+
+== -b out/serve_txn.jar -c out/serve_txn.jar http://localhost:18473/
+HTTP/1.1 200 OK
+Set-Cookie: transaction=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
+
+<!doctype html>
+<title>Shop</title>
+<div>
+  <p>buy: 2 pear</p>
+</div>
+<ul>
+  <li>1 pear 2 (1 left)</li>
+</ul>
+<form method="post" action="/buy">
+  <input name="fruit" required>
+  <input name="qty" type="number" required>
+  <button>Buy</button>
+</form>
+
+== -b out/serve_txn.jar http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Shop</title>
+<ul>
+  <li>1 pear 2 (1 left)</li>
+</ul>
+<form method="post" action="/buy">
+  <input name="fruit" required>
+  <input name="qty" type="number" required>
+  <button>Buy</button>
+</form>
+
+== -e http://localhost:18473/ -d fruit=plum&qty=5 http://localhost:18473/buy
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<title>Shop</title>
+<p role="alert">order.left would be None</p>
+<div>
+  <p>buy: 5 plum</p>
+  <p>failed: order_error</p>
+</div>
+<ul>
+  <li>1 pear 2 (1 left)</li>
+</ul>
+<form method="post" action="/buy">
+  <input name="fruit" required value="plum">
+  <input name="qty" type="number" required value="5">
+  <button>Buy</button>
+</form>
+
+== -d x=1 http://localhost:18473/transaction
+HTTP/1.1 405 Method Not Allowed
+Allow: 
+
+transaction is given its value by raisin, after each event: it can't be posted to
+
+== -H Content-Type: application/json -d {"fruit": "plum", "qty": 1} http://localhost:18473/api/buy
+HTTP/1.1 200 OK
+
+{"transaction":{"errors":[],"event":{"fruit":"plum","id":2,"qty":1,"time":"2026-11-13T12:00:00Z"},"event_name":"buy"},"value":{"fruit":"plum","id":2,"qty":1,"time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d {"fruit": "kiwi", "qty": 1} http://localhost:18473/api/buy
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"order.left would be None","fields":[],"transaction":{"errors":["order_error"],"event":{"fruit":"kiwi","id":3,"qty":1,"time":"2026-11-13T12:00:00Z"},"event_name":"buy"}}
+
+== http://localhost:18473/api/transaction
+HTTP/1.1 404 Not Found
+
+{"error":"no reactive variable transaction"}
+

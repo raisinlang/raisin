@@ -351,8 +351,8 @@ def _implicit_relations(stmts, scope, bound, order):
         dotted_names([s.get("when"), s["value"]], dotted)
         for u in uses:
             n = u["id"]
-            if called.get(n, False) or not dotted.get(n, False) or n in bound or _find(scope, n) != None:
-                continue
+            if called.get(n, False) or not dotted.get(n, False) or n in bound or _find(scope, n) != None or n == TRANSACTION:
+                continue  # (transaction, not defined, is the runtime's: _implicit_transaction)
             fields = {}
             for r in stmts:
                 if r["kind"] == "reactive" and r.get("relation", False):
@@ -360,6 +360,25 @@ def _implicit_relations(stmts, scope, bound, order):
             _bound(bound, order, n, u["pos"])["reactive"] = {"relation": True, "optional": sorted([f for f, g in fields.items() if g]),
                                                              "needed": sorted([f for f, g in fields.items() if not g])}
             _bound(bound, order, n + "_error", u["pos"])["reactive"] = {"relation": True, "errors_of": n}
+
+TRANSACTION = "transaction"
+
+def _implicit_transaction(stmts, scope, bound, order):
+    """transaction (EXTENSIONS.md, "Transactions"): implicit where a
+    reactive definition, an observer or a top-level assignment reads it and nothing defines it
+    (as compiler/ext/reactive.rey's transform says)."""
+    if TRANSACTION in bound or _find(scope, TRANSACTION) != None:
+        return
+    for s in stmts:
+        if s["kind"] not in ("reactive", "expr", "assign"):
+            continue
+        uses = []
+        for part in [s.get("when"), s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+            free_names(part, {}, uses)
+        uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
+        if uses:
+            _bound(bound, order, TRANSACTION, uses[0]["pos"])["reactive"] = {"kind": "reactive", "transaction": True, "pos": uses[0]["pos"]}
+            return
 
 def _bound(bound, order, name, pos):
     info = bound.get(name)
@@ -396,6 +415,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     collect_bound(stmts, bound, order)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
+        _implicit_transaction(stmts, scope, bound, order)
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation
             # of errors too (as a relation does: collect_bound)
@@ -477,6 +497,18 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             elif name in ann_vars:
                 report(st, {"file": cv["file"], "pos": ann_vars[name]["pos"], "role": None},
                        "'" + name + "' is a function in " + mod["path"] + ": declare it as `def " + name + "(...) -> type`")
+            continue
+        if info["reactive"] != None and info["reactive"].get("transaction", False):
+            # struct(event, event_name, errors), after each event; None
+            # until the first (compiler/ext/reactive.rey, _r_event)
+            at = _ctx(fc, pos, "what the runtime says of an event (transaction)")
+            t = rec(row([
+                field(lit("event"), any_of([], some = True, at = at), at),
+                field(lit("event_name"), con("str", [], at), at),
+                field(lit("errors"), con("list", [con("str", [], at)], at), at),
+            ]), at)
+            _declare(scope, name, {"kind": "var", "type": mk_opt(t), "pos": pos, "declared": True})
+            st.setdefault("reactive_vars", {})[name] = True
             continue
         d = ann_vars.get(name)
         lam = _let_lambda(info)
