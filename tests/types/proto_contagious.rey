@@ -1,7 +1,7 @@
 # With contagious None (on unless --starlarkcompat): proto
 # operations that can fail on values of the right types give None there.
 p3 = proto.file("p3.proto")
-qty : 3
+qty = int("3")  # (an int not known here)
 
 ok = p3.Scalars(s = "a", i32 = 1, color = "RED", d = 2)
 same = p3.Scalars(ok)

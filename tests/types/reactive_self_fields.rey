@@ -13,4 +13,4 @@ fired on n:
 guarded if n > 0:
     v: n
     count: (guarded.count ?? 0) + 1
-print(plain.count, fired ?? None, guarded ?? None)
+shown1 : (plain.count, fired ?? None, guarded ?? None)

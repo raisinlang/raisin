@@ -26,7 +26,7 @@
 # that type wherever it is used, and its body is checked against it, with
 # the annotation's type parameters rigid.
 #
-# A function context fc is {scope, ret, narrow, mod, def, reactive, observer}.
+# A function context fc is {scope, ret, narrow, mod, def, reactive}.
 
 load("../compiler/parser.rey", "parse_file")
 load("../compiler/ext/component.rey", "expand_components")
@@ -365,7 +365,7 @@ TRANSACTION = "transaction"
 
 def _implicit_transaction(stmts, scope, bound, order):
     """transaction (EXTENSIONS.md, "Transactions"): implicit where a
-    reactive definition, an observer or a top-level assignment reads it and nothing defines it
+    reactive definition, a top-level expression (the REPL's) or assignment reads it and nothing defines it
     (as compiler/ext/reactive.rey's transform says)."""
     if TRANSACTION in bound or _find(scope, TRANSACTION) != None:
         return
@@ -903,7 +903,8 @@ def lookup(st, fc, e):
             st["nz_values"].append((b, _ctx(fc, pos, "'" + name + "' used as a value")))
         return _def_type(st, fc, b, pos)
     if k == "relation":
-        # a relation reads as its list of members in an observer, and as
+        # a relation reads as its list of members at the top level (an
+        # expression typed in the REPL), and as
         # its current member in a reactive definition
         # (or, iterated over, `for m in x`, its list in a definition too)
         if fc.get("reactive", False) and not e.get("iter", False):
@@ -1687,8 +1688,6 @@ def infer_stmt(st, fc, s):
 def _infer_stmt(st, fc, s):
     k = s["kind"]
     if k == "expr":
-        if fc["def"] == None and fc["scope"]["level"] == 0:
-            fc["observer"] = True
         infer_expr(st, fc, s["x"])
         x = s["x"]
         if x["kind"] == "call" and x["fn"]["kind"] == "name" and x["fn"]["id"] == "fail" and _special(fc, "fail"):
@@ -2088,7 +2087,6 @@ def _infer_on_relation(st, fc, s, b):
     None until one fires; name, a self-reference, is a member."""
     rfc = dict(fc)
     rfc["reactive"] = True
-    rfc["observer"] = False
     at0 = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     ftypes = {}  # each field's type, as the member's fields read it
     fitems = [field(lit("id"), _id_type(st, fc, s, at0), at0)]
@@ -2251,7 +2249,6 @@ def _infer_reactive(st, fc, s):
         # the condition only checked
         dfc = dict(fc)
         dfc["reactive"] = True
-        dfc["observer"] = False
         for a in s["value"]["args"]:
             if a["name"] in ("del", "new"):
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
@@ -2261,7 +2258,6 @@ def _infer_reactive(st, fc, s):
         s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] not in ("del", "new")])
     rfc = dict(fc)
     rfc["reactive"] = True
-    rfc["observer"] = False
     own = None
     if s.get("on") != None:
         # `name on t1, t2: ...`: a trigger that didn't fire reads as None;

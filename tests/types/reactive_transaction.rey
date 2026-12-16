@@ -16,4 +16,3 @@ a refused on transaction if failed:
     why: ", ".join(transaction.errors)
 
 last : transaction.event_name if transaction is not None else ""
-print(last)

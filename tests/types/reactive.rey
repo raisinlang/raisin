@@ -7,7 +7,6 @@ width : 3
 height : 4
 size : area(struct(width = width, height = height))
 total : total + size
-print("size is", size)
 
 request:
     name: "foo"
@@ -28,17 +27,16 @@ summary:
     last: order.product
     lines: line.count
 
-print(order)
-print([o.size for o in order])
+shown1 : [o.size for o in order]
 
 # a relation's errors (order_error) are a relation too
-print([e.field + " after " + e.trigger for e in order_error])
+shown2 : [e.field + " after " + e.trigger for e in order_error]
 
 # an implicit relation (shipment: nothing defines it) has the fields read
 a delivery:
     to: shipment.address.upper()
     weight: shipment.kg * 2
-print([s.kg for s in shipment], shipment_error)
+shown3 : ([s.kg for s in shipment], shipment_error)
 
 # A definition, or a field of a struct block, may be None only where it ends
 # in `?? None`: an update in which any other one would be None fails as a

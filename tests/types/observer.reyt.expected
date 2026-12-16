@@ -1,9 +1,0 @@
-# Types inferred from observer.rey by raisin's type checker (typecheck/main.rey).
-# Rewritten by every check: put annotations in observer.reytx instead.
-
-log: list[int]
-n: int
-table: list[int]
-def fill[T](xs: list[T], v: T) -> list[T]
-log_error: list[struct[id: int, log_id: int | None, trigger: str, field: str, value: None]]
-n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]

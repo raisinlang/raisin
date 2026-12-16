@@ -7,7 +7,9 @@
 an order:
     qty: req.qty                    # members must have qty: Any
 
-print([r.other for r in req])       # other may be missing: Any | None
+def others(rs):
+    return [r.other for r in rs]    # other may be missing: Any | None
+n_others : len(others([r for r in req]))
 
 xs : []                             # xs: list[Any]
 seen = []                           # seen: list[Any | None]
