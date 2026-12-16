@@ -3219,7 +3219,10 @@ reads no other becomes a line of the program's standard input.
   `_serve_sync : "<n>"`, which the copy still defines, for their
   journals.)
 
-  The feed's values are read back with the compiler's parser (one that
+  (The program's own lines can't pass for the feed's, nor for the end
+  of an update: run.mjs puts another `%` before one that starts with
+  `%`, which serve.rey takes off for its log.) The feed's values are
+  read back with the compiler's parser (one that
   isn't made of literals and structs is kept as its text), and kept as
   the program has them (a relation's members by id, in the order they
   last changed). The compiler
@@ -3490,8 +3493,7 @@ reads no other becomes a line of the program's standard input.
 - Not covered: choosing a member by anything but its key; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it
-  listens on localhost by default: anyone who can reach it can post). Output lines
-  of the program that start with `%serve ` are taken for the server's.
+  listens on localhost by default: anyone who can reach it can post).
 - Tests: tests/serve.sh (the requests, with curl) and
   tests/serve/order.out (the expected responses), on examples/order/;
   tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,
