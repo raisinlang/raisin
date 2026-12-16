@@ -53,7 +53,7 @@ tile : *(fetch.new if started ?? False else [])   # each tile to fetch, one upda
 a Tiles_call on tile:
     tile: tile
     new: True
-print("fetch", Tiles_call[-1].tile) if Tiles_call else None
+shown1 : ("fetch", Tiles_call.tile) if Tiles_call else None
 
 a Tiles_reply:                # a tile arrived
     tile: 0
@@ -67,4 +67,3 @@ def put(d, k, v):
 
 images : put(images if images else {}, Tiles_reply.tile ?? -1, Tiles_reply.image ?? "")
 scene : [(t, images.get(t, "...")) for t in needed]
-print("scene:", scene)

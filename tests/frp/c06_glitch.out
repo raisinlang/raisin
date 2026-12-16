@@ -1,2 +1,9 @@
-101
-202
+%ones_error = []
+%ones = 1
+%hundreds_error = []
+%hundreds = 100
+%total_error = []
+%total = 101
+%ones = 2
+%hundreds = 200
+%total = 202

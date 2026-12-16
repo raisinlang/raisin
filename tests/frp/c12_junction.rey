@@ -33,4 +33,3 @@ a client on register, notify, leave:
 
 area : ["%s: %s" % (c.name, c.notification) for c in client if c.notification]
 
-print("notifications:", area)

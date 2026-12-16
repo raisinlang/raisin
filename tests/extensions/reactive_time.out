@@ -1,9 +1,51 @@
-22 main
-1000 timer
-1013 main
-2000 timer
-2003 main
-2994 main
-3000 timer
-3984 main
-4000 timer
+%time_error = []
+%time = 0
+%main_error = []
+%main = struct(id = 1, n = 0)
+%ticks_error = []
+%ticks = None
+%alarm_error = []
+%alarm = 1000
+%shown1_error = []
+%shown1 = None
+%seen_error = []
+%seen = None
+%shown2_error = []
+%shown2 = None
+%time = 22
+%main = struct(id = 2, n = 0)
+%seen = 22
+%shown2 = "22 main"
+%time = 1000
+%ticks = 1
+%alarm = 2000
+%shown1 = "1000 timer"
+%time = 1013
+%main = struct(id = 3, n = 0)
+%seen = 1013
+%shown2 = "1013 main"
+%time = 2000
+%ticks = 2
+%alarm = 3000
+%shown1 = "2000 timer"
+%time = 2003
+%main = struct(id = 4, n = 0)
+%seen = 2003
+%shown2 = "2003 main"
+%time = 2994
+%main = struct(id = 5, n = 0)
+%seen = 2994
+%shown2 = "2994 main"
+%time = 3000
+%ticks = 3
+%alarm = 4000
+%shown1 = "3000 timer"
+%time = 3984
+%main = struct(id = 6, n = 0)
+%seen = 3984
+%shown2 = "3984 main"
+%time = 4000
+%ticks = 4
+%alarm = 5000
+%shown1 = "4000 timer"
+%time = 4100

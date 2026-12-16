@@ -2,6 +2,7 @@
 # same name: an event with a value of f updates the member with that value
 # (none: a new member). A field ending in "id" that isn't one matches
 # nothing (account_id here), nor does an event's own key.
+# option:changes
 payment:
     account_id: 0
     customer_id: 0
@@ -30,7 +31,3 @@ a note:
     amount: payment.amount
     new: True
 
-print("balances", balance)
-print("receipts", receipt)
-print("totals", total_of)
-print("notes", note)

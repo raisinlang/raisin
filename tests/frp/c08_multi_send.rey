@@ -13,4 +13,3 @@
 # inputs in one line are what a transaction is for (an event with its
 # time, a form's fields); a relation may be given several members.
 s : 0
-print("s:", s)

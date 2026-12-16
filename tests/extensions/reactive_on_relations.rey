@@ -4,6 +4,7 @@
 # each field tests which fired (`card is not None`); card and bank, whose
 # ids both count from 1, each make their own payment; and a field
 # template takes the fields of whichever fired.
+# option:changes
 
 a payment on card, bank:
     id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
@@ -15,5 +16,3 @@ a payment on card, bank:
 a total on card, bank:
     amount: card.amount if card is not None else bank.amount
 
-print(payment)
-print(total)

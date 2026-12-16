@@ -1,3 +1,11 @@
-paint: ball at (0, 0)
-paint: ball at (1, 0)
-paint: ball at (2, 5)
+%x_error = []
+%x = 0
+%y_error = []
+%y = 0
+%scene_error = []
+%scene = "ball at (0, 0)"
+%x = 1
+%scene = "ball at (1, 0)"
+%x = 2
+%y = 5
+%scene = "ball at (2, 5)"

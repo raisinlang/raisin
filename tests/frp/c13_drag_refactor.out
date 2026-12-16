@@ -1,7 +1,61 @@
-doc: ["box@10,10"] | phase: idle | floating: -
-doc: ["box@10,10"] | phase: pending | floating: -
-doc: ["box@10,10"] | phase: idle | floating: -
-doc: ["box@10,10"] | phase: pending | floating: -
-doc: ["box@10,10"] | phase: dragging | floating: box@20,10
-doc: ["box@10,10"] | phase: dragging | floating: box@40,30
-doc: ["box@40,30"] | phase: idle | floating: -
+%mouse_error = []
+%mouse = struct(id = 1, kind = "none", x = 0, y = 0)
+%pending_error = []
+%pending = None
+%p_error = []
+%p = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x0 = 0, y0 = 0)
+%drop_error = []
+%drop = None
+%dragging_error = []
+%dragging = None
+%d_error = []
+%d = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x = 0, x0 = 0, y = 0, y0 = 0)
+%document_error = []
+%document = None
+%doc_error = []
+%doc = [struct(h = 20, id = "box", w = 20, x = 10, y = 10)]
+%floating_error = []
+%floating = struct(h = 0, id = "", w = 0, x = 0, y = 0)
+%phase_error = []
+%phase = "idle"
+%shown1_error = []
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "idle", "| floating:", "-")
+%mouse = struct(id = 2, kind = "down", x = 15, y = 15)
+%pending = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x0 = 15, y0 = 15)
+%p = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x0 = 15, y0 = 15)
+%phase = "pending"
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "pending", "| floating:", "-")
+%mouse = struct(id = 3, kind = "move", x = 17, y = 16)
+%mouse = struct(id = 4, kind = "up", x = 17, y = 16)
+%pending = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x0 = 0, y0 = 0)
+%p = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x0 = 0, y0 = 0)
+%dragging = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x = 0, x0 = 0, y = 0, y0 = 0)
+%phase = "idle"
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "idle", "| floating:", "-")
+%mouse = struct(id = 5, kind = "down", x = 15, y = 15)
+%pending = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x0 = 15, y0 = 15)
+%p = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x0 = 15, y0 = 15)
+%phase = "pending"
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "pending", "| floating:", "-")
+%mouse = struct(id = 6, kind = "move", x = 25, y = 15)
+%dragging = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x = 25, x0 = 15, y = 15, y0 = 15)
+%d = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x = 25, x0 = 15, y = 15, y0 = 15)
+%floating = struct(h = 20, id = "box", w = 20, x = 20, y = 10)
+%phase = "dragging"
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "dragging", "| floating:", "box@20,10")
+%mouse = struct(id = 7, kind = "move", x = 45, y = 35)
+%dragging = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x = 45, x0 = 15, y = 35, y0 = 15)
+%d = struct(active = True, elt = struct(h = 20, id = "box", w = 20, x = 10, y = 10), x = 45, x0 = 15, y = 35, y0 = 15)
+%floating = struct(h = 20, id = "box", w = 20, x = 40, y = 30)
+%shown1 = ("doc:", ["box@10,10"], "| phase:", "dragging", "| floating:", "box@40,30")
+%mouse = struct(id = 8, kind = "up", x = 45, y = 35)
+%pending = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x0 = 0, y0 = 0)
+%p = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x0 = 0, y0 = 0)
+%drop = struct(h = 20, id = "box", w = 20, x = 40, y = 30)
+%dragging = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x = 0, x0 = 0, y = 0, y0 = 0)
+%d = struct(active = False, elt = struct(h = 0, id = "", w = 0, x = 0, y = 0), x = 0, x0 = 0, y = 0, y0 = 0)
+%document = [struct(h = 20, id = "box", w = 20, x = 40, y = 30)]
+%doc = [struct(h = 20, id = "box", w = 20, x = 40, y = 30)]
+%floating = struct(h = 0, id = "", w = 0, x = 0, y = 0)
+%phase = "idle"
+%shown1 = ("doc:", ["box@40,30"], "| phase:", "idle", "| floating:", "-")

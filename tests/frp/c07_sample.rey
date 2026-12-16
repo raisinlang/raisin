@@ -8,4 +8,3 @@
 x : 0
 y : 0
 scene : "ball at (%d, %d)" % (x, y)
-print("paint:", scene)        # paint(): reads scene after the update

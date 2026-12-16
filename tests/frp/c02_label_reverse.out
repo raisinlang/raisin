@@ -1,3 +1,12 @@
-label: Hello | reversed: olleH
-label: FRP | reversed: PRF
-label: racecar | reversed: racecar
+%msg_error = []
+%msg = "Hello"
+%rev_error = []
+%rev = "olleH"
+%shown1_error = []
+%shown1 = ("label:", "Hello", "| reversed:", "olleH")
+%msg = "FRP"
+%rev = "PRF"
+%shown1 = ("label:", "FRP", "| reversed:", "PRF")
+%msg = "racecar"
+%rev = "racecar"
+%shown1 = ("label:", "racecar", "| reversed:", "racecar")

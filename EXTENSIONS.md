@@ -68,8 +68,8 @@ as in Python.
   arguments, so a builtin can't call dir on your behalf.
 - In the REPL, `_` is a module variable, so it shows up once an
   expression has been entered (Python keeps it in builtins).
-- `dir(x)` of a relation x, in an observer (where x reads as its list of
-  members), is `[]`, as for a tuple: its members change only by updates,
+- `dir(x)` of a relation x, in an expression typed in the REPL (where x
+  reads as its list of members), is `[]`, as for a tuple: its members change only by updates,
   so no list method applies. Only a direct call naming the relation (not
   `m = x` then `dir(m)`); inside a definition, where x stands for its
   current member, `dir(x)` lists that member's fields, as for any struct.
@@ -140,8 +140,9 @@ error, "this expression has no effect: use its value, or print it
   `print(expr)` (`abs(-1)` prints what `print(abs(-1))` does, and its
   value is saved in `_`), and that is the input the session holds:
   `.history` and the browser REPL show it, and errors point into it.
-  Reading reactive variables, it is that statement, an observer, printed
-  again when they change. A call of a method that changes a collection
+  Reading reactive variables, it is that statement, evaluated once,
+  where the session is (what changes later, the REPL echoes from the
+  change feed). A call of a method that changes a collection
   (`x.append(3)`, `d.pop(k)`) is not printed but echoed as in Python (its
   repr, unless None, saved in `_`), and held as typed. host/repl_core.mjs
   tells these apart by its own look at the text (isEffect, isMutation).
@@ -156,16 +157,16 @@ error, "this expression has no effect: use its value, or print it
     width : 3                 # reactive variables: `name : expr`
     height : 4
     size : area(width, height)
-    print("size is", size)
 
 A variable defined at top level with `:` instead of `=` is *reactive*. A
 program that has any doesn't exit at the end of its top level: it reads
 standard input, where each line assigns new values to reactive
 variables, in the syntax that defines them (`width : 10`, `width : area(2, 3) + 1`, or `width : 6; height : 2`
 to change several at once), and then recomputes every reactive variable that depends on them,
-transitively, and re-runs every top-level expression statement that reads
-one of them (`print("size is", size)` above). It stops at the end of
-standard input.
+transitively. It stops at the end of standard input. What each line
+changes, a host gets from the change feed (`node host/run.mjs --changes`
+prints it: `%size = 40`; "The change feed" below); `print` is for
+diagnostics.
 
 - Rules, checked at compile time:
   - Reactive variables are defined only at the top level of the main file,
@@ -177,9 +178,13 @@ standard input.
     name is fine. (A def whose body is `return:` + a struct block is a
     component, not a function: see "Components" below.)
   - At top level, a reactive variable may be read only in a reactive
-    definition or in an expression statement (not in `w = x + 1`, a
-    default value, an `if` or a loop: those would run once and silently go
-    stale), and only after its definition (or in it: see self-reference
+    definition (not in `print(x)`, `w = x + 1`, a default value, an `if`
+    or a loop: the top level runs once, at startup, and those would
+    silently go stale: "reactive variable x can only be read in a reactive
+    definition (name : expr), recomputed when it changes; the top level
+    runs once, at startup (to see what each update changes, run the
+    program with --changes)"; the REPL evaluates an expression typed once,
+    where the session is), and only after its definition (or in it: see self-reference
     below; a definition with triggers may also read a later one, its
     value from before the update: see "Triggers"). So there are no
     cycles, and source order is a valid order for recomputing.
@@ -560,8 +565,8 @@ standard input.
     last added; iterated over (a comprehension's `for m in x`, or the
     argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
     the list of its members there too, and a dependency (in a relation's
-    own definition, the list as it was before the update). Read in an observer (a top-level expression statement, or
-    an expression typed in the REPL), it is the list of members.
+    own definition, the list as it was before the update). Read in an
+    expression typed in the REPL, it is the list of members.
   - Keyed reads: in the definition of a relation x, when the member
     computed has a key (above), a relation y that it reads is instead y's
     member *for* that member: the last one whose fields named as x's id
@@ -596,8 +601,7 @@ standard input.
     A lone variable (or a field of its block) that is None because it
     reads an empty relation holds an explicit None (see "Contagious
     None"): `last : order.item` is None, on startup and after, until
-    order has a member, and the observers that read it run with that
-    None. Test: tests/extensions/reactive_relation_keyed.rey.
+    order has a member, and what reads it is computed with that None. Test: tests/extensions/reactive_relation_keyed.rey.
   - A lone struct block that reads a relation is always "updated" by the
     relation's member: its implicit key is the current member's key of the
     first relation it reads that changed (else of the first one it reads),
@@ -636,9 +640,9 @@ standard input.
     bare `qty` (in `qty: request.qty ?? qty`, meaning the previous value,
     which is `order.qty`). A member is a struct, and a misspelling
     shouldn't silently become a relation that never has a member. An implicit relation is there from the start of the
-    program, so any definition or observer may read it, even above the
-    relation that makes it one; a name that only lone definitions or
-    observers read is still "undefined". It is a relation like any other:
+    program, so any definition may read it, even above the relation that
+    makes it one; a name that only lone definitions read is still
+    "undefined". It is a relation like any other:
     it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
@@ -714,8 +718,8 @@ standard input.
     `""` when the definition failed as a whole, so
     that there is no member; `value` is the None, with its provenance
     (`provenance(order_error.value)`: where it came from, the error it
-    carries). x_error is a relation like any other: an observer reads its
-    list, a definition its current member (None until there is one), it
+    carries). x_error is a relation like any other: the change feed has
+    its members, a definition reads its current member (None until there is one), it
     counts as changed when it gets a member, and standard input
     can assign it. Its own members hold a None by design, and always
     apply; it has no relation of errors of its own. Defining `x_error`
@@ -727,8 +731,8 @@ standard input.
     for a relation read; else what it was: an error and its message, a
     None written, a function that returned None...; `whyComment` in
     host/repl_core.mjs).
-    When nothing in the program reads x_error (no definition or
-    observer), the rejected update is also reported on stderr, one line
+    When nothing in the program reads x_error (no definition), the
+    rejected update is also reported on stderr, one line
     per None, so that a line that changed nothing doesn't pass
     unnoticed: `<stdin>:3: update not applied: sale would be None
     (after a change of phase): it reads its own previous value, and has
@@ -788,7 +792,7 @@ standard input.
 
   - On startup each definition runs where it is, as written; a
     redefinition's value counts as a change of x, so what reads x
-    (definitions and observers, wherever they are) is recomputed right
+    (definitions, wherever they are) is recomputed right
     away, as for standard input.
   - From then on updates evaluate the new definition only, and in an
     order where each definition comes after the variables it reads (not
@@ -822,9 +826,9 @@ standard input.
   module is frozen, as a loaded module is once it has run: every
   non-reactive top-level variable and function is deep-frozen (lists,
   dicts, sets, structs, function defaults, closures' captured variables).
-  So what updates run (definitions, observers, the functions they call,
-  input expressions) can't mutate non-reactive state: `log.append(x)` in
-  an observer fails with "append: cannot append to frozen list", like any
+  So what updates run (definitions, the functions they call, input
+  expressions) can't mutate non-reactive state: `log.append(x)` in a
+  definition fails with "append: cannot append to frozen list", like any
   update error (reported, rolled back). Startup itself mutates
   freely, and so may updates applied at sync points before the end (the
   REPL's replay: an update that succeeded live, frozen, also succeeds
@@ -880,22 +884,16 @@ standard input.
   annotate it as the struct it is.
 
   Each error has notes down the chain of calls to the mutation itself.
-  Observers (top-level expression statements that read a reactive
-  variable, rerun by updates) are held to the same rule: "an observer
-  (...) may mutate a collection that existed before it ran:
-  stash() is called with the value of reactive variable 'log' as its
-  parameter 'xs', which it mutates". Freezing would catch an observer
-  mutating a global at run time, but not one mutating a reactive value,
-  which isn't frozen: it would change the state behind the update's
-  back (and, being frozen nowhere, without a trace in the journal).
-  Other top-level statements run once, at startup, and may mutate
-  globals. Builtins whose result is a number, string or bool (`len`,
+  (Freezing would catch a definition mutating a global at run time, but
+  not one mutating a reactive value, which isn't frozen: it would change
+  the state behind the update's back, and, being frozen nowhere, without
+  a trace in the journal.) Top-level statements run once, at startup,
+  and may mutate globals. Builtins whose result is a number, string or bool (`len`,
   `str`, ...) give no collection.
 
   Code: typecheck/mutation.rey (run by `check_module` in
   typecheck/infer.rey). Tests: tests/types/mutation.rey,
-  err_mutation.rey, observer.rey, err_observer.rey,
-  modules/journal.rey.
+  err_mutation.rey, modules/journal.rey.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one
@@ -1071,12 +1069,11 @@ standard input.
       total on n: total + n        # a plain accumulator, for single numbers
 
   Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
-  (observers run after each). Logic downstream deals in single events and
+  (the change feed has each). Logic downstream deals in single events and
   knows nothing of the batch: a fold, `x on n`, `a zombie on n` (one
   member per element, so two spawns in a packet make two zombies), a
   component.
-  - The items come right after the update that made the list (once its
-    observers have run), before the next input line, in order. A split
+  - The items come right after the update that made the list, before the next input line, in order. A split
     of an item's update (lines, then each line's words) is applied right
     after that item: depth first. Can it loop? An item updates only what
     is defined after the split, and a split reads only what is defined
@@ -1240,7 +1237,8 @@ standard input.
   with a traceback on stderr (the frame of the definition or statement
   shows as `<toplevel>`), every reactive variable gets back its value
   from before the line, and the program carries on with the next line;
-  output already printed by observers during that update stays printed.
+  output already printed during that update (`print` in a definition)
+  stays printed.
 - Journal: `node host/run.mjs --journal=FILE prog.rey` (or `prog.wasm`)
   appends every line of standard input to FILE (each with `\n`, synced
   to disk before the line is applied, so nothing applied is missing from
@@ -1260,6 +1258,33 @@ standard input.
   the program can tell where a line's output ends without an update
   (which would be an event: "Transactions"); bin/raisinserve does. Code:
   `echoing` in host/run.mjs.
+- The change feed: what each update changed, which the program tells its
+  host on a channel of its own (Wasm fd 4: `_hprint` in
+  compiler/ext/reactive.rey, the `host` option of host/wasmhost.mjs's
+  runModule), once the host asks for it (the command `\0changes`).
+  `node host/run.mjs --changes` prints it on standard output, among the
+  program's own lines (host/changes.mjs):
+
+      %size = 40                       a lone variable's new value (repr)
+      %order + struct(id = 2, ...)     a relation's member, added or changed
+      %order - 2                       the member with id 2, removed
+
+  First every variable, with its value (a relation's list of members:
+  `%order = []`), in the order they are defined in; then, after each
+  update that stands (startup's too, and transaction's own: "Transactions"),
+  every variable it changed, in that order: a lone variable whose repr
+  differs from before (one recomputed to the same value isn't there: the
+  feed is calm: tests/frp/c12_calm.rey), and each member of a
+  relation that the update added, changed (its repr differs) or removed.
+  A failed update changes nothing; its relations of errors' members are
+  an update of their own, which the feed has. After a restore from a
+  snapshot every variable is listed again, as at the start. A line the
+  program prints that starts with `%` gets another `%` before it, so
+  the feed's lines are told apart. A host can keep every value up to
+  date from it: bin/raisinserve does ("Serving reactive programs"), and
+  so does the REPL (its echoes), and `--shards` merges its copies' feeds
+  ("Partitions"). Tests: tests/extensions/*.rey with `# option:changes`,
+  tests/frp/ (run with --changes), tests/journal.sh, tests/snapshot.sh.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
   program's state in FILE.snapshot, and the journal goes on from there:
@@ -1287,8 +1312,8 @@ standard input.
   - The state: the program prints it, and restores it, on commands from
     the host, lines that start with a NUL byte (the host never passes on
     such a line of standard input: it is dropped, with a message):
-    `\0dump` prints `\0snapshot ` and the state, `\0restore <state>` puts
-    it back (`_r_command` in compiler/ext/reactive.rey, "snapshots"). The
+    `\0dump` tells the host (on the change feed's channel) `snapshot `
+    and the state, `\0restore <state>` puts it back (`_r_command` in compiler/ext/reactive.rey, "snapshots"). The
     state is `repr` of a dict: the reactive values (every variable, each
     relation's members and their hidden fields), the number of input lines
     read so far (positions count them), and what repr doesn't write: the
@@ -1339,11 +1364,13 @@ standard input.
   update that program is dropped, and the next input replays the session
   to get a new one.) Whenever a reactive variable
   computed from others is recomputed to a new value, the REPL prints it
-  as `name = value` (e.g. `b = 12` after `a : 2`, with `b : a + 10`), via a
-  hidden observer it adds after the definition; variables defined by
-  literals change only when assigned, which isn't echoed. An expression
-  typed at the prompt that reads reactive variables is `print(expr)`, an
-  observer: printed again whenever they change (and not saved in `_`).
+  as `name = value` (e.g. `b = 12` after `a : 2`, with `b : a + 10`), from
+  the program's change feed (a hidden marker after the definition says
+  which: `replHost` in host/repl_core.mjs); variables defined by literals
+  change only when assigned, which isn't echoed. An expression typed at
+  the prompt that reads reactive variables is `print(expr)`, evaluated
+  once, where the session is (and not saved in `_`); any other statement
+  that reads one is an error, as in a program.
 - `.snapshot` in the REPL (terminal or browser) replaces the updates at the
   end of the session, back to the last input of code, with the state they
   leave (a snapshot, as above), so that a replay of the session doesn't
@@ -1504,9 +1531,9 @@ relation that reads an empty relation).
     items : [10, 20, 30, 40, 50]
     item : nth(items, n)         # line 6
     safe : nth(items, n) ?? 0
-    print("item is", item)
 
-Sending `n : 9` on standard input prints, on stderr,
+Sending `n : 9` on standard input (to `node host/run.mjs --changes`)
+prints, on stderr,
 
     Traceback (most recent call last):
       prog.rey:6:11: in <toplevel>
@@ -1514,14 +1541,14 @@ Sending `n : 9` on standard input prints, on stderr,
     Error: list index 9 out of range [-5:4]
       via function nth at prog.rey:2:5
 
-and nothing on stdout: `item` gets the error's None, which its definition
+and no change: `item` gets the error's None, which its definition
 doesn't make explicit, so the update fails as a whole: every reactive
 variable keeps its value (`n` is still 4), and `item_error` gets a member
 that says why (see "Atomic updates" below). The program then waits for
-the next line, and `n : 2` prints `item is 30`. `safe` got the same
+the next line, and `n : 2` gives `%item = 30`. `safe` got the same
 error, but `??` replaced its None: had `item` been defined as `nth(items,
-n) ?? None`, the update would stand, `item is None` would be printed, and
-nothing would be reported.
+n) ?? None`, the update would stand, with `%item = None`, and nothing
+would be reported.
 
 - What: every Starlark error: an index out of range,
   a key not in a dict, a wrong type, a missing field or method, a wrong
@@ -1537,15 +1564,14 @@ nothing would be reported.
     None;
   - anything else in a definition: its value is None; in a relation's
     condition: there is no member (the condition failed as a whole).
-  - An error in a statement of the top level or of an observer (a
-    top-level expression statement), such as `if` or `for` on a None,
-    has no value to become: it fails the transaction as an error, with
+  - An error in a statement of the top level, such as `if` or `for` on a
+    None, has no value to become: it fails the transaction as an error, with
     its traceback.
 - When it is reported: only when its None is rejected, at the end of
   the transaction, with the same traceback as if it had ended the
   program (where the error happened). An error whose None is replaced
-  (`??`), dropped (an observer's value, `print`'s argument, a value a
-  function doesn't return), or allowed (`?? None`) isn't reported at
+  (`??`), dropped (`print`'s argument, a value a function doesn't
+  return), or allowed (`?? None`) isn't reported at
   all. The runtime's host keeps each error's traceback until the
   transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
 - `print` is for diagnostics: it prints what it is given, a None as
@@ -1586,9 +1612,9 @@ nothing would be reported.
   the errors fails as well, it is reported on stderr and nothing more is
   done.) An update in which every None is explicit stands, whatever
   errors made them.
-  - Observers run once an update has succeeded, each once, in source
-    order, with the values the update left; an update that fails runs
-    none (the error update runs those that read the relations of errors).
+  - The change feed has what an update changed once it has succeeded;
+    one that fails changes nothing (the error update gives the relations
+    of errors their members, which the feed has).
   - `x ?? None` is x itself, its None and where it comes from included:
     it only says that x may be None.
   - A relation that must wait for another (no shipment until there is a
@@ -1614,7 +1640,7 @@ nothing would be reported.
 
         got : nth(items, n) ?? None
         cause : [e for e in provenance(got) if e[0] == "error"]
-        print("nth failed:", cause[0][1]) if cause else None
+        why : ("nth failed: " + cause[0][1]) if cause else ""
 
 - What can still stop it: a startup that fails; an internal error (a
   Wasm trap, such as the engine's own stack overflowing: exit status 3);
@@ -1658,7 +1684,7 @@ for it); one that defines `transaction` itself has its own, an ordinary
 variable. Standard input can't give it a value ("transaction is given
 its value after each event, by raisin: it can't be given one"). Giving
 `transaction` its value is an update of its own, after the event's:
-what reads it is recomputed then, and observers run; if that update
+what reads it is recomputed then; if that update
 fails, `transaction_error` gets a member, and `transaction` keeps its
 value. So an event that fails can still have an answer, made from its
 `transaction`, though the event itself was undone:
@@ -1678,8 +1704,8 @@ has one, and refused gets `struct(id = 2, what = "request", why =
 "order_error")`. (A failed request's key is free again: the next request
 gets it. bin/raisinserve's gRPC requests are given keys of their own,
 "gRPC", for that reason.) `errors` lists only the relations of errors: an
-event that fails without a None that is rejected, such as one whose
-observer fails, has `errors == []`.
+event that fails without a None that is rejected, such as one that gives
+`write_file` a None, has `errors == []`.
 
 bin/raisinserve gives each page the transaction of the POST it answers
 ("Serving reactive programs"), and gRPC can answer a request whose update
@@ -1703,9 +1729,9 @@ relations that
   key: a relation with one id field, `id k: src.g`, src in the set, that
   reads no reactive variable but src and itself (header, condition,
   fields). So each event of it is an event of the root, for one key;
-- are read by nothing else: no lone variable, no observer, no relation
-  outside the set, nor are their `x_error`s (but raisinserve's
-  observers, `print("%serve", "x", repr(x))`, see below);
+- are read by nothing else: no lone variable, no relation outside the
+  set, nor are their `x_error`s (a host sees them whole: the change
+  feed, see below);
 - don't make files written (`write_file`: which shard's write would be
   the last?).
 
@@ -1721,7 +1747,7 @@ are the global copy's (below).
         fills: (shipment.fills ?? 0) + 1
 
     price : 10                        # global
-    print("price is %d" % price)
+    said : "price is %d" % price
 
 `node host/partition.mjs prog.rey` prints the plan: `partition <n>
 <relations>`, `root <relation> <field>` (the field its members are
@@ -1747,7 +1773,7 @@ its copy's; startup's, copy 0's).
   gives it (`\0transaction <value>`) in the order of the lines. So copy
   0 takes a line that a shard applies only once the shard is done with
   it; the shards don't wait (the benchmark below takes the same time
-  with raisinserve's observer of `transaction`).
+  with raisinserve reading `transaction`).
 - `time`: bin/raisinserve gives the time with each event, `time : t; x :
   ...`. The router gives the event to its shard, and the time to copy 0
   (each part blanked out in the other's line, so columns in messages
@@ -1802,9 +1828,11 @@ segments stay: the next takes them in). tests/partition.sh checks the
 state after one run, after a restart replaying the journal, after one
 from snapshots, and after a crash's leftovers.
 
-raisinserve's observers print a relation as each copy has it: the router
-prints instead the relation as one program would have it, every copy's
-members, in the order they last changed. `transaction` being copy 0's,
+With `--changes` each copy prints its change feed, and the router prints
+it with the output of the line that made it, as one program would: the
+shard's and copy 0's lines in the order the variables are defined in,
+and, on startup and after a restore, a relation's value as every
+copy's members. `transaction` being copy 0's,
 each page gets the transaction of its own POST, as with one program.
 (gRPC works the same: tests/grpc.sh passes with `--shards`, its request
 ids being the server's.)
@@ -1812,7 +1840,7 @@ ids being the server's.)
 200 updates of a relation that each cost a few milliseconds
 (`result: work(...)`) take 2.4 s as one program, 1.3 s with
 `--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included),
-and the same with an observer of `transaction`.
+and the same with a variable that reads `transaction`.
 
 Code: partition/partition.rey (`plan`), host/partition.mjs
 (`partitionPlan`), host/shards.mjs (`runSharded`), host/run.mjs
@@ -2013,7 +2041,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
   something.
 - With reactive variables: a None doesn't fail an update, and nor does
   an error (above); the None flows
-  through the definitions and observers that read it.
+  through the definitions that read it.
   On standard input a value is a literal (no expressions), so `qty :
   None` gives qty a None (provenance: `("literal", "None", "<stdin>",
   line, col)`), which fails the update unless qty's definition allows it, and
@@ -2073,7 +2101,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     arguments (a builtin cut out of a loop over a list would leave it
     unchangeable). `catch_all` is set by `rt_none_try` (the prelude's
     `_n_try`), which the reactive runtime uses to evaluate each input
-    expression, definition and observer of an update, and which is the
+    expression and definition of an update, and which is the
     outermost `try`: what no inner one caught makes that whole
     evaluation None. Outside a `try`, and for other messages when
     `catch_all` isn't set, errors and their tracebacks are as ever. The
@@ -3175,11 +3203,13 @@ reads no other becomes a line of the program's standard input.
   starlark-go and calls its `handle(server, request)` for every request,
   one at a time. serve.rey parses the program with the compiler's parser
   (to find the reactive variables, which read others, and the fields'
-  types; and the templates, for their forms), and runs it with `node host/run.mjs`, unchanged but for
-  observers added at the end (in a copy, `<name>.serve.rey` next to it):
-  one per reactive variable, printing it when it changes:
+  types; and the templates, for their forms), and runs it with `node
+  host/run.mjs --changes` (on a copy, `<name>.serve.rey` next to it, with
+  the fields of field templates listed, and a definition that reads
+  `transaction`, so that the program has it), which prints the change
+  feed ("The change feed") among the program's lines:
 
-      print("%serve", "order", repr(order))
+      %order + struct(id = 3, product = "pear", qty = 2)
 
   After each request's line it sends `.echo %serve sync <n>`, which
   host/run.mjs doesn't pass on to the program (nor journal) but prints
@@ -3189,8 +3219,13 @@ reads no other becomes a line of the program's standard input.
   `_serve_sync : "<n>"`, which the copy still defines, for their
   journals.)
 
-  The printed values are read back with the compiler's parser (one that
-  isn't made of literals and structs is kept as its text). The compiler
+  (The program's own lines can't pass for the feed's, nor for the end
+  of an update: run.mjs puts another `%` before one that starts with
+  `%`, which serve.rey takes off for its log.) The feed's values are
+  read back with the compiler's parser (one that
+  isn't made of literals and structs is kept as its text), and kept as
+  the program has them (a relation's members by id, in the order they
+  last changed). The compiler
   and the runtime are untouched, and the program is an ordinary reactive
   one: it runs the same from a terminal.
 - Styles: examples/order/style.css is a generic, classless stylesheet
@@ -3379,9 +3414,10 @@ reads no other becomes a line of the program's standard input.
   a user logged in (log in with `POST /login` and keep the cookie; else
   401), the field `user` given as for a form; users without their
   passwords. Code: serve.rey (`_api`).
-- Messages: what the program prints in reaction to a POST that works
-  (an observer, `print(said)`) is shown on the page the POST goes to
-  next, and only there: the variable `messages`, a list of lines
+- Messages: what the program says to a POST that works, the new value of
+  its variable `message` (a string, or a list of them) if the POST
+  changed it, is shown on the page the POST goes to next, and only
+  there: the variable `messages`, a list of lines
   (`<p role="status" $for="messages">$messages</p>`), as Django's
   messages framework (in a signed cookie, for one page). A page has
   `messages` always (empty, but after a POST). examples/tasks/ says
@@ -3396,8 +3432,8 @@ reads no other becomes a line of the program's standard input.
   other page it is None (shown as nothing: put what reads its fields
   under `$if="transaction"`). An answer of `POST /api/<name>` has the
   field `"transaction"` too. These need the program, or a template, to
-  read `transaction` (raisinserve's own observers read it, so it is
-  always there, as an implicit variable, unless the program defines
+  read `transaction` (raisinserve's copy of the program reads it, so it
+  is always there, as an implicit variable, unless the program defines
   its own). It can't be posted to (405: "transaction is given its value
   by raisin, after each event"), isn't in `GET /api` nor in the admin,
   and a POST that fails says which field would have been None (`order.left
@@ -3457,8 +3493,7 @@ reads no other becomes a line of the program's standard input.
 - Not covered: choosing a member by anything but its key; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it
-  listens on localhost by default: anyone who can reach it can post). Output lines
-  of the program that start with `%serve ` are taken for the server's.
+  listens on localhost by default: anyone who can reach it can post).
 - Tests: tests/serve.sh (the requests, with curl) and
   tests/serve/order.out (the expected responses), on examples/order/;
   tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,

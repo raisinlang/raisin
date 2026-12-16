@@ -1,2 +1,8 @@
-todo [] | errors []
-todo [] | errors ["del"]
+%task = []
+%task_error = []
+%todo = []
+%todo_error = []
+%shown1_error = []
+%shown1 = ("todo", [], "| errors", [])
+%todo_error + struct(field = "del", id = 1, todo_id = 1, trigger = "task", value = None)
+%shown1 = ("todo", [], "| errors", ["del"])

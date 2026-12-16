@@ -2,9 +2,10 @@
 # find the same member: else the update fails (and is rolled back). Its
 # key (user_id) is an id field too. An id field that finds no member
 # doesn't disagree: the member the others find takes the new value.
+# option:changes
 a user on signup:
     id email: signup.email
     id handle: signup.handle
     name: signup.name
 
-print("users", [(u.id, u.email, u.handle, u.name) for u in user], "errors", len(user_error))
+shown1 : ("users", [(u.id, u.email, u.handle, u.name) for u in user], "errors", len(user_error))

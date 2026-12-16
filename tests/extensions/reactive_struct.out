@@ -1,7 +1,17 @@
-struct(b = 123, c = 456, id = 1)
-struct(id = 1, label = "box 3", size = struct(height = 6, width = 3), tags = ["multi", "line"])
-18
-struct(id = 1, log = [1], n = 1)
-struct(id = 2, label = "box 5", size = struct(height = 10, width = 5), tags = ["multi", "line"])
-50
-struct(id = 2, log = [1, 10], n = 11)
+%a_error = []
+%a = struct(b = 123, c = 456, id = 1)
+%w_error = []
+%w = 3
+%box_error = []
+%box = struct(id = 1, label = "box 3", size = struct(height = 6, width = 3), tags = ["multi", "line"])
+%shown1_error = []
+%shown1 = 18
+%step_error = []
+%step = 1
+%counter_error = []
+%counter = struct(id = 1, log = [1], n = 1)
+%w = 5
+%box = struct(id = 2, label = "box 5", size = struct(height = 10, width = 5), tags = ["multi", "line"])
+%shown1 = 50
+%step = 10
+%counter = struct(id = 2, log = [1, 10], n = 11)

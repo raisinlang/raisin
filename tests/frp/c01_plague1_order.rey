@@ -18,4 +18,4 @@ a selection:
 def cursor(items):
     return "arrow" if [i for i in items if i.on] else "crosshair"
 
-print("cursor:", cursor(selection))
+shown1 : ("cursor:", cursor([i for i in selection]))

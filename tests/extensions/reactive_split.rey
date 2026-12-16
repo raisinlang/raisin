@@ -4,14 +4,14 @@
 # that item (lines, then each line's words). A None splits nothing (an
 # unfired trigger, a filter); an item whose update fails is reported,
 # and the rest of its list is dropped.
+# option:changes
 text : []
 line : *text
 word on line: *line.split(" ") if line != "skip" else None
 count on word: count + 1
-print("line:", repr(line ?? "-"), "| word:", repr(word ?? "-"), "| words:", count ?? 0)
+shown1 : ("line:", repr(line ?? "-"), "| word:", repr(word ?? "-"), "| words:", count ?? 0)
 
 nums : []
 d : *nums
 SHARE = {5: 20, 4: 25, 50: 2}   # no share of 0
 q on d: SHARE[d]
-print("q:", q)

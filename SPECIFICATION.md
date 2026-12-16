@@ -386,9 +386,16 @@ another function, `abs(-1)` or `log.append(x)`, belongs in a definition.)
     abs(-1)                               # error at the top level; ok in a def
     print(x) if x > 0 else None           # ok
 
-In a reactive program, a top-level expression statement that reads a
-reactive variable is an *observer*. It is re-run after every update that
-changes one of the variables it reads.
+In a reactive program the top level runs once, at startup, and no
+top-level statement may read a reactive variable: what follows a
+variable's changes is a reactive definition (`y : f(x)`). Reading one
+elsewhere at the top level is a compile error: "reactive variable x can
+only be read in a reactive definition (name : expr), recomputed when it
+changes". What each update changes is reported to the host, by the
+[change feed](#the-change-feed); `print` writes standard output, for
+diagnostics, in reactive programs as in others. (In the REPL, an
+expression typed, `x` or `print(x)`, is evaluated once, where the
+session is.)
 
 ### Reactive definitions
 
@@ -555,8 +562,8 @@ input.
 member* (the member added last), or its [keyed member](#keyed-reads).
 Iterated over (`for m in x`, `len(x)`, `sorted(x)`), it is the list of
 its members. In the relation's own block, that is the list as it was
-before the update. In an observer, a relation is always its list of
-members. A relation that has no member for the update reads as None in a
+before the update. In an expression typed in the REPL, a relation is
+its list of members. A relation that has no member for the update reads as None in a
 definition (provenance `"relation"`).
 
 **Triggers and events.** `a x on t1, t2:` names the triggers. Without
@@ -782,13 +789,12 @@ new values an update makes are mutable.
 
 After startup, a reactive program reads standard input line by line.
 Each line is an *update*. The variables the line assigns count as
-changed. Then every reactive definition and observer is visited in
-source order (dependency order, after a redefinition). One that reads a
-changed variable is recomputed. A recomputed variable counts as changed
-only if its new value is `!=` to its old value, except for variables
-with triggers, which always count. Observers run after the update
-succeeds, each once, in source order. The program ends at the end of
-standard input.
+changed. Then every reactive definition is visited in source order
+(dependency order, after a redefinition). One that reads a changed
+variable is recomputed. A recomputed variable counts as changed only if
+its new value is `!=` to its old value, except for variables with
+triggers, which always count. The program ends at the end of standard
+input.
 
 ### Transactions and errors
 
@@ -799,8 +805,7 @@ Startup is a transaction, and so is each update. Within a transaction:
    operator, index, slice, field or builtin call. An error in some other
    statement of a function makes that call None. Any other error in a
    definition makes the definition's value None. An error in a top-level
-   statement or an observer has no value to become, and fails the
-   transaction.
+   statement has no value to become, and fails the transaction.
 2. A None is *explicit* if it is any of these:
    - the literal `None` written in the definition itself;
    - the value of a definition, or field, that ends in `?? None`;
@@ -813,7 +818,7 @@ Startup is a transaction, and so is each update. Within a transaction:
    (on startup), or in a value given to `write_file`.
 4. A failed update is undone completely. Every reactive variable gets
    back the value it had before the line, files written during it are
-   dropped, no observer runs, and `x_error` gets a member (see
+   dropped, and `x_error` gets a member (see
    [Relations of errors](#relations-of-errors)). If the None came from
    an error, the error's traceback is printed on stderr, followed by the
    path the None took. If it didn't, and nothing in the program reads
@@ -827,6 +832,28 @@ A lone reactive variable may therefore hold an explicit None, and so may
 a field of a relation's member. A member is never None: a relation has
 no member rather than a None one. `print` is for diagnostics. It never
 fails or undoes a transaction.
+
+### The change feed
+
+A host can ask a reactive program for its *change feed*: what each
+update changes, on a channel of its own, apart from standard output.
+`node host/run.mjs --changes` prints it on standard output, among the
+program's own lines:
+
+    %x = 3                          x's new value (its repr)
+    %order + struct(id = 2, ...)    a member of relation order, added or changed
+    %order - 2                      order's member with id 2, removed
+
+It starts with every variable and its value (a relation's is its list
+of members, `%order = [...]`). Then, after each update that stands, it
+has each variable that the update changed, in the order they are
+defined in: a lone variable whose repr differs from before, and each
+member of a relation that was added, changed or removed. Relations of
+errors are relations like any other, so a failed update shows as its
+`x_error` member. After a restore from a snapshot, every variable is
+listed again. A line the program prints that starts with `%` is printed
+with another `%` before it. bin/raisinserve, the REPL and `--shards`
+read the feed (EXTENSIONS.md, "The change feed").
 
 ### The `transaction` variable
 
@@ -843,8 +870,8 @@ stood or failed, the runtime assigns it, in an update of its own:
 - `event_name` is the variable that was given that value.
 - `errors` lists the relations of errors (`x_error`) that got a member
   while the event was processed, in order. It is `[]` if the event
-  succeeded. A failure that rejected no None, such as a failing
-  observer, leaves it empty.
+  succeeded. A failure that rejected no None, such as `write_file`
+  given one, leaves it empty.
 
 `transaction` is None until the first event, as a trigger that hasn't
 fired is. Its type is `struct[event: Data, event_name: str, errors:
@@ -1002,7 +1029,7 @@ message type, anywhere inside it. Keep a name instead and look the
 function up where it is called. An `Any` that might be a function is
 rejected too. `Data` is the type of "any value with no function in it".
 
-**Mutation.** A reactive definition, and an observer, may not mutate a
+**Mutation.** A reactive definition may not mutate a
 collection that existed before it ran: a global, a loaded module's
 value, another reactive variable's value, a parameter's default, or a
 variable captured by a closure. This holds directly, through the

@@ -1,4 +1,43 @@
-screen: fuzz | frames decoded by channel 1, 2: ["-", "-"]
-screen: news, frame 0 | frames decoded by channel 1, 2: ["0", "-"]
-screen: news, frame 1 | frames decoded by channel 1, 2: ["1", "-"]
-screen: cartoon, frame 2 | frames decoded by channel 1, 2: ["-", "0"]
+%fuzz_error = []
+%fuzz = "fuzz"
+%one_error = []
+%one = "news, frame 0"
+%two_error = []
+%two = "cartoon, frame 0"
+%button_error = []
+%button = struct(channel = 0, id = 1)
+%pick_error = []
+%pick = None
+%feeds_error = []
+%feeds = struct(one = "news, frame 0", two = "cartoon, frame 0")
+%tuned = []
+%tuned_error = []
+%screen_error = []
+%screen = "fuzz"
+%frames_error = []
+%frames = ["-", "-"]
+%shown1_error = []
+%shown1 = ("screen:", "fuzz", "| frames decoded by channel 1, 2:", ["-", "-"])
+%button = struct(channel = 1, id = 2)
+%pick = struct(ch = 1, tuned_id = 1)
+%tuned + struct(ch = 1, decoded = 0, id = 1, image = "news, frame 0")
+%screen = "news, frame 0"
+%frames = ["0", "-"]
+%shown1 = ("screen:", "news, frame 0", "| frames decoded by channel 1, 2:", ["0", "-"])
+%one = "news, frame 1"
+%feeds = struct(one = "news, frame 1", two = "cartoon, frame 0")
+%tuned + struct(ch = 1, decoded = 1, id = 1, image = "news, frame 1")
+%screen = "news, frame 1"
+%frames = ["1", "-"]
+%shown1 = ("screen:", "news, frame 1", "| frames decoded by channel 1, 2:", ["1", "-"])
+%two = "cartoon, frame 1"
+%feeds = struct(one = "news, frame 1", two = "cartoon, frame 1")
+%two = "cartoon, frame 2"
+%feeds = struct(one = "news, frame 1", two = "cartoon, frame 2")
+%button = struct(channel = 2, id = 3)
+%pick = struct(ch = 2, tuned_id = 2)
+%tuned + struct(ch = 2, decoded = 0, id = 2, image = "cartoon, frame 2")
+%tuned - 1
+%screen = "cartoon, frame 2"
+%frames = ["-", "0"]
+%shown1 = ("screen:", "cartoon, frame 2", "| frames decoded by channel 1, 2:", ["-", "0"])

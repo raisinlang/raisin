@@ -1,5 +1,18 @@
-label: ""
-label: "red"
-label: "green"
-label: "green"
-label: "red"
+%red_error = []
+%red = struct(clicked = True, id = 1)
+%green_error = []
+%green = struct(clicked = True, id = 1)
+%color_error = []
+%color = None
+%shown1_error = []
+%shown1 = ("label:", "\"\"")
+%red = struct(clicked = True, id = 2)
+%color = "red"
+%shown1 = ("label:", "\"red\"")
+%green = struct(clicked = True, id = 2)
+%color = "green"
+%shown1 = ("label:", "\"green\"")
+%green = struct(clicked = True, id = 3)
+%red = struct(clicked = True, id = 3)
+%color = "red"
+%shown1 = ("label:", "\"red\"")

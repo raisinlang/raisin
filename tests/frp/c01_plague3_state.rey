@@ -46,4 +46,4 @@ def step(c, connect, net, ack):
 START = struct(phase = "OFFLINE", want = False, status = "down", sessions = 0, pending = 0)
 conn on connect, net, ack: step(conn if conn else START, connect ?? False, net ?? False, ack ?? False)
 shown : conn ?? START
-print(shown.phase, "(network %s)" % shown.status)
+shown1 : (shown.phase, "(network %s)" % shown.status)

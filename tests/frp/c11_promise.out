@@ -1,3 +1,25 @@
-then 1: Early
-then 2: Late
-then both: Early & Late
+%deliver1_error = []
+%deliver1 = ""
+%deliver2_error = []
+%deliver2 = ""
+%promise1_error = []
+%promise1 = None
+%promise2_error = []
+%promise2 = None
+%both_error = []
+%both = None
+%shown1_error = []
+%shown1 = None
+%shown2_error = []
+%shown2 = None
+%shown3_error = []
+%shown3 = None
+%deliver1 = "Early"
+%promise1 = "Early"
+%shown1 = ("then 1:", "Early")
+%deliver1 = "Again"
+%deliver2 = "Late"
+%promise2 = "Late"
+%both = "Early & Late"
+%shown2 = ("then 2:", "Late")
+%shown3 = ("then both:", "Early & Late")

@@ -34,7 +34,7 @@ at the top of the checkout:
     node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
     node host/run.mjs examples/hello.rey                 # run a program
     node host/typecheck.mjs examples/hello.rey           # check its types (writes examples/hello.reyt)
-    printf 'qty: 3\n' | node host/run.mjs examples/total.rey   # a reactive program
+    printf 'qty: 3\n' | node host/run.mjs --changes examples/total.rey   # a reactive program: what each line changes
 
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
     bin/raisinserve examples/order/order.rey             # a reactive program as a web site: http://localhost:8080/

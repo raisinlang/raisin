@@ -1,7 +1,22 @@
-drag: (not dragging)
-drag: struct(by = (0, 0), id = 1, moves = 0, x0 = 10, y0 = 10)
-drag: struct(by = (5, 2), id = 1, moves = 1, x0 = 10, y0 = 10)
-drag: struct(by = (10, 10), id = 1, moves = 2, x0 = 10, y0 = 10)
-drag: (not dragging)
-drag: struct(by = (0, 0), id = 1, moves = 0, x0 = 0, y0 = 0)
-drag: struct(by = (1, 0), id = 1, moves = 1, x0 = 0, y0 = 0)
+%mouse_error = []
+%mouse = struct(id = 1, kind = "none", x = 0, y = 0)
+%press_error = []
+%press = None
+%drag = []
+%drag_error = []
+%mouse = struct(id = 2, kind = "move", x = 1, y = 1)
+%mouse = struct(id = 3, kind = "down", x = 10, y = 10)
+%press = struct(x = 10, y = 10)
+%drag + struct(by = (0, 0), id = 1, moves = 0, x0 = 10, y0 = 10)
+%mouse = struct(id = 4, kind = "move", x = 15, y = 12)
+%drag + struct(by = (5, 2), id = 1, moves = 1, x0 = 10, y0 = 10)
+%mouse = struct(id = 5, kind = "move", x = 20, y = 20)
+%drag + struct(by = (10, 10), id = 1, moves = 2, x0 = 10, y0 = 10)
+%mouse = struct(id = 6, kind = "up", x = 20, y = 20)
+%drag - 1
+%mouse = struct(id = 7, kind = "move", x = 30, y = 30)
+%mouse = struct(id = 8, kind = "down", x = 0, y = 0)
+%press = struct(x = 0, y = 0)
+%drag + struct(by = (0, 0), id = 1, moves = 0, x0 = 0, y0 = 0)
+%mouse = struct(id = 9, kind = "move", x = 1, y = 0)
+%drag + struct(by = (1, 0), id = 1, moves = 1, x0 = 0, y0 = 0)

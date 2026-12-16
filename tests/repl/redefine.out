@@ -5,7 +5,6 @@ y = 70
 70
 x = 8
 y = 80
-80
 order = struct(id = 1, qty = 3)
 order = struct(id = 2, qty = 400)
 [struct(id = 1, qty = 3), struct(id = 2, qty = 400)]

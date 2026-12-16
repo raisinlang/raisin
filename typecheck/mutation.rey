@@ -120,7 +120,7 @@ def _frame(cx, kind, name, node, parent, params):
             pnames[p["name"]] = p
     fr = {
         "id": fid,
-        "kind": kind,  # "def", "lambda", "reactive", "observer", "module"
+        "kind": kind,  # "def", "lambda", "reactive", "module"
         "name": name,
         "node": node,
         "parent": parent,
@@ -334,7 +334,7 @@ def _resolve(cx, fr, name):
     """("param", frame) | ("local", frame) | ("def", frame) | ("module", None)."""
     f = fr
     for _ in range(100):
-        if f == None or f["kind"] in ("reactive", "observer", "module"):
+        if f == None or f["kind"] in ("reactive", "module"):
             return ("module", None)
         if name in f["pnames"]:
             return ("param", f)
@@ -777,15 +777,6 @@ def analyze_module(st, path, stmts, loaded, scope):
     for s in reactive:
         rf = _frame(cx, "reactive", "reactive variable '" + s["name"] + "'", s, None, [])
         s["_frame"] = rf["id"]
-    # observers: top-level expression statements that read a reactive
-    # variable, rerun by updates, so held to the same rule (a reactive
-    # variable's value isn't frozen: mutating it in place would change it
-    # behind the update's back)
-    observers = []
-    for s in top:
-        if s["kind"] == "expr" and _reads(s["x"], cx["reactive"]):
-            of = _frame(cx, "observer", "the observer", s, None, [])
-            observers.append((s, of))
 
     # every frame's summary, to a fixed point (lambdas are found, and get
     # frames, on the way)
@@ -800,8 +791,6 @@ def analyze_module(st, path, stmts, loaded, scope):
                 _expr(cx, rf, s["when"], {})
             if s.get("cond") != None:
                 _expr(cx, rf, s["cond"], {})
-        for s, of in observers:
-            _expr(cx, of, s["x"], {})
         # top-level variables that end up holding a mutating function
         for s in top:
             module["escape"] = None
@@ -828,28 +817,8 @@ def analyze_module(st, path, stmts, loaded, scope):
         rf = cx["by_id"][s["_frame"]]
         if rf["nonlocal"] != None:
             errors.append(_error(cx, s["name"], rf["nonlocal"]))
-    for s, of in observers:
-        if of["nonlocal"] != None:
-            errors.append(_error(cx, None, of["nonlocal"]))
     rec = {"defs": cx["defs"], "tainted": cx["tainted"]}
     return rec, errors
-
-def _reads(x, names):
-    """Does syntax x (a node, or a list or tuple of them) mention a name
-    in names?"""
-    todo = [x]
-    for _ in range(1000000):
-        if not todo:
-            return False
-        n = todo.pop()
-        t = type(n)
-        if t == "dict":
-            if n.get("kind") == "name" and n.get("id") in names:
-                return True
-            todo.extend(n.values())
-        elif t == "list" or t == "tuple":
-            todo.extend(n)
-    return False
 
 def _error(cx, name, w):
     """(file, pos, message, notes) from a witness chain."""
@@ -860,10 +829,6 @@ def _error(cx, name, w):
             break
         notes.append({"file": n["file"], "pos": n["pos"], "msg": n["text"]})
         n = n["next"]
-    if name == None:
-        msg = ("an observer (a top-level expression statement that reads a reactive variable, rerun " +
-               "by updates) may mutate a collection that existed before it ran: " + w["text"])
-    else:
-        msg = ("reactive variable '" + name + "' may mutate a collection that existed before it was " +
-               "computed: " + w["text"])
+    msg = ("reactive variable '" + name + "' may mutate a collection that existed before it was " +
+           "computed: " + w["text"])
     return (w["file"], w["pos"], msg, notes)

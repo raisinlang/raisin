@@ -1,7 +1,38 @@
 1 1 1
-y is 10 log ["start"]
-z is [1, 10] fresh [1, 10]
-y is 40 log ["start"]
-z is [4, 40] fresh [4, 40]
-y is 60 log ["start"]
-z is [6, 60] fresh [6, 60]
+%x_error = []
+%x = 1
+%y_error = []
+%y = 10
+%shown1_error = []
+%shown1 = ("y is", 10, "log", ["start"])
+%z_error = []
+%z = [1, 10]
+%log_len_error = []
+%log_len = 2
+%m2_error = []
+%m2 = 0
+%m3_error = []
+%m3 = 0
+%m4_error = []
+%m4 = 0
+%m5_error = []
+%m5 = 0
+%shown2_error = []
+%shown2 = ("z is", [1, 10], "fresh", [1, 10])
+%m2_error + struct(field = "", id = 1, m2_id = None, trigger = "x", value = None)
+%m3_error + struct(field = "", id = 1, m3_id = None, trigger = "x", value = None)
+%x = 4
+%y = 40
+%shown1 = ("y is", 40, "log", ["start"])
+%z = [4, 40]
+%log_len = 5
+%m4 = 1
+%shown2 = ("z is", [4, 40], "fresh", [4, 40])
+%m5_error + struct(field = "", id = 1, m5_id = None, trigger = "x", value = None)
+%x = 6
+%y = 60
+%shown1 = ("y is", 60, "log", ["start"])
+%z = [6, 60]
+%log_len = 7
+%m4 = 0
+%shown2 = ("z is", [6, 60], "fresh", [6, 60])

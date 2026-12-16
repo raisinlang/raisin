@@ -1,8 +1,20 @@
-x + 1: 1
-x + 1: 2
-sx + 1: 2
-x + 1: 3
-sx + 1: 3
-x + 1: 4
-sx + 1: 4
-sx + 1: 4
+%x_error = []
+%x = 0
+%x_plus_1_error = []
+%x_plus_1 = 1
+%sx_plus_1_error = []
+%sx_plus_1 = None
+%shown1_error = []
+%shown1 = None
+%x = 1
+%x_plus_1 = 2
+%sx_plus_1 = 2
+%shown1 = ("sx + 1:", 2)
+%x = 2
+%x_plus_1 = 3
+%sx_plus_1 = 3
+%shown1 = ("sx + 1:", 3)
+%x = 3
+%x_plus_1 = 4
+%sx_plus_1 = 4
+%shown1 = ("sx + 1:", 4)

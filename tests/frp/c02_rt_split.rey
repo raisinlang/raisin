@@ -17,4 +17,4 @@ mouse:
 down on mouse if mouse.type == "down": mouse
 down_pos : (down.x, down.y)
 last_down_time : down.time
-print("down at", down_pos, "time", last_down_time)
+shown1 : ("down at", down_pos, "time", last_down_time)

@@ -1,24 +1,59 @@
-total 12 []
-running 12 []
-big True []
-order 12 []
-order.sub 3 []
-struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3)) int
-sale None ["builtin get tests/extensions/none_reactive.rey:17:8", "reactive sale tests/extensions/none_reactive.rey:17:8"]
-price_error []
-total_error []
-price_error [("item", "", ("builtin", "get"))]
-order 12 []
-order.sub 3 []
-struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3)) int
-total 24 []
-running 36 []
-order 24 []
-order.sub 3 []
-struct(cost = 24, id = 3, item = "apple", note = "appleapple", sub = struct(price = 3)) int
-price_error [("item", "", ("builtin", "get")), ("item", "", ("builtin", "get"))]
-total 12 []
-running 48 []
-order 12 []
-order.sub 3 []
-struct(cost = 12, id = 4, item = "apple", note = "appleappleapple", sub = struct(price = 3)) int
+%item_error = []
+%item = "apple"
+%qty_error = []
+%qty = 2
+%price_error = []
+%price = 3
+%sale_error = []
+%sale = None
+%total_error = []
+%total = 12
+%running_error = []
+%running = 12
+%big_error = []
+%big = True
+%order_error = []
+%order = struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3))
+%shown1_error = []
+%shown1 = "total 12 []"
+%shown2_error = []
+%shown2 = "running 12 []"
+%shown3_error = []
+%shown3 = "big True []"
+%shown4_error = []
+%shown4 = "order 12 []"
+%shown5_error = []
+%shown5 = "order.sub 3 []"
+%shown6_error = []
+%shown6 = (struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3)), "int")
+%shown7_error = []
+%shown7 = "sale None [\"builtin get tests/extensions/none_reactive.rey:18:8\", \"reactive sale tests/extensions/none_reactive.rey:18:8\"]"
+%shown8_error = []
+%shown8 = ("price_error", [])
+%shown9_error = []
+%shown9 = ("total_error", [])
+%price_error + struct(field = "", id = 1, price_id = None, trigger = "item", value = None)
+%shown8 = ("price_error", [("item", "", "(\"builtin\", \"get\")")])
+%qty_error + struct(field = "", id = 1, qty_id = None, trigger = "qty", value = None)
+%order = struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3))
+%shown6 = (struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3)), "int")
+%qty = 4
+%total = 24
+%running = 36
+%order = struct(cost = 24, id = 3, item = "apple", note = "appleapple", sub = struct(price = 3))
+%shown1 = "total 24 []"
+%shown2 = "running 36 []"
+%shown4 = "order 24 []"
+%shown6 = (struct(cost = 24, id = 3, item = "apple", note = "appleapple", sub = struct(price = 3)), "int")
+%qty_error + struct(field = "", id = 2, qty_id = None, trigger = "qty", value = None)
+%item_error + struct(field = "", id = 1, item_id = None, trigger = "item", value = None)
+%price_error + struct(field = "", id = 2, price_id = None, trigger = "item", value = None)
+%shown8 = ("price_error", [("item", "", "(\"builtin\", \"get\")"), ("item", "", "(\"builtin\", \"get\")")])
+%qty = 2
+%total = 12
+%running = 48
+%order = struct(cost = 12, id = 4, item = "apple", note = "appleappleapple", sub = struct(price = 3))
+%shown1 = "total 12 []"
+%shown2 = "running 48 []"
+%shown4 = "order 12 []"
+%shown6 = (struct(cost = 12, id = 4, item = "apple", note = "appleappleapple", sub = struct(price = 3)), "int")

@@ -36,4 +36,4 @@ def step(f, n):
 fill : step(fill if fill else F0, nozzle)
 fill_active : fill.active
 delivery : "FAST%d" % fill_active if fill_active else "OFF"
-print("fill active:", fill_active, "| delivery:", delivery, "| starts", fill.starts, "ends", fill.ends)
+shown1 : ("fill active:", fill_active, "| delivery:", delivery, "| starts", fill.starts, "ends", fill.ends)

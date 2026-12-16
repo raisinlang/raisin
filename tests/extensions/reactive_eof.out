@@ -1,1 +1,4 @@
-n squared is 36
+%n_error = []
+%n = 6
+%sq_error = []
+%sq = 36

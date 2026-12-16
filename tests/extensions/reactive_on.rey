@@ -7,24 +7,25 @@
 # It isn't computed on startup: until a trigger fires it reads as
 # None (`??` gives a value till then), but as the identity in its own
 # definition. Input: reactive_on.in.
+# option:changes
 
 click:
     n: 0
 count on click: count + 1                 # a counter of events
-print("count:", count ?? 0)
+shown1 : ("count:", count ?? 0)
 
 english : "I like FRP"
 translate:
     go: True
 latin on translate: " ".join([w + "us" for w in english.split(" ")])   # a snapshot of english
-print("latin:", latin ?? "")
+shown2 : ("latin:", latin ?? "")
 
 cleared on click: ""                      # an event mapped to a constant: fires each time
-print("cleared fired, count", count) if (cleared == "") ?? False else None
+shown3 : ("cleared fired, count", count) if (cleared == "") ?? False else None
 
 price : 10
 total on click, price: count * 100 if click is not None else price   # click is None when only price changed
-print("total:", total ?? -1)
+shown4 : ("total:", total ?? -1)
 
 a_ev:
     v: 0
@@ -33,12 +34,9 @@ b_ev:
 latest on a_ev, b_ev:                     # each field keeps its own trigger's latest
     a: a_ev.v
     b: b_ev.v
-print("latest:", latest)
 
 big on a_ev: a_ev.v if a_ev.v > 2 else None   # a filter: None written is no event
-print("big:", big ?? "-")
+shown5 : ("big:", big ?? "-")
 
 doubled : count * 2                       # None (explicit, as count's) until count fires: ...
-print("doubled:", doubled)
 safe : (count ?? 0) * 2                   # ... so ?? gives a value till then
-print("safe:", safe)

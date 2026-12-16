@@ -52,5 +52,5 @@ email_f : email_w.text ?? ""
 ok : ok_w.presses ?? 0
 
 submit on ok: {1: name_f, 2: email_f}
-print("focus:", f, "| fields:", [name_f, email_f])
-print("submitted:", submit) if (submit ?? False) else None
+shown1 : ("focus:", f, "| fields:", [name_f, email_f])
+shown2 : ("submitted:", submit) if (submit ?? False) else None

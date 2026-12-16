@@ -52,4 +52,4 @@ prefs on input: sorted(set(prefs if prefs else []) ^ set([input.option])) if sc 
 
 g : game ?? NO_GAME
 shown : "over" if g.over else sc
-print("screen:", shown, "| score", g.score, "| prefs", prefs ?? [])
+shown1 : ("screen:", shown, "| score", g.score, "| prefs", prefs ?? [])

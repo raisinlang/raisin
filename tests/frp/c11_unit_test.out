@@ -1,4 +1,28 @@
-value 0 beeps 0
-value 1 beeps 1
-value 17 beeps 2
-value 0 beeps 2
+%key_error = []
+%key = struct(id = 1, key = "")
+%clear_error = []
+%clear = struct(cleared = True, id = 1)
+%active_error = []
+%active = True
+%kp_error = []
+%kp = None
+%ke_error = []
+%ke = struct(beeps = 0, value = 0)
+%shown1_error = []
+%shown1 = ("value", 0, "beeps", 0)
+%key = struct(id = 2, key = "1")
+%kp = struct(id = 1, k = struct(beeps = 1, value = 1))
+%ke = struct(beeps = 1, value = 1)
+%shown1 = ("value", 1, "beeps", 1)
+%key = struct(id = 3, key = "7")
+%kp = struct(id = 2, k = struct(beeps = 2, value = 17))
+%ke = struct(beeps = 2, value = 17)
+%shown1 = ("value", 17, "beeps", 2)
+%active = False
+%key = struct(id = 4, key = "3")
+%kp = struct(id = 3, k = struct(beeps = 2, value = 17))
+%active = True
+%clear = struct(cleared = True, id = 2)
+%kp = struct(id = 4, k = struct(beeps = 2, value = 0))
+%ke = struct(beeps = 2, value = 0)
+%shown1 = ("value", 0, "beeps", 2)

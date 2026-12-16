@@ -1,8 +1,73 @@
-focus: 0 | fields: ["", ""]
-focus: 1 | fields: ["", ""]
-focus: 1 | fields: ["A", ""]
-focus: 1 | fields: ["An", ""]
-focus: 2 | fields: ["An", ""]
-focus: 2 | fields: ["An", "a"]
-focus: 2 | fields: ["An", "a@"]
-submitted: {1: "An", 2: "a@"}
+%event_error = []
+%event = struct(id = 1, key = "", kind = "none", y = 0)
+%focus_error = []
+%focus = None
+%f_error = []
+%f = 0
+%name_w_error = []
+%name_w = None
+%email_w_error = []
+%email_w = None
+%ok_w_error = []
+%ok_w = None
+%name_f_error = []
+%name_f = ""
+%email_f_error = []
+%email_f = ""
+%ok_error = []
+%ok = 0
+%submit_error = []
+%submit = None
+%shown1_error = []
+%shown1 = ("focus:", 0, "| fields:", ["", ""])
+%shown2_error = []
+%shown2 = None
+%event = struct(id = 2, key = "x", kind = "key", y = 0)
+%name_w = struct(id = 1, text = "")
+%email_w = struct(id = 1, text = "")
+%ok_w = struct(id = 1, presses = 0)
+%event = struct(id = 3, key = "", kind = "click", y = 5)
+%focus = 1
+%f = 1
+%name_w = struct(id = 2, text = "")
+%email_w = struct(id = 2, text = "")
+%ok_w = struct(id = 2, presses = 0)
+%shown1 = ("focus:", 1, "| fields:", ["", ""])
+%event = struct(id = 4, key = "A", kind = "key", y = 0)
+%name_w = struct(id = 3, text = "A")
+%email_w = struct(id = 3, text = "")
+%ok_w = struct(id = 3, presses = 0)
+%name_f = "A"
+%shown1 = ("focus:", 1, "| fields:", ["A", ""])
+%event = struct(id = 5, key = "n", kind = "key", y = 0)
+%name_w = struct(id = 4, text = "An")
+%email_w = struct(id = 4, text = "")
+%ok_w = struct(id = 4, presses = 0)
+%name_f = "An"
+%shown1 = ("focus:", 1, "| fields:", ["An", ""])
+%event = struct(id = 6, key = "", kind = "click", y = 25)
+%focus = 2
+%f = 2
+%name_w = struct(id = 5, text = "An")
+%email_w = struct(id = 5, text = "")
+%ok_w = struct(id = 5, presses = 0)
+%shown1 = ("focus:", 2, "| fields:", ["An", ""])
+%event = struct(id = 7, key = "a", kind = "key", y = 0)
+%name_w = struct(id = 6, text = "An")
+%email_w = struct(id = 6, text = "a")
+%ok_w = struct(id = 6, presses = 0)
+%email_f = "a"
+%shown1 = ("focus:", 2, "| fields:", ["An", "a"])
+%event = struct(id = 8, key = "@", kind = "key", y = 0)
+%name_w = struct(id = 7, text = "An")
+%email_w = struct(id = 7, text = "a@")
+%ok_w = struct(id = 7, presses = 0)
+%email_f = "a@"
+%shown1 = ("focus:", 2, "| fields:", ["An", "a@"])
+%event = struct(id = 9, key = "", kind = "click", y = 45)
+%name_w = struct(id = 8, text = "An")
+%email_w = struct(id = 8, text = "a@")
+%ok_w = struct(id = 8, presses = 1)
+%ok = 1
+%submit = {1: "An", 2: "a@"}
+%shown2 = ("submitted:", {1: "An", 2: "a@"})

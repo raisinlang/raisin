@@ -4,6 +4,7 @@
 # triggered by it that have its key (todo_id). A member computed again (its trigger
 # changed) comes back if del is False again. del isn't one of the member's
 # fields; it must be a bool (reactive_relation_del_bool.rey).
+# option:changes
 a task:                       # from standard input
     name: ""
     left: 0
@@ -18,5 +19,5 @@ a note on todo:               # a member per todo, gone with it
     id todo_id: todo.id
     text: todo.name + ": " + str(todo.left) + " left"
 
-print("todo", [(t.id, t.name, t.left) for t in todo])
-print("notes", [n.text for n in note])
+shown1 : ("todo", [(t.id, t.name, t.left) for t in todo])
+shown2 : ("notes", [n.text for n in note])

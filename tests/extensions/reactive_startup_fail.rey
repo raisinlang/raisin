@@ -7,6 +7,7 @@
 # printed stays printed, and the file isn't written. The explicit Nones
 # are fine: a literal None written in the definition (maybe), `?? None`
 # (guess), a lone variable reading a relation with no member (last).
+# option:changes
 
 def ratio(a, b):
     return a // b
@@ -27,7 +28,7 @@ found = NAMES.get("x")         # a None passed along: unhandled too
 flags = {"a": None}            # a literal None, written here: explicit
 flags["b"] = None
 write_file("out/reactive_startup_fail.txt", NAMES.get("file"))
-print("printed", safe, maybe, guess, last)
+shown1 : ("printed", safe, maybe, guess, last)
 
 # option:unchecked (the type checker rejects a None given to write_file,
 # which may not be None: this tests what the run time does with one)

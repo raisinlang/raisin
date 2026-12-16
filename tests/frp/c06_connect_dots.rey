@@ -9,4 +9,4 @@ click:
     x: 0
     y: 0
 line : struct(x0 = line.x1 if line else 0, y0 = line.y1 if line else 0, x1 = click.x, y1 = click.y)
-print("line (%d,%d) -> (%d,%d)" % (line.x0, line.y0, line.x1, line.y1)) if click.id > 1 else None
+shown1 : "line (%d,%d) -> (%d,%d)" % (line.x0, line.y0, line.x1, line.y1) if click.id > 1 else None

@@ -20,7 +20,7 @@ def note(x):
     log.append(x)             # startup may mutate: after it, an error
     return log
 
-print("log:", note(total))
+shown1 : ("log:", note(total))
 
 seen = {}
 

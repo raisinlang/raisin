@@ -56,4 +56,4 @@ a dr on grab, mouse: drag(grab, mouse, document)
 d : dr ?? NO_DRAG
 shown : d.doc if d.shape else document
 dragging : d.shape
-print("doc:", ["%s@%d,%d" % (s.id, s.x, s.y) for s in shown], "| dragging:", repr(dragging))
+shown1 : ("doc:", ["%s@%d,%d" % (s.id, s.x, s.y) for s in shown], "| dragging:", repr(dragging))

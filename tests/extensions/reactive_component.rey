@@ -6,6 +6,7 @@
 # whose fields are all the component's definitions (s1.value). Like any
 # `x on t:`, an instance with triggers is None until one fires; a trigger
 # that didn't fire reads None. Input: reactive_component.in.
+# option:changes
 
 def spinner(plus, minus, init = 0):
     """+ and - buttons and a value."""
@@ -21,7 +22,7 @@ plus2:
     n: 0
 s1 on plus1, minus1: spinner(plus1, minus1)
 s2 on plus2, minus1: spinner(plus2, minus1, init = 10)     # minus1 is shared: both go down
-print("s1", s1.text ?? "[0]", "s2", s2.text ?? "[10]")
+shown1 : ("s1", s1.text ?? "[0]", "s2", s2.text ?? "[10]")
 
 # a component made of a component (a field that is an instance: a nested
 # block), a parameter that a comprehension's variable shadows, and a
@@ -34,7 +35,7 @@ def labeled(label, plus, minus, x = 3):
         shown: label + " [%d] " % sp.value + str([x * 2 for x in [scale]])
 
 l1 on plus2, minus1: labeled("count:", plus2, minus1)
-print(l1.shown ?? "count: (not yet)")
+shown2 : l1.shown ?? "count: (not yet)"
 
 # an instance's field, given to another component
 def doubler(v):
@@ -42,4 +43,4 @@ def doubler(v):
         d: v * 2
 
 twice : doubler(s1.value ?? 0)
-print("twice s1:", twice.d)
+shown3 : ("twice s1:", twice.d)

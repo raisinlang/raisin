@@ -6,6 +6,7 @@
 # struct block may have one too: its id counts the updates it took. The
 # value is computed only where cond holds, which the type checker knows
 # (`100 // n` after `n != 0`).
+# option:changes
 n : 0
 value if n >= 0: n
 big on n if n > 10: n
@@ -17,8 +18,8 @@ rising if n > (rising ?? -100): n
 a log on n:
     v: n
     new: True
-print("value", value ?? "-", "big", big ?? "-", "inverse", inverse ?? "-", "log", [e.v for e in log])
-print("last", last ?? "-", "rising", rising)
+shown1 : ("value", value ?? "-", "big", big ?? "-", "inverse", inverse ?? "-", "log", [e.v for e in log])
+shown2 : ("last", last ?? "-", "rising", rising)
 
 # an instance of a component with a condition (or triggers) keeps its
 # value where it doesn't hold
@@ -27,4 +28,4 @@ def gate(src):
         v: src
         w: src * 10
 g if n > 0: gate(n)
-print("gate", g.v ?? -1, g.w ?? -1)
+shown3 : ("gate", g.v ?? -1, g.w ?? -1)

@@ -2,6 +2,7 @@
 # members on standard input); a request that names a job (job_id, the
 # job's key) recomputes it. A job counts down on each tick, and is
 # removed when it is done; busy sums over every job.
+# option:changes
 def total(xs):
     n = 0
     for x in xs:
@@ -26,4 +27,4 @@ a job on request, tick: countdown(request, tick)
 
 busy : total([j.left for j in job])
 
-print("jobs", [(j.id, j.name, j.left) for j in job], "busy", busy)
+shown1 : ("jobs", [(j.id, j.name, j.left) for j in job], "busy", busy)

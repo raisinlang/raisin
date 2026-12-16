@@ -1,7 +1,12 @@
-value: 1
-value: 2
-updates: 2
-value: 3
-updates: 3
-value: 3
-updates: 3
+%x_error = []
+%x = 1
+%updates_error = []
+%updates = None
+%shown1_error = []
+%shown1 = None
+%x = 2
+%updates = 2
+%shown1 = ("updates:", 2)
+%x = 3
+%updates = 3
+%shown1 = ("updates:", 3)

@@ -3,7 +3,9 @@
 // and repl.mjs.
 //
 // Host imports provided under "host" (see lib/runtime.rey):
-//   write(fd, ptr, len)        fd 1/2: stdout/stderr; fd 3: file being written
+//   write(fd, ptr, len)        fd 1/2: stdout/stderr; fd 3: file being written;
+//                              fd 4: the host's channel (a reactive program's
+//                              changes and answers to commands: opts.host)
 //   exit(code)                 stop with an exit status
 //   fail(ptr, len, plain)      a Starlark error: report a traceback and the
 //                              message (like starlark-go), exit status 1;
@@ -646,6 +648,10 @@ export function loadModule(bytes) {
  *   opts.rawArgs     values passed to the export (Number, or BigInt)
  *   opts.progArgs    what the program sees as argv (strings)
  *   opts.stdout(bytes: Uint8Array), opts.stderr(text: string)
+ *   opts.host(text: string)  what a reactive program tells its host: lines
+ *                    (each with its "\n") of what changed, and answers to
+ *                    the host's commands (compiler/ext/reactive.rey); default:
+ *                    dropped
  *   opts.readLine(before) -> Uint8Array (a line of standard input, without
  *                    its line end) or null if none is due (see read_line
  *                    below); default: no input
@@ -660,6 +666,7 @@ export function runModule(module, opts = {}) {
   const { exportName = "main", rawArgs = [], progArgs = [] } = opts;
   const stdout = opts.stdout ?? (() => {});
   const stderr = opts.stderr ?? (() => {});
+  const host = opts.host ?? (() => {});
   const readLine = opts.readLine ?? (() => null);
   const readFile = opts.readFile ?? nodeFs?.readFileSync ?? noFs;
   const writeFile = opts.writeFile ?? nodeFs?.writeFileSync ?? noFs;
@@ -690,6 +697,7 @@ export function runModule(module, opts = {}) {
         const data = mem(ptr, len).slice(); // copy: memory is reused
         if (fd === 3) outChunks.push(data);
         else if (fd === 2) stderr(utf8.decode(data));
+        else if (fd === 4) host(utf8.decode(data));
         else stdout(data);
       },
       exit(code) {

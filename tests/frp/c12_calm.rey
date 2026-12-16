@@ -6,11 +6,12 @@
 #
 # raisin calms every computed variable automatically: it counts as
 # changed only if its new value differs (!=). An assigned one isn't
-# calmed (each assignment is a change: raw below prints every send), so
-# calm(x) is just a definition that reads x. The costs Sodium avoids are
-# paid: every recomputation compares old and new values (and a function
-# value compares by identity).
+# calmed (each assignment is a change: `sends`, triggered by sa, counts
+# every send), so calm(x) is just a definition that reads x. The costs
+# Sodium avoids are paid: every recomputation compares old and new
+# values (and a function value compares by identity). (The change feed
+# calms too: it reports a value only when its repr differs.)
 sa : 1
 calmed : sa + 0
-print("calm:", calmed)
-print("raw:", sa)
+sends on sa: (sends ?? 0) + 1
+calms on calmed: (calms ?? 0) + 1

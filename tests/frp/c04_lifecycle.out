@@ -1,5 +1,44 @@
-fill active: 0 | delivery: OFF | starts 0 ends 0
-fill active: 2 | delivery: FAST2 | starts 1 ends 0
-fill active: 0 | delivery: OFF | starts 1 ends 1
-fill active: 3 | delivery: FAST3 | starts 2 ends 1
-fill active: 0 | delivery: OFF | starts 2 ends 2
+%nozzle1_error = []
+%nozzle1 = struct(fuel = 1, id = 1, up = False)
+%nozzle2_error = []
+%nozzle2 = struct(fuel = 2, id = 1, up = False)
+%nozzle3_error = []
+%nozzle3 = struct(fuel = 3, id = 1, up = False)
+%nozzle_error = []
+%nozzle = struct(fuel = 1, id = 1, up = False)
+%fill_error = []
+%fill = struct(active = 0, ends = 0, starts = 0)
+%fill_active_error = []
+%fill_active = 0
+%delivery_error = []
+%delivery = "OFF"
+%shown1_error = []
+%shown1 = ("fill active:", 0, "| delivery:", "OFF", "| starts", 0, "ends", 0)
+%nozzle2 = struct(fuel = 2, id = 2, up = True)
+%nozzle = struct(fuel = 2, id = 2, up = True)
+%fill = struct(active = 2, ends = 0, starts = 1)
+%fill_active = 2
+%delivery = "FAST2"
+%shown1 = ("fill active:", 2, "| delivery:", "FAST2", "| starts", 1, "ends", 0)
+%nozzle1 = struct(fuel = 1, id = 2, up = True)
+%nozzle = struct(fuel = 1, id = 2, up = True)
+%nozzle1 = struct(fuel = 1, id = 3, up = False)
+%nozzle = struct(fuel = 1, id = 3, up = False)
+%nozzle2 = struct(fuel = 2, id = 3, up = False)
+%nozzle = struct(fuel = 2, id = 3, up = False)
+%fill = struct(active = 0, ends = 1, starts = 1)
+%fill_active = 0
+%delivery = "OFF"
+%shown1 = ("fill active:", 0, "| delivery:", "OFF", "| starts", 1, "ends", 1)
+%nozzle3 = struct(fuel = 3, id = 2, up = True)
+%nozzle = struct(fuel = 3, id = 2, up = True)
+%fill = struct(active = 3, ends = 1, starts = 2)
+%fill_active = 3
+%delivery = "FAST3"
+%shown1 = ("fill active:", 3, "| delivery:", "FAST3", "| starts", 2, "ends", 1)
+%nozzle3 = struct(fuel = 3, id = 3, up = False)
+%nozzle = struct(fuel = 3, id = 3, up = False)
+%fill = struct(active = 0, ends = 2, starts = 2)
+%fill_active = 0
+%delivery = "OFF"
+%shown1 = ("fill active:", 0, "| delivery:", "OFF", "| starts", 2, "ends", 2)

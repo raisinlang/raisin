@@ -18,4 +18,4 @@ def latin_of(t):
 
 live : latin_of(english)
 latin on translate: latin_of(english)
-print("latin:", repr(latin ?? ""), "| live:", live)
+shown1 : ("latin:", repr(latin ?? ""), "| live:", live)

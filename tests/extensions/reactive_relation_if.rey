@@ -4,6 +4,7 @@
 # a sale with a stock's name updates that stock; a price is read by the
 # stock's sku), and new says when a stock may be made: a sale for no stock
 # fails the update (stock_error gets a member).
+# option:changes
 a price:                       # from standard input
     sku: ""
     amount: 0
@@ -24,4 +25,4 @@ a stock on item, sale if sale is None or sale.minprice < (price.amount ?? 0):
     value: total * (price.amount ?? 0)
     new: item is not None and item.qty > 0
 
-print("stock", [(s.name, s.total, s.value) for s in stock], "errors", [(e.field, e.trigger) for e in stock_error])
+shown1 : ("stock", [(s.name, s.total, s.value) for s in stock], "errors", [(e.field, e.trigger) for e in stock_error])

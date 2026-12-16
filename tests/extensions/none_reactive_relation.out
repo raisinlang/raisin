@@ -1,28 +1,55 @@
-last None
-orders []
-parcels []
-sales []
-lines []
-order ids []
-line ids []
-struct(about = None, id = 1, what = None)
-last apple
-orders [struct(count = 1, id = 1, item = "apple", price = 3)]
-parcels [struct(cost = struct(total = 6), id = 1, item = "apple")]
-order_error 1 request "price" [("builtin", "get")]
-order ids [1]
-struct(about = 1, id = 1, what = "price of order, after request")
-order_error 1 request "price" [("builtin", "get")]
-order_error 2 request "price" [("builtin", "get")]
-order ids [1, 2]
-struct(about = 2, id = 2, what = "price of order, after request")
-last pear
-orders [struct(count = 2, id = 1, item = "pear", price = 2)]
-parcels [struct(cost = struct(total = 8), id = 1, item = "pear")]
-sale_error 1 sale "price" [("literal", "None")]
-sales [struct(id = 7, item = "fig", price = 9)]
-lines [struct(id = 1, qty = 1, share = 25)]
-lines [struct(id = 1, qty = 2, share = 100)]
-lines [struct(id = 1, qty = 3, share = -100)]
-line ids [(1, "share")]
-lines [struct(id = 1, qty = 4, share = 20)]
+%request_error = []
+%request = struct(id = 1, item = "apple", qty = 1)
+%order = []
+%order_error = []
+%parcel = []
+%parcel_error = []
+%sale = []
+%sale_error = []
+%last_error = []
+%last = None
+%rate_error = []
+%rate = 1
+%line = []
+%line_error = []
+%shown1_error = []
+%shown1 = None
+%shown2_error = []
+%shown2 = ("order ids", [])
+%shown3_error = []
+%shown3 = None
+%shown4_error = []
+%shown4 = None
+%shown5_error = []
+%shown5 = ("line ids", [])
+%complaint_error = []
+%complaint = struct(about = None, id = 1, what = None)
+%request = struct(id = 1, item = "apple", qty = 2)
+%order + struct(count = 1, id = 1, item = "apple", price = 3)
+%parcel + struct(cost = struct(total = 6), id = 1, item = "apple")
+%last = "apple"
+%order_error + struct(field = "price", id = 1, order_id = 1, trigger = "request", value = None)
+%shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]"
+%shown2 = ("order ids", [1])
+%complaint = struct(about = 1, id = 1, what = "price of order, after request")
+%order_error + struct(field = "price", id = 2, order_id = 2, trigger = "request", value = None)
+%shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]\norder_error 2 request \"price\" [(\"builtin\", \"get\")]"
+%shown2 = ("order ids", [1, 2])
+%complaint = struct(about = 2, id = 2, what = "price of order, after request")
+%request = struct(id = 1, item = "pear", qty = 4)
+%order + struct(count = 2, id = 1, item = "pear", price = 2)
+%parcel + struct(cost = struct(total = 8), id = 1, item = "pear")
+%last = "pear"
+%sale_error + struct(field = "price", id = 1, sale_id = 7, trigger = "sale", value = None)
+%shown4 = "sale_error 1 sale \"price\" [(\"literal\", \"None\")]"
+%sale + struct(id = 7, item = "fig", price = 9)
+%rate = 5
+%line + struct(id = 1, qty = 1, share = 25)
+%rate = 3
+%line + struct(id = 1, qty = 2, share = 100)
+%rate = 2
+%line + struct(id = 1, qty = 3, share = -100)
+%line_error + struct(field = "share", id = 1, line_id = 1, trigger = "rate", value = None)
+%shown5 = ("line ids", [(1, "share")])
+%rate = 9
+%line + struct(id = 1, qty = 4, share = 20)

@@ -1,10 +1,61 @@
-doc: ["tri@10,10", "hex@60,10"] | dragging: "" | lock: False
-doc: ["tri@10,10", "hex@60,10"] | dragging: "hex" | lock: False
-doc: ["tri@10,10", "hex@85,20"] | dragging: "hex" | lock: False
-doc: ["tri@10,10", "hex@85,10"] | dragging: "hex" | lock: True
-doc: ["tri@10,10", "hex@90,10"] | dragging: "hex" | lock: True
-doc: ["tri@10,10", "hex@90,35"] | dragging: "hex" | lock: False
-doc: ["tri@10,10", "hex@90,35"] | dragging: "" | lock: False
-doc: ["tri@10,10", "hex@90,35"] | dragging: "hex" | lock: False
-doc: ["tri@10,10", "hex@80,35"] | dragging: "hex" | lock: False
-doc: ["tri@10,10", "hex@80,35"] | dragging: "" | lock: False
+%mouse_error = []
+%mouse = struct(id = 1, kind = "move", x = 0, y = 0)
+%shift_error = []
+%shift = False
+%released_error = []
+%released = None
+%doc_error = []
+%doc = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 60, y = 10)]
+%grab_error = []
+%grab = None
+%dr = []
+%dr_error = []
+%d_error = []
+%d = struct(dx = 0, dy = 0, elem = "", id = 0, x0 = 0, y0 = 0)
+%shown_error = []
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 60, y = 10)]
+%shown1_error = []
+%shown1 = ("doc:", ["tri@10,10", "hex@60,10"], "| dragging:", "\"\"", "| lock:", False)
+%mouse = struct(id = 2, kind = "down", x = 65, y = 15)
+%grab = struct(elem = "hex", x0 = 65, y0 = 15)
+%dr + struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%d = struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%shown1 = ("doc:", ["tri@10,10", "hex@60,10"], "| dragging:", "\"hex\"", "| lock:", False)
+%mouse = struct(id = 3, kind = "move", x = 90, y = 25)
+%dr + struct(dx = 25, dy = 10, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%d = struct(dx = 25, dy = 10, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 85, y = 20)]
+%shown1 = ("doc:", ["tri@10,10", "hex@85,20"], "| dragging:", "\"hex\"", "| lock:", False)
+%shift = True
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 85, y = 10)]
+%shown1 = ("doc:", ["tri@10,10", "hex@85,10"], "| dragging:", "\"hex\"", "| lock:", True)
+%mouse = struct(id = 4, kind = "move", x = 95, y = 40)
+%dr + struct(dx = 30, dy = 25, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%d = struct(dx = 30, dy = 25, elem = "hex", id = 1, x0 = 65, y0 = 15)
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 90, y = 10)]
+%shown1 = ("doc:", ["tri@10,10", "hex@90,10"], "| dragging:", "\"hex\"", "| lock:", True)
+%shift = False
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 90, y = 35)]
+%shown1 = ("doc:", ["tri@10,10", "hex@90,35"], "| dragging:", "\"hex\"", "| lock:", False)
+%mouse = struct(id = 5, kind = "up", x = 95, y = 40)
+%released = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 90, y = 35)]
+%doc = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 90, y = 35)]
+%dr - 1
+%d = struct(dx = 0, dy = 0, elem = "", id = 0, x0 = 0, y0 = 0)
+%shown1 = ("doc:", ["tri@10,10", "hex@90,35"], "| dragging:", "\"\"", "| lock:", False)
+%mouse = struct(id = 6, kind = "down", x = 92, y = 42)
+%grab = struct(elem = "hex", x0 = 92, y0 = 42)
+%dr + struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
+%d = struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
+%shown1 = ("doc:", ["tri@10,10", "hex@90,35"], "| dragging:", "\"hex\"", "| lock:", False)
+%mouse = struct(id = 7, kind = "move", x = 82, y = 42)
+%dr + struct(dx = -10, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
+%d = struct(dx = -10, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
+%shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 80, y = 35)]
+%shown1 = ("doc:", ["tri@10,10", "hex@80,35"], "| dragging:", "\"hex\"", "| lock:", False)
+%mouse = struct(id = 8, kind = "up", x = 82, y = 42)
+%released = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 80, y = 35)]
+%doc = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 80, y = 35)]
+%dr - 1
+%d = struct(dx = 0, dy = 0, elem = "", id = 0, x0 = 0, y0 = 0)
+%shown1 = ("doc:", ["tri@10,10", "hex@80,35"], "| dragging:", "\"\"", "| lock:", False)

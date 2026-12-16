@@ -20,4 +20,3 @@ minus_delta:
     d: -1 if minus.clicked else 0
 delta : plus_delta ?? minus_delta
 value : value + delta.d
-print("value:", value)

@@ -1,3 +1,3 @@
 Traceback (most recent call last):
-  tests/extensions/reactive_split.rey:16:14: in <toplevel>
+  tests/extensions/reactive_split.rey:17:14: in <toplevel>
 Error: key 0 not in dict

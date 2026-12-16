@@ -11,8 +11,11 @@ order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str
 line: list[struct[id: int, product: str, count: int]]
 line_error: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
 summary: struct[id: int, last: str, lines: int]
+shown1: list[int]
+shown2: list[str]
 delivery: list[struct[id: int, to: str, weight: int]]
 delivery_error: list[struct[id: int, delivery_id: int | None, trigger: str, field: str, value: None]]
+shown3: tuple[list[int], struct[id: int, shipment_id: int | None, trigger: str, field: str, value: None]]
 stock: dict[str, int]
 wanted: str
 count: int
@@ -28,6 +31,9 @@ size_error: list[struct[id: int, size_id: int | None, trigger: str, field: str, 
 total_error: list[struct[id: int, total_id: int | None, trigger: str, field: str, value: None]]
 request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
 summary_error: list[struct[id: int, summary_id: int | None, trigger: str, field: str, value: None]]
+shown1_error: list[struct[id: int, shown1_id: int | None, trigger: str, field: str, value: None]]
+shown2_error: list[struct[id: int, shown2_id: int | None, trigger: str, field: str, value: None]]
+shown3_error: list[struct[id: int, shown3_id: int | None, trigger: str, field: str, value: None]]
 wanted_error: list[struct[id: int, wanted_id: int | None, trigger: str, field: str, value: None]]
 count_error: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
 maybe_error: list[struct[id: int, maybe_id: int | None, trigger: str, field: str, value: None]]

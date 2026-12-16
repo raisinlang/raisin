@@ -1,6 +1,7 @@
 # x is None in a reactive program: a trigger that didn't fire reads as
 # None, and a block's own field with no previous value (the identity)
 # counts as None, as for ??.
+# option:changes
 click:
     n: 0
 key:
@@ -12,4 +13,4 @@ pressed on click, key:
 
 log : [] if log is None else log + [pressed.which]
 
-print(pressed, log)
+shown1 : (pressed, log)

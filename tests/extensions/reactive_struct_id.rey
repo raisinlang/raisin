@@ -1,28 +1,25 @@
 # A struct block x without a field `x_id` gets one: its previous x_id + 1
 # (1 the first time), so it counts the times the struct has been computed.
+# option:changes
 w : 2
 box:
   width: w
   area: w * w
-print("box", box.id, box.area)
+shown1 : ("box", box.id, box.area)
 
 # a field may still read the struct's previous value
 acc:
   total: acc.total + w
-print("acc", acc)
 
 # an explicit x_id: the struct is exactly as written
 fixed:
   id id: 7
   w: w
-print("fixed", fixed)
 counted:
   id id: counted.id + 10
   w: w
-print("counted", counted)
 
 # nested blocks get no x_id
 outer:
   inner:
     w: w
-print("outer", outer)

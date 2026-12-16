@@ -1,10 +1,31 @@
-todo []
-notes []
-todo [(1, "a", 2)]
-notes ["a: 2 left"]
-todo [(1, "a", 2), (2, "b", 1)]
-notes ["a: 2 left", "b: 1 left"]
-todo [(2, "b", 1)]
-notes ["b: 1 left"]
-todo [(2, "b", 1), (1, "a", 5)]
-notes ["b: 1 left", "a: 5 left"]
+%task = []
+%task_error = []
+%todo = []
+%todo_error = []
+%note = []
+%note_error = []
+%shown1_error = []
+%shown1 = ("todo", [])
+%shown2_error = []
+%shown2 = ("notes", [])
+%task + struct(id = 1, left = 2, name = "a")
+%todo + struct(id = 1, left = 2, name = "a")
+%note + struct(id = 1, text = "a: 2 left", todo_id = 1)
+%shown1 = ("todo", [(1, "a", 2)])
+%shown2 = ("notes", ["a: 2 left"])
+%task + struct(id = 2, left = 1, name = "b")
+%todo + struct(id = 2, left = 1, name = "b")
+%note + struct(id = 2, text = "b: 1 left", todo_id = 2)
+%shown1 = ("todo", [(1, "a", 2), (2, "b", 1)])
+%shown2 = ("notes", ["a: 2 left", "b: 1 left"])
+%task + struct(id = 1, left = 0, name = "a")
+%todo - 1
+%note - 1
+%shown1 = ("todo", [(2, "b", 1)])
+%shown2 = ("notes", ["b: 1 left"])
+%task + struct(id = 1, left = 5, name = "a")
+%todo + struct(id = 1, left = 5, name = "a")
+%note + struct(id = 3, text = "a: 5 left", todo_id = 1)
+%shown1 = ("todo", [(2, "b", 1), (1, "a", 5)])
+%shown2 = ("notes", ["b: 1 left", "a: 5 left"])
+%task + struct(id = 3, left = 0, name = "c")

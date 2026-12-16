@@ -1,3 +1,14 @@
-[]
-[struct(clordid = "n1", id = 1, price = 1.5, quantity = 10)]
-[struct(clordid = "n1", id = 1, price = 1.5, quantity = 10), struct(clordid = "r1", id = 2, price = 2.0, quantity = 20)]
+%new = []
+%new_error = []
+%replace_request_error = []
+%replace_request = struct(clordid = "", quantity = 0)
+%replace_error = []
+%replace = struct(clordid = "", id = 1, quantity = 0)
+%order = []
+%order_error = []
+%new + struct(clordid = "n1", id = 1, price = 1.5, quantity = 10)
+%order + struct(clordid = "n1", id = 1, price = 1.5, quantity = 10)
+%replace_request = struct(clordid = "r1", quantity = 20)
+%replace = struct(clordid = "r1", id = 2, quantity = 20)
+%new + struct(clordid = "n2", id = 2, price = 2.0, quantity = 5)
+%order + struct(clordid = "r1", id = 2, price = 2.0, quantity = 20)

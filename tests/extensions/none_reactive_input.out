@@ -1,22 +1,43 @@
-qs [1, 2]
-qs errors []
-q 3
-q errors []
 double got None
-seen None
-orders []
-req errors []
-qs errors [("[1]", [])]
-qs [3]
-q errors [("", ["q should be an int, not a string like \"x\""])]
-q errors [("", ["q should be an int, not a string like \"x\""]), ("", ["q should be an int, not a float like 4.5"])]
-q 5
-req errors [("qty", [])]
-req errors [("qty", []), ("", ["req should have a field qty, which the program reads"])]
+%req = []
+%req_error = []
+%qs_error = []
+%qs = [1, 2]
+%shown1_error = []
+%shown1 = "qs errors []"
+%q_error = []
+%q = 3
+%shown2_error = []
+%shown2 = "q errors []"
+%order = []
+%order_error = []
+%first_error = []
+%first = None
+%seen_error = []
+%seen = None
+%shown3_error = []
+%shown3 = "req errors []"
+%qs_error + struct(field = "[1]", id = 1, qs_id = None, trigger = "qs", value = None)
+%shown1 = "qs errors [(\"[1]\", [])]"
+%qs = [3]
+%q_error + struct(field = "", id = 1, q_id = None, trigger = "q", value = None)
+%shown2 = "q errors [(\"\", [\"q should be an int, not a string like \\\"x\\\"\"])]"
+%q_error + struct(field = "", id = 2, q_id = None, trigger = "q", value = None)
+%shown2 = "q errors [(\"\", [\"q should be an int, not a string like \\\"x\\\"\"]), (\"\", [\"q should be an int, not a float like 4.5\"])]"
+%q = 5
+%req_error + struct(field = "qty", id = 1, req_id = 1, trigger = "req", value = None)
+%shown3 = "req errors [(\"qty\", [])]"
+%req_error + struct(field = "", id = 2, req_id = 1, trigger = "req", value = None)
+%shown3 = "req errors [(\"qty\", []), (\"\", [\"req should have a field qty, which the program reads\"])]"
 double got 2
-seen 4
-orders [struct(id = 1, note = "-", qty = 2)]
-req errors [("qty", []), ("", ["req should have a field qty, which the program reads"]), ("", ["req.qty should be an int, not a string like \"a\""])]
+%req + struct(id = 1, qty = 2)
+%order + struct(id = 1, note = "-", qty = 2)
+%first = 2
+%seen = 4
+%req_error + struct(field = "", id = 3, req_id = 2, trigger = "req", value = None)
+%shown3 = "req errors [(\"qty\", []), (\"\", [\"req should have a field qty, which the program reads\"]), (\"\", [\"req.qty should be an int, not a string like \\\"a\\\"\"])]"
 double got 7
-seen 14
-orders [struct(id = 1, note = "-", qty = 2), struct(id = 3, note = "x", qty = 7)]
+%req + struct(id = 3, note = "x", qty = 7)
+%order + struct(id = 3, note = "x", qty = 7)
+%first = 7
+%seen = 14

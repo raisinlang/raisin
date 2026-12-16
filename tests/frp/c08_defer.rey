@@ -22,4 +22,4 @@ send on initiate, retry: msg if idle ?? True else None   # (idle: below, before 
 idle on timeout, send: send is None                      # a timeout sets it, a send clears it
 log on send: log + [send]
 
-print("sent:", log ?? [], "| idle:", idle ?? True)
+shown1 : ("sent:", log ?? [], "| idle:", idle ?? True)

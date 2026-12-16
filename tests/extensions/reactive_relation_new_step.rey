@@ -4,6 +4,7 @@
 # others keep their values, as in any update). With `on`, what del reads is read when a trigger fires:
 # a change of limit alone deletes nothing. A deleted counter takes with
 # it the marks that name it by their id field counter_id (a cascade).
+# option:changes
 start:
     n: 0
 tick : 0
@@ -18,4 +19,4 @@ a mark on counter:
     id counter_id: counter.id
     n: counter.n
 
-print("counters", [(c.id, c.n) for c in counter], "marks", [(m.counter_id, m.n) for m in mark])
+shown1 : ("counters", [(c.id, c.n) for c in counter], "marks", [(m.counter_id, m.n) for m in mark])

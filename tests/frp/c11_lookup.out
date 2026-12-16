@@ -1,7 +1,63 @@
-button enabled: True | output: ""
-call 1 "reactive"
-button enabled: False | output: "Looking up..."
-button enabled: True | output: "responding to a stimulus"
-call 2 "functional"
-button enabled: False | output: "Looking up..."
-button enabled: True | output: "ERROR!"
+%word_error = []
+%word = ""
+%look_up_error = []
+%look_up = struct(clicked = False, id = 1)
+%Define_reply = []
+%Define_reply_error = []
+%Define_failure = []
+%Define_failure_error = []
+%reply_n_error = []
+%reply_n = 0
+%fail_n_error = []
+%fail_n = 0
+%answered_error = []
+%answered = 0
+%definition_error = []
+%definition = ""
+%request_error = []
+%request = None
+%sent_error = []
+%sent = struct(n = 0, word = "")
+%busy_error = []
+%busy = False
+%Define_call = []
+%Define_call_error = []
+%shown1_error = []
+%shown1 = None
+%output_error = []
+%output = ""
+%shown2_error = []
+%shown2 = ("button enabled:", True, "| output:", "\"\"")
+%word = "reactive"
+%look_up = struct(clicked = True, id = 2)
+%request = struct(n = 1, word = "reactive")
+%sent = struct(n = 1, word = "reactive")
+%busy = True
+%Define_call + struct(id = 1, word = "reactive")
+%shown1 = ("call", 1, "\"reactive\"")
+%output = "Looking up..."
+%shown2 = ("button enabled:", False, "| output:", "\"Looking up...\"")
+%word = "functional"
+%look_up = struct(clicked = True, id = 3)
+%Define_reply + struct(Define_call_id = 1, id = 1, text = "responding to a stimulus")
+%reply_n = 1
+%answered = 1
+%definition = "responding to a stimulus"
+%busy = False
+%output = "responding to a stimulus"
+%shown2 = ("button enabled:", True, "| output:", "\"responding to a stimulus\"")
+%look_up = struct(clicked = True, id = 4)
+%request = struct(n = 2, word = "functional")
+%sent = struct(n = 2, word = "functional")
+%busy = True
+%Define_call + struct(id = 2, word = "functional")
+%shown1 = ("call", 2, "\"functional\"")
+%output = "Looking up..."
+%shown2 = ("button enabled:", False, "| output:", "\"Looking up...\"")
+%Define_failure + struct(Define_call_id = 2, id = 1, message = "connection refused")
+%fail_n = 2
+%answered = 2
+%definition = "ERROR!"
+%busy = False
+%output = "ERROR!"
+%shown2 = ("button enabled:", True, "| output:", "\"ERROR!\"")

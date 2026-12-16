@@ -9,4 +9,4 @@ onegai:
 thanks:
     clicked: True
 canned on onegai, thanks: "Onegai shimasu" if onegai ?? False else "Thank you"
-print("text:", repr(canned ?? ""))
+shown1 : ("text:", repr(canned ?? ""))

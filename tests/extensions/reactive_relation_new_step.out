@@ -1,6 +1,37 @@
-counters [] marks []
-counters [(1, 0)] marks [(1, 0)]
-counters [(1, 1)] marks [(1, 1)]
-counters [(1, 1), (2, 5)] marks [(1, 1), (2, 5)]
-counters [(1, 3), (2, 7)] marks [(1, 3), (2, 7)]
-counters [(1, 4)] marks [(1, 4)]
+%start_error = []
+%start = struct(id = 1, n = 0)
+%tick_error = []
+%tick = 0
+%limit_error = []
+%limit = 10
+%counter = []
+%counter_error = []
+%mark = []
+%mark_error = []
+%shown1_error = []
+%shown1 = ("counters", [], "marks", [])
+%start = struct(id = 2, n = 0)
+%counter + struct(id = 1, n = 0)
+%mark + struct(counter_id = 1, id = 1, n = 0)
+%shown1 = ("counters", [(1, 0)], "marks", [(1, 0)])
+%tick = 1
+%counter + struct(id = 1, n = 1)
+%mark + struct(counter_id = 1, id = 1, n = 1)
+%shown1 = ("counters", [(1, 1)], "marks", [(1, 1)])
+%start = struct(id = 3, n = 5)
+%counter + struct(id = 2, n = 5)
+%mark + struct(counter_id = 2, id = 2, n = 5)
+%shown1 = ("counters", [(1, 1), (2, 5)], "marks", [(1, 1), (2, 5)])
+%tick = 2
+%counter + struct(id = 1, n = 3)
+%counter + struct(id = 2, n = 7)
+%mark + struct(counter_id = 1, id = 1, n = 3)
+%mark + struct(counter_id = 2, id = 2, n = 7)
+%shown1 = ("counters", [(1, 3), (2, 7)], "marks", [(1, 3), (2, 7)])
+%limit = 6
+%tick = 1
+%counter + struct(id = 1, n = 4)
+%counter - 2
+%mark + struct(counter_id = 1, id = 1, n = 4)
+%mark - 2
+%shown1 = ("counters", [(1, 4)], "marks", [(1, 4)])

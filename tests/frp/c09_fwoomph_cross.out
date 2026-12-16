@@ -1,9 +1,60 @@
-t=0.0 radius 0 | green at -120,0 blue at 0,-120
-t=0.125 radius 25 | green at -60,0 blue at 0,-60
-t=0.25 radius 50 | green at 0,0 blue at 0,0
-t=0.375 radius 75 | green at 60,0 blue at 0,60
-t=0.5 radius 100 | green at 120,0 blue at 0,120
-t=0.625 radius 75 | green at 60,0 blue at 0,60
-t=0.75 radius 50 | green at 0,0 blue at 0,0
-t=0.875 radius 25 | green at -60,0 blue at 0,-60
-t=1.0 radius 0 | green at -120,0 blue at 0,-120
+%time_error = []
+%time = 0.0
+%radius_error = []
+%radius = 0.0
+%offset_error = []
+%offset = -120.0
+%green_error = []
+%green = (-120.0, 0.0)
+%blue_error = []
+%blue = (0.0, -120.0)
+%shown1_error = []
+%shown1 = "t=0.0 radius 0 | green at -120,0 blue at 0,-120"
+%time = 0.125
+%radius = 25.0
+%offset = -60.0
+%green = (-60.0, 0.0)
+%blue = (0.0, -60.0)
+%shown1 = "t=0.125 radius 25 | green at -60,0 blue at 0,-60"
+%time = 0.25
+%radius = 50.0
+%offset = 0.0
+%green = (0.0, 0.0)
+%blue = (0.0, 0.0)
+%shown1 = "t=0.25 radius 50 | green at 0,0 blue at 0,0"
+%time = 0.375
+%radius = 75.0
+%offset = 60.0
+%green = (60.0, 0.0)
+%blue = (0.0, 60.0)
+%shown1 = "t=0.375 radius 75 | green at 60,0 blue at 0,60"
+%time = 0.5
+%radius = 100.0
+%offset = 120.0
+%green = (120.0, 0.0)
+%blue = (0.0, 120.0)
+%shown1 = "t=0.5 radius 100 | green at 120,0 blue at 0,120"
+%time = 0.625
+%radius = 75.0
+%offset = 60.0
+%green = (60.0, 0.0)
+%blue = (0.0, 60.0)
+%shown1 = "t=0.625 radius 75 | green at 60,0 blue at 0,60"
+%time = 0.75
+%radius = 50.0
+%offset = 0.0
+%green = (0.0, 0.0)
+%blue = (0.0, 0.0)
+%shown1 = "t=0.75 radius 50 | green at 0,0 blue at 0,0"
+%time = 0.875
+%radius = 25.0
+%offset = -60.0
+%green = (-60.0, 0.0)
+%blue = (0.0, -60.0)
+%shown1 = "t=0.875 radius 25 | green at -60,0 blue at 0,-60"
+%time = 1.0
+%radius = 0.0
+%offset = -120.0
+%green = (-120.0, 0.0)
+%blue = (0.0, -120.0)
+%shown1 = "t=1.0 radius 0 | green at -120,0 blue at 0,-120"

@@ -1,3 +1,23 @@
-changes: []
-changes: [("select", "triangle")]
-changes: [("deselect", "triangle"), ("select", "octagon")]
+%click_error = []
+%click = ""
+%deselect_error = []
+%deselect = None
+%select_error = []
+%select = None
+%changes_error = []
+%changes = None
+%shown1_error = []
+%shown1 = ("changes:", [])
+%selected_error = []
+%selected = ""
+%click = "triangle"
+%select = "triangle"
+%changes = [("select", "triangle")]
+%shown1 = ("changes:", [("select", "triangle")])
+%selected = "triangle"
+%click = "octagon"
+%deselect = "triangle"
+%select = "octagon"
+%changes = [("deselect", "triangle"), ("select", "octagon")]
+%shown1 = ("changes:", [("deselect", "triangle"), ("select", "octagon")])
+%selected = "octagon"

@@ -5,4 +5,4 @@ n : 1
 x if d.get("a"): 1
 y if n > 1: n
 z : abs(y)
-print(x ?? 0, z)
+shown1 : (x ?? 0, z)

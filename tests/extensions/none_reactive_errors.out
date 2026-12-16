@@ -1,26 +1,82 @@
-half 25 []
-entry 2 []
-pair 3 []
-ok 4 []
-both 27 []
-count 2 []
-safe 25 []
-row []
-observer 1
-half_error n None ["error | fail: division by zero | tests/extensions/none_reactive_errors.rey:13:38", "reactive | half | tests/extensions/none_reactive_errors.rey:35:8"]
-half 20 []
-pair 5 []
-ok 5 []
-both 22 []
-safe 20 []
-row [struct(id = 1, n = 5, r = 20)]
-observer 2
-entry_error key None ["error | key \"zz\" not in dict | tests/extensions/none_reactive_errors.rey:36:14", "op | + | tests/extensions/none_reactive_errors.rey:36:20", "reactive | entry | tests/extensions/none_reactive_errors.rey:36:9"]
-pair_error n None ["error | list index 496 out of range [-3:2] | tests/extensions/none_reactive_errors.rey:16:14", "op | + | tests/extensions/none_reactive_errors.rey:17:14", "function | pick | tests/extensions/none_reactive_errors.rey:17:5", "reactive | pair | tests/extensions/none_reactive_errors.rey:37:8"]
-half 25 []
-pair 3 []
-ok 4 []
-both 27 []
-safe 25 []
-row [struct(id = 1, n = 4, r = 25)]
-observer 1
+%n_error = []
+%n = 4
+%key_error = []
+%key = "a"
+%items_error = []
+%items = [1, 2, 3]
+%half_error = []
+%half = 25
+%entry_error = []
+%entry = 2
+%pair_error = []
+%pair = 3
+%ok_error = []
+%ok = 4
+%both_error = []
+%both = 27
+%count_error = []
+%count = 2
+%safe_error = []
+%safe = 25
+%row = []
+%row_error = []
+%shown1_error = []
+%shown1 = "half 25 []"
+%shown2_error = []
+%shown2 = "entry 2 []"
+%shown3_error = []
+%shown3 = "pair 3 []"
+%shown4_error = []
+%shown4 = "ok 4 []"
+%shown5_error = []
+%shown5 = "both 27 []"
+%shown6_error = []
+%shown6 = "count 2 []"
+%shown7_error = []
+%shown7 = "safe 25 []"
+%shown8_error = []
+%shown8 = ("observer", 1)
+%shown9_error = []
+%shown9 = None
+%shown10_error = []
+%shown10 = None
+%shown11_error = []
+%shown11 = None
+%shown12_error = []
+%shown12 = None
+%shown13_error = []
+%shown13 = None
+%shown14_error = []
+%shown14 = None
+%half_error + struct(field = "", half_id = None, id = 1, trigger = "n", value = None)
+%shown9 = "half_error n None [\"error | fail: division by zero | tests/extensions/none_reactive_errors.rey:14:38\", \"reactive | half | tests/extensions/none_reactive_errors.rey:36:8\"]"
+%n = 5
+%half = 20
+%pair = 5
+%ok = 5
+%both = 22
+%safe = 20
+%row + struct(id = 1, n = 5, r = 20)
+%shown1 = "half 20 []"
+%shown3 = "pair 5 []"
+%shown4 = "ok 5 []"
+%shown5 = "both 22 []"
+%shown7 = "safe 20 []"
+%shown8 = ("observer", 2)
+%entry_error + struct(entry_id = None, field = "", id = 1, trigger = "key", value = None)
+%shown10 = "entry_error key None [\"error | key \\\"zz\\\" not in dict | tests/extensions/none_reactive_errors.rey:37:14\", \"op | + | tests/extensions/none_reactive_errors.rey:37:20\", \"reactive | entry | tests/extensions/none_reactive_errors.rey:37:9\"]"
+%pair_error + struct(field = "", id = 1, pair_id = None, trigger = "n", value = None)
+%shown11 = "pair_error n None [\"error | list index 496 out of range [-3:2] | tests/extensions/none_reactive_errors.rey:17:14\", \"op | + | tests/extensions/none_reactive_errors.rey:18:14\", \"function | pick | tests/extensions/none_reactive_errors.rey:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.rey:38:8\"]"
+%n = 4
+%half = 25
+%pair = 3
+%ok = 4
+%both = 27
+%safe = 25
+%row + struct(id = 1, n = 4, r = 25)
+%shown1 = "half 25 []"
+%shown3 = "pair 3 []"
+%shown4 = "ok 4 []"
+%shown5 = "both 27 []"
+%shown7 = "safe 25 []"
+%shown8 = ("observer", 1)

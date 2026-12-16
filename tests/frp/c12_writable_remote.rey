@@ -63,7 +63,7 @@ a Write_call if latest.n > 0:      # (n 0: a field made before it wrote anything
     year: latest.date.year
     month: latest.date.month
     day: latest.date.day
-print("write", Write_call[-1].year, Write_call[-1].month, Write_call[-1].day) if Write_call else None
+shown1 : ("write", Write_call.year, Write_call.month, Write_call.day) if Write_call else None
 
 texts : [year.text ?? "<empty>", month.text ?? "<empty>", day.text ?? "<empty>"]
-print("birth date fields:", texts, "| editable:", remote.known)
+shown2 : ("birth date fields:", texts, "| editable:", remote.known)

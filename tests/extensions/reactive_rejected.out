@@ -1,5 +1,22 @@
-humans: []
-view: open
-inverse: 10
-inverse errors: 0
-inverse errors: 1
+%bite = []
+%bite_error = []
+%person = []
+%person_error = []
+%human = []
+%human_error = []
+%shown1_error = []
+%shown1 = ("humans:", [])
+%closed_error = []
+%closed = False
+%view_error = []
+%view = "open"
+%level_error = []
+%level = 1
+%inverse_error = []
+%inverse = 10
+%shown2_error = []
+%shown2 = ("inverse errors:", 0)
+%human_error + struct(field = "bites", human_id = 1, id = 1, trigger = "person", value = None)
+%view_error + struct(field = "", id = 1, trigger = "closed", value = None, view_id = None)
+%inverse_error + struct(field = "", id = 1, inverse_id = None, trigger = "level", value = None)
+%shown2 = ("inverse errors:", 1)

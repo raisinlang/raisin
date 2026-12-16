@@ -3,6 +3,7 @@
 # relation, from the member being replaced). Fields that read none
 # (constants, counters reading only the variable's own previous value) are
 # always recomputed; nested blocks' fields each on their own.
+# option:changes
 an order:
     id id: request.id
     qty: request.qty ?? order.qty
@@ -20,5 +21,3 @@ tag:
     seen: tag.seen + a_name
     size: a_size
 
-print("orders", order)
-print("tag", tag)

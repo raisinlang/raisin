@@ -2,7 +2,7 @@
 # a self-referencing definition (compiler/ext/none.rey, _reactive_op): n
 # is None until click fires, and seen gets "None", not a None (which would
 # make startup fail). The type checker types str(n) as a str.
+# option:changes
 click : 0
 n on click: click
 seen : seen + [str(n), repr(n)]
-print(seen)

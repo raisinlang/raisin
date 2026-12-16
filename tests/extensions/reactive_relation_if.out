@@ -1,7 +1,31 @@
-stock [] errors []
-stock [("nut", 3, 15)] errors []
-stock [("nut", 3, 15), ("bolt", 10, 20)] errors []
-stock [("bolt", 10, 20), ("nut", 5, 25)] errors []
-stock [("bolt", 10, 20), ("nut", 4, 20)] errors []
-stock [("bolt", 10, 20), ("nut", 4, 20)] errors [("new", "sale")]
-stock [("bolt", 10, 20), ("nut", 5, 35)] errors [("new", "sale")]
+%price = []
+%price_error = []
+%item_error = []
+%item = struct(id = 1, name = "", qty = 0, sku = "")
+%sale_error = []
+%sale = struct(id = 1, minprice = 0, name = "", qty = 0)
+%stock = []
+%stock_error = []
+%shown1_error = []
+%shown1 = ("stock", [], "errors", [])
+%price + struct(amount = 5, id = 1, sku = "N1")
+%price + struct(amount = 2, id = 2, sku = "B1")
+%item = struct(id = 2, name = "nut", qty = 3, sku = "N1")
+%stock + struct(id = 1, name = "nut", sku = "N1", total = 3, value = 15)
+%shown1 = ("stock", [("nut", 3, 15)], "errors", [])
+%item = struct(id = 3, name = "bolt", qty = 10, sku = "B1")
+%stock + struct(id = 2, name = "bolt", sku = "B1", total = 10, value = 20)
+%shown1 = ("stock", [("nut", 3, 15), ("bolt", 10, 20)], "errors", [])
+%item = struct(id = 4, name = "nut", qty = 2, sku = "N1")
+%stock + struct(id = 1, name = "nut", sku = "N1", total = 5, value = 25)
+%shown1 = ("stock", [("bolt", 10, 20), ("nut", 5, 25)], "errors", [])
+%sale = struct(id = 2, minprice = 4, name = "nut", qty = 1)
+%stock + struct(id = 1, name = "nut", sku = "N1", total = 4, value = 20)
+%shown1 = ("stock", [("bolt", 10, 20), ("nut", 4, 20)], "errors", [])
+%sale = struct(id = 3, minprice = 3, name = "bolt", qty = 1)
+%stock_error + struct(field = "new", id = 1, stock_id = 3, trigger = "sale", value = None)
+%shown1 = ("stock", [("bolt", 10, 20), ("nut", 4, 20)], "errors", [("new", "sale")])
+%price + struct(amount = 7, id = 1, sku = "N1")
+%item = struct(id = 5, name = "nut", qty = 1, sku = "N1")
+%stock + struct(id = 1, name = "nut", sku = "N1", total = 5, value = 35)
+%shown1 = ("stock", [("bolt", 10, 20), ("nut", 5, 35)], "errors", [("new", "sale")])

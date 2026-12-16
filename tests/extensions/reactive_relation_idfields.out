@@ -1,16 +1,25 @@
-balances []
-receipts []
-totals []
-notes []
-balances [struct(account_id = 1, customer_id = 7, id = 1, total = 10)]
-receipts [struct(customer_id = 7, id = 1, of = 10, total = 10)]
-totals [struct(amount = 10, customer_id = 7, id = 1)]
-notes [struct(amount = 10, id = 1)]
-balances [struct(account_id = 1, customer_id = 7, id = 1, total = 10), struct(account_id = 2, customer_id = 8, id = 2, total = 5)]
-receipts [struct(customer_id = 7, id = 1, of = 10, total = 10), struct(customer_id = 8, id = 2, of = 5, total = 5)]
-totals [struct(amount = 10, customer_id = 7, id = 1), struct(amount = 5, customer_id = 8, id = 2)]
-notes [struct(amount = 10, id = 1), struct(amount = 5, id = 2)]
-balances [struct(account_id = 2, customer_id = 8, id = 2, total = 5), struct(account_id = 9, customer_id = 7, id = 1, total = 14)]
-receipts [struct(customer_id = 8, id = 2, of = 5, total = 5), struct(customer_id = 7, id = 1, of = 14, total = 14)]
-totals [struct(amount = 5, customer_id = 8, id = 2), struct(amount = 14, customer_id = 7, id = 1)]
-notes [struct(amount = 10, id = 1), struct(amount = 5, id = 2), struct(amount = 4, id = 3)]
+%payment_error = []
+%payment = struct(account_id = 0, amount = 0, customer_id = 0, id = 1)
+%balance = []
+%balance_error = []
+%total_of = []
+%total_of_error = []
+%receipt = []
+%receipt_error = []
+%note = []
+%note_error = []
+%payment = struct(account_id = 1, amount = 10, customer_id = 7, id = 1)
+%balance + struct(account_id = 1, customer_id = 7, id = 1, total = 10)
+%total_of + struct(amount = 10, customer_id = 7, id = 1)
+%receipt + struct(customer_id = 7, id = 1, of = 10, total = 10)
+%note + struct(amount = 10, id = 1)
+%payment = struct(account_id = 2, amount = 5, customer_id = 8, id = 2)
+%balance + struct(account_id = 2, customer_id = 8, id = 2, total = 5)
+%total_of + struct(amount = 5, customer_id = 8, id = 2)
+%receipt + struct(customer_id = 8, id = 2, of = 5, total = 5)
+%note + struct(amount = 5, id = 2)
+%payment = struct(account_id = 9, amount = 4, customer_id = 7, id = 3)
+%balance + struct(account_id = 9, customer_id = 7, id = 1, total = 14)
+%total_of + struct(amount = 14, customer_id = 7, id = 1)
+%receipt + struct(customer_id = 7, id = 1, of = 14, total = 14)
+%note + struct(amount = 4, id = 3)

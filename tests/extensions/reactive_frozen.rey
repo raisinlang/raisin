@@ -3,6 +3,7 @@
 # directly, through a function, a default value or a closure. Such an
 # error becomes a None; an update left with one is undone, and the program
 # carries on.
+# option:changes
 log = []
 counts = {"n": 0}
 
@@ -29,7 +30,7 @@ print(start(), remember(1), bump())
 
 x : 1
 y : x * 10
-print("y is", y, "log", log)
+shown1 : ("y is", y, "log", log)
 z : [x, y]  # a reactive value is not frozen by the module's freezing
 log_len : len(log) + x
 # each fails when it runs: the update gets a None from the error, and
@@ -40,7 +41,7 @@ m2 : log.append(x) if x == 2 else 0
 m3 : counts.update(n = x) if x == 3 else 0
 m4 : remember(x) if x == 4 else 0
 m5 : bump() if x == 5 else 0
-print("z is", z, "fresh", [x] + [y])
+shown2 : ("z is", z, "fresh", [x] + [y])
 
 
 # option:unchecked (it has type errors: this tests what the run time does with it)

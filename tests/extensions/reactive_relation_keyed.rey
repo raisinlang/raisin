@@ -5,6 +5,7 @@
 # left None holds the member back, and <name>_error says why. A relation
 # that reads no reactive variable (fill) only declares it: it starts
 # empty.
+# option:changes
 a fill:
     order_id: 0
     shipment_id: 0
@@ -27,7 +28,4 @@ a shipment on fill:
     of: order.qty
     del: (fill.qty ?? 0) <= 0
 
-print("fills", fill)
-print("orders", order)
-print("shipments", shipment)
-print("shipment errors", [(e.shipment_id, e.field, e.trigger, provenance(e.value)[0][:2]) for e in shipment_error])
+shown1 : ("shipment errors", [(e.shipment_id, e.field, e.trigger, str(provenance(e.value)[0][:2])) for e in shipment_error])

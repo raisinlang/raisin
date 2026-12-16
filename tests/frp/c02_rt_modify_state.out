@@ -1,1 +1,9 @@
-log: [3]
+%price_error = []
+%price = 1
+%total_error = []
+%total = 3
+%shown1_error = []
+%shown1 = ("log:", [3])
+%recorded_error = []
+%recorded = 3
+%recorded_error + struct(field = "", id = 1, recorded_id = None, trigger = "total", value = None)

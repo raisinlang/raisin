@@ -6,6 +6,7 @@
 # deletes one (and the scene entry with its id). Fields read the relation
 # itself (the other zombies) and other variables (human) when an event
 # comes.
+# option:changes
 HOLES = [5]
 
 def step(p, human, others):
@@ -31,5 +32,4 @@ a scene on zombie:
     id zombie_id: zombie.id
     label: "z" + str(zombie.id) + "@" + str(zombie.pos)
 
-print("zombies", zombie)
-print("scene", [s.label for s in scene])
+shown1 : ("scene", [s.label for s in scene])

@@ -1,4 +1,15 @@
-message 1 ""
-message 2 "HELLO"
-message 3 "WORLD"
-message 4 "HELLO"
+%packet_error = []
+%packet = ""
+%message_error = []
+%message = struct(id = 1, text = "")
+%shown1_error = []
+%shown1 = ("message", 1, "\"\"")
+%packet = "hello"
+%message = struct(id = 2, text = "HELLO")
+%shown1 = ("message", 2, "\"HELLO\"")
+%packet = "world"
+%message = struct(id = 3, text = "WORLD")
+%shown1 = ("message", 3, "\"WORLD\"")
+%packet = "hello"
+%message = struct(id = 4, text = "HELLO")
+%shown1 = ("message", 4, "\"HELLO\"")

@@ -7,6 +7,7 @@
 # the reason, in its None). A lone variable that reads a relation with no
 # member holds an explicit None, as does one computed from it (double gets
 # that None); an error whose None `??` replaces (req.note) isn't reported.
+# option:changes
 
 def show_errors(label, errs):
     return label + " " + str([(e.field, [p[1] for p in provenance(e.value) if p[0] == "error"]) for e in errs])
@@ -16,12 +17,10 @@ def double(v):
     return v * 2
 
 qs : [1, 2]
-print("qs", qs)
-print(show_errors("qs errors", qs_error))
+shown1 : show_errors("qs errors", [e for e in qs_error])
 
 q : 3
-print("q", q)
-print(show_errors("q errors", q_error))
+shown2 : show_errors("q errors", [e for e in q_error])
 
 an order:
     id id: req.id
@@ -30,6 +29,4 @@ an order:
 
 first : order.qty
 seen : double(first)
-print("seen", seen)
-print("orders", order)
-print(show_errors("req errors", req_error))
+shown3 : show_errors("req errors", [e for e in req_error])

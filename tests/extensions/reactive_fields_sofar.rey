@@ -4,6 +4,7 @@
 # block; a field reads only itself as it was. And partial updates
 # recompute a field when a field that it reads changed, as for a
 # relation's member.
+# option:changes
 
 request : struct(id = "", qty = 0)
 report : struct(id = "")
@@ -19,4 +20,3 @@ state:
     # its own previous value
     count: count + 1
 
-print(state)

@@ -8,4 +8,3 @@ a : 0
 b : 0
 c : 0
 any : a ?? b ?? c
-print("any:", any)

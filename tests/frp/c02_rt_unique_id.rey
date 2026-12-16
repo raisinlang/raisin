@@ -8,4 +8,4 @@ packet : ""
 
 message:
     text: packet.upper()
-print("message", message.id, repr(message.text))
+shown1 : ("message", message.id, repr(message.text))

@@ -32,4 +32,4 @@ def view(opened, price, closed, latest):
 
 a dialog on opened, price, closed: view(opened, price, closed, latest)
 d : [(x.text, x.computed) for x in dialog]
-print(d[0][0] if d else "(closed)", "- computed", str(d[0][1]) if d else "no more", "times")
+shown1 : (d[0][0] if d else "(closed)", "- computed", str(d[0][1]) if d else "no more", "times")

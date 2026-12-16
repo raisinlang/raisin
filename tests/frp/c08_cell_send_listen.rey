@@ -4,4 +4,3 @@
 # 30. An observer runs on startup with the current value, then
 # after each update.
 x : 0
-print(x)

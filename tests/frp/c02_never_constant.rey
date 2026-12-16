@@ -13,4 +13,4 @@
 DOZEN = 12
 typed : "init"
 field : typed                 # STextField(init): nothing to merge
-print("field:", field, "| dozen:", DOZEN)
+shown1 : ("field:", field, "| dozen:", DOZEN)

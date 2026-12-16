@@ -1,3 +1,13 @@
-library: []
-library: ["One Day You Will Cry"]
-library: ["One Day You Will Cry", "Raining"]
+%add_error = []
+%add = ""
+%library_error = []
+%library = {}
+%shown1_error = []
+%shown1 = ("library:", [])
+%add = "One Day You Will Cry"
+%library = {"One Day You Will Cry": struct(plays = 0, title = "One Day You Will Cry")}
+%shown1 = ("library:", ["One Day You Will Cry"])
+%add = "Raining"
+%library = {"One Day You Will Cry": struct(plays = 0, title = "One Day You Will Cry"), "Raining": struct(plays = 0, title = "Raining")}
+%shown1 = ("library:", ["One Day You Will Cry", "Raining"])
+%add = "One Day You Will Cry"

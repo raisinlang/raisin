@@ -20,5 +20,4 @@ last : item if item else STATE0.last
 state : struct(count = count, last = last)
 save : False                  # an event: save now
 saved on save: repr(state)    # a snapshot of the state, on each save
-print("state:", state)
-print("save to disk:", saved) if (saved ?? "") else None
+shown1 : ("save to disk:", saved) if (saved ?? "") else None
