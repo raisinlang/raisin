@@ -1,0 +1,50 @@
+// partition.mjs — the partitions of a reactive program (partition/partition.rey,
+// compiled to Wasm and cached as any .rey program: wasmcache.mjs), for
+// host/run.mjs's --shards=N (EXTENSIONS.md, "Partitions").
+//
+//   node host/partition.mjs prog.rey     prints the plan
+import { fileURLToPath } from "node:url";
+import { loadModule, runModule } from "./wasmhost.mjs";
+import { compileStar, TOOL_FLAGS } from "./wasmcache.mjs";
+
+export const PARTITIONER = fileURLToPath(new URL("../partition/partition.rey", import.meta.url));
+
+/**
+ * The plan for the program at file: {text (the plan's lines), partitions:
+ * [{relations: [name], roots: {name: field}}], excluded: [[name, reason]],
+ * off: reason or null}. Throws if the partitioner fails (a syntax error).
+ */
+export function partitionPlan(file) {
+  const out = [];
+  let err = "";
+  const code = runModule(loadModule(compileStar(PARTITIONER, TOOL_FLAGS)), {
+    progArgs: [file],
+    stdout: (bytes) => out.push(Buffer.from(bytes)),
+    stderr: (text) => (err += text),
+  });
+  if (code !== 0) throw new Error(err.trimEnd().split("\n").pop() || `the partitioner failed (status ${code})`);
+  const text = Buffer.concat(out).toString();
+  const plan = { text, partitions: [], excluded: [], off: null };
+  for (const line of text.split("\n")) {
+    const [kind, ...rest] = line.split(" ");
+    if (kind === "partition") plan.partitions.push({ relations: rest.slice(1), roots: {} });
+    else if (kind === "root") plan.partitions[plan.partitions.length - 1].roots[rest[0]] = rest[1];
+    else if (kind === "excluded") plan.excluded.push([rest[0], rest.slice(1).join(" ")]);
+    else if (kind === "off") plan.off = rest.join(" ");
+  }
+  return plan;
+}
+
+if (process.argv[1] === fileURLToPath(import.meta.url)) {
+  const file = process.argv[2];
+  if (!file || process.argv.length > 3) {
+    process.stderr.write("usage: node host/partition.mjs <program.rey>\n");
+    process.exit(2);
+  }
+  try {
+    process.stdout.write(partitionPlan(file).text);
+  } catch (e) {
+    process.stderr.write(`partition.mjs: ${e.message}\n`);
+    process.exit(1);
+  }
+}

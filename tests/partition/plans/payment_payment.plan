@@ -1,0 +1,4 @@
+off no relations can be partitioned
+excluded bank payment reads bank
+excluded card payment reads card
+excluded payment its id field isn't `source.field`

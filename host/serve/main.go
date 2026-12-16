@@ -38,6 +38,8 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
 //	--addr=none        serve no HTTP (gRPC only)
+//	--shards=N         host/run.mjs's: run the program partitioned by key,
+//	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions")
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -269,13 +271,15 @@ func main() {
 			run = append(run, starlark.String(a))
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, starlark.String(a))
+		case strings.HasPrefix(a, "--shards="):
+			run = append(run, starlark.String(a))
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
 		}
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.rey>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.rey>")
 		os.Exit(2)
 	}
 	program := args[0]

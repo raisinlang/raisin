@@ -1,0 +1,20 @@
+order_request : struct(size = "small")
+order_request : struct(size = "big")
+order_request : struct(size = "small")
+price : 11
+order_request : struct(id = 2, size = "small")
+order_request : struct(size = "big")
+fill : struct(order_id = 1)
+fill : struct(order_id = 3)
+.echo -- sync --
+fill : struct(order_id = 1)
+order_request : struct(id = 3, size = "small", cancel = "yes")
+order_request : struct(size = "small"
+price : "x"
+nosuch : 1
+order_request : struct(size = "small")
+order_request : struct(id = 1, size = "huge")
+order_request : struct(size = "big")
+price : 13
+order_request : struct(id = 'x', size = "big")
+fill : struct(order_id = 2); price : 12

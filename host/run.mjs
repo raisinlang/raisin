@@ -42,6 +42,10 @@
 // either (nor journaled): TEXT is printed on standard output when the
 // program asks for its next line, after the output of the lines before
 // it (echoing() below).
+//   --shards=N      (for .rey files) run the program partitioned by key, in
+//                   N + 1 copies at once, if it has relations that can run
+//                   apart (partition/partition.rey; host/shards.mjs); else
+//                   as one, with a note on stderr
 //
 // The export defaults to "main". Int args are passed to the export (as
 // Number, or BigInt for i64 params). Arguments after "--" are what the
@@ -63,6 +67,8 @@ import { Worker, isMainThread, parentPort, workerData } from "node:worker_thread
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar } from "./wasmcache.mjs";
 import { checkProgram } from "./check.mjs";
+import { partitionPlan } from "./partition.mjs";
+import { runSharded } from "./shards.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -421,7 +427,7 @@ function writeAll(fd, data) {
 }
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
-       node host/run.mjs [--journal=FILE] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
+       node host/run.mjs [--journal=FILE] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.rey> [export [args...]] [-- program args...]
 `;
 
@@ -435,6 +441,7 @@ function main() {
   let compileOnly = false;
   let forms = null;
   let journal = null;
+  let shards = 0;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -445,6 +452,7 @@ function main() {
     else if (a === "--compile") compileOnly = true;
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
+    else if (/^--shards=[1-9][0-9]*$/.test(a)) shards = Number(a.slice("--shards=".length));
     else {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
@@ -454,7 +462,7 @@ function main() {
   // (Starlark source: raisin's .rey, or plain Starlark's .star, e.g.
   // starlark-go's own test files in tests/upstream)
   const star = file?.endsWith(".rey") || file?.endsWith(".star");
-  if (!file || (!star && (flags.length || compiler || compileOnly || forms != null))) {
+  if (!file || (!star && (flags.length || compiler || compileOnly || forms != null || shards))) {
     writeSync(2, file ? `run.mjs: options are for .rey (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
@@ -476,6 +484,19 @@ function main() {
     return 1;
   }
   const stderr = (text) => writeAll(2, text);
+  if (shards) {
+    let plan;
+    try {
+      plan = partitionPlan(file);
+    } catch (e) {
+      stderr(`run.mjs: --shards: ${e.message}\n`);
+      return 1;
+    }
+    if (plan.partitions.length > 0) {
+      return runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, write: writeAll });
+    }
+    stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
+  }
   const input = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
   const readLine = journal ? journaled(journal, input, { bytes, progArgs, stderr }) : unjournaled(input, stderr);
   const status = runModule(module, {
@@ -499,6 +520,6 @@ if (workerData?.role === "snapshot") {
     writeSync(2, `${e.stack || e}\n`);
     process.exitCode = 3;
   });
-} else {
-  parentPort.postMessage(main());
+} else if (workerData?.role !== "shard") {
+  Promise.resolve(main()).then((code) => parentPort.postMessage(code));
 }

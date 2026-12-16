@@ -1,0 +1,36 @@
+# tests/partition.sh: what keeps relations from being partitioned (the
+# plan is tests/partition/plans/partition_edge.plan).
+
+# A pair that is partitioned: ticket from ticket_request, by its key.
+a ticket:
+    id id: ticket_request.id
+    title: str(ticket_request.title)
+
+# A relation that reads something besides its source: not partitioned.
+a stock:
+    id id: stock_request.id
+    n: str(stock_request.n)
+a line:
+    id id: line_request.id
+    ok: len(stock) > 0
+
+# A key that isn't its source's key: a tag is made from an item by the
+# item's owner.
+a item:
+    id id: item_request.id
+    owner: str(item_request.owner)
+a tag:
+    id owner: item.owner
+    n: (tag.n ?? 0) + 1
+
+# A relation that a global variable reads.
+a note:
+    id id: note_request.id
+    text: str(note_request.text)
+notes : len(note)
+
+# A relation that a write of a file reads.
+a log:
+    id id: log_request.id
+    text: str(log_request.text)
+write_file("out/partition_edge.log", repr(log))
