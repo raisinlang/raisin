@@ -32,7 +32,7 @@ check_eq(
 # The smallest useful module: () -> i32 returning 42. Bytes checked by hand
 # against the spec's binary format.
 m = new_module()
-add_func(m, "f", [], [I32], In("i32.const", 42), export = True)
+add_func(m, "f", [], [I32], In("i32.const", 42), export = "f")
 check_eq("answer module", encode(m, names = False), [
     0x00, 0x61, 0x73, 0x6d, 0x01, 0x00, 0x00, 0x00,  # magic, version
     0x01, 0x05, 0x01, 0x60, 0x00, 0x01, 0x7f,  # type: () -> i32

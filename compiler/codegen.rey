@@ -349,7 +349,8 @@ def lookup(mc, fc, name, posn, early = None):
       param   function parameter, x = Wasm local (always bound)
       local   function local, x = Wasm local
       cell    captured variable bound here, x = Wasm local holding the $Cell
-      free    variable captured from an enclosing function, x = index in %env
+      free    variable captured from an enclosing function, x = its name
+              (free_cell)
       func    top-level def, x = name
       global  module variable, x = Wasm global
       const   predeclared value, x = Wasm global
@@ -371,9 +372,8 @@ def lookup(mc, fc, name, posn, early = None):
             if b["param"]:
                 return ("param", name)
             return ("local", name)
-        idx = fs["free_index"].get(name)
-        if idx != None:
-            return ("free", idx)
+        if fs["free_index"].get(name) != None:
+            return ("free", name)
     r = None if early != None else lookup_module(mc, mc["mod"], name)
     if r != None:
         return r
@@ -518,8 +518,17 @@ def checked(mc, get_code, kind, name, posn):
         I("end"),
     )
 
-def free_cell(idx):
-    return as_("Cell", arr_get("Vals", get("%env"), i32(idx)))
+def free_index(fc, name):
+    """The index in %env of variable name, captured from an enclosing
+    function."""
+    fs = fc["fscope"]
+    if fs == None:
+        fail("internal error: " + name + " is captured at top level")
+    return fs["free_index"][name]
+
+def free_cell(fc, name):
+    """The $Cell of variable name, captured from an enclosing function."""
+    return as_("Cell", arr_get("Vals", get("%env"), i32(free_index(fc, name))))
 
 # Helpers handed to extension hooks (extensions.rey).
 CG = {"lookup": lookup, "temp": temp, "free_cell": free_cell, "callat": callat, "cerr": cerr, "at": at, "is_builtin": is_builtin}
@@ -530,7 +539,7 @@ def cell_ref(mc, fc, name, posn):
     if kind == "cell":
         return get(w)
     if kind == "free":
-        return arr_get("Vals", get("%env"), i32(w))
+        return arr_get("Vals", get("%env"), i32(free_index(fc, w)))
     cerr(mc, posn, "internal error: " + name + " is not a captured variable here (" + kind + ")")
 
 # ---------------------------------------------------------------- expressions
@@ -560,12 +569,12 @@ def gen(mc, fc, e):
         return new("Tuple", arr_fixed("Vals", *[gen(mc, fc, x) for x in e["elems"]]))
     if k == "dict":
         d = temp(fc, V)
-        code = [set(d, call("rt_dict_new"))]
-        for i, (key, val) in enumerate(e["entries"]):
+        parts = [set(d, call("rt_dict_new"))]
+        for i, (ke, ve) in enumerate(e["entries"]):
             # a repeated key is an error, as in starlark-go (SETDICTUNIQ)
-            code.append(callat(mc, e["colons"][i], "rt_dict_set_uniq", as_("Dict", get(d)), gen(mc, fc, key), gen(mc, fc, val)))
-        code.append(get(d))
-        return seq_of(code)
+            parts.append(callat(mc, e["colons"][i], "rt_dict_set_uniq", as_("Dict", get(d)), gen(mc, fc, ke), gen(mc, fc, ve)))
+        parts.append(get(d))
+        return seq_of(parts)
     if k == "binop":
         return gen_binop(mc, fc, e)
     if k == "unop":
@@ -640,7 +649,7 @@ def gen_name(mc, fc, e):
     if kind == "cell":
         return checked(mc, field("Cell", "v", get(w)), "local", name, posn)
     if kind == "free":
-        return checked(mc, field("Cell", "v", free_cell(w)), "local", name, posn)
+        return checked(mc, field("Cell", "v", free_cell(fc, w)), "local", name, posn)
     if e.get("preload", False) and (kind == "global" or kind == "func"):
         # a loaded name read at top level before its load (resolve.rey)
         return checked(mc, null("eq"), "local", name, posn)
@@ -775,9 +784,8 @@ def method_func(mc, name):
     """Code for the $Func behind bound methods x.<name>: the prelude's
     _m_<name>, or a wrapper around generated method rt_m_<name> (created on
     first use, in global mv_<name>)."""
-    key = mc["prelude"]["funcs"].get("_m_" + name)
     if METHODS.get(name) == None:
-        return gget("fv_" + key)
+        return gget("fv_" + mc["prelude"]["funcs"]["_m_" + name])
     g = "mv_" + name
     if not mc["builtin_values"].get("." + name):
         lo, hi = METHODS[name]
@@ -935,12 +943,12 @@ def gen_method_call(mc, fc, e, recv):
             plain = False
     if not plain or len(args) < arity[0] or len(args) > arity[1]:
         return gen_bound_call(mc, fc, e, recv)
-    code = [recv]
+    parts = [recv]
     for a in args:
-        code.append(gen(mc, fc, a["value"]))
+        parts.append(gen(mc, fc, a["value"]))
     for _ in range(arity[1] - len(args)):
-        code.append(null("eq"))
-    return callmeth(mc, e["lparen"], fn["pos"], name, "rt_m_" + name, *code)
+        parts.append(null("eq"))
+    return callmeth(mc, e["lparen"], fn["pos"], name, "rt_m_" + name, *parts)
 
 def gen_bound_call(mc, fc, e, recv):
     """x.name(args) through the bound method value: argument errors (wrong
@@ -969,21 +977,21 @@ def gen_dynamic_call(mc, fc, callee, e):
     f = temp(fc, V)
     pos = temp(fc, V)
     kw = temp(fc, V)
-    code = [set(f, callee), set(pos, call("rt_list_new", i32(0))), set(kw, null("eq"))]
+    parts = [set(f, callee), set(pos, call("rt_list_new", i32(0))), set(kw, null("eq"))]
     for a in args:
         val = gen(mc, fc, a["value"])
         if a["star"] == "*":
-            code.append(callat(mc, e["lparen"], "rt_star_args", as_("List", get(pos)), val))
+            parts.append(callat(mc, e["lparen"], "rt_star_args", as_("List", get(pos)), val))
         elif a["star"] == "**" or a["name"] != None:
-            code.append(if_(op("ref.is_null", get(kw)), set(kw, call("rt_dict_new"))))
+            parts.append(if_(op("ref.is_null", get(kw)), set(kw, call("rt_dict_new"))))
             if a["star"] == "**":
-                code.append(callat(mc, e["lparen"], "rt_kwargs_update", get(kw), val, get(f)))
+                parts.append(callat(mc, e["lparen"], "rt_kwargs_update", get(kw), val, get(f)))
             else:
-                code.append(callat(mc, e["lparen"], "rt_kwargs_update", get(kw), call("rt_dict_from_pairs", arr_fixed("Vals", S(m, a["name"]), val)), get(f)))
+                parts.append(callat(mc, e["lparen"], "rt_kwargs_update", get(kw), call("rt_dict_from_pairs", arr_fixed("Vals", S(m, a["name"]), val)), get(f)))
         else:
-            code.append(call("rt_list_append", as_("List", get(pos)), val))
-    code.append(callat(mc, e["lparen"], "rt_call", get(f), call("rt_vals_of_list", get(pos)), get(kw)))
-    return seq_of(code)
+            parts.append(call("rt_list_append", as_("List", get(pos)), val))
+    parts.append(callat(mc, e["lparen"], "rt_call", get(f), call("rt_vals_of_list", get(pos)), get(kw)))
+    return seq_of(parts)
 
 def gen_sorted(mc, fc, e):
     """sorted(x, key=None, reverse=False)"""
@@ -1096,6 +1104,13 @@ def param_slots(params):
             slots.append(p)
     return {"slots": slots, "npos": npos, "varargs": va, "nkw": nkw, "kwargs": kwf}
 
+def slot_name(p):
+    """The name of parameter slot p (of param_slots: one always has one)."""
+    n = p["name"]
+    if n == None:
+        fail("internal error: a parameter slot without a name")
+    return n
+
 def gen_user_call(mc, fc, fdef, e, builtin = ""):
     """Direct call of a top-level def, with arguments matched statically.
     builtin: the builtin/method name when fdef is a prelude function (for
@@ -1188,7 +1203,7 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
             if given != None:
                 out.append(argcode[given])
             elif p["default"] != None:
-                out.append(gget("d_" + fdef["fkey"] + "_" + p["name"]))
+                out.append(gget("d_" + fdef["fkey"] + "_" + slot_name(p)))
             else:
                 return None
     if builtin != "" and e.get("dot") != None:
@@ -1569,7 +1584,8 @@ def gen_clauses(mc, fc, e, i, res):
     if i == len(clauses):
         if e["comp"] == "list":
             return call("rt_list_append", as_("List", get(res)), gen(mc, fc, e["body"]))
-        k, v = e["body"]
+        kv = e["body"]  # (a dict comprehension's: key and value)
+        k, v = kv[0], kv[1]
         return callat(mc, e["colon"], "rt_dict_set", as_("Dict", get(res)), gen(mc, fc, k), gen(mc, fc, v))
     c = clauses[i]
     if c["kind"] == "if":
@@ -1632,10 +1648,10 @@ def gen_assign(mc, fc, t, value, posn):
         )
     if k == "tuple" or k == "list":
         vals = temp(fc, ref("Vals", True))
-        code = [set(vals, callat(mc, posn, "rt_unpack", value, i32(len(t["elems"]))))]
+        parts = [set(vals, callat(mc, posn, "rt_unpack", value, i32(len(t["elems"]))))]
         for i, sub in enumerate(t["elems"]):
-            code.append(gen_assign(mc, fc, sub, arr_get("Vals", get(vals), i32(i)), posn))
-        return seq_of(code)
+            parts.append(gen_assign(mc, fc, sub, arr_get("Vals", get(vals), i32(i)), posn))
+        return seq_of(parts)
     cerr(mc, t["pos"], "cannot assign to this expression")
 
 def gen_block(mc, fc, stmts):
@@ -1708,16 +1724,16 @@ def gen_stmt(mc, fc, s):
             cerr(mc, s["pos"], "load() must be at the top level")
         # run the module once; names were bound statically, except those
         # that are module variables here (see declare_module)
-        code = [callat(mc, s["pos"], "init" + str(s["mod"]))]
+        parts = [callat(mc, s["pos"], "init" + str(s["mod"]))]
         child = mc["mods"][s["mod"]]
         for local, remote in s.get("rebind", []):
             found = lookup_module(mc, child, remote)
             if found == None:
-                fail("load: no %s in module %d" % (remote, s["mod"]))  # (bound when loaded: can't happen)
+                fail("load: no %s in module %s" % (remote, s["mod"]))  # (bound when loaded: can't happen)
             kind, x = found
             value = gget("fv_" + x) if kind == "func" else gget(x)
-            code.append(gset(mc["mod"]["globals"][local], value))
-        return seq_of(code)
+            parts.append(gset(mc["mod"]["globals"][local], value))
+        return seq_of(parts)
     cerr(mc, s["pos"], "internal error: unknown statement kind " + k)
 
 def gen_toplevel_def_stmt(mc, fc, s):
@@ -1729,7 +1745,7 @@ def gen_toplevel_def_stmt(mc, fc, s):
     for p in param_slots(s["params"])["slots"]:
         if p["default"] != None:
             has_default = True
-            g = "d_" + name + "_" + p["name"]
+            g = "d_" + name + "_" + slot_name(p)
             code.append(gset(g, gen(mc, fc, p["default"])))
             dvals.append(gget(g))
         else:
@@ -2044,7 +2060,7 @@ def compile_module_funcs(mc, mod):
             shape = param_slots(s["params"])
             for p in shape["slots"]:
                 if p["default"] != None:
-                    add_global(m, "d_" + key + "_" + p["name"], V, True, null("eq"))
+                    add_global(m, "d_" + key + "_" + slot_name(p), V, True, null("eq"))
             add_global(m, "fv_" + key, V, True, null("eq"))
             if mod.get("prelude", False):
                 add_sig(mc, "sig_" + key, s.get("display", s["name"]), shape, prelude_kind(s), 1 if s["name"].startswith("_m_") else 0)
@@ -2331,7 +2347,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
         for name in mc["method_values"]:
             main_body.append(call("rt_dict_set", non_null(gget("method_funcs")), S(m, name), method_func(mc, name)))
     main_body.append(call("init0"))
-    add_func(m, "main", [], [], seq_of(main_body), export = True)
+    add_func(m, "main", [], [], seq_of(main_body), export = "main")
     add_custom(m, "raisin.debug", debug_section(mc))
     add_custom(m, "raisin.pos", pos_section(mc))
     return m

@@ -1860,7 +1860,7 @@ def _infer_stmt(st, fc, s):
             t = resolve(t)["args"][0]
         flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
     elif k == "if":
-        _not_none(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
+        _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
         yes, no = cond_narrow(st, fc, s["test"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes)
@@ -1896,7 +1896,7 @@ def _infer_stmt(st, fc, s):
         saved = fc["narrow"]
         fc["narrow"] = dict(saved)
         _forget(fc, s["body"])
-        _not_none(st, fc, infer_expr(st, fc, s["test"]), s["test"]["pos"], "the condition of while")
+        _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of while")
         yes, _ = cond_narrow(st, fc, s["test"])
         fc["narrow"] = _merge(fc["narrow"], yes)
         infer_block(st, fc, s["body"])
@@ -2001,7 +2001,7 @@ def infer_want(st, fc, e, want):
         w = resolve(w["args"][0])
     if k == "cond" and _has_any(w):
         # (each branch goes there: they needn't agree but where it says)
-        _not_none(st, fc, infer_expr(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
+        _not_none(st, fc, infer_cond(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
         yes, no = cond_narrow(st, fc, e["test"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes)
@@ -2141,7 +2141,16 @@ def _as_record(st, fc, ct, ctx):
     to the constraint: an indexed value that may be None gives None.)"""
     h = head(st, ct)
     if not st["contagious"] and h["k"] == "var" and not h["rigid"] and h["lit"] == None and not h["num"]:
+        _by_use(h)
         unify(st, h, pattern(st, "dict", h["level"]), ctx)
+
+def _by_use(v):
+    """Unknown v is found to be a dict from how it is used (_as_record): if
+    it is a dict's entry (soft), a use as something else makes it Any
+    (unify.rey, _pred_error), as a value of another type stored in it
+    would."""
+    if v.get("soft", False):
+        v["by_use"] = True
 
 def assign_target(st, fc, target, t, what, value = None):
     """Bind assignment target `target` to a value of type t (value: the
@@ -2672,6 +2681,23 @@ def _committed(st, e, t):
 
 # ---------------------------------------------------------------- expressions
 
+def infer_cond(st, fc, e):
+    """The type of e, a condition (tested for its truth only: of if,
+    while, not, ...): `a or b` and `a and b` there are tests of a and b,
+    which needn't be of one type (as they must where the value is used:
+    _quiet_join). As infer_expr otherwise."""
+    k = e["kind"]
+    if k == "binop" and (e["op"] == "and" or e["op"] == "or"):
+        op = e["op"]
+        _not_none(st, fc, infer_cond(st, fc, e["x"]), e["x"]["pos"], "the left operand of " + op)
+        yes, no = cond_narrow(st, fc, e["x"])
+        saved = fc["narrow"]
+        fc["narrow"] = _with(fc, yes if op == "and" else no)
+        _not_none(st, fc, infer_cond(st, fc, e["y"]), e["y"]["pos"], "the right operand of " + op)
+        fc["narrow"] = saved
+        return con("bool", [], _ctx(fc, e["pos"], "a test (" + op + ")"))
+    return infer_expr(st, fc, e)
+
 def infer_expr(st, fc, e):
     k = e["kind"]
     pos = e["pos"]
@@ -2735,8 +2761,8 @@ def infer_expr(st, fc, e):
             _hashable(st, fc, kt, e["entries"][0][0]["pos"] if e["entries"] else pos)
         return con("dict", [kt, vt], _ctx(fc, pos, "a dict"))
     if k == "unop":
-        t = infer_expr(st, fc, e["x"])
         op = e["op"]
+        t = infer_cond(st, fc, e["x"]) if op == "not" else infer_expr(st, fc, e["x"])
         if op == "not":
             _not_none(st, fc, t, e["x"]["pos"], "the operand of not")
             return con("bool", [], _ctx(fc, pos, "result of not"))
@@ -2751,7 +2777,7 @@ def infer_expr(st, fc, e):
     if k == "binop":
         return _infer_binop(st, fc, e)
     if k == "cond":
-        _not_none(st, fc, infer_expr(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
+        _not_none(st, fc, infer_cond(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
         yes, no = cond_narrow(st, fc, e["test"])
         saved = fc["narrow"]
         fc["narrow"] = _with(fc, yes)
@@ -3322,7 +3348,7 @@ def _infer_comp(st, fc, e):
             assign_target(st, cfc, c["target"], elem, "loop variable")
             _range_fact(st, cfc, c["target"], c["iter"])
         else:
-            _not_none(st, cfc, infer_expr(st, cfc, c["test"]), c["test"]["pos"], "the condition of a comprehension")
+            _not_none(st, cfc, infer_cond(st, cfc, c["test"]), c["test"]["pos"], "the condition of a comprehension")
             yes, _ = cond_narrow(st, cfc, c["test"])
             cfc["narrow"] = _merge(cfc["narrow"], yes)
     if e["comp"] == "dict":
@@ -3480,6 +3506,7 @@ def infer_call(st, fc, e):
             # entry, or None (or the default)
             h = head(st, rt)
             if h["k"] == "var" and not h["rigid"] and not st["contagious"]:
+                _by_use(h)
                 unify(st, h, pattern(st, "dict", h["level"]), _ctx(fc, f["pos"], ".get is used here"))
                 h = resolve(h)
             if is_rdict(h):
@@ -3494,6 +3521,7 @@ def infer_call(st, fc, e):
         if name in ["get", "pop"] and npos == 2 and len(e["args"]) == 2:
             h = head(st, rt)
             if h["k"] == "var" and not h["rigid"] and name == "get":
+                _by_use(h)
                 unify(st, h, pattern(st, "dict", h["level"]), _ctx(fc, f["pos"], ".get is used here"))
                 h = resolve(h)
             if is_con(h, "dict"):

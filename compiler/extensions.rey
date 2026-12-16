@@ -9,7 +9,7 @@
 # Every hook gets `cg`, a dict of codegen.rey helpers (CG there):
 #   lookup(mc, fc, name, posn)   resolve a name: (kind, x), as codegen's lookup
 #   temp(fc, type)               a fresh Wasm local
-#   free_cell(idx)               the $Cell of captured variable idx
+#   free_cell(fc, name)          the $Cell of captured variable name
 #   callat(mc, posn, f, *args)   call f, with a source marker for tracebacks
 #   gen(mc, fc, e)               code for expression e (a value)
 #   gen_cond(mc, fc, e)          code for e as an i32 truth value

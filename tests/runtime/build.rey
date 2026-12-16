@@ -193,7 +193,7 @@ add_func(m, "main", [], [], main, locals = [
     ("s", V),
     ("t", ref("Tuple", True)),
     ("i", I32),
-], export = True)
+], export = "main")
 
 # Each of these must print one error line and exit with status 1.
 errors = {
@@ -206,6 +206,6 @@ errors = {
     "err_compare": lt(vi(1), s("a")),
     "err_len": length(vi(3)),
 }
-[add_func(m, fname, [], [], pr(code), export = True) for fname, code in errors.items()]
+[add_func(m, fname, [], [], pr(code), export = fname) for fname, code in errors.items()]
 
 write_file(argv[0], encode(m))

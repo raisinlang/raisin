@@ -388,13 +388,13 @@ def import_func(m, module, field, params, results, as_name = None):
         "type": func_type(m, params, results),
     })
 
-def add_func(m, fname, params, results, body, locals = [], export = None, typ = None):
+def add_func(m, fname, params, results, body, locals = [], export = "", typ = None):
     """Define a function.
 
     params, locals: lists of (name, valtype) pairs
     results:        list of valtypes
     body:           code fragment
-    export:         export name, or True to export under fname
+    export:         export name ("": not exported)
     typ:            name of a declared func type to use (needed when the
                     function is referenced with ref.func and called through
                     call_ref of that type); default: structural func type
@@ -409,8 +409,8 @@ def add_func(m, fname, params, results, body, locals = [], export = None, typ = 
         "body": instructions(body),  # (now: its fragments needn't be kept)
         "type": tidx,
     })
-    if export:
-        m["exports"].append((fname if export == True else export, 0, m["func_index"][fname]))
+    if export != "":
+        m["exports"].append((export, 0, m["func_index"][fname]))
 
 def has_func(m, fname):
     return fname in m["func_index"]
@@ -437,9 +437,9 @@ def add_tag(m, tname, params):
     m["tag_index"][tname] = len(m["tags"])
     m["tags"].append(func_type(m, params, []))
 
-def add_memory(m, min_pages, export = None):
+def add_memory(m, min_pages, export = ""):
     m["memory"] = (min_pages,)
-    if export:
+    if export != "":
         m["exports"].append((export, 2, 0))
 
 # ---------------------------------------------------------------- types encoding

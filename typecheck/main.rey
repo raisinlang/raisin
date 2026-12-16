@@ -27,6 +27,9 @@
 # compiles it, without contagious None (EXTENSIONS.md, "Fallible
 # operations"), which is otherwise on.
 #
+# --types-too: with type errors, the types inferred are printed too
+# (after the errors), as --print prints them.
+#
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
 # compiled and run with (as bin/raisinhost's and the compiler's): the
 # proto module's values are then typed from its schema (proto.rey).
@@ -325,9 +328,12 @@ def main():
     forms = []
     files = []
     reactive_only = False
+    types_too = False
     for a in argv:
         if a == "--print":
             printing = True
+        elif a == "--types-too":
+            types_too = True
         elif a == "--start=*":
             all_starts = True
         elif a.startswith("--start="):
@@ -374,6 +380,8 @@ def main():
         return
     if st["errors"]:
         print("\n".join(format_errors(st, path)))
+        if types_too:
+            print(render_types(mod, [])[:-1])
         n = len(st["errors"])
         fail("typecheck: " + str(n) + " type error" + ("" if n == 1 else "s") + " in " + path)
     if only != None:

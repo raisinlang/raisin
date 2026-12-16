@@ -43,7 +43,7 @@ def build():
         params = [],
         results = [I32],
         body = In("i32.const", 42),
-        export = True,
+        export = "answer",
     )
 
     # fact(n) = 1 if n < 2 else n * fact(n - 1)    (recursive, i64)
@@ -67,7 +67,7 @@ def build():
             I("i64.mul"),
             I("end"),
         ),
-        export = True,
+        export = "fact",
     )
 
     add_func(
@@ -81,7 +81,7 @@ def build():
             I("call", "fact"),
             I("call", "print_i64"),
         )),
-        export = True,
+        export = "main",
     )
     return m
 

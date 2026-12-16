@@ -1,7 +1,7 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
+//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.reytx if that file exists, and writes the
@@ -11,6 +11,8 @@
 // warning: message") go with them, or, without errors, to standard
 // output (and, as comments, into the types). Exit status: 0 no
 // errors, 1 type errors (or a syntax error), 2 usage, 3 internal error.
+// --types-too: with type errors, the types inferred are written too,
+// after the errors (to standard error).
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
@@ -47,13 +49,13 @@ function write(fd, data) {
   }
 }
 
-const USAGE = "usage: node host/typecheck.mjs [--print] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--starlarkcompat" && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

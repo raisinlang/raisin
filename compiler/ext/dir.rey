@@ -124,7 +124,7 @@ def gen_dir(cg, mc, fc):
         elif kind == "cell":
             v = field("Cell", "v", get(w))
         elif kind == "free":
-            v = field("Cell", "v", cg["free_cell"](w))
+            v = field("Cell", "v", cg["free_cell"](fc, w))
         elif kind == "global":
             v = gget(w)
         elif kind == "func":

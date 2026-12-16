@@ -1578,7 +1578,28 @@ def _check(st, p, ctx, actual, expected, role, flowing):
     return False
 
 def dispatch(st, s, p, ctx):
-    """Solve constraint p, whose subject is now known to be s."""
+    """Solve constraint p, whose subject is now known to be s. If it fails
+    and its subject is a dict's entry holding a dict, list, tuple or
+    function (or found to be a dict by a use, infer.rey, _by_use), the
+    entry is used as two things: it is Any (as one storing values of two
+    types is), and p is solved for that. (An entry of a type such as int
+    or str used as another is an error.)"""
+    sv = _last_soft(p["subj"])
+    if sv == None or not (sv.get("by_use", False) or _structured(resolve(sv))):
+        _dispatch(st, s, p, ctx)
+        return
+    n = len(st["errors"])
+    _dispatch(st, s, p, ctx)
+    if len(st["errors"]) > n:
+        st["errors"] = st["errors"][:n]
+        sv["by_use"] = False
+        soften(st, sv, sv, sv, ctx)
+        _dispatch(st, resolve(p["subj"]), p, ctx)
+
+def _structured(t):
+    return (t["k"] == "con" and t["name"] in ["dict", "list", "tuple", "vtuple", "set"]) or t["k"] == "fn"
+
+def _dispatch(st, s, p, ctx):
     k = p["kind"]
     pctx = p["ctx"]
     name = s["name"] if s["k"] == "con" else s["k"]
