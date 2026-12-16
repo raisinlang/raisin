@@ -2426,14 +2426,22 @@ types (but see None below) and no classes; types are structural.
   another bound excludes None already: `Iterable`, `(int, float)`), and a
   call that may give it a None is an error, reported at the call, with a
   note where the def needs it. So is one of a def that tests a comparison
-  of its parameters (`if a == b:` gives a and b `NotNone`; a None inside
-  them, `[d.get(k)]`, makes the call None: `Contagious`, below). A
+  of its parameters: `if a == b:` gives a and b the bound `NoneFree`, no
+  None anywhere in them, since a None inside (`[d.get(k)]`) would make
+  the comparison None and the test fail (`def same[T: NoneFree, U:
+  NoneFree](a: T, b: U) -> str`; a call `same([1, None], [1, None])` is
+  an error: "a value compared may have a None in it (it holds int |
+  None), which would make the comparison None, and a test of None
+  fails"). A comparison whose result is only kept, not tested, gives
+  `Contagious` instead (below). A
   `.reytx` annotation must give the bound where the def needs it ("type
   parameter 'T' may stand for a type with None, which the condition of
   if can't be: give it the bound NotNone"). (Code: `_not_none`,
   `NONE_OK` in typecheck/infer.rey; the `notnone` constraint,
   `_not_none`, `EXCLUDE_NONE` in typecheck/unify.rey; tests:
-  tests/types/contagious_notnone.rey, err_contagious_notnone.rey.) Comparing with None written out (`x == None`, `x !=
+  tests/types/contagious_notnone.rey, err_contagious_notnone.rey,
+  compare_inside.rey, err_compare_inside.rey; NoneFree: the `nonefree`
+  constraint, `_none_free` in typecheck/unify.rey.) Comparing with None written out (`x == None`, `x !=
   None`) is an error, as the compiler has it. A comparison of a value
   whose type is only found out later to be optional is `bool | None` all
   the same, and so is one that meets a None inside its operands, as
@@ -2657,7 +2665,8 @@ types (but see None below) and no classes; types are structural.
   RShift`, and `RAdd[A, R]` etc. for the right operand), and, with
   contagious None, `Contagious` (a None in it makes the call None: see
   "Fallible operations"), `NotNone` (it isn't None: tested for its
-  truth, or given to a builtin: see "Fallible operations"), `Hashable` (a dict key or set element that
+  truth, or given to a builtin: see "Fallible operations"), `NoneFree`
+  (no None anywhere in it: compared, and the comparison tested), `Hashable` (a dict key or set element that
   the def makes), `Data` (no function in it: a reactive variable's
   value) and `Updates[K, V]` (what `dict.update` and `dict` take: a dict
   with keys K and values V, or pairs of them). One exception

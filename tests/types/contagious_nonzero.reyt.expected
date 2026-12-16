@@ -6,9 +6,9 @@ COLS: int
 def cell[T: (int, float)](x: T) -> T
 def column[T: (int, float)](x: T) -> T
 def per[T: FloorDiv[U, V], U, V](total: T, n: NonZero[U]) -> V
-def checked[T: FloorDiv[U, int], U: Contagious & NotNone](a: T, b: U) -> int
-def early[T: FloorDiv[U, int], U: Contagious & NotNone](a: T, b: U) -> int
-def above[T: FloorDiv[U, T], U: (int, float) & Contagious](a: T, n: U) -> T
+def checked[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
+def early[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
+def above[T: FloorDiv[U, T], U: (int, float)](a: T, n: U) -> T
 def loop(a: int, n: int) -> int:
     out: int
     i: int

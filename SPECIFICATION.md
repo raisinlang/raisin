@@ -952,7 +952,7 @@ Record Types for Tabular Data". Types are structural. The types are:
 - An operator or builtin applied to a value of unknown type puts a
   *bound* on that type parameter: `Iterable[E]`, `GetItem[K, V]`,
   `Sized`, `Ordered`, `Add[B, R]`, `HasAttr["name", T]`, `(int, float)`,
-  `NotNone`, and so on. Bounds are checked at each call. A parameter's
+  `NotNone`, `NoneFree`, and so on. Bounds are checked at each call. A parameter's
   type may be `NonZero[T]`: a value that isn't 0 (see below).
 - With a descriptor set, values of the `proto` module get types from the
   schema. Message types are nominal.
@@ -1017,7 +1017,10 @@ Unless the program is checked with `--starlarkcompat`:
   - The value whose method is called: `x` in `x.upper()`.
 
   Where a `def` does any of these with a value of a type parameter, the
-  parameter gets the bound `NotNone`, checked at each call. A `.reytx`
+  parameter gets the bound `NotNone`, checked at each call. Where it
+  tests a comparison of such values, they get the bound `NoneFree`: no
+  None anywhere in them, since a None inside would make the comparison
+  None (see "Comparisons look inside"). A `.reytx`
   annotation must declare it where the `def` needs it.
 - A reactive variable, and each field of its struct block, has no None
   in its type, unless its definition ends in `?? None` or is `None`.

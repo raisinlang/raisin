@@ -17,6 +17,6 @@ def based[T: NotNone](s: T, b: int) -> int | None
 def percent[T: (int, float) & Contagious](n: T) -> str
 def percent_s[T](x: T) -> str
 def starts[T: Contagious](s: str, p: T) -> bool | None
-def ratio[T: GetItem[U, float], U: Contagious & NotNone](xs: T, i: U) -> float | None
+def ratio[T: GetItem[U, float], U: NoneFree](xs: T, i: U) -> float | None
 tick: int
 tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]
