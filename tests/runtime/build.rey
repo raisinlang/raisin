@@ -8,7 +8,7 @@
 load("../../lib/wasm.rey", "EQREF", "I32", "add_func", "encode", "new_module", "ref")
 load("../../lib/runtime.rey", "S", "add_runtime", "vi")
 load("../../lib/builtins.rey", "add_builtins")
-load("../../lib/dsl.rey", "arr_fixed", "as_", "call", "for_i32", "get", "gget", "i32", "new", "op", "set")
+load("../../lib/dsl.rey", "I", "arr_fixed", "as_", "call", "for_i32", "get", "gget", "i32", "new", "op", "seq", "set")
 
 m = new_module()
 add_runtime(m)
@@ -75,7 +75,7 @@ def int_of(local):
 NONE = gget("None")
 TRUE = gget("True")
 
-main = [
+main = seq(
     # ints
     pr(vi(42)),
     pr(vi(-7)),
@@ -135,24 +135,24 @@ main = [
 
     # growth
     set("d2", dict_()),
-    for_i32("i", i32(0), i32(100), [
+    for_i32("i", i32(0), i32(100), seq(
         setidx(get("d2"), mul(int_of("i"), vi(7)), call("rt_str", int_of("i"))),
-    ]),
+    )),
     pr(length(get("d2"))),
     pr(idx(get("d2"), vi(693))),
     pr(idx(get("d2"), vi(0))),
     set("l", call("rt_list_new", i32(0))),
-    for_i32("i", i32(0), i32(50), [
+    for_i32("i", i32(0), i32(50), seq(
         call("rt_list_append", as_("List", get("l")), mul(int_of("i"), int_of("i"))),
-    ]),
+    )),
     pr(idx(get("l"), vi(49))),
     pr(idx(get("l"), vi(-1))),
     pr(length(get("l"))),
     set("s", vi(0)),
     set("t", call("rt_iter", get("d2"))),
-    for_i32("i", i32(0), op("array.len", [get("t"), ("struct.get", "Tuple", "items")]), [
-        set("s", add(get("s"), [get("t"), ("struct.get", "Tuple", "items"), get("i"), ("array.get", "Vals")])),
-    ]),
+    for_i32("i", i32(0), op("array.len", seq(get("t"), I("struct.get", "Tuple", "items"))), seq(
+        set("s", add(get("s"), seq(get("t"), I("struct.get", "Tuple", "items"), get("i"), I("array.get", "Vals")))),
+    )),
     pr(get("s")),
 
     # equality and ordering
@@ -184,7 +184,7 @@ main = [
     pr(not_(s(""))),
     pr(not_(vi(0))),
     pr(not_(NONE)),
-]
+)
 
 add_func(m, "main", [], [], main, locals = [
     ("d", V),
@@ -201,11 +201,11 @@ errors = {
     "err_type": add(vi(1), s("a")),
     "err_key": idx(dict_(), s("z")),
     "err_index": idx(lst(vi(1)), vi(5)),
-    "err_unhashable": [setidx(dict_(), lst(vi(1)), vi(1)), NONE],
+    "err_unhashable": seq(setidx(dict_(), lst(vi(1)), vi(1)), NONE),
     "err_divzero": call("rt_floordiv", vi(1), vi(0)),
     "err_compare": lt(vi(1), s("a")),
     "err_len": length(vi(3)),
 }
-[add_func(m, fname, [], [], [pr(code)], export = True) for fname, code in errors.items()]
+[add_func(m, fname, [], [], pr(code), export = True) for fname, code in errors.items()]
 
 write_file(argv[0], encode(m))

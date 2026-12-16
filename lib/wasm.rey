@@ -1,28 +1,31 @@
 # wasm.rey — a WebAssembly (incl. WasmGC) binary encoder written in Starlark.
 #
-# Instructions are plain data. An instruction is a tuple whose first
-# element is the opcode name, followed by its immediates:
+# Code is a FRAGMENT: a function that appends instructions, in order, to
+# the list it is given. lib/dsl.rey makes them (I, In, seq, get, call, ...).
+# An instruction is a tuple of one shape, (op, names, numbers, types): the
+# opcode name, then its immediates that are names, those that are numbers,
+# and those that are value types, each a tuple, in order:
 #
-#     ("i32.const", 42)   ("local.get", "n")   ("call", "fact")
-#     ("struct.get", "List", "len")            ("ref.test", ref("Str"))
-#     ("block", None, "exit")  ...  ("br", "exit")
-#
-# A bare string like "i64.add" is shorthand for ("i64.add",). Bodies may
-# contain nested lists; they are flattened during encoding, so Starlark
-# functions can return code fragments and be composed freely.
+#     ("i32.const", (), (42,), ())     ("local.get", ("n",), (), ())
+#     ("struct.get", ("List", "len"), (), ())
+#     ("ref.test", (), (), (ref("Str"),))
+#     ("block", ("exit",), (), ())  ...  ("br", ("exit",), (), ())
 #
 # Everything is referred to by NAME and resolved at encode time: locals,
 # functions, globals, types, struct fields, data segments, and labels.
-# Labels may also be given as raw relative depths (ints).
 
 # ---------------------------------------------------------------- value types
 
-I32 = 0x7f
-I64 = 0x7e
-F32 = 0x7d
-F64 = 0x7c
-I8 = "i8"  # packed storage types: only valid as struct fields / array elements
-I16 = "i16"
+# A value type is a tuple (code, null, heap): a number type is its type
+# code, (0x7f, False, "") for i32; a reference type is (0, null, heap type)
+# (see ref). (One shape, so the type checker infers them without a union.)
+
+I32 = (0x7f, False, "")
+I64 = (0x7e, False, "")
+F32 = (0x7d, False, "")
+F64 = (0x7c, False, "")
+I8 = (0x78, False, "")  # packed storage types: only valid as struct fields / array elements
+I16 = (0x77, False, "")
 
 # Abstract heap types. A heap type is either one of these names, or the
 # name of a type declared with add_type.
@@ -41,7 +44,7 @@ ABSTRACT_HEAP = {
 
 def ref(ht, null = False):
     """A reference value type: (ref ht) or, with null=True, (ref null ht)."""
-    return ("ref", null, ht)
+    return (0, null, ht)
 
 ANYREF = ref("any", True)
 EQREF = ref("eq", True)
@@ -137,25 +140,10 @@ def name(s):
 def section(id, payload):
     return [id] + uleb(len(payload)) + payload
 
-def flatten(body):
-    """Flatten nested instruction lists into a single list of tuples."""
+def instructions(body):
+    """The instructions of fragment body, a list."""
     out = []
-    stack = [body]
-    for _ in range(1 << 40):
-        if not stack:
-            break
-        x = stack.pop()
-        if type(x) == "list":
-            for i in range(len(x) - 1, -1, -1):
-                stack.append(x[i])
-        elif type(x) == "string":
-            out.append((x,))
-        elif type(x) == "tuple":
-            out.append(x)
-        elif x == None:
-            pass  # lets helpers return None for "no code"
-        else:
-            fail("flatten: unexpected %s in instruction list: %r" % (type(x), x))
+    body(out)
     return out
 
 # ---------------------------------------------------------------- opcodes
@@ -169,10 +157,13 @@ def flatten(body):
 #                names resolved to indices
 #   field        struct field name (of the type in the preceding immediate)
 #   label        label name or relative depth
-#   block        block type: None, or a value type; optional label name follows
+#   block        block type: the instruction's types, () or (value type,),
+#                and its names, () or (label name,)
 #   heap         heap type (abstract name or type name)
 #   mem0 mem2 mem3  memarg with alignment 2^k; immediate is the offset
-#   table        br_table: (list of labels, default label)
+#
+# Of an instruction's immediates, s32 s64 u32 mem* are numbers; the rest
+# are names.
 
 def _gc(n):
     return [0xfb] + uleb(n)
@@ -191,7 +182,6 @@ OPS = {
     "throw": ([0x08], ["tag"]),
     "br": ([0x0c], ["label"]),
     "br_if": ([0x0d], ["label"]),
-    "br_table": ([0x0e], ["table"]),
     "return": ([0x0f], []),
     "call": ([0x10], ["func"]),
     "return_call": ([0x12], ["func"]),
@@ -333,6 +323,7 @@ OPS = {
 }
 
 _BLOCK_OPS = ("block", "loop", "if", "try")
+_NUM_KINDS = ("s32", "s64", "u32", "mem0", "mem2", "mem3")
 
 # ---------------------------------------------------------------- module
 
@@ -397,7 +388,7 @@ def add_func(m, fname, params, results, body, locals = [], export = None, typ = 
 
     params, locals: lists of (name, valtype) pairs
     results:        list of valtypes
-    body:           instruction list (may be nested)
+    body:           code fragment
     export:         export name, or True to export under fname
     typ:            name of a declared func type to use (needed when the
                     function is referenced with ref.func and called through
@@ -420,7 +411,7 @@ def has_func(m, fname):
     return fname in m["func_index"]
 
 def add_global(m, gname, valtype, mutable, init):
-    """Define a global. init is a constant expression (instruction list)."""
+    """Define a global. init is a constant expression (code fragment)."""
     if gname in m["global_index"]:
         fail("global %r declared twice" % gname)
     m["global_index"][gname] = len(m["globals"])
@@ -459,18 +450,12 @@ def _heaptype(m, ht, what):
     return sleb(_type_ref(m, ht, what))  # s33, always non-negative here
 
 def _valtype(m, t, what = "valtype"):
-    if type(t) == "int":
-        return [t]
-    if t == I8:
-        return [0x78]
-    if t == I16:
-        return [0x77]
-    if type(t) == "tuple" and len(t) == 3 and t[0] == "ref":
-        _, null, ht = t
-        if null and ht in ABSTRACT_HEAP:
-            return [ABSTRACT_HEAP[ht]]  # shorthand, e.g. anyref
-        return [0x63 if null else 0x64] + _heaptype(m, ht, what)
-    fail("%s: not a value type: %r" % (what, t))
+    if t[0] != 0:
+        return [t[0]]
+    _, null, ht = t
+    if null and ht in ABSTRACT_HEAP:
+        return [ABSTRACT_HEAP[ht]]  # shorthand, e.g. anyref
+    return [0x63 if null else 0x64] + _heaptype(m, ht, what)
 
 def _comptype(m, t):
     comp = t["comp"]
@@ -498,112 +483,113 @@ def _type_section(m):
 
 def _resolve_label(ctx, lab, op):
     labels = ctx["labels"]
-    if type(lab) == "int":
-        if lab < 0 or lab > len(labels):
-            fail("%s: %s %d is outside the %d enclosing blocks" % (ctx["what"], op, lab, len(labels)))
-        return lab
     for depth in range(len(labels)):
         if labels[len(labels) - 1 - depth] == lab:
             return depth
     fail("%s: %s to unknown label %r" % (ctx["what"], op, lab))
 
-def _encode_instrs(m, ctx, instrs):
+def _encode_instrs(m, ctx, body):
     what = ctx["what"]
     out = []
-    for ins in flatten(instrs):
-        op = ins[0]
+    for ins in instructions(body):
+        op, names, nums, types = ins
 
         # Source marker: no bytes; remembers where the next instruction
         # starts, so engine stack offsets can be mapped back to source.
         if op == "@pos":
-            ctx["marks"].append((len(out), ins[1]))
+            ctx["marks"].append((len(out), nums[0]))
             continue
 
         # Ops whose encoding depends on immediates.
         if op == "ref.test" or op == "ref.cast":
-            if len(ins) != 2:
+            if len(types) != 1:
                 fail("%s: %s takes a reference type, got %r" % (what, op, ins))
-            _, null, ht = ins[1]
+            _, null, ht = types[0]
             base = 20 if op == "ref.test" else 22
             out.extend(_gc(base + (1 if null else 0)) + _heaptype(m, ht, what))
             continue
         if op == "br_on_cast" or op == "br_on_cast_fail":
-            if len(ins) != 4:
+            if len(names) != 1 or len(types) != 2:
                 fail("%s: %s takes (label, from reftype, to reftype), got %r" % (what, op, ins))
-            _, lab, t1, t2 = ins
+            t1, t2 = types[0], types[1]
             flags = (1 if t1[1] else 0) | (2 if t2[1] else 0)
             out.extend(_gc(24 if op == "br_on_cast" else 25) + [flags] +
-                       uleb(_resolve_label(ctx, lab, op)) +
+                       uleb(_resolve_label(ctx, names[0], op)) +
                        _heaptype(m, t1[2], what) + _heaptype(m, t2[2], what))
             continue
 
         if op not in OPS:
             fail("%s: unknown instruction %r" % (what, op))
         code, kinds = OPS[op]
-        nimm = len(ins) - 1
         if op in _BLOCK_OPS:
-            if nimm != 1 and nimm != 2:
+            if len(names) > 1 or len(types) > 1 or nums:
                 fail("%s: %s takes a block type and optional label, got %r" % (what, op, ins))
-        elif nimm != len(kinds):
-            fail("%s: %s takes %d immediate(s), got %r" % (what, op, len(kinds), ins))
+        else:
+            nn = len([k for k in kinds if k in _NUM_KINDS])
+            if len(nums) != nn or len(names) != len(kinds) - nn or types:
+                fail("%s: %s takes %d immediate(s), got %r" % (what, op, len(kinds), ins))
         out.extend(code)
 
-        for i, kind in enumerate(kinds):
-            imm = ins[i + 1]
-            if kind == "s32":
-                out.extend(sleb(_check_range(imm, 32, op)))
-            elif kind == "s64":
-                out.extend(sleb(_check_range(imm, 64, op)))
-            elif kind == "u32":
-                out.extend(uleb(imm))
-            elif kind == "local":
-                if imm not in ctx["locals"]:
-                    fail("%s: %s of unknown local %r" % (what, op, imm))
-                out.extend(uleb(ctx["locals"][imm]))
+        ni = 0  # next of names
+        nu = 0  # next of nums
+        for kind in kinds:
+            if kind in _NUM_KINDS:
+                imm = nums[nu]
+                nu += 1
+                if kind == "s32":
+                    out.extend(sleb(_check_range(imm, 32, op)))
+                elif kind == "s64":
+                    out.extend(sleb(_check_range(imm, 64, op)))
+                elif kind == "u32":
+                    out.extend(uleb(imm))
+                else:
+                    out.extend(uleb(int(kind[3:])) + uleb(imm))
+                continue
+            if kind == "block":
+                out.extend([_BLOCKTYPE_EMPTY] if not types else _valtype(m, types[0], what))
+                continue
+            x = names[ni]
+            ni += 1
+            if kind == "local":
+                if x not in ctx["locals"]:
+                    fail("%s: %s of unknown local %r" % (what, op, x))
+                out.extend(uleb(ctx["locals"][x]))
             elif kind == "func":
-                if imm not in m["func_index"]:
-                    fail("%s: %s of unknown function %r" % (what, op, imm))
-                idx = m["func_index"][imm]
+                if x not in m["func_index"]:
+                    fail("%s: %s of unknown function %r" % (what, op, x))
+                idx = m["func_index"][x]
                 out.extend(uleb(idx))
                 if op == "ref.func":
                     ctx["refs"][idx] = True
             elif kind == "global":
-                if imm not in m["global_index"]:
-                    fail("%s: %s of unknown global %r" % (what, op, imm))
-                out.extend(uleb(m["global_index"][imm]))
+                if x not in m["global_index"]:
+                    fail("%s: %s of unknown global %r" % (what, op, x))
+                out.extend(uleb(m["global_index"][x]))
             elif kind == "type":
-                out.extend(uleb(_type_ref(m, imm, "%s: %s" % (what, op))))
+                out.extend(uleb(_type_ref(m, x, "%s: %s" % (what, op))))
             elif kind == "field":
-                tname = ins[i]
+                tname = names[ni - 2]
                 fields = m["fields"].get(tname)
-                if fields == None or imm not in fields:
-                    fail("%s: %s: type %r has no field %r" % (what, op, tname, imm))
-                out.extend(uleb(fields[imm]))
+                if fields == None or x not in fields:
+                    fail("%s: %s: type %r has no field %r" % (what, op, tname, x))
+                out.extend(uleb(fields[x]))
             elif kind == "data":
-                if imm not in m["data_index"]:
-                    fail("%s: %s of unknown data segment %r" % (what, op, imm))
-                out.extend(uleb(m["data_index"][imm]))
+                if x not in m["data_index"]:
+                    fail("%s: %s of unknown data segment %r" % (what, op, x))
+                out.extend(uleb(m["data_index"][x]))
             elif kind == "heap":
-                out.extend(_heaptype(m, imm, what))
+                out.extend(_heaptype(m, x, what))
             elif kind == "tag":
-                if imm not in m["tag_index"]:
-                    fail("%s: %s of unknown tag %r" % (what, op, imm))
-                out.extend(uleb(m["tag_index"][imm]))
+                if x not in m["tag_index"]:
+                    fail("%s: %s of unknown tag %r" % (what, op, x))
+                out.extend(uleb(m["tag_index"][x]))
             elif kind == "label":
-                out.extend(uleb(_resolve_label(ctx, imm, op)))
-            elif kind == "table":
-                labs, default = imm
-                out.extend(vec([uleb(_resolve_label(ctx, l, op)) for l in labs]))
-                out.extend(uleb(_resolve_label(ctx, default, op)))
-            elif kind == "block":
-                out.extend([_BLOCKTYPE_EMPTY] if imm == None else _valtype(m, imm, what))
-            elif kind == "mem0" or kind == "mem2" or kind == "mem3":
-                out.extend(uleb(int(kind[3:])) + uleb(imm))
+                out.extend(uleb(_resolve_label(ctx, x, op)))
             else:
                 fail("internal: bad immediate kind %r" % kind)
 
         if op in _BLOCK_OPS:
-            ctx["labels"].append(ins[2] if nimm == 2 else None)
+            ctx["labels"].append(names[0] if names else None)
         elif op == "end":
             if not ctx["labels"]:
                 fail("%s: unbalanced `end`" % what)
@@ -635,9 +621,9 @@ def _encode_body(m, f, refs):
     marks = [(len(size) + start + o, tag) for o, tag in ctx["marks"]]
     return (size + out, marks)
 
-def _const_expr(m, what, instrs, refs):
+def _const_expr(m, what, body, refs):
     ctx = {"what": what, "locals": {}, "labels": [], "refs": refs, "marks": []}
-    return _encode_instrs(m, ctx, instrs)
+    return _encode_instrs(m, ctx, body)
 
 def add_custom(m, cname, data):
     """Append a custom section (name, list of byte values)."""

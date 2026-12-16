@@ -49,7 +49,7 @@
 # order is a topological order of the dependencies, and an update is one
 # pass over %nodes.
 
-load("../../lib/dsl.rey", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "field", "get", "gget", "gset", "i32", "if_", "is_", "new", "null", "op", "ret", "set", "while_")
+load("../../lib/dsl.rey", "In", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "field", "get", "gget", "gset", "i32", "if_", "is_", "new", "null", "op", "ret", "seq", "seq_of", "set", "while_")
 load("../../lib/runtime.rey", "S")
 load("../../lib/wasm.rey", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.rey", "parse_file")
@@ -1293,10 +1293,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
         return None, deps
     tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in xs]}
-    call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
+    call = _prelude_call("_r_rel_fn", seq(_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
                                        {"kind": "tuple", "pos": posn, "elems": fields},
                                        _name("True" if head != None else "False", posn), tup(deps),
-                                       cfn if cfn != None else _none(posn)], posn)
+                                       cfn if cfn != None else _none(posn)), posn)
     return call, deps
 
 # ---- partial updates: in an update, a struct block's field that reads
@@ -1725,7 +1725,7 @@ def direct_call(cg, mc, fc, e, kind, w):
     mod = mc["mod"]
     code = [call("rt_freeze", gget(mod["globals"][n])) for n in sorted(mod["globals"]) if not n.startswith("%")]
     code += [call("rt_freeze", gget("fv_" + mod["funcs"][n])) for n in sorted(mod["funcs"]) if not n.startswith("%")]
-    return code + [gget("None")]
+    return seq(seq_of(code), gget("None"))
 
 def imports(mc, m):
     if not mc["ext"].get("reactive", False):
@@ -1752,84 +1752,84 @@ def runtime(mc, m):
         ("k", I32),
         ("a", U8A),
         ("i", I32),
-    ], body = [
+    ], body = seq(
         set("size", call("host_read_line", op("i31.get_s", as_("i31", get("before"))))),
         if_(op("i32.lt_s", get("size"), i32(0)), ret(gget("None"))),
         set("a", arr_new_default("U8", get("size"))),
         set("off", i32(0)),
-        while_(op("i32.lt_s", get("off"), get("size")), [
+        while_(op("i32.lt_s", get("off"), get("size")), seq(
             set("k", op("i32.sub", get("size"), get("off"))),
             if_(op("i32.gt_s", get("k"), i32(65536)), set("k", i32(65536))),
             call("host_file_chunk", get("off"), i32(0), get("k")),
             _copy_chunk(),
             set("off", op("i32.add", get("off"), get("k"))),
-        ]),
+        )),
         new("Str", i32(0), get("a")),
-    ])
-    add_func(m, "rt_eprint", [("v", V)], [V], locals = [("b", U8A)], body = [
+    ))
+    add_func(m, "rt_eprint", [("v", V)], [V], locals = [("b", U8A)], body = seq(
         set("b", field("Str", "b", call("rt_str", get("v")))),
         call("rt_write_bytes", get("b"), arr_len(get("b")), i32(2)),
         set("b", field("Str", "b", S(m, "\n"))),
         call("rt_write_bytes", get("b"), i32(1), i32(2)),
         gget("None"),
-    ])
-    add_func(m, "rt_hprint", [("v", V)], [V], locals = [("b", U8A)], body = [
+    ))
+    add_func(m, "rt_hprint", [("v", V)], [V], locals = [("b", U8A)], body = seq(
         set("b", field("Str", "b", call("rt_str", get("v")))),
         call("rt_write_bytes", get("b"), arr_len(get("b")), i32(4)),
         set("b", field("Str", "b", S(m, "\n"))),
         call("rt_write_bytes", get("b"), i32(1), i32(4)),
         gget("None"),
-    ])
-    add_func(m, "rt_try", [("f", V)], [V], locals = [("depth", I32), ("n", I32)], body = [
+    ))
+    add_func(m, "rt_try", [("f", V)], [V], locals = [("depth", I32), ("n", I32)], body = seq(
         # an error skips the uncounting of the calls it unwinds
         set("depth", gget("call_depth")),
         set("n", call("host_try_call", get("f"))),
         gset("call_depth", get("depth")),
         if_(get("n"), ret(gget("False"))),
         gget("True"),
-    ])
-    add_func(m, "rt_report_error", [("v", V)], [V], locals = [("a", U8A), ("n", I32), ("i", I32)], body = [
-        if_(is_("NoneType", get("v")), [
+    ))
+    add_func(m, "rt_report_error", [("v", V)], [V], locals = [("a", U8A), ("n", I32), ("i", I32)], body = seq(
+        if_(is_("NoneType", get("v")), seq(
             drop(call("host_report_error", i32(0), i32(-1))),
             ret(gget("None")),
-        ]),
+        )),
         set("a", field("Str", "b", as_("Str", get("v")))),
         set("n", arr_len(get("a"))),
         if_(op("i32.gt_s", get("n"), i32(65536)), set("n", i32(65536))),
         set("i", i32(0)),
-        while_(op("i32.lt_s", get("i"), get("n")), [
-            get("i"), arr_get_u("U8", get("a"), get("i")), ("i32.store8", 0),
+        while_(op("i32.lt_s", get("i"), get("n")), seq(
+            get("i"), arr_get_u("U8", get("a"), get("i")), In("i32.store8", 0),
             set("i", op("i32.add", get("i"), i32(1))),
-        ], label = "copy"),
+        ), label = "copy"),
         if_(call("host_report_error", i32(0), get("n")), ret(gget("True"))),
         gget("False"),
-    ])
-    add_func(m, "rt_txn", [("v", V)], [V], [
+    ))
+    add_func(m, "rt_txn", [("v", V)], [V], seq(
         call("host_txn", op("i31.get_s", as_("i31", get("v")))),
         gget("None"),
-    ])
-    add_func(m, "rt_catch_all", [("v", V)], [V], locals = [("old", I32)], body = [
+    ))
+    add_func(m, "rt_catch_all", [("v", V)], [V], locals = [("old", I32)], body = seq(
         set("old", gget("catch_all")),
         gset("catch_all", op("i31.get_s", as_("i31", get("v")))),
         call("rt_int", op("i64.extend_i32_s", get("old"))),
-    ])
-    add_func(m, "rt_r_exit", [("v", V)], [V], [
+    ))
+    add_func(m, "rt_r_exit", [("v", V)], [V], seq(
         call("host_exit", op("i31.get_s", as_("i31", get("v")))),
         gget("None"),
-    ])
-    add_func(m, "rt_reactive_call0", [("f", V)], [], [
+    ))
+    add_func(m, "rt_reactive_call0", [("f", V)], [], seq(
         drop(call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq"))),
-    ], export = "reactive_call0")
+    ), export = "reactive_call0")
 
 def _copy_chunk():
     """a[off + i] = memory[i] for i in range(k)."""
-    return [
+    return seq(
         set("i", i32(0)),
-        while_(op("i32.lt_s", get("i"), get("k")), [
-            arr_set("U8", get("a"), op("i32.add", get("off"), get("i")), [get("i"), ("i32.load8_u", 0)]),
+        while_(op("i32.lt_s", get("i"), get("k")), seq(
+            arr_set("U8", get("a"), op("i32.add", get("off"), get("i")), seq(get("i"), In("i32.load8_u", 0))),
             set("i", op("i32.add", get("i"), i32(1))),
-        ], label = "copy"),
-    ]
+        ), label = "copy"),
+    )
 
 def prelude(mc):
     if not mc["ext"].get("reactive", False):
