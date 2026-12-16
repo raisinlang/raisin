@@ -896,6 +896,7 @@ def _loosest(a, b):
     form would let through is let through)."""
     def opt(f, x, y):
         return f(x, y) if x != None and y != None else None
+    ao, bo = a["options"], b["options"]
     return {
         "required": a["required"] and b["required"],
         "min": opt(min, a["min"], b["min"]),
@@ -903,7 +904,7 @@ def _loosest(a, b):
         "minlength": opt(min, a["minlength"], b["minlength"]),
         "maxlength": opt(max, a["maxlength"], b["maxlength"]),
         "type": a["type"] if a["type"] == b["type"] else None,
-        "options": opt(lambda x, y: x + [o for o in y if o not in x], a["options"], b["options"]),
+        "options": ao + [o for o in bo if o not in ao] if ao != None and bo != None else None,
         "widget": a.get("widget") if a.get("widget") == b.get("widget") else None,
     }
 

@@ -680,8 +680,8 @@ def _returns(stmts, out):
 def _tuple_ret(st, rs, level):
     """The return type of a def whose returns are all tuples of n elements
     written out (_returns), some with None as element i and some not: a
-    tuple whose element i may be None (return None, x / return y, x).
-    None if not."""
+    tuple whose element i may be None (return None, x / return y, x), and
+    is Any if the others are of different types. None if not."""
     ts = rs["tuples"]
     if rs["other"] or len(ts) < 2 or len({len(t["elems"]): 1 for t in ts}) != 1:
         return None
@@ -691,8 +691,13 @@ def _tuple_ret(st, rs, level):
         return None
     elems = []
     for i in range(n):
-        v = new_var(st, "type", level)
-        elems.append(mk_opt(v) if nones[i] > 0 and nones[i] < len(ts) else v)
+        if nones[i] > 0 and nones[i] < len(ts):
+            # (soft, as a dict's entry: the values a def gives or not, with
+            # None for none, as in (value, None) / (None, what is wrong),
+            # may be of several types: then that element is Any)
+            elems.append(mk_opt(soft_var(st, level)))
+        else:
+            elems.append(new_var(st, "type", level))
     return con("tuple", elems)
 
 def _is_fail(s):
@@ -4363,16 +4368,29 @@ def _sp_dict(st, fc, e):
     kt = _fresh(st, fc)
     vt = _fresh(st, fc)
     none_pair = False
+    named = [a for a in e["args"] if a["name"] != None]
+    level = fc["scope"]["level"]
+    if not pos_args and named:
+        # dict(name = value, ...): a record, as {"name": value, ...} is
+        vt = soft_var(st, level)
+        items = []
+        for a in named:
+            v1 = infer_expr(st, fc, a["value"])
+            actx = _ctx(fc, a["value"]["pos"], "entry '" + a["name"] + "'")
+            items.append(field(lit(a["name"]), soft_from(st, level, v1, actx), actx))
+            view_add(st, vt, v1, _ctx(fc, a["value"]["pos"], "dict value"))
+        return rdict(st, level, con("str"), vt, items, _ctx(fc, e["pos"], "result of dict()"))
     if pos_args:
         a = pos_args[0]["value"]
         t = infer_expr(st, fc, a)
         h = head(st, t)
         ctx = _ctx(fc, a["pos"], "argument of dict()")
-        if is_rdict(h) and len([a for a in e["args"] if a["name"] != None]) == 0:
-            return _rdict_copy(st, fc, h, _ctx(fc, e["pos"], "result of dict()"))
+        if is_rdict(h):
+            # a copy, with the entries named (dict(d, k = v))
+            return _named_entries(st, fc, _rdict_copy(st, fc, h, _ctx(fc, e["pos"], "result of dict()")), named)
         if is_con(h, "dict") or is_con(h, MAP):
             kt, vt = h["args"][0], h["args"][1]
-        elif h["k"] == "var" and len([a for a in e["args"] if a["name"] != None]) == 0:
+        elif h["k"] == "var":
             # a type not known yet: a dict (copied) or pairs, as .update's
             # argument (def f(d): return dict(d) copies a dict). The copy
             # is a record (of the entries of a dict given, once known).
@@ -4381,11 +4399,7 @@ def _sp_dict(st, fc, e):
             add_pred(st, pred("updates", t, [kt, vt, r], ctx), ctx)
             if st["contagious"]:
                 _hashable(st, fc, kt, a["pos"])
-            return r
-        elif h["k"] == "var":
-            add_pred(st, pred("updates", t, [kt, vt], ctx), ctx)
-            if st["contagious"]:
-                _hashable(st, fc, kt, a["pos"])
+            return _named_entries(st, fc, r, named)
         else:
             if st["contagious"] and h["k"] == "con" and h["name"] in ["list", "vtuple", "set"] and maybe_none(st, h["args"][0]) != None:
                 # a pair that may be None: dict() gives None then
@@ -4403,6 +4417,14 @@ def _sp_dict(st, fc, e):
             first = False
     t = con("dict", [kt, vt], _ctx(fc, e["pos"], "result of dict()"))
     return mk_opt(t) if none_pair else t
+
+def _named_entries(st, fc, d, named):
+    """d, a dict used as a record, with the entries of dict()'s named
+    arguments (dict(x, k = v)) stored in it."""
+    for a in named:
+        ctx = _ctx(fc, a["value"]["pos"], "argument '" + a["name"] + "' of dict()")
+        _dict_store(st, fc, d, con("str", [], ctx), infer_expr(st, fc, a["value"]), ctx, a["name"])
+    return d
 
 def _rdict_copy(st, fc, h, at):
     """A copy of h, a dict used as a record: the same entries, each of its
