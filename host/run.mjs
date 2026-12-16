@@ -193,6 +193,9 @@ function readSnapshot(path) {
   const nl = data.indexOf(10);
   const head = nl < 0 ? "" : data.subarray(0, nl).toString();
   const through = Number(head.slice(SNAPSHOT_HEADER.length));
+  if (head.startsWith("raisin shards snapshot ")) {
+    throw new Error(`journal ${path}: its snapshot was taken with --shards=${head.split(" ")[5]}: run it so`);
+  }
   if (!head.startsWith(SNAPSHOT_HEADER) || !Number.isInteger(through) || data[data.length - 1] !== 10) {
     throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
   }

@@ -35,10 +35,18 @@
 // the transactions, in the order of the lines.
 //
 // --journal=FILE: each line (as routed: with its key) is appended to FILE
-// before it is applied, and FILE's lines are replayed on start; snapshots
-// aren't supported (yet).
+// before it is applied, and FILE's lines are replayed on start.
+// `.snapshot` (as run.mjs's: FILE.<n> segments, FILE.snapshot): the
+// journal so far becomes a segment, and each copy is sent "\0trydump" at
+// that place among its lines (copy 0's after the transactions of the lines
+// before), so none waits for the others; once each has printed its state,
+// FILE.snapshot holds them all and the router's (the lines counted, the
+// keys given, which shard each key routed by another field went to, the
+// merged relations), and the segments it holds are removed. A restart
+// restores each copy's state ("\0restore"), and the router's, then
+// replays the segments after it and FILE. It needs the same --shards=N.
 import {
-  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readSync, readdirSync, writeSync,
+  closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, readdirSync, renameSync, unlinkSync, writeSync,
 } from "node:fs";
 import { createReadStream } from "node:fs";
 import { basename, dirname } from "node:path";
@@ -225,6 +233,9 @@ function assignments(s) {
   return out;
 }
 
+// the line number of a copy's messages "\0trydump"
+const DUMP = -3;
+
 // FNV-1a: which of n shards a key's text goes to (1..n)
 function shardOf(text, n) {
   let h = 0x811c9dc5;
@@ -263,10 +274,75 @@ function listItems(text) {
 
 // --------------------------------------------------------------- journal
 
-function journalOpen(path) {
+const SNAPSHOT_HEADER = "raisin shards snapshot 1 "; // + through, shards
+
+function syncDir(path) {
+  let dir = -1;
+  try {
+    dir = openSync(dirname(path), "r");
+    fsyncSync(dir);
+  } catch (e) {
+    if (!["EISDIR", "EPERM", "EACCES", "EINVAL", "EBADF"].includes(e.code)) throw e;
+  } finally {
+    if (dir >= 0) closeSync(dir);
+  }
+}
+
+function validLines(data) {
+  const lines = [];
+  const end = data.lastIndexOf(10) + 1;
+  for (let at = 0; at < end; ) {
+    const nl = data.indexOf(10, at);
+    lines.push(Buffer.from(data.subarray(at, nl)));
+    at = nl + 1;
+  }
+  return lines;
+}
+
+// The journal at path, opened: {snapshot: {through, router, states} or
+// null, lines: those to replay after it, append(line), rotate(): the
+// segment the journal so far became (null if it has no line since the
+// last), write(through, router, states), close()}.
+function journalOpen(path, shards) {
   const base = basename(path) + ".";
-  if (existsSync(`${path}.snapshot`) || readdirSync(dirname(path)).some((f) => f.startsWith(base) && /^[1-9][0-9]*$/.test(f.slice(base.length)))) {
-    throw new Error(`journal ${path}: it has a snapshot, which --shards can't restore (yet)`);
+  const segments = () => readdirSync(dirname(path))
+    .filter((f) => f.startsWith(base) && /^[1-9][0-9]*$/.test(f.slice(base.length)))
+    .map((f) => Number(f.slice(base.length)))
+    .sort((a, b) => a - b);
+  let snapshot = null;
+  let data = null;
+  try {
+    data = readFileSync(`${path}.snapshot`);
+  } catch (e) {
+    if (e.code !== "ENOENT") throw e;
+  }
+  if (data !== null) {
+    const lines = validLines(data).map((l) => l.toString());
+    const head = (lines[0] ?? "").split(" ");
+    if (!lines[0]?.startsWith(SNAPSHOT_HEADER)) {
+      throw new Error(lines[0]?.startsWith("raisin snapshot ")
+        ? `journal ${path}: its snapshot was taken by a run as one (without --shards): run it so`
+        : `journal ${path}: ${path}.snapshot is not a snapshot`);
+    }
+    const through = Number(head[4]);
+    const n = Number(head[5]);
+    if (n !== shards) throw new Error(`journal ${path}: its snapshot was taken with --shards=${n}: run it so`);
+    if (!Number.isInteger(through) || lines.length !== n + 3 || data[data.length - 1] !== 10) {
+      throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
+    }
+    snapshot = { through, router: JSON.parse(lines[1]), states: lines.slice(2) };
+  }
+  let seq = snapshot?.through ?? 0;
+  const replay = [];
+  let leftover = false; // segments no snapshot holds yet (a crash's)
+  for (const k of segments()) {
+    if (k <= seq && snapshot) {
+      unlinkSync(`${path}.${k}`); // (held by the snapshot: a crash came before its removal)
+      continue;
+    }
+    replay.push(...validLines(readFileSync(`${path}.${k}`)));
+    seq = Math.max(seq, k);
+    leftover = true;
   }
   let fd;
   try {
@@ -274,26 +350,23 @@ function journalOpen(path) {
   } catch (e) {
     if (e.code !== "ENOENT") throw e;
     fd = openSync(path, "wx+");
+    syncDir(path);
   }
-  const data = Buffer.alloc(fstatSync(fd).size);
-  for (let off = 0; off < data.length; ) {
-    const n = readSync(fd, data, off, data.length - off, off);
-    if (n === 0) break;
-    off += n;
+  const buf = Buffer.alloc(fstatSync(fd).size);
+  for (let off = 0; off < buf.length; ) {
+    const k = readSync(fd, buf, off, buf.length - off, off);
+    if (k === 0) break;
+    off += k;
   }
-  let size = data.lastIndexOf(10) + 1;
-  if (size < data.length) {
+  let size = buf.lastIndexOf(10) + 1;
+  if (size < buf.length) {
     ftruncateSync(fd, size);
     fsyncSync(fd);
   }
-  const lines = [];
-  for (let at = 0; at < size; ) {
-    const nl = data.indexOf(10, at);
-    lines.push(Buffer.from(data.subarray(at, nl)));
-    at = nl + 1;
-  }
+  replay.push(...validLines(buf.subarray(0, size)));
   return {
-    lines,
+    snapshot,
+    lines: replay,
     append(line) {
       if (line.includes(10)) throw new Error(`journal ${path}: a line can't contain "\\n"`);
       const rec = Buffer.concat([line, Buffer.from("\n")]);
@@ -305,6 +378,32 @@ function journalOpen(path) {
         throw new Error(`journal ${path}: ${e.message} (the line was not applied)`);
       }
       size += rec.length;
+    },
+    rotate() {
+      if (size === 0 && !leftover) return null; // (nothing since the last)
+      seq++;
+      closeSync(fd);
+      renameSync(path, `${path}.${seq}`);
+      fd = openSync(path, "wx+");
+      size = 0;
+      syncDir(path);
+      leftover = false;
+      return seq;
+    },
+    write(through, router, states) {
+      const tmp = `${path}.snapshot.tmp`;
+      const out = openSync(tmp, "w");
+      try {
+        const rec = Buffer.from(`${SNAPSHOT_HEADER}${through} ${shards}\n${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`);
+        for (let off = 0; off < rec.length; ) off += writeSync(out, rec, off, rec.length - off, off);
+        fsyncSync(out);
+      } finally {
+        closeSync(out);
+      }
+      renameSync(tmp, `${path}.snapshot`);
+      syncDir(path);
+      for (const k of segments()) if (k <= through) unlinkSync(`${path}.${k}`);
+      syncDir(path);
     },
     close() { closeSync(fd); },
   };
@@ -402,12 +501,16 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         startupDone = true;
         for (const o of startupOut) emitOut(0, null, o.data);
         flushPending(0);
+        if (restored) Object.assign(lists, restored.lists); // (a snapshot's)
         if (copies[0].exited && copies[0].got < 0) return finish();
       }
       while (emitted < entries.length) {
         const e = entries[emitted];
         if (e.echo !== undefined) {
           write(1, Buffer.concat([e.echo, Buffer.from("\n")]));
+        } else if (e.snap) {
+          e.snap.lists = JSON.parse(JSON.stringify(lists)); // (as merged up to here)
+          saveSnapshots();
         } else {
           if (e.wait || Object.entries(e.need).some(([c, idx]) => !doneWith(Number(c), idx))) break;
           // copy 0's part of the line (the alarms due by the line's time,
@@ -455,6 +558,24 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     // copy 0's messages, in order; one waits for a shard's event, to give
     // copy 0 the transactions it says (plan.transaction)
     const queue0 = [];
+    // snapshots asked for, oldest first: each is written once every copy
+    // has printed its state, and the merged relations are known up to it
+    const snaps = [];
+    let restored = null; // the router's state from the journal's snapshot
+    const saveSnapshots = () => {
+      while (snaps.length > 0 && snaps[0].got === copies.length && snaps[0].lists !== null) {
+        const snap = snaps.shift();
+        if (snap.failed) {
+          write(2, Buffer.from(`run.mjs: snapshot of ${journal} failed (its segments stay, replayed on start)\n`));
+          continue;
+        }
+        try {
+          journalFile.write(snap.seq, { ...snap.router, lists: snap.lists }, snap.states);
+        } catch (e) {
+          write(2, Buffer.from(`run.mjs: snapshot of ${journal} failed: ${e.message}\n`));
+        }
+      }
+    };
     const reports = plan.transaction || plan.time; // (shards say what their events did)
     const feed0 = () => {
       while (queue0.length > 0) {
@@ -501,7 +622,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         transferList: [port2],
         resourceLimits: { stackSizeMb: 256 },
       });
-      const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, recv: "" };
+      const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, recv: "", snaps: [] };
       copies.push(c);
       // a shard says its events' transactions, instead of giving them
       if (k > 0 && reports) send(c, { n: -1, text: "\0report" });
@@ -509,9 +630,10 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         if (m.t === "out") {
           const e = m.line < 0 ? null : entries[lineAt[m.line]];
           let data = Buffer.from(m.data);
-          if (k > 0 && m.fd === 1 && reports) {
+          if (m.fd === 2 && m.line === DUMP) return write(2, data); // (why a snapshot failed)
+          if (m.fd === 1) {
             // (lines "\0transaction <value>" and "\0applied 0|1": the line's
-            // event's, for copy 0)
+            // event's, for copy 0; "\0snapshot <state>": a snapshot's)
             const text = c.recv + data.toString("latin1");
             const cut = text.lastIndexOf("\n") + 1;
             c.recv = text.slice(cut);
@@ -519,13 +641,21 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
             for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
               if (l.startsWith("\0transaction ")) e?.txns.push(Buffer.from(l.slice("\0transaction ".length), "latin1").toString());
               else if (l.startsWith("\0applied ")) { if (e) e.applied = l.endsWith("1"); }
+              else if (l.startsWith("\0snapshot ")) {
+                const snap = c.snaps.shift();
+                const state = Buffer.from(l.slice("\0snapshot ".length), "latin1").toString();
+                if (state === "failed") snap.failed = true;
+                else snap.states[k] = state;
+                snap.got++;
+                saveSnapshots();
+              }
               else kept.push(l + "\n");
             }
             data = Buffer.from(kept.join(""), "latin1");
-            if (data.length === 0) return;
+            if (data.length === 0) { feed0(); pump(); return; }
           }
           const chunk = { fd: m.fd, data };
-          if (m.line < 0) { if (k === 0) startupOut.push({ data: chunk }); }
+          if (m.line < 0) { if (k === 0 && m.line === -1) startupOut.push({ data: chunk }); }
           else if (e && (e.owner === k || k === 0)) e.outs.push({ copy: k, seq: m.seq, data: chunk });
         } else if (m.t === "next") {
           c.got = m.got;
@@ -562,7 +692,31 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     const route = (line, journaled) => {
       const text = line.toString();
       if (text.trim() === ".snapshot") {
-        write(2, Buffer.from("run.mjs: .snapshot isn't supported with --shards: ignored\n"));
+        if (!journalFile) {
+          write(2, Buffer.from("run.mjs: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n"));
+          return;
+        }
+        const seq = journalFile.rotate();
+        if (seq === null) return;
+        const snap = {
+          seq,
+          router: {
+            n,
+            next: Object.fromEntries(Object.entries(next).map(([r, v]) => [r, String(v)])),
+            placed: Object.fromEntries(Object.entries(placed).map(([r, m]) => [r, [...m]])),
+          },
+          states: [],
+          got: 0,
+          failed: false,
+          lists: null,
+        };
+        snaps.push(snap);
+        entries.push({ snap });
+        for (const c of copies) c.snaps.push(snap);
+        for (const c of copies.slice(1)) send(c, { n: DUMP, text: "\0trydump" });
+        queue0.push({ msg: { n: DUMP, text: "\0trydump" } });
+        feed0();
+        pump();
         return;
       }
       if (line[0] === 0) {
@@ -679,12 +833,22 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     let journalFile = null;
     if (journal) {
       try {
-        journalFile = journalOpen(journal);
+        journalFile = journalOpen(journal, shards);
       } catch (e) {
         write(2, Buffer.from(`run.mjs: ${e.message}\n`));
         for (const c of copies) c.worker.terminate();
         resolve(3);
         return;
+      }
+      const snap = journalFile.snapshot;
+      if (snap) {
+        restored = snap.router;
+        n = restored.n;
+        for (const [r, v] of Object.entries(restored.next)) next[r] = BigInt(v);
+        for (const [r, m] of Object.entries(restored.placed)) placed[r] = new Map(m);
+        for (const c of copies.slice(1)) send(c, { n: -1, text: "\0restore " + snap.states[c.k] });
+        queue0.push({ msg: { n: -1, text: "\0restore " + snap.states[0] } });
+        feed0();
       }
       for (const l of journalFile.lines) route(l, true);
     }

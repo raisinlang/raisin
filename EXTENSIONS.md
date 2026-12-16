@@ -1780,8 +1780,27 @@ What differs from a run as one:
   a line with a root's part that it can't read: a syntax error (which one
   program would report as such), or what the router doesn't read (an
   escape such as `\x` in a string, bytes).
-- `.snapshot` isn't supported (it is ignored, with a message; the journal
-  is replayed whole), nor a journal with a snapshot.
+
+`--journal=FILE` journals each line as routed (with the key the router
+gave it), and `.snapshot` works as without shards ("Snapshots", above:
+segments FILE.<n>, then FILE.snapshot, the segments it holds removed;
+a crash leaves nothing that a restart doesn't sort out), with each copy's
+state: the router sends each copy `\0trydump` at the place of the
+`.snapshot` among its lines (copy 0's after the transactions of the lines
+before it), so the copies don't wait for each other, nor stop: each
+takes the time to print its state, and goes on. Once each has, the
+router writes FILE.snapshot: a first line `raisin shards snapshot 1
+<segment> <N>`, the router's state (as JSON: the lines counted, the keys
+given, which shard a key routed by another field went to, the merged
+relations), then each copy's state (as `\0dump` prints it). A restart
+restores each copy's state, and the router's, then replays the segments
+after it and FILE. It takes the same `--shards=N`, and a snapshot taken
+with N or without shards isn't restored with another (the message says
+how it was taken). A copy whose state can't be written (a `time` value,
+a proto message) says so, and goes on; the snapshot isn't written (its
+segments stay: the next takes them in). tests/partition.sh checks the
+state after one run, after a restart replaying the journal, after one
+from snapshots, and after a crash's leftovers.
 
 raisinserve's observers print a relation as each copy has it: the router
 prints instead the relation as one program would have it, every copy's
