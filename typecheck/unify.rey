@@ -311,6 +311,14 @@ def attach(st, v, p):
                 for i in range(len(p["args"])):
                     unify_report(st, p["args"][i], q["args"][i], p["ctx"])
                 return
+    if p["kind"] == "getitem" and p.get("key") == None and p["op"] == None:
+        # (indexed twice by keys not written out: a list's, a dict's or a
+        # string's elements are of one type)
+        for q in v["preds"]:
+            if q["kind"] == "getitem" and q.get("key") == None and q["op"] == None:
+                unify(st, p["args"][0], q["args"][0], p["ctx"])
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                return
     if p.get("key") != None:
         # an entry of a dict used as a record, read or assigned twice: one
         # type (and said once)
@@ -569,7 +577,34 @@ def flow_soft(st, t, entry, ctx):
         return
     flow(st, t, entry, ctx)
 
+def _plain_unknown(t):
+    """Is t (resolved) an unsolved variable of a type, not a literal's nor
+    a type parameter?"""
+    return t["k"] == "var" and t["kind"] == "type" and not t["rigid"] and t["lit"] == None and not t["num"]
+
+def _to_soft(st, a0, b0, ctx):
+    """If one of a0, b0 is an unknown and the other has a soft variable on
+    its way (a dict's entry), the unknown becomes that variable, so that it
+    is whatever the entry turns out to be (Any, if it does): returns True."""
+    sa = _last_soft(a0)
+    sb = _last_soft(b0)
+    if sa == None and sb == None:
+        return False
+    a = resolve(a0)
+    b = resolve(b0)
+    if a["k"] == "var" and b["k"] == "var" and a["id"] == b["id"]:
+        return True
+    if sb != None and _plain_unknown(a) and a["id"] != sb["id"] and lower(st, sb, a):
+        bind(st, a, sb, ctx)
+        return True
+    if sa != None and _plain_unknown(b) and b["id"] != sa["id"] and lower(st, sa, b):
+        bind(st, b, sa, ctx)
+        return True
+    return False
+
 def unify(st, a0, b0, ctx):
+    if _to_soft(st, a0, b0, ctx):
+        return None
     err = _unify(st, a0, b0, ctx)
     if err != None and _soften_failed(st, a0, b0, ctx):
         return None
@@ -1062,6 +1097,8 @@ def flow(st, actual, expected, ctx):
     """A value of type `actual` is used where `expected` is wanted: as
     unify, except that a T is fine where T | None is wanted, an int where a
     float is, and tuples are compared element by element."""
+    if _to_soft(st, actual, expected, ctx):
+        return None
     err = _flow(st, actual, expected, ctx)
     if err != None and _soften_failed(st, actual, expected, ctx):
         return None
@@ -2179,6 +2216,11 @@ def dict_field(st, d, name, level, ctx, value = None):
         vt = resolve(d["args"][1])
         if vt["k"] != "var" and not is_con(vt, "Any") and len([it for it in items if it["k"] == "f"]) == 0:
             bind(st, t, vt, ctx)  # (a dict used as a map, read by a key written out)
+        elif not is_con(vt, "Any"):
+            # (an entry of a type not known: the values together are Any)
+            sv = _last_soft(d["args"][1])
+            if sv != None:
+                soften(st, sv, vt, vt, ctx)
     bind(st, tail, row([field(lit(name), t, ctx), new_var(st, "row", tail["level"])]), ctx)
     return t, True
 

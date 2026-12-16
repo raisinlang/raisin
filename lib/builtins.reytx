@@ -1,4 +1,0 @@
-# Types for the type checker (EXTENSIONS.md, "Static types"): what it can't
-# infer of lib/builtins.rey. A code fragment (lib/dsl.rey's Code) is an
-# instruction (a tuple or a string) or a list of fragments.
-def forever_loop(body: Any) -> Any

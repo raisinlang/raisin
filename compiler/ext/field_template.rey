@@ -49,7 +49,7 @@ def _known_fields(s):
         return None
     if [a for a in v["args"] if a.get("template") != None]:
         return None  # (not yet expanded)
-    names = [a["name"] for a in v["args"] if not a["name"].startswith("%")]
+    names = [n for n in [a["name"] for a in v["args"]] if n != None and not n.startswith("%")]
     key = "id"
     if s.get("implicit_id", False) and key not in names:
         names.append(key)
@@ -63,7 +63,7 @@ def _has_templates(v):
             return True
     return False
 
-def _expand_scope(stmts, outer, errors, known, listed):
+def _expand_scope(stmts, outer, errors, known, listed = None):
     """outer: name -> its reactive definition, in an enclosing scope (the
     module's, for a component's body)."""
     defs = dict(outer)

@@ -74,12 +74,15 @@ load(
     "show",
     "soft_var",
     "rdict",
+    "rdict_fields",
+    "is_rdict",
 )
 load(
     "unify.rey",
     "add_pred",
     "view_add",
     "soft_from",
+    "dict_field",
     "attr_type",
     "binop_pred",
     "data_pred",
@@ -418,6 +421,9 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     bound = {}
     order = []
     collect_bound(stmts, bound, order)
+    tested = {}
+    if where != "":
+        _type_tested(stmts, tested)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         _implicit_transaction(stmts, scope, bound, order)
@@ -533,6 +539,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 t = T_ANY
         elif d != None:
             t = to_type(cv, d["type"])
+        elif name in tested:
+            t = T_ANY  # (asked its type: values of several types, _type_tested)
         else:
             t = _fresh(st, fc)
             if info["none"] or _widened(st, fc, pos):
@@ -540,7 +548,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             if name in ann_defs:
                 report(st, {"file": cv["file"], "pos": ann_defs[name]["pos"], "role": None},
                        "'" + name + "' is not (only) a function in " + mod["path"] + ": declare it as `" + name + ": type`")
-        vb = {"kind": "var", "type": t, "pos": pos, "declared": d != None}
+        vb = {"kind": "var", "type": t, "pos": pos, "declared": d != None or name in tested}
         if lam != None and (d == None or scheme):
             vb["lambda"] = lam["pos"]
             vb["scheme"] = scheme
@@ -628,6 +636,24 @@ def finish_scope(st, scope):
             infer_def(st, b)
 
 # ---------------------------------------------------------------- defs
+
+def _type_tested(x, out):
+    """The names that the AST x asks the type of, type(name): into out.
+    A def's parameter that it does is Any: the def takes values of several
+    types, and tells them apart (a walk over any value, `if type(x) ==
+    "dict": ... elif type(x) == "list": ...`)."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"].get("id") == "type" and len(x["args"]) == 1:
+            a = x["args"][0]["value"]
+            if a.get("kind") == "name":
+                out[a["id"]] = True
+        for k, v in x.items():
+            if k != "pos":
+                _type_tested(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _type_tested(v, out)
 
 def _returns(stmts, out):
     """out["value"]: some `return <expr>` (not the literal None);
@@ -785,7 +811,9 @@ def infer_def(st, b):
             if v["k"] == "var" and v["id"] in memo:
                 cv["tvars"][tname] = {"kind": tv["kind"], "val": memo[v["id"]]}
     else:
-        params = [param(p[0], new_var(st, "type", level), p[2], p[1], p[3]) for p in nps]
+        tested = {}
+        _type_tested(node["body"], tested)
+        params = [param(p[0], (T_ANY if p[0] in tested else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
     for i, p in enumerate(params):
         pnode = nps[i][4]
         if pnode["default"] != None:
@@ -1004,9 +1032,39 @@ def _some_any(a):
     """Any a, but not None (ANY_SOME, made from what a is: any_of)."""
     return any_of(a["of"], some = True, at = a.get("at")) if "of" in a else ANY_SOME
 
+def entry_path(e):
+    """If e is an entry of a variable by a string key written out (x["k"]),
+    the key its narrowing is kept under, else None."""
+    if e["kind"] != "index" or e["x"]["kind"] != "name" or e["i"]["kind"] != "string":
+        return None
+    return e["x"]["id"] + "[" + repr(e["i"]["val"]) + "]"
+
+def _narrowable_entry(st, fc, e):
+    """If e is an entry, x["k"], of a dict used as a record whose entry k
+    is optional: (its key, its type without None), else (None, None). (A
+    test narrows it as a variable's, until x, or x["k"], is assigned; not
+    until a call that might change x: as TypeScript's.)"""
+    key = entry_path(e)
+    if key == None or key in fc["narrow"]:
+        return None, None
+    b = _find(fc["scope"], e["x"]["id"])
+    if b == None or b["kind"] != "var":
+        return None, None
+    h = resolve(fc["narrow"].get(e["x"]["id"]) or b["type"])
+    if not (h["k"] == "con" and h["name"] == "dict" and len(h["args"]) == 3):
+        return None, None
+    for it in rdict_fields(h):
+        l = resolve_label(it["label"])
+        if l["k"] == "lit" and l["name"] == e["i"]["val"]:
+            t = _strip_opt(it["type"])
+            return (key, t) if t != None else (None, None)
+    return None, None
+
 def _narrowable(st, fc, e):
     """If e is a variable whose type is optional: (name, its type without
-    None), else (None, None)."""
+    None), else (None, None). (Or an entry of one: _narrowable_entry.)"""
+    if e["kind"] == "index":
+        return _narrowable_entry(st, fc, e)
     if e["kind"] != "name" or e["id"] in ["None", "True", "False"]:
         return None, None
     if e["id"] in fc["narrow"]:
@@ -1095,7 +1153,7 @@ def _test_facts(st, fc, e):
 
 def _cond_narrow(st, fc, e):
     k = e["kind"]
-    if k == "name":
+    if k == "name" or k == "index":
         name, t = _narrowable(st, fc, e)
         return ({name: t}, {}) if name != None else ({}, {})
     if k == "unop" and e["op"] == "not":
@@ -1187,6 +1245,8 @@ def _forget(fc, stmts):
 def _forget_name(fc, n):
     if n in fc["narrow"]:
         fc["narrow"].pop(n)
+    for k in [k for k in fc["narrow"].keys() if k.startswith(n + "[")]:
+        fc["narrow"].pop(k)  # (its entries: entry_path)
     for k in [k for k in fc["narrow"].keys() if k.startswith("#") and mentions(k, n)]:
         fc["narrow"].pop(k)
 
@@ -2101,6 +2161,9 @@ def assign_target(st, fc, target, t, what, value = None):
         ct = infer_expr(st, fc, target["x"])
         kt = infer_expr(st, fc, target["i"])
         ctx = _ctx(fc, pos, "item assignment")
+        key = entry_path(target)
+        if key != None and key in fc["narrow"]:
+            fc["narrow"].pop(key)
         if st["contagious"]:
             t = _widen_elements(st, ct, t)
             if fc["def"] != None:
@@ -2677,6 +2740,9 @@ def infer_expr(st, fc, e):
         _unfired_read(st, fc, e["x"])
         ct = infer_expr(st, fc, e["x"])
         it = infer_expr(st, fc, e["i"])
+        key = entry_path(e)
+        if key != None and key in fc["narrow"]:
+            return fc["narrow"][key]  # (an entry tested: _narrowable_entry)
         h = resolve(ct)
         if is_con(h, "tuple") and e["i"]["kind"] == "int":
             n = len(h["args"])
@@ -3383,6 +3449,22 @@ def infer_call(st, fc, e):
             if t != None:
                 return t
         npos = len([a for a in e["args"] if a["name"] == None and a["star"] == ""])
+        if name == "get" and npos == len(e["args"]) and npos in (1, 2) and e["args"][0]["value"]["kind"] == "string":
+            # d.get("k"), d.get("k", default) of a dict used as a record: its
+            # entry, or None (or the default)
+            h = head(st, rt)
+            if h["k"] == "var" and not h["rigid"] and not st["contagious"]:
+                unify(st, h, pattern(st, "dict", h["level"]), _ctx(fc, f["pos"], ".get is used here"))
+                h = resolve(h)
+            if is_rdict(h):
+                kt = infer_expr(st, fc, e["args"][0]["value"])
+                ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
+                flow_report(st, kt, h["args"][0], ctx)
+                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx)[0]
+                if npos == 1:
+                    return mk_opt(et)
+                dt = infer_expr(st, fc, e["args"][1]["value"])
+                return join(st, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
         if name in ["get", "pop"] and npos == 2 and len(e["args"]) == 2:
             h = head(st, rt)
             if h["k"] == "var" and not h["rigid"] and name == "get":
