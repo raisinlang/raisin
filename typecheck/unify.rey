@@ -48,6 +48,8 @@ load(
     "row",
     "show",
     "show_label",
+    "soft_var",
+    "is_rdict",
 )
 load("../compiler/spell.rey", "nearest")
 load("proto.rey", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
@@ -163,6 +165,19 @@ def lower(st, t, v):
     """Before v is solved to t: every variable of t now lives at least as
     long as v (levels), and v must not be among them (the occurs check;
     returns False if it is)."""
+    for _ in range(1 << 30):
+        # a soft variable on the way (a dict's entry): where the type would
+        # contain itself through it (a tree of dicts whose entries hold
+        # such dicts), it is Any there instead
+        if t["k"] != "var" or t["ref"] == None:
+            break
+        if t.get("soft", False):
+            if t["id"] == v["id"]:
+                return False
+            if not lower(st, t["ref"], v):
+                t["ref"] = _soft_any(st, t["ref"], t["ref"], t.get("at"))
+            return True
+        t = t["ref"]
     t = resolve(t) if t["k"] != "row" else t
     k = t["k"]
     if k == "var":
@@ -296,6 +311,14 @@ def attach(st, v, p):
                 for i in range(len(p["args"])):
                     unify_report(st, p["args"][i], q["args"][i], p["ctx"])
                 return
+    if p.get("key") != None:
+        # an entry of a dict used as a record, read or assigned twice: one
+        # type (and said once)
+        for q in v["preds"]:
+            if q.get("key") == p["key"] and q["kind"] in ("getitem", "setitem"):
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                if q["kind"] == p["kind"]:
+                    return
     if p["kind"] == "notnone" and _excludes_none(v):
         return
     if p["kind"] == "nonefree" and len([q for q in v["preds"] if q["kind"] == "among"]) > 0:
@@ -473,7 +496,86 @@ def _is_num(t):
 
 # ---------------------------------------------------------------- unification
 
+def _first_soft(t):
+    """The first soft variable on t's way to what it stands for, or None."""
+    for _ in range(1 << 30):
+        if t["k"] != "var":
+            return None
+        if t.get("soft", False):
+            return t
+        if t["ref"] == None:
+            return None
+        t = t["ref"]
+    return None
+
+def _soft_any(st, a, b, ctx):
+    """What a soft variable becomes where it would be both a and b: Any,
+    which with contagious None may be None only if one of them may be."""
+    for t in [a, b]:
+        r = resolve(t)
+        if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
+            return con("Any", [], ctx)
+    return dict(ANY_SOME, at = ctx)
+
+def soften(st, v, a, b, ctx):
+    """Make soft variable v, which can't be both a and b, Any."""
+    t = _soft_any(st, a, b, ctx)
+    if v["ref"] == None:
+        bind(st, v, t, ctx)
+    else:
+        v["ref"] = t
+
+def _last_soft(t):
+    """The last soft variable on t's way to what it stands for, or None:
+    the one that the records sharing an entry share."""
+    out = None
+    for _ in range(1 << 30):
+        if t["k"] != "var":
+            break
+        if t.get("soft", False):
+            out = t
+        if t["ref"] == None:
+            break
+        t = t["ref"]
+    return out
+
+def _soften_failed(st, a0, b0, ctx):
+    """a0 and b0 failed to unify (or flow): if a soft variable is on the way
+    of either, it is Any (both, if both have one), and the failure is
+    forgiven: returns True."""
+    sa = _last_soft(a0)
+    sb = _last_soft(b0)
+    if sa == None and sb == None:
+        return False
+    for v in [sa, sb]:
+        if v != None:
+            soften(st, v, a0, b0, ctx)
+    return True
+
+def soft_from(st, level, t, ctx):
+    """A soft variable for an entry of a dict that a value of type t is
+    stored in. A t not known yet (a parameter's type) isn't tied to the
+    entry: it flows into it once known (constraint flows), so that the
+    entry may become Any without changing what t is."""
+    v = soft_var(st, level)
+    flow_soft(st, t, v, ctx)
+    return v
+
+def flow_soft(st, t, entry, ctx):
+    """A value of type t is stored in a dict's entry (a soft type)."""
+    r = resolve(t)
+    if r["k"] == "var" and not r["rigid"] and r["lit"] == None and not r["num"] and r["kind"] == "type":
+        attach(st, r, {"kind": "flows", "subj": r, "args": [entry], "op": None, "ctx": ctx})
+        return
+    flow(st, t, entry, ctx)
+
 def unify(st, a0, b0, ctx):
+    err = _unify(st, a0, b0, ctx)
+    if err != None and _soften_failed(st, a0, b0, ctx):
+        return None
+    return err
+
+def _unify(st, a0, b0, ctx):
     a = resolve(a0)
     b = resolve(b0)
     ak = a["k"]
@@ -510,6 +612,13 @@ def unify(st, a0, b0, ctx):
         bn = b["name"]
         if an == bn and len(a["args"]) == len(b["args"]):
             for i in range(len(a["args"])):
+                err = unify(st, a["args"][i], b["args"][i], ctx)
+                if err != None:
+                    return err
+            return None
+        if an == "dict" and bn == "dict":
+            # (a dict used as a record, and one that isn't: as dicts)
+            for i in range(2):
                 err = unify(st, a["args"][i], b["args"][i], ctx)
                 if err != None:
                     return err
@@ -953,6 +1062,12 @@ def flow(st, actual, expected, ctx):
     """A value of type `actual` is used where `expected` is wanted: as
     unify, except that a T is fine where T | None is wanted, an int where a
     float is, and tuples are compared element by element."""
+    err = _flow(st, actual, expected, ctx)
+    if err != None and _soften_failed(st, actual, expected, ctx):
+        return None
+    return err
+
+def _flow(st, actual, expected, ctx):
     a = resolve(actual)
     e = resolve(expected)
     if maybe_any(st, a) and not is_con(e, "opt") and not is_con(e, "None") and not maybe_any(st, e):
@@ -1430,6 +1545,10 @@ def dispatch(st, s, p, ctx):
     pctx = p["ctx"]
     name = s["name"] if s["k"] == "con" else s["k"]
     args = p["args"]
+    if k == "flows":
+        # (a value stored in a dict's entry, now known: soft_from)
+        flow(st, s, args[0], pctx)
+        return
     if k == "data":
         _data(st, s, p, ctx)
         return
@@ -1515,6 +1634,10 @@ def dispatch(st, s, p, ctx):
                 for x in s["args"]:
                     if flow(st, x, args[1], pctx) != None:
                         break
+        elif name == "dict" and p.get("key") != None and len(s["args"]) == 3:
+            # a dict used as a record, read by a key written out: its entry
+            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
+            _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
         elif name == "dict" or name == MAP:
             _check(st, p, ctx, args[0], s["args"][0], "dict key" if name == "dict" else "map key", True)
             _check(st, p, ctx, s["args"][1], args[1], None, True)
@@ -1535,6 +1658,13 @@ def dispatch(st, s, p, ctx):
         if name == "list":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             _check(st, p, ctx, args[1], s["args"][0], "list element", True)
+        elif name == "dict" and p.get("key") != None and len(s["args"]) == 3:
+            # a dict used as a record, by a key written out: its entry
+            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
+            ft, added = dict_field(st, s, p["key"], _level_of(args[1]), pctx, args[1])
+            if not added:
+                flow_soft(st, args[1], ft, pctx)
+            view_add(st, s["args"][1], args[1], pctx)
         elif name == "dict":
             _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
             _check(st, p, ctx, args[1], s["args"][1], "dict value", True)
@@ -2021,8 +2151,71 @@ def pattern(st, name, level):
     if name == "list" or name == "set":
         return con(name, [new_var(st, "type", level)])
     if name == "dict":
-        return con(name, [new_var(st, "type", level), new_var(st, "type", level)])
+        return con(name, [new_var(st, "type", level), soft_var(st, level), rec(row([new_var(st, "row", level)]))])
     return con(name)
+
+def dict_field(st, d, name, level, ctx, value = None):
+    """The type of entry `name` (a string key written out) of d, a dict
+    used as a record. One it isn't known to have yet is added to its row:
+    of type `value` if given (it is being assigned), else of what the
+    dict's values are if it has no such entries yet (a dict of ints read by
+    a key written out), else of a type to be found. Returns (type, added)."""
+    r = resolve(d["args"][2])
+    items = flatten(r["row"]) if r["k"] == "rec" else []
+    tail = None
+    for it in items:
+        if it["k"] == "f":
+            l = resolve_label(it["label"])
+            if l["k"] == "lit" and l["name"] == name:
+                return it["type"], False
+        elif it["k"] == "var" and not it["rigid"]:
+            tail = it
+    if tail == None:
+        return d["args"][1], False  # (not open: what the dict's values are)
+    if value != None:
+        t = soft_from(st, tail["level"], value, ctx)
+    else:
+        t = soft_var(st, tail["level"])
+        vt = resolve(d["args"][1])
+        if vt["k"] != "var" and not is_con(vt, "Any") and len([it for it in items if it["k"] == "f"]) == 0:
+            bind(st, t, vt, ctx)  # (a dict used as a map, read by a key written out)
+    bind(st, tail, row([field(lit(name), t, ctx), new_var(st, "row", tail["level"])]), ctx)
+    return t, True
+
+def ground(t):
+    """Does t have no unknown in it?"""
+    t = resolve(t) if t["k"] != "row" else t
+    k = t["k"]
+    if k == "var":
+        return t["lit"] != None or t["num"]
+    if k == "con":
+        return len([a for a in t["args"] if not ground(a)]) == 0
+    if k == "fn":
+        return len([p for p in t["params"] if not ground(p["type"])]) == 0 and ground(t["ret"])
+    if k == "rec":
+        return ground(t["row"])
+    if k == "row":
+        for it in flatten(t):
+            if it["k"] == "var" or not ground(it["type"]):
+                return False
+    return True
+
+def view_add(st, vt, t, ctx):
+    """A value of type t is stored in a dict whose values are of type vt
+    (soft) under a key written out: vt is t too if it can be (a dict of
+    ints), else Any (a record, whose entries differ). A t not known yet
+    makes it Any: its entries are kept apart."""
+    sv = _first_soft(vt)
+    if sv == None:
+        flow(st, t, vt, ctx)
+        return
+    r = resolve(vt)
+    if is_con(r, "Any"):
+        return
+    if not ground(t):
+        soften(st, sv, t, t, ctx)
+        return
+    unify(st, vt, t, ctx)
 
 def method_type(st, s, tyname, name, ctx, level):
     """The type of s.name for the builtin method `name` of type tyname: the
@@ -2270,6 +2463,8 @@ def _inst(st, t, level, memo):
             return v
         v = new_var(st, t["kind"], level)
         v["name"] = t["name"]
+        if t.get("soft", False):
+            v["soft"] = True
         memo[t["id"]] = v
         for p in t["preds"]:
             q = dict(p)
@@ -2287,7 +2482,7 @@ def _inst(st, t, level, memo):
     if k == "con":
         if not t["args"]:
             return t
-        return con(t["name"], [_inst(st, resolve(a), level, memo) for a in t["args"]], t["at"])
+        return con(t["name"], [_inst_soft(st, a, level, memo) for a in t["args"]], t["at"])
     if k == "fn":
         ps = []
         for p in t["params"]:
@@ -2304,10 +2499,23 @@ def _inst(st, t, level, memo):
         items = []
         for it in flatten(t["row"]):
             if it["k"] == "f":
-                items.append(field(_inst(st, resolve_label(it["label"]), level, memo), _inst(st, resolve(it["type"]), level, memo), it.get("at")))
+                items.append(field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at")))
             else:
                 items.append(_inst(st, it, level, memo))
         return rec(row(items), t["at"])
     if k == "lab":
         return lab(_inst(st, resolve_label(t["label"]), level, memo), t.get("at"))
     return t
+
+def _inst_soft(st, t, level, memo):
+    """_inst of t, where a soft variable on t's way stays one (a dict's
+    entry: in each use of a def that makes the dict, it may become Any)."""
+    sv = _first_soft(t)
+    if sv == None or sv["ref"] == None:
+        return _inst(st, resolve(t), level, memo)
+    r = resolve(t)
+    if not _has_generic(r):
+        return t
+    out = soft_var(st, level)
+    out["ref"] = _inst(st, r, level, memo)
+    return out

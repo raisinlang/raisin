@@ -155,13 +155,14 @@ def byte_char(c):
 
 def unquote(st, quoted, raw, is_bytes, triple, line, col):
     """The value of a string literal's text between its quotes (as
-    starlark-go's unquote): a string, or for bytes a list of byte values.
-    Errors are reported at (line, col), the opening quote."""
+    starlark-go's unquote): (the string, []), or for bytes ("", the list of
+    byte values). Errors are reported at (line, col), the opening quote."""
     if raw or "\\" not in quoted:
         if is_bytes:
-            return list(bytes(quoted).elems())
-        return quoted
-    out = []  # strings, and byte values (ints) from escapes in bytes literals
+            return "", list(bytes(quoted).elems())
+        return quoted, []
+    out = []  # the string's parts
+    b = []  # for bytes, the byte values
     n = len(quoted)
     i = 0
     for _ in range(n + 1):
@@ -169,10 +170,10 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
             break
         k = quoted.find("\\", i)
         if k < 0:
-            out.append(quoted[i:])
+            _piece(out, b, is_bytes, quoted[i:])
             break
         if k > i:
-            out.append(quoted[i:k])
+            _piece(out, b, is_bytes, quoted[i:k])
         rest = quoted[k:]
         if k + 1 >= n:
             lex_error(st, "truncated escape sequence \\", line, col)
@@ -181,7 +182,7 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
         if e == "\n":  # line continuation
             i = k + 2
         elif simple != None:
-            out.append(simple)
+            _piece(out, b, is_bytes, simple)
             i = k + 2
         elif e >= "0" and e <= "7":
             v = int(e)
@@ -198,7 +199,7 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
                 o = "%o" % v
                 lex_error(st, "invalid escape sequence \\" + "0" * (3 - len(o)) + o, line, col)
             if is_bytes:
-                out.append(v)
+                b.append(v)
             else:
                 out.append(chr(v))
             i = j
@@ -212,7 +213,7 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
                 h = hex_text(v, True, 4)
                 lex_error(st, "non-ASCII hex escape " + rest[:4] + " (use \\u" + h + " for the UTF-8 encoding of U+" + h + ")", line, col)
             if is_bytes:
-                out.append(v)
+                b.append(v)
             else:
                 out.append(chr(v))
             i = k + 4
@@ -227,19 +228,19 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
                 lex_error(st, "code point out of range: " + rest[:sz] + " (max \\U" + hex_text(v, False, 8) + ")", line, col)
             if v >= 0xd800 and v < 0xe000:
                 lex_error(st, "invalid Unicode code point U+" + hex_text(v, True, 4), line, col)
-            out.append(chr(v))
+            _piece(out, b, is_bytes, chr(v))
             i = k + sz
         else:
             lex_error(st, "invalid escape sequence \\" + byte_char(e), line, col)
-    if not is_bytes:
-        return "".join(out)
-    b = []
-    for x in out:
-        if type(x) == "int":
-            b.append(x)
-        else:
-            b.extend(list(bytes(x).elems()))
-    return b
+    return "".join(out), b
+
+def _piece(out, b, is_bytes, s):
+    """Part s of a string literal's value: into out, or for bytes, its
+    bytes into b."""
+    if is_bytes:
+        b.extend(list(bytes(s).elems()))
+    else:
+        out.append(s)
 
 def scan_string(st, start, raw, is_bytes, line, col):
     """A string literal whose opening quote is at the scanner (its prefix,
@@ -293,8 +294,11 @@ def scan_string(st, start, raw, is_bytes, line, col):
     st["line"] = ln
     st["col"] = c0
     quoted = src[body:i - (3 if triple else 1)]
-    val = unquote(st, quoted, raw, is_bytes, triple, qline, qcol)
-    emit(st, "bytes" if is_bytes else "string", val, line, col)
+    text, b = unquote(st, quoted, raw, is_bytes, triple, qline, qcol)
+    if is_bytes:
+        emit(st, "bytes", b, line, col)
+    else:
+        emit(st, "string", text, line, col)
 
 # ---------------------------------------------------------------- numbers
 
