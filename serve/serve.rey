@@ -13,11 +13,16 @@
 #   send(line)      write a line to the program's standard input
 #   recv()          the program's next line of output, or None at its end
 #
-# The program is run by node host/run.mjs, unchanged but for observers
-# added at its end (in a copy, <name>.serve.rey next to it), which print
-# each reactive variable when it changes:
+# The program is run by node host/run.mjs --changes (on a copy,
+# <name>.serve.rey next to it, with what _list_template_fields lists), which
+# prints the change feed (EXTENSIONS.md, "The change feed") among the
+# program's own lines: what each update changes, a line each,
 #
-#   print("%serve", "order", repr(order))
+#   %order = [struct(id = 1, ...)]     a value (all of a relation's, at startup)
+#   %order + struct(id = 2, ...)       a member added or changed
+#   %order - 2                         a member removed (by its id)
+#
+# and the program's own lines that start with `%` with another before it.
 #
 # A POST to /<x> becomes a line of the program's standard input, `x :
 # struct(...)` (or `x : value`), followed by `.echo %serve sync <n>`,
@@ -250,8 +255,8 @@ def analyze(src, filename, forms = {}):
                      "doc": "What the forms of %s send." % ", ".join(sorted({f: True for f, _ in t["forms"]}.keys()))}
         out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
     if TRANSACTION not in defs:
-        # (implicit: raisin gives it its value after each event; serve's own
-        # observer reads it. Not posted to, and not what pages see: theirs
+        # (implicit: raisin gives it its value after each event; the
+        # program's copy reads it (start). Not posted to, and not what pages see: theirs
         # is their request's, _transaction)
         used = []
         _reads(stmts, {TRANSACTION: True}, used)
@@ -345,11 +350,13 @@ def start(config):
         src += "\n"
     if SYNC not in reactives:
         src += "%s : \"\"\n" % SYNC
-    for name in reactives:
-        src += "print(\"%%serve\", \"%s\", repr(%s))\n" % (name, name)
+    if reactives[TRANSACTION].get("transaction", False):
+        # (what makes transaction implicit, given its value after each
+        # event, when nothing in the program reads it: serve does)
+        src += "_serve_transaction : transaction\n"
     copy = (path[:-len(".rey")] if path.endswith(".rey") else path) + ".serve.rey"
     write_file(copy, src)
-    spawn(config["run"] + [copy])
+    spawn(config["run"] + ["--changes", copy])
     server = {
         "reactives": reactives,
         "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
@@ -406,20 +413,36 @@ def _exchange(server, lines):
         line = recv()
         if line == None:
             fail("the program has stopped")
-        if not line.startswith(MARK):
+        if line.startswith(MARK + "sync "):
+            if line[len(MARK + "sync "):] == seq:
+                break
+            continue
+        if not line.startswith("%") or line.startswith("%%"):
+            line = line[1:] if line.startswith("%") else line
             log.append(line)
             print(line)
             continue
-        name, _, text = line[len(MARK):].partition(" ")
-        if name == "sync":
-            if text == seq:
-                break
-            continue
+        name, _, text = line[1:].partition(" ")
+        if name not in server["reactives"]:
+            continue  # (the copy's own: _serve_transaction, _serve_sync)
+        op, _, text = text.partition(" ")
         x = _literal(parse_file(text + "\n", "<" + name + ">")[0]["x"])
-        server["values"][name] = x[0] if x != None else text  # (not data: its repr)
+        v = x[0] if x != None else text  # (not data: its repr)
+        if op == "=":
+            server["values"][name] = v
+        else:
+            # a member of a relation, by its id: changed (it moves to the
+            # end, as in the program's list) or removed
+            key = _id(v) if op == "+" else v
+            old = server["values"][name] if type(server["values"][name]) == "list" else []
+            server["values"][name] = [m for m in old if _id(m) != key] + ([v] if op == "+" else [])
         changed[name] = True
     server["changed"].update(changed)
     return changed, log
+
+def _id(m):
+    """A member's id (a struct is a dict here), or None."""
+    return m.get("id") if type(m) == "dict" else None
 
 def tick(server):
     """Called every few milliseconds (by host/serve/main.go): if the
@@ -834,11 +857,11 @@ def _post(server, req, name, me = None):
                     answer[TRANSACTION] = _jsonable(_transaction(server, me))
                 return _json(200, answer)
             headers = {"Location": _next(req, server, name)}
-            said = [l for l in log if l.strip() != ""]
+            said = _said(server, changed)
             if _back(req).startswith("/admin"):  # (the admin's own message first)
                 said = [admin_said] + said
             cookies = []
-            if said:  # (what the program printed: the next page's messages)
+            if said:  # (what the program said: the next page's messages)
                 cookies.append("%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said))))
             txn = _transaction(server, me) if server.get("transaction", False) else None
             if txn != None and _transaction_cookie(txn) != None:  # (and what the POST did: the next page's transaction)
@@ -854,7 +877,7 @@ def _post(server, req, name, me = None):
         for n in failed:  # (the field that would have been None: mark it, if the form has it)
             m = server["values"][n][-1] if server["values"][n] else None
             f = m.get("field", "") if type(m) == "dict" else ""
-            if why == NOT_APPLIED and f != "" and n.endswith("_error"):  # (and say which, when nothing else does)
+            if (why == NOT_APPLIED or why.startswith("update not applied: ")) and f != "" and n.endswith("_error"):  # (and say which, when nothing else does)
                 why = "%s.%s would be None" % (n[:-len("_error")], f)
             if f in form and f not in invalid:
                 invalid.append(f)
@@ -915,6 +938,18 @@ def _transaction_cookie(txn):
 
 SESSION = "session"  # the cookie
 MESSAGES = "messages"  # the cookie of what the program said to a POST, for the next page
+MESSAGE = "message"  # the variable that says it (_said)
+
+def _said(server, changed):
+    """What the program says to an update that worked, for the next page's
+    messages: the new value of its variable `message` (a string, or a list
+    of them), if the update changed it."""
+    r = server["reactives"].get(MESSAGE)
+    if r == None or r["relation"] or MESSAGE not in changed:
+        return []
+    v = server["values"].get(MESSAGE)
+    lines = v if type(v) == "list" else [v]
+    return [l for l in lines if type(l) == "string" and l.strip() != ""]
 
 def _session(name):
     """The Set-Cookie of a session of user name (signed: sign()). Lax: a
@@ -1861,7 +1896,7 @@ def _admin_post(server, req, me):
             if not failed and not [l for l in log if l.startswith("<stdin>:")]:
                 _record(server, {"time": req["time"], "user": (me or {}).get("name", ""), "action": "changed", "name": name, "id": None,
                                  "label": name, "change": "Changed %s." % name if before != server["values"][name] else "No change.", "via": "admin"})
-                said = [l for l in log if l.strip() != ""]
+                said = _said(server, changed)
                 return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
             wrong = _program_error(log)
         else:

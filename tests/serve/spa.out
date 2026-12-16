@@ -295,7 +295,7 @@ HTTP/1.1 200 OK
     <li><a href="/admin/alarm">alarm</a></li>
     <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
     <li><a href="/admin/days">days</a></li>
-    <li><a href="/admin/said">said</a></li>
+    <li><a href="/admin/message">message</a></li>
     <li><a href="/admin/slots">slots</a></li>
     <li><a href="/admin/time">time</a></li>
   </ul></section>

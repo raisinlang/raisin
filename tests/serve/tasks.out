@@ -294,8 +294,8 @@ HTTP/1.1 200 OK
         <tr><th scope="row"><a href="/admin/admins">admins</a></th><td class="value"><code class="literal">[&quot;alice&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/admins">Change</a></td></tr>
         <tr><th scope="row"><a href="/admin/anonymous_posts">anonymous_posts</a></th><td class="value"><code class="literal">[&quot;user&quot;]</code></td><td class="kind">source</td><td><a class="changelink" href="/admin/anonymous_posts">Change</a></td></tr>
         <tr><th scope="row"><a href="/admin/board">board</a></th><td class="value">1 items</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/board">View</a></td></tr>
+        <tr><th scope="row"><a href="/admin/message">message</a></th><td class="value">Saved “Write docs”</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/message">View</a></td></tr>
         <tr><th scope="row"><a href="/admin/open_count">open_count</a></th><td class="value">0</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/open_count">View</a></td></tr>
-        <tr><th scope="row"><a href="/admin/said">said</a></th><td class="value">Saved “Write docs”</td><td class="kind">computed</td><td><a class="viewlink" href="/admin/said">View</a></td></tr>
       </tbody>
     </table>
   </section>
@@ -349,8 +349,8 @@ HTTP/1.1 200 OK
     <li><a href="/admin/admins">admins</a></li>
     <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
     <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/message">message</a></li>
     <li><a href="/admin/open_count">open_count</a></li>
-    <li><a href="/admin/said">said</a></li>
   </ul></section>
 </nav>
 <main id="content">
@@ -441,8 +441,8 @@ HTTP/1.1 200 OK
     <li><a href="/admin/admins">admins</a></li>
     <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
     <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/message">message</a></li>
     <li><a href="/admin/open_count">open_count</a></li>
-    <li><a href="/admin/said">said</a></li>
   </ul></section>
 </nav>
 <main id="content">
@@ -504,8 +504,8 @@ HTTP/1.1 422 Unprocessable Entity
     <li><a href="/admin/admins">admins</a></li>
     <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
     <li><a href="/admin/board">board</a></li>
+    <li><a href="/admin/message">message</a></li>
     <li><a href="/admin/open_count">open_count</a></li>
-    <li><a href="/admin/said">said</a></li>
   </ul></section>
 </nav>
 <main id="content">

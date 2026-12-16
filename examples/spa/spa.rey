@@ -209,6 +209,5 @@ def agenda_of(now, appointments):
 
 agenda : agenda_of(time, [a for a in appointment])
 
-# What the program says to a booking: shown on the page after it.
-said on appointment_request: "Terrific! You are scheduled for " + appointment.arrival + " PM on " + appointment.day + "!"
-print(said)
+# What the program says to a booking (`message`): shown on the page after it.
+message on appointment_request: "Terrific! You are scheduled for " + appointment.arrival + " PM on " + appointment.day + "!"
