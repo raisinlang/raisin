@@ -1202,7 +1202,7 @@ def gen_user_call(mc, fc, fdef, e, builtin = ""):
 def const_str(s):
     """A constant expression building string s (for global initializers)."""
     b = utf8(s)
-    return seq(i32(0), seq_of([i32(x) for x in b]), Im("array.new_fixed", ("U8",), (len(b),)), I("struct.new", "Str"))
+    return seq(i32(0), seq_of([i32(x) for x in b]), Im("array.new_fixed", "U8", len(b)), I("struct.new", "Str"))
 
 def add_sig(mc, gname, display, shape, kind = 0, recv = 0):
     """Global gname: the $Sig of a function. kind: 0 for Starlark functions,
@@ -1211,7 +1211,7 @@ def add_sig(mc, gname, display, shape, kind = 0, recv = 0):
     add_global(mc["m"], gname, ref("Sig"), False, seq(
         const_str(display),
         seq_of(names),
-        Im("array.new_fixed", ("Vals",), (len(names),)),
+        Im("array.new_fixed", "Vals", len(names)),
         i32(shape["npos"]),
         i32(shape["varargs"]),
         i32(shape["nkw"]),

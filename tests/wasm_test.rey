@@ -1,6 +1,6 @@
 # Unit tests for lib/wasm.rey. Run: bin/raisinhost --recursion tests/wasm_test.rey
 
-load("../lib/wasm.rey", "EQREF", "I32", "I8", "add_func", "add_type", "array_type", "encode", "instructions", "new_module", "ref", "sleb", "struct_type", "uleb")
+load("../lib/wasm.rey", "EQREF", "I32", "I8", "NO_TYPE", "add_func", "add_type", "array_type", "encode", "instructions", "new_module", "ref", "sleb", "struct_type", "uleb")
 load("../lib/dsl.rey", "I", "In", "seq")
 
 failures = []
@@ -26,7 +26,7 @@ check_eq("sleb(i64 min)", sleb(-(1 << 63)), [0x80] * 9 + [0x7f])
 check_eq(
     "instructions",
     instructions(seq(I("a"), seq(In("b", 1), seq(I("c")), seq()), I("d", "x"))),
-    [("a", (), (), ()), ("b", (), (1,), ()), ("c", (), (), ()), ("d", ("x",), (), ())],
+    [("a", "", "", 0, NO_TYPE, NO_TYPE), ("b", "", "", 1, NO_TYPE, NO_TYPE), ("c", "", "", 0, NO_TYPE, NO_TYPE), ("d", "x", "", 0, NO_TYPE, NO_TYPE)],
 )
 
 # The smallest useful module: () -> i32 returning 42. Bytes checked by hand

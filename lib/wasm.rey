@@ -2,14 +2,13 @@
 #
 # Code is a FRAGMENT: a function that appends instructions, in order, to
 # the list it is given. lib/dsl.rey makes them (I, In, seq, get, call, ...).
-# An instruction is a tuple of one shape, (op, names, numbers, types): the
-# opcode name, then its immediates that are names, those that are numbers,
-# and those that are value types, each a tuple, in order:
+# An instruction is a tuple of one shape, (op, a, b, n, t, u): the opcode
+# name, then its immediates: names in a and b ("": none), a number in n,
+# value types in t and u (NO_TYPE: none). For example (with lib/dsl.rey's
+# constructors):
 #
-#     ("i32.const", (), (42,), ())     ("local.get", ("n",), (), ())
-#     ("struct.get", ("List", "len"), (), ())
-#     ("ref.test", (), (), (ref("Str"),))
-#     ("block", ("exit",), (), ())  ...  ("br", ("exit",), (), ())
+#     In("i32.const", 42)   I("local.get", "n")   I("struct.get", "List", "len")
+#     Iref("ref.test", ref("Str"))   Ib("block", None, "exit") ... I("br", "exit")
 #
 # Everything is referred to by NAME and resolved at encode time: locals,
 # functions, globals, types, struct fields, data segments, and labels.
@@ -26,6 +25,7 @@ F32 = (0x7d, False, "")
 F64 = (0x7c, False, "")
 I8 = (0x78, False, "")  # packed storage types: only valid as struct fields / array elements
 I16 = (0x77, False, "")
+NO_TYPE = (0x40, False, "")  # (an instruction's) no value type: a block's empty block type
 
 # Abstract heap types. A heap type is either one of these names, or the
 # name of a type declared with add_type.
@@ -58,8 +58,6 @@ def struct_type(fields):
 
 def array_type(elem, mutable):
     return ("array", elem, mutable)
-
-_BLOCKTYPE_EMPTY = 0x40
 
 _SEC_CUSTOM = 0
 _SEC_TYPE = 1
@@ -492,64 +490,54 @@ def _encode_instrs(m, ctx, body):
     what = ctx["what"]
     out = []
     for ins in instructions(body):
-        op, names, nums, types = ins
+        op, a, b, n, t, u = ins
 
         # Source marker: no bytes; remembers where the next instruction
         # starts, so engine stack offsets can be mapped back to source.
         if op == "@pos":
-            ctx["marks"].append((len(out), nums[0]))
+            ctx["marks"].append((len(out), n))
             continue
 
         # Ops whose encoding depends on immediates.
         if op == "ref.test" or op == "ref.cast":
-            if len(types) != 1:
+            if t[0] != 0:
                 fail("%s: %s takes a reference type, got %r" % (what, op, ins))
-            _, null, ht = types[0]
             base = 20 if op == "ref.test" else 22
-            out.extend(_gc(base + (1 if null else 0)) + _heaptype(m, ht, what))
+            out.extend(_gc(base + (1 if t[1] else 0)) + _heaptype(m, t[2], what))
             continue
         if op == "br_on_cast" or op == "br_on_cast_fail":
-            if len(names) != 1 or len(types) != 2:
+            if a == "" or t[0] != 0 or u[0] != 0:
                 fail("%s: %s takes (label, from reftype, to reftype), got %r" % (what, op, ins))
-            t1, t2 = types[0], types[1]
-            flags = (1 if t1[1] else 0) | (2 if t2[1] else 0)
+            flags = (1 if t[1] else 0) | (2 if u[1] else 0)
             out.extend(_gc(24 if op == "br_on_cast" else 25) + [flags] +
-                       uleb(_resolve_label(ctx, names[0], op)) +
-                       _heaptype(m, t1[2], what) + _heaptype(m, t2[2], what))
+                       uleb(_resolve_label(ctx, a, op)) +
+                       _heaptype(m, t[2], what) + _heaptype(m, u[2], what))
             continue
 
         if op not in OPS:
             fail("%s: unknown instruction %r" % (what, op))
         code, kinds = OPS[op]
-        if op in _BLOCK_OPS:
-            if len(names) > 1 or len(types) > 1 or nums:
-                fail("%s: %s takes a block type and optional label, got %r" % (what, op, ins))
-        else:
-            nn = len([k for k in kinds if k in _NUM_KINDS])
-            if len(nums) != nn or len(names) != len(kinds) - nn or types:
-                fail("%s: %s takes %d immediate(s), got %r" % (what, op, len(kinds), ins))
         out.extend(code)
 
-        ni = 0  # next of names
-        nu = 0  # next of nums
+        ni = 0  # names used
         for kind in kinds:
             if kind in _NUM_KINDS:
-                imm = nums[nu]
-                nu += 1
                 if kind == "s32":
-                    out.extend(sleb(_check_range(imm, 32, op)))
+                    out.extend(sleb(_check_range(n, 32, op)))
                 elif kind == "s64":
-                    out.extend(sleb(_check_range(imm, 64, op)))
+                    out.extend(sleb(_check_range(n, 64, op)))
                 elif kind == "u32":
-                    out.extend(uleb(imm))
+                    out.extend(uleb(n))
                 else:
-                    out.extend(uleb(int(kind[3:])) + uleb(imm))
+                    out.extend(uleb(int(kind[3:])) + uleb(n))
                 continue
             if kind == "block":
-                out.extend([_BLOCKTYPE_EMPTY] if not types else _valtype(m, types[0], what))
+                out.extend(_valtype(m, t, what))  # (NO_TYPE: the empty block type)
                 continue
-            x = names[ni]
+            x = a if ni == 0 else b
             ni += 1
+            if x == "":
+                fail("%s: %s takes %d immediate(s), got %r" % (what, op, len(kinds), ins))
             if kind == "local":
                 if x not in ctx["locals"]:
                     fail("%s: %s of unknown local %r" % (what, op, x))
@@ -568,7 +556,7 @@ def _encode_instrs(m, ctx, body):
             elif kind == "type":
                 out.extend(uleb(_type_ref(m, x, "%s: %s" % (what, op))))
             elif kind == "field":
-                tname = names[ni - 2]
+                tname = a
                 fields = m["fields"].get(tname)
                 if fields == None or x not in fields:
                     fail("%s: %s: type %r has no field %r" % (what, op, tname, x))
@@ -589,7 +577,7 @@ def _encode_instrs(m, ctx, body):
                 fail("internal: bad immediate kind %r" % kind)
 
         if op in _BLOCK_OPS:
-            ctx["labels"].append(names[0] if names else None)
+            ctx["labels"].append(a)
         elif op == "end":
             if not ctx["labels"]:
                 fail("%s: unbalanced `end`" % what)
