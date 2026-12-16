@@ -2288,7 +2288,9 @@ types (but see None below) and no classes; types are structural.
   V]`, `set[T]`, `range`, tuples `tuple[A, B]` (`tuple[()]`, and `tuple[T,
   ...]` for any length) and functions `(A, name: B = ..., *args: C) -> R`.
   A variable has one type in its scope, a list one element type, and so
-  on: `[1, "a"]`, or `x = 1` followed by `x = "s"`, are errors.
+  on: `[1, "a"]`, or `x = 1` followed by `x = "s"`, are errors. (Not `_`,
+  a value thrown away: `for _ in range(n)` and `a, _, c = s.partition(" ")`
+  give it a type each.)
 - **Structs are records over rows**: `struct(x = 1, y = "a")` is a
   `struct[x: int, y: str]`, and the order of fields with different names
   doesn't matter. A function that reads `p.x` takes any struct with a field
@@ -2317,6 +2319,38 @@ types (but see None below) and no classes; types are structural.
     is `Any`. `hasattr` tells the checker nothing.
   - The paper's first-class rows (records of labels, to project or
     remove several fields at once) have no counterpart in Starlark.
+- **Dicts are records too**: a dict with string keys written out,
+  `{"kind": "name", "id": x, "pos": p}`, has an entry type for each key,
+  shown `dict[kind: str, id: T, pos: tuple[int, int], **R]`, as a
+  struct's fields are, and `d["id"]` (`d.get("id")`, `d["id"] = v`,
+  `dict(d, id = v)`, `dict(id = v)`, `d.update({"id": v})`, `f(**d)`,
+  `"%(id)s" % d`) is that entry: the compiler's tokens and AST nodes, and
+  the state of most Starlark programs, check without annotations. The row
+  is open (`**R`): an entry may be added later, by `d["k"] = v` with a key
+  written out. The dict's values together, what a key that is not written
+  out gives (`d[k]`, `for v in d.values()`), are of one type if the
+  entries are (a dict used as a map: `{"a": 1, "b": 2}` is a
+  `dict[str, int]`), else `Any`.
+  - *Entries are soft*: an entry that is used as two types (`n["value"] =
+    None` and later a node; a node of one kind here and of another there)
+    is `Any`, not an error; so is a value of a type not known (`Any`)
+    stored in one. A soft entry used as a dict, list, tuple, function, or
+    None (a placeholder: `"memory": None` until a memory is added) that
+    then fails to be used as another is `Any` too. An entry holding an
+    int or a str used as another type is still an error. A value stored
+    in an entry isn't tied to it: `{"x": p}` doesn't make the parameter
+    `p` whatever the entry turns out to be (the entry becomes `Any`
+    instead).
+  - *Entries narrow*: `if d["k"] != None:` (and the other tests below)
+    narrows `d["k"]` as it narrows a variable, until `d["k"]` is
+    assigned.
+  - `dict(d)` copies a record (a change to the copy doesn't retype `d`);
+    a name tested with `type(x) == "..."` is `Any`, since the test is how
+    the program tells the types it may be apart.
+  - A def whose returns are tuples of as many elements, some with None in
+    a place and some not (`return v, None` / `return None, "is wrong"`), returns a
+    tuple whose element there may be None, and is `Any` if the values
+    given there are of different types.
 - **None**: a value that may be None has type `T | None`, and a `T` is
   accepted where a `T | None` is wanted, but not the other way round: it
   must be tested first. A variable assigned `None` somewhere, a parameter
@@ -2325,7 +2359,8 @@ types (but see None below) and no classes; types are structural.
   optional. Tests narrow: after `if x != None:`, `if x:`, `x != None and
   ...`, `x if x else ...`, an early `if x == None: return` (or `fail`,
   `break`, `continue`), or an assignment of a non-None value, `x` is a
-  `T`. Only variables are narrowed (not `p.x`), and only by these forms.
+  `T`. Only variables and dict entries by a key written out are narrowed
+  (not `p.x`), and only by these forms.
   (With contagious None, below, comparing with None is an error instead,
   and so is testing, looping over or calling a method of an `x` that may
   be None, `if x:` or `x or y`: `x is not None` narrows.)
@@ -2720,7 +2755,15 @@ types (but see None below) and no classes; types are structural.
   an Any returns Any (`def wrap(x, k)` returning `x` or `wrap([x], k -
   1)` is `-> Any | None`, not a result of whatever type the caller
   likes: tests/types/recursion.rey). Annotate with `Any` (e.g.
-  `dict[str, Any]`) to opt a value out of checking. (With contagious None,
+  `dict[str, Any]`) to opt a value out of checking. Where the type wanted
+  is known and has an `Any` in it (a declared variable or result, a
+  parameter, `x[k] = ...` into a dict or list of `Any`, `d.update({...})`),
+  a list, dict or tuple literal, a conditional `a if c else b` and a `+`
+  are checked against it, each element on its own: `out: list[Any]` takes
+  `out.append([1, "a"])`, `n["kids"] = [a, b] + rest`, and `return x if c
+  else None` for a `dict[str, Any]` result, though `[1, "a"]` alone is an
+  error. An element of an `Any` (iterated, indexed, sliced, a field) is
+  `Any`. (With contagious None,
   an inferred Any may be None, `Any | None`, and one in a `.reytx` file
   isn't: see "Fallible operations". So is what nothing tells the type
   of, shown as `Any | None` in a `.reyt` file, but in a reactive
@@ -2732,6 +2775,13 @@ types (but see None below) and no classes; types are structural.
   it).
 - `load()`ed modules are inferred too, each with its own `.reytx` file if
   it has one; a loaded def is as polymorphic as where it is defined.
+- **Defs that never return**: a top-level def bound once, with no
+  `return`, whose body always ends in `fail()` (or a call of another such
+  def, loaded ones included) counts as `fail()` where it is called as a
+  statement: `def error_at(tok, msg): fail(...)` ends a branch as `fail`
+  does, for narrowing and for what a def returns
+  (tests/types/records_any.rey). Code: `_mark_noreturn` in
+  typecheck/infer.rey.
 - **Protocol buffers**: given the descriptor set the program runs with
   (`node host/typecheck.mjs --descriptor_set=set.binpb prog.rey`, as for
   `host/run.mjs`), the values of the `proto` module have types from the
@@ -2805,7 +2855,8 @@ Comments, strings and indentation are Starlark's.
   `proto.RepeatedField[T]`, `proto.MapField[K, V]`,
   `proto.FieldDescriptor[M, T]`, `proto.FileDescriptor["f.proto"]`,
   `proto.Module`: above; with the descriptor set),
-  `struct[name: type, ..., **R]` (`struct[]`: no fields), function types
+  `struct[name: type, ..., **R]` (`struct[]`: no fields), `dict[name:
+  type, ..., **R]` (a dict used as a record: its entries), function types
   `(A, B) -> R` with parameters as in a def or just types
   (parenthesized in a union: `((int) -> int) | None`), `Literal["name"]`
   (a field name), type parameters, and aliases. PEP 484's `List`, `Dict`,
@@ -3002,11 +3053,13 @@ reads as empty, and the exit status).
 
 ### Not covered
 
-- Union types other than `T | None`, recursive types, and dicts as
-  records: a dict has one key type and one value type, so `{"name": "x",
-  "qty": 1}` is an error unless annotated `dict[str, Any]` (use a struct).
-  Programs written that way (this compiler is one) need annotations with
-  `Any` to check.
+- Union types other than `T | None`, and recursive types: a type that
+  would contain itself (a tree of dicts, a node whose `body` holds nodes)
+  is `Any` where it would. A value that is one of several types (an
+  instruction that is a str or a tuple) needs to be one type, or `Any`;
+  lib/dsl.rey's code fragments are closures for that reason (a fragment
+  is a function that appends its instructions to a list, and an
+  instruction is one tuple of six elements, whatever its kind).
 - Flow typing other than for None: `x = int(x)` for a string `x` is an
   error, and `type(x) == "int"` narrows nothing.
 - An accumulator that starts as an int literal and is added floats that
@@ -3015,7 +3068,8 @@ reads as empty, and the exit status).
 - `struct(**d)` has an unknown row (with contagious None, it is `Any |
   None`); a struct passed as `**kwargs` and the count of `*args` are not
   checked. (The values of `**kw` go to every parameter not given otherwise,
-  as `*args`' elements go to every positional one; `zip(*rows)` is a
+  as `*args`' elements go to every positional one, except that a dict
+  used as a record gives each entry to the parameter of its name; `zip(*rows)` is a
   `list[tuple[T, ...]]`, `min(*xs)` and `max(*xs)` are of xs's elements,
   and `dict(**kw)` is a `dict[str, V]`.)
 - A field that follows a row variable is taken to be visible: `struct[**R,
@@ -3034,9 +3088,11 @@ reproduce itself);
 `tests/typecheck_all.sh`: every `.rey` and `.star` file in the repository,
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs), must give its result recorded in
-`tests/typecheck_all.expected`: ok, or its number of errors. (The tools,
-written in plain Starlark, don't type check yet; `--update` records a
-change.)
+`tests/typecheck_all.expected`: ok, or its number of errors. (The
+compiler, lib/, template/ and partition/ check without errors, and
+without annotations; serve/ (checked `--host=serve`, with
+bin/raisinserve's builtins) and typecheck/ don't yet. `--update` records
+a change.)
 
 ## Serving reactive programs
 

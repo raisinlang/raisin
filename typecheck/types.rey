@@ -13,7 +13,10 @@
 #   con   {name, args, at}     int float str bytes bool None Any range,
 #                              list[T] dict[K, V] set[T], tuple (args: the
 #                              elements), vtuple (tuple[T, ...]) and
-#                              opt (T | None)
+#                              opt (T | None). A dict may have a third
+#                              argument, a rec: its entries of string keys
+#                              written out, as a record's fields (a dict
+#                              used as a record: rdict, below)
 #   fn    {params, ret, at}    params: {name (or None), type, opt (has a
 #                              default), star ("", "*", "**"), kw
 #                              (keyword-only)}
@@ -41,6 +44,11 @@
 #           wanted (so `total = 0` can go on as `total += 1.5`), else int.
 #   rigid   a type parameter of an annotation while the annotated def is
 #           being checked: it unifies only with itself.
+#   soft    the type of a dict's entry (a record's field) or of its values:
+#           where it would have to be two types that don't unify, it is Any
+#           instead of an error (unify.rey, soften), so that a dict may hold
+#           values of different types under different keys. Bound or not,
+#           it stays in the chain of what it stands for.
 #   at      where it was solved: an origin
 #
 # An origin says where a type comes from, for error messages:
@@ -63,6 +71,66 @@ def new_var(st, kind, level):
         "name": None,
         "at": None,
     }
+
+def soft_var(st, level, t = None):
+    """A soft variable (above), standing for t if given."""
+    v = new_var(st, "type", level)
+    v["soft"] = True
+    v["ref"] = t
+    return v
+
+def rdict(st, level, kt, vt, items, at = None):
+    """A dict used as a record: keys kt, values vt, and the row of its
+    entries with string keys written out (items: fields), open: an entry
+    may be added to it."""
+    return con("dict", [kt, vt, rec(row(items + [new_var(st, "row", level)]), at)], at)
+
+def is_rdict(t):
+    return t["k"] == "con" and t["name"] == "dict" and len(t["args"]) == 3
+
+def rdict_fields(t):
+    """The entries a dict used as a record is known to have: fields."""
+    r = resolve(t["args"][2])
+    if r["k"] != "rec":
+        return []
+    return [it for it in flatten(r["row"]) if it["k"] == "f"]
+
+def shown_as_record(t):
+    """Is dict t printed as its entries (dict[name: T, ...])? If it is used
+    as a record whose entries are known and differ (its values together
+    are Any, or not known); else it is printed as dict[K, V]."""
+    if len(t["args"]) != 3 or not rdict_fields(t):
+        return False
+    v = resolve(t["args"][1])
+    if (v["k"] == "var" and v["lit"] == None and not v["num"]) or (v["k"] == "con" and v["name"] == "Any"):
+        return True
+    # (an entry of a type of its own, not the values': dict(d, id = name))
+    return len([f for f in rdict_fields(t) if not _same_type(f["type"], v)]) > 0
+
+def _same_type(a, b):
+    """Are a and b the same type (so far: as printed)?"""
+    a = resolve(a)
+    b = resolve(b)
+    if a["k"] != b["k"]:
+        return False
+    k = a["k"]
+    if k == "var":
+        return a["id"] == b["id"]
+    if k == "con":
+        if a["name"] != b["name"] or len(a["args"]) != len(b["args"]):
+            return False
+        if a["name"] == "dict" and len(a["args"]) == 3:
+            return _same_type(a["args"][0], b["args"][0]) and _same_type(a["args"][1], b["args"][1])
+        return len([i for i in range(len(a["args"])) if not _same_type(a["args"][i], b["args"][i])]) == 0
+    if k == "fn":
+        return True  # (functions: the values' type, which their copies flow into, stands for them)
+    return False  # (records: printed as their own)
+
+def shown_args(t):
+    """The arguments of con t that are printed."""
+    if t["name"] == "dict" and len(t["args"]) == 3:
+        return [t["args"][2]] if shown_as_record(t) else t["args"][:2]
+    return t["args"]
 
 def con(name, args = [], at = None):
     return {"k": "con", "name": name, "args": args, "at": at}
@@ -316,6 +384,10 @@ def _show(t, nm, prec):
             return "tuple[" + ", ".join([_show(resolve(a), nm, 0) for a in args]) + "]"
         if name == "vtuple":
             return "tuple[" + _show(resolve(args[0]), nm, 0) + ", ...]"
+        if name == "dict" and len(args) == 3:
+            if shown_as_record(t):
+                return "dict[" + show_row(resolve(args[2])["row"], nm, True) + "]"
+            args = args[:2]
         if not args:
             return name
         return name + "[" + ", ".join([_show(resolve(a), nm, 0) for a in args]) + "]"
@@ -341,22 +413,34 @@ def show_label(l, nm):
         return var_name(nm, l)
     return "Any" if nm["sig"] else "_"
 
-def show_row(r, nm):
+def show_row(r, nm, quiet = False):
+    """quiet: a row variable that isn't named is left out (a dict's
+    entries: the row is open, an entry may always be added)."""
     parts = []
     for it in flatten(r):
         if it["k"] == "f":
             l = resolve_label(it["label"])
             name = show_label(l, nm)
-            if l["k"] == "lit" and nm["used"].get(name, False):
-                name = repr(name)  # not the type parameter of that name
+            if l["k"] == "lit" and (nm["used"].get(name, False) or not _is_ident(name)):
+                name = repr(name)  # not the type parameter of that name, or not a name
             parts.append(name + ": " + _show(resolve(it["type"]), nm, 0))
         elif _named(nm, it):
             parts.append("**" + var_name(nm, it))
+        elif quiet:
+            pass
         elif nm["sig"]:
             parts.append("**Any")
         else:
             parts.append("...")
     return ", ".join(parts)
+
+def _is_ident(s):
+    if s == "" or s[0].isdigit():
+        return False
+    for c in s.elems():
+        if not (c.isalnum() or c == "_"):
+            return False
+    return True
 
 def show_params(params, nm, nonzero = None):
     """nonzero: the names of the parameters whose values may not be 0
@@ -388,8 +472,12 @@ def show_pred(p, nm):
     if k == "iter":
         return "Iterable[" + a[0] + "]"
     if k == "getitem":
+        if p.get("key") != None:
+            return "GetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "GetItem[" + a[0] + ", " + a[1] + "]"
     if k == "setitem":
+        if p.get("key") != None:
+            return "SetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "SetItem[" + a[0] + ", " + a[1] + "]"
     if k == "sized":
         return "Sized"
@@ -476,10 +564,12 @@ def _collect(t, nm, seen):
             seen[t["id"]] = True
             var_name(nm, t)
             for p in t["preds"]:
+                if p["kind"] == "flows":
+                    continue  # (not shown: a dict's entry it is stored in)
                 for a in p["args"]:
                     _collect(resolve(a), nm, seen)
     elif k == "con":
-        for a in t["args"]:
+        for a in shown_args(t):
             _collect(resolve(a), nm, seen)
     elif k == "fn":
         for p in t["params"]:
@@ -513,8 +603,10 @@ def show_tparams(nm, start = 0):
         else:
             bounds = []
             for p in v["preds"]:
+                if p["kind"] == "rows" or p["kind"] == "flows":
+                    continue  # (not shown; showing it would name its variables)
                 b = show_pred(p, nm)
-                if p["kind"] != "rows" and b not in bounds:
+                if b not in bounds:
                     bounds.append(b)
             parts.append(name + (": " + " & ".join(bounds) if bounds else ""))
     return "[" + ", ".join(parts) + "]" if parts else ""

@@ -1,53 +1,125 @@
 # dsl.rey — expression-style builders over lib/wasm.rey instructions.
 #
-# Each helper returns a code fragment (nested lists of instructions) that
-# leaves its result on the Wasm stack, so code reads as a tree:
+# Each helper returns a code fragment that leaves its result on the Wasm
+# stack, so code reads as a tree:
 #
 #     call("rt_add", get("a"), vi(1))
 #     if_(is_("Str", get("x")), ret(get("x")))
 #
 # Remember the two stages: Starlark control flow here decides WHAT CODE
 # to emit; the emitted if_/while_ decide at Wasm run time.
+#
+# A fragment is a function that appends its instructions, in order, to the
+# list it is given (seq(a, b) is a then b; lib/wasm.rey's encoder calls a
+# function's body with an empty list). An instruction is a tuple of one
+# shape, (op, a, b, n, t, u): its immediates that are names (locals,
+# functions, globals, types, fields, labels, ...) in a and b ("": none),
+# a number (a constant, an offset) in n, and value types (a block's
+# result, a reference type) in t and u (NO_TYPE: none). I, In, Im, Ib,
+# Iref and Ibr make one; lib/wasm.rey's OPS says which immediates each op
+# takes. So every fragment is of one type, and so is every instruction:
+# the type checker infers them without annotations.
 
-load("wasm.rey", "ref")
+load("wasm.rey", "I32", "NO_TYPE", "OPS", "ref")
+
+# ---- instructions
+
+def _ins(t):
+    def emit(out):
+        out.append(t)
+    return emit
+
+def I(op, a = "", b = ""):
+    """Instruction op, whose immediates (if any) are names: I("i32.add"),
+    I("local.get", "x"), I("struct.get", "Str", "b")."""
+    if a == "":
+        f = _PLAIN.get(op)
+        if f != None:
+            return f
+    return _ins((op, a, b, 0, NO_TYPE, NO_TYPE))
+
+# The instructions without immediates, made once.
+_PLAIN = {op: _ins((op, "", "", 0, NO_TYPE, NO_TYPE)) for op in OPS if not OPS[op][1]}
+
+def In(op, n):
+    """Instruction op, whose immediate is a number: In("i32.const", 1)."""
+    return _ins((op, "", "", n, NO_TYPE, NO_TYPE))
+
+def Im(op, a, n):
+    """Instruction op with a name and a number: Im("array.new_fixed", "Vals", 2)."""
+    return _ins((op, a, "", n, NO_TYPE, NO_TYPE))
+
+def Ib(op, result, label = ""):
+    """A block instruction (block, loop, if, try): its result type (None:
+    none) and label ("": none)."""
+    return _ins((op, label, "", 0, NO_TYPE if result == None else result, NO_TYPE))
+
+def Iref(op, t):
+    """ref.test or ref.cast of reference type t."""
+    return _ins((op, "", "", 0, t, NO_TYPE))
+
+def Ibr(op, label, t1, t2):
+    """br_on_cast or br_on_cast_fail: to label, from t1 to t2."""
+    return _ins((op, label, "", 0, t1, t2))
+
+def seq(*parts):
+    """Fragments one after another; None among them is no code."""
+    def emit(out):
+        for p in parts:
+            if p != None:
+                p(out)
+    return emit
+
+def seq_of(parts):
+    """The fragments of list (or tuple) parts one after another; None in
+    it is no code."""
+    def emit(out):
+        for p in parts:
+            if p != None:
+                p(out)
+    return emit
+
+def nothing():
+    """No code."""
+    return seq_of([])
 
 # ---- locals, globals, constants
 
 def get(x):
-    return ("local.get", x)
+    return I("local.get", x)
 
 def set(x, v):
-    return [v, ("local.set", x)]
+    return seq(v, I("local.set", x))
 
 def tee(x, v):
-    return [v, ("local.tee", x)]
+    return seq(v, I("local.tee", x))
 
 def gget(g):
-    return ("global.get", g)
+    return I("global.get", g)
 
 def gset(g, v):
-    return [v, ("global.set", g)]
+    return seq(v, I("global.set", g))
 
 def i32(n):
-    return ("i32.const", n)
+    return In("i32.const", n)
 
 def i64(n):
-    return ("i64.const", n)
+    return In("i64.const", n)
 
 # ---- generic
 
 def op(name, *args):
     """Evaluate args left to right, then apply instruction `name`."""
-    return [list(args), (name,)]
+    return seq(seq_of(args), I(name))
 
 def call(f, *args):
-    return [list(args), ("call", f)]
+    return seq(seq_of(args), I("call", f))
 
 def ret(*vals):
-    return [list(vals), "return"]
+    return seq(seq_of(vals), I("return"))
 
 def drop(v):
-    return [v, "drop"]
+    return seq(v, I("drop"))
 
 def eqz(v):
     return op("i32.eqz", v)
@@ -58,12 +130,10 @@ def inc(x, n = 1):
 
 # ---- control flow
 
-def if_(cond, then, else_ = None, result = None, label = None):
-    head = ("if", result) if label == None else ("if", result, label)
-    out = [cond, head, then]
-    if else_ != None:
-        out += ["else", else_]
-    return out + ["end"]
+def if_(cond, then, else_ = None, result = None, label = ""):
+    if else_ == None:
+        return seq(cond, Ib("if", result, label), then, I("end"))
+    return seq(cond, Ib("if", result, label), then, I("else"), else_, I("end"))
 
 def select_(cond, a, b, result):
     """cond ? a : b as an expression of type `result`."""
@@ -71,84 +141,84 @@ def select_(cond, a, b, result):
 
 def and_(a, b):
     """Short-circuit i32 `a && b`."""
-    return if_(a, b, i32(0), result = 0x7f)
+    return if_(a, b, i32(0), result = I32)
 
 def or_(a, b):
     """Short-circuit i32 `a || b`."""
-    return if_(a, i32(1), b, result = 0x7f)
+    return if_(a, i32(1), b, result = I32)
 
 def block(label, body, result = None):
-    return [("block", result, label), body, "end"]
+    return seq(Ib("block", result, label), body, I("end"))
 
 def loop(label, body, result = None):
-    return [("loop", result, label), body, "end"]
+    return seq(Ib("loop", result, label), body, I("end"))
 
 def br(label):
-    return ("br", label)
+    return I("br", label)
 
 def br_if(label, cond):
-    return [cond, ("br_if", label)]
+    return seq(cond, I("br_if", label))
 
 def while_(cond, body, label = "loop"):
     """while cond: body. Inside body, br(label + "_break") breaks and
     br(label) continues."""
     brk = label + "_break"
-    return block(brk, loop(label, [
+    return block(brk, loop(label, seq(
         br_if(brk, eqz(cond)),
         body,
         br(label),
-    ]))
+    )))
 
 def for_i32(var, start, end, body, label = "for"):
     """for var in range(start, end): body   (i32 local var; `end` is
     re-evaluated each iteration, so pass a local or constant)."""
-    return [
+    return seq(
         set(var, start),
-        while_(op("i32.lt_s", get(var), end), [body, inc(var)], label = label),
-    ]
+        while_(op("i32.lt_s", get(var), end), seq(body, inc(var)), label = label),
+    )
 
 def unreachable():
-    return "unreachable"
+    return I("unreachable")
 
 # ---- GC structs and arrays
 
 def new(T, *fields):
-    return [list(fields), ("struct.new", T)]
+    return seq(seq_of(fields), I("struct.new", T))
 
 def field(T, f, obj):
-    return [obj, ("struct.get", T, f)]
+    return seq(obj, I("struct.get", T, f))
 
 def setfield(T, f, obj, v):
-    return [obj, v, ("struct.set", T, f)]
+    return seq(obj, v, I("struct.set", T, f))
 
 def arr_new(T, init, n):
-    return [init, n, ("array.new", T)]
+    return seq(init, n, I("array.new", T))
 
 def arr_new_default(T, n):
-    return [n, ("array.new_default", T)]
+    return seq(n, I("array.new_default", T))
 
 def arr_fixed(T, *elems):
-    return [list(elems), ("array.new_fixed", T, len(elems))]
+    return seq(seq_of(elems), Im("array.new_fixed", T, len(elems)))
 
 def arr_get(T, a, i):
-    return [a, i, ("array.get", T)]
+    return seq(a, i, I("array.get", T))
 
 def arr_get_u(T, a, i):
-    return [a, i, ("array.get_u", T)]
+    return seq(a, i, I("array.get_u", T))
 
 def arr_set(T, a, i, v):
-    return [a, i, v, ("array.set", T)]
+    return seq(a, i, v, I("array.set", T))
 
 def arr_len(a):
-    return [a, "array.len"]
+    return seq(a, I("array.len"))
 
 def arr_copy(T, dst, di, src, si, n):
-    return [dst, di, src, si, n, ("array.copy", T, T)]
+    return seq(dst, di, src, si, n, I("array.copy", T, T))
 
 # ---- references
 
 def null(ht):
-    return ("ref.null", ht)
+    return I("ref.null", ht)
 
 def is_null(v):
     return op("ref.is_null", v)
@@ -161,8 +231,8 @@ def ref_eq(a, b):
 
 def is_(T, v):
     """i32: does v hold a (non-null) T?  T: type name or abstract heap type."""
-    return [v, ("ref.test", ref(T))]
+    return seq(v, Iref("ref.test", ref(T)))
 
 def as_(T, v):
     """Cast v to (ref T); traps if it isn't one."""
-    return [v, ("ref.cast", ref(T))]
+    return seq(v, Iref("ref.cast", ref(T)))

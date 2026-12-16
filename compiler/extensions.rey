@@ -9,13 +9,16 @@
 # Every hook gets `cg`, a dict of codegen.rey helpers (CG there):
 #   lookup(mc, fc, name, posn)   resolve a name: (kind, x), as codegen's lookup
 #   temp(fc, type)               a fresh Wasm local
-#   free_cell(idx)               the $Cell of captured variable idx
+#   free_cell(fc, name)          the $Cell of captured variable name
 #   callat(mc, posn, f, *args)   call f, with a source marker for tracebacks
 #   gen(mc, fc, e)               code for expression e (a value)
 #   gen_cond(mc, fc, e)          code for e as an i32 truth value
 #   gen_assign(mc, fc, t, value, posn)   code assigning code `value` to target t
 #   aug_fn(op, mc)               the runtime function of `x op= y`
-# plus the codegen contexts mc (module) and fc (function).
+# plus the codegen contexts mc (module) and fc (function). Code, what hooks
+# take and return, is a fragment of lib/dsl.rey (a function appending
+# instructions to a list): put fragments together with seq(a, b, ...) or
+# seq_of([...]); nothing() is no code.
 #
 # Hook points:
 #   direct_call(cg, mc, fc, e, kind, w)

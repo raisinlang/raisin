@@ -27,6 +27,13 @@
 # compiles it, without contagious None (EXTENSIONS.md, "Fallible
 # operations"), which is otherwise on.
 #
+# --host=serve: the program is run by bin/raisinserve, which gives it
+# builtins of its own (is_file, list_dir, spawn, send, recv, sign, json,
+# ...: builtins.rey, HOSTS).
+#
+# --types-too: with type errors, the types inferred are printed too
+# (after the errors), as --print prints them.
+#
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
 # compiled and run with (as bin/raisinhost's and the compiler's): the
 # proto module's values are then typed from its schema (proto.rey).
@@ -246,7 +253,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = ""):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"), as
     the compiler has it unless --starlarkcompat.
@@ -256,17 +263,19 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     from the start.
     forms: the HTML templates whose forms post to the program's reactive
     variables (bin/raisinserve's), as file names: they type those variables
-    (infer.rey, _form_inputs)."""
+    (infer.rey, _form_inputs). host: the host whose builtins the program
+    has too (builtins.rey, HOSTS), or ""."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = ""):
     st = {
+        "host": host,
         "reactive_only": reactive_only,
         "pb": pool,
         "forms": None,
@@ -325,9 +334,13 @@ def main():
     forms = []
     files = []
     reactive_only = False
+    types_too = False
+    host = ""
     for a in argv:
         if a == "--print":
             printing = True
+        elif a == "--types-too":
+            types_too = True
         elif a == "--start=*":
             all_starts = True
         elif a.startswith("--start="):
@@ -352,6 +365,8 @@ def main():
             reactive_only = True
         elif a == "--starlarkcompat":
             contagious = False
+        elif a.startswith("--host="):
+            host = a[len("--host="):]
         elif a.startswith("--"):
             fail("typecheck: unknown option " + a)
         else:
@@ -359,7 +374,7 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.rey [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.rey>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host)
     if mod.get("skipped", False):
         return  # (--reactive_only, and the program has no reactive variables: not checked)
     if attrs != None or params != None or probe != None or listing:
@@ -374,6 +389,8 @@ def main():
         return
     if st["errors"]:
         print("\n".join(format_errors(st, path)))
+        if types_too:
+            print(render_types(mod, [])[:-1])
         n = len(st["errors"])
         fail("typecheck: " + str(n) + " type error" + ("" if n == 1 else "s") + " in " + path)
     if only != None:

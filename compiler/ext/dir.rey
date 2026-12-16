@@ -18,6 +18,8 @@ load(
     "if_",
     "null",
     "op",
+    "seq",
+    "seq_of",
     "set",
 )
 load("../../lib/runtime.rey", "S")
@@ -47,11 +49,11 @@ def dynamic_call(cg, mc, fc, callee, e):
     if key == None or e["args"]:
         return None
     f = cg["temp"](fc, V)
-    return [
+    return seq(
         set(f, callee),
         if_(op("ref.eq", get(f), gget("fv_" + key)), gen_dir(cg, mc, fc),
             cg["callat"](mc, e["lparen"], "rt_call", get(f), arr_fixed("Vals"), null("eq")), result = V),
-    ]
+    )
 
 def _repl_echo(name):
     """Whether name is one of the variables a REPL session adds to echo a
@@ -91,8 +93,8 @@ def gen_dir(cg, mc, fc):
         for d in [mod["funcs"], mod["globals"], mod["aliases"]]:
             for name in d:
                 names[name] = True
-        values = mod["globals"].get("%reactive")
-        if values != None:
+        values = mod["globals"].get("%reactive", "")
+        if values != "":
             for name in mod.get("reactive_names", []):
                 names[name] = True
                 reactive[name] = True
@@ -122,7 +124,7 @@ def gen_dir(cg, mc, fc):
         elif kind == "cell":
             v = field("Cell", "v", get(w))
         elif kind == "free":
-            v = field("Cell", "v", cg["free_cell"](w))
+            v = field("Cell", "v", cg["free_cell"](fc, w))
         elif kind == "global":
             v = gget(w)
         elif kind == "func":
@@ -131,4 +133,4 @@ def gen_dir(cg, mc, fc):
             fail("internal error: dir() of " + kind + " " + name)
         code.append(if_(op("i32.eqz", op("ref.is_null", v)), app))
     code.append(get(res))
-    return code
+    return seq_of(code)

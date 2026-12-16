@@ -938,6 +938,7 @@ Record Types for Tabular Data". Types are structural. The types are:
     int  float  str  bytes  bool  None  range  Any
     list[T]  dict[K, V]  set[T]  tuple[A, B]  tuple[()]  tuple[T, ...]
     struct[name: T, ..., **R]           # R: a row variable, the other fields
+    dict[name: T, ..., **R]             # a dict used as a record
     (A, name: B = ..., *args: C) -> R   # functions
     T | None                            # the only union
     Literal["name"]                     # a field name, as a value
@@ -947,6 +948,12 @@ Record Types for Tabular Data". Types are structural. The types are:
   exception: an `int` is accepted where a `float` is wanted.
 - `a + b` of two structs has the fields of both, with `b`'s first. Where
   two fields share a name, the first wins and the other is dropped.
+- A dict with string keys written out (`{"kind": "name", "pos": p}`,
+  `dict(kind = k)`, `d["id"] = v`) is a record too: each key written out
+  has its own entry type. Entries are soft: an entry used as two types
+  is `Any`, not an error (unless it holds an `int`, `str` or other simple
+  type used as another). A key that is not written out gives the values'
+  common type, `Any` if they differ.
 - `getattr(r, field)` with a variable `field` gives `field` a field-name
   type `L`, and `r` the type `struct[L: T, **R]`.
 - An operator or builtin applied to a value of unknown type puts a

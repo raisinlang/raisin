@@ -18,8 +18,11 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           (a terminal over host/repl_core.mjs, the session)
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it)
-    lib/wasm.rey         Wasm + WasmGC binary encoder (instructions as data)
-    lib/dsl.rey          expression-style builders: call, op, if_, while_, field...
+    lib/wasm.rey         Wasm + WasmGC binary encoder (instructions as data:
+                          each a tuple (op, a, b, n, t, u), header of the file)
+    lib/dsl.rey          code fragments (closures that append instructions:
+                          seq, I, In, ...) and expression-style builders:
+                          call, op, if_, while_, field...
     lib/runtime.rey      add_runtime(m): value types + core rt_* functions
     lib/builtins.rey     add_builtins(m): builtins, methods, slicing, unpacking,
                           files/argv for compiled programs, prelude primitives

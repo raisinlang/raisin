@@ -5,29 +5,30 @@
 #   node host/run.mjs out/demo.wasm main        # -> 0! .. 20!
 
 load("../lib/wasm.rey", "I32", "I64", "add_func", "encode", "import_func", "new_module")
+load("../lib/dsl.rey", "I", "In", "Ib", "seq")
 
 # An emit-time "macro": an ordinary Starlark function that returns Wasm
 # code for a counted loop. The Starlark `for`/`if` never runs at Wasm
 # runtime; it only decides what gets emitted.
 def for_range(var, lo, hi, body):
-    return [
-        ("i64.const", lo),
-        ("local.set", var),
-        ("block", None),
-        ("loop", None),
-        ("local.get", var),
-        ("i64.const", hi),
-        "i64.ge_s",
-        ("br_if", 1),  # exit the block when var >= hi
+    return seq(
+        In("i64.const", lo),
+        I("local.set", var),
+        Ib("block", None, "done"),
+        Ib("loop", None, "next"),
+        I("local.get", var),
+        In("i64.const", hi),
+        I("i64.ge_s"),
+        I("br_if", "done"),  # exit the block when var >= hi
         body,
-        ("local.get", var),
-        ("i64.const", 1),
-        "i64.add",
-        ("local.set", var),
-        ("br", 0),  # back to loop head
-        "end",
-        "end",
-    ]
+        I("local.get", var),
+        In("i64.const", 1),
+        I("i64.add"),
+        I("local.set", var),
+        I("br", "next"),  # back to loop head
+        I("end"),
+        I("end"),
+    )
 
 # The module: built in a definition, as a call that does something (an
 # effect) belongs in one; the top level only defines and writes it out.
@@ -41,8 +42,8 @@ def build():
         "answer",
         params = [],
         results = [I32],
-        body = [("i32.const", 42)],
-        export = True,
+        body = In("i32.const", 42),
+        export = "answer",
     )
 
     # fact(n) = 1 if n < 2 else n * fact(n - 1)    (recursive, i64)
@@ -51,22 +52,22 @@ def build():
         "fact",
         params = [("n", I64)],
         results = [I64],
-        body = [
-            ("local.get", "n"),
-            ("i64.const", 2),
-            "i64.lt_s",
-            ("if", I64),
-            ("i64.const", 1),
-            "else",
-            ("local.get", "n"),
-            ("local.get", "n"),
-            ("i64.const", 1),
-            "i64.sub",
-            ("call", "fact"),
-            "i64.mul",
-            "end",
-        ],
-        export = True,
+        body = seq(
+            I("local.get", "n"),
+            In("i64.const", 2),
+            I("i64.lt_s"),
+            Ib("if", I64),
+            In("i64.const", 1),
+            I("else"),
+            I("local.get", "n"),
+            I("local.get", "n"),
+            In("i64.const", 1),
+            I("i64.sub"),
+            I("call", "fact"),
+            I("i64.mul"),
+            I("end"),
+        ),
+        export = "fact",
     )
 
     add_func(
@@ -75,12 +76,12 @@ def build():
         params = [],
         results = [],
         locals = [("i", I64)],
-        body = for_range("i", 0, 21, [
-            ("local.get", "i"),
-            ("call", "fact"),
-            ("call", "print_i64"),
-        ]),
-        export = True,
+        body = for_range("i", 0, 21, seq(
+            I("local.get", "i"),
+            I("call", "fact"),
+            I("call", "print_i64"),
+        )),
+        export = "main",
     )
     return m
 

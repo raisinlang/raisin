@@ -240,7 +240,8 @@ def analyze(src, filename, forms = {}):
                 d = _literal(a["value"])
                 kind = _kind(d) if d != None or a["name"] not in form else form[a["name"]][0]
                 info["fields"].append((a["name"], kind, d))
-            if info.get("delete") != None and info["delete"][0] != info.get("key_of"):
+            rule = info.get("delete")
+            if rule != None and rule[0] != info.get("key_of"):
                 info["delete"] = None  # (a rule of another relation's member than the one with its key)
         out[name] = info
         if info["relation"]:
@@ -410,22 +411,23 @@ def _exchange(server, lines):
     changed = {}
     log = []
     for _ in range(1 << 30):
-        line = recv()
-        if line == None:
+        got = recv()
+        if got == None:
             fail("the program has stopped")
-        if line.startswith(MARK + "sync "):
-            if line[len(MARK + "sync "):] == seq:
+            break
+        if got.startswith(MARK + "sync "):
+            if got[len(MARK + "sync "):] == seq:
                 break
             continue
-        if not line.startswith("%") or line.startswith("%%"):
-            line = line[1:] if line.startswith("%") else line
-            log.append(line)
-            print(line)
+        if not got.startswith("%") or got.startswith("%%"):
+            got = got[1:] if got.startswith("%") else got
+            log.append(got)
+            print(got)
             continue
-        name, _, text = line[1:].partition(" ")
+        name, sep, text = got[1:].partition(" ")
         if name not in server["reactives"]:
             continue  # (the copy's own: _serve_transaction, _serve_sync)
-        op, _, text = text.partition(" ")
+        op, sep, text = text.partition(" ")
         x = _literal(parse_file(text + "\n", "<" + name + ">")[0]["x"])
         v = x[0] if x != None else text  # (not data: its repr)
         if op == "=":
@@ -526,13 +528,14 @@ def _source(v):
 def _shown(v):
     """Value v for a template, which can't substitute None: it is empty."""
     t = type(v)
+    out = v
     if t == "NoneType":
-        return ""
-    if t == "list" or t == "tuple":
-        return [_shown(x) for x in v]
-    if t == "dict":
-        return {k: _shown(x) for k, x in v.items()}
-    return v
+        out = ""
+    elif t == "list" or t == "tuple":
+        out = [_shown(x) for x in v]
+    elif t == "dict":
+        out = {k: _shown(x) for k, x in v.items()}
+    return out
 
 # ---------------------------------------------------------------- requests
 
@@ -581,9 +584,9 @@ def _mine(server, me, v):
     a list a variable computes) that have a field owner, or user (who
     posted it), are only their owner's (none for no one logged in); the
     users in admins see all. Anything else is as it is."""
+    name = me.get("name") if me != None else None
     if not server.get("users", False) or type(v) != "list" or _admin_allowed(server, me):
         return v
-    name = me.get("name") if me != None else None
     out = []
     for m in v:
         if type(m) == "dict":
@@ -763,8 +766,8 @@ def _post(server, req, name, me = None):
     key = "id"
     id = form.get(key) if rel["relation"] else None
     if id != None:
-        v, bad = _convert("int", id)
-        id = v if bad == None else id
+        v, not_int = _convert("int", id)
+        id = v if not_int == None else id
     member = None
     if id != None:
         for m in server["values"][name]:
@@ -774,8 +777,8 @@ def _post(server, req, name, me = None):
         return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
     signup = server.get("users", False) and name == USERS
     if signup:
-        status, wrong = _users(server, form, member, me, problems, invalid)
-        if wrong:
+        status, refused = _users(server, form, member, me, problems, invalid)
+        if refused:
             return _failed(server, req, name, me, problems, invalid, status)
     for k in sorted(form):
         r, dot, f = k.partition(".")
@@ -841,7 +844,7 @@ def _post(server, req, name, me = None):
         line = "%s : struct(%s)" % (name, ", ".join(args))
     if not problems:
         doomed = _doomed(server, name, form, member)
-        changed, log = _exchange(server, [line])
+        changed, log = _exchange(server, [line] if line != None else [])
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
         for n in (_transaction(server, me) or {}).get("errors", []):  # (what the transaction says failed: also an x_error member like one it had)
             if n not in failed and n in server["reactives"]:
@@ -864,13 +867,14 @@ def _post(server, req, name, me = None):
             if said:  # (what the program said: the next page's messages)
                 cookies.append("%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said))))
             txn = _transaction(server, me) if server.get("transaction", False) else None
-            if txn != None and _transaction_cookie(txn) != None:  # (and what the POST did: the next page's transaction)
-                cookies.append(_transaction_cookie(txn))
+            cookie = _transaction_cookie(txn) if txn != None else None
+            if cookie != None:  # (and what the POST did: the next page's transaction)
+                cookies.append(cookie)
             if cookies:
                 headers["Set-Cookie"] = "\n".join(cookies)  # (several: a line each)
             if signup and ((member == None and me == None) or (member != None and me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
                 cookies = [headers["Set-Cookie"]] if "Set-Cookie" in headers else []
-                headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or member["name"])])  # (several: a line each)
+                headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or (member["name"] if member != None else ""))])  # (several: a line each)
             return 303, headers, ""
         why = _program_error(log)
         txn = _transaction(server, me)
@@ -985,7 +989,7 @@ def _users(server, form, member, me, problems, invalid):
         problems.append("name is required")
         invalid.append("name")
     elif [m for m in server["values"].get(USERS) or [] if type(m) == "dict" and m.get("name") == name and m.get("id") != (member or {}).get("id")]:
-        problems.append("name %s is taken" % name)
+        problems.append("name %s is taken" % (name,))
         invalid.append("name")
     if "name" in form:
         form["name"] = name
@@ -1317,9 +1321,9 @@ def _filters(members, cols, query, now):
         times = [v for v in values if is_time(v)]
         if times and len(times) == len([v for v in values if v not in (None, "")]):
             today = day(now) if is_time(now) else None
-            opts = [("Any date", "")]
+            dates = [("Any date", "")]
             if today != None:
-                opts += [("Today", "today"), ("Past 7 days", "7d"), ("This month", "month"), ("This year", "year")]
+                dates += [("Today", "today"), ("Past 7 days", "7d"), ("This month", "month"), ("This year", "year")]
             want = query.get("d." + c, "")
             def keep(v, w):
                 if w == "" or not is_time(v):
@@ -1327,11 +1331,11 @@ def _filters(members, cols, query, now):
                 if w == "today":
                     return v[:10] == now[:10]
                 if w == "7d":
-                    return day(v) > today - 7 and day(v) <= today
+                    return today != None and day(v) > today - 7 and day(v) <= today
                 if w == "month":
                     return v[:7] == now[:7]
                 return v[:4] == now[:4]
-            out.append((c, "d.", [(t, w, len([v for v in values if keep(v, w)]), want == w) for t, w in opts]))
+            out.append((c, "d.", [(t, w, len([v for v in values if keep(v, w)]), want == w) for t, w in dates]))
             if want != "":
                 chosen = [m for m in chosen if type(m) == "dict" and keep(m.get(c), want)]
             continue
@@ -1435,7 +1439,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     body.append("      <thead><tr>%s</tr></thead>" % "".join(head))
     body.append("      <tbody>")
     if not shown:
-        body.append('        <tr><td class="empty" colspan="%d">%s</td></tr>' % (len(cols) + (1 if form else 0) or 1,
+        body.append('        <tr><td class="empty" colspan="%d">%s</td></tr>' % ((len(cols) + (1 if form else 0)) or 1,
                     "No %s match." % noun(name, 2) if total else "There are no %s yet." % noun(name, 2)))
     for m in shown:
         if type(m) != "dict":
@@ -1968,7 +1972,7 @@ def _log_post(server, req, name, before, doomed, me):
     it (Django's "The task “x” was added successfully.")."""
     r = server["reactives"][name]
     via = req.get("via") or ("api" if req.get("api", False) else ("admin" if _back(req).startswith("/admin") else "site"))
-    user = (me or {}).get("name", "")
+    user = me.get("name", "") if me != None else ""
     v = server["values"][name]
     if not r["relation"]:
         _record(server, {"time": req["time"], "user": user, "action": "changed", "name": name, "id": None, "label": name, "change": "Changed %s." % name, "via": via})

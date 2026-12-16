@@ -77,6 +77,8 @@
 
 load(
     "../../lib/dsl.rey",
+    "I",
+    "Ib",
     "and_",
     "arr_fixed",
     "arr_get",
@@ -97,10 +99,13 @@ load(
     "is_null",
     "new",
     "non_null",
+    "nothing",
     "null",
     "op",
     "or_",
     "ret",
+    "seq",
+    "seq_of",
     "set",
     "setfield",
     "while_",
@@ -327,8 +332,8 @@ def _lazy(mc, key, init):
     if fn == None:
         g = "none_g" + str(len(st))
         fn = "none_c" + str(len(st))
-        add_global(m, g, V, True, [null("eq")])
-        add_func(m, fn, [], [V], [if_(is_null(gget(g)), gset(g, init)), gget(g)])
+        add_global(m, g, V, True, null("eq"))
+        add_func(m, fn, [], [V], seq(if_(is_null(gget(g)), gset(g, init)), gget(g)))
         st[key] = fn
     return call(fn)
 
@@ -406,7 +411,7 @@ def _guard(cg, mc, fc, e, keys):
         changes[key] = _code(t, e[key])
     strict = e["kind"] == "binop" and COMPARE.get(e["op"], False)
     spread = _spread(mc, _op_name(e), _op_pos(e))
-    return [setup, _first_none(temps, _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, **changes)), strict = strict), spread)]
+    return seq(seq_of(setup), _first_none(temps, _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, **changes)), strict = strict), spread))
 
 def _op_name(e):
     """How a trace names operation e."""
@@ -444,28 +449,28 @@ def _protect(cg, mc, fc, code, marked = [], result = V, strict = False):
         ft = cg["temp"](fc, I32)
         saves.append(set(ft, call("rt_none_mark", get(t))))
         restores.append(call("rt_none_unmark", get(t), get(ft)))
-    return [
+    return seq(
         set(d, gget("catch_depth")),
         set(cd, gget("call_depth")),
-        saves,
+        seq_of(saves),
         gset("catch_depth", op("i32.add", get(d), i32(1))),
-        ("try", result),
+        Ib("try", result),
         # strict: code is a comparison: a None met among the operands'
         # elements is its result, as a None operand would be (none_strict
         # in lib/runtime.rey: rt_eq_d and rt_lt_d throw it)
-        gset("none_strict", i32(1)) if strict else [],
+        gset("none_strict", i32(1)) if strict else nothing(),
         code,
-        gset("none_strict", i32(0)) if strict else [],
-        ("catch", "caught"),
-        set(err, []),
+        gset("none_strict", i32(0)) if strict else nothing(),
+        I("catch", "caught"),
+        set(err, nothing()),
         gset("none_strict", i32(0)),
         gset("call_depth", get(cd)),
-        restores,
+        seq_of(restores),
         # what was thrown: an error's entry, or (strict) a None
-        (if_(_is_none(err), get(err), new("NoneType", get(err), NONE), result = V)) if result == V else i32(0),
-        "end",
+        if_(_is_none(err), get(err), new("NoneType", get(err), NONE), result = V) if result == V else i32(0),
+        I("end"),
         gset("catch_depth", get(d)),
-    ]
+    )
 
 def _block(cg, mc, fc, x, what, error = False):
     """A compile error if x, an operand of the operation `what`, is None
@@ -480,14 +485,14 @@ def _block(cg, mc, fc, x, what, error = False):
 def _fail(cg, mc, posn, msg):
     """Code failing with msg at posn. (msg doesn't mention NoneType: it is
     no error for _protect to turn into a None outside updates.)"""
-    return [S(mc["m"], msg), cg["at"](mc, posn), call("rt_fail"), "unreachable"]
+    return seq(S(mc["m"], msg), cg["at"](mc, posn), call("rt_fail"), I("unreachable"))
 
 def _comp_none(mc, t):
     """Code noting that the comprehension being compiled met the None in
     local t: its value is the first one met."""
     comps = mc["ext"]["none_comps"]
     if not comps:
-        return []
+        return nothing()
     return if_(is_null(get(comps[-1])), set(comps[-1], get(t)))
 
 def _what(e):
@@ -528,7 +533,7 @@ def expr(cg, mc, fc, e):
                 x["%via"] = list(x.get("%via") or []) + list(e["%via"])
             return cg["gen"](mc, fc, x)
         t = cg["temp"](fc, V)
-        return [set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), cg["gen"](mc, fc, e["y"]), get(t), result = V)]
+        return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), cg["gen"](mc, fc, e["y"]), get(t), result = V))
     if not _active(mc) or e.get("%core", False):
         return None
     if k == "%code":
@@ -550,9 +555,9 @@ def expr(cg, mc, fc, e):
         t = cg["temp"](fc, V)
         if it == "for":
             _block(cg, mc, fc, e, "for loop over", error = True)
-            return [set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), _fail(cg, mc, e["pos"], "for: cannot iterate over None")), get(t)]
+            return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), _fail(cg, mc, e["pos"], "for: cannot iterate over None")), get(t))
         _block(cg, mc, fc, e, "iteration over")
-        return [set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), [_comp_none(mc, t), new("Tuple", arr_fixed("Vals"))], get(t), result = V)]
+        return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), seq(_comp_none(mc, t), new("Tuple", arr_fixed("Vals"))), get(t), result = V))
     if k == "comp":
         # its value, unless a clause met a None (the %iter and %must of
         # its clauses note it in local nn): then that None
@@ -562,16 +567,16 @@ def expr(cg, mc, fc, e):
         comps.append(nn)
         code = cg["gen"](mc, fc, _core(e))
         comps.pop()
-        return [set(nn, null("eq")), set(r, code), if_(is_null(get(nn)), get(r), _passed(get(nn), _spread(mc, "comprehension", e["pos"])), result = V)]
+        return seq(set(nn, null("eq")), set(r, code), if_(is_null(get(nn)), get(r), _passed(get(nn), _spread(mc, "comprehension", e["pos"])), result = V))
     if k == "cond":
         # a if x else b: None if x is
         _block(cg, mc, fc, e["test"], "if-else on")
         t = cg["temp"](fc, V)
-        return [
+        return seq(
             set(t, cg["gen"](mc, fc, e["test"])),
             if_(_is_none(t), _passed(get(t), _spread(mc, "if-else", _op_pos(e))),
                 if_(call("rt_truth", get(t)), cg["gen"](mc, fc, e["then"]), cg["gen"](mc, fc, e["else_"]), result = V), result = V),
-        ]
+        )
     if k == "name":
         if e.get("gen", False) or not _literal_none(cg, mc, fc, e):
             return None
@@ -582,7 +587,7 @@ def expr(cg, mc, fc, e):
             # they choose an operand by the truth of the first: None if it is
             _block(cg, mc, fc, e["x"], op_ + " after")
             t = cg["temp"](fc, V)
-            return [set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), _passed(get(t), _spread(mc, op_, _op_pos(e))), cg["gen"](mc, fc, _core(e, x = _code(t, e["x"]))), result = V)]
+            return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), _passed(get(t), _spread(mc, op_, _op_pos(e))), cg["gen"](mc, fc, _core(e, x = _code(t, e["x"]))), result = V))
         return _guard(cg, mc, fc, e, ["x", "y"])
     if k == "unop":
         return _guard(cg, mc, fc, e, ["x"])
@@ -616,27 +621,27 @@ def cond(cg, mc, fc, e):
         t = cg["temp"](fc, V)
         if must == "comp":
             _block(cg, mc, fc, e, "if")
-            none = [_comp_none(mc, t), i32(0)]
+            none = seq(_comp_none(mc, t), i32(0))
         else:
             _block(cg, mc, fc, e, must, error = True)
             none = _fail(cg, mc, e["pos"], must + ": the condition is None")
-        return [set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), none, call("rt_truth", get(t)), result = I32)]
+        return seq(set(t, cg["gen"](mc, fc, e2)), if_(_is_none(t), none, call("rt_truth", get(t)), result = I32))
     if k == "binop" and COMPARE.get(e["op"], False):
         _block(cg, mc, fc, e["x"], e["op"])
         _block(cg, mc, fc, e["y"], e["op"])
         tx = cg["temp"](fc, V)
         ty = cg["temp"](fc, V)
         e2 = _core(e, x = _code(tx, e["x"]), y = _code(ty, e["y"]))
-        return [
+        return seq(
             set(tx, cg["gen"](mc, fc, e["x"])),
             set(ty, cg["gen"](mc, fc, e["y"])),
             if_(or_(_is_none(tx), _is_none(ty)), i32(0),
                 _protect(cg, mc, fc, cg["gen_cond"](mc, fc, e2), result = I32, strict = True), result = I32),
-        ]
+        )
     if k == "unop" and e["op"] == "not":
         _block(cg, mc, fc, e["x"], "not")
         t = cg["temp"](fc, V)
-        return [set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), i32(0), eqz(call("rt_truth", get(t))), result = I32)]
+        return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), i32(0), eqz(call("rt_truth", get(t))), result = I32))
     return None
 
 def assign(cg, mc, fc, t, value, posn):
@@ -652,22 +657,22 @@ def assign(cg, mc, fc, t, value, posn):
         tx = cg["temp"](fc, V)
         ti = cg["temp"](fc, V)
         t2 = _core(t, x = _code(tx, t["x"]), i = _code(ti, t["i"]))
-        return [
+        return seq(
             set(tv, value),
             set(tx, cg["gen"](mc, fc, t["x"])),
             set(ti, cg["gen"](mc, fc, t["i"])),
-            if_(or_(_is_none(tx), and_(_is_none(ti), eqz(is_("Dict", get(tx))))), [], cg["gen_assign"](mc, fc, t2, get(tv), posn)),
-        ]
+            if_(or_(_is_none(tx), and_(_is_none(ti), eqz(is_("Dict", get(tx))))), nothing(), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
+        )
     if k == "dot":
         _block(cg, mc, fc, t["x"], "field assignment to")
         tv = cg["temp"](fc, V)
         tx = cg["temp"](fc, V)
         t2 = _core(t, x = _code(tx, t["x"]))
-        return [
+        return seq(
             set(tv, value),
             set(tx, cg["gen"](mc, fc, t["x"])),
-            if_(_is_none(tx), [], cg["gen_assign"](mc, fc, t2, get(tv), posn)),
-        ]
+            if_(_is_none(tx), nothing(), cg["gen_assign"](mc, fc, t2, get(tv), posn)),
+        )
     if k == "tuple" or k == "list":
         return cg["gen_assign"](mc, fc, _core(t), call("rt_none_spread", value, i32(len(t["elems"]))), posn)
     return None
@@ -712,7 +717,7 @@ def stmt(cg, mc, fc, s):
         set(b, cg["gen"](mc, fc, s["rhs"])),
         _first_none([a, b], _protect(cg, mc, fc, cg["callat"](mc, s["oppos"], cg["aug_fn"](s["op"], mc), get(a), get(b))), _spread(mc, s["op"], s["oppos"])),
     ]
-    return [setup, cg["gen_assign"](mc, fc, target, value, s["oppos"])]
+    return seq(seq_of(setup), cg["gen_assign"](mc, fc, target, seq_of(value), s["oppos"]))
 
 # ---------------------------------------------------------------- calls
 
@@ -723,8 +728,8 @@ def _tolerant(name, a, i):
     if a["star"] != "":
         return False
     if a["name"] != None:
-        return mask & KW != 0
-    return i < 16 and mask & (1 << i) != 0
+        return (mask & KW) != 0
+    return i < 16 and (mask & (1 << i)) != 0
 
 def _args(cg, mc, fc, e):
     """Evaluate e's arguments into locals. Returns (code, the call's
@@ -739,7 +744,7 @@ def _args(cg, mc, fc, e):
         a2["value"] = _code(t, a["value"])
         args2.append(a2)
         pairs.append((a, t))
-    return setup, args2, pairs
+    return seq_of(setup), args2, pairs
 
 def _block_args(cg, mc, fc, e, name):
     """Compile errors for the arguments of call e that make it None when
@@ -786,7 +791,7 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
     if pos or named:
         r = cg["temp"](fc, V)
         skip = call("rt_none_skip", get(f), arr_fixed("Vals", *pos), arr_fixed("Vals", *named))
-        code = [set(r, skip), if_(is_null(get(r)), code, get(r), result = V)]
+        code = seq(set(r, skip), if_(is_null(get(r)), code, get(r), result = V))
     if stars:
         code = _first_none(stars, code)
     return code
@@ -817,7 +822,7 @@ def _call(cg, mc, fc, e):
                 setup, args2, pairs = _args(cg, mc, fc, e)
                 code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)))
                 stars = [t for a, t in pairs if a["star"] != ""]
-                return [setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code]
+                return seq(setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code)
     if builtin != None:
         _block_args(cg, mc, fc, e, builtin)
         setup, args2, pairs = _args(cg, mc, fc, e)
@@ -825,14 +830,14 @@ def _call(cg, mc, fc, e):
         if builtin != "fail":
             code = _protect(cg, mc, fc, code, [t for _, t in pairs])
         code = _result(mc, e, builtin, code)
-        return [setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e)))]
+        return seq(setup, _first_none(_builtin_guards(builtin, pairs), code, _spread(mc, builtin + "()", _op_pos(e))))
 
     # through a value
     _block(cg, mc, fc, fn, "call of")
     _block_args(cg, mc, fc, e, None)
     f = cg["temp"](fc, V)
     setup, args2, pairs = _args(cg, mc, fc, e)
-    return [set(f, cg["gen"](mc, fc, fn)), setup, if_(_is_none(f), _passed(get(f), _spread(mc, "call", _op_pos(e))), _dynamic(cg, mc, fc, e, f, args2, pairs), result = V)]
+    return seq(set(f, cg["gen"](mc, fc, fn)), setup, if_(_is_none(f), _passed(get(f), _spread(mc, "call", _op_pos(e))), _dynamic(cg, mc, fc, e, f, args2, pairs), result = V))
 
 def _method_call(cg, mc, fc, e):
     """x.name(args): None if x is. If name is a method of a builtin type,
@@ -861,7 +866,7 @@ def _method_call(cg, mc, fc, e):
 
     def through_value():
         f = cg["temp"](fc, V)
-        return [set(f, cg["gen"](mc, fc, _core(fn2))), if_(_is_none(f), _passed(get(f), _spread(mc, "." + name + "()", _op_pos(fn))), _dynamic(cg, mc, fc, e, f, args2, pairs), result = V)]
+        return seq(set(f, cg["gen"](mc, fc, _core(fn2))), if_(_is_none(f), _passed(get(f), _spread(mc, "." + name + "()", _op_pos(fn))), _dynamic(cg, mc, fc, e, f, args2, pairs), result = V))
 
     if not known:
         code = through_value()
@@ -878,7 +883,7 @@ def _method_call(cg, mc, fc, e):
             holder = is_("Obj", get(recv)) if holder == None else or_(holder, is_("Obj", get(recv)))
         if holder != None:
             code = if_(holder, through_value(), code, result = V)
-    return [set(recv, cg["gen"](mc, fc, x)), setup, if_(_is_none(recv), _passed(get(recv), _spread(mc, "." + name + "()", _op_pos(fn))), code, result = V)]
+    return seq(set(recv, cg["gen"](mc, fc, x)), setup, if_(_is_none(recv), _passed(get(recv), _spread(mc, "." + name + "()", _op_pos(fn))), code, result = V))
 
 def _reactive_op(cg, mc, fc, e, name):
     """A call of a prelude function generated by another extension: only
@@ -887,9 +892,9 @@ def _reactive_op(cg, mc, fc, e, name):
     if idxs == None:
         return None
     args = e["args"]
-    if name == "_r_conv" and _tolerant(args[0]["value"].get("val"), args[1], 0):
+    if name == "_r_conv" and _tolerant(args[0]["value"].get("val", ""), args[1], 0):
         idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
-    strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val"), False)
+    strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val", ""), False)
     what = args[0]["value"]["val"] if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
     setup = []
     temps = []
@@ -911,7 +916,7 @@ def _reactive_op(cg, mc, fc, e, name):
     code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)), strict = strict)
     # (_r_truth: the conditional, and, or or around it says it spread)
     spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), e.get("lparen") or e["pos"])
-    return [setup, _first_none(temps, code, spread)]
+    return seq(seq_of(setup), _first_none(temps, code, spread))
 
 def _reactive_op_name(name, args):
     """How a trace names the operation that a call of prelude function
@@ -931,70 +936,70 @@ def runtime(mc, m):
 
     # v, having passed through entry (a tuple) if it is None: a new None
     # whose trace is v's and then entry, unless entry is in it already.
-    add_func(m, "rt_none_via", [("v", V), ("entry", V)], [V], locals = [("p", NONET)], body = [
+    add_func(m, "rt_none_via", [("v", V), ("entry", V)], [V], locals = [("p", NONET)], body = seq(
         if_(eqz(is_("NoneType", v)), ret(v)),
         set("p", as_("NoneType", v)),
-        while_(eqz(is_null(get("p"))), [
+        while_(eqz(is_null(get("p"))), seq(
             if_(eqz(is_null(field("NoneType", "via", non_null(get("p"))))),
                 if_(call("rt_eq", field("NoneType", "via", non_null(get("p"))), get("entry")), ret(v))),
             set("p", field("NoneType", "prev", non_null(get("p")))),
-        ]),
+        )),
         new("NoneType", get("entry"), as_("NoneType", v)),
-    ])
+    ))
 
     # the entries of v's trace, newest first
-    add_func(m, "rt_none_trace", [("v", V)], [V], locals = [("p", NONET), ("out", ref("List", True))], body = [
+    add_func(m, "rt_none_trace", [("v", V)], [V], locals = [("p", NONET), ("out", ref("List", True))], body = seq(
         set("out", call("rt_list_new", i32(4))),
-        if_(is_("NoneType", v), [
+        if_(is_("NoneType", v), seq(
             set("p", as_("NoneType", v)),
-            while_(eqz(is_null(get("p"))), [
+            while_(eqz(is_null(get("p"))), seq(
                 if_(eqz(is_null(field("NoneType", "via", non_null(get("p"))))),
                     call("rt_list_append", non_null(get("out")), field("NoneType", "via", non_null(get("p"))))),
                 set("p", field("NoneType", "prev", non_null(get("p")))),
-            ]),
-        ]),
+            )),
+        )),
         get("out"),
-    ])
+    ))
 
     # f(), every error in it caught (catch_all): the error as a None. The
     # host keeps each error's traceback, printed only if the program
     # rejects its None (ext/reactive.rey: _report_error).
-    add_func(m, "rt_none_try", [("f", V)], [V], locals = [("d", I32), ("all", I32), ("cd", I32), ("r", V)], body = [
+    add_func(m, "rt_none_try", [("f", V)], [V], locals = [("d", I32), ("all", I32), ("cd", I32), ("r", V)], body = seq(
         set("d", gget("catch_depth")),
         set("all", gget("catch_all")),
         set("cd", gget("call_depth")),
         gset("catch_depth", op("i32.add", get("d"), i32(1))),
         gset("catch_all", i32(1)),
-        ("try", V),
+        Ib("try", V),
         call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq")),
-        ("catch", "caught"),
-        set("r", []),
+        I("catch", "caught"),
+        set("r", nothing()),
         gset("call_depth", get("cd")),
         new("NoneType", get("r"), NONE),
-        "end",
+        I("end"),
         gset("catch_depth", get("d")),
         gset("catch_all", get("all")),
-    ])
+    ))
 
     # for unpacking v into n targets: if it is None, n of it
-    add_func(m, "rt_none_spread", [("v", V), ("n", I32)], [V], [
+    add_func(m, "rt_none_spread", [("v", V), ("n", I32)], [V], seq(
         if_(is_("NoneType", v), ret(new("Tuple", arr_new("Vals", v, get("n"))))),
         v,
-    ])
+    ))
 
     # The iteration count (and frozen flag) of a list, dict or set, to put
     # back after a failure cut short a loop over it (_protect).
-    add_func(m, "rt_none_mark", [("v", V)], [I32], [
+    add_func(m, "rt_none_mark", [("v", V)], [I32], seq(
         if_(is_("List", v), ret(field("List", "frozen", as_("List", v)))),
         if_(is_("Set", v), ret(field("Dict", "frozen", field("Set", "d", as_("Set", v))))),
         if_(is_("Dict", v), ret(field("Dict", "frozen", as_("Dict", v)))),
         i32(0),
-    ])
-    add_func(m, "rt_none_unmark", [("v", V), ("n", I32)], [], [
+    ))
+    add_func(m, "rt_none_unmark", [("v", V), ("n", I32)], [], seq(
         if_(is_("List", v), setfield("List", "frozen", as_("List", v), get("n"))),
         if_(is_("Set", v), setfield("Dict", "frozen", field("Set", "d", as_("Set", v)), get("n"))),
         if_(is_("Dict", v), setfield("Dict", "frozen", as_("Dict", v), get("n"))),
-    ])
+    ))
 
     # Is f(*pos, **named) an operation on None: f a builtin function or a
     # bound method, and an argument it doesn't just store (TOLERANT) None?
@@ -1006,28 +1011,28 @@ def runtime(mc, m):
         ("name", ref("Str", True)),
         ("mask", I32),
         ("i", I32),
-    ], body = [
+    ], body = seq(
         if_(is_("Bound", get("f")), set("name", field("Bound", "name", as_("Bound", get("f")))),
             if_(is_("Func", get("f")),
                 if_(field("Sig", "kind", field("Func", "sig", as_("Func", get("f")))),
                     set("name", field("Sig", "name", field("Func", "sig", as_("Func", get("f")))))))),
         if_(is_null(get("name")), ret(null("eq"))),
-        masks,
-        for_i32("i", i32(0), arr_len(get("pos")), [
+        seq_of(masks),
+        for_i32("i", i32(0), arr_len(get("pos")), seq(
             if_(is_("NoneType", arr_get("Vals", get("pos"), get("i"))),
                 if_(or_(op("i32.ge_u", get("i"), i32(16)), eqz(op("i32.and", op("i32.shr_u", get("mask"), get("i")), i32(1)))),
                     ret(arr_get("Vals", get("pos"), get("i"))))),
-        ]),
+        )),
         if_(eqz(op("i32.and", get("mask"), i32(KW))),
-            for_i32("i", i32(0), arr_len(get("named")), [
+            for_i32("i", i32(0), arr_len(get("named")), seq(
                 if_(is_("NoneType", arr_get("Vals", get("named"), get("i"))), ret(arr_get("Vals", get("named"), get("i")))),
-            ])),
+            ))),
         null("eq"),
-    ])
+    ))
 
     # _none_skip(f, pos, kw) for the prelude: pos a list, kw a dict; False
     # for "call it"
-    add_func(m, "rt_none_skip_v", [("f", V), ("pos", V), ("kw", V)], [V], locals = [("r", V)], body = [
+    add_func(m, "rt_none_skip_v", [("f", V), ("pos", V), ("kw", V)], [V], locals = [("r", V)], body = seq(
         set("r", call(
             "rt_none_skip",
             get("f"),
@@ -1036,7 +1041,7 @@ def runtime(mc, m):
         )),
         if_(is_null(get("r")), ret(gget("False"))),
         get("r"),
-    ])
+    ))
 
 def prelude(mc):
     if not _present(mc):

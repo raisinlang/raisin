@@ -253,7 +253,7 @@ def _directive_attrs(st, tag, pos):
         _fail(st, pos, "the $else attribute of <%s> needs an $if attribute" % tag["name"])
     if found == None:
         return None
-    return [found, els]
+    return (found, els)
 
 def _html_directive(st, tag, attrs, p, t0, closes):
     """Handles the tag at p, which has the directive attributes attrs.
@@ -368,7 +368,7 @@ def _tokenize(name, src):
         if src[i] == "<":
             tag = _parse_tag(src, i, n)
             attrs = _directive_attrs(st, tag, i) if tag != None else None
-            if attrs != None:
+            if tag != None and attrs != None:
                 i, t0 = _html_directive(st, tag, attrs, i, t0, closes)
             else:
                 i += 1
@@ -651,8 +651,8 @@ def _input_kind(tag):
     required = _attr(tag, "required") != None
     if name in ("select", "textarea"):
         return "str", False
-    t = _attr(tag, "type")
-    t = (t[0] or "").lower() if t != None else "text"
+    ta = _attr(tag, "type")
+    t = (ta[0] or "").lower() if ta != None else "text"
     if t in _NOT_SENT:
         return None
     if t == "checkbox":
@@ -716,9 +716,10 @@ def form_fields(name, src):
             cur = None
             method = _attr(tag, "method")
             action = _attr(tag, "action")
-            if method == None or (method[0] or "").lower() != "post" or action == None or action[0] == None:
+            given = action[0] if action != None else None
+            if method == None or (method[0] or "").lower() != "post" or given == None:
                 continue
-            target = action[0].strip().partition("?")[0]  # (the query is the server's: ?next=)
+            target = given.strip().partition("?")[0]  # (the query is the server's: ?next=)
             if not target.startswith("/") or _ident_end(target, 1, len(target)) != len(target) or len(target) == 1:
                 continue
             cur = {"target": target[1:], "file": name, "pos": pos, "fields": {}, "edits": False}
@@ -757,8 +758,9 @@ def form_fields(name, src):
         else:
             had["optional"] = had["optional"] and optional  # (a radio group: required if one is)
             had["checks"]["required"] = had["checks"]["required"] or checks["required"]
-            if had["checks"]["options"] != None and checks["options"] != None:
-                had["checks"]["options"] = had["checks"]["options"] + [o for o in checks["options"] if o not in had["checks"]["options"]]
+            old, new = had["checks"]["options"], checks["options"]
+            if old != None and new != None:
+                had["checks"]["options"] = old + [o for o in new if o not in old]
         if tag["name"] == "select":
             select = had["checks"]["options"]
     return out, errors
@@ -787,8 +789,8 @@ def _checks(tag):
     def num(a):
         v = _attr(tag, a)
         return _number(v[0]) if v != None else None
-    t = _attr(tag, "type")
-    t = (t[0] or "").lower() if t != None else ("select" if tag["name"] == "select" else "text")
+    ta = _attr(tag, "type")
+    t = (ta[0] or "").lower() if ta != None else ("select" if tag["name"] == "select" else "text")
     if t == "radio":
         v = _attr(tag, "value")
         options = ["on" if v == None else v[0] or ""]
@@ -820,7 +822,8 @@ def input_widgets(files):
     computes (with $), say nothing. files: a list of (name, text). For
     the admin's forms, of a field a form posts hidden."""
     out = {}
-    for _, src in files:
+    for name_src in files:
+        src = name_src[1]
         n = len(src)
         i = 0
         select = None  # the entry of the select being read
@@ -893,6 +896,7 @@ def _loosest(a, b):
     form would let through is let through)."""
     def opt(f, x, y):
         return f(x, y) if x != None and y != None else None
+    ao, bo = a["options"], b["options"]
     return {
         "required": a["required"] and b["required"],
         "min": opt(min, a["min"], b["min"]),
@@ -900,7 +904,7 @@ def _loosest(a, b):
         "minlength": opt(min, a["minlength"], b["minlength"]),
         "maxlength": opt(max, a["maxlength"], b["maxlength"]),
         "type": a["type"] if a["type"] == b["type"] else None,
-        "options": opt(lambda x, y: x + [o for o in y if o not in x], a["options"], b["options"]),
+        "options": ao + [o for o in bo if o not in ao] if ao != None and bo != None else None,
         "widget": a.get("widget") if a.get("widget") == b.get("widget") else None,
     }
 

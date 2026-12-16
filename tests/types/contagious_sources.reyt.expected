@@ -2,7 +2,7 @@
 # Rewritten by every check: put annotations in contagious_sources.reytx instead.
 
 def pair[T: Add[U, V], U, V](a: T, b: U) -> V
-def named(n: int) -> int | None
+def named[T: (int, float)](n: T) -> T | None
 rows: list[list[int]]
 cols: list[tuple[int, ...]]
 low: int | None

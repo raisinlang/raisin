@@ -7,12 +7,9 @@ tests/types/err_contagious_any.reytx:1:8: note: int is expected because of this 
 tests/types/err_contagious_any.rey:7:5: note: Any | None comes from here (definition of setting)
     7 | def setting(name):
       |     ^
-tests/types/err_contagious_any.rey:14:1: error: assignment to 'items': expected dict[str, Any], got dict[str, Any | None]: an element may be None
+tests/types/err_contagious_any.rey:14:20: error: dict value: expected Any, got Any | None: the value may be None (it is Any: nothing is known about it, None included)
    14 | items = {"b": items.get("a")}
-      | ^
-tests/types/err_contagious_any.reytx:3:8: note: dict[str, Any] is expected because of this (declared here)
-    3 | items: dict[str, Any]
-      |        ^
+      |                    ^
 tests/types/err_contagious_any.rey:18:1: error: assignment to 'names': expected list[Any], got list[str | None]: an element may be None
    18 | names = [d.get(1) for d in [{1: "b"}]]
       | ^
