@@ -1,12 +1,46 @@
-s1 [0] s2 [10]
-count: (not yet)
-twice s1: 0
-s1 [1] s2 [10]
-twice s1: 2
-s1 [2] s2 [10]
-twice s1: 4
-s1 [1] s2 [9]
-count: [2] [2]
-twice s1: 2
-s1 [1] s2 [10]
-count: [3] [2]
+%plus1_error = []
+%plus1 = struct(id = 1, n = 0)
+%minus1_error = []
+%minus1 = struct(id = 1, n = 0)
+%plus2_error = []
+%plus2 = struct(id = 1, n = 0)
+%s1_error = []
+%s1 = None
+%s2_error = []
+%s2 = None
+%shown1_error = []
+%shown1 = ("s1", "[0]", "s2", "[10]")
+%scale_error = []
+%scale = 1
+%l1_error = []
+%l1 = None
+%shown2_error = []
+%shown2 = "count: (not yet)"
+%twice_error = []
+%twice = struct(d = 0, id = 1)
+%shown3_error = []
+%shown3 = ("twice s1:", 0)
+%plus1 = struct(id = 2, n = 0)
+%s1 = struct(id = 1, text = "[1]", value = 1)
+%shown1 = ("s1", "[1]", "s2", "[10]")
+%twice = struct(d = 2, id = 2)
+%shown3 = ("twice s1:", 2)
+%plus1 = struct(id = 3, n = 0)
+%s1 = struct(id = 2, text = "[2]", value = 2)
+%shown1 = ("s1", "[2]", "s2", "[10]")
+%twice = struct(d = 4, id = 3)
+%shown3 = ("twice s1:", 4)
+%minus1 = struct(id = 2, n = 0)
+%s1 = struct(id = 3, text = "[1]", value = 1)
+%s2 = struct(id = 1, text = "[9]", value = 9)
+%shown1 = ("s1", "[1]", "s2", "[9]")
+%l1 = struct(id = 1, shown = "count: [2] [2]", sp = struct(text = "[1]", value = 2))
+%shown2 = "count: [2] [2]"
+%twice = struct(d = 2, id = 4)
+%shown3 = ("twice s1:", 2)
+%plus2 = struct(id = 2, n = 0)
+%s2 = struct(id = 2, text = "[10]", value = 10)
+%shown1 = ("s1", "[1]", "s2", "[10]")
+%l1 = struct(id = 2, shown = "count: [3] [2]", sp = struct(text = "[2]", value = 3))
+%shown2 = "count: [3] [2]"
+%scale = 5

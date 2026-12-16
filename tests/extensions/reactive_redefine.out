@@ -1,11 +1,21 @@
-y 20
-y 30
-x 3 y 30
-b 100
-orders []
-shipments []
-y 70
-x 7 y 70
-orders [struct(id = 1, note = "doubled", qty = 10)]
-shipments [struct(id = 1, of = 10)]
-b 7
+%request = []
+%request_error = []
+%a_error = []
+%a = 1
+%x_error = []
+%x = 3
+%y_error = []
+%y = 30
+%b_error = []
+%b = 100
+%order = []
+%order_error = []
+%shipment = []
+%shipment_error = []
+%a = 5
+%x = 7
+%y = 70
+%request + struct(id = 1, qty = 5)
+%order + struct(id = 1, note = "doubled", qty = 10)
+%shipment + struct(id = 1, of = 10)
+%b = 7

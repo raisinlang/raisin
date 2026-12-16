@@ -1,10 +1,39 @@
-line: "-" | word: "-" | words: 0
-q: None
-line: "a b" | word: "-" | words: 0
-line: "a b" | word: "a" | words: 1
-line: "a b" | word: "b" | words: 2
-line: "skip" | word: "b" | words: 2
-line: "c" | word: "b" | words: 2
-line: "c" | word: "c" | words: 3
-q: 20
-q: 2
+%text_error = []
+%text = []
+%line_error = []
+%line = None
+%word_error = []
+%word = None
+%count_error = []
+%count = None
+%shown1_error = []
+%shown1 = ("line:", "\"-\"", "| word:", "\"-\"", "| words:", 0)
+%nums_error = []
+%nums = []
+%d_error = []
+%d = None
+%q_error = []
+%q = None
+%text = ["a b", "skip", "c"]
+%line = "a b"
+%shown1 = ("line:", "\"a b\"", "| word:", "\"-\"", "| words:", 0)
+%word = "a"
+%count = 1
+%shown1 = ("line:", "\"a b\"", "| word:", "\"a\"", "| words:", 1)
+%word = "b"
+%count = 2
+%shown1 = ("line:", "\"a b\"", "| word:", "\"b\"", "| words:", 2)
+%line = "skip"
+%shown1 = ("line:", "\"skip\"", "| word:", "\"b\"", "| words:", 2)
+%line = "c"
+%shown1 = ("line:", "\"c\"", "| word:", "\"b\"", "| words:", 2)
+%word = "c"
+%count = 3
+%shown1 = ("line:", "\"c\"", "| word:", "\"c\"", "| words:", 3)
+%nums = [5, 0, 4]
+%d = 5
+%q = 20
+%q_error + struct(field = "", id = 1, q_id = None, trigger = "d", value = None)
+%nums = [50]
+%d = 50
+%q = 2

@@ -4,6 +4,7 @@
 # the fields every variable read as x.f has in common (but id, del, new, the relation's key and the
 # block's own fields), or those listed: `*f in a, b: value`. Each field is
 # what it would be written out by hand (partial updates included).
+# option:changes
 
 replace_request : struct(clordid = "", quantity = 0)
 execution_report : struct(clordid = "")
@@ -45,8 +46,3 @@ a fill on execution_report:
     seen: True
     new: True
 
-print(order)
-print(first)
-print(picked)
-print(nested)
-print(fill)

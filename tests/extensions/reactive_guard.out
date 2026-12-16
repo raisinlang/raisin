@@ -1,11 +1,51 @@
-value 0 big - inverse - log []
-last - rising 0
-gate -1 -1
-value 5 big - inverse 20 log [5]
-last struct(double = 10, id = 1, v = 5) rising 5
-gate 5 50
-value 5 big - inverse -34 log [5, -3]
-value 20 big 20 inverse 5 log [5, -3, 20]
-last struct(double = 40, id = 2, v = 20) rising 20
-gate 20 200
-value 20 big 20 inverse -100 log [5, -3, 20, -1]
+%n_error = []
+%n = 0
+%value_error = []
+%value = 0
+%big_error = []
+%big = None
+%inverse_error = []
+%inverse = None
+%last_error = []
+%last = None
+%rising_error = []
+%rising = 0
+%log = []
+%log_error = []
+%shown1_error = []
+%shown1 = ("value", 0, "big", "-", "inverse", "-", "log", [])
+%shown2_error = []
+%shown2 = ("last", "-", "rising", 0)
+%g_error = []
+%g = None
+%shown3_error = []
+%shown3 = ("gate", -1, -1)
+%n = 5
+%value = 5
+%inverse = 20
+%last = struct(double = 10, id = 1, v = 5)
+%rising = 5
+%log + struct(id = 1, v = 5)
+%shown1 = ("value", 5, "big", "-", "inverse", 20, "log", [5])
+%shown2 = ("last", struct(double = 10, id = 1, v = 5), "rising", 5)
+%g = struct(id = 1, v = 5, w = 50)
+%shown3 = ("gate", 5, 50)
+%n = -3
+%inverse = -34
+%log + struct(id = 2, v = -3)
+%shown1 = ("value", 5, "big", "-", "inverse", -34, "log", [5, -3])
+%n = 20
+%value = 20
+%big = 20
+%inverse = 5
+%last = struct(double = 40, id = 2, v = 20)
+%rising = 20
+%log + struct(id = 3, v = 20)
+%shown1 = ("value", 20, "big", 20, "inverse", 5, "log", [5, -3, 20])
+%shown2 = ("last", struct(double = 40, id = 2, v = 20), "rising", 20)
+%g = struct(id = 2, v = 20, w = 200)
+%shown3 = ("gate", 20, 200)
+%n = -1
+%inverse = -100
+%log + struct(id = 4, v = -1)
+%shown1 = ("value", 20, "big", 20, "inverse", -100, "log", [5, -3, 20, -1])

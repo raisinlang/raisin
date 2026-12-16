@@ -6,6 +6,7 @@
 # (a new member has no quantity yet: the comparison is None, which ?? makes
 # False; a condition may not be None), so it does nothing; were it to
 # hold, new would forbid it (the update would fail).
+# option:changes
 
 new:
     clordid: ""
@@ -19,4 +20,4 @@ an order on new, execution_report if (new is not None and new.clordid != "") or 
     filled: filled + (execution_report.lastqty if execution_report is not None else 0)
     new: new is not None and new.clordid != ""
 
-print([(o.clordid, o.quantity, o.filled) for o in order], [e.field for e in order_error])
+shown1 : ([(o.clordid, o.quantity, o.filled) for o in order], [e.field for e in order_error])

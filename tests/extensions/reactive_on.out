@@ -1,24 +1,74 @@
-count: 0
-latin: 
-total: -1
-latest: None
-big: -
-doubled: None
-safe: 0
-latest: struct(a = 1, b = None, id = 1)
-latest: struct(a = 1, b = 2, id = 2)
-latest: struct(a = 3, b = 2, id = 3)
-big: 3
-total: 20
-count: 1
-cleared fired, count 1
-total: 100
-doubled: 2
-safe: 2
-count: 2
-cleared fired, count 2
-total: 200
-doubled: 4
-safe: 4
-latin: Ius likeus streamsus
-total: 30
+%click_error = []
+%click = struct(id = 1, n = 0)
+%count_error = []
+%count = None
+%shown1_error = []
+%shown1 = ("count:", 0)
+%english_error = []
+%english = "I like FRP"
+%translate_error = []
+%translate = struct(go = True, id = 1)
+%latin_error = []
+%latin = None
+%shown2_error = []
+%shown2 = ("latin:", "")
+%cleared_error = []
+%cleared = None
+%shown3_error = []
+%shown3 = None
+%price_error = []
+%price = 10
+%total_error = []
+%total = None
+%shown4_error = []
+%shown4 = ("total:", -1)
+%a_ev_error = []
+%a_ev = struct(id = 1, v = 0)
+%b_ev_error = []
+%b_ev = struct(id = 1, v = 0)
+%latest_error = []
+%latest = None
+%big_error = []
+%big = None
+%shown5_error = []
+%shown5 = ("big:", "-")
+%doubled_error = []
+%doubled = None
+%safe_error = []
+%safe = 0
+%english = "I like streams"
+%a_ev = struct(id = 2, v = 1)
+%latest = struct(a = 1, b = None, id = 1)
+%b_ev = struct(id = 2, v = 2)
+%latest = struct(a = 1, b = 2, id = 2)
+%a_ev = struct(id = 3, v = 3)
+%latest = struct(a = 3, b = 2, id = 3)
+%big = 3
+%shown5 = ("big:", 3)
+%price = 20
+%total = 20
+%shown4 = ("total:", 20)
+%click = struct(id = 2, n = 0)
+%count = 1
+%shown1 = ("count:", 1)
+%cleared = ""
+%shown3 = ("cleared fired, count", 1)
+%total = 100
+%shown4 = ("total:", 100)
+%doubled = 2
+%safe = 2
+%click = struct(id = 3, n = 0)
+%count = 2
+%shown1 = ("count:", 2)
+%cleared = ""
+%shown3 = ("cleared fired, count", 2)
+%total = 200
+%shown4 = ("total:", 200)
+%doubled = 4
+%safe = 4
+%translate = struct(go = True, id = 2)
+%latin = "Ius likeus streamsus"
+%shown2 = ("latin:", "Ius likeus streamsus")
+%price = 30
+%total = 30
+%shown4 = ("total:", 30)

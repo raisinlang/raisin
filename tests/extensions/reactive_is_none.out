@@ -1,4 +1,22 @@
-None []
-struct(first = True, id = 1, which = "click") ["click"]
-struct(first = False, id = 2, which = "key a") ["click", "key a"]
-struct(first = False, id = 3, which = "click") ["click", "key a", "click"]
+%click_error = []
+%click = struct(id = 1, n = 0)
+%key_error = []
+%key = struct(id = 1, k = "")
+%pressed_error = []
+%pressed = None
+%log_error = []
+%log = []
+%shown1_error = []
+%shown1 = (None, [])
+%click = struct(id = 2, n = 1)
+%pressed = struct(first = True, id = 1, which = "click")
+%log = ["click"]
+%shown1 = (struct(first = True, id = 1, which = "click"), ["click"])
+%key = struct(id = 2, k = "a")
+%pressed = struct(first = False, id = 2, which = "key a")
+%log = ["click", "key a"]
+%shown1 = (struct(first = False, id = 2, which = "key a"), ["click", "key a"])
+%click = struct(id = 3, n = 2)
+%pressed = struct(first = False, id = 3, which = "click")
+%log = ["click", "key a", "click"]
+%shown1 = (struct(first = False, id = 3, which = "click"), ["click", "key a", "click"])

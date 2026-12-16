@@ -1,4 +1,4 @@
-# error: reactive_err_assign.rey:5:5: reactive variable x can only be used in a reactive definition (name : expr) or a top-level expression statement
+# error: reactive_err_assign.rey:5:5: reactive variable x can only be read in a reactive definition (name : expr)
 # A plain variable computed from a reactive one would not be updated; use
 # `w : x + 1` instead.
 x : 1

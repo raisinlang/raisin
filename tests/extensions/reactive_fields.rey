@@ -9,6 +9,7 @@
 # even where a field has it (`len: len(xs)`). `f.attr` keeps its meaning
 # where f could be an implicit relation: `item.qty` is relation item,
 # though order has a field item; `size.w` is the nested block.
+# option:changes
 
 scale : 3
 
@@ -32,5 +33,3 @@ an order on item:
     item: item.name
     total: total + item.qty
 
-print(foo)
-print(order)

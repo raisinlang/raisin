@@ -5,6 +5,7 @@
 # None, with the error. The error is printed on stderr, with its
 # traceback, when its None is rejected (.err): pick's second index error
 # isn't, as the None that pair got came from its first.
+# option:changes
 
 def show(label, v):
     return "%s %s %s" % (label, repr(v), str(["%s | %s | %s:%d:%d" % e for e in provenance(v)]))
@@ -44,21 +45,20 @@ a row:                        # one member, while n > 0
     n: n
     r: 100 // n if n > 0 else 0
     del: row.n <= 0
-print(show("half", half))
-print(show("entry", entry))
-print(show("pair", pair))
-print(show("ok", ok))
-print(show("both", both))
-print(show("count", count))
-print(show("safe", safe))
-print("row", row)
-print("observer", items[n - 4])
+shown1 : show("half", half)
+shown2 : show("entry", entry)
+shown3 : show("pair", pair)
+shown4 : show("ok", ok)
+shown5 : show("both", both)
+shown6 : show("count", count)
+shown7 : show("safe", safe)
+shown8 : ("observer", items[n - 4])
 
 def errors(label, es):
     return "\n".join([show(label + "_error " + e.trigger, e.value) for e in es])
-print(errors("half", half_error)) if half_error else None
-print(errors("entry", entry_error)) if entry_error else None
-print(errors("pair", pair_error)) if pair_error else None
-print(errors("count", count_error)) if count_error else None
-print(errors("n", n_error)) if n_error else None
-print(errors("items", items_error)) if items_error else None
+shown9 : errors("half", [e for e in half_error]) if half_error else None
+shown10 : errors("entry", [e for e in entry_error]) if entry_error else None
+shown11 : errors("pair", [e for e in pair_error]) if pair_error else None
+shown12 : errors("count", [e for e in count_error]) if count_error else None
+shown13 : errors("n", [e for e in n_error]) if n_error else None
+shown14 : errors("items", [e for e in items_error]) if items_error else None

@@ -8,6 +8,7 @@
 # variables is one event: the last one's. Standard input can't assign
 # it. A trigger `on transaction` reacts to every event, even one that
 # failed: here a log of the refused ones, by key.
+# option:changes
 
 VIEWS = {"open": "open"}
 COSTS = {2: 20, 5: 45}
@@ -26,5 +27,4 @@ a refused on transaction if transaction.errors:
     why: ", ".join(transaction.errors)
 
 said : "%s: %s" % (transaction.event_name, "ok" if not transaction.errors else ", ".join(transaction.errors)) if transaction is not None else "nothing yet"
-print(said)
-print("refused:", [(r.id, r.what, r.why) for r in refused])
+shown1 : ("refused:", [(r.id, r.what, r.why) for r in refused])

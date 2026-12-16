@@ -1,4 +1,12 @@
-struct(acked = True, count = 1, early = 0, id = 1, late = 0, pending = "", qty = 0)
-struct(acked = False, count = 2, early = 50, id = 2, late = 50, pending = "r1", qty = 0)
-struct(acked = True, count = 3, early = 50, id = 3, late = 50, pending = "r1", qty = 5)
-struct(acked = False, count = 4, early = 70, id = 4, late = 70, pending = "r2", qty = 0)
+%request_error = []
+%request = struct(id = "", qty = 0)
+%report_error = []
+%report = struct(id = "")
+%state_error = []
+%state = struct(acked = True, count = 1, early = 0, id = 1, late = 0, pending = "", qty = 0)
+%request = struct(id = "r1", qty = 5)
+%state = struct(acked = False, count = 2, early = 50, id = 2, late = 50, pending = "r1", qty = 0)
+%report = struct(id = "r1")
+%state = struct(acked = True, count = 3, early = 50, id = 3, late = 50, pending = "r1", qty = 5)
+%request = struct(id = "r2", qty = 7)
+%state = struct(acked = False, count = 4, early = 70, id = 4, late = 70, pending = "r2", qty = 0)

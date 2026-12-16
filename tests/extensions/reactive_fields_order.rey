@@ -1,6 +1,7 @@
 # The fields of a struct block are computed in dependency order: each
 # after the fields of the block it reads, else in source order. So a field
 # may read one written below it and get its value from this update.
+# option:changes
 
 request : struct(id = "", qty = 0)
 report : struct(id = "")
@@ -19,8 +20,6 @@ state:
     early: late + request.qty
     late: len(report.id) * 10
 
-print(order)
-print(state)
 
 # a relation: its member so far, likewise (double reads unit, below it)
 a line:
@@ -28,7 +27,6 @@ a line:
     unit: request.qty
     new: True          # (each request makes a line)
 
-print(line)
 
 # a read of another relation keyed by an id field (sku): price is the
 # member with the stock's sku, so value is computed after sku, though
@@ -44,4 +42,4 @@ a stock on item:
     value: price.amount ?? 0
     id sku: item.sku
 
-print("stock", [(s.id, s.value) for s in stock])
+shown1 : ("stock", [(s.id, s.value) for s in stock])

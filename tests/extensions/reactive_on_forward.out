@@ -1,6 +1,19 @@
-value: 0
-active: True
-value: 1
-value: 12
-value: 123
-active: False
+%key_error = []
+%key = struct(d = 0, id = 1)
+%value_error = []
+%value = None
+%shown1_error = []
+%shown1 = ("value:", 0)
+%active_error = []
+%active = True
+%key = struct(d = 1, id = 2)
+%value = 1
+%shown1 = ("value:", 1)
+%key = struct(d = 2, id = 3)
+%value = 12
+%shown1 = ("value:", 12)
+%key = struct(d = 3, id = 4)
+%value = 123
+%shown1 = ("value:", 123)
+%active = False
+%key = struct(d = 4, id = 5)

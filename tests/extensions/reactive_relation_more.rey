@@ -1,4 +1,5 @@
 # More relations (`a name:` / `an name:` + a struct block).
+# option:changes
 deposit:
     account: "none"
     amount: 0
@@ -26,16 +27,12 @@ a tick_log:
 # a relation that reads no reactive variable: standard input assigns it
 a note:
     text: ""
-print("notes", note)
 
 # a lone variable computed from a relation is unset until the relation has
 # a member: observers reading it are skipped until then
 richest:
     owner: account.owner
     balance: account.balance
-print("richest", richest)
 
 # observers read a relation as its list of members
-print("accounts", account)
-print("ledger", [l.id for l in ledger_line])
-print("ticks", tick_log)
+shown1 : ("ledger", [l.id for l in ledger_line])

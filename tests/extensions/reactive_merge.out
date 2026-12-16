@@ -1,20 +1,50 @@
-foo: struct(id = 1, x = 1)
-n: 1
-plain: 1
-flag: mid
-foo: struct(id = 2, x = 3)
-foo: struct(id = 2, x = 4)
-foo: struct(id = 3, x = 5)
-n: 20
-n: 2
-plain: 2
-n: 20
-plain: 20
-n: 1
-plain: 1
-flag: low
-n: 99
-plain: 99
-flag: high
-n: 98
-plain: 98
+%bar_error = []
+%bar = struct(id = 1, x = 1)
+%baz_error = []
+%baz = struct(id = 1, x = 2)
+%foo_error = []
+%foo = struct(id = 1, x = 1)
+%a_error = []
+%a = 1
+%b_error = []
+%b = 10
+%n_error = []
+%n = 1
+%plain_error = []
+%plain = 1
+%level_error = []
+%level = "mid"
+%low_error = []
+%low = "ok"
+%flag_error = []
+%flag = "mid"
+%baz = struct(id = 2, x = 3)
+%foo = struct(id = 2, x = 3)
+%bar = struct(id = 2, x = 4)
+%foo = struct(id = 2, x = 4)
+%bar = struct(id = 3, x = 5)
+%baz = struct(id = 3, x = 6)
+%foo = struct(id = 3, x = 5)
+%b = 20
+%n = 20
+%a = 2
+%n = 2
+%plain = 2
+%b = 20
+%n = 20
+%a = None
+%plain = 20
+%b = 1
+%n = 1
+%plain = 1
+%low = "low"
+%flag = "low"
+%b = 99
+%n = 99
+%plain = 99
+%level = "high"
+%low = "ok"
+%flag = "high"
+%b = 98
+%n = 98
+%plain = 98

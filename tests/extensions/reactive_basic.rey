@@ -1,6 +1,7 @@
 # Reactive variables (an extension): `name : expr` at top level; changes come
 # from standard input (reactive_basic.in), and everything depending on them
 # is recomputed, transitively, in source order.
+# option:changes
 load("modules/reactive_mod.rey", "area", "describe")
 
 calls = []
@@ -19,27 +20,24 @@ width : 3
 height : 4
 size : area(width, height)
 big : size > 20               # changes less often than size
-print(describe("size", size))
-print("big:", big)            # re-run only when big changes
+shown1 : describe("size", size)
 
 prices : [10, 20]
 tax : 10
 price_total : total(prices, tax)
-print(describe("total", price_total))
+shown2 : describe("total", price_total)
 
 label : "item"
 tagged : {label: price_total}
-print("tagged", tagged)
 
 # a comprehension variable named like a reactive variable hides it
-print("comp", [width for width in range(2)], width)
+shown3 : ("comp", [width for width in range(2)], width)
 
 # a function parameter named like a reactive variable is fine
 def scale(width):
     return width * 2
 
 doubled : scale(width)
-print("doubled", doubled)
 def note(call):
     calls.append(call)            # startup may still mutate
     return len(calls)

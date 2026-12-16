@@ -1,4 +1,19 @@
-[] []
-[("a", 5, 0)] []
-[("a", 5, 2)] []
-[("a", 5, 5)] []
+%new_error = []
+%new = struct(clordid = "", id = 1, quantity = 0)
+%execution_report_error = []
+%execution_report = struct(clordid = "", id = 1, lastqty = 0)
+%order = []
+%order_error = []
+%shown1_error = []
+%shown1 = ([], [])
+%new = struct(clordid = "a", id = 2, quantity = 5)
+%order + struct(clordid = "a", filled = 0, id = 1, quantity = 5)
+%shown1 = ([("a", 5, 0)], [])
+%execution_report = struct(clordid = "a", id = 2, lastqty = 2)
+%order + struct(clordid = "a", filled = 2, id = 1, quantity = 5)
+%shown1 = ([("a", 5, 2)], [])
+%execution_report = struct(clordid = "a", id = 3, lastqty = 4)
+%execution_report = struct(clordid = "a", id = 4, lastqty = 3)
+%order + struct(clordid = "a", filled = 5, id = 1, quantity = 5)
+%shown1 = ([("a", 5, 5)], [])
+%execution_report = struct(clordid = "zz", id = 5, lastqty = 9)

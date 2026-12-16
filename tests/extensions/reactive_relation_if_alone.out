@@ -1,3 +1,13 @@
-big []
-big [150]
-big [150, 101]
+%reading_error = []
+%reading = struct(id = 1, v = 0)
+%big = []
+%big_error = []
+%shown1_error = []
+%shown1 = ("big", [])
+%reading = struct(id = 2, v = 150)
+%big + struct(id = 1, v = 150)
+%shown1 = ("big", [150])
+%reading = struct(id = 3, v = 50)
+%reading = struct(id = 4, v = 101)
+%big + struct(id = 2, v = 101)
+%shown1 = ("big", [150, 101])

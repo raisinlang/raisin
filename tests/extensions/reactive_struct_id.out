@@ -1,15 +1,28 @@
-box 1 4
-acc struct(id = 1, total = 2)
-fixed struct(id = 7, w = 2)
-counted struct(id = 10, w = 2)
-outer struct(id = 1, inner = struct(w = 2))
-box 2 9
-acc struct(id = 2, total = 5)
-fixed struct(id = 7, w = 3)
-counted struct(id = 20, w = 3)
-outer struct(id = 2, inner = struct(w = 3))
-box 3 16
-acc struct(id = 3, total = 9)
-fixed struct(id = 7, w = 4)
-counted struct(id = 30, w = 4)
-outer struct(id = 3, inner = struct(w = 4))
+%w_error = []
+%w = 2
+%box_error = []
+%box = struct(area = 4, id = 1, width = 2)
+%shown1_error = []
+%shown1 = ("box", 1, 4)
+%acc_error = []
+%acc = struct(id = 1, total = 2)
+%fixed_error = []
+%fixed = struct(id = 7, w = 2)
+%counted_error = []
+%counted = struct(id = 10, w = 2)
+%outer_error = []
+%outer = struct(id = 1, inner = struct(w = 2))
+%w = 3
+%box = struct(area = 9, id = 2, width = 3)
+%shown1 = ("box", 2, 9)
+%acc = struct(id = 2, total = 5)
+%fixed = struct(id = 7, w = 3)
+%counted = struct(id = 20, w = 3)
+%outer = struct(id = 2, inner = struct(w = 3))
+%w = 4
+%box = struct(area = 16, id = 3, width = 4)
+%shown1 = ("box", 3, 16)
+%acc = struct(id = 3, total = 9)
+%fixed = struct(id = 7, w = 4)
+%counted = struct(id = 30, w = 4)
+%outer = struct(id = 3, inner = struct(w = 4))

@@ -1,27 +1,69 @@
-size: 12
-big: False
-total: 33
-tagged {"item": 33}
-comp [0, 1] 3
-doubled 6
 calls so far 1
-size: 40
-big: True
-comp [0, 1] 10
-doubled 20
-comp [0, 1] 10
-size: 12
-big: False
-comp [0, 1] 6
-doubled 12
-total: 6
-tagged {"item": 6}
-total: 3
-tagged {"item": 3}
-tagged {"say \"hi\"\téA": 3}
-tagged {"single": 3}
-tagged {"raw\\n": 3}
-size: 30
-big: True
-total: 6
-tagged {"raw\\n": 6}
+%width_error = []
+%width = 3
+%height_error = []
+%height = 4
+%size_error = []
+%size = 12
+%big_error = []
+%big = False
+%shown1_error = []
+%shown1 = "size: 12"
+%prices_error = []
+%prices = [10, 20]
+%tax_error = []
+%tax = 10
+%price_total_error = []
+%price_total = 33
+%shown2_error = []
+%shown2 = "total: 33"
+%label_error = []
+%label = "item"
+%tagged_error = []
+%tagged = {"item": 33}
+%shown3_error = []
+%shown3 = ("comp", [0, 1], 3)
+%doubled_error = []
+%doubled = 6
+%width = 10
+%size = 40
+%big = True
+%shown1 = "size: 40"
+%shown3 = ("comp", [0, 1], 10)
+%doubled = 20
+%width = 10
+%width = 6
+%height = 2
+%size = 12
+%big = False
+%shown1 = "size: 12"
+%shown3 = ("comp", [0, 1], 6)
+%doubled = 12
+%prices = [1, 2, 3]
+%tax = 0
+%price_total = 6
+%shown2 = "total: 6"
+%tagged = {"item": 6}
+%tax = -50
+%price_total = 3
+%shown2 = "total: 3"
+%tagged = {"item": 3}
+%label = "say \"hi\"\téA"
+%tagged = {"say \"hi\"\téA": 3}
+%label = "single"
+%tagged = {"single": 3}
+%label = "raw\\n"
+%tagged = {"raw\\n": 3}
+%prices_error + struct(field = "", id = 1, prices_id = None, trigger = "prices", value = None)
+%label_error + struct(field = "", id = 1, label_id = None, trigger = "label", value = None)
+%label_error + struct(field = "", id = 2, label_id = None, trigger = "label", value = None)
+%label_error + struct(field = "", id = 3, label_id = None, trigger = "label", value = None)
+%height = 5
+%size = 30
+%big = True
+%shown1 = "size: 30"
+%tax_error + struct(field = "", id = 1, tax_id = None, trigger = "tax", value = None)
+%tax = 1
+%price_total = 6
+%shown2 = "total: 6"
+%tagged = {"raw\\n": 6}

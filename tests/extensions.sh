@@ -9,7 +9,9 @@
 # with a message containing <text>. One with a line "# status: N" must
 # exit with status N (a startup that fails: 1).
 # A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion"
-# or "# option:starlarkcompat" is compiled with that option. One with a line "# option:unchecked" has
+# or "# option:starlarkcompat" is compiled with that option. One with a line
+# "# option:changes" is run with --changes (it prints the change feed:
+# EXTENSIONS.md, "The change feed"). One with a line "# option:unchecked" has
 # type errors (host/run.mjs checks a program with reactive variables
 # first, and doesn't run one with errors): it tests what the run time
 # does with such a program, and its compiled Wasm is run (tests/wasm_of.mjs). A test with a line "# skip:globalreassign" is
@@ -44,6 +46,7 @@ for src in tests/extensions/*.rey; do
   # a test with a line "# status: N" must exit with status N (else 0)
   wantst=$(sed -n 's/^# status: //p' "$src" | head -1)
   [ "$prog" = "$src" ] && popts="$RUNFLAGS $opts" || popts=""
+  grep -q '^# option:changes' "$src" && popts="$popts --changes"
   st=0; node host/run.mjs $popts "$prog" < "$input" > "out/ext_$name.got" 2> "out/ext_$name.goterr" || st=$?
   if [ "$st" != "${wantst:-0}" ]; then
     echo "extensions/$name: FAILED (exit status $st)"; sed 's/^/    /' "out/ext_$name.goterr"; fail=1; continue

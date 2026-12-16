@@ -4,8 +4,9 @@
 # request that names one booking (booking_id) for another's slot fails
 # as a whole, as their id fields disagree (it is rolled back, and the
 # relation's errors get a member); one for a free slot moves it.
+# option:changes
 a booking on request:
     who: request.who
     id slot: request.at // 30
 
-print("bookings", [(b.id, b.who, b.slot) for b in booking], "errors", [(e.booking_id, e.field) for e in booking_error])
+shown1 : ("bookings", [(b.id, b.who, b.slot) for b in booking], "errors", [(e.booking_id, e.field) for e in booking_error])

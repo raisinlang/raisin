@@ -1,9 +1,39 @@
-nothing yet
-refused: []
-request: ok
-request: order_error
-refused: [(2, "request", "order_error")]
-closed: view_error
-refused: [(2, "request", "order_error"), (0, "closed", "view_error")]
-closed: ok
-request: ok
+%request = []
+%request_error = []
+%transaction = None
+%transaction_error = []
+%closed_error = []
+%closed = False
+%view_error = []
+%view = "open"
+%order = []
+%order_error = []
+%refused = []
+%refused_error = []
+%said_error = []
+%said = "nothing yet"
+%shown1_error = []
+%shown1 = ("refused:", [])
+%request + struct(id = 1, qty = 2)
+%order + struct(cost = 20, id = 1, qty = 2)
+%transaction = struct(errors = [], event = struct(id = 1, qty = 2), event_name = "request")
+%said = "request: ok"
+%order_error + struct(field = "cost", id = 1, order_id = 2, trigger = "request", value = None)
+%transaction = struct(errors = ["order_error"], event = struct(id = 2, qty = 0), event_name = "request")
+%refused + struct(id = 2, what = "request", why = "order_error")
+%said = "request: order_error"
+%shown1 = ("refused:", [(2, "request", "order_error")])
+%view_error + struct(field = "", id = 1, trigger = "closed", value = None, view_id = None)
+%transaction = struct(errors = ["view_error"], event = True, event_name = "closed")
+%refused + struct(id = 0, what = "closed", why = "view_error")
+%said = "closed: view_error"
+%shown1 = ("refused:", [(2, "request", "order_error"), (0, "closed", "view_error")])
+%request + struct(id = 2, qty = 5)
+%closed = False
+%order + struct(cost = 45, id = 2, qty = 5)
+%transaction = struct(errors = [], event = False, event_name = "closed")
+%said = "closed: ok"
+%request + struct(id = 3, qty = 5)
+%order + struct(cost = 45, id = 3, qty = 5)
+%transaction = struct(errors = [], event = struct(id = 3, qty = 5), event_name = "request")
+%said = "request: ok"

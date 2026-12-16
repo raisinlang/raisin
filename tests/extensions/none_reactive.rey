@@ -3,6 +3,7 @@
 # from. A definition may be None only where it ends in `?? None`: an update
 # in which any other one would be None is undone as a whole, and the
 # variable's relation of errors, <name>_error, says why.
+# option:changes
 
 def double(n):
     return n * 2
@@ -24,12 +25,12 @@ order:
     note: order.note + item
     sub:
         price: price
-print(show("total", total))
-print(show("running", running))
-print(show("big", big))
-print(show("order", order.cost))
-print(show("order.sub", order.sub.price))
-print(order, type(total) ?? "NoneType")
-print(show("sale", sale))
-print("price_error", [(e.trigger, e.field, provenance(e.value)[0][:2]) for e in price_error])
-print("total_error", [(e.trigger, e.field, provenance(e.value)[0][:2]) for e in total_error])
+shown1 : show("total", total)
+shown2 : show("running", running)
+shown3 : show("big", big)
+shown4 : show("order", order.cost)
+shown5 : show("order.sub", order.sub.price)
+shown6 : (order, type(total) ?? "NoneType")
+shown7 : show("sale", sale)
+shown8 : ("price_error", [(e.trigger, e.field, str(provenance(e.value)[0][:2])) for e in price_error])
+shown9 : ("total_error", [(e.trigger, e.field, str(provenance(e.value)[0][:2])) for e in total_error])

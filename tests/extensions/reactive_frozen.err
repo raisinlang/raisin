@@ -1,13 +1,13 @@
 Traceback (most recent call last):
-  tests/extensions/reactive_frozen.rey:39:16: in <toplevel>
+  tests/extensions/reactive_frozen.rey:40:16: in <toplevel>
 Error in append: append: cannot append to frozen list
-  via builtin append at tests/extensions/reactive_frozen.rey:39:6
+  via builtin append at tests/extensions/reactive_frozen.rey:40:6
 Traceback (most recent call last):
-  tests/extensions/reactive_frozen.rey:40:19: in <toplevel>
+  tests/extensions/reactive_frozen.rey:41:19: in <toplevel>
 Error in update: update: cannot insert into frozen hash table
-  via builtin update at tests/extensions/reactive_frozen.rey:40:6
+  via builtin update at tests/extensions/reactive_frozen.rey:41:6
 Traceback (most recent call last):
-  tests/extensions/reactive_frozen.rey:42:10: in <toplevel>
-  tests/extensions/reactive_frozen.rey:16:12: in bump
+  tests/extensions/reactive_frozen.rey:43:10: in <toplevel>
+  tests/extensions/reactive_frozen.rey:17:12: in bump
 Error: cannot assign to element of frozen list
 <stdin>:5:5: want a value (a number, a string, True, False, None, a list [...] or struct(name = value, ...)), got "remember"

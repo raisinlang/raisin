@@ -2,6 +2,7 @@
 # snapshotted and restored as they were (tests/snapshot.sh restarts this
 # program from its snapshots): a change made through one place shows
 # through the others, after a restart too.
+# option:changes
 FROZEN = [1, 2]
 def cycle():
     l = [0]
@@ -43,10 +44,10 @@ def show(poke, items):
     return "\n".join(lines)
 
 poke : 0
-print(show(poke, item)) if item else None
+shown1 : show(poke, [i for i in item]) if item else None
 
 # a relation's members, shared with another variable
 everyone : [i for i in item]
-print("everyone", [i.v.shared["b"][-1] for i in everyone], poke)
+shown2 : ("everyone", [i.v.shared["b"][-1] for i in everyone], poke)
 
 # option:unchecked (it has type errors: this tests what the run time does with it)

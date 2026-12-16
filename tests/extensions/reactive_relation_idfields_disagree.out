@@ -1,6 +1,19 @@
-users [] errors 0
-users [(1, "a@x", "a", "A")] errors 0
-users [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")] errors 0
-users [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")] errors 1
-users [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")] errors 1
-users [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")] errors 2
+%signup = []
+%signup_error = []
+%user = []
+%user_error = []
+%shown1_error = []
+%shown1 = ("users", [], "errors", 0)
+%signup + struct(email = "a@x", handle = "a", id = 1, name = "A")
+%user + struct(email = "a@x", handle = "a", id = 1, name = "A")
+%shown1 = ("users", [(1, "a@x", "a", "A")], "errors", 0)
+%signup + struct(email = "b@x", handle = "b", id = 2, name = "B")
+%user + struct(email = "b@x", handle = "b", id = 2, name = "B")
+%shown1 = ("users", [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")], "errors", 0)
+%user_error + struct(field = "", id = 1, trigger = "signup", user_id = None, value = None)
+%shown1 = ("users", [(1, "a@x", "a", "A"), (2, "b@x", "b", "B")], "errors", 1)
+%signup + struct(email = "c@x", handle = "b", id = 3, name = "B2")
+%user + struct(email = "c@x", handle = "b", id = 2, name = "B2")
+%shown1 = ("users", [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")], "errors", 1)
+%user_error + struct(field = "", id = 2, trigger = "signup", user_id = None, value = None)
+%shown1 = ("users", [(1, "a@x", "a", "A"), (2, "c@x", "b", "B2")], "errors", 2)

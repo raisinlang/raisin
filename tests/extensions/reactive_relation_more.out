@@ -1,18 +1,38 @@
-notes []
-richest struct(balance = None, id = 1, owner = None)
-accounts []
-ledger []
-ticks []
-richest struct(balance = 10, id = 1, owner = "ann")
-accounts [struct(balance = 10, id = 1, owner = "ann")]
-ledger [100]
-richest struct(balance = 5, id = 2, owner = "bob")
-accounts [struct(balance = 10, id = 1, owner = "ann"), struct(balance = 5, id = 2, owner = "bob")]
-ledger [100, 200]
-richest struct(balance = 17, id = 1, owner = "ann")
-accounts [struct(balance = 5, id = 2, owner = "bob"), struct(balance = 17, id = 1, owner = "ann")]
-ledger [200, 100]
-ticks [struct(at = 3, id = 1)]
-ticks [struct(at = 3, id = 1), struct(at = 4, id = 2)]
-notes [struct(id = 9, text = "cy")]
-notes [struct(id = 9, text = "cy"), struct(id = 10, text = "dee")]
+%deposit_error = []
+%deposit = struct(account = "none", amount = 0, id = 1)
+%account = []
+%account_error = []
+%ledger_line = []
+%ledger_line_error = []
+%tick_error = []
+%tick = 0
+%tick_log = []
+%tick_log_error = []
+%note = []
+%note_error = []
+%richest_error = []
+%richest = struct(balance = None, id = 1, owner = None)
+%shown1_error = []
+%shown1 = ("ledger", [])
+%deposit = struct(account = "ann", amount = 10, id = 1)
+%account + struct(balance = 10, id = 1, owner = "ann")
+%ledger_line + struct(balance = 10, id = 100)
+%richest = struct(balance = 10, id = 1, owner = "ann")
+%shown1 = ("ledger", [100])
+%deposit = struct(account = "bob", amount = 5, id = 2)
+%account + struct(balance = 5, id = 2, owner = "bob")
+%ledger_line + struct(balance = 5, id = 200)
+%richest = struct(balance = 5, id = 2, owner = "bob")
+%shown1 = ("ledger", [100, 200])
+%deposit = struct(account = "ann", amount = 7, id = 1)
+%account + struct(balance = 17, id = 1, owner = "ann")
+%ledger_line + struct(balance = 17, id = 100)
+%richest = struct(balance = 17, id = 1, owner = "ann")
+%shown1 = ("ledger", [200, 100])
+%tick = 3
+%tick_log + struct(at = 3, id = 1)
+%tick = 4
+%tick_log + struct(at = 4, id = 2)
+%note + struct(id = 9, text = "cy")
+%note_error + struct(field = "", id = 1, note_id = 10, trigger = "note", value = None)
+%note + struct(id = 10, text = "dee")

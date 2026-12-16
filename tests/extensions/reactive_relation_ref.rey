@@ -1,5 +1,6 @@
 # A dependency with a field <name>_id refers to a member of <name>: the
 # definition of <name> matches on that field instead of the dependency's id.
+# option:changes
 deposit:
     account_id: 0
     amount: 0
@@ -21,6 +22,3 @@ a ledger:
 report:
     amount: ledger.amount
 
-print("accounts", account)
-print("ledger", ledger)
-print("report", report)

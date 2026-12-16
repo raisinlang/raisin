@@ -1,2 +1,9 @@
-11 12
-15 16
+%s_error = []
+%s = struct(a = 1, b = 2, id = 1)
+%k_error = []
+%k = struct(a = 11, b = 12, id = 1)
+%shown1_error = []
+%shown1 = (11, 12)
+%s = struct(a = 5, b = 6, id = 2)
+%k = struct(a = 15, b = 16, id = 2)
+%shown1 = (15, 16)

@@ -1,6 +1,22 @@
-accounts [] errors []
-accounts [("A1", 0)] errors []
-accounts [("A1", 10)] errors []
-accounts [("A1", 10)] errors [("new", "deposit")]
-accounts [("A1", 10), ("B2", 0)] errors [("new", "deposit")]
-accounts [("A1", 10), ("B2", 5)] errors [("new", "deposit")]
+%open = []
+%open_error = []
+%deposit = []
+%deposit_error = []
+%account = []
+%account_error = []
+%shown1_error = []
+%shown1 = ("accounts", [], "errors", [])
+%open + struct(id = 1, number = "A1")
+%account + struct(balance = 0, id = 1, number = "A1")
+%shown1 = ("accounts", [("A1", 0)], "errors", [])
+%deposit + struct(amount = 10, id = 1, number = "A1")
+%account + struct(balance = 10, id = 1, number = "A1")
+%shown1 = ("accounts", [("A1", 10)], "errors", [])
+%account_error + struct(account_id = 2, field = "new", id = 1, trigger = "deposit", value = None)
+%shown1 = ("accounts", [("A1", 10)], "errors", [("new", "deposit")])
+%open + struct(id = 2, number = "B2")
+%account + struct(balance = 0, id = 2, number = "B2")
+%shown1 = ("accounts", [("A1", 10), ("B2", 0)], "errors", [("new", "deposit")])
+%deposit + struct(amount = 5, id = 2, number = "B2")
+%account + struct(balance = 5, id = 2, number = "B2")
+%shown1 = ("accounts", [("A1", 10), ("B2", 5)], "errors", [("new", "deposit")])

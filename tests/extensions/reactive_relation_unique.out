@@ -1,7 +1,23 @@
-bookings [] errors []
-bookings [(1, "ann", 2)] errors []
-bookings [(1, "ann", 2), (2, "bob", 3)] errors []
-bookings [(1, "ann", 2), (2, "cy", 3)] errors []
-bookings [(1, "ann", 2), (2, "cy", 3)] errors [(None, "")]
-bookings [(2, "cy", 3), (1, "ann", 4)] errors [(None, "")]
-bookings [(1, "ann", 4), (2, "bob", 2)] errors [(None, "")]
+%request = []
+%request_error = []
+%booking = []
+%booking_error = []
+%shown1_error = []
+%shown1 = ("bookings", [], "errors", [])
+%request + struct(at = 60, id = 1, who = "ann")
+%booking + struct(id = 1, slot = 2, who = "ann")
+%shown1 = ("bookings", [(1, "ann", 2)], "errors", [])
+%request + struct(at = 95, id = 2, who = "bob")
+%booking + struct(id = 2, slot = 3, who = "bob")
+%shown1 = ("bookings", [(1, "ann", 2), (2, "bob", 3)], "errors", [])
+%request + struct(at = 100, id = 3, who = "cy")
+%booking + struct(id = 2, slot = 3, who = "cy")
+%shown1 = ("bookings", [(1, "ann", 2), (2, "cy", 3)], "errors", [])
+%booking_error + struct(booking_id = None, field = "", id = 1, trigger = "request", value = None)
+%shown1 = ("bookings", [(1, "ann", 2), (2, "cy", 3)], "errors", [(None, "")])
+%request + struct(at = 120, booking_id = 1, id = 4, who = "ann")
+%booking + struct(id = 1, slot = 4, who = "ann")
+%shown1 = ("bookings", [(2, "cy", 3), (1, "ann", 4)], "errors", [(None, "")])
+%request + struct(at = 61, booking_id = 2, id = 5, who = "bob")
+%booking + struct(id = 2, slot = 2, who = "bob")
+%shown1 = ("bookings", [(1, "ann", 4), (2, "bob", 2)], "errors", [(None, "")])
