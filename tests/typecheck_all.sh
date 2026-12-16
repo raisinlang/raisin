@@ -1,0 +1,74 @@
+#!/bin/sh
+# The type checker (node host/typecheck.mjs --print) on every Starlark and
+# raisin source file in the repository (git ls-files '*.rey' '*.star'), each
+# checked as it is run:
+#   --starlarkcompat  for the tools run by starlark-go (the compiler, the
+#                     libraries, the checker, the template language, the
+#                     server, the partitioner, the unit tests) and for
+#                     starlark-go's programs (tests/compile, compile_errors,
+#                     errors, upstream), as tests/compile_one.sh compiles
+#                     them; and for any file with a line
+#                     "# option:starlarkcompat"
+#   --descriptor_set  tests/proto/test.binpb, or the file's own
+#                     ("# descriptor_set: FILE" on its first line)
+#   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
+#                     next to HTML templates, its directory (as
+#                     bin/raisinserve's default --templates)
+# Each file's result, one line ("<file>: ok", "<file>: N type errors",
+# "<file>: <the syntax error>" or "<file>: exit S, <last line>"), must be exactly its line in
+# tests/typecheck_all.expected: so a file that now checks, or checks with
+# fewer errors, is reported too (update the file: --update).
+#   tests/typecheck_all.sh --update    rewrites the expected file
+# Files that are meant to fail (tests/types/err_*, the error tests) are in
+# it with their errors; tests/types.sh and tests/frp.sh check their
+# messages.
+cd "$(dirname "$0")/.."
+update=0
+[ "${1:-}" = "--update" ] && update=1
+
+# one <file>: writes out/typecheck_all/<file, with / as %>.line
+one() {
+  src=$1
+  case "$src" in
+    compiler/*|lib/*|typecheck/*|template/*.rey|serve/*|partition/*|tests/*_test.rey|\
+    tests/selfhost/*|tests/runtime/*|tests/upstream/*|\
+    tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
+    *) sc="" ;;
+  esac
+  grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
+  ds=--descriptor_set=tests/proto/test.binpb
+  own=$(sed -n '1s/^# descriptor_set: //p' "$src")
+  [ -n "$own" ] && ds=--descriptor_set=$own
+  forms=""
+  dir=$(dirname "$src")
+  fdir=$(sed -n '1,3s/^# forms: //p' "$src")
+  if [ -n "$fdir" ]; then forms=--forms=$fdir
+  elif ls "$dir"/*.html > /dev/null 2>&1; then forms=--forms=$dir
+  fi
+  key=$(printf '%s' "$src" | tr / %)
+  s=0; node host/typecheck.mjs --print $sc $ds $forms "$src" > /dev/null 2> "out/typecheck_all/$key.err" || s=$?
+  last=$(tail -1 "out/typecheck_all/$key.err")
+  case $s in
+    0) line="$src: ok" ;;
+    1) n=$(printf '%s' "$last" | sed -n 's/^\([0-9]* type errors\{0,1\}\) in .*/\1/p')
+       if [ -n "$n" ]; then line="$src: $n"; else line="$src: $last"; fi ;;  # (a syntax error)
+    *) line="$src: exit $s, $last" ;;
+  esac
+  printf '%s\n' "$line" > "out/typecheck_all/$key.line"
+}
+
+if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
+rm -rf out/typecheck_all; mkdir -p out/typecheck_all
+git ls-files '*.rey' '*.star' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
+git ls-files '*.rey' '*.star' | while read -r f; do cat "out/typecheck_all/$(printf '%s' "$f" | tr / %).line"; done > out/typecheck_all.txt
+
+total=$(wc -l < out/typecheck_all.txt | tr -d ' ')
+ok=$(grep -c ': ok$' out/typecheck_all.txt)
+if [ $update = 1 ]; then
+  cp out/typecheck_all.txt tests/typecheck_all.expected
+elif ! diff -u tests/typecheck_all.expected out/typecheck_all.txt > out/typecheck_all.diff; then
+  echo "typecheck all: MISMATCH (tests/typecheck_all.expected vs got; the messages are in out/typecheck_all/)"
+  sed 's/^/    /' out/typecheck_all.diff | head -40
+  exit 1
+fi
+echo "typecheck all: $total files, $ok type check, $((total - ok)) fail as tests/typecheck_all.expected records"

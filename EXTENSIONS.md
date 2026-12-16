@@ -3030,7 +3030,13 @@ types (`.reyt.expected`: a `.reyt` is the checker's output, which
 `.err`), checked by the interpreted and by the self-compiled checker,
 and round trip (each `.reyt.expected` used as the `.reytx` must
 reproduce itself);
-`tests/types_test.rey`: unification, case by case.
+`tests/types_test.rey`: unification, case by case;
+`tests/typecheck_all.sh`: every `.rey` and `.star` file in the repository,
+checked as it is run (`--starlarkcompat` for the tools and for
+starlark-go's programs), must give its result recorded in
+`tests/typecheck_all.expected`: ok, or its number of errors. (The tools,
+written in plain Starlark, don't type check yet; `--update` records a
+change.)
 
 ## Serving reactive programs
 

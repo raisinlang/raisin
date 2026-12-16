@@ -96,6 +96,9 @@ tests/grpc_refire.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
 tests/types.sh || fail=1
+# Every Starlark and raisin file in the repository, type checked: each must
+# give its result in tests/typecheck_all.expected (ok, or its errors).
+tests/typecheck_all.sh || fail=1
 RUNFLAGS=--globalreassign tests/extensions.sh > out/extensions_reassign.txt || { cat out/extensions_reassign.txt; fail=1; }
 echo "extensions with --globalreassign: $(grep -c ': ok' out/extensions_reassign.txt) ok"
 
