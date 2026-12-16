@@ -25,6 +25,7 @@ def tree_sum[T: Add[T | None, T], U: Iterable[struct[value: T, kids: U, **R]], *
         c: struct[value: V, kids: W, **R2]
 def choose[T: NotNone](flag: T) -> int:
     pick: (a: int, b: int) -> int
+def wrap[T: Contagious & (int, float)](x: Any, k: T) -> Any | None
 leaf: struct[value: int, kids: list[Any]]
 tree: struct[value: int, kids: list[struct[value: int, kids: list[Any]]]]
 sum_: int | None
@@ -39,3 +40,4 @@ twins: list[tuple[str, str]]
 numbers: list[tuple[int, int]]
 triple: list[str]
 later_list: list[int]
+wrapped: Any | None

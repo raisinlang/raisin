@@ -197,6 +197,26 @@ def lower(st, t, v):
         return lower(st, resolve_label(t["label"]), v)
     return True
 
+def _fn_results(t, v, out):
+    """The results of the function types in t whose parameters or result
+    have variable v in them: into out."""
+    t = resolve(t) if t["k"] != "row" else t
+    k = t["k"]
+    if k == "con":
+        for a in t["args"]:
+            _fn_results(a, v, out)
+    elif k == "fn":
+        if _in_function(t, v, False, {}):
+            out.append(t["ret"])
+        for p in t["params"]:
+            _fn_results(p["type"], v, out)
+        _fn_results(t["ret"], v, out)
+    elif k == "rec":
+        _fn_results(t["row"], v, out)
+    elif k == "row":
+        for it in flatten(t):
+            _fn_results(it["type"] if it["k"] == "f" else it, v, out)
+
 def _in_function(t, v, inside, seen):
     """Does variable v occur in type t inside a function type's parameters
     or result (inside: t is already in one)?"""
@@ -236,16 +256,17 @@ def bind(st, v, t, ctx):
             # v is v | None: v may be None, w | None (not a type that
             # contains itself, below)
             t = con("opt", [new_var(st, "type", v["level"])], r.get("at"))
+    rets = []  # (the results of functions that are given themselves)
     if not lower(st, t, v):
         if v["kind"] != "type" or v["lit"] != None or v["num"]:
             return failure(v, t, "the type would contain itself")
-        if _in_function(t, v, False, {}):
-            # a function that takes (or returns) itself, as `f(f)`: as Any,
-            # its calls would give Any, which any type takes, so that what
-            # it really returns would be lost (tests/types/err_self_apply.rey)
-            return failure(v, t, "the type would contain itself, through a function's: a function that is given " +
-                                 "itself (f(f), or in a struct or a list that it is given) can't be typed; call it " +
-                                 "by its name instead (which needs --recursion)")
+        # a function that is given itself (`f(f)`, or in a struct or list it
+        # is given): Any too. What its calls give, typed before it was known
+        # to be one (an unknown function's result), is then Any as well;
+        # left as it is, it would be taken for what the def returns
+        # otherwise, and the def would claim a result it doesn't give
+        # (tests/types/self_apply.rey)
+        _fn_results(t, v, rets)
         # a recursive type (a tree's nodes hold nodes): there are none, so
         # where the type would contain itself it is Any. It stands for t,
         # which isn't None unless t is optional: an Any that may be None
@@ -259,6 +280,8 @@ def bind(st, v, t, ctx):
     v["preds"] = []
     for p in preds:
         add_pred(st, p, ctx)
+    for x in rets:
+        unify(st, x, con("Any", [], ctx), ctx)
     return None
 
 def attach(st, v, p):

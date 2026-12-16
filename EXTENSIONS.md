@@ -2479,13 +2479,13 @@ types (but see None below) and no classes; types are structural.
   of an untyped `*args` (which may differ in type, as `print`'s), for `a and b`/`a or b` of
   different types, and where a type would have to contain itself (there
   are no recursive types: a tree whose nodes are structs has `kids:
-  list[Any]` at the point where it would recur), but not through a
-  function's type: a function that is given itself (`again(x, again)`,
-  or in a struct or list it is given) is an error, "the type would
-  contain itself, through a function's" (call it by its name instead,
-  with `--recursion`). As Any, its calls would give Any, which any type
-  takes, so that the def's type would claim a result it doesn't return
-  (tests/types/err_self_apply.rey). Annotate with `Any` (e.g.
+  list[Any]` at the point where it would recur). So is a function that
+  is given itself (`again(x, k, again)`, recursion without
+  `--recursion`; or in a struct or list it is given), and so is what its
+  calls give (tests/types/self_apply.rey); and a def that returns such
+  an Any returns Any (`def wrap(x, k)` returning `x` or `wrap([x], k -
+  1)` is `-> Any | None`, not a result of whatever type the caller
+  likes: tests/types/recursion.rey). Annotate with `Any` (e.g.
   `dict[str, Any]`) to opt a value out of checking. (With contagious None,
   an inferred Any may be None, `Any | None`, and one in a `.reytx` file
   isn't: see "Fallible operations". So is what nothing tells the type
