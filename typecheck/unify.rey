@@ -1556,6 +1556,9 @@ def _data(st, s, p, ctx):
 def _rigid_pred(st, v, p, ctx):
     """Constraint p on a type parameter of an annotation: it must be one
     of the parameter's declared bounds."""
+    if p["kind"] == "flows":
+        flow(st, v, p["args"][0], p["ctx"])  # (stored in a dict's entry: the entry is it)
+        return
     for q in v["preds"]:
         if q["kind"] != p["kind"]:
             if not (q["kind"] == "among" and p["kind"] == "ordered"):

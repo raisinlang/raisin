@@ -102,7 +102,29 @@ def shown_as_record(t):
     if len(t["args"]) != 3 or not rdict_fields(t):
         return False
     v = resolve(t["args"][1])
-    return (v["k"] == "var" and v["lit"] == None and not v["num"]) or (v["k"] == "con" and v["name"] == "Any")
+    if (v["k"] == "var" and v["lit"] == None and not v["num"]) or (v["k"] == "con" and v["name"] == "Any"):
+        return True
+    # (an entry of a type of its own, not the values': dict(d, id = name))
+    return len([f for f in rdict_fields(t) if not _same_type(f["type"], v)]) > 0
+
+def _same_type(a, b):
+    """Are a and b the same type (so far: as printed)?"""
+    a = resolve(a)
+    b = resolve(b)
+    if a["k"] != b["k"]:
+        return False
+    k = a["k"]
+    if k == "var":
+        return a["id"] == b["id"]
+    if k == "con":
+        if a["name"] != b["name"] or len(a["args"]) != len(b["args"]):
+            return False
+        if a["name"] == "dict" and len(a["args"]) == 3:
+            return _same_type(a["args"][0], b["args"][0]) and _same_type(a["args"][1], b["args"][1])
+        return len([i for i in range(len(a["args"])) if not _same_type(a["args"][i], b["args"][i])]) == 0
+    if k == "fn":
+        return True  # (functions: the values' type, which their copies flow into, stands for them)
+    return False  # (records: printed as their own)
 
 def shown_args(t):
     """The arguments of con t that are printed."""
@@ -581,8 +603,10 @@ def show_tparams(nm, start = 0):
         else:
             bounds = []
             for p in v["preds"]:
+                if p["kind"] == "rows" or p["kind"] == "flows":
+                    continue  # (not shown; showing it would name its variables)
                 b = show_pred(p, nm)
-                if p["kind"] != "rows" and p["kind"] != "flows" and b not in bounds:
+                if b not in bounds:
                     bounds.append(b)
             parts.append(name + (": " + " & ".join(bounds) if bounds else ""))
     return "[" + ", ".join(parts) + "]" if parts else ""

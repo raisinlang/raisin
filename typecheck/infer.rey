@@ -2181,8 +2181,9 @@ def assign_target(st, fc, target, t, what, value = None):
         role = what + " to '" + name + "'" if what != "loop variable" else "loop variable '" + name + "'"
         ctx = _ctx(fc, pos, role)
         _forget_name(fc, name)
-        if name == "_" and st.get("repl", False) and fc["def"] == None and fc["scope"]["level"] == 0:
-            # the REPL's last value: each input gives it a new type
+        if name == "_":
+            # a value thrown away (for _ in ..., a, _ = ...), and the
+            # REPL's last value: each assignment gives it a type of its own
             b["type"] = t
             return
         if flow_report(st, t, b["type"], ctx):

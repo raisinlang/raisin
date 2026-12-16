@@ -1,0 +1,70 @@
+# Dicts used as records: a dict with string keys written out has an entry
+# type for each key, as a struct has a field type for each name, and is
+# shown dict[key: T, ..., **R]. No annotations are needed for the
+# compiler's tokens and AST nodes, which are dicts like these.
+# option:starlarkcompat (written for the checker without contagious None)
+
+def token(kind, val, line):
+    return {"kind": kind, "val": val, "line": line}
+
+def node(kind, tok):
+    n = {"kind": kind, "pos": (tok["line"], 0)}
+    n["value"] = None                  # a placeholder, filled in below
+    if kind == "name":
+        n["id"] = tok["val"]
+    return n
+
+def lit(tok):
+    n = node("lit", tok)
+    n["value"] = int(tok["val"])       # entries are soft: None, then an int
+    return n
+
+def first_line(nodes):
+    return nodes[0]["pos"][0] if nodes else 0
+
+def counts(words):
+    seen = {}                          # a dict used as a map: dict[K, int]
+    for w in words:
+        seen[w] = seen.get(w, 0) + 1
+    return seen
+
+def opts(**kw):
+    return kw
+
+def renamed(n, name):
+    return dict(n, id = name, renamed = True)     # a copy, with entries
+
+def made():
+    return dict(kind = "call", args = [])
+
+def area(w, h):
+    return w * h
+
+def call_with(r):
+    return area(**r)
+
+def show(n):
+    return "%(kind)s at %(line)d" % {"kind": n["kind"], "line": n["pos"][0]}
+
+def parse(src):
+    out = []
+    for i, w in enumerate(src.split()):
+        t = token("int" if w.isdigit() else "name", w, i + 1)
+        out.append(lit(t) if t["kind"] == "int" else node("name", t))
+    return out
+
+def value_of(n):
+    if n["value"] != None:             # entries narrow, as variables do
+        return n["value"] + 1
+    return 0
+
+nodes = parse("x 1 y 2")
+words = counts(["a", "b", "a"])
+cfg = {"width": 3, "name": "w"}
+cfg["height"] = 4
+size = call_with({"w": 2, "h": 3})
+r = renamed(nodes[0], "z")
+m = made()
+s = show(nodes[0])
+v = value_of(nodes[1])
+print(first_line(nodes), words, cfg, size, r["id"], m["kind"], s, v)
