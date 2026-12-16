@@ -56,10 +56,13 @@ def dynamic_call(cg, mc, fc, callee, e):
 def _repl_echo(name):
     """Whether name is one of the variables a REPL session adds to echo a
     reactive variable's new values (host/repl_core.mjs, statementCode):
-    _shown<n>_<x> and _shown<n>_<x>_set, n an input's number."""
-    if not name.startswith("_shown"):
+    _shown<n>_<x> and _why<n>_<x>, n an input's number."""
+    if name.startswith("_shown"):
+        i = len("_shown")
+    elif name.startswith("_why"):
+        i = len("_why")
+    else:
         return False
-    i = len("_shown")
     for j in range(i, len(name)):
         if not name[j].isdigit():
             return j > i and name[j] == "_"

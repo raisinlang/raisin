@@ -83,6 +83,7 @@ function shardWorker() {
       rawArgs,
       progArgs,
       stdout: (b) => port.postMessage({ t: "out", fd: 1, data: Buffer.from(b), line, seq: got }),
+      host: (text) => port.postMessage({ t: "host", text, line, seq: got }),
       stderr: (s) => port.postMessage({ t: "out", fd: 2, data: Buffer.from(s), line, seq: got }),
       readLine,
     });
@@ -233,8 +234,9 @@ function assignments(s) {
   return out;
 }
 
-// the line number of a copy's messages "\0trydump"
+// the line numbers of a copy's messages "\0trydump" and "\0restore"
 const DUMP = -3;
+const RESTORE = -4;
 
 // FNV-1a: which of n shards a key's text goes to (1..n)
 function shardOf(text, n) {
@@ -430,9 +432,9 @@ function blank(text, a) {
  * partition.mjs's partitionPlan), in shards + 1 copies. Resolves to the
  * exit status (copy 0's, or 3 if a copy failed inside).
  */
-export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, write }) {
+export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, feed, write }) {
   const roots = {}; // root -> the field its lines are routed by
-  const merged = {}; // relation (or its errors) whose %serve lines are merged
+  const merged = {}; // relation (or its errors) of a partition: each copy has some of its members
   for (const p of plan.partitions) {
     Object.assign(roots, p.roots);
     for (const r of p.relations) merged[r] = merged[r + "_error"] = true;
@@ -448,40 +450,17 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     let emitted = 0;
     let startupDone = false;
     const startupOut = [];
-    // the merging of %serve lines: relation -> copy -> [[text, line]]
-    const lists = {};
+    const restoreOut = []; // each copy's values after a snapshot's restore (--changes)
+    const defined = new Map(); // variable -> its place in the order of definitions (copy 0's first values)
+    const startIdx = []; // the startup messages each copy is sent (it is done with them: startup's over)
     const pending = []; // a copy's partial stdout line, by copy
     const emitStdoutLine = (copy, entry, text) => {
-      const m = /^%serve ([A-Za-z_][A-Za-z0-9_]*) (.*)$/s.exec(text);
-      if (m && merged[m[1]]) {
-        const items = listItems(m[2]);
-        if (items !== null) {
-          const mine = (lists[m[1]] ??= [])[copy] ?? [];
-          // members kept (in order) keep when they were changed; the rest
-          // were changed in this line
-          const out = [];
-          let j = 0;
-          let k = 0;
-          for (; k < items.length; k++) {
-            let f = j;
-            while (f < mine.length && mine[f][0] !== items[k]) f++;
-            if (f === mine.length) break;
-            out.push(mine[f]);
-            j = f + 1;
-          }
-          for (; k < items.length; k++) out.push([items[k], entry ? entry.n : -1]);
-          lists[m[1]][copy] = out;
-          const all = [];
-          lists[m[1]].forEach((l, c) => l && l.forEach((it, i) => all.push([it[1], c, i, it[0]])));
-          all.sort((a, b) => a[0] - b[0] || a[1] - b[1] || a[2] - b[2]);
-          write(1, Buffer.from(`%serve ${m[1]} [${all.map((a) => a[3]).join(", ")}]\n`));
-          return;
-        }
-      }
-      write(1, Buffer.from(text + "\n"));
+      // (--changes: a line of the program's own that starts with "%" gets another)
+      write(1, Buffer.from((feed && text.startsWith("%") ? "%" : "") + text + "\n"));
     };
     const emitOut = (copy, entry, chunk) => {
       if (chunk.fd === 2) return write(2, chunk.data);
+      if (chunk.feed) return write(1, chunk.data);
       let buf = Buffer.concat([pending[copy] ?? Buffer.alloc(0), chunk.data]);
       for (let nl = buf.indexOf(10); nl >= 0; nl = buf.indexOf(10)) {
         emitStdoutLine(copy, entry, buf.subarray(0, nl).toString());
@@ -497,11 +476,25 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     const doneWith = (c, idx) => copies[c].got >= idx || copies[c].exited;
     const pump = () => {
       if (!startupDone) {
-        if (copies[0].got < 0 && !copies[0].exited) return;
+        if (copies.some((c) => !doneWith(c.k, startIdx[c.k] ?? 0))) return;
         startupDone = true;
         for (const o of startupOut) emitOut(0, null, o.data);
         flushPending(0);
-        if (restored) Object.assign(lists, restored.lists); // (a snapshot's)
+        // (after a restore, each copy says its values: a relation of a
+        // partition has each copy's members)
+        for (const l of restoreOut[0] ?? []) {
+          const m = /^%([A-Za-z_][A-Za-z0-9_]*) = (\[.*\])$/s.exec(l);
+          if (m && merged[m[1]]) {
+            const items = [];
+            for (const lines of restoreOut) {
+              const mine = (lines ?? []).find((x) => x.startsWith(`%${m[1]} = `));
+              if (mine) items.push(...(listItems(mine.slice(m[1].length + 4)) ?? []));
+            }
+            write(1, Buffer.from(`%${m[1]} = [${items.join(", ")}]\n`));
+          } else {
+            write(1, Buffer.from(l + "\n"));
+          }
+        }
         if (copies[0].exited && copies[0].got < 0) return finish();
       }
       while (emitted < entries.length) {
@@ -509,7 +502,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         if (e.echo !== undefined) {
           write(1, Buffer.concat([e.echo, Buffer.from("\n")]));
         } else if (e.snap) {
-          e.snap.lists = JSON.parse(JSON.stringify(lists)); // (as merged up to here)
+          e.snap.reached = true;
           saveSnapshots();
         } else {
           if (e.wait || Object.entries(e.need).some(([c, idx]) => !doneWith(Number(c), idx))) break;
@@ -517,11 +510,26 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           // and the time), the event's copy's, then copy 0's after (the
           // update giving the event's transaction)
           const own = e.outs.filter((o) => o.copy === e.owner);
-          const order = e.owner === 0 ? own : [
-            ...e.outs.filter((o) => o.copy === 0 && o.seq < (e.split0 ?? Infinity)),
-            ...own,
-            ...e.outs.filter((o) => o.copy === 0 && o.seq >= (e.split0 ?? Infinity)),
-          ];
+          let order = own;
+          if (e.owner !== 0) {
+            // (the update giving the line's time, the copy's: their output,
+            // then what they changed, in the order the variables were
+            // defined in, as one update's)
+            const line0 = e.outs.filter((o) => o.copy === 0 && o.seq === e.line0);
+            const feedOf = (outs) => outs.filter((o) => o.data.feed);
+            const rank = (o) => defined.get(/^%([A-Za-z_][A-Za-z0-9_]*)/.exec(o.data.data.toString())[1]) ?? Infinity;
+            const a = feedOf(line0);
+            const b = feedOf(own);
+            const merged = [];
+            while (a.length && b.length) merged.push(rank(a[0]) <= rank(b[0]) ? a.shift() : b.shift());
+            order = [
+              ...e.outs.filter((o) => o.copy === 0 && o.seq < e.line0),
+              ...line0.filter((o) => !o.data.feed),
+              ...own.filter((o) => !o.data.feed),
+              ...merged, ...a, ...b,
+              ...e.outs.filter((o) => o.copy === 0 && o.seq > e.line0),
+            ];
+          }
           for (const o of order) {
             emitOut(o.copy, e, o.data);
             if (o.data.fd === 1 && o !== order[order.length - 1] && order[order.indexOf(o) + 1].copy !== o.copy) flushPending(o.copy);
@@ -563,14 +571,14 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     const snaps = [];
     let restored = null; // the router's state from the journal's snapshot
     const saveSnapshots = () => {
-      while (snaps.length > 0 && snaps[0].got === copies.length && snaps[0].lists !== null) {
+      while (snaps.length > 0 && snaps[0].got === copies.length && snaps[0].reached) {
         const snap = snaps.shift();
         if (snap.failed) {
           write(2, Buffer.from(`run.mjs: snapshot of ${journal} failed (its segments stay, replayed on start)\n`));
           continue;
         }
         try {
-          journalFile.write(snap.seq, { ...snap.router, lists: snap.lists }, snap.states);
+          journalFile.write(snap.seq, snap.router, snap.states);
         } catch (e) {
           write(2, Buffer.from(`run.mjs: snapshot of ${journal} failed: ${e.message}\n`));
         }
@@ -596,7 +604,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
             }
           }
           e.need[0] = send(c0, { n: e.n, text: line });
-          e.split0 = e.need[0] + 1; // (what copy 0 prints after: the transactions')
+          e.line0 = e.need[0]; // (what copy 0 prints before: the alarms'; after: the transactions')
           e.txns.forEach((t, i) => {
             // (a line whose last value is the time: that is its event, as
             // one program has it, with the errors of the shard's event)
@@ -609,7 +617,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           e.wait = false;
         } else {
           const idx = send(copies[0], q.msg);
-          if (q.entry) q.entry.need[0] = idx;
+          if (q.entry) q.entry.need[0] = q.entry.line0 = idx;
         }
         queue0.shift();
       }
@@ -622,49 +630,53 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         transferList: [port2],
         resourceLimits: { stackSizeMb: 256 },
       });
-      const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, recv: "", snaps: [] };
+      const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, hrecv: "", snaps: [] };
       copies.push(c);
       // a shard says its events' transactions, instead of giving them
       if (k > 0 && reports) send(c, { n: -1, text: "\0report" });
+      // (each says what its lines change; copy 0, every value first)
+      if (feed) send(c, { n: -1, text: "\0changes" });
+      startIdx[k] = c.sent;
       port1.on("message", (m) => {
         if (m.t === "out") {
           const e = m.line < 0 ? null : entries[lineAt[m.line]];
-          let data = Buffer.from(m.data);
+          const data = Buffer.from(m.data);
           if (m.fd === 2 && m.line === DUMP) return write(2, data); // (why a snapshot failed)
-          if (m.fd === 1) {
-            // (lines "\0transaction <value>" and "\0applied 0|1": the line's
-            // event's, for copy 0; "\0snapshot <state>": a snapshot's)
-            const text = c.recv + data.toString("latin1");
-            const cut = text.lastIndexOf("\n") + 1;
-            c.recv = text.slice(cut);
-            const kept = [];
-            for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
-              if (l.startsWith("\0transaction ")) e?.txns.push(Buffer.from(l.slice("\0transaction ".length), "latin1").toString());
-              else if (l.startsWith("\0applied ")) { if (e) e.applied = l.endsWith("1"); }
-              else if (l.startsWith("\0snapshot ")) {
-                const snap = c.snaps.shift();
-                const state = Buffer.from(l.slice("\0snapshot ".length), "latin1").toString();
-                if (state === "failed") snap.failed = true;
-                else snap.states[k] = state;
-                snap.got++;
-                saveSnapshots();
-              }
-              else kept.push(l + "\n");
-            }
-            data = Buffer.from(kept.join(""), "latin1");
-            if (data.length === 0) { feed0(); pump(); return; }
-          }
           const chunk = { fd: m.fd, data };
           if (m.line < 0) { if (k === 0 && m.line === -1) startupOut.push({ data: chunk }); }
           else if (e && (e.owner === k || k === 0)) e.outs.push({ copy: k, seq: m.seq, data: chunk });
+        } else if (m.t === "host") {
+          // what the copy tells its host, a line each: "transaction <value>"
+          // and "applied 0|1" (the line's event's, for copy 0), "snapshot
+          // <state>" (a snapshot's), "%..." (what changed: --changes)
+          const text = c.hrecv + m.text;
+          const cut = text.lastIndexOf("\n") + 1;
+          c.hrecv = text.slice(cut);
+          const e = m.line < 0 ? null : entries[lineAt[m.line]];
+          for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
+            if (l.startsWith("transaction ")) e?.txns.push(l.slice("transaction ".length));
+            else if (l.startsWith("applied ")) { if (e) e.applied = l.endsWith("1"); }
+            else if (l.startsWith("snapshot ")) {
+              const snap = c.snaps.shift();
+              const state = l.slice("snapshot ".length);
+              if (state === "failed") snap.failed = true;
+              else snap.states[k] = state;
+              snap.got++;
+              saveSnapshots();
+            } else if (l.startsWith("%") && feed) {
+              const chunk = { fd: 1, data: Buffer.from(l + "\n"), feed: true };
+              if (m.line === RESTORE) (restoreOut[k] ??= []).push(l);
+              else if (m.line < 0) {
+                if (k === 0 && m.line === -1) {
+                  startupOut.push({ data: chunk });
+                  const d = /^%([A-Za-z_][A-Za-z0-9_]*) = /.exec(l);
+                  if (d && !defined.has(d[1])) defined.set(d[1], defined.size);
+                }
+              } else if (e && (e.owner === k || k === 0)) e.outs.push({ copy: k, seq: m.seq, data: chunk });
+            }
+          }
         } else if (m.t === "next") {
           c.got = m.got;
-          if (c.recv) {
-            // (a partial line: the program's own)
-            const e = entries[lineAt[m.line]];
-            if (e && e.owner === k) e.outs.push({ copy: k, seq: m.got, data: { fd: 1, data: Buffer.from(c.recv, "latin1") } });
-            c.recv = "";
-          }
         } else if (m.t === "exit") {
           c.exited = true;
           c.status = m.status;
@@ -708,7 +720,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           states: [],
           got: 0,
           failed: false,
-          lists: null,
+          reached: false,
         };
         snaps.push(snap);
         entries.push({ snap });
@@ -846,9 +858,8 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         n = restored.n;
         for (const [r, v] of Object.entries(restored.next)) next[r] = BigInt(v);
         for (const [r, m] of Object.entries(restored.placed)) placed[r] = new Map(m);
-        for (const c of copies.slice(1)) send(c, { n: -1, text: "\0restore " + snap.states[c.k] });
-        queue0.push({ msg: { n: -1, text: "\0restore " + snap.states[0] } });
-        feed0();
+        for (const c of copies.slice(1)) startIdx[c.k] = send(c, { n: RESTORE, text: "\0restore " + snap.states[c.k] });
+        startIdx[0] = send(copies[0], { n: RESTORE, text: "\0restore " + snap.states[0] });
       }
       for (const l of journalFile.lines) route(l, true);
     }

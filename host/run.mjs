@@ -42,6 +42,12 @@
 // either (nor journaled): TEXT is printed on standard output when the
 // program asks for its next line, after the output of the lines before
 // it (echoing() below).
+//   --changes       (also for .wasm files) a program with reactive variables
+//                   says on standard output what each update changed, a
+//                   line each (`%x = 5`, `%order + struct(...)`, `%order -
+//                   3`; first, every variable's value: changes() below);
+//                   the program's own lines that start with "%" get
+//                   another "%" in front, so a reader can tell them apart
 //   --shards=N      (for .rey files) run the program partitioned by key, in
 //                   N + 1 copies at once, if it has relations that can run
 //                   apart (partition/partition.rey; host/shards.mjs); else
@@ -69,6 +75,7 @@ import { CompileError, compileStar } from "./wasmcache.mjs";
 import { checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
 import { runSharded } from "./shards.mjs";
+import { changes } from "./changes.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -383,7 +390,7 @@ function takeSnapshot(module, path, progArgs, n) {
   let err = "";
   const status = runModule(module, {
     progArgs,
-    stdout: (b) => dumping && out.push(Buffer.from(b)),
+    host: (t) => dumping && out.push(Buffer.from(t)),
     stderr: (t) => dumping && (err += t),
     writeFile: () => {}, // (the program did that already)
     readLine: (before) => {
@@ -394,7 +401,7 @@ function takeSnapshot(module, path, progArgs, n) {
     },
   });
   const dump = Buffer.concat(out);
-  const prefix = Buffer.from("\0snapshot ");
+  const prefix = Buffer.from("snapshot "); // (on the host's channel: "\0dump" answers there)
   if (status !== 0 || !dump.subarray(0, prefix.length).equals(prefix) || dump.indexOf(10) !== dump.length - 1) {
     throw new Error(err.trim().split("\n").pop() || `the program ended (exit status ${status}) before its state was printed`);
   }
@@ -445,6 +452,7 @@ function main() {
   let forms = null;
   let journal = null;
   let shards = 0;
+  let feed = false;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -456,6 +464,7 @@ function main() {
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else if (/^--shards=[1-9][0-9]*$/.test(a)) shards = Number(a.slice("--shards=".length));
+    else if (a === "--changes") feed = true;
     else {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
@@ -496,21 +505,31 @@ function main() {
       return 1;
     }
     if (plan.partitions.length > 0) {
-      return runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, write: writeAll });
+      return runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, feed, write: writeAll });
     }
     stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
   }
   const input = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
-  const readLine = journal ? journaled(journal, input, { bytes, progArgs, stderr }) : unjournaled(input, stderr);
+  const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr }) : unjournaled(input, stderr);
+  const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
+  let asked = !feed;
+  const readLine = (before) => {
+    if (!asked && before === 0) {
+      asked = true;
+      return Buffer.from("\0changes");
+    }
+    return reader(before);
+  };
   const status = runModule(module, {
     exportName,
     rawArgs,
     progArgs,
-    stdout: (bytes) => writeAll(1, bytes),
+    stdout: out ? out.stdout : (bytes) => writeAll(1, bytes),
     stderr,
     readLine,
+    host: out ? out.host : undefined,
   });
-  readLine.close?.();
+  reader.close?.();
   return status;
 }
 

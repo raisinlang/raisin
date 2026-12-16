@@ -1,7 +1,7 @@
 # tests/partition.sh: a partition in a program with time (a source, and
 # alarms) and a reader of transaction: run.mjs gives the time a line
 # gives with an order to the global copy, and each order's transaction
-# too, as its shard says it.
+# too, as its shard says it. (Run with --changes.)
 
 PRICES = {"small": 5, "big": 50}
 
@@ -17,8 +17,3 @@ a refused on transaction if transaction.errors:
     id id: transaction.event.id ?? 0
     what: transaction.event_name
     why: ", ".join(transaction.errors)
-
-print("tick %d at %d" % (ticks ?? 0, time))
-print("refused %r" % refused)
-print("%serve", "order", repr(order))
-print("%serve", "transaction", repr(transaction))

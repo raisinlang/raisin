@@ -268,18 +268,15 @@ function reactiveNames(entries) {
 }
 
 // The code for a statement input. After each definition of a reactive
-// variable computed from others (b : a + 10), a hidden observer prints
-// "b = <value>" whenever b is recomputed (to a new value), but not when
-// it is first defined. (Variables defined by literals change only when
-// assigned, and an assignment isn't echoed.) For a relation (an x: ...),
-// the observer reads the list of members, and prints the one just added,
-// which is last. The observer may first run after the definition (for a
-// variable computed from a relation, once the relation has a member), so
-// `seen` is set by a plain statement, which runs once, at the definition.
-// (None is spelled out: with contagious None, on in such a session, repr(None)
-// is None, and so is a string + None: `??` replaces it. And None is told by
-// its type: there `v == None` doesn't compile, and type(v) is None; without
-// contagious None it is "NoneType".)
+// variable computed from others (b : a + 10), a marker `_shown<num>_b =
+// []` says that the session echoes "b = <value>" whenever b is recomputed
+// (to a new value) by an update, from the program's change feed (replHost:
+// variables defined by literals change only when assigned, and an
+// assignment isn't echoed); for a relation (an x: ...), each member it
+// gets ("x = <member>"), and so for its errors, x_error, with where the
+// member's None started: a hidden definition `_why<num>_x`, whose value
+// says it ("<key>\t<x.field>\t<the provenance entry>"), which mapValues
+// makes a comment of.
 function statementCode(src, num, names, echoed = new Set(), why = true) {
   let code = src.replace(/\s+$/, "");
   const known = new Set(names);
@@ -299,29 +296,69 @@ function statementCode(src, num, names, echoed = new Set(), why = true) {
       if (echoed.has(shownName)) continue;
       echoed.add(shownName);
       // (dir() leaves these names out: compiler/ext/dir.rey, _repl_echo)
-      const seen = `_shown${num}_${shownName}`;
-      const shown = JSON.stringify(shownName + " = ");
-      // (a member of x_error: and where its None started, as a line
-      // "#why\t<x.field>\t<the provenance entry>" that mapValues makes a
-      // comment of)
-      const what = JSON.stringify(name);
-      const last = `${shownName}[-1]`;
-      const whyCode = shownName === name + "_error" && why
-        ? `print("${WHY}" + (${what} + "." + ${last}.field if ${last}.field else ${what}) + "\\t" + repr(provenance(${last}.value)[0])) if provenance(${last}.value) else None`
-        : "";
-      code += `\n${seen} = []\n` + (relation
-        ? `print(${shown} + repr(${shownName}[-1])) if ${seen} and ${shownName} else None` +
-          (whyCode ? `\n(${whyCode}) if ${seen} and ${shownName} else None` : "")
-        : `print(${shown} + (repr(${shownName}) ?? "None")) if ${seen} else None`) +
-        `\n${seen}_set = ${seen}.append(True) ?? True`;
+      code += `\n_shown${num}_${shownName} = []`;
+      if (shownName === name + "_error" && why) {
+        const e = shownName;
+        code += `\n_why${num}_${name} : (str(${e}.id) + "\\t" + (${JSON.stringify(name)} + "." + ${e}.field if ${e}.field else ${JSON.stringify(name)}) + ` +
+          `"\\t" + repr(provenance(${e}.value)[0])) if provenance(${e}.value) else None`;
+      }
     }
   }
   return { code, offset: 0 };
 }
 
+// What the program of a session tells its host (wasmhost's opts.host), as
+// the session shows it, pushed (text) in order with its standard output:
+// each new value of a variable the session echoes (queue's first item, the
+// command "\0changes" that starts the change feed, names them), "x =
+// <value>"; and a snapshot ("\0snapshot <state>", as Session.snapshot
+// reads it). The values the feed starts with aren't echoed. Call
+// read(line) with each line readLine gives the program.
+export function replHost(queue, push) {
+  const echo = new Set(queue.find((q) => q.echo)?.echo ?? []);
+  let pending = "";
+  let baseline = false;
+  const why = new Map(); // relation -> the comment on its error just made
+  const shownNow = new Set(); // errors echoed since the last line read
+  return {
+    read(line) {
+      baseline = line !== null && line.length > 0 && line[0] === 0 && String.fromCharCode(...line.slice(0, 8)) === "\0changes";
+      shownNow.clear();
+    },
+    host(text) {
+      pending += text;
+      for (let nl = pending.indexOf("\n"); nl >= 0; nl = pending.indexOf("\n")) {
+        const l = pending.slice(0, nl);
+        pending = pending.slice(nl + 1);
+        if (l.startsWith("snapshot ")) { push("\0" + l + "\n"); continue; }
+        const m = /^%([A-Za-z_]\w*) ([=+-]) (.*)$/s.exec(l);
+        if (!m || baseline) continue;
+        const [, name, op, value] = m;
+        const w = /^_why\d+_(\w+)$/.exec(name);
+        if (w) {
+          let t = null;
+          try { t = JSON.parse(value); } catch {}
+          if (typeof t !== "string") continue;
+          const comment = WHY + t.slice(t.indexOf("\t") + 1) + "\n";
+          if (shownNow.has(w[1])) push(comment);
+          else why.set(w[1], comment);
+          continue;
+        }
+        if (!echo.has(name) || op === "-") continue;
+        push(`${name} = ${value}\n`);
+        const base = name.endsWith("_error") ? name.slice(0, -"_error".length) : null;
+        if (base !== null && echo.has(name)) {
+          if (why.has(base)) { push(why.get(base)); why.delete(base); }
+          else shownNow.add(base);
+        }
+      }
+    },
+  };
+}
+
 // The start of the line an echo of x_error prints with where its None
 // started (statementCode), which mapValues turns into a comment (whyComment).
-const WHY = "#why\\t";
+const WHY = "#why\t";
 
 // "# x.field was None: <why>, <where>" for a WHY line's rest ("x.field\t"
 // + the provenance entry, its position mapped): the origin in words, with
@@ -548,7 +585,8 @@ const ENTRY_END = "\u241e raisin: end of input \u241e";
 // sync point past the code entered before it (read_line's `before` in
 // wasmhost.mjs), and so is a snapshot's state, as a command to restore it.
 function inputQueue(entries) {
-  const queue = [];
+  // (first, the change feed: what the session echoes, replHost)
+  const queue = [{ src: "\0changes", after: -1, echo: [...echoedNames(entries)] }];
   let lines = 0; // lines of code so far
   for (const c of entries) {
     if (c.update) queue.push({ src: c.src, after: lines });
@@ -564,16 +602,20 @@ export function runApart(bytes, queue, readFile) {
   const out = [];
   let err = "";
   queue = queue.slice();
+  const h = replHost(queue, (t) => out.push(encoder.encode(t)));
   const status = runModule(loadModule(bytes), {
     stdout: (b) => out.push(b.slice()),
     stderr: (t) => (err += t),
+    host: h.host,
     readFile,
     writeFile: () => {}, // (the session wrote them)
     readLine: (before) => {
-      if (!(queue.length && (before === 0 || queue[0].after < before))) return null;
+      if (!(queue.length && (before === 0 || queue[0].after < before))) return h.read(null), null;
       const q = queue.shift();
       if (q.mark) out.push(encoder.encode(ENTRY_END + "\n"));
-      return encoder.encode(q.src);
+      const line = encoder.encode(q.src);
+      h.read(line);
+      return line;
     },
   });
   return { status, stdout: concatText(out), err };
@@ -1168,17 +1210,22 @@ export class Session {
     const out = [];
     let err = "";
     let updating = false; // (split) an update was handed to the program
+    const h = replHost(queue, (t) => out.push(encoder.encode(t)));
     const rs = runModule(loadModule(bytes), {
       stdout: (b) => out.push(b.slice()),
       stderr: (t) => (err += t),
+      host: h.host,
       readFile: this.readFile,
       writeFile: this.writeFile,
       readLine: (before) => {
         if (updating) out.push(encoder.encode(ENTRY_END + "\n"));
         updating = false;
-        if (!(queue.length && (before === 0 || queue[0].after < before))) return null;
-        updating = split === "marked";
-        return encoder.encode(queue.shift().src);
+        if (!(queue.length && (before === 0 || queue[0].after < before))) return h.read(null), null;
+        const q = queue.shift();
+        updating = split === "marked" && !q.echo;
+        const line = encoder.encode(q.src);
+        h.read(line);
+        return line;
       },
     });
     // an update that fails is reported on stderr while the program goes on;

@@ -3,10 +3,10 @@
 #     shipment (from fill, routed by fill.order_id: a shipment's key is
 #     its order's), each made from an input by its key, read by nothing
 #     else: they run apart, by key;
-#   - price and said are global (a lone source, and what an observer
-#     prints).
-# raisinserve's observers (`%serve`) print the relations: run.mjs merges
-# what each copy prints into what one program would.
+#   - price and said are global (a lone source, and what is made from
+#     it).
+# Run with --changes: run.mjs says what each copy's updates change, as one
+# program would.
 
 PRICES = {"small": 5, "big": 50}   # (a size that isn't here fails the update)
 
@@ -23,8 +23,3 @@ a shipment:
 
 price : 10
 said : "price is %d" % price
-print(said)
-
-print("%serve", "order", repr(order))
-print("%serve", "order_error", repr(order_error))
-print("%serve", "shipment", repr(shipment))

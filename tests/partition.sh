@@ -26,7 +26,7 @@ echo "partition plans: $n ok"
 
 src=tests/partition/shop.rey
 in=tests/partition/shop.in
-node host/run.mjs --shards=3 $src < $in > out/partition_shop.out 2> out/partition_shop.err
+node host/run.mjs --changes --shards=3 $src < $in > out/partition_shop.out 2> out/partition_shop.err
 if cmp -s out/partition_shop.out tests/partition/shop.out && cmp -s out/partition_shop.err tests/partition/shop.err; then
   echo "partition sharded run: ok"
 else
@@ -36,8 +36,8 @@ else
 fi
 
 # (The first 6 lines: no failure, no fill, no malformed line.)
-head -6 $in | node host/run.mjs $src > out/partition_one.out 2>&1
-head -6 $in | node host/run.mjs --shards=3 $src > out/partition_sharded.out 2>&1
+head -6 $in | node host/run.mjs --changes $src > out/partition_one.out 2>&1
+head -6 $in | node host/run.mjs --changes --shards=3 $src > out/partition_sharded.out 2>&1
 if cmp -s out/partition_one.out out/partition_sharded.out; then
   echo "partition sharded = as one: ok"
 else
@@ -49,9 +49,9 @@ fi
 # first 6 lines (after them: a line the router refuses, and keys that one
 # program gives again).
 t=tests/partition/timed
-node host/run.mjs --shards=3 $t.rey < $t.in > out/partition_timed.out 2> out/partition_timed.err
-head -6 $t.in | node host/run.mjs $t.rey > out/partition_timed_one.out 2>&1
-head -6 $t.in | node host/run.mjs --shards=3 $t.rey > out/partition_timed_sharded.out 2>&1
+node host/run.mjs --changes --shards=3 $t.rey < $t.in > out/partition_timed.out 2> out/partition_timed.err
+head -6 $t.in | node host/run.mjs --changes $t.rey > out/partition_timed_one.out 2>&1
+head -6 $t.in | node host/run.mjs --changes --shards=3 $t.rey > out/partition_timed_sharded.out 2>&1
 if cmp -s out/partition_timed.out $t.out && cmp -s out/partition_timed.err $t.err &&
    cmp -s out/partition_timed_one.out out/partition_timed_sharded.out; then
   echo "partition time and transaction: ok"
@@ -65,8 +65,8 @@ fi
 # Interrupted after 8 lines (the .echo is the 9th: echoes aren't journaled).
 j=out/partition.journal
 rm -f $j
-head -8 $in | node host/run.mjs --shards=3 --journal=$j $src > /dev/null 2>&1
-tail -n +9 $in | node host/run.mjs --shards=3 --journal=$j $src > out/partition_restart.out 2> out/partition_restart.err
+head -8 $in | node host/run.mjs --changes --shards=3 --journal=$j $src > /dev/null 2>&1
+tail -n +9 $in | node host/run.mjs --changes --shards=3 --journal=$j $src > out/partition_restart.out 2> out/partition_restart.err
 if cmp -s out/partition_restart.out tests/partition/shop.out && cmp -s out/partition_restart.err tests/partition/shop.err; then
   echo "partition journal restart: ok"
 else
@@ -78,7 +78,8 @@ fi
 # the end (each copy's and the router's) is the same after one run on all
 # the input, after a restart replaying the journal, and after a restart
 # from snapshots taken on the way; and what that restart prints is what
-# its startup prints, then what one run prints for the lines after it.
+# its startup prints, then the values restored, then what one run prints
+# for the lines after it.
 # Then a crash's leftovers: a segment the snapshot holds is removed, one
 # it doesn't is replayed. For shop.rey, and timed.rey (transaction, time).
 d=out/partition_snap
@@ -88,7 +89,7 @@ for name in shop timed; do
   src=tests/partition/$name.rey
   grep -v '^\.echo' tests/partition/$name.in > $d/$name.in
   in=$d/$name.in
-  run() { node host/run.mjs --shards=3 --journal=$d/$name.$1 $src; }
+  run() { node host/run.mjs --changes --shards=3 --journal=$d/$name.$1 $src; }
   state() { tail -n +2 $d/$name.$1.snapshot; }
   ok=1
   (cat $in; echo .snapshot) | run all > $d/$name.all.out 2> $d/$name.all.err
@@ -97,10 +98,13 @@ for name in shop timed; do
   (head -3 $in; echo .snapshot; sed -n 4,6p $in; echo " .snapshot "; echo .snapshot) | run snap > $d/$name.p1.out 2> $d/$name.p1.err
   ls $d/$name.snap.[0-9]* > /dev/null 2>&1 && ok=0
   (tail -n +7 $in; echo .snapshot) | run snap > $d/$name.p2.out 2> $d/$name.p2.err
-  node host/run.mjs --shards=3 $src < /dev/null > $d/$name.startup.out 2> /dev/null
+  node host/run.mjs --changes --shards=3 $src < /dev/null > $d/$name.startup.out 2> /dev/null
   cmp -s <(state all) <(state journal) || ok=0
   cmp -s <(state all) <(state snap) || ok=0
-  cat $d/$name.p1.out <(tail -n +$(($(wc -l < $d/$name.startup.out) + 1)) $d/$name.p2.out) | cmp -s - $d/$name.all.out || ok=0
+  # (the restart prints its startup's, then the values restored: as many
+  # lines as the values startup's ends with, every copy's members in each)
+  vars=$(grep -c '^%[A-Za-z_][A-Za-z0-9_]* = ' $d/$name.startup.out)
+  cat $d/$name.p1.out <(tail -n +$(($(wc -l < $d/$name.startup.out) + vars + 1)) $d/$name.p2.out) | cmp -s - $d/$name.all.out || ok=0
   cat $d/$name.p1.err $d/$name.p2.err | cmp -s - $d/$name.all.err || ok=0
   # (a crash after the journal became segment 1, before the snapshot of it;
   # then one after the snapshot of segment 2, before its removal)

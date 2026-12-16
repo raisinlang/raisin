@@ -63,6 +63,9 @@ STR = ref("Str")
 #                  end), or None: at its end if before is 0, else if the
 #                  host has no line due before source line `before`
 #   _eprint(s)     write str(s) and a newline to standard error
+#   _hprint(s)     write str(s) and a newline to the host (its channel,
+#                  fd 4: what changed, answers to its commands; never
+#                  standard output)
 #   _try(f)        call f(); if it fails, print the traceback to standard
 #                  error and return False (else True)
 #   _report_error(key)
@@ -78,6 +81,7 @@ STR = ref("Str")
 INTRINSICS = {
     "_read_line": ("rt_read_line", 1, 1),
     "_eprint": ("rt_eprint", 1, 1),
+    "_hprint": ("rt_hprint", 1, 1),
     "_try": ("rt_try", 1, 1),
     "_report_error": ("rt_report_error", 1, 1),
     "_txn": ("rt_txn", 1, 1),
@@ -743,7 +747,7 @@ def transform(cg, mc):
                 _err(main, r["pos"], "cannot define reactive variable " + n + ": " + n + " is already bound")
             _err(main, bound[n], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
 
-    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": own.get("dir") == None}
+    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": own.get("dir") == None, "repl": mc["repl"]}
     defined = {}
     first = stmts[0]["pos"]
     out = [
@@ -1004,21 +1008,27 @@ def transform(cg, mc):
                 if keyed:
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
-        elif k == "expr":
+        elif k == "expr" and cx["repl"]:
+            # (a REPL session's input, as `h` or `print(h)`: evaluated once,
+            # where the session is; what changes later, the session echoes
+            # from the change feed: host/repl_core.mjs)
             if cx["dir"]:
                 _dir_of_relations(cx, s["x"])
-            deps, _ = _top_uses(cx, defined, s["x"], observer = True)
-            required = []
+            _top_uses(cx, defined, s["x"], observer = True)
             out.append(s)
-            if deps:
-                thunk = ([{"kind": "expr", "x": _copy(s["x"]), "pos": s["pos"]}], _none(s["pos"]))
         else:
+            # (the top level runs once, at startup: what reads a reactive
+            # variable is a definition, recomputed when it changes; a host
+            # is told what changed: the change feed, _r_feed)
+            if k == "expr" and cx["dir"]:
+                _dir_of_relations(cx, s["x"])
             cx["uses"] = []
             _stmts(cx, [s], {}, None)
             if cx["uses"]:
                 u = cx["uses"][0]
-                _err(main, u["pos"], "reactive variable " + u["id"] + " can only be used in a reactive definition " +
-                                     "(name : expr) or a top-level expression statement")
+                _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
+                                     "(name : expr), recomputed when it changes; the top level runs once, at startup " +
+                                     "(to see what each update changes, run the program with --changes)")
             out.append(s)
         if thunk != None:
             body, label = thunk
@@ -1757,6 +1767,13 @@ def runtime(mc, m):
         call("rt_write_bytes", get("b"), i32(1), i32(2)),
         gget("None"),
     ])
+    add_func(m, "rt_hprint", [("v", V)], [V], locals = [("b", U8A)], body = [
+        set("b", field("Str", "b", call("rt_str", get("v")))),
+        call("rt_write_bytes", get("b"), arr_len(get("b")), i32(4)),
+        set("b", field("Str", "b", S(m, "\n"))),
+        call("rt_write_bytes", get("b"), i32(1), i32(4)),
+        gget("None"),
+    ])
     add_func(m, "rt_try", [("f", V)], [V], locals = [("depth", I32), ("n", I32)], body = [
         # an error skips the uncounting of the calls it unwinds
         set("depth", gget("call_depth")),
@@ -1859,7 +1876,7 @@ def _reactive_input(values, nodes, state, before):
         ])
         state["quiet_event"] = False
         if state.get("report", False):
-            print("\x00applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
+            _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
 
 # ---- snapshots
 #
@@ -1873,6 +1890,8 @@ def _reactive_input(values, nodes, state, before):
 #                         (_r_dump), one line
 #   "\x00restore <text>"  put back the state that text (dump's, after
 #                         "snapshot ") holds (_r_restore)
+#   "\x00changes"        from now on, say what changed (_r_feed), first
+#                         every variable's value (_r_baseline)
 #   "\x00trydump"        as dump, but a state that can't be written prints
 #                         a NUL byte and "snapshot failed" instead (why: on
 #                         standard error), and the program goes on
@@ -1920,15 +1939,18 @@ _R_DUMP_DEPTH = 1000
 
 def _r_command(values, nodes, state, cmd):
     if cmd == "dump":
-        print("\x00snapshot " + _r_dump(values, state))
+        _hprint("snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
+    elif cmd == "changes":
+        state["feed"] = True
+        _r_baseline(values)
     elif cmd == "trydump":
         out = []
         if _try(lambda: out.append(_r_dump(values, state))):
-            print("\x00snapshot " + out[0])
+            _hprint("snapshot " + out[0])
         else:
-            print("\x00snapshot failed")  # (why: on standard error, by _try)
+            _hprint("snapshot failed")  # (why: on standard error, by _try)
     elif cmd == "report":
         state["report"] = True
     elif cmd == "quiet":
@@ -2063,6 +2085,8 @@ def _r_restore(values, state, text):
     for k, v in vs.items():
         values[k] = v
     state["lineno"] = d["lineno"]
+    if state.get("feed", False):
+        _r_baseline(values)
 
 def _r_get(vs, path):
     """The value at path in vs."""
@@ -2142,6 +2166,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["split"] = []
     aborted = state["abort"]
     state["abort"] = []
+    changed = state["changed"]
     state["changed"] = {}
     state["tid"] = None
     state["wself"] = None
@@ -2177,10 +2202,71 @@ def _r_transact(values, nodes, state, assigns, depth):
         return False
     _txn(1)
     _report_error(None)
+    if state.get("feed", False):
+        _r_feed(state, saved, values, changed)
     if state["defer"] != None:
         state["defer"] += splits  # (_r_event applies them, once it has said what this event did)
         return True
     return _r_splits(values, nodes, state, splits)
+
+# ---- the change feed
+#
+# A host that asks ("\x00changes": host/run.mjs --changes, bin/raisinserve,
+# the REPL) is told, on its channel (_hprint), what each update that stood
+# changed, a line each:
+#   %x = <repr>      lone variable x's new value
+#   %x + <repr>      a member of relation x added, or changed (with its key)
+#   %x - <repr>      the member of relation x with that key went
+# and first, and after a restore, every variable's value: `%x = <repr>`,
+# a relation's as the list of its members. (A None: `None`.) Variables come
+# in the order they were defined in, a relation's members in the order of
+# its list.
+
+def _r_text(v):
+    """repr(v), "None" for a None (contagious None: repr(None) is None)."""
+    if _n_none(v):
+        return "None"
+    return repr(v)
+
+def _r_names(values):
+    """The reactive variables (not the runtime's entries: x[], x{}), in the
+    order they were defined in."""
+    return [k for k in values if not k.endswith("[]") and not k.endswith("{}")]
+
+def _r_baseline(values):
+    for k in _r_names(values):
+        if k + "[]" in values:
+            _hprint("%" + k + " = [" + ", ".join([_r_text(m) for m in values[k + "[]"]]) + "]")
+        else:
+            _hprint("%" + k + " = " + _r_text(values[k]))
+
+def _r_feed(state, saved, values, changed):
+    """What an update that stood changed (saved: the values before it; for
+    a relation, the members it touched or removed: _r_touch)."""
+    for k in _r_names(values):
+        if not changed.get(k, False):
+            continue
+        if k + "[]" not in values:
+            _hprint("%" + k + " = " + _r_text(values[k]))
+            continue
+        old = {}
+        for m in saved.get(k + "[]", []):
+            old[getattr(m, "id", None)] = m
+        cur = {}
+        for m in values[k + "[]"]:
+            cur[getattr(m, "id", None)] = m
+        said = {}
+        for key in state["touched"].get(k, []):
+            if key in said or key not in cur:
+                continue
+            said[key] = True
+            if key not in old or _r_text(old[key]) != _r_text(cur[key]):
+                _hprint("%" + k + " + " + _r_text(cur[key]))
+        for m in state["removed"].get(k, []):
+            key = getattr(m, "id", None)
+            if key not in cur and key not in said:
+                said[key] = True
+                _hprint("%" + k + " - " + _r_text(key))
 
 def _r_event(values, nodes, state, assigns):
     """An event: a line of standard input (assigns), an alarm's time, a
@@ -2205,7 +2291,7 @@ def _r_event(values, nodes, state, assigns):
         name, v = state["event"] if state["event"] != None else assigns[-1]
         said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
         if state.get("report", False):
-            print("\x00transaction " + repr(said))  # (the host gives it in another copy: _r_command)
+            _hprint("transaction " + repr(said))  # (the host gives it in another copy: _r_command)
         else:
             _r_transact(values, nodes, state, [("transaction", said)], 0)
     splits = state["defer"]
