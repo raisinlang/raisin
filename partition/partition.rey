@@ -34,10 +34,9 @@
 #     member is the one for the key of src's member just made. g is the
 #     field src's events are routed by (a root's: the same for each
 #     relation made from it; another's: the name of its own id field);
-#   - nothing else reads x, nor x_error: no lone variable, no observer
-#     (but raisinserve's, `print("%serve", "x", repr(x))`, whose output
-#     run.mjs merges), no relation outside the partition, no function
-#     they call;
+#   - nothing else reads x, nor x_error: no lone variable, no relation
+#     outside the partition, no function they call (a host sees them
+#     whole: the shards' change feeds, which run.mjs merges);
 #   - what x calls doesn't write files (write_file: which shard's write
 #     would come last?).
 #
@@ -90,20 +89,6 @@ def _names(x, out):
     elif t == "list" or t == "tuple":
         for v in x:
             _names(v, out)
-
-def _host_observer(s):
-    """Is s raisinserve's observer of a variable, print("%serve", "x", repr(x))?"""
-    if s["kind"] != "expr" or s["x"].get("kind") != "call":
-        return False
-    c = s["x"]
-    if c["fn"].get("kind") != "name" or c["fn"]["id"] != "print" or len(c["args"]) != 3:
-        return False
-    a = [x["value"] for x in c["args"]]
-    if a[0].get("kind") != "string" or a[0]["val"] != "%serve" or a[1].get("kind") != "string":
-        return False
-    r = a[2]
-    return (r.get("kind") == "call" and r["fn"].get("kind") == "name" and r["fn"]["id"] == "repr" and
-            len(r["args"]) == 1 and r["args"][0]["value"].get("kind") == "name" and r["args"][0]["value"]["id"] == a[1]["val"])
 
 def _is_block(v):
     return type(v) == "dict" and v.get("kind") == "call" and v["fn"].get("kind") == "name" and v["fn"]["id"] == "struct" and v.get("block", False)
@@ -226,15 +211,14 @@ def plan(src, path):
             continue
         src_of[n] = (src, v["name"], ids[0]["name"])
     # readers outside: every statement but the candidates' own definitions
-    # (and raisinserve's observers)
     def outside_readers(cand):
         out = {}
         for s in stmts:
-            if s["kind"] == "def" or _host_observer(s):
+            if s["kind"] == "def":
                 continue
             if s["kind"] == "reactive" and s["name"] in cand:
                 continue
-            what = s["name"] if s["kind"] == "reactive" else ("an observer" if s["kind"] == "expr" else "the top level")
+            what = s["name"] if s["kind"] == "reactive" else "the top level"
             for k in closure(s):
                 base = k[:-6] if k.endswith("_error") and k[:-6] in cand else k
                 if base in cand:

@@ -33,4 +33,4 @@ notes : len(note)
 a log:
     id id: log_request.id
     text: str(log_request.text)
-write_file("out/partition_edge.log", repr(log))
+logged : write_file("out/partition_edge.log", repr([l for l in log]))

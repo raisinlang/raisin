@@ -322,7 +322,10 @@ export function replHost(queue, push) {
   const shownNow = new Set(); // errors echoed since the last line read
   return {
     read(line) {
-      baseline = line !== null && line.length > 0 && line[0] === 0 && String.fromCharCode(...line.slice(0, 8)) === "\0changes";
+      // (the values as they are, not changes: when the feed starts, and
+      // after a restore from a snapshot)
+      const cmd = line !== null && line.length > 0 && line[0] === 0 ? String.fromCharCode(...line.slice(0, 9)) : "";
+      baseline = cmd.startsWith("\0changes") || cmd === "\0restore ";
       shownNow.clear();
     },
     host(text) {
@@ -697,6 +700,7 @@ function stateLines(state) {
   const lines = [];
   for (const [k, v] of vs) {
     if (!/^[A-Za-z_]\w*(\[\])?$/.test(k)) continue; // (the runtime's own: order{}, the hidden fields)
+    if (/^_why\d+_/.test(k)) continue; // (the session's own: statementCode)
     if (k.endsWith("[]")) {
       const name = k.slice(0, -2);
       if (!(name.endsWith("_error") && v === "[]")) lines.push(`${name} = ${v}`);
@@ -1299,7 +1303,7 @@ export class Session {
     // state printed
     const queue = inputQueue(upto);
     const first = upto.slice(0, start).reduce((n, c) => n + (c.update || c.snapshot ? 1 : 0), 0);
-    queue[first] = { ...queue[first], mark: true };
+    queue[first + 1] = { ...queue[first + 1], mark: true }; // (+ 1: after the queue's \0changes)
     queue.push({ src: "\0dump", after: Infinity });
     const r = this.runDetached ? await this.runDetached(compiled.bytes, queue) : runApart(compiled.bytes, queue, this.readFile);
     const at = r.stdout.lastIndexOf("\0snapshot ");

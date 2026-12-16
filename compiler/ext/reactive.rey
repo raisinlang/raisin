@@ -1028,9 +1028,14 @@ def transform(cg, mc):
             _stmts(cx, [s], {}, None)
             if cx["uses"]:
                 u = cx["uses"][0]
-                _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
-                                     "(name : expr), recomputed when it changes; the top level runs once, at startup " +
-                                     "(to see what each update changes, run the program with --changes)")
+                if cx["repl"]:
+                    _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
+                                         "(name : expr), recomputed when it changes, or an expression (" + u["id"] +
+                                         ", print(" + u["id"] + ")): what this sets would not follow its changes")
+                else:
+                    _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
+                                         "(name : expr), recomputed when it changes; the top level runs once, at startup " +
+                                         "(to see what each update changes, run the program with --changes)")
             out.append(s)
         if thunk != None:
             body, label = thunk
