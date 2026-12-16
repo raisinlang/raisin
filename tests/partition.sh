@@ -1,4 +1,4 @@
-#!/bin/sh
+#!/bin/bash
 # Test of partitions (EXTENSIONS.md, "Partitions"): host/partition.mjs's
 # plans of the examples against tests/partition/plans/; a run of
 # tests/partition/shop.rey with --shards=3 against its expected output
@@ -74,4 +74,45 @@ else
   diff -u tests/partition/shop.out out/partition_restart.out; diff -u tests/partition/shop.err out/partition_restart.err
   fail=1
 fi
+# Snapshots (tests/snapshot.sh's checks, with --shards=3): the state at
+# the end (each copy's and the router's) is the same after one run on all
+# the input, after a restart replaying the journal, and after a restart
+# from snapshots taken on the way; and what that restart prints is what
+# its startup prints, then what one run prints for the lines after it.
+# Then a crash's leftovers: a segment the snapshot holds is removed, one
+# it doesn't is replayed. For shop.rey, and timed.rey (transaction, time).
+d=out/partition_snap
+rm -rf $d; mkdir -p $d
+n=0
+for name in shop timed; do
+  src=tests/partition/$name.rey
+  grep -v '^\.echo' tests/partition/$name.in > $d/$name.in
+  in=$d/$name.in
+  run() { node host/run.mjs --shards=3 --journal=$d/$name.$1 $src; }
+  state() { tail -n +2 $d/$name.$1.snapshot; }
+  ok=1
+  (cat $in; echo .snapshot) | run all > $d/$name.all.out 2> $d/$name.all.err
+  head -4 $in | run journal > /dev/null 2>&1
+  (tail -n +5 $in; echo .snapshot) | run journal > /dev/null 2>&1
+  (head -3 $in; echo .snapshot; sed -n 4,6p $in; echo " .snapshot "; echo .snapshot) | run snap > $d/$name.p1.out 2> $d/$name.p1.err
+  ls $d/$name.snap.[0-9]* > /dev/null 2>&1 && ok=0
+  (tail -n +7 $in; echo .snapshot) | run snap > $d/$name.p2.out 2> $d/$name.p2.err
+  node host/run.mjs --shards=3 $src < /dev/null > $d/$name.startup.out 2> /dev/null
+  cmp -s <(state all) <(state journal) || ok=0
+  cmp -s <(state all) <(state snap) || ok=0
+  cat $d/$name.p1.out <(tail -n +$(($(wc -l < $d/$name.startup.out) + 1)) $d/$name.p2.out) | cmp -s - $d/$name.all.out || ok=0
+  cat $d/$name.p1.err $d/$name.p2.err | cmp -s - $d/$name.all.err || ok=0
+  # (a crash after the journal became segment 1, before the snapshot of it;
+  # then one after the snapshot of segment 2, before its removal)
+  head -4 $in | run crash > /dev/null 2>&1
+  mv $d/$name.crash $d/$name.crash.1
+  sed -n 5,6p $in | run crash > /dev/null 2>&1
+  (echo .snapshot) | run crash > /dev/null 2>&1
+  echo 'price : 1' > $d/$name.crash.1
+  (tail -n +7 $in; echo .snapshot) | run crash > /dev/null 2>&1
+  [ -e $d/$name.crash.1 ] && ok=0
+  cmp -s <(state all) <(state crash) || ok=0
+  if [ $ok = 1 ]; then n=$((n+1)); else echo "partition snapshots of $name: MISMATCH (see $d)"; fail=1; fi
+done
+echo "partition snapshots: $n ok"
 exit $fail

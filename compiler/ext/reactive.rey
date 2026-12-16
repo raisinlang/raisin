@@ -1873,6 +1873,9 @@ def _reactive_input(values, nodes, state, before):
 #                         (_r_dump), one line
 #   "\x00restore <text>"  put back the state that text (dump's, after
 #                         "snapshot ") holds (_r_restore)
+#   "\x00trydump"        as dump, but a state that can't be written prints
+#                         a NUL byte and "snapshot failed" instead (why: on
+#                         standard error), and the program goes on
 #   "\x00report"         from now on, an event doesn't give transaction its
 #                         value: it prints a NUL byte, "transaction ", and
 #                         repr of the value instead, one line (_r_event);
@@ -1920,6 +1923,12 @@ def _r_command(values, nodes, state, cmd):
         print("\x00snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
+    elif cmd == "trydump":
+        out = []
+        if _try(lambda: out.append(_r_dump(values, state))):
+            print("\x00snapshot " + out[0])
+        else:
+            print("\x00snapshot failed")  # (why: on standard error, by _try)
     elif cmd == "report":
         state["report"] = True
     elif cmd == "quiet":
