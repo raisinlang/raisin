@@ -1,11 +1,23 @@
-calm: 1
-raw: 1
-raw: 1
-calm: 2
-raw: 2
-raw: 2
-calm: 4
-raw: 4
-raw: 4
-calm: 1
-raw: 1
+%sa_error = []
+%sa = 1
+%calmed_error = []
+%calmed = 1
+%sends_error = []
+%sends = None
+%calms_error = []
+%calms = None
+%sends = 1
+%sa = 2
+%calmed = 2
+%sends = 2
+%calms = 1
+%sends = 3
+%sa = 4
+%calmed = 4
+%sends = 4
+%calms = 2
+%sends = 5
+%sa = 1
+%calmed = 1
+%sends = 6
+%calms = 3

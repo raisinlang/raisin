@@ -1,12 +1,78 @@
-screen: title | score 0 | prefs []
-screen: prefs | score 0 | prefs []
-screen: prefs | score 0 | prefs ["groans"]
-screen: title | score 0 | prefs ["groans"]
-screen: game | score 0 | prefs ["groans"]
-screen: game | score 1 | prefs ["groans"]
-screen: pause | score 1 | prefs ["groans"]
-screen: game | score 1 | prefs ["groans"]
-screen: game | score 2 | prefs ["groans"]
-screen: over | score 3 | prefs ["groans"]
-screen: title | score 0 | prefs ["groans"]
-screen: game | score 0 | prefs ["groans"]
+%input_error = []
+%input = struct(id = 1, kind = "tick", option = "")
+%screen_error = []
+%screen = None
+%sc_error = []
+%sc = "title"
+%start_error = []
+%start = None
+%game = []
+%game_error = []
+%prefs_error = []
+%prefs = None
+%g_error = []
+%g = struct(id = 0, over = False, score = 0)
+%shown_error = []
+%shown = "title"
+%shown1_error = []
+%shown1 = ("screen:", "title", "| score", 0, "| prefs", [])
+%input = struct(id = 2, kind = "prefs", option = "")
+%screen = "prefs"
+%sc = "prefs"
+%shown = "prefs"
+%shown1 = ("screen:", "prefs", "| score", 0, "| prefs", [])
+%input = struct(id = 3, kind = "toggle", option = "groans")
+%prefs = ["groans"]
+%shown1 = ("screen:", "prefs", "| score", 0, "| prefs", ["groans"])
+%input = struct(id = 4, kind = "tick", option = "")
+%input = struct(id = 5, kind = "back", option = "")
+%screen = "title"
+%sc = "title"
+%shown = "title"
+%shown1 = ("screen:", "title", "| score", 0, "| prefs", ["groans"])
+%input = struct(id = 6, kind = "play", option = "")
+%screen = "game"
+%sc = "game"
+%start = True
+%game + struct(id = 1, over = False, score = 0)
+%g = struct(id = 1, over = False, score = 0)
+%shown = "game"
+%shown1 = ("screen:", "game", "| score", 0, "| prefs", ["groans"])
+%input = struct(id = 7, kind = "tick", option = "")
+%game + struct(id = 1, over = False, score = 1)
+%g = struct(id = 1, over = False, score = 1)
+%shown1 = ("screen:", "game", "| score", 1, "| prefs", ["groans"])
+%input = struct(id = 8, kind = "pause", option = "")
+%screen = "pause"
+%sc = "pause"
+%shown = "pause"
+%shown1 = ("screen:", "pause", "| score", 1, "| prefs", ["groans"])
+%input = struct(id = 9, kind = "tick", option = "")
+%input = struct(id = 10, kind = "resume", option = "")
+%screen = "game"
+%sc = "game"
+%shown = "game"
+%shown1 = ("screen:", "game", "| score", 1, "| prefs", ["groans"])
+%input = struct(id = 11, kind = "tick", option = "")
+%game + struct(id = 1, over = False, score = 2)
+%g = struct(id = 1, over = False, score = 2)
+%shown1 = ("screen:", "game", "| score", 2, "| prefs", ["groans"])
+%input = struct(id = 12, kind = "tick", option = "")
+%game + struct(id = 1, over = True, score = 3)
+%g = struct(id = 1, over = True, score = 3)
+%shown = "over"
+%shown1 = ("screen:", "over", "| score", 3, "| prefs", ["groans"])
+%input = struct(id = 13, kind = "quit", option = "")
+%screen = "title"
+%sc = "title"
+%game - 1
+%g = struct(id = 0, over = False, score = 0)
+%shown = "title"
+%shown1 = ("screen:", "title", "| score", 0, "| prefs", ["groans"])
+%input = struct(id = 14, kind = "play", option = "")
+%screen = "game"
+%sc = "game"
+%game + struct(id = 1, over = False, score = 0)
+%g = struct(id = 1, over = False, score = 0)
+%shown = "game"
+%shown1 = ("screen:", "game", "| score", 0, "| prefs", ["groans"])

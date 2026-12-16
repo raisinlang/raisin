@@ -1,7 +1,35 @@
-cross at (1,1)
-cross at (10,10)
-cross at (20,30)
-line (10, 10, 20, 30)
-cross at (5,5)
-cross at (6,7)
-line (5, 5, 6, 7)
+%down_error = []
+%down = struct(id = 1, x = 0, y = 0)
+%up_error = []
+%up = struct(id = 1, x = 0, y = 0)
+%cross_error = []
+%cross = None
+%shown1_error = []
+%shown1 = None
+%down_at_error = []
+%down_at = None
+%line_error = []
+%line = None
+%shown2_error = []
+%shown2 = None
+%up = struct(id = 2, x = 1, y = 1)
+%cross = struct(id = 2, x = 1, y = 1)
+%shown1 = "cross at (1,1)"
+%down = struct(id = 2, x = 10, y = 10)
+%cross = struct(id = 2, x = 10, y = 10)
+%shown1 = "cross at (10,10)"
+%down_at = (10, 10)
+%up = struct(id = 3, x = 20, y = 30)
+%cross = struct(id = 3, x = 20, y = 30)
+%shown1 = "cross at (20,30)"
+%line = (10, 10, 20, 30)
+%shown2 = ("line", (10, 10, 20, 30))
+%down = struct(id = 3, x = 5, y = 5)
+%cross = struct(id = 3, x = 5, y = 5)
+%shown1 = "cross at (5,5)"
+%down_at = (5, 5)
+%up = struct(id = 4, x = 6, y = 7)
+%cross = struct(id = 4, x = 6, y = 7)
+%shown1 = "cross at (6,7)"
+%line = (5, 5, 6, 7)
+%shown2 = ("line", (5, 5, 6, 7))

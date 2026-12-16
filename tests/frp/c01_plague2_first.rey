@@ -17,4 +17,3 @@ online : requested            # the connection completes at once (localhost)
 
 # ... much later in initialization ...
 talking : "talking to server" if online else "idle"
-print("talker:", talking)

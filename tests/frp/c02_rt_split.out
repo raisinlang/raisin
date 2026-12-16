@@ -1,3 +1,22 @@
-down at (None, None) time None
-down at (5, 6) time 20
-down at (9, 9) time 40
+%mouse_error = []
+%mouse = struct(id = 1, time = 0, type = "move", x = 0, y = 0)
+%down_error = []
+%down = None
+%down_pos_error = []
+%down_pos = (None, None)
+%last_down_time_error = []
+%last_down_time = None
+%shown1_error = []
+%shown1 = ("down at", (None, None), "time", None)
+%mouse = struct(id = 2, time = 10, type = "move", x = 1, y = 1)
+%mouse = struct(id = 3, time = 20, type = "down", x = 5, y = 6)
+%down = struct(id = 3, time = 20, type = "down", x = 5, y = 6)
+%down_pos = (5, 6)
+%last_down_time = 20
+%shown1 = ("down at", (5, 6), "time", 20)
+%mouse = struct(id = 4, time = 30, type = "move", x = 7, y = 7)
+%mouse = struct(id = 5, time = 40, type = "down", x = 9, y = 9)
+%down = struct(id = 5, time = 40, type = "down", x = 9, y = 9)
+%down_pos = (9, 9)
+%last_down_time = 40
+%shown1 = ("down at", (9, 9), "time", 40)

@@ -1,4 +1,33 @@
-selected: [] | cursor: crosshair
-selected: ["triangle"] | cursor: arrow
-selected: ["octagon"] | cursor: arrow
-selected: [] | cursor: crosshair
+%click_error = []
+%click = ""
+%deselect_error = []
+%deselect = None
+%select_error = []
+%select = None
+%items_error = []
+%items = None
+%shown_error = []
+%shown = []
+%shown1_error = []
+%shown1 = ("selected:", [], "| cursor:", "crosshair")
+%selected_error = []
+%selected = ""
+%click = "triangle"
+%select = "triangle"
+%items = ["triangle"]
+%shown = ["triangle"]
+%shown1 = ("selected:", ["triangle"], "| cursor:", "arrow")
+%selected = "triangle"
+%click = "octagon"
+%deselect = "triangle"
+%select = "octagon"
+%items = ["octagon"]
+%shown = ["octagon"]
+%shown1 = ("selected:", ["octagon"], "| cursor:", "arrow")
+%selected = "octagon"
+%click = ""
+%deselect = "octagon"
+%items = []
+%shown = []
+%shown1 = ("selected:", [], "| cursor:", "crosshair")
+%selected = ""

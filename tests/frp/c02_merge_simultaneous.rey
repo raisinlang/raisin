@@ -16,6 +16,6 @@ click : ""                    # what was clicked ("" for empty space)
 deselect on click: selected if selected else None   # (selected: below, before this click)
 select on click: click if click else None
 changes on deselect, select: [c for c in [("deselect", deselect ?? ""), ("select", select ?? "")] if c[1]]
-print("changes:", changes ?? [])
+shown1 : ("changes:", changes ?? [])
 
 selected : click              # the selection is the last thing clicked

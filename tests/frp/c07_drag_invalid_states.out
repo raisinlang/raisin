@@ -1,5 +1,44 @@
-doc: ["cat@50,50", "dog@150,60"] | dragging: ""
-doc: ["cat@50,50", "dog@150,60"] | dragging: "cat"
-doc: ["cat@60,55", "dog@150,60"] | dragging: "cat"
-doc: ["cat@80,60", "dog@150,60"] | dragging: "cat"
-doc: ["cat@80,60", "dog@150,60"] | dragging: ""
+%mouse_error = []
+%mouse = struct(id = 1, kind = "move", x = 0, y = 0)
+%released_error = []
+%released = None
+%document_error = []
+%document = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%grab_error = []
+%grab = None
+%dr = []
+%dr_error = []
+%d_error = []
+%d = struct(doc = [], id = 0, shape = "")
+%shown_error = []
+%shown = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%dragging_error = []
+%dragging = ""
+%shown1_error = []
+%shown1 = ("doc:", ["cat@50,50", "dog@150,60"], "| dragging:", "\"\"")
+%mouse = struct(id = 2, kind = "move", x = 60, y = 60)
+%mouse = struct(id = 3, kind = "down", x = 60, y = 60)
+%grab = struct(shape = "cat", x0 = 60, y0 = 60)
+%dr + struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%d = struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%dragging = "cat"
+%shown1 = ("doc:", ["cat@50,50", "dog@150,60"], "| dragging:", "\"cat\"")
+%mouse = struct(id = 4, kind = "move", x = 70, y = 65)
+%dr + struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%d = struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%shown = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%shown1 = ("doc:", ["cat@60,55", "dog@150,60"], "| dragging:", "\"cat\"")
+%mouse = struct(id = 5, kind = "move", x = 90, y = 70)
+%dr + struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 80, y = 60), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%d = struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 80, y = 60), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
+%shown = [struct(h = 80, id = "cat", w = 70, x = 80, y = 60), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%shown1 = ("doc:", ["cat@80,60", "dog@150,60"], "| dragging:", "\"cat\"")
+%mouse = struct(id = 6, kind = "up", x = 90, y = 70)
+%released = [struct(h = 80, id = "cat", w = 70, x = 80, y = 60), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%document = [struct(h = 80, id = "cat", w = 70, x = 80, y = 60), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
+%dr - 1
+%d = struct(doc = [], id = 0, shape = "")
+%dragging = ""
+%shown1 = ("doc:", ["cat@80,60", "dog@150,60"], "| dragging:", "\"\"")
+%mouse = struct(id = 7, kind = "down", x = 5, y = 5)
+%mouse = struct(id = 8, kind = "move", x = 20, y = 20)

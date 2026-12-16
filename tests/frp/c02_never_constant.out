@@ -1,2 +1,9 @@
-field: init | dozen: 12
-field: abc | dozen: 12
+%typed_error = []
+%typed = "init"
+%field_error = []
+%field = "init"
+%shown1_error = []
+%shown1 = ("field:", "init", "| dozen:", 12)
+%typed = "abc"
+%field = "abc"
+%shown1 = ("field:", "abc", "| dozen:", 12)

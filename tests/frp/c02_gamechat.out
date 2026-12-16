@@ -1,5 +1,19 @@
-text: ""
-text: "Onegai shimasu"
-text: "Thank you"
-text: "Thank you"
-text: "Onegai shimasu"
+%onegai_error = []
+%onegai = struct(clicked = True, id = 1)
+%thanks_error = []
+%thanks = struct(clicked = True, id = 1)
+%canned_error = []
+%canned = None
+%shown1_error = []
+%shown1 = ("text:", "\"\"")
+%onegai = struct(clicked = True, id = 2)
+%canned = "Onegai shimasu"
+%shown1 = ("text:", "\"Onegai shimasu\"")
+%thanks = struct(clicked = True, id = 2)
+%canned = "Thank you"
+%shown1 = ("text:", "\"Thank you\"")
+%thanks = struct(clicked = True, id = 3)
+%onegai = struct(clicked = True, id = 3)
+%thanks = struct(clicked = True, id = 4)
+%canned = "Onegai shimasu"
+%shown1 = ("text:", "\"Onegai shimasu\"")

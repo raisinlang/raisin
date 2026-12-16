@@ -11,4 +11,4 @@ red:
 green:
     clicked: True
 color on red, green: "red" if red ?? False else "green"
-print("label:", repr(color ?? ""))
+shown1 : ("label:", repr(color ?? ""))

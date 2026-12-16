@@ -1,21 +1,153 @@
-delivery OFF | preset 0 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
-beep 0
-delivery OFF | preset 1 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
-beep 1
-delivery OFF | preset 10 | $0.00 | 0.00L | prices ["2.00", "2.50", "3.00"]
-beep 2
-delivery FAST1 | preset 10 | $0.00 | 0.00L | prices ["2.00", "", ""]
-delivery FAST1 | preset 10 | $6.00 | 3.00L | prices ["2.00", "", ""]
-delivery FAST1 | preset 0 | $6.00 | 3.00L | prices ["2.00", "", ""]
-beep 3
-delivery FAST1 | preset 8 | $6.00 | 3.00L | prices ["2.00", "", ""]
-beep 4
-delivery SLOW1 | preset 8 | $7.80 | 3.90L | prices ["2.00", "", ""]
-delivery OFF | preset 8 | $8.20 | 4.10L | prices ["2.00", "", ""]
-sale complete: fuel 1, 4.10L at 2.00 = $8.20
-delivery OFF | preset 0 | $0.00 | 0.00L | prices ["9.00", "2.50", "3.00"]
-beep 5
-delivery FAST3 | preset 0 | $0.00 | 0.00L | prices ["", "", "3.00"]
-delivery FAST3 | preset 0 | $1.50 | 0.50L | prices ["", "", "3.00"]
-delivery OFF | preset 0 | $1.50 | 0.50L | prices ["", "", "3.00"]
-sale complete: fuel 3, 0.50L at 3.00 = $1.50
+%nozzle1_error = []
+%nozzle1 = struct(fuel = 1, id = 1, up = False)
+%nozzle2_error = []
+%nozzle2 = struct(fuel = 2, id = 1, up = False)
+%nozzle3_error = []
+%nozzle3 = struct(fuel = 3, id = 1, up = False)
+%clear_sale_error = []
+%clear_sale = struct(cleared = True, id = 1)
+%keypad_error = []
+%keypad = struct(id = 1, key = "")
+%pulses_error = []
+%pulses = struct(id = 1, n = 0)
+%calibration_error = []
+%calibration = 0.1
+%price1_error = []
+%price1 = 2.0
+%price2_error = []
+%price2 = 2.5
+%price3_error = []
+%price3 = 3.0
+%cycle_error = []
+%cycle = None
+%lc_error = []
+%lc = struct(ends = 0, flowing = 0, fuel = 0, phase = "IDLE", starts = 0)
+%starts_error = []
+%starts = 0
+%meter__error = []
+%meter_ = None
+%fl_error = []
+%fl = struct(dollars = 0.0, id = 0, liters = 0.0, price = 0.0, total = 0)
+%kp_error = []
+%kp = None
+%ke_error = []
+%ke = struct(beeps = 0, value = 0)
+%pr_error = []
+%pr = struct(active = True, id = 1, speed = "FAST")
+%delivery_error = []
+%delivery = "OFF"
+%lcds_error = []
+%lcds = ["2.00", "2.50", "3.00"]
+%shown1_error = []
+%shown1 = "delivery OFF | preset 0 | $0.00 | 0.00L | prices [\"2.00\", \"2.50\", \"3.00\"]"
+%clears_error = []
+%clears = None
+%beeps_error = []
+%beeps = 0
+%ends_error = []
+%ends = 0
+%sale_error = []
+%sale = None
+%shown2_error = []
+%shown2 = None
+%keypad = struct(id = 2, key = "1")
+%kp = struct(id = 1, k = struct(beeps = 1, value = 1))
+%ke = struct(beeps = 1, value = 1)
+%pr = struct(active = True, id = 2, speed = "FAST")
+%shown1 = "delivery OFF | preset 1 | $0.00 | 0.00L | prices [\"2.00\", \"2.50\", \"3.00\"]"
+%beeps = 1
+%keypad = struct(id = 3, key = "0")
+%kp = struct(id = 2, k = struct(beeps = 2, value = 10))
+%ke = struct(beeps = 2, value = 10)
+%pr = struct(active = True, id = 3, speed = "FAST")
+%shown1 = "delivery OFF | preset 10 | $0.00 | 0.00L | prices [\"2.00\", \"2.50\", \"3.00\"]"
+%beeps = 2
+%nozzle1 = struct(fuel = 1, id = 2, up = True)
+%cycle = struct(id = 1, p = struct(ends = 0, flowing = 1, fuel = 1, phase = "FILLING", starts = 1))
+%lc = struct(ends = 0, flowing = 1, fuel = 1, phase = "FILLING", starts = 1)
+%starts = 1
+%meter_ = struct(dollars = 0.0, id = 1, liters = 0.0, price = 2.0, total = 0)
+%fl = struct(dollars = 0.0, id = 1, liters = 0.0, price = 2.0, total = 0)
+%pr = struct(active = True, id = 4, speed = "FAST")
+%delivery = "FAST1"
+%lcds = ["2.00", "", ""]
+%shown1 = "delivery FAST1 | preset 10 | $0.00 | 0.00L | prices [\"2.00\", \"\", \"\"]"
+%price1 = 9.0
+%pulses = struct(id = 2, n = 30)
+%meter_ = struct(dollars = 6.0, id = 2, liters = 3.0, price = 2.0, total = 30)
+%fl = struct(dollars = 6.0, id = 2, liters = 3.0, price = 2.0, total = 30)
+%pr = struct(active = True, id = 5, speed = "FAST")
+%shown1 = "delivery FAST1 | preset 10 | $6.00 | 3.00L | prices [\"2.00\", \"\", \"\"]"
+%keypad = struct(id = 4, key = "C")
+%kp = struct(id = 3, k = struct(beeps = 3, value = 0))
+%ke = struct(beeps = 3, value = 0)
+%pr = struct(active = True, id = 6, speed = "FAST")
+%shown1 = "delivery FAST1 | preset 0 | $6.00 | 3.00L | prices [\"2.00\", \"\", \"\"]"
+%beeps = 3
+%keypad = struct(id = 5, key = "8")
+%kp = struct(id = 4, k = struct(beeps = 4, value = 8))
+%ke = struct(beeps = 4, value = 8)
+%pr = struct(active = True, id = 7, speed = "FAST")
+%shown1 = "delivery FAST1 | preset 8 | $6.00 | 3.00L | prices [\"2.00\", \"\", \"\"]"
+%beeps = 4
+%pulses = struct(id = 3, n = 9)
+%meter_ = struct(dollars = 7.800000000000001, id = 3, liters = 3.9000000000000004, price = 2.0, total = 39)
+%fl = struct(dollars = 7.800000000000001, id = 3, liters = 3.9000000000000004, price = 2.0, total = 39)
+%pr = struct(active = False, id = 8, speed = "SLOW")
+%delivery = "SLOW1"
+%shown1 = "delivery SLOW1 | preset 8 | $7.80 | 3.90L | prices [\"2.00\", \"\", \"\"]"
+%keypad = struct(id = 6, key = "9")
+%kp = struct(id = 5, k = struct(beeps = 4, value = 8))
+%pulses = struct(id = 4, n = 2)
+%meter_ = struct(dollars = 8.200000000000001, id = 4, liters = 4.1000000000000005, price = 2.0, total = 41)
+%fl = struct(dollars = 8.200000000000001, id = 4, liters = 4.1000000000000005, price = 2.0, total = 41)
+%pr = struct(active = False, id = 9, speed = "STOPPED")
+%delivery = "OFF"
+%shown1 = "delivery OFF | preset 8 | $8.20 | 4.10L | prices [\"2.00\", \"\", \"\"]"
+%nozzle2 = struct(fuel = 2, id = 2, up = True)
+%cycle = struct(id = 2, p = struct(ends = 0, flowing = 1, fuel = 1, phase = "FILLING", starts = 1))
+%nozzle1 = struct(fuel = 1, id = 3, up = False)
+%cycle = struct(id = 3, p = struct(ends = 1, flowing = 0, fuel = 1, phase = "POS", starts = 1))
+%lc = struct(ends = 1, flowing = 0, fuel = 1, phase = "POS", starts = 1)
+%pr = struct(active = True, id = 10, speed = "STOPPED")
+%ends = 1
+%sale = struct(dollars = 8.200000000000001, fuel = 1, liters = 4.1000000000000005, price = 2.0)
+%shown2 = "sale complete: fuel 1, 4.10L at 2.00 = $8.20"
+%nozzle3 = struct(fuel = 3, id = 2, up = True)
+%cycle = struct(id = 4, p = struct(ends = 1, flowing = 0, fuel = 1, phase = "POS", starts = 1))
+%clear_sale = struct(cleared = True, id = 2)
+%cycle = struct(id = 5, p = struct(ends = 1, flowing = 0, fuel = 0, phase = "IDLE", starts = 1))
+%lc = struct(ends = 1, flowing = 0, fuel = 0, phase = "IDLE", starts = 1)
+%meter_ = struct(dollars = 0.0, id = 5, liters = 0.0, price = 2.0, total = 0)
+%fl = struct(dollars = 0.0, id = 5, liters = 0.0, price = 2.0, total = 0)
+%kp = struct(id = 6, k = struct(beeps = 4, value = 0))
+%ke = struct(beeps = 4, value = 0)
+%pr = struct(active = True, id = 11, speed = "FAST")
+%lcds = ["9.00", "2.50", "3.00"]
+%shown1 = "delivery OFF | preset 0 | $0.00 | 0.00L | prices [\"9.00\", \"2.50\", \"3.00\"]"
+%clears = 1
+%beeps = 5
+%nozzle3 = struct(fuel = 3, id = 3, up = True)
+%cycle = struct(id = 6, p = struct(ends = 1, flowing = 3, fuel = 3, phase = "FILLING", starts = 2))
+%lc = struct(ends = 1, flowing = 3, fuel = 3, phase = "FILLING", starts = 2)
+%starts = 2
+%meter_ = struct(dollars = 0.0, id = 6, liters = 0.0, price = 3.0, total = 0)
+%fl = struct(dollars = 0.0, id = 6, liters = 0.0, price = 3.0, total = 0)
+%pr = struct(active = True, id = 12, speed = "FAST")
+%delivery = "FAST3"
+%lcds = ["", "", "3.00"]
+%shown1 = "delivery FAST3 | preset 0 | $0.00 | 0.00L | prices [\"\", \"\", \"3.00\"]"
+%pulses = struct(id = 5, n = 5)
+%meter_ = struct(dollars = 1.5, id = 7, liters = 0.5, price = 3.0, total = 5)
+%fl = struct(dollars = 1.5, id = 7, liters = 0.5, price = 3.0, total = 5)
+%pr = struct(active = True, id = 13, speed = "FAST")
+%shown1 = "delivery FAST3 | preset 0 | $1.50 | 0.50L | prices [\"\", \"\", \"3.00\"]"
+%nozzle3 = struct(fuel = 3, id = 4, up = False)
+%cycle = struct(id = 7, p = struct(ends = 2, flowing = 0, fuel = 3, phase = "POS", starts = 2))
+%lc = struct(ends = 2, flowing = 0, fuel = 3, phase = "POS", starts = 2)
+%pr = struct(active = True, id = 14, speed = "FAST")
+%delivery = "OFF"
+%shown1 = "delivery OFF | preset 0 | $1.50 | 0.50L | prices [\"\", \"\", \"3.00\"]"
+%ends = 2
+%sale = struct(dollars = 1.5, fuel = 3, liters = 0.5, price = 3.0)
+%shown2 = "sale complete: fuel 3, 0.50L at 3.00 = $1.50"

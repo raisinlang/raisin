@@ -1,3 +1,19 @@
-before the click: 0 | after: 0
-before the click: 0 | after: 1
-before the click: 1 | after: 2
+%click_error = []
+%click = struct(clicked = True, id = 1)
+%seen_error = []
+%seen = None
+%count_error = []
+%count = None
+%after_error = []
+%after = None
+%shown1_error = []
+%shown1 = ("before the click:", 0, "| after:", 0)
+%click = struct(clicked = True, id = 2)
+%count = 1
+%after = 1
+%shown1 = ("before the click:", 0, "| after:", 1)
+%click = struct(clicked = True, id = 3)
+%seen = 1
+%count = 2
+%after = 2
+%shown1 = ("before the click:", 1, "| after:", 2)

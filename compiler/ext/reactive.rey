@@ -2242,12 +2242,14 @@ def _r_baseline(values):
 
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
-    a relation, the members it touched or removed: _r_touch)."""
+    a relation, the members it touched or removed: _r_touch), but for
+    what it left as it was (by repr)."""
     for k in _r_names(values):
         if not changed.get(k, False):
             continue
         if k + "[]" not in values:
-            _hprint("%" + k + " = " + _r_text(values[k]))
+            if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)
+                _hprint("%" + k + " = " + _r_text(values[k]))
             continue
         old = {}
         for m in saved.get(k + "[]", []):

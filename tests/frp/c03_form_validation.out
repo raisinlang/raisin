@@ -1,9 +1,78 @@
-name "<-- enter something" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
-name "<-- must contain space" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
-name "" | number "" | emails ["<-- enter something", "", "", ""] | enabled [True, False, False, False] | OK False
-name "" | number "" | emails ["", "", "", ""] | enabled [True, False, False, False] | OK True
-name "" | number "" | emails ["", "<-- enter something", "<-- enter something", ""] | enabled [True, True, True, False] | OK False
-name "" | number "" | emails ["", "<-- must contain @", "", ""] | enabled [True, True, True, False] | OK False
-name "" | number "" | emails ["", "", "", ""] | enabled [True, True, True, False] | OK True
-name "" | number "<-- must be 1 to 4" | emails ["", "", "", "<-- enter something"] | enabled [True, True, True, True] | OK False
-name "" | number "" | emails ["", "", "", ""] | enabled [True, True, False, False] | OK True
+%name_error = []
+%name = ""
+%number_error = []
+%number = 1
+%email1_error = []
+%email1 = ""
+%email2_error = []
+%email2 = ""
+%email3_error = []
+%email3 = ""
+%email4_error = []
+%email4 = ""
+%row1_error = []
+%row1 = struct(enabled = True, error = "<-- enter something", id = 1)
+%row2_error = []
+%row2 = struct(enabled = False, error = "", id = 1)
+%row3_error = []
+%row3 = struct(enabled = False, error = "", id = 1)
+%row4_error = []
+%row4 = struct(enabled = False, error = "", id = 1)
+%valid_name_error = []
+%valid_name = "<-- enter something"
+%valid_number_error = []
+%valid_number = ""
+%rows_error = []
+%rows = [struct(enabled = True, error = "<-- enter something", id = 1), struct(enabled = False, error = "", id = 1), struct(enabled = False, error = "", id = 1), struct(enabled = False, error = "", id = 1)]
+%all_valid_error = []
+%all_valid = False
+%shown1_error = []
+%shown1 = ("name", "\"<-- enter something\"", "| number", "\"\"", "| emails", ["<-- enter something", "", "", ""], "| enabled", [True, False, False, False], "| OK", False)
+%name = "Ann"
+%valid_name = "<-- must contain space"
+%shown1 = ("name", "\"<-- must contain space\"", "| number", "\"\"", "| emails", ["<-- enter something", "", "", ""], "| enabled", [True, False, False, False], "| OK", False)
+%name = "Ann Lee"
+%valid_name = ""
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["<-- enter something", "", "", ""], "| enabled", [True, False, False, False], "| OK", False)
+%email1 = "ann@example.com"
+%row1 = struct(enabled = True, error = "", id = 2)
+%rows = [struct(enabled = True, error = "", id = 2), struct(enabled = False, error = "", id = 1), struct(enabled = False, error = "", id = 1), struct(enabled = False, error = "", id = 1)]
+%all_valid = True
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["", "", "", ""], "| enabled", [True, False, False, False], "| OK", True)
+%number = 3
+%row1 = struct(enabled = True, error = "", id = 3)
+%row2 = struct(enabled = True, error = "<-- enter something", id = 2)
+%row3 = struct(enabled = True, error = "<-- enter something", id = 2)
+%row4 = struct(enabled = False, error = "", id = 2)
+%rows = [struct(enabled = True, error = "", id = 3), struct(enabled = True, error = "<-- enter something", id = 2), struct(enabled = True, error = "<-- enter something", id = 2), struct(enabled = False, error = "", id = 2)]
+%all_valid = False
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["", "<-- enter something", "<-- enter something", ""], "| enabled", [True, True, True, False], "| OK", False)
+%email2 = "lee"
+%email3 = "x@y"
+%row2 = struct(enabled = True, error = "<-- must contain @", id = 3)
+%row3 = struct(enabled = True, error = "", id = 3)
+%rows = [struct(enabled = True, error = "", id = 3), struct(enabled = True, error = "<-- must contain @", id = 3), struct(enabled = True, error = "", id = 3), struct(enabled = False, error = "", id = 2)]
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["", "<-- must contain @", "", ""], "| enabled", [True, True, True, False], "| OK", False)
+%email2 = "lee@z"
+%row2 = struct(enabled = True, error = "", id = 4)
+%rows = [struct(enabled = True, error = "", id = 3), struct(enabled = True, error = "", id = 4), struct(enabled = True, error = "", id = 3), struct(enabled = False, error = "", id = 2)]
+%all_valid = True
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["", "", "", ""], "| enabled", [True, True, True, False], "| OK", True)
+%number = 5
+%row1 = struct(enabled = True, error = "", id = 4)
+%row2 = struct(enabled = True, error = "", id = 5)
+%row3 = struct(enabled = True, error = "", id = 4)
+%row4 = struct(enabled = True, error = "<-- enter something", id = 3)
+%valid_number = "<-- must be 1 to 4"
+%rows = [struct(enabled = True, error = "", id = 4), struct(enabled = True, error = "", id = 5), struct(enabled = True, error = "", id = 4), struct(enabled = True, error = "<-- enter something", id = 3)]
+%all_valid = False
+%shown1 = ("name", "\"\"", "| number", "\"<-- must be 1 to 4\"", "| emails", ["", "", "", "<-- enter something"], "| enabled", [True, True, True, True], "| OK", False)
+%number = 2
+%row1 = struct(enabled = True, error = "", id = 5)
+%row2 = struct(enabled = True, error = "", id = 6)
+%row3 = struct(enabled = False, error = "", id = 5)
+%row4 = struct(enabled = False, error = "", id = 4)
+%valid_number = ""
+%rows = [struct(enabled = True, error = "", id = 5), struct(enabled = True, error = "", id = 6), struct(enabled = False, error = "", id = 5), struct(enabled = False, error = "", id = 4)]
+%all_valid = True
+%shown1 = ("name", "\"\"", "| number", "\"\"", "| emails", ["", "", "", ""], "| enabled", [True, True, False, False], "| OK", True)

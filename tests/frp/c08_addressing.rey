@@ -17,4 +17,4 @@ a human:                      # each person, and the bites they got
     name: person.name
     bites: human.bites + (1 if (bite.human_id ?? 0) else 0)   # (?? 0: no bite yet)
 
-print([(h.id, h.name, h.bites) for h in human])
+shown1 : [(h.id, h.name, h.bites) for h in human]

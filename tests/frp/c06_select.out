@@ -1,5 +1,26 @@
-drawn, selected: cat
-alert: You selected cat
-drawn, selected: dog
-alert: You selected dog
-drawn, selected: cat
+%mouse_down_error = []
+%mouse_down = struct(id = 1, x = 0, y = 0)
+%ok_error = []
+%ok = struct(clicked = False, id = 1)
+%hit_name_error = []
+%hit_name = ""
+%selected_error = []
+%selected = "cat"
+%alert_error = []
+%alert = None
+%shown1_error = []
+%shown1 = None
+%ok = struct(clicked = True, id = 2)
+%alert = "You selected cat"
+%shown1 = ("alert:", "You selected cat")
+%mouse_down = struct(id = 2, x = 200, y = 100)
+%hit_name = "dog"
+%selected = "dog"
+%mouse_down = struct(id = 3, x = 5, y = 5)
+%hit_name = ""
+%ok = struct(clicked = True, id = 3)
+%alert = "You selected dog"
+%shown1 = ("alert:", "You selected dog")
+%mouse_down = struct(id = 4, x = 60, y = 100)
+%hit_name = "cat"
+%selected = "cat"

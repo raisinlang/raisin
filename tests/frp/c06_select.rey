@@ -24,6 +24,5 @@ ok:
     clicked: False
 hit_name : hit(mouse_down.x, mouse_down.y)
 selected : hit_name if hit_name else (selected if selected else "cat")
-print("drawn, selected:", selected)
 alert on ok: "You selected " + selected
-print("alert:", alert) if (alert ?? "") else None
+shown1 : ("alert:", alert) if (alert ?? "") else None

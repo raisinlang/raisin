@@ -61,4 +61,4 @@ d : dr ?? NO_DRAG
 # the document as shown: the dragged element moved (with the lock)
 shown : translate(doc, d.elem, d.dx, d.dy, shift) if d.elem else doc
 
-print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in shown], "| dragging:", repr(d.elem), "| lock:", shift)
+shown1 : ("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in shown], "| dragging:", repr(d.elem), "| lock:", shift)

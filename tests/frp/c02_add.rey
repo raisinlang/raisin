@@ -9,4 +9,3 @@ def parse_int(t):
     return int(t) if t.isdigit() else 0
 
 total : parse_int(txt_a) + parse_int(txt_b)
-print("sum:", total)

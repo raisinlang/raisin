@@ -33,4 +33,4 @@ START = struct(track = 0, seconds = 0, idle = False)
 player on player_ev: step(player if player else START, player_ev, pause)
 state : player ?? START
 playing : PLAYLIST[state.track] if not state.idle else "(nothing)"
-print("playing:", playing, "| seconds:", state.seconds, "| paused:", pause)
+shown1 : ("playing:", playing, "| seconds:", state.seconds, "| paused:", pause)

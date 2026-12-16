@@ -1,3 +1,15 @@
-line (0,0) -> (10,20)
-line (10,20) -> (30,5)
-line (30,5) -> (30,5)
+%click_error = []
+%click = struct(id = 1, x = 0, y = 0)
+%line_error = []
+%line = struct(x0 = 0, x1 = 0, y0 = 0, y1 = 0)
+%shown1_error = []
+%shown1 = None
+%click = struct(id = 2, x = 10, y = 20)
+%line = struct(x0 = 0, x1 = 10, y0 = 0, y1 = 20)
+%shown1 = "line (0,0) -> (10,20)"
+%click = struct(id = 3, x = 30, y = 5)
+%line = struct(x0 = 10, x1 = 30, y0 = 20, y1 = 5)
+%shown1 = "line (10,20) -> (30,5)"
+%click = struct(id = 4, x = 30, y = 5)
+%line = struct(x0 = 30, x1 = 30, y0 = 5, y1 = 5)
+%shown1 = "line (30,5) -> (30,5)"

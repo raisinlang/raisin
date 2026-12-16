@@ -1,9 +1,44 @@
-playing: intro | seconds: 0 | paused: False
-playing: intro | seconds: 1 | paused: False
-playing: intro | seconds: 2 | paused: False
-playing: song | seconds: 0 | paused: False
-playing: song | seconds: 1 | paused: False
-playing: song | seconds: 1 | paused: True
-playing: song | seconds: 1 | paused: False
-playing: outro | seconds: 0 | paused: False
-playing: (nothing) | seconds: 0 | paused: False
+%player_ev_error = []
+%player_ev = struct(id = 1, kind = "none")
+%pause_error = []
+%pause = False
+%player_error = []
+%player = None
+%state_error = []
+%state = struct(idle = False, seconds = 0, track = 0)
+%playing_error = []
+%playing = "intro"
+%shown1_error = []
+%shown1 = ("playing:", "intro", "| seconds:", 0, "| paused:", False)
+%player_ev = struct(id = 2, kind = "tick")
+%player = struct(idle = False, seconds = 1, track = 0)
+%state = struct(idle = False, seconds = 1, track = 0)
+%shown1 = ("playing:", "intro", "| seconds:", 1, "| paused:", False)
+%player_ev = struct(id = 3, kind = "tick")
+%player = struct(idle = False, seconds = 2, track = 0)
+%state = struct(idle = False, seconds = 2, track = 0)
+%shown1 = ("playing:", "intro", "| seconds:", 2, "| paused:", False)
+%player_ev = struct(id = 4, kind = "ended")
+%player = struct(idle = False, seconds = 0, track = 1)
+%state = struct(idle = False, seconds = 0, track = 1)
+%playing = "song"
+%shown1 = ("playing:", "song", "| seconds:", 0, "| paused:", False)
+%player_ev = struct(id = 5, kind = "tick")
+%player = struct(idle = False, seconds = 1, track = 1)
+%state = struct(idle = False, seconds = 1, track = 1)
+%shown1 = ("playing:", "song", "| seconds:", 1, "| paused:", False)
+%pause = True
+%shown1 = ("playing:", "song", "| seconds:", 1, "| paused:", True)
+%player_ev = struct(id = 6, kind = "tick")
+%pause = False
+%shown1 = ("playing:", "song", "| seconds:", 1, "| paused:", False)
+%player_ev = struct(id = 7, kind = "ended")
+%player = struct(idle = False, seconds = 0, track = 2)
+%state = struct(idle = False, seconds = 0, track = 2)
+%playing = "outro"
+%shown1 = ("playing:", "outro", "| seconds:", 0, "| paused:", False)
+%player_ev = struct(id = 8, kind = "ended")
+%player = struct(idle = True, seconds = 0, track = 3)
+%state = struct(idle = True, seconds = 0, track = 3)
+%playing = "(nothing)"
+%shown1 = ("playing:", "(nothing)", "| seconds:", 0, "| paused:", False)

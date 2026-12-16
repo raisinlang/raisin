@@ -16,8 +16,8 @@ up:
     x: 0
     y: 0
 cross on down, up: down ?? up
-print("cross at (%d,%d)" % (cross.x, cross.y)) if (cross ?? False) else None
+shown1 : "cross at (%d,%d)" % (cross.x, cross.y) if (cross ?? False) else None
 
 down_at on down: (down.x, down.y)
 line on up: (down_at + (up.x, up.y)) ?? None    # None (no line) before any down
-print("line", line) if (line ?? False) else None
+shown2 : ("line", line) if (line ?? False) else None

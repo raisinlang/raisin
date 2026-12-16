@@ -27,7 +27,7 @@ check() { # check <program> <input> <restart after line N>
   if grep -q '^# option:unchecked' "$src"; then # (tests/extensions.sh)
     node host/run.mjs --compile $RUNFLAGS $flags "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $flags) popts=""
   fi
-  run() { node host/run.mjs $popts --journal=$d/$name.$1 "$prog"; }
+  run() { node host/run.mjs --changes $popts --journal=$d/$name.$1 "$prog"; }
   # 1
   (cat "$in"; echo .snapshot) | run all > $d/$name.all.out 2> $d/$name.all.err
   # 2
@@ -45,12 +45,16 @@ check() { # check <program> <input> <restart after line N>
     [ -s $d/$name.$x.snapshot ] || bad "$name ($x): no snapshot"
     cmp -s <(state $d/$name.all) <(state $d/$name.$x) || bad "$name ($x): a different state"
   done
-  # what 3's restart printed: the startup's output, then what the lines
-  # after the restart print in 1
-  node host/run.mjs $popts "$prog" < /dev/null > $d/$name.reytx.out 2> $d/$name.reytx.err
+  # what 3's restart printed: the startup's output, then the values
+  # restored (the change feed: as many lines as startup's gives values),
+  # then what the lines after the restart print in 1
+  node host/run.mjs --changes $popts "$prog" < /dev/null > $d/$name.reytx.out 2> $d/$name.reytx.err
+  start=$(wc -l < $d/$name.reytx.out) vars=$(grep -c '^%[A-Za-z_][A-Za-z0-9_]* = ' $d/$name.reytx.out)
+  awk -v a=$start -v b=$((start + vars)) 'NR <= a || NR > b' $d/$name.snap.out > $d/$name.snap.rest
   for o in out err; do
+    got=$d/$name.snap.$o; [ $o = out ] && got=$d/$name.snap.rest
     { cat $d/$name.reytx.$o; tail -c +$(($(wc -c < $d/$name.part.$o) + 1)) $d/$name.all.$o; } |
-      cmp -s - $d/$name.snap.$o || bad "$name: the restart from the snapshot printed something else on std$o"
+      cmp -s - $got || bad "$name: the restart from the snapshot printed something else on std$o"
   done
   echo "snapshot: $name: ok"
 }
@@ -79,11 +83,11 @@ echo "snapshot: crash: ok"
 
 # No journal: .snapshot is refused (and isn't an input line); nor is a line
 # starting with a NUL byte (the host's commands to the program).
-printf 'width : 7\n.snapshot\n\000dump\nheight : 1\n' | node host/run.mjs $RUNFLAGS $src > $d/nojournal.out 2> $d/nojournal.err
+printf 'width : 7\n.snapshot\n\000dump\nheight : 1\n' | node host/run.mjs --changes $RUNFLAGS $src > $d/nojournal.out 2> $d/nojournal.err
 grep -q '^run.mjs: .snapshot needs a journal' $d/nojournal.err || bad "no journal: .snapshot not refused"
 grep -q '^run.mjs: a line of standard input starting with a NUL byte: ignored' $d/nojournal.err || bad "no journal: NUL line not refused"
 grep -qa 'snapshot' $d/nojournal.out && bad "no journal: the program got a command"
-grep -q '^size: 7$' $d/nojournal.out || bad "no journal: the lines around .snapshot not applied"
+grep -q '^%shown1 = "size: 7"$' $d/nojournal.out || bad "no journal: the lines around .snapshot not applied"
 echo "snapshot: no journal: ok"
 
 if [ $fail = 0 ]; then echo "snapshot: ok"; else echo "snapshot: MISMATCH (see out/snapshot/)"; fi

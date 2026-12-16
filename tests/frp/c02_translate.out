@@ -1,5 +1,22 @@
-latin: "" | live: Ius likeus FRPus
-latin: "Ius likeus FRPus" | live: Ius likeus FRPus
-latin: "Ius likeus FRPus" | live: Ius likeus raisinus
-latin: "Ius likeus FRPus" | live: Ius likeus streamsus
-latin: "Ius likeus streamsus" | live: Ius likeus streamsus
+%english_error = []
+%english = "I like FRP"
+%translate_error = []
+%translate = struct(clicked = True, id = 1)
+%live_error = []
+%live = "Ius likeus FRPus"
+%latin_error = []
+%latin = None
+%shown1_error = []
+%shown1 = ("latin:", "\"\"", "| live:", "Ius likeus FRPus")
+%translate = struct(clicked = True, id = 2)
+%latin = "Ius likeus FRPus"
+%shown1 = ("latin:", "\"Ius likeus FRPus\"", "| live:", "Ius likeus FRPus")
+%english = "I like raisin"
+%live = "Ius likeus raisinus"
+%shown1 = ("latin:", "\"Ius likeus FRPus\"", "| live:", "Ius likeus raisinus")
+%english = "I like streams"
+%live = "Ius likeus streamsus"
+%shown1 = ("latin:", "\"Ius likeus FRPus\"", "| live:", "Ius likeus streamsus")
+%translate = struct(clicked = True, id = 3)
+%latin = "Ius likeus streamsus"
+%shown1 = ("latin:", "\"Ius likeus streamsus\"", "| live:", "Ius likeus streamsus")

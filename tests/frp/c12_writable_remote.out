@@ -1,7 +1,79 @@
-birth date fields: ["<empty>", "<empty>", "<empty>"] | editable: False
-birth date fields: ["1980", "5", "17"] | editable: True
-write 1980 5 18
-birth date fields: ["1980", "5", "18"] | editable: True
-birth date fields: ["1981", "5", "18"] | editable: True
-write 1981 6 18
-birth date fields: ["1981", "6", "18"] | editable: True
+%remote_error = []
+%remote = struct(day = 0, id = 1, known = False, month = 0, year = 0)
+%edit_year_error = []
+%edit_year = struct(id = 1, text = "")
+%edit_month_error = []
+%edit_month = struct(id = 1, text = "")
+%edit_day_error = []
+%edit_day = struct(id = 1, text = "")
+%current_error = []
+%current = struct(day = 0, id = 1, known = False, month = 0, year = 0)
+%year_error = []
+%year = None
+%month_error = []
+%month = None
+%day_error = []
+%day = None
+%wy_error = []
+%wy = None
+%wm_error = []
+%wm = None
+%wd_error = []
+%wd = None
+%latest_error = []
+%latest = None
+%Write_call = []
+%Write_call_error = []
+%shown1_error = []
+%shown1 = None
+%texts_error = []
+%texts = ["<empty>", "<empty>", "<empty>"]
+%shown2_error = []
+%shown2 = ("birth date fields:", ["<empty>", "<empty>", "<empty>"], "| editable:", False)
+%edit_day = struct(id = 2, text = "3")
+%day = struct(id = 1, text = "<empty>", wrote = struct(date = struct(day = 0, month = 0, year = 0), n = 0, part = "day"))
+%wd = struct(date = struct(day = 0, month = 0, year = 0), n = 0, part = "day")
+%latest = struct(date = struct(day = 0, month = 0, year = 0), n = 0, part = "day")
+%remote = struct(day = 17, id = 2, known = True, month = 5, year = 1980)
+%current = struct(day = 17, id = 2, known = True, month = 5, year = 1980)
+%year = struct(id = 1, text = "1980", wrote = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year"))
+%month = struct(id = 1, text = "5", wrote = struct(date = struct(day = 17, month = 0, year = 1980), n = 0, part = "month"))
+%day = struct(id = 2, text = "17", wrote = struct(date = struct(day = 0, month = 0, year = 0), n = 0, part = "day"))
+%wy = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year")
+%wm = struct(date = struct(day = 17, month = 0, year = 1980), n = 0, part = "month")
+%latest = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year")
+%texts = ["1980", "5", "17"]
+%shown2 = ("birth date fields:", ["1980", "5", "17"], "| editable:", True)
+%edit_day = struct(id = 3, text = "18")
+%day = struct(id = 3, text = "17", wrote = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day"))
+%wd = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day")
+%latest = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day")
+%Write_call + struct(day = 18, id = 1, month = 5, year = 1980)
+%shown1 = ("write", 1980, 5, 18)
+%remote = struct(day = 18, id = 3, known = True, month = 5, year = 1980)
+%current = struct(day = 18, id = 3, known = True, month = 5, year = 1980)
+%year = struct(id = 2, text = "1980", wrote = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year"))
+%month = struct(id = 2, text = "5", wrote = struct(date = struct(day = 17, month = 0, year = 1980), n = 0, part = "month"))
+%day = struct(id = 4, text = "18", wrote = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day"))
+%texts = ["1980", "5", "18"]
+%shown2 = ("birth date fields:", ["1980", "5", "18"], "| editable:", True)
+%remote = struct(day = 18, id = 4, known = True, month = 5, year = 1981)
+%current = struct(day = 18, id = 4, known = True, month = 5, year = 1981)
+%year = struct(id = 3, text = "1981", wrote = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year"))
+%month = struct(id = 3, text = "5", wrote = struct(date = struct(day = 17, month = 0, year = 1980), n = 0, part = "month"))
+%day = struct(id = 5, text = "18", wrote = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day"))
+%texts = ["1981", "5", "18"]
+%shown2 = ("birth date fields:", ["1981", "5", "18"], "| editable:", True)
+%edit_month = struct(id = 2, text = "6")
+%month = struct(id = 4, text = "5", wrote = struct(date = struct(day = 18, month = 6, year = 1981), n = 1, part = "month"))
+%wm = struct(date = struct(day = 18, month = 6, year = 1981), n = 1, part = "month")
+%latest = struct(date = struct(day = 18, month = 6, year = 1981), n = 1, part = "month")
+%Write_call + struct(day = 18, id = 2, month = 6, year = 1981)
+%shown1 = ("write", 1981, 6, 18)
+%remote = struct(day = 18, id = 5, known = True, month = 6, year = 1981)
+%current = struct(day = 18, id = 5, known = True, month = 6, year = 1981)
+%year = struct(id = 4, text = "1981", wrote = struct(date = struct(day = 17, month = 5, year = 0), n = 0, part = "year"))
+%month = struct(id = 5, text = "6", wrote = struct(date = struct(day = 18, month = 6, year = 1981), n = 1, part = "month"))
+%day = struct(id = 6, text = "18", wrote = struct(date = struct(day = 18, month = 5, year = 1980), n = 1, part = "day"))
+%texts = ["1981", "6", "18"]
+%shown2 = ("birth date fields:", ["1981", "6", "18"], "| editable:", True)

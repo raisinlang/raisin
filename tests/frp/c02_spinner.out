@@ -1,5 +1,28 @@
-value: 0
-value: 1
-value: 2
-value: 1
-value: 2
+%plus_error = []
+%plus = struct(clicked = False, id = 1)
+%minus_error = []
+%minus = struct(clicked = False, id = 1)
+%plus_delta_error = []
+%plus_delta = struct(d = 0, id = 1)
+%minus_delta_error = []
+%minus_delta = struct(d = 0, id = 1)
+%delta_error = []
+%delta = struct(d = 0, id = 1)
+%value_error = []
+%value = 0
+%plus = struct(clicked = True, id = 2)
+%plus_delta = struct(d = 1, id = 2)
+%delta = struct(d = 1, id = 2)
+%value = 1
+%plus = struct(clicked = True, id = 3)
+%plus_delta = struct(d = 1, id = 3)
+%delta = struct(d = 1, id = 3)
+%value = 2
+%minus = struct(clicked = True, id = 2)
+%minus_delta = struct(d = -1, id = 2)
+%delta = struct(d = -1, id = 2)
+%value = 1
+%plus = struct(clicked = True, id = 4)
+%plus_delta = struct(d = 1, id = 4)
+%delta = struct(d = 1, id = 4)
+%value = 2

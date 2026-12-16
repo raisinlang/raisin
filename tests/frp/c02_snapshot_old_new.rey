@@ -16,4 +16,4 @@ click:
 seen on click: count          # (count: below, before this click)
 count on click: (count if count else 0) + 1
 after on click: count
-print("before the click:", seen ?? 0, "| after:", after ?? 0)
+shown1 : ("before the click:", seen ?? 0, "| after:", after ?? 0)

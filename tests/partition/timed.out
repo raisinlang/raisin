@@ -28,8 +28,6 @@
 %ticks = 3
 %alarm = 4000
 %transaction = struct(errors = [], event = 3000, event_name = "time")
-%time = 3000
-%transaction = struct(errors = [], event = 3000, event_name = "time")
 %order_request + struct(id = 2, size = "big")
 %time = 3100
 %order + struct(id = 2, total = 50)

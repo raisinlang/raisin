@@ -1,6 +1,34 @@
-sent: [] | idle: True
-sent: ["hello"] | idle: False
-sent: ["hello"] | idle: True
-sent: ["hello", "hello"] | idle: False
-sent: ["hello", "hello"] | idle: True
-sent: ["hello", "hello", "hello"] | idle: False
+%initiate_error = []
+%initiate = struct(id = 1, msg = "")
+%timeout_error = []
+%timeout = False
+%msg_error = []
+%msg = None
+%retry_error = []
+%retry = None
+%send_error = []
+%send = None
+%idle_error = []
+%idle = None
+%log_error = []
+%log = None
+%shown1_error = []
+%shown1 = ("sent:", [], "| idle:", True)
+%initiate = struct(id = 2, msg = "hello")
+%msg = "hello"
+%send = "hello"
+%idle = False
+%log = ["hello"]
+%shown1 = ("sent:", ["hello"], "| idle:", False)
+%timeout = True
+%idle = True
+%shown1 = ("sent:", ["hello"], "| idle:", True)
+%retry = True
+%idle = False
+%log = ["hello", "hello"]
+%shown1 = ("sent:", ["hello", "hello"], "| idle:", False)
+%idle = True
+%shown1 = ("sent:", ["hello", "hello"], "| idle:", True)
+%idle = False
+%log = ["hello", "hello", "hello"]
+%shown1 = ("sent:", ["hello", "hello", "hello"], "| idle:", False)

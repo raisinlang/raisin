@@ -1,4 +1,13 @@
-ok enabled: False
-ok enabled: True
-ok enabled: False
-ok enabled: True
+%dep_error = []
+%dep = "2026-09-01"
+%ret_error = []
+%ret = "2026-08-15"
+%valid_error = []
+%valid = False
+%ret = "2026-09-20"
+%valid = True
+%dep = "2026-10-01"
+%valid = False
+%dep = "2026-09-10"
+%ret = "2026-09-12"
+%valid = True

@@ -35,7 +35,6 @@
 %price_error + struct(field = "", id = 1, price_id = None, trigger = "item", value = None)
 %shown8 = ("price_error", [("item", "", "(\"builtin\", \"get\")")])
 %qty_error + struct(field = "", id = 1, qty_id = None, trigger = "qty", value = None)
-%item = "apple"
 %order = struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3))
 %shown6 = (struct(cost = 12, id = 2, item = "apple", note = "appleapple", sub = struct(price = 3)), "int")
 %qty = 4
@@ -50,7 +49,6 @@
 %item_error + struct(field = "", id = 1, item_id = None, trigger = "item", value = None)
 %price_error + struct(field = "", id = 2, price_id = None, trigger = "item", value = None)
 %shown8 = ("price_error", [("item", "", "(\"builtin\", \"get\")"), ("item", "", "(\"builtin\", \"get\")")])
-%item = "apple"
 %qty = 2
 %total = 12
 %running = 48

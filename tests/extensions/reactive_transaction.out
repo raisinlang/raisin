@@ -29,7 +29,6 @@
 %said = "closed: view_error"
 %shown1 = ("refused:", [(2, "request", "order_error"), (0, "closed", "view_error")])
 %request + struct(id = 2, qty = 5)
-%closed = False
 %order + struct(cost = 45, id = 2, qty = 5)
 %transaction = struct(errors = [], event = False, event_name = "closed")
 %said = "closed: ok"

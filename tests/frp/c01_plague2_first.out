@@ -1,3 +1,12 @@
-talker: talking to server
-talker: idle
-talker: talking to server
+%requested_error = []
+%requested = True
+%online_error = []
+%online = True
+%talking_error = []
+%talking = "talking to server"
+%requested = False
+%online = False
+%talking = "idle"
+%requested = True
+%online = True
+%talking = "talking to server"

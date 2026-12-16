@@ -60,7 +60,6 @@
 %click = struct(id = 3, n = 0)
 %count = 2
 %shown1 = ("count:", 2)
-%cleared = ""
 %shown3 = ("cleared fired, count", 2)
 %total = 200
 %shown4 = ("total:", 200)

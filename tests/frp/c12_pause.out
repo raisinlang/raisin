@@ -1,8 +1,38 @@
-main=0.0 game=0.0
-main=1.0 game=1.0
-main=2.0 game=2.0
-main=3.0 game=3.0
-main=4.0 game=3.0
-main=5.0 game=3.0
-main=6.0 game=3.0
-main=7.0 game=4.0
+%main_clock_error = []
+%main_clock = 0.0
+%pause_error = []
+%pause = struct(id = 1, kind = "pause")
+%resume_error = []
+%resume = struct(id = 1, kind = "resume")
+%pz_error = []
+%pz = None
+%p_error = []
+%p = struct(lost = 0.0, paused_at = -1.0)
+%game_clock_error = []
+%game_clock = 0.0
+%shown1_error = []
+%shown1 = "main=0.0 game=0.0"
+%main_clock = 1.0
+%game_clock = 1.0
+%shown1 = "main=1.0 game=1.0"
+%main_clock = 2.0
+%game_clock = 2.0
+%shown1 = "main=2.0 game=2.0"
+%main_clock = 3.0
+%game_clock = 3.0
+%shown1 = "main=3.0 game=3.0"
+%pause = struct(id = 2, kind = "pause")
+%pz = struct(lost = 0.0, paused_at = 3.0)
+%p = struct(lost = 0.0, paused_at = 3.0)
+%main_clock = 4.0
+%shown1 = "main=4.0 game=3.0"
+%main_clock = 5.0
+%shown1 = "main=5.0 game=3.0"
+%main_clock = 6.0
+%shown1 = "main=6.0 game=3.0"
+%resume = struct(id = 2, kind = "resume")
+%pz = struct(lost = 3.0, paused_at = -1.0)
+%p = struct(lost = 3.0, paused_at = -1.0)
+%main_clock = 7.0
+%game_clock = 4.0
+%shown1 = "main=7.0 game=4.0"

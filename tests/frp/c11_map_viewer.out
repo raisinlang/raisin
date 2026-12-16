@@ -1,13 +1,64 @@
-scene: [(0, "..."), (4, "..."), (1, "..."), (5, "...")]
-fetch 0
-fetch 4
-fetch 1
-fetch 5
-scene: [(0, "t0"), (4, "..."), (1, "..."), (5, "...")]
-scene: [(0, "t0"), (4, "..."), (1, "t1"), (5, "...")]
-scene: [(0, "t0"), (4, "..."), (1, "t1"), (5, "..."), (2, "..."), (6, "...")]
-fetch 2
-fetch 6
-scene: [(0, "t0"), (4, "..."), (1, "t1"), (5, "..."), (2, "t2"), (6, "...")]
-scene: [(0, "t0"), (4, "..."), (1, "t1"), (5, "...")]
-scene: [(0, "t0"), (4, "t4"), (1, "t1"), (5, "...")]
+%scroll_error = []
+%scroll = struct(id = 1, x = 0, y = 0)
+%needed_error = []
+%needed = [0, 4, 1, 5]
+%fetch_error = []
+%fetch = struct(have = [0, 1, 4, 5], id = 1, new = [0, 4, 1, 5], step = struct(have = [0, 1, 4, 5], new = [0, 4, 1, 5]))
+%time_error = []
+%time = 0
+%alarm_error = []
+%alarm = 1
+%started_error = []
+%started = None
+%tile_error = []
+%tile = None
+%Tiles_call = []
+%Tiles_call_error = []
+%shown1_error = []
+%shown1 = None
+%Tiles_reply = []
+%Tiles_reply_error = []
+%images_error = []
+%images = {}
+%scene_error = []
+%scene = [(0, "..."), (4, "..."), (1, "..."), (5, "...")]
+%time = 1
+%started = True
+%tile = 0
+%Tiles_call + struct(id = 1, tile = 0)
+%shown1 = ("fetch", 0)
+%tile = 4
+%Tiles_call + struct(id = 2, tile = 4)
+%shown1 = ("fetch", 4)
+%tile = 1
+%Tiles_call + struct(id = 3, tile = 1)
+%shown1 = ("fetch", 1)
+%tile = 5
+%Tiles_call + struct(id = 4, tile = 5)
+%shown1 = ("fetch", 5)
+%Tiles_reply + struct(id = 1, image = "t0", tile = 0)
+%images = {0: "t0"}
+%scene = [(0, "t0"), (4, "..."), (1, "..."), (5, "...")]
+%Tiles_reply + struct(id = 2, image = "t1", tile = 1)
+%images = {0: "t0", 1: "t1"}
+%scene = [(0, "t0"), (4, "..."), (1, "t1"), (5, "...")]
+%scroll = struct(id = 2, x = 60, y = 0)
+%needed = [0, 4, 1, 5, 2, 6]
+%fetch = struct(have = [0, 1, 2, 4, 5, 6], id = 2, new = [2, 6], step = struct(have = [0, 1, 2, 4, 5, 6], new = [2, 6]))
+%scene = [(0, "t0"), (4, "..."), (1, "t1"), (5, "..."), (2, "..."), (6, "...")]
+%tile = 2
+%Tiles_call + struct(id = 5, tile = 2)
+%shown1 = ("fetch", 2)
+%tile = 6
+%Tiles_call + struct(id = 6, tile = 6)
+%shown1 = ("fetch", 6)
+%Tiles_reply + struct(id = 3, image = "t2", tile = 2)
+%images = {0: "t0", 1: "t1", 2: "t2"}
+%scene = [(0, "t0"), (4, "..."), (1, "t1"), (5, "..."), (2, "t2"), (6, "...")]
+%scroll = struct(id = 3, x = 0, y = 0)
+%needed = [0, 4, 1, 5]
+%fetch = struct(have = [0, 1, 2, 4, 5, 6], id = 3, new = [], step = struct(have = [0, 1, 2, 4, 5, 6], new = []))
+%scene = [(0, "t0"), (4, "..."), (1, "t1"), (5, "...")]
+%Tiles_reply + struct(id = 4, image = "t4", tile = 4)
+%images = {0: "t0", 1: "t1", 2: "t2", 4: "t4"}
+%scene = [(0, "t0"), (4, "t4"), (1, "t1"), (5, "...")]

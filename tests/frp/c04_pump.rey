@@ -147,12 +147,11 @@ def price_lcd(fuel, active, fill_price, idle):
     return fmt2(idle)
 
 lcds : [price_lcd(1, lc.fuel, fl.price, price1), price_lcd(2, lc.fuel, fl.price, price2), price_lcd(3, lc.fuel, fl.price, price3)]
-print("delivery %s | preset %d | $%s | %sL | prices %s" % (delivery, ke.value, fmt2(fl.dollars), fmt2(fl.liters), lcds))
+shown1 : "delivery %s | preset %d | $%s | %sL | prices %s" % (delivery, ke.value, fmt2(fl.dollars), fmt2(fl.liters), lcds)
 
 clears on clear_sale: clears + 1
 beeps : ke.beeps + (clears ?? 0)  # sBeep: NotifyPointOfSale's orElse the keypad's
-print("beep", beeps)
 
 ends : lc.ends
 sale on ends: struct(fuel = lc.fuel, price = fl.price, dollars = fl.dollars, liters = fl.liters)   # sSaleComplete
-print("sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars))) if sale is not None else None
+shown2 : "sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars)) if sale is not None else None

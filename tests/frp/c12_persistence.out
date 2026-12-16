@@ -1,5 +1,27 @@
-state: struct(count = 7, last = "seven")
-state: struct(count = 8, last = "eight")
-save to disk: struct(count = 8, last = "eight")
-state: struct(count = 9, last = "nine")
-save to disk: struct(count = 9, last = "nine")
+%item_error = []
+%item = ""
+%count_error = []
+%count = 7
+%last_error = []
+%last = "seven"
+%state_error = []
+%state = struct(count = 7, last = "seven")
+%save_error = []
+%save = False
+%saved_error = []
+%saved = None
+%shown1_error = []
+%shown1 = None
+%item = "eight"
+%count = 8
+%last = "eight"
+%state = struct(count = 8, last = "eight")
+%save = True
+%saved = "struct(count = 8, last = \"eight\")"
+%shown1 = ("save to disk:", "struct(count = 8, last = \"eight\")")
+%item = "nine"
+%count = 9
+%last = "nine"
+%state = struct(count = 9, last = "nine")
+%saved = "struct(count = 9, last = \"nine\")"
+%shown1 = ("save to disk:", "struct(count = 9, last = \"nine\")")

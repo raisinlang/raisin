@@ -71,4 +71,4 @@ doc : document ?? DOC
 floating : moved(d.elt, d.x - d.x0, d.y - d.y0) if d.active else NONE_P.elt
 
 phase : "dragging" if d.active else "pending" if p.active else "idle"
-print("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in doc], "| phase:", phase, "| floating:", "%s@%d,%d" % (floating.id, floating.x, floating.y) if floating.id else "-")
+shown1 : ("doc:", ["%s@%d,%d" % (e.id, e.x, e.y) for e in doc], "| phase:", phase, "| floating:", "%s@%d,%d" % (floating.id, floating.x, floating.y) if floating.id else "-")

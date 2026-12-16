@@ -1,4 +1,13 @@
-sum: 15
-sum: 17
-sum: 7
-sum: 4
+%txt_a_error = []
+%txt_a = "5"
+%txt_b_error = []
+%txt_b = "10"
+%total_error = []
+%total = 15
+%txt_a = "7"
+%total = 17
+%txt_b = "x"
+%total = 7
+%txt_a = "1"
+%txt_b = "3"
+%total = 4

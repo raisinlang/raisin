@@ -31,7 +31,6 @@ calls so far 1
 %shown1 = "size: 40"
 %shown3 = ("comp", [0, 1], 10)
 %doubled = 20
-%width = 10
 %width = 6
 %height = 2
 %size = 12

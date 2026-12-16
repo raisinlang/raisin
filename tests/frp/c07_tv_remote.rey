@@ -46,4 +46,4 @@ def frames_of(chans, n):
 
 screen : tuned.image ?? fuzz
 frames : [frames_of(list(tuned), n) for n in (1, 2)]
-print("screen:", screen, "| frames decoded by channel 1, 2:", frames)
+shown1 : ("screen:", screen, "| frames decoded by channel 1, 2:", frames)

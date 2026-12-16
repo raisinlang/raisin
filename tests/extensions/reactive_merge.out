@@ -30,7 +30,6 @@
 %a = 2
 %n = 2
 %plain = 2
-%b = 20
 %n = 20
 %a = None
 %plain = 20

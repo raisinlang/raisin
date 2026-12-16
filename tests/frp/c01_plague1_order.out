@@ -1,5 +1,12 @@
-cursor: crosshair
-cursor: arrow
-cursor: arrow
-cursor: crosshair
-cursor: arrow
+%selection = []
+%selection_error = []
+%shown1_error = []
+%shown1 = ("cursor:", "crosshair")
+%selection + struct(id = 1, name = "triangle", on = True)
+%shown1 = ("cursor:", "arrow")
+%selection + struct(id = 1, name = "triangle", on = False)
+%selection + struct(id = 2, name = "octagon", on = True)
+%selection + struct(id = 2, name = "octagon", on = False)
+%shown1 = ("cursor:", "crosshair")
+%selection + struct(id = 1, name = "triangle", on = True)
+%shown1 = ("cursor:", "arrow")

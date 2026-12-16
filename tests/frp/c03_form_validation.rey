@@ -40,4 +40,4 @@ valid_number : "<-- must be 1 to %d" % MAX_EMAILS if number < 1 or number > MAX_
 rows : [row1, row2, row3, row4]
 all_valid : valid_name == "" and valid_number == "" and all([r.error == "" for r in rows])
 
-print("name", repr(valid_name), "| number", repr(valid_number), "| emails", [r.error for r in rows], "| enabled", [r.enabled for r in rows], "| OK", all_valid)
+shown1 : ("name", repr(valid_name), "| number", repr(valid_number), "| emails", [r.error for r in rows], "| enabled", [r.enabled for r in rows], "| OK", all_valid)

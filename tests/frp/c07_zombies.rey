@@ -104,4 +104,4 @@ def show(t, chars):
     zs = [c.id for c in chars if c.kind == "zombie"]
     return "t=%d humans %s zombies %s" % (t, hs, zs)
 
-print(show(tick.n, char))
+shown1 : show(tick.n, [c for c in char])

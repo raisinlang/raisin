@@ -1,5 +1,25 @@
-total: 100
-total: 115
-total: 175
-total: 176
-total: 181
+%packet_error = []
+%packet = []
+%n_error = []
+%n = None
+%total_error = []
+%total = None
+%shown1_error = []
+%shown1 = None
+%packet = [100, 15, 60]
+%n = 100
+%total = 100
+%shown1 = ("total:", 100)
+%n = 15
+%total = 115
+%shown1 = ("total:", 115)
+%n = 60
+%total = 175
+%shown1 = ("total:", 175)
+%packet = [1, 5]
+%n = 1
+%total = 176
+%shown1 = ("total:", 176)
+%n = 5
+%total = 181
+%shown1 = ("total:", 181)

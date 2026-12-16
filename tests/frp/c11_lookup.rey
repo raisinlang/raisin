@@ -41,7 +41,7 @@ busy : sent.n > answered
 a Define_call:                # each new member is a call (bin/raisinserve: gRPC)
     word: sent.word
     new: True
-print("call", Define_call[-1].id, repr(Define_call[-1].word)) if Define_call else None
+shown1 : ("call", Define_call.id, repr(Define_call.word)) if Define_call else None
 
 output : "Looking up..." if busy else definition
-print("button enabled:", not busy, "| output:", repr(output))
+shown2 : ("button enabled:", not busy, "| output:", repr(output))

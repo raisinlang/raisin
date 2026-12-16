@@ -8,7 +8,6 @@
 # trigger is a stream: `sx_plus_1 on x` fires on every send.
 x : 0
 x_plus_1 : x + 1
-print("x + 1:", x_plus_1)
 
 sx_plus_1 on x: x + 1
-print("sx + 1:", sx_plus_1) if (sx_plus_1 ?? False) else None
+shown1 : ("sx + 1:", sx_plus_1) if (sx_plus_1 ?? False) else None

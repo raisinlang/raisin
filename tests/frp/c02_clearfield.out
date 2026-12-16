@@ -1,8 +1,34 @@
-naive: "Hello"
-text: "Hello"
-naive: "abc"
-text: "abc"
-text: ""
-naive: "xyz"
-text: "xyz"
-text: ""
+%typed_error = []
+%typed = "Hello"
+%clear_error = []
+%clear = struct(clicked = True, id = 1)
+%naive_cleared_error = []
+%naive_cleared = ""
+%naive_error = []
+%naive = "Hello"
+%shown1_error = []
+%shown1 = ("naive:", "\"Hello\"")
+%cleared_error = []
+%cleared = None
+%text_error = []
+%text = "Hello"
+%shown2_error = []
+%shown2 = ("text:", "\"Hello\"")
+%typed = "abc"
+%naive = "abc"
+%shown1 = ("naive:", "\"abc\"")
+%text = "abc"
+%shown2 = ("text:", "\"abc\"")
+%clear = struct(clicked = True, id = 2)
+%cleared = ""
+%text = ""
+%shown2 = ("text:", "\"\"")
+%typed = "xyz"
+%naive = "xyz"
+%shown1 = ("naive:", "\"xyz\"")
+%text = "xyz"
+%shown2 = ("text:", "\"xyz\"")
+%clear = struct(clicked = True, id = 3)
+%text = ""
+%shown2 = ("text:", "\"\"")
+%clear = struct(clicked = True, id = 4)

@@ -68,8 +68,6 @@
 %pair_error + struct(field = "", id = 1, pair_id = None, trigger = "n", value = None)
 %shown11 = "pair_error n None [\"error | list index 496 out of range [-3:2] | tests/extensions/none_reactive_errors.rey:17:14\", \"op | + | tests/extensions/none_reactive_errors.rey:18:14\", \"function | pick | tests/extensions/none_reactive_errors.rey:18:5\", \"reactive | pair | tests/extensions/none_reactive_errors.rey:38:8\"]"
 %n = 4
-%key = "a"
-%items = [1, 2, 3]
 %half = 25
 %pair = 3
 %ok = 4

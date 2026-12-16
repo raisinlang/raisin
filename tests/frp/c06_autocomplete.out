@@ -1,10 +1,156 @@
-popup: None
-lookup "Well"
-popup: ["Wellington, NZ", "Wellsford, NZ"]
-lookup "Welln"
-popup: []
-lookup "Well"
-popup: ["Wellington, NZ", "Wellsford, NZ"]
-popup: []
-details lookup "Wellington, NZ"
-info: Wellington, NZ pop. 215,000
+%key_error = []
+%key = struct(code = 0, id = 1, text = "")
+%picked_error = []
+%picked = struct(city = "", id = 1)
+%Lookup_reply = []
+%Lookup_reply_error = []
+%Details_reply = []
+%Details_reply_error = []
+%time_error = []
+%time = 0.0
+%last_key_error = []
+%last_key = None
+%idle_error = []
+%idle = None
+%alarm_error = []
+%alarm = None
+%ev_error = []
+%ev = struct(code = 0, id = 1, text = "")
+%text_error = []
+%text = ""
+%idle_at_error = []
+%idle_at = -1.0
+%pressed_error = []
+%pressed = True
+%code_error = []
+%code = 0
+%paused_error = []
+%paused = False
+%picking_error = []
+%picking = False
+%query_error = []
+%query = ""
+%Lookup_call = []
+%Lookup_call_error = []
+%shown1_error = []
+%shown1 = None
+%hide_error = []
+%hide = False
+%popup_error = []
+%popup = None
+%entered_error = []
+%entered = ""
+%Details_call = []
+%Details_call_error = []
+%shown2_error = []
+%shown2 = None
+%shown3_error = []
+%shown3 = None
+%key = struct(code = 65, id = 2, text = "Wel")
+%time = 1.0
+%last_key = 1.0
+%alarm = 1.1
+%ev = struct(code = 65, id = 2, text = "Wel")
+%text = "Wel"
+%code = 65
+%key = struct(code = 76, id = 3, text = "Well")
+%time = 1.05
+%last_key = 1.05
+%alarm = 1.1500000000000001
+%ev = struct(code = 76, id = 3, text = "Well")
+%text = "Well"
+%code = 76
+%time = 1.1500000000000001
+%idle = 1.1500000000000001
+%alarm = None
+%ev = 1.1500000000000001
+%idle_at = 1.1500000000000001
+%pressed = False
+%code = 0
+%paused = True
+%query = "Well"
+%Lookup_call + struct(id = 1, q = "Well")
+%shown1 = ("lookup", "\"Well\"")
+%time = 1.3
+%Lookup_reply + struct(id = 1, items = ["Wellington, NZ", "Wellsford, NZ"], q = "Well")
+%popup = ["Wellington, NZ", "Wellsford, NZ"]
+%key = struct(code = 16, id = 4, text = "Well")
+%time = 1.5
+%last_key = 1.5
+%alarm = 1.6
+%ev = struct(code = 16, id = 4, text = "Well")
+%pressed = True
+%code = 16
+%paused = False
+%time = 1.6
+%idle = 1.6
+%alarm = None
+%ev = 1.6
+%idle_at = 1.6
+%pressed = False
+%code = 0
+%paused = True
+%time = 2.0
+%key = struct(code = 78, id = 5, text = "Welln")
+%time = 2.1
+%last_key = 2.1
+%alarm = 2.2
+%ev = struct(code = 78, id = 5, text = "Welln")
+%text = "Welln"
+%pressed = True
+%code = 78
+%paused = False
+%key = struct(code = 9, id = 6, text = "Welln")
+%time = 2.12
+%last_key = 2.12
+%alarm = 2.22
+%ev = struct(code = 9, id = 6, text = "Welln")
+%code = 9
+%query = "Welln"
+%Lookup_call + struct(id = 2, q = "Welln")
+%shown1 = ("lookup", "\"Welln\"")
+%Lookup_reply + struct(id = 2, items = ["Welln"], q = "Welln")
+%popup = []
+%time = 2.22
+%idle = 2.22
+%alarm = None
+%ev = 2.22
+%idle_at = 2.22
+%pressed = False
+%code = 0
+%paused = True
+%key = struct(code = 8, id = 7, text = "Well")
+%time = 2.5
+%last_key = 2.5
+%alarm = 2.6
+%ev = struct(code = 8, id = 7, text = "Well")
+%text = "Well"
+%pressed = True
+%code = 8
+%paused = False
+%time = 2.6
+%idle = 2.6
+%alarm = None
+%ev = 2.6
+%idle_at = 2.6
+%pressed = False
+%code = 0
+%paused = True
+%query = "Well"
+%Lookup_call + struct(id = 3, q = "Well")
+%shown1 = ("lookup", "\"Well\"")
+%time = 3.0
+%Lookup_reply + struct(id = 3, items = ["Wellington, NZ", "Wellsford, NZ"], q = "Well")
+%popup = ["Wellington, NZ", "Wellsford, NZ"]
+%picked = struct(city = "Wellington, NZ", id = 2)
+%ev = struct(city = "Wellington, NZ", id = 2)
+%text = "Wellington, NZ"
+%paused = False
+%picking = True
+%hide = True
+%popup = []
+%entered = "Wellington, NZ"
+%Details_call + struct(city = "Wellington, NZ", id = 1)
+%shown2 = ("details lookup", "\"Wellington, NZ\"")
+%Details_reply + struct(city = "Wellington, NZ", id = 1, info = "pop. 215,000")
+%shown3 = ("info:", "Wellington, NZ", "pop. 215,000")
