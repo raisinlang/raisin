@@ -37,6 +37,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [Startup](#startup)
   - [Updates](#updates)
   - [Transactions and errors](#transactions-and-errors)
+  - [The `transaction` variable](#the-transaction-variable)
   - [Standard input](#standard-input)
   - [Time](#time)
 - [Static types](#static-types)
@@ -824,6 +825,39 @@ A lone reactive variable may therefore hold an explicit None, and so may
 a field of a relation's member. A member is never None: a relation has
 no member rather than a None one. `print` is for diagnostics. It never
 fails or undoes a transaction.
+
+### The `transaction` variable
+
+A program that reads the name `transaction` without defining it gets an
+implicit lone reactive variable of that name. After each *event* (an input
+line, an alarm, an item of a split) has been processed, whether its update
+stood or failed, the runtime assigns it, in an update of its own:
+
+    struct(event = 3, event_name = "count", errors = [])
+
+- `event` is the value the event gave, with the key it was given if it
+  is a relation's member. If a line assigns several variables, the last
+  assignment is the event.
+- `event_name` is the variable that was given that value.
+- `errors` lists the relations of errors (`x_error`) that got a member
+  while the event was processed, in order. It is `[]` if the event
+  succeeded. A failure that rejected no None, such as a failing
+  observer, leaves it empty.
+
+`transaction` is None until the first event, as a trigger that hasn't
+fired is. Its type is `struct[event: Data, event_name: str, errors:
+list[str]] | None`. Standard input can't assign it. It is never an
+implicit relation, even where a relation's block reads its fields. A
+trigger `on transaction` fires after every event, so a program can react
+to an event that failed and was undone. If the update that assigns
+`transaction` fails, `transaction_error` gets a member and `transaction`
+keeps its old value. A program that defines `transaction` itself has an
+ordinary variable of that name.
+
+bin/raisinserve gives each page the `transaction` of the POST it answers,
+and can answer a gRPC request whose update failed with a response made
+from `transaction` ([EXTENSIONS.md](EXTENSIONS.md), "Serving reactive
+programs" and "gRPC").
 
 ### Standard input
 
