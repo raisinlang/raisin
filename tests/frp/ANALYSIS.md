@@ -69,8 +69,9 @@ its own, made by an event and ending itself by returning `del = True`.
 *list`) make each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
-bin/raisinserve) is a transaction; observers (top-level expression
-statements) run after it.
+bin/raisinserve) is a transaction; the change feed (`run.mjs
+--changes`, what the tests print) tells the host what it changed, after
+it.
 
 How the primitives map:
 
@@ -87,11 +88,11 @@ How the primitives map:
 | `CellLoop` / `StreamLoop` between variables | a forward reference: a definition with triggers reads a later variable as it was before the update |
 | `constant` | a plain global |
 | `never` | not needed (n/a) |
-| `sample` | an observer |
+| `sample` | a definition that reads the cell |
 | `switch` (one of a known set) | a relation of zero or one instances of a component |
 | `switch` (many, created at run time) | a relation with triggers (of instances, or with fields of its own), deleting members with `del` |
-| `send` / `listen` | an input line / an observer |
-| `updates` / `value` | `x on y` / an observer |
+| `send` / `listen` | an input line / the change feed (or a definition) |
+| `updates` / `value` | `x on y` / a definition that reads y |
 | `split` / `defer` | `n : *list` / `n on t: *[v]` |
 | a module or widget class | a component |
 | `TimerSystem`, alarms | `time` and `alarm` |
@@ -110,7 +111,7 @@ How the primitives map:
 - **Lift** (airline): `valid : dep <= ret`, with no wrapper type and no
   lambda: the dependency is the expression.
 - **Unpredictable order**: an input line is a transaction; its changes
-  are applied together and observers run once, after all of them. Given
+  are applied together, and the change feed has the result, once. Given
   as two lines, they are two transactions, and the flicker shows, as two
   separate `send()`s would in Sodium.
 - **Missed first event**: startup evaluates the whole program
@@ -250,8 +251,8 @@ catch mutation.
 
 - **No glitches**: c06_glitch prints 101, 202, as Sodium does (RxJS
   prints 101, 102, 202). Each definition is recomputed at most once per
-  update, after everything it reads, and observers run after all of
-  them.
+  update, after everything it reads, and the change feed has the
+  result.
 - **scan** is a self-reference; **withLatestFrom** is a snapshot
   (`line on up` reading the last down), including its "nothing until
   there has been a mouse-down": down is None until it fires.
@@ -298,8 +299,9 @@ with two constructs:
   A bite is a change of the kind field, which picks the logic: the
   switch is data, not a replaced graph, but the logic stays per
   character.
-- **sample** is an observer, which runs after each update with the
-  values it left (a paint).
+- **sample** is a definition that reads the cell, recomputed after each
+  update that changes what it reads (a paint), or the change feed, which
+  the host reads after each update.
 
 What differs from Sodium: a relation's members are visited on every
 change their block reads (each field is recomputed only if what it reads
@@ -320,13 +322,13 @@ with state of its own). The big merges of 7.6 don't arise.
 | c08_defer | 8.5.1, defer | direct |
 | c08_addressing | 8.6, scalable addressing | direct |
 
-- **send and listen** are input lines and observers. Listing 8.5's
+- **send and listen** are input lines and the change feed. Listing 8.5's
   trap (listening outside a transaction misses the current value) can't
-  happen: an observer runs on startup with the current value, then
+  happen: the feed starts with every current value, then
   after each update. The book's rules for listeners (no `send` inside
   one, no blocking) hold by construction.
 - **updates** is `x on y` (y's steps, not its current value); **value**
-  is an observer. One difference: a computed variable steps only when
+  is a definition that reads it. One difference: a computed variable steps only when
   its value changes (calm, always on), an assigned one on every
   assignment.
 - **Several sends in one transaction** don't apply: a line gives a lone
@@ -339,7 +341,7 @@ with state of its own). The big merges of 7.6 don't arise.
   its own, right after the packet's, so downstream logic (a plain
   accumulator, a trigger, a relation on n, a component) deals in single
   events and knows nothing of the batch. As in Sodium, the batch isn't
-  atomic: observers see each item, and an item that fails doesn't undo
+  atomic: the change feed has each item, and an item that fails doesn't undo
   the earlier ones. It can't loop: an item updates only what is defined
   after the split, and a split reads only what is before it.
 - **defer** is a split of one item, `retry on timeout: *[True]`, as
@@ -372,7 +374,7 @@ with state of its own). The big merges of 7.6 don't arise.
   functions).
 - One difference of principle: Sodium keeps a cell's steps unobservable
   so that continuous cells make sense; in raisin every step is
-  observable (an observer runs on each change), so continuity is a
+  observable (the change feed has each change), so continuity is a
   convention: `time` is an input like any other.
 
 ## Chapter 10: Battle of the paradigms
@@ -412,7 +414,7 @@ message".
   `request on look_up`, a snapshot of the word and of busy, so a click
   while busy is dropped for good (Sodium's gate).
 - **Promises**: a definition with a trigger is a promise, None until its
-  delivery fires. An observer prints it once it is there, early or late
+  delivery fires. A definition shows it once it is there, early or late
   alike; lift is a plain definition, None until both are delivered
   (written `?? None`, as a definition that may be None must say).
 - **The map viewer**: the tiles a scroll newly needs are split, and the
@@ -447,7 +449,9 @@ message".
   equality and comparing large values costs; raisin pays that cost on
   every recomputation (functions compare by identity). An event that
   must repeat is a definition with triggers, which fires even with the
-  same value.
+  same value. The change feed is calm too: it has a value only when its repr
+  differs, so an assigned variable given the value it has shows once
+  (c12_calm counts the assignments with a trigger instead).
 - **The pausable clock**: the pause state is a fold triggered by pause
   and resume only, reading the clock as a snapshot; the game clock is a
   lift.
@@ -548,7 +552,8 @@ reactive variable's type (15.7, visualization and debugging).
   caught by freezing and by the type checker. Sodium enforces most of
   this at run time or by convention.
 - **Glitch freedom and transactions** hold by construction: one input
-  line is one update, recomputed in topological order, observers after.
+  line is one update, recomputed in topological order, the change feed
+  after.
 - **Keyed collections**: relations route by key (c08_addressing), and a
   relation with triggers gives many-of-a-kind logic without the book's
   maps of streams re-merged on every change (7.6).
@@ -589,8 +594,8 @@ reactive variable's type (15.7, visualization and debugging).
 - **Contagious None and familiar idioms**: `x or default` stays None,
   `x == None` doesn't compile, `type(None)` is None; `??` is the spelling.
 - **A plain reader of an event** (a definition with triggers that hasn't
-  fired) is None until it fires (an explicit None, so observers run
-  with it); write `x ?? default` for a value till then.
+  fired) is None until it fires (an explicit None, so what reads it is
+  computed with it); write `x ?? default` for a value till then.
 - **Shadowing a builtin** with a reactive variable turns its uses into
   self-references (`reversed : ... reversed(...)`).
 - **Partial updates** of struct blocks keep a field whose dependencies

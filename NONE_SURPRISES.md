@@ -18,8 +18,8 @@ situations:
 An unhandled None (one that isn't explicit: EXTENSIONS.md, "Errors in a
 reactive program") that reaches a reactive definition makes the update
 fail, into `x_error`, or startup fail, so reactive variables stay as
-typed. The cases below are about the defs, locals, parameters and
-observer expressions that run along the way.
+typed. The cases below are about the defs, locals and parameters that
+run along the way.
 
 Every case was seen in a run: the types are the checker's output
 (`bin/raisinhost --recursion typecheck/main.rey --print`), and the None is
@@ -85,7 +85,7 @@ A value from standard input must be of the type of the value it replaces
 (EXTENSIONS.md, "Input that doesn't fit"). Where that value says nothing,
 anything that isn't None goes: a variable holding None, an empty list or dict
 (its elements), the first member of an implicit relation. A value of the
-wrong type then makes what observers and the defs they call do with it
+wrong type then makes what definitions and the defs they call do with it
 fail, which gives None:
 
 ```python
@@ -93,29 +93,30 @@ def inc(v):                # def inc[T: (int, float)](v: T) -> T
     return v + 1
 
 xs : [1]                   # xs: list[int]
-print([inc(x) for x in xs])
+incs : [inc(x) for x in xs]
 ```
 
 On standard input, `xs : []` is accepted (a list), and then so is `xs :
 ["a"]`: the empty list it replaces says nothing of the elements. `xs`, a
 `list[int]`, now holds a string, and `inc` (`-> int` here) gives None:
-the observer prints `[None]`. And the string is what the next value is
+incs is `[None]` (`%incs = [None]`, in the change feed). And the string is what the next value is
 checked against: `xs : [2]` is then rejected ("xs[0] should be a
 string, not an int like 2").
 
-### 2.2 Fields that only observers read (update)
+### 2.2 Fields that only functions read (update)
 
 A member of an implicit relation must have the fields that the relations'
-definitions read (except before `??`). A field that only an observer reads
-may be missing, and reading it gives None. Where nothing tells the field's
-type, the checker says so (`other: Any | None`); where the observer's use
-does, it doesn't:
+definitions read (except before `??`). A field that only a function reads,
+given the members, may be missing, and reading it gives None:
 
 ```python
-an order:
-    qty: req.qty           # req: list[struct[qty: Any, other: int, **Any]]
+def plus(rs):
+    return [r.other + 1 for r in rs]
 
-print([r.other + 1 for r in req])   # req : struct(id = 1, qty = 2)  ->  [None]
+an order:
+    qty: req.qty
+
+plus_one : plus([r for r in req])   # req : struct(id = 1, qty = 2)  ->  %plus_one = [None]
 ```
 
 ---
