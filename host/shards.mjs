@@ -22,10 +22,11 @@
 // member that isn't a struct, or that lacks the field it is routed by
 // (when that isn't `id`), or that would move a key to another shard.
 //
-// raisinserve's observers (`%serve x <value>`) print a relation of a
-// partition as each copy has it: the router prints the relation as one
-// program would have it instead, every copy's members, in the order they
-// were last changed in.
+// With --changes, each copy's change feed (EXTENSIONS.md, "The change
+// feed") is printed with the output of the line that caused it, the
+// shard's and copy 0's merged in the order the variables are defined in;
+// on startup and after a restore, a partition relation's value is every
+// copy's members.
 //
 // transaction (plan.transaction) and time (plan.time) are copy 0's: a
 // shard says (the host command \0report: ext/reactive.rey) what
@@ -41,8 +42,8 @@
 // that place among its lines (copy 0's after the transactions of the lines
 // before), so none waits for the others; once each has printed its state,
 // FILE.snapshot holds them all and the router's (the lines counted, the
-// keys given, which shard each key routed by another field went to, the
-// merged relations), and the segments it holds are removed. A restart
+// keys given, which shard each key routed by another field went to), and
+// the segments it holds are removed. A restart
 // restores each copy's state ("\0restore"), and the router's, then
 // replays the segments after it and FILE. It needs the same --shards=N.
 import {
@@ -245,7 +246,7 @@ function shardOf(text, n) {
   return 1 + (h % n);
 }
 
-// --------------------------------------------------- merged relations
+// ---------------------------- partition relations, merged (--changes)
 
 // The elements of a list's repr, as texts; null if text isn't one.
 function listItems(text) {
@@ -567,7 +568,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     // copy 0 the transactions it says (plan.transaction)
     const queue0 = [];
     // snapshots asked for, oldest first: each is written once every copy
-    // has printed its state, and the merged relations are known up to it
+    // has printed its state, and every line before it is done with
     const snaps = [];
     let restored = null; // the router's state from the journal's snapshot
     const saveSnapshots = () => {

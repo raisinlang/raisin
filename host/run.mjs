@@ -22,7 +22,7 @@
 // errors (exit status 1); a check that passed is cached (check.mjs).
 // There is no way around it (as there is none around contagious None):
 // the run time relies on what the checker proves (a reactive variable's
-// value is data, no function in it; observers don't mutate reactive
+// value is data, no function in it; definitions don't mutate reactive
 // values) and doesn't check it again. (A .wasm file is run as it is: one
 // compiled from a program with type errors, by `--compile` or the
 // compiler itself, is unchecked, and what it does then is the run time's

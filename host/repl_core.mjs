@@ -1338,7 +1338,7 @@ export class Session {
   // .check defs, if it defines a function (def); and always in a session
   // with reactive variables, or for an input that defines one: the run
   // time relies on what the checker proves (a reactive variable's value is
-  // data; observers don't mutate reactive values), as host/run.mjs's does,
+  // data; definitions don't mutate reactive values), as host/run.mjs's does,
   // and there is no way around it.
   // (Updates, `x : value`, are literals: the program checks them.)
   checksAll(history, src = "") {
@@ -1427,7 +1427,7 @@ export class Session {
       if (isMutation(src)) candidates.push({ src, num, ...echoCode(src) });
       else {
         // (reading reactive variables, it can't be saved in `_`: then it is
-        // the statement print(expr), an observer)
+        // the statement print(expr), evaluated once, where the session is)
         const printed = printCode(src);
         return [{ src: printed, expr: src, num, ...printedCode(src) },
           { src: printed, num, ...statementCode(printed, num, reactiveNames(history), echoedNames(history), why) }];

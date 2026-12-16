@@ -21,17 +21,19 @@
 #   - every read of a reactive variable becomes %reactive["x"];
 #   - `x : e` becomes `%reactive["x"] = e`, in place, so startup is
 #     the program as written (same order, same tracebacks);
-#   - each reactive definition, and each top-level expression statement
-#     that reads reactive variables (an "observer", e.g. print(y)), also
-#     gets a function "%r.<n>" evaluating a copy of its expression
-#     (displayed as <toplevel> in tracebacks), defined right after it and appended to "%nodes" as (name or None,
-#     function, names of the reactive variables it reads, those of them
-#     that must be set for it to run: see relations), so %nodes lists
-#     what the top level has run so far, in source order;
+#   - each reactive definition also gets a function "%r.<n>" evaluating
+#     a copy of its expression (displayed as <toplevel> in tracebacks),
+#     defined right after it and appended to "%nodes" as (name, function,
+#     names of the reactive variables it reads, those of them that must
+#     be set for it to run: see relations), so %nodes lists what the top
+#     level has run so far, in source order; any other top-level
+#     statement that reads a reactive variable is an error (the top level
+#     runs once: what a host wants to see change, it gets from the change
+#     feed, _r_feed), but for the REPL's expressions, evaluated once;
 #   - then the main module is frozen, as a loaded module is once its top
 #     level has run (%prelude._r_freeze(), compiled by direct_call): its
-#     values are deep-frozen, so what updates run (definitions, observers
-#     and the functions they call) can't mutate non-reactive variables;
+#     values are deep-frozen, so what updates run (definitions and the
+#     functions they call) can't mutate non-reactive variables;
 #     the "%" variables (the runtime's state) stay mutable;
 #   - a last statement calls the prelude's _reactive_input(..., 0) (as
 #     "%prelude._reactive_input"), which
@@ -265,10 +267,10 @@ def _merge_operands(e, self, reactive, relations):
         return None
     return names
 
-def _top_uses(cx, defined, e, self = None, observer = False, reader = None, triggers = None, forward = None, so_far = False, first_none = False):
+def _top_uses(cx, defined, e, self = None, listed = False, reader = None, triggers = None, forward = None, so_far = False, first_none = False):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
-    relation, its current member; in an observer, %reactive["x[]"], the
+    relation, its current member; listed (a top-level expression of the REPL), %reactive["x[]"], the
     list of its members). Returns the names, in order of first use, and
     whether e reads `self` (the variable e defines): such reads become
     %prelude._r_self(%reactive, "self"), its previous value or, the first
@@ -296,7 +298,7 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
     for u in cx["uses"]:
         n = u["id"]
         posn = u["pos"]
-        if u.get("iter", False) and cx["relations"].get(n, False) and not observer and (n == self or defined.get(n, False)):
+        if u.get("iter", False) and cx["relations"].get(n, False) and not listed and (n == self or defined.get(n, False)):
             if n != self and n not in deps:
                 deps.append(n)
             u.clear()
@@ -327,12 +329,12 @@ def _top_uses(cx, defined, e, self = None, observer = False, reader = None, trig
         if n not in deps:
             deps.append(n)
         u.clear()
-        if cx["relations"].get(n, False) and not observer:
+        if cx["relations"].get(n, False) and not listed:
             args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if reader != None else _none(posn),
                     _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
             read = _prelude_call("_r_read", args, posn)
         else:
-            read = _value_ref(n + "[]" if observer and cx["relations"].get(n, False) else n, posn)
+            read = _value_ref(n + "[]" if listed and cx["relations"].get(n, False) else n, posn)
         if triggers != None and triggers.get(n, False):
             # a trigger of `x on t: ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
@@ -707,7 +709,7 @@ def transform(cg, mc):
             relations[n] = True
             implicit.append(n)
     # transaction: a lone variable that the runtime gives a value after
-    # each event (_r_event), implicit where a definition, an observer or a top-level
+    # each event (_r_event), implicit where a definition, a top-level expression (the REPL's) or a top-level
     # assignment (the REPL's `_ = (...)`) reads it and nothing defines it
     txn = None
     if reactive.get(TRANSACTION) == None and bound.get(TRANSACTION) == None and not cg["is_builtin"](mc, TRANSACTION):
@@ -1014,7 +1016,7 @@ def transform(cg, mc):
             # from the change feed: host/repl_core.mjs)
             if cx["dir"]:
                 _dir_of_relations(cx, s["x"])
-            _top_uses(cx, defined, s["x"], observer = True)
+            _top_uses(cx, defined, s["x"], listed = True)
             out.append(s)
         else:
             # (the top level runs once, at startup: what reads a reactive
@@ -1671,11 +1673,10 @@ def _mentions(x, name):
     return False
 
 def _dir_of_relations(cx, e):
-    """In an observer (a top-level expression statement), where a relation
+    """In a top-level expression statement (the REPL's), where a relation
     reads as its list of members: `dir(x)`, x a relation and dir the
     builtin, becomes %prelude._r_dir(x), which is [] as for a tuple, not
-    the list's methods (x is still read, so the observer runs when it
-    changes). Not through a value (`m = x` then `dir(m)`), and not inside a
+    the list's methods. Not through a value (`m = x` then `dir(m)`), and not inside a
     lambda (which may bind dir)."""
     todo = [e]
     for _ in range(1 << 30):
@@ -2159,9 +2160,8 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["reported"] = {}
     state["printed"] = {}
     state["split"] = []
-    observers = []
     _txn(0)
-    ok = _try(lambda: _reactive_update(values, nodes, state, assigns, observers))
+    ok = _try(lambda: _reactive_update(values, nodes, state, assigns))
     splits = state["split"]  # (the updates this one makes: _r_spread)
     state["split"] = []
     aborted = state["abort"]
@@ -2172,10 +2172,6 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["wself"] = None
     state["trigger"] = None
     state["over"] = {}
-    if ok and not aborted and not state["effect_nones"]:
-        # (an observer that fails undoes the update, as an error in the
-        # update does)
-        ok = _try(lambda: [_n_try(f) for f in observers])
     effects = state["effect_nones"]
     state["effect_nones"] = []
     if not ok or aborted or effects:
@@ -2416,11 +2412,10 @@ def _r_freeze():
     that freezes the module (direct_call in compiler/ext/reactive.rey)."""
     pass
 
-def _reactive_update(values, nodes, state, assigns, observers):
+def _reactive_update(values, nodes, state, assigns):
     """Set the assigned variables, then go through nodes (source order is
     a topological order) recomputing each variable that reads a changed
-    one, and appending to observers each observer that does (to be run
-    once the update is done: _r_transact). A recomputed variable
+    one. A recomputed variable
     counts as changed only if its new value differs (!=) from the old (or,
     with ext/none.rey, is a None that came another way than the old). A
     relation's new value is a member, added to its list or replacing the
@@ -2430,8 +2425,7 @@ def _reactive_update(values, nodes, state, assigns, observers):
     it (_r_bad, _r_reject) stops the update: _r_transact undoes it. A node
     that reads a variable not
     set yet (without contagious None: a relation with no member, or a lone
-    variable computed from one) is skipped; an observer that reads a
-    variable left unset (_r_init) too."""
+    variable computed from one) is skipped."""
     rels = state["relations"]
     changed = {}
     state["changed"] = changed  # for _r_tid
@@ -2471,9 +2465,6 @@ def _reactive_update(values, nodes, state, assigns, observers):
         if not hit:
             continue
         # (_n_try: an error in f gives a None that carries it)
-        if name == None:
-            observers.append(f)
-            continue
         state["trigger"] = [d for d in deps if changed.get(d, False)][0]  # for _r_reject
         v = _n_try(f)
         if name in rels:
@@ -3424,7 +3415,7 @@ def _r_merge(values, state, name, names):
 # ---- relations (`a name:` / `an name:` + a struct block): a reactive list
 # of structs, values[name + "[]"], which starts empty; values[name] is its
 # current member, the one last added (or _unset while it has none), which is
-# what definitions read (observers read the list).
+# what definitions read (the REPL's top-level expressions read the list).
 
 def _unset():
     """The value of a variable not computed yet (a relation with no member,
@@ -3489,7 +3480,7 @@ def _r_add_node(nodes, entry):
 def _r_drop_node(nodes, name):
     """Remove the node of name (redefined, --globalreassign, by a value that
     reads no reactive variable)."""
-    out = [n for n in nodes if n[0] == None or n[0] != name]
+    out = [n for n in nodes if n[0] != name]
     nodes.clear()
     nodes.extend(out)
 
@@ -3499,10 +3490,7 @@ def _r_redefine(values, nodes, state, name, v):
     if _n_on():
         _r_transact(values, nodes, state, [(name, v)], 0)
         return
-    observers = []
-    _reactive_update(values, nodes, state, [(name, v)], observers)
-    for f in observers:
-        f()
+    _reactive_update(values, nodes, state, [(name, v)])
     state["changed"] = {}
     state["tid"] = None
     state["wself"] = None
