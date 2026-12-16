@@ -1,7 +1,7 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
+//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.reytx if that file exists, and writes the
@@ -15,6 +15,8 @@
 // after the errors (to standard error).
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
+// --host=serve: the programs are run by bin/raisinserve, which gives them
+// builtins of its own (is_file, spawn, sign, json, ...).
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
 // run with (as for host/run.mjs): the proto module's values are then
 // typed from its schema.
@@ -49,13 +51,13 @@ function write(fd, data) {
   }
 }
 
-const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

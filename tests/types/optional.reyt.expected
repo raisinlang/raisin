@@ -7,9 +7,9 @@ def after_test[T: Iterable[int]](xs: T) -> int:
     r: int | None
 def in_conditional[T: Iterable[int]](xs: T) -> int:
     r: int | None
-def reassigned(d: dict[str, int]) -> int:
+def reassigned[**R](d: dict[k: int, **R]) -> int:
     v: int | None
-def or_default(d: dict[str, int]) -> int:
+def or_default[**R](d: dict[k: int, **R]) -> int:
     v: int | None
 def and_test[T: Container[U] & GetItem[U, int], U](d: T, k: U) -> int:
     v: int | None

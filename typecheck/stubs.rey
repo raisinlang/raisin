@@ -24,6 +24,7 @@
 #   prim    = NAME ["[" type { "," type } ["," "..."] "]"]   int, list[T], ...
 #           | "tuple" "[" "(" ")" "]"
 #           | "struct" "[" [ field { "," field } ] "]"
+#           | "dict" "[" field { "," field } "]"            a dict used as a record
 #           | "Literal" "[" STRING "]"
 #           | "(" [fparams] ")" "->" type                    a function
 #           | "(" type ")"
@@ -35,7 +36,7 @@
 # (fail), as a syntax error in the program does.
 #
 # Parsed types ("type ASTs") are dicts with "t" and "pos":
-#   name {name, args (or None)}   struct {fields: ("f", name, type, pos) |
+#   name {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields: ("f", name, type, pos) |
 #   ("row", name, pos)}   literal {val}   fn {params, ret}   opt {arg}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
 # Declarations: {d: "var", name, tparams, type, pos}
@@ -67,6 +68,7 @@ load(
     "resolve",
     "resolve_label",
     "row",
+    "soft_var",
 )
 load("unify.rey", "report")
 load("proto.rey", pb = "PB")
@@ -390,7 +392,9 @@ def _parse_prim(p):
             break
         _advance(p)
         name += "." + _advance(p)["val"]
-    if name == "struct" and _tok(p) == "[":
+    record = name == "dict" and _tok(p) == "[" and (_peek(p, 1)["kind"] == "**" or
+                                                  (_peek(p, 1)["kind"] in ["name", "string"] and _peek(p, 2)["kind"] == ":"))
+    if (name == "struct" or record) and _tok(p) == "[":
         _advance(p)
         fields = []
         for _ in range(len(p["toks"])):
@@ -412,7 +416,7 @@ def _parse_prim(p):
             _want(p, ":")
             fields.append(("f", ft["val"], _parse_type(p), _pos(ft), ft["kind"] == "string"))
         _want(p, "]")
-        return {"t": "struct", "fields": fields, "pos": _pos(t)}
+        return {"t": "rdict" if record else "struct", "fields": fields, "pos": _pos(t)}
     if name == "Literal" and _tok(p) == "[":
         _advance(p)
         s = _want(p, "string")
@@ -573,6 +577,12 @@ def to_type(cv, a):
         return lab(lit(a["val"]), _at(cv, pos))
     if k == "fn":
         return fn(to_params(cv, a["params"], None), to_type(cv, a["ret"]), _at(cv, pos))
+    if k == "rdict":
+        # (dict[name: T, **R]: a dict used as a record, of entries of
+        # their own types, and str keys; its values together are what its
+        # entries make them, Any if they differ)
+        r = to_type(cv, {"t": "struct", "fields": a["fields"], "pos": pos})
+        return con("dict", [con("str", [], _at(cv, pos)), soft_var(st, cv["level"]), r], _at(cv, pos))
     if k == "struct":
         items = []
         for f in a["fields"]:

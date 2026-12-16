@@ -175,6 +175,24 @@ def _scheme(st, d, file):
 # the modules typed as Any, and their members that aren't functions
 MODULES = {"proto": [], "time": []}
 
+# the builtins a host adds (--host=NAME): bin/raisinserve's
+# (host/serve/main.go), which runs serve/serve.rey
+HOSTS = {
+    "serve": ("""
+def append_file(path: str, data: str) -> None
+def is_file(path: str) -> bool
+def list_dir(path: str) -> list[str]
+def spawn(argv: list[str]) -> None
+def send(line: str) -> None
+def recv() -> str | None
+def hash_password(password: str) -> str
+def check_password(password: str, encoded: str) -> bool
+def sign(text: str) -> str
+def unsign(token: str) -> str | None
+def now() -> float
+""", ["json"]),
+}
+
 def load_builtins(st):
     """Fill st["methods"] and st["owners"], and return the builtin
     functions and values: name -> ("def" | "var", type)."""
@@ -185,7 +203,17 @@ def load_builtins(st):
             out[d["name"]] = ("def", _scheme(st, d, file))
         else:
             out[d["name"]] = ("var", to_type(new_scope(st, file, {}, GENERIC), d["type"]))
-    for name, plain in MODULES.items():
+    modules = dict(MODULES)
+    host = HOSTS.get(st.get("host", ""))
+    if host != None:
+        text, mods = host
+        file = "<builtins:" + st["host"] + ">"
+        for d in parse_stubs(text, file):
+            out[d["name"]] = ("def", _scheme(st, d, file))
+        for name in mods:
+            modules[name] = []
+        file = "<builtins>"
+    for name, plain in modules.items():
         # a module's members are functions (but these): its values are Any,
         # as are their fields, but not data (unify.rey, _data)
         m = any_of([fn([], T_ANY, {"file": file, "pos": (0, 0), "role": "a member of module " + name})], some = True)  # (never None)

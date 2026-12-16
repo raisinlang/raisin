@@ -1,4 +1,4 @@
-tests/types/err_contagious_defs.rey:16:19: error: argument 'xs' of size(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_defs.rey:16:19: error: argument 'xs' of size(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
    16 | count = size(lists.get("b"))
       |                   ^
 tests/types/err_contagious_defs.rey:7:14: note: required here (for loop over it)

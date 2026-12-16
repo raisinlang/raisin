@@ -4,7 +4,7 @@ tests/types/err_contagious_notnone.rey:30:16: error: the condition of while may 
 tests/types/err_contagious_notnone.rey:33:10: error: argument 1 of len() may be None (it is list[int] | None): give a value that isn't None (x ?? default)
    33 | n = len(d.get("a"))                            # a builtin's argument
       |          ^
-tests/types/err_contagious_notnone.rey:34:35: error: argument 'reverse' of sorted() may be None (it is bool | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_notnone.rey:34:35: error: argument 'reverse' of sorted() may be None (it is _ | None): give a value that isn't None (x ?? default)
    34 | k = sorted([3, 1], reverse = flags.get("r"))  # a keyword argument
       |                                   ^
 tests/types/err_contagious_notnone.rey:35:11: error: argument 'x' of size(): the value may be None (it is list[int] | None): give a value that isn't None (x ?? default)
@@ -13,13 +13,13 @@ tests/types/err_contagious_notnone.rey:35:11: error: argument 'x' of size(): the
 tests/types/err_contagious_notnone.rey:16:16: note: required here (argument 1 of len())
    16 |     return len(x)
       |                ^
-tests/types/err_contagious_notnone.rey:36:15: error: argument 'x' of test(): the value may be None (it is bool | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_notnone.rey:36:15: error: argument 'x' of test(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
    36 | c = test(flags.get("off"))
       |               ^
 tests/types/err_contagious_notnone.rey:19:8: note: required here (the condition of if)
    19 |     if x:
       |        ^
-tests/types/err_contagious_notnone.rey:37:16: error: argument 'xs' of first_true(): the value may be None (it is bool | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_notnone.rey:37:16: error: argument 'xs' of first_true(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
    37 | t = first_true([flags.get("x")])               # (inside a list)
       |                ^
 tests/types/err_contagious_notnone.rey:24:30: note: required here (the condition of a comprehension)

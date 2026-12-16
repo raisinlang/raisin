@@ -542,6 +542,8 @@ def _collect(t, nm, seen):
             seen[t["id"]] = True
             var_name(nm, t)
             for p in t["preds"]:
+                if p["kind"] == "flows":
+                    continue  # (not shown: a dict's entry it is stored in)
                 for a in p["args"]:
                     _collect(resolve(a), nm, seen)
     elif k == "con":

@@ -2744,6 +2744,8 @@ def infer_expr(st, fc, e):
             items.append(field(lit(key["val"]), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'")), _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
             view_add(st, vt, v1, _ctx(fc, val["pos"], "dict value"))
         kt = con("str", [], ctx) if e["entries"] else _fresh(st, fc)
+        if st["contagious"] and not e["entries"]:
+            _hashable(st, fc, kt, pos)
         return rdict(st, level, kt, vt, items, ctx)
     if k == "dict":
         kt = _fresh(st, fc)
@@ -2953,13 +2955,17 @@ def _same_shape(a, b):
         names.append(sorted(ns))
     return names[0] == names[1]
 
-def _dict_store(st, fc, h, kt, vt, ctx):
+def _dict_store(st, fc, h, kt, vt, ctx, key = None):
     """Store a vt under a kt in dict type h (as d[k] = v: with contagious
     None, a value that may be None makes the dict literal that made h have
-    optional values, _widen_elements)."""
+    optional values, _widen_elements). key: the key, if it is written out
+    (d["k"] = v: a dict used as a record gets that entry)."""
     if st["contagious"]:
         vt = _widen_elements(st, h, vt)
-    add_pred(st, pred("setitem", h, [kt, vt], ctx), ctx)
+    p = pred("setitem", h, [kt, vt], ctx)
+    if key != None:
+        p["key"] = key
+    add_pred(st, p, ctx)
 
 def _sp_dict_update(st, fc, e, h):
     """d.update(other), d.update(pairs), d.update(k = v): each entry is
@@ -2971,7 +2977,14 @@ def _sp_dict_update(st, fc, e, h):
         # (a dict literal for a dict whose values may be Any: infer_want)
         t = head(st, infer_want(st, fc, x, h) if x["kind"] == "dict" and _has_any(h["args"][1]) else infer_expr(st, fc, x))
         ctx = _ctx(fc, x["pos"], "argument of .update()")
-        if is_con(t, "dict"):
+        if is_rdict(t) and rdict_fields(t):
+            # (a dict used as a record: each of its entries known, under
+            # its key; its other values, as by d[k] = v)
+            for f in rdict_fields(t):
+                l = resolve_label(f["label"])
+                if l["k"] == "lit":
+                    _dict_store(st, fc, h, con("str", [], ctx), f["type"], ctx, l["name"])
+        elif is_con(t, "dict"):
             _dict_store(st, fc, h, t["args"][0], t["args"][1], ctx)
         elif t["k"] == "con" and t["name"] in ["list", "vtuple", "set", "tuple"]:
             kt = _fresh(st, fc)
@@ -2985,7 +2998,7 @@ def _sp_dict_update(st, fc, e, h):
     for a in e["args"]:
         if a["name"] != None:
             ctx = _ctx(fc, a["value"]["pos"], "argument '" + a["name"] + "' of .update()")
-            _dict_store(st, fc, h, con("str", [], ctx), infer_expr(st, fc, a["value"]), ctx)
+            _dict_store(st, fc, h, con("str", [], ctx), infer_expr(st, fc, a["value"]), ctx, a["name"])
     return con("None", [], _ctx(fc, e["pos"], "result of .update()"))
 
 def _hashable(st, fc, t, pos):
@@ -3213,9 +3226,16 @@ def _percent_check(st, fc, e, b):
         for key, c in convs:
             if keys != None and key not in keys:
                 report(st, _ctx(fc, pos), "the format's %(" + key + ") has no value: the dict has no key " + repr(key))
-            wrong, maybe_wrong = _conv_fits(st, c, h["args"][1], _ctx(fc, y["pos"], "value of %(" + key + ")" + c))
+            vt = h["args"][1]
+            if is_rdict(h):
+                # (a dict used as a record: the entry of that key, if known)
+                for f in rdict_fields(h):
+                    l = resolve_label(f["label"])
+                    if l["k"] == "lit" and l["name"] == key:
+                        vt = f["type"]
+            wrong, maybe_wrong = _conv_fits(st, c, vt, _ctx(fc, y["pos"], "value of %(" + key + ")" + c))
             if wrong:
-                report(st, _ctx(fc, y["pos"]), "%(" + key + ")" + c + " wants a number, got " + show(h["args"][1]))
+                report(st, _ctx(fc, y["pos"]), "%(" + key + ")" + c + " wants a number, got " + show(vt))
             may = may or maybe_wrong
         return may or keys == None
     if is_con(h, "tuple"):
@@ -4136,6 +4156,19 @@ def apply(st, fc, ft, args, pos, fname):
         # *args' elements do: which ones isn't checked)
         vt = _fresh(st, fc)
         actx = _ctx(fc, a["pos"], "argument **kwargs of " + fname)
+        r = resolve(a["type"])
+        if is_con(r, "dict") and len(r["args"]) == 3 and rdict_fields(r):
+            # (a dict used as a record: each entry known is the argument
+            # of its name; what other entries it may get isn't checked)
+            for it in rdict_fields(r):
+                l = resolve_label(it["label"])
+                p = named.get(l["name"]) if l["k"] == "lit" else None
+                if p != None and not used.get(l["name"], False):
+                    used[l["name"]] = True
+                    _flow_arg(st, it["type"], h, p, _ctx(fc, a["pos"], "argument '" + l["name"] + "' of " + fname + " (an entry of **kwargs)"), fname)
+                elif kwstar:
+                    flow(st, it["type"], kwstar[0]["type"], actx)
+            continue
         if unify(st, a["type"], con("dict", [con("str"), vt]), actx) == None:
             filled = {p["name"]: True for p in positional[:i] if p["name"] != None}
             for p in params:

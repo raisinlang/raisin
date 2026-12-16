@@ -11,6 +11,7 @@
 #                     "# option:starlarkcompat"
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
+#   --host=serve      for the server (serve/*), run by bin/raisinserve
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
 #                     bin/raisinserve's default --templates)
@@ -45,8 +46,10 @@ one() {
   if [ -n "$fdir" ]; then forms=--forms=$fdir
   elif ls "$dir"/*.html > /dev/null 2>&1; then forms=--forms=$dir
   fi
+  host=""
+  case "$src" in serve/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
-  s=0; node host/typecheck.mjs --print $sc $ds $forms "$src" > /dev/null 2> "out/typecheck_all/$key.err" || s=$?
+  s=0; node host/typecheck.mjs --print $sc $host $ds $forms "$src" > /dev/null 2> "out/typecheck_all/$key.err" || s=$?
   last=$(tail -1 "out/typecheck_all/$key.err")
   case $s in
     0) line="$src: ok" ;;

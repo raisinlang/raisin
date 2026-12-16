@@ -19,9 +19,9 @@ tests/types/err_mismatch.rey:16:1: note: int is expected because of this (assign
 tests/types/err_mismatch.rey:18:17: error: list elements have different types: int vs str
    18 | scores = [1, 2, "three"]
       |                 ^
-tests/types/err_mismatch.rey:19:23: error: dict values have different types: int vs str
-   19 | table = {"a": 1, "b": "two"}
-      |                       ^
+tests/types/err_mismatch.rey:19:19: error: dict values have different types: int vs str
+   19 | table = {1: 1, 2: "two"}
+      |                   ^
 tests/types/err_mismatch.rey:20:11: error: cannot apply + to int and str
    20 | total = 1 + "1"
       |           ^

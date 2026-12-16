@@ -603,9 +603,21 @@ def _to_soft(st, a0, b0, ctx):
         return True
     return False
 
+def _any_to_soft(st, a0, b0, ctx):
+    """If one of a0, b0 is Any and the other has a soft variable on its
+    way (a dict's entry) that is something else, the entry is Any: a value
+    whose type isn't known is stored in it (or read from it as one)."""
+    for x, y in [(a0, b0), (b0, a0)]:
+        r = resolve(x)
+        if is_con(r, "Any") and r.get("of") != [] and not r.get("data", False):  # (not Data, which is checked)
+            sv = _last_soft(y)
+            if sv != None and not is_con(resolve(y), "Any"):
+                soften(st, sv, x, y, ctx)
+
 def unify(st, a0, b0, ctx):
     if _to_soft(st, a0, b0, ctx):
         return None
+    _any_to_soft(st, a0, b0, ctx)
     err = _unify(st, a0, b0, ctx)
     if err != None and _soften_failed(st, a0, b0, ctx):
         return None
@@ -1100,6 +1112,8 @@ def flow(st, actual, expected, ctx):
     float is, and tuples are compared element by element."""
     if _to_soft(st, actual, expected, ctx):
         return None
+    if is_con(resolve(actual), "Any"):
+        _any_to_soft(st, actual, expected, ctx)
     err = _flow(st, actual, expected, ctx)
     if err != None and _soften_failed(st, actual, expected, ctx):
         return None
@@ -1526,6 +1540,13 @@ def _data(st, s, p, ctx):
             inner = [(s["args"][0], "an element of " + where)]
         elif n in ["dict", MAP]:
             inner = [(s["args"][0], "a key of " + where), (s["args"][1], "a value in " + where)]
+            if len(s["args"]) == 3 and is_con(resolve(s["args"][1]), "Any") and rdict_fields(s):
+                # (a dict used as a record, whose values together are Any:
+                # its entries, each of its own type)
+                inner = [inner[0]]
+                for it in rdict_fields(s):
+                    l = resolve_label(it["label"])
+                    inner.append((it["type"], "entry " + (repr(l["name"]) if l["k"] == "lit" else "?") + " of " + where))
     for t, w in inner:
         q = data_pred(t, p["ctx"], w)
         q["via"] = via
@@ -1549,7 +1570,7 @@ def _rigid_pred(st, v, p, ctx):
         if q["op"] != p["op"] and p["kind"] != "getitem":
             continue
         pa = [p["r"], p["res"]] if p["kind"] == "binop" else ([p["l"], p["res"]] if p["kind"] == "rbinop" else p["args"])
-        for i in range(len(pa)):
+        for i in range(min(len(pa), len(q["args"]))):  # (not updates' copy, dict(x)'s: _sp_dict)
             unify_report(st, pa[i], q["args"][i], p["ctx"])
         return
     name = v["name"] or "?"
@@ -1580,12 +1601,13 @@ def _check(st, p, ctx, actual, expected, role, flowing):
 def dispatch(st, s, p, ctx):
     """Solve constraint p, whose subject is now known to be s. If it fails
     and its subject is a dict's entry holding a dict, list, tuple or
-    function (or found to be a dict by a use, infer.rey, _by_use), the
+    function, or None (a placeholder, as in {"memory": None} until a
+    memory is added), or found to be a dict by a use (infer.rey, _by_use), the
     entry is used as two things: it is Any (as one storing values of two
     types is), and p is solved for that. (An entry of a type such as int
     or str used as another is an error.)"""
     sv = _last_soft(p["subj"])
-    if sv == None or not (sv.get("by_use", False) or _structured(resolve(sv))):
+    if sv == None or p["kind"] == "data" or not (sv.get("by_use", False) or _structured(resolve(sv)) or is_con(resolve(sv), "None")):
         _dispatch(st, s, p, ctx)
         return
     n = len(st["errors"])
@@ -2291,9 +2313,40 @@ def view_add(st, vt, t, ctx):
     if is_con(r, "Any"):
         return
     if not ground(t):
-        soften(st, sv, t, t, ctx)
-        return
+        t = _copy_flows(st, t, sv["level"], {}, ctx)
     unify(st, vt, t, ctx)
+
+def _copy_flows(st, t, level, memo, ctx):
+    """t with each of its unknowns replaced by a soft variable that it
+    flows into (soft_from): the shape of a value stored in a dict's values,
+    whose unknowns aren't tied to the other values' (an entry that can't
+    be both becomes Any, not the unknown)."""
+    t = resolve(t)
+    k = t["k"]
+    if k == "var":
+        if not _plain_unknown(t):
+            return t
+        v = memo.get(t["id"])
+        if v == None:
+            v = soft_from(st, level, t, ctx)
+            memo[t["id"]] = v
+        return v
+    if k == "con":
+        if not t["args"]:
+            return t
+        return con(t["name"], [_copy_flows(st, a, level, memo, ctx) for a in t["args"]], t["at"])
+    if k == "fn":
+        ps = [param(p["name"], _copy_flows(st, p["type"], level, memo, ctx), p["opt"], p["star"], p["kw"]) for p in t["params"]]
+        return fn(ps, _copy_flows(st, t["ret"], level, memo, ctx), t["at"])
+    if k == "rec":
+        items = []
+        for it in flatten(t["row"]):
+            if it["k"] == "f":
+                items.append(field(it["label"], _copy_flows(st, it["type"], level, memo, ctx), it.get("at")))
+            else:
+                items.append(new_var(st, "row", level) if it["k"] == "var" and not it["rigid"] else it)
+        return rec(row(items), t["at"])
+    return t
 
 def method_type(st, s, tyname, name, ctx, level):
     """The type of s.name for the builtin method `name` of type tyname: the
@@ -2450,8 +2503,59 @@ def generalize(st, t, level, ctx):
     level + 1 (or deeper): they become GENERIC, and instantiate gives each
     use of the def its own copy. A string literal's type settles as str."""
     default_pending(st, level)
+    _merge_flows(st, t, level)
     _generalize(st, resolve(t), level, ctx)
     return t
+
+def _merge_flows(st, t, level):
+    """A dict's entry (a soft variable, soft_from) of the def's that only
+    one unknown of the def's flows into is that unknown: the def is done,
+    nothing else is stored in it (each use stores in its own copy)."""
+    vars = []
+    _def_vars(resolve(t), level, {}, vars)
+    sources = {}  # entry id -> [(var, pred)]
+    for v in vars:
+        for i, p in enumerate(v["preds"]):
+            if p["kind"] == "flows":
+                e = resolve(p["args"][0])
+                if e["k"] == "var" and e.get("soft", False) and e["level"] > level:
+                    sources.setdefault(e["id"], []).append((v, i, e))
+    done = {}
+    for pairs in sources.values():
+        if len(pairs) != 1:
+            continue
+        v, i, e = pairs[0]
+        if e["ref"] != None or resolve(v)["id"] != v["id"] or e["id"] == v["id"] or v["id"] in done:
+            continue
+        done[v["id"]] = True  # (one entry for each: i is where its flows is)
+        v["preds"] = v["preds"][:i] + v["preds"][i + 1:] + e["preds"]  # (what the entry must be, v must be)
+        e["preds"] = []
+        e["ref"] = v
+
+def _def_vars(t, level, seen, out):
+    """The unsolved variables of a def's (deeper than level) in t."""
+    k = t["k"]
+    if k == "var":
+        if t["level"] == GENERIC or t["level"] <= level or t["id"] in seen:
+            return
+        seen[t["id"]] = True
+        out.append(t)
+        for p in t["preds"]:
+            for x in _pred_types(p):
+                _def_vars(resolve(x), level, seen, out)
+    elif k == "con":
+        for a in t["args"]:
+            _def_vars(resolve(a), level, seen, out)
+    elif k == "fn":
+        for p in t["params"]:
+            _def_vars(resolve(p["type"]), level, seen, out)
+        _def_vars(resolve(t["ret"]), level, seen, out)
+    elif k == "rec":
+        for it in flatten(t["row"]):
+            if it["k"] == "f":
+                _def_vars(resolve(it["type"]), level, seen, out)
+            else:
+                _def_vars(it, level, seen, out)
 
 def _generalize(st, t, level, ctx):
     k = t["k"]

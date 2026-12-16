@@ -1,7 +1,7 @@
 # Types inferred from records_any.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in records_any.reytx instead.
 
-def error_at[T: GetItem[str, U], U, V](tok: T, msg: str) -> V
+def error_at[T, **R, U](tok: dict[line: T, **R], msg: str) -> U
 def node(kind: str, tok: dict[str, Any]) -> dict[str, Any]
 def parse(toks: list[dict[str, Any]]) -> list[dict[str, Any]]:
     out: list[dict[str, Any]]

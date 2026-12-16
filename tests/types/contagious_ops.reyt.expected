@@ -1,22 +1,22 @@
 # Types inferred from contagious_ops.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in contagious_ops.reytx instead.
 
-def with_or[T: GetItem[str, int]](d: T) -> int
-def with_coalesce[T: GetItem[str, int]](d: T) -> int
-def negated[T: GetItem[str, int]](d: T) -> bool
-def chosen[T: GetItem[str, bool]](d: T) -> int
+def with_or[T: GetItem[Literal["a"], int]](d: T) -> int
+def with_coalesce[T: GetItem[Literal["a"], int]](d: T) -> int
+def negated[T: GetItem[Literal["a"], int]](d: T) -> bool
+def chosen[T: GetItem[Literal["a"], bool]](d: T) -> int
 def tested[T: NotNone](x: T) -> int
-def compared[T: GetItem[str, U], U](d: T) -> bool | None
+def compared[T: GetItem[Literal["a"], U], U](d: T) -> bool | None
 def known[T: Contagious](x: T) -> bool
-def compared_early[T, U: GetItem[str, T]](x: T | None, d: U) -> bool | None:
+def compared_early[T, U: GetItem[Literal["k"], T]](x: T | None, d: U) -> bool | None:
     b: bool | None
-def reassigned[T: GetItem[str, str]](d: T) -> str | None:
+def reassigned[T: GetItem[Literal["k"], str]](d: T) -> str | None:
     n: str | None
     m: str
 def in_loop[T: GetItem[U, int], U, V: Iterable[U]](d: T, ks: V) -> int:
     n: int | None
     k: U
-def param_reassigned[T: GetItem[str, str]](x: str, d: T) -> str | None:
+def param_reassigned[T: GetItem[Literal["k"], str]](x: str, d: T) -> str | None:
     y: str
 tick: int
 tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]
