@@ -758,6 +758,14 @@ def infer_def(st, b):
     if separate:
         # (a recursive call can have made it contain itself: then left as is)
         unify(st, outer_ret, mk_opt(ret) if b["fails"] else ret, at)
+        o = resolve(outer_ret)
+        o = resolve(o["args"][0]) if is_con(o, "opt") else o
+        if is_con(resolve(ret), "Any") and o["k"] == "var" and not o["rigid"]:
+            # an Any returned (a type that would contain itself made one):
+            # outer_ret's T | None takes it, as Any takes anything, which
+            # leaves T unsolved, to be generalized: a result of whatever
+            # type the caller likes. It is Any
+            unify(st, o, resolve(ret), at)
     elif b["fails"] and declared_ret and _strip_opt(ret) == None and not is_con(resolve(ret), "None") and not maybe_any(st, resolve(ret)):
         why = "(" + b["fails"] + ")" if type(b["fails"]) == "string" else "on a None (a test, loop or unpacking of a value that may be None)"
         report(st, at, name + "() may fail " + why + ", " +

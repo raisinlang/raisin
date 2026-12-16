@@ -71,6 +71,15 @@ def choose(flag):
             return b
     return pick(1, 2)
 
+# a def whose recursive call gives it a type that contains its own (a
+# list of x's type): x is Any, and so is what it returns (not a free
+# type, which a caller could take for any type: wrap(1, 3) + 1 would
+# check, and fail when run)
+def wrap(x, k):
+    if k == 0:
+        return x
+    return wrap([x], k - 1)
+
 # a tree's nodes hold nodes: there are no recursive types, so the type
 # is Any where it would contain itself
 leaf = struct(value = 1, kids = [])
@@ -89,3 +98,4 @@ twins = pairs(["a", "b"])
 numbers = pairs([1])
 triple = outer("x")
 later_list = uses_later()
+wrapped = wrap(1, 3)
