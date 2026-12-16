@@ -34,7 +34,8 @@ export function checker() {
  * status 0 (no errors: out is what the checker printed, its types with
  * --print), 1 (type errors, or a syntax error: text is the diagnostics
  * and a summary line) or 3 (the checker failed: text says how). A missing
- * .reytx file reads as an empty one.
+ * annotations file (<file>tx: foo.reytx, or foo.startx for a foo.star)
+ * reads as an empty one.
  */
 export function runChecker(file, options) {
   const out = [];
@@ -47,7 +48,7 @@ export function runChecker(file, options) {
       try {
         return readFileSync(path);
       } catch (e) {
-        if (e.code === "ENOENT" && path.endsWith(".reytx")) return new Uint8Array(0);
+        if (e.code === "ENOENT" && (path.endsWith(".reytx") || path.endsWith(".startx"))) return new Uint8Array(0);
         throw e;
       }
     },
