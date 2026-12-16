@@ -1,0 +1,30 @@
+# tests/partition.sh: a program with two partitions and a global part.
+#   - order (from the implicit relation order_request, by its key) and
+#     shipment (from fill, routed by fill.order_id: a shipment's key is
+#     its order's), each made from an input by its key, read by nothing
+#     else: they run apart, by key;
+#   - price and said are global (a lone source, and what an observer
+#     prints).
+# raisinserve's observers (`%serve`) print the relations: run.mjs merges
+# what each copy prints into what one program would.
+
+PRICES = {"small": 5, "big": 50}   # (a size that isn't here fails the update)
+
+an order:
+    id id: order_request.id
+    size: str(order_request.size)
+    total: PRICES[order_request.size]
+    version: order.version + 1
+    del: (order_request.cancel ?? "") == "yes"
+
+a shipment:
+    id order_id: fill.order_id
+    fills: (shipment.fills ?? 0) + 1
+
+price : 10
+said : "price is %d" % price
+print(said)
+
+print("%serve", "order", repr(order))
+print("%serve", "order_error", repr(order_error))
+print("%serve", "shipment", repr(shipment))

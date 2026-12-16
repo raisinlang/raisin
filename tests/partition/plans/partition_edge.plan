@@ -1,0 +1,13 @@
+partition 1 ticket ticket_request
+root ticket_request id
+excluded item tag reads item
+excluded item_request item reads item_request
+excluded line it reads stock (besides line_request)
+excluded line_request line reads line_request
+excluded log an observer reads log
+excluded log_request log reads log_request
+excluded note notes reads note
+excluded note_request note reads note_request
+excluded stock line reads stock
+excluded stock_request stock reads stock_request
+excluded tag its key, item.owner, isn't item's key (id)

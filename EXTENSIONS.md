@@ -1690,6 +1690,98 @@ Code: ext/reactive.rey (`_r_event`, `_r_transaction`, `_r_transact`,
 tests/extensions/reactive_transaction.rey,
 tests/types/reactive_transaction.rey, reactive_transaction_errors.rey.
 
+### Partitions
+
+`node host/run.mjs --shards=N prog.rey` (and `bin/raisinserve
+--shards=N`) runs the relations that can run apart in N shards, each a
+copy of the program in a thread of its own, on as many cores. No
+annotation says which: partition/partition.rey finds them, as sets of
+relations that
+
+- are made from one input relation (a *root*: an implicit relation, or a
+  source relation, a struct block that reads nothing), each by its
+  key: a relation with one id field, `id k: src.g`, src in the set, that
+  reads no reactive variable but src and itself (header, condition,
+  fields). So each event of it is an event of the root, for one key;
+- are read by nothing else: no lone variable, no observer, no relation
+  outside the set, nor are their `x_error`s (but raisinserve's
+  observers, `print("%serve", "x", repr(x))`, see below);
+- don't make files written (`write_file`: which shard's write would be
+  the last?);
+
+in a program that doesn't read `transaction` (each event gives it a
+value that the rest would read; but raisinserve's observer of it) and
+has no source `time` (bin/raisinserve gives the time with each event,
+`time : t; x : ...`, and the alarms fire before it: the global copy's and
+a shard's at once).
+
+    an order:                         # a partition: order_request (its root) and order
+        id id: order_request.id
+        total: PRICES[order_request.size]
+
+    a shipment:                       # another: fill, routed by order_id, and shipment
+        id order_id: fill.order_id
+        fills: (shipment.fills ?? 0) + 1
+
+    price : 10                        # global
+    print("price is %d" % price)
+
+`node host/partition.mjs prog.rey` prints the plan: `partition <n>
+<relations>`, `root <relation> <field>` (the field its members are
+routed by: `id`, or the `g` of `id k: root.g`), and `excluded
+<relation> <why>` for each relation left out (`board reads task`), or
+`off <why>`. A plan with no partition runs the program as one, with a
+message (`run.mjs: --shards: no relations can be partitioned: run as
+one`).
+
+How it runs (host/shards.mjs): N + 1 copies of the module, copy 0 the
+global one. Each line of standard input that gives a root a member goes
+to the shard its key hashes to (FNV-1a of the key's literal), every
+other line to copy 0; the other copies get an empty line instead, so each
+counts lines as one program does (`<stdin>:12:9: ...`). The copies run
+at once; output is put back in the order of the lines (a line's output is
+its copy's; startup's, copy 0's).
+
+What differs from a run as one:
+
+- Keys: the router gives a root member without a key its key, one more
+  than any it has seen for that root, so a key is never given twice,
+  even when its update failed or its member was deleted (where one
+  program would give the largest + 1 again: "Atomic updates"). The
+  journal records the members with their keys.
+- Each shard has its keys of its own for the members of a relation that
+  aren't its root's key: a shipment's `id`, which shipment doesn't route
+  by (`id order_id: ...`), is 1 in each shard.
+- Lines the router refuses, with a message on stderr (`run.mjs: line
+  19: it gives values to variables that run apart (...): not applied`):
+  one that gives values to more than one copy's variables (`fill :
+  struct(order_id = 2); price : 12`), a root's member that isn't a
+  `struct(...)`, that lacks the field it is routed by, whose key isn't a
+  plain literal (a number, a string, a bool), or that would move a key
+  to another shard (a member given again with another routing field); and
+  a root's line it can't read, which one program would report as a
+  syntax error.
+- `.snapshot` isn't supported (it is ignored, with a message; the journal
+  is replayed whole), nor a journal with a snapshot.
+
+raisinserve's observers print a relation as each copy has it: the router
+prints instead the relation as one program would have it, every copy's
+members, in the order they last changed. And `transaction`, which a copy
+prints when its own changes, is printed again when a line's copy has
+another than the last printed: each page gets the transaction of its own
+POST, as with one program. (gRPC works the same: tests/grpc.sh passes
+with `--shards`, its request ids being the server's.)
+
+200 updates of a relation that each cost a few milliseconds
+(`result: work(...)`) take 2.4 s as one program, 1.3 s with
+`--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included).
+
+Code: partition/partition.rey (`plan`), host/partition.mjs
+(`partitionPlan`), host/shards.mjs (`runSharded`), host/run.mjs
+(`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
+tests/partition/shop.rey with its output, a run as one, and a journal's
+restart).
+
 ### The rest
 
 - Activation: on in every program, but one compiled with
@@ -3069,7 +3161,8 @@ reads no other becomes a line of the program's standard input.
   another program's templates and link it.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
-  (host/run.mjs's: the data is back after a restart), and the compiler's
+  (host/run.mjs's: the data is back after a restart), `--shards=N`
+  (host/run.mjs's: "Partitions"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program

@@ -586,7 +586,9 @@ if it has one, else what the block computes for that field. The member
 with that value is the one updated. If two id fields find different
 members, the update fails. An event that finds no member makes one. Its
 key is what the block computes for `id`, else the largest int key plus 1.
-A key can be any value.
+A key can be any value. (A program run partitioned by key, `--shards`,
+never gives a key twice instead, and each shard keys apart the members
+it makes: EXTENSIONS.md, "Partitions".)
 
 #### Keyed reads
 

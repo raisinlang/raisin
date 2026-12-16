@@ -1,0 +1,19 @@
+price is 10
+%serve order []
+%serve order_error []
+%serve shipment []
+%serve order [struct(id = 1, size = "small", total = 5, version = 1)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 2, size = "big", total = 50, version = 1)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 2, size = "big", total = 50, version = 1), struct(id = 3, size = "small", total = 5, version = 1)]
+price is 11
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 3, size = "small", total = 5, version = 1), struct(id = 2, size = "small", total = 5, version = 2)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 3, size = "small", total = 5, version = 1), struct(id = 2, size = "small", total = 5, version = 2), struct(id = 4, size = "big", total = 50, version = 1)]
+%serve shipment [struct(fills = 1, id = 1, order_id = 1)]
+%serve shipment [struct(fills = 1, id = 1, order_id = 1), struct(fills = 1, id = 1, order_id = 3)]
+-- sync --
+%serve shipment [struct(fills = 1, id = 1, order_id = 3), struct(fills = 2, id = 1, order_id = 1)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 2, size = "small", total = 5, version = 2), struct(id = 4, size = "big", total = 50, version = 1)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 2, size = "small", total = 5, version = 2), struct(id = 4, size = "big", total = 50, version = 1), struct(id = 5, size = "small", total = 5, version = 1)]
+%serve order_error [struct(field = "total", id = 1, order_id = 1, trigger = "order_request", value = None)]
+%serve order [struct(id = 1, size = "small", total = 5, version = 1), struct(id = 2, size = "small", total = 5, version = 2), struct(id = 4, size = "big", total = 50, version = 1), struct(id = 5, size = "small", total = 5, version = 1), struct(id = 6, size = "big", total = 50, version = 1)]
+price is 13
