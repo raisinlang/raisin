@@ -1531,9 +1531,9 @@ relation that reads an empty relation).
     items : [10, 20, 30, 40, 50]
     item : nth(items, n)         # line 6
     safe : nth(items, n) ?? 0
-    print("item is", item)
 
-Sending `n : 9` on standard input prints, on stderr,
+Sending `n : 9` on standard input (to `node host/run.mjs --changes`)
+prints, on stderr,
 
     Traceback (most recent call last):
       prog.rey:6:11: in <toplevel>
@@ -1541,14 +1541,14 @@ Sending `n : 9` on standard input prints, on stderr,
     Error: list index 9 out of range [-5:4]
       via function nth at prog.rey:2:5
 
-and nothing on stdout: `item` gets the error's None, which its definition
+and no change: `item` gets the error's None, which its definition
 doesn't make explicit, so the update fails as a whole: every reactive
 variable keeps its value (`n` is still 4), and `item_error` gets a member
 that says why (see "Atomic updates" below). The program then waits for
-the next line, and `n : 2` prints `item is 30`. `safe` got the same
+the next line, and `n : 2` gives `%item = 30`. `safe` got the same
 error, but `??` replaced its None: had `item` been defined as `nth(items,
-n) ?? None`, the update would stand, `item is None` would be printed, and
-nothing would be reported.
+n) ?? None`, the update would stand, with `%item = None`, and nothing
+would be reported.
 
 - What: every Starlark error: an index out of range,
   a key not in a dict, a wrong type, a missing field or method, a wrong
@@ -1640,7 +1640,7 @@ nothing would be reported.
 
         got : nth(items, n) ?? None
         cause : [e for e in provenance(got) if e[0] == "error"]
-        print("nth failed:", cause[0][1]) if cause else None
+        why : ("nth failed: " + cause[0][1]) if cause else ""
 
 - What can still stop it: a startup that fails; an internal error (a
   Wasm trap, such as the engine's own stack overflowing: exit status 3);
@@ -1747,7 +1747,7 @@ are the global copy's (below).
         fills: (shipment.fills ?? 0) + 1
 
     price : 10                        # global
-    print("price is %d" % price)
+    said : "price is %d" % price
 
 `node host/partition.mjs prog.rey` prints the plan: `partition <n>
 <relations>`, `root <relation> <field>` (the field its members are
