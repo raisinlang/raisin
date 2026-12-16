@@ -1,0 +1,15 @@
+<!doctype html>
+<title>Shop</title>
+<p role="alert" $if="error">$error</p>
+<div $if="transaction">
+  <p>$transaction.event_name: $transaction.event.qty $transaction.event.fruit</p>
+  <p $for="transaction.errors">failed: $transaction.errors</p>
+</div>
+<ul>
+  <li $for="order">$order.id $order.fruit $order.qty ($order.left left)</li>
+</ul>
+<form method="post" action="/buy">
+  <input name="fruit" required>
+  <input name="qty" type="number" required>
+  <button>Buy</button>
+</form>

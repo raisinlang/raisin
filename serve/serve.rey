@@ -15,18 +15,16 @@
 #
 # The program is run by node host/run.mjs, unchanged but for observers
 # added at its end (in a copy, <name>.serve.rey next to it), which print
-# each reactive variable when it changes, and a counter that marks the end
-# of an update's output:
+# each reactive variable when it changes:
 #
-#   _serve_sync : ""
 #   print("%serve", "order", repr(order))
-#   print("%serve", "sync", _serve_sync)
 #
 # A POST to /<x> becomes a line of the program's standard input, `x :
-# struct(...)` (or `x : value`), followed by `_serve_sync : "<n>"`; what
-# the program prints up to `%serve sync <n>` is that update's output.
-# (<n> names this run of the server too: a journal replays the lines of
-# earlier runs.)
+# struct(...)` (or `x : value`), followed by `.echo %serve sync <n>`,
+# which run.mjs prints once the program has done with the line before
+# (and isn't an update: it doesn't change `transaction`); what the program
+# prints up to `%serve sync <n>` is that update's output. (<n> names this
+# run of the server too: a journal replays the lines of earlier runs.)
 
 load("../compiler/ext/field_template.rey", "expand_field_templates")
 load("../compiler/parser.rey", "parse_file")
@@ -34,7 +32,8 @@ load("../template/template.rey", "USERS", "form_types", "input_widgets", "refill
 load("admin.rey", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 
 MARK = "%serve "
-SYNC = "_serve_sync"
+SYNC = "_serve_sync"  # (set by the journals of older servers, which sent `_serve_sync : "<n>"`)
+TRANSACTION = "transaction"  # the implicit variable of what the last event did (EXTENSIONS.md, "Transactions")
 HTML = {"Content-Type": "text/html; charset=utf-8"}
 TEXT = {"Content-Type": "text/plain; charset=utf-8"}
 
@@ -191,7 +190,8 @@ def analyze(src, filename, forms = {}):
     time ("implicit")."""
     defs = {}
     lines = src.split("\n")
-    for s in parse_file(src, filename):
+    stmts = parse_file(src, filename)
+    for s in stmts:
         if s["kind"] == "reactive":
             defs[s["name"]] = s
     implicit = {}
@@ -249,6 +249,15 @@ def analyze(src, filename, forms = {}):
                      "checks": t["checks"], "reads": [], "field_docs": {},
                      "doc": "What the forms of %s send." % ", ".join(sorted({f: True for f, _ in t["forms"]}.keys()))}
         out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+    if TRANSACTION not in defs:
+        # (implicit: raisin gives it its value after each event; serve's own
+        # observer reads it. Not posted to, and not what pages see: theirs
+        # is their request's, _transaction)
+        used = []
+        _reads(stmts, {TRANSACTION: True}, used)
+        out[TRANSACTION] = {"relation": False, "source": False, "fields": None, "type": "string", "form": {}, "transaction": True,
+                            "read": len(used) > 0, "reads": [], "field_docs": {}, "doc": "What the last event did."}
+        out[TRANSACTION + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": TRANSACTION}
     return out
 
 def _forms(dir):
@@ -282,6 +291,13 @@ def _query_names(dir):
             if end > 0 and part[:end] not in out:
                 out.append(part[:end])
     return out
+
+def _templates_read(dir, name):
+    """Does a template (an .html file) in dir mention name?"""
+    for n in sorted(list_dir(dir)):
+        if n.endswith(".html") and is_file(dir + "/" + n) and name in read_file(dir + "/" + n):
+            return True
+    return False
 
 def _list_template_fields(src, path, reactives):
     """src with the fields of each field template (`*f: card.f ?? bank.f`)
@@ -327,10 +343,10 @@ def start(config):
     src = _list_template_fields(src, path, reactives)
     if not src.endswith("\n"):
         src += "\n"
-    src += "%s : \"\"\n" % SYNC
+    if SYNC not in reactives:
+        src += "%s : \"\"\n" % SYNC
     for name in reactives:
         src += "print(\"%%serve\", \"%s\", repr(%s))\n" % (name, name)
-    src += "print(\"%%serve\", \"sync\", %s)\n" % SYNC
     copy = (path[:-len(".rey")] if path.endswith(".rey") else path) + ".serve.rey"
     write_file(copy, src)
     spawn(config["run"] + [copy])
@@ -340,6 +356,9 @@ def start(config):
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
+        # does the program, or a template, read `transaction`: then a POST's
+        # is handed to the page it redirects to, and an API answer has it
+        "transaction": reactives.get(TRANSACTION, {}).get("read", False) or _templates_read(config["templates"], TRANSACTION),
         "widgets": _widgets(config["templates"]),
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
@@ -380,7 +399,7 @@ def _exchange(server, lines):
         # (not if the line gives time itself: a line gives a variable one value)
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
         send(("time : %r; " % now() + line) if server.get("timed", False) and not gives_time else line)
-    send("%s : \"%s\"" % (SYNC, seq))
+    send(".echo %ssync %s" % (MARK, seq))
     changed = {}
     log = []
     for _ in range(1 << 30):
@@ -559,6 +578,8 @@ def _vars(server, query, me = None):
     (vars, None), or (None, what is missing)."""
     vars = {k: _mine(server, me, v) for k, v in server["values"].items()}
     vars["messages"] = []  # (what the program said to the last POST: handle)
+    if server["reactives"].get(TRANSACTION, {}).get("transaction", False):
+        vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) or []]
         vars["me"] = _public(me) if me != None else False  # (so `$if="me" $else="a.html b.html"` picks b)
@@ -799,38 +820,59 @@ def _post(server, req, name, me = None):
         doomed = _doomed(server, name, form, member)
         changed, log = _exchange(server, [line])
         failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
+        for n in (_transaction(server, me) or {}).get("errors", []):  # (what the transaction says failed: also an x_error member like one it had)
+            if n not in failed and n in server["reactives"]:
+                failed.append(n)
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             admin_said = _log_post(server, req, name, member, doomed, me)
             if req.get("api", False):
                 v = server["values"][name]
                 if type(v) == "list":  # (the member made or changed: the last)
                     v = v[-1] if v else None
-                return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
+                answer = {"value": _jsonable(_public(v) if name == USERS else v)}
+                if server.get("transaction", False) and _transaction(server, me) != None:
+                    answer[TRANSACTION] = _jsonable(_transaction(server, me))
+                return _json(200, answer)
             headers = {"Location": _next(req, server, name)}
             said = [l for l in log if l.strip() != ""]
             if _back(req).startswith("/admin"):  # (the admin's own message first)
                 said = [admin_said] + said
+            cookies = []
             if said:  # (what the program printed: the next page's messages)
-                headers["Set-Cookie"] = "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said)))
+                cookies.append("%s=%s; Path=/; HttpOnly; SameSite=Lax" % (MESSAGES, sign("\n".join(said))))
+            txn = _transaction(server, me) if server.get("transaction", False) else None
+            if txn != None and _transaction_cookie(txn) != None:  # (and what the POST did: the next page's transaction)
+                cookies.append(_transaction_cookie(txn))
+            if cookies:
+                headers["Set-Cookie"] = "\n".join(cookies)  # (several: a line each)
             if signup and ((member == None and me == None) or (member != None and me != None and member.get("id") == me.get("id"))):  # (logged in as the user signed up, or renamed)
                 cookies = [headers["Set-Cookie"]] if "Set-Cookie" in headers else []
                 headers["Set-Cookie"] = "\n".join(cookies + [_session(form.get("name") or member["name"])])  # (several: a line each)
             return 303, headers, ""
-        problems.append(_program_error(log))
+        why = _program_error(log)
+        txn = _transaction(server, me)
         for n in failed:  # (the field that would have been None: mark it, if the form has it)
             m = server["values"][n][-1] if server["values"][n] else None
             f = m.get("field", "") if type(m) == "dict" else ""
+            if why == NOT_APPLIED and f != "" and n.endswith("_error"):  # (and say which, when nothing else does)
+                why = "%s.%s would be None" % (n[:-len("_error")], f)
             if f in form and f not in invalid:
                 invalid.append(f)
+        problems.append(why)
+        return _failed(server, req, name, me, problems, invalid, status, txn)
     return _failed(server, req, name, me, problems, invalid, status)
 
-def _failed(server, req, name, me, problems, invalid, status):
+def _failed(server, req, name, me, problems, invalid, status, txn = None):
     """The answer to a POST to name that failed: the page it came from
-    again, with `error`, its form as it was sent (_post)."""
+    again, with `error`, its form as it was sent (_post), and, if the
+    program was sent the update, `transaction` its transaction (txn)."""
     form = req["form"]
     error = "; ".join(problems)
     if req.get("api", False):
-        return _json(status, {"error": error, "fields": invalid})
+        answer = {"error": error, "fields": invalid}
+        if server.get("transaction", False) and txn != None:
+            answer[TRANSACTION] = _jsonable(txn)
+        return _json(status, answer)
     back = _back(req)
     if back.startswith("/admin/") and _admin_allowed(server, me):
         status2, headers, body = _admin(server, back.partition("?")[0], _query(back.partition("?")[2]), me, error)
@@ -842,8 +884,32 @@ def _failed(server, req, name, me, problems, invalid, status):
     if vars == None:  # (the member the page shows is gone)
         return _status(status, error)
     vars["error"] = error
+    if TRANSACTION in vars and txn != None:
+        vars[TRANSACTION] = txn
     status, headers, body = _page(server, page, vars, status)
     return status, headers, refill(body, name, form, invalid)
+
+def _transaction(server, me):
+    """The value of `transaction` after the update just sent (this request's:
+    what it did), as a page sees it (a user's password hash left out), or
+    None if raisin doesn't give the program one (it defines its own)."""
+    if not server["reactives"].get(TRANSACTION, {}).get("transaction", False):
+        return None
+    t = server["values"].get(TRANSACTION)
+    if type(t) != "dict":
+        return None
+    if server.get("users", False) and type(t.get("event")) == "dict":
+        t = dict(t, event = _public(t["event"]))
+    return t
+
+def _transaction_cookie(txn):
+    """The Set-Cookie that hands txn (a successful POST's transaction) to
+    the page the POST redirects to, as `transaction` (signed: sign()), or
+    None if it is too big for a cookie (the page then has None)."""
+    text = sign(json.encode(txn))
+    if len(text) > 3000:
+        return None
+    return "%s=%s; Path=/; HttpOnly; SameSite=Lax" % (TRANSACTION, text)
 
 # ------------------------------------------------------------------- users
 
@@ -950,7 +1016,9 @@ def _program_error(log):
     for l in reversed(log):
         if l.startswith("<stdin>:"):
             return l.partition(": ")[2] or l
-    return "the update was not applied"
+    return NOT_APPLIED
+
+NOT_APPLIED = "the update was not applied"
 
 def _empty(rel, field, text):
     """Is text, posted for a field, a number left empty that the forms
@@ -1052,9 +1120,10 @@ def _sort_key(v):
 
 def _names(server):
     """The reactive variables the admin lists (not the relations of
-    errors), in groups: (sources' relations, computed relations, lone)."""
+    errors, nor the implicit `transaction`, whoever's last event's), in
+    groups: (sources' relations, computed relations, lone)."""
     rs = server["reactives"]
-    names = sorted([n for n, r in rs.items() if r.get("errors_of") == None])
+    names = sorted([n for n, r in rs.items() if r.get("errors_of") == None and not r.get("transaction", False)])
     return ([n for n in names if rs[n]["relation"] and rs[n]["source"]],
             [n for n in names if rs[n]["relation"] and not rs[n]["source"]],
             [n for n in names if not rs[n]["relation"]])
@@ -1925,13 +1994,13 @@ def _api(server, req, me):
     name = req["path"][len("/api"):].strip("/")
     if server.get("users", False) and me == None and not (req["method"] == "POST" and _may_post(server, me, name)):
         return _json(401, {"error": "log in first"})
-    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None])
+    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") == None and not r.get("transaction", False)])
     if name == "":
         if req["method"] != "GET":
             return _json(405, {"error": "method not allowed"})
         return _json(200, {n: {"relation": server["reactives"][n]["relation"], "source": server["reactives"][n]["source"]} for n in names})
     r = server["reactives"].get(name)
-    if r == None:
+    if r == None or r.get("transaction", False):  # (the last event's is whoever sent it's: an API answer has its own)
         return _json(404, {"error": "no reactive variable " + name})
     if req["method"] == "POST":
         if not r["source"] or r.get("errors_of") != None:
@@ -2004,6 +2073,8 @@ def _handle(server, req):
         if not r["source"] or r.get("errors_of") != None:
             allow = "GET, HEAD" if _template(server, path) != None else ""
             why = "holds the errors of " + r["errors_of"] if r.get("errors_of") != None else "is computed from other reactive variables"
+            if r.get("transaction", False):
+                why = "is given its value by raisin, after each event"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
         if not _may_post(server, me, name):
             if _template(server, "/login") != None:
@@ -2039,7 +2110,13 @@ def _handle(server, req):
     token = req.get("cookies", {}).get(MESSAGES)
     said = unsign(token) if token != None else None
     vars["messages"] = said.split("\n") if said else []
+    # (the transaction of the POST that redirected here, once)
+    txn_token = req.get("cookies", {}).get(TRANSACTION) if TRANSACTION in vars else None
+    txn = unsign(txn_token) if txn_token != None else None
+    if txn != None:
+        vars[TRANSACTION] = json.decode(txn, default = None)
     status, headers, body = _page(server, page, vars)
-    if token != None:
-        headers = dict(headers, **{"Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % MESSAGES})
+    cleared = ["%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % c for c, t in ((MESSAGES, token), (TRANSACTION, txn_token)) if t != None]
+    if cleared:
+        headers = dict(headers, **{"Set-Cookie": "\n".join(cleared)})
     return status, headers, body

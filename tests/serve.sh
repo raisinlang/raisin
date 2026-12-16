@@ -105,6 +105,34 @@ else
   exit 1
 fi
 
+# `transaction`: what a POST did, on the page it answers with (a failed
+# one's page) or redirects to (a cookie hands it on, once); POST
+# /transaction is 405, and an API answer has its own
+program=tests/serve/txn/shop.rey
+journal=out/serve_txn.journal
+rm -f "$journal" "$journal.history" out/serve_txn.jar
+start
+{
+  req $u/
+  req -c out/serve_txn.jar -e $u/ -d 'fruit=pear&qty=2' $u/buy
+  req -b out/serve_txn.jar -c out/serve_txn.jar $u/
+  req -b out/serve_txn.jar $u/
+  req -e $u/ -d 'fruit=plum&qty=5' $u/buy
+  req -d 'x=1' $u/transaction
+  req -H 'Content-Type: application/json' -d '{"fruit": "plum", "qty": 1}' $u/api/buy
+  req -H 'Content-Type: application/json' -d '{"fruit": "kiwi", "qty": 1}' $u/api/buy
+  req $u/api/transaction
+} > out/serve_txn.raw
+stop
+sed 's/^\(Set-Cookie: [a-z]*=[^.;]*\)\.[^;]*/\1.../' out/serve_txn.raw > out/serve_txn.got
+if cmp -s tests/serve/txn.out out/serve_txn.got; then
+  echo "serve txn: ok ($(grep -c '^== ' out/serve_txn.got) requests)"
+else
+  echo "serve txn: MISMATCH (expected vs got)"
+  diff tests/serve/txn.out out/serve_txn.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
 # one relation made by two forms' relations (a field template over both);
 # the page shows the form `method` names
 program=examples/payment/payment.rey

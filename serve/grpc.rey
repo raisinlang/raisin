@@ -15,6 +15,11 @@
 #     request's (in that update or a later one), or, if it is in the
 #     request's own update, the member it added; a member of
 #     M_response_error for the request (its M_response_id) is an error.
+#     A request whose update fails is still answered by a member of
+#     M_response that names it, made in the update that gives
+#     `transaction` its value (from transaction.event, which has the
+#     request's key); so a request without an id is given one here, not
+#     by the program (which would give a failed request's key again).
 #   called (--grpc_target=...), if the program defines M_call:
 #     each new member of M_call (one with a key, id, not called yet; or
 #     new value, for a lone variable, by its key if it has one) is
@@ -132,6 +137,7 @@ def setup(server, plan):
         "sent": sent,
         "waiting": {},  # (method, request id) -> True
         "ready": [],  # answers found: (method, id, value, error)
+        "next": {},  # method -> the last request key given (_next_id)
     }
     server["changed"] = {}
 
@@ -148,9 +154,26 @@ def request(server, m, fields):
     the program refuses it."""
     g = server["grpc"]
     rel = m + "_request"
+    given = [v for n, v in fields if n == "id"]
+    if given:
+        rid = parse_file(given[0] + "\n", "<id>")[0]["x"].get("val")
+    else:
+        # (its key, given here: a request that fails isn't a member, and
+        # the next one mustn't have its key, which an answer to it, made
+        # from `transaction`, may have)
+        rid = _next_id(server, m)
+        fields = list(fields) + [("id", repr(rid))]
     changed, log = exchange(server, ["%s : %s" % (rel, _struct(fields))])
     errors = _errors(log)
     if rel not in changed or errors:
+        resp = m + "_response"
+        if resp in changed and rid != None:
+            # (an answer all the same: one made from `transaction`, after
+            # the update failed, that names it, transaction.event.id)
+            for v in _members(server["values"][resp]):
+                if type(v) == "dict" and v.get(g["keys"][m]) == rid:
+                    g["ready"].append((m, rid, v, None))
+                    return rid
         why = errors[-1] if errors else "the program didn't take the request"
         code = "INVALID_ARGUMENT"
         for x in sorted(changed):
@@ -174,6 +197,20 @@ def request(server, m, fields):
             g["ready"].append((m, id, vals[-1], None))
             g["waiting"].pop((m, id))
     return id
+
+def _next_id(server, m):
+    """The key of the next request for m: one more than any request's or
+    answer's so far (the program's own rule, but for requests that
+    failed, which are no members of M_request)."""
+    g = server["grpc"]
+    top = g["next"].get(m, 0)
+    for name, f in ((m + "_request", "id"), (m + "_response", g["keys"][m])):
+        for v in _members(server["values"].get(name)):
+            k = v.get(f) if type(v) == "dict" else None
+            if type(k) == "int" and k > top:
+                top = k
+    g["next"][m] = top + 1
+    return top + 1
 
 def _answered(server, m, rid):
     """The key of the request that member rid of m_response answers (its

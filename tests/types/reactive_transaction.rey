@@ -1,0 +1,19 @@
+# transaction (EXTENSIONS.md, "Transactions"): implicit, a lone variable of
+# struct[event: Data, event_name: str, errors: list[str]], None until the
+# first event; a trigger, a test for None, and narrowing through `and`;
+# not an implicit relation, though a relation's definition reads its fields;
+# `%` formats Data as text.
+
+failed : transaction is not None and transaction.event_name == "request" and len(transaction.errors) > 0
+
+an order:
+    id id: request.id
+    qty: request.qty
+
+a refused on transaction if failed:
+    id id: transaction.event.id ?? 0
+    what: "refused %s" % transaction.event
+    why: ", ".join(transaction.errors)
+
+last : transaction.event_name if transaction is not None else ""
+print(last)

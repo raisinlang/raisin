@@ -1,0 +1,30 @@
+# transaction (EXTENSIONS.md, "Transactions"): a reactive variable that
+# nothing defines, which raisin gives a value after each event, once its
+# updates are done: struct(event = the value the event gave, event_name =
+# the variable it gave it to, errors = the relations of errors that got a
+# member in its updates, [] if it succeeded). Before the first event it
+# is None (it hasn't fired). An update that fails is undone, but
+# transaction still says what it was. A line that assigns several
+# variables is one event: the last one's. Standard input can't assign
+# it. A trigger `on transaction` reacts to every event, even one that
+# failed: here a log of the refused ones, by key.
+
+VIEWS = {"open": "open"}
+COSTS = {2: 20, 5: 45}
+
+closed : False
+view : VIEWS.get("closed" if closed else "open")   # None when closed: the update fails
+
+an order:
+    id id: request.id
+    qty: request.qty
+    cost: COSTS.get(request.qty)                   # None for a qty without a cost
+
+a refused on transaction if transaction.errors:
+    id id: transaction.event.id ?? 0
+    what: transaction.event_name
+    why: ", ".join(transaction.errors)
+
+said : "%s: %s" % (transaction.event_name, "ok" if not transaction.errors else ", ".join(transaction.errors)) if transaction is not None else "nothing yet"
+print(said)
+print("refused:", [(r.id, r.what, r.why) for r in refused])

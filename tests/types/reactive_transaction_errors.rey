@@ -1,0 +1,9 @@
+# transaction: what the type checker refuses of it: a field it hasn't,
+# reading it without the test for None it needs (it is None before the
+# first event).
+
+a log on transaction:
+    what: transaction.event_nam
+    new: True
+
+n : len(transaction.errors) + 1
