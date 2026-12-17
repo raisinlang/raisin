@@ -1,0 +1,22 @@
+# Types inferred from later_none.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in later_none.reytx instead.
+
+def neg[T: (int, float), U: (int, float), **R, **R2](a: dict[hi: T, lo: U, **R] | None) -> dict[lo: T, hi: U, **R2] | None
+def flip[**R](a: dict[lo: Any, hi: Any, **R]) -> dict[lo: Any, hi: Any, **R] | None
+def lookup[T: Container[U] & GetItem[U, V | None], U, V](d: T, k: U) -> tuple[U | None, V | None]
+def lower[T: Iterable[U], U: Ordered](xs: T) -> tuple[U | None, bool]:
+    lo: U | None
+    seen: bool
+    x: U
+def first_even[T: Iterable[int]](xs: T) -> int | None:
+    found: int | None
+    x: int
+def least[T: Ordered](x: T | None, y: T | None) -> T | None
+def positive[T: (int, float), **R](f: dict[lo: T | None, **R] | None) -> bool:
+    lo: T | None
+def both[T: Ordered & (int, float), **R, **R2](a: dict[lo: T | None, **R] | None, b: dict[lo: T, **R2] | None) -> bool | None:
+    m: T | None
+def widest[T: Iterable[X], X: Sized](words: T) -> int:
+    ns: list[int | None]
+def pred[T, U, V, **R](kind: T, subj: U, op: V | None = ...) -> dict[kind: T, subj: U, op: V | None, **R]
+p: dict[kind: str, subj: int, op: str | None]

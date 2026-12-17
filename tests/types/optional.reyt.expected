@@ -23,7 +23,7 @@ def previous[T: Iterable[U], U: Sub[U, V], V](xs: T) -> list[V]:
     prev: U | None
     out: list[V]
     x: U
-def lookup[T: Container[U] & GetItem[U, V | None], U, V](d: T, key: U, default: V | None = ...) -> V | None
+def lookup[T: Container[U] & GetItem[U, V], U, V](d: T, key: U, default: V | None = ...) -> V | None
 top: int | None
 hi: str
 hi_bob: str

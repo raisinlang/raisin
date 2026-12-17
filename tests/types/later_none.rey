@@ -1,0 +1,68 @@
+# Values that turn out to be None only later in a def, or in another
+# def: a return that may give None after one that doesn't; a tuple of
+# returns written as a conditional expression; a, b = None, x and
+# x = v if c else None; a dict's entry passed where None is fine and then
+# read as None or a number; None in xs tested; and a record of a def's
+# parameters, one of them None by default, which stays a record.
+# option:starlarkcompat (written for the checker without contagious None)
+
+def neg(a):
+    if a == None:
+        return None
+    return {"lo": -a["hi"], "hi": -a["lo"]}
+
+def flip(a):
+    if a["lo"] >= 0:
+        return a
+    return neg(a)
+
+def lookup(d, k):
+    if k in d:
+        return (k, d[k]) if d[k] != None else (None, None)
+    return None, None
+
+def lower(xs):
+    lo, seen = None, False
+    for x in xs:
+        if lo == None or x < lo:
+            lo, seen = x, True
+    return lo, seen
+
+def first_even(xs):
+    found = 0
+    for x in xs:
+        found = x if x % 2 == 0 else None
+        if found != None:
+            return found
+    return found
+
+def least(x, y):
+    if x == None or y == None:
+        return None
+    return x if x < y else y
+
+def positive(f):
+    if f == None:
+        return False
+    lo = f["lo"]
+    return lo != None and lo > 0
+
+def both(a, b):
+    if a == None or b == None:
+        return None
+    m = least(a["lo"], b["lo"])
+    return positive(a) and m != None
+
+def widest(words):
+    ns = [len(w) if w != "" else None for w in words]
+    if None in ns:
+        return -1
+    return ns[0] + ns[-1]
+
+def pred(kind, subj, op = None):
+    return {"kind": kind, "subj": subj, "op": op}
+
+p = pred("among", 1)
+print(flip({"lo": -2, "hi": 3}), lookup({"a": 1}, "a"), lookup({}, "b"))
+print(lower([3, 1, 2]), first_even([1, 3]), both({"lo": 1}, {"lo": 2}))
+print(widest(["a", ""]), widest(["ab", "c"]), p["kind"], p["subj"] + 1, p["op"])
