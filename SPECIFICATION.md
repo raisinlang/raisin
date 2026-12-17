@@ -162,16 +162,17 @@ and Y more tightly than Z, that does **not** mean that X binds more tightly Z.
 
 These are the relative precedence rules, transitive only within each line:
 <table>
-<tr><th colspan=2>tighest binding</th><th colspan=2>loosest binding</th></tr>
-<tr><td>`*` `/` `//` `%`</td><td>`+` `-`</td><td colspan=2>comparison operators</td></tr>
-<tr><td colspan=2>comparison operators</td><td colspan=2>`and` `or`</td></tr>
-<tr><td>`not`</td><td>`and`</td><td colspan=2>`or`</td></tr>
-<tr><td>`~`</td><td>`>>` `<<`</td><td>`&`</td><td>`|` `^`</td></tr>
+<tr><th style="border:hidden;"></th><th style="border:hidden;">tighest binding</th><th style="border:hidden;"></th><th style="border:hidden;"></th><th style="border:hidden;"></th><th style="border:hidden;">loosest binding</th></tr>
+<tr><td>1.</td><td colspan=2><code>not</code></td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
+<tr><td>2.</td><td colspan=2>comparison operators</td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
+<tr><td>3.</td><td colspan=2>prefix <code>-</code></td><td><code>*</code> <code>/</code> <code>//</code> <code>%</code></td><td><code>+</code> <code>-</code></td><td>comparison operators</td></tr>
+<tr><td>4.</td><td><code>~</code></td><td><code>&gt;&gt;</code> <code>&lt;&lt;</code></td><td><code>&</code></td><td colspan=2><code>|</code> <code>^</code></td></tr>
 </table>
 
 * the comparison operators: `==` `!=` `<` `>` `<=` `>=` `in` `not in` `is` `is not`
 
 Examples:
+
     a + b * c          # ok: mul binds more tightly than add
     a - b + c          # ok: + and - chain
     x + 1 < y          # ok
