@@ -33,10 +33,10 @@ lib/unicode_tables.rey: ok
 lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
-serve/grpc.rey: ok
+serve/grpc.rey: 578 type errors
 serve/host.rey: ok
-serve/main.rey: ok
-serve/serve.rey: ok
+serve/main.rey: 579 type errors
+serve/serve.rey: 558 type errors
 template/template.rey: ok
 template/template_test.rey: ok
 template/testdata/errors/cycle.rey: ok

@@ -4,18 +4,24 @@
 # checked as it is run:
 #   --starlarkcompat  for the tools run by starlark-go (the compiler, the
 #                     libraries, the checker, the template language, the
-#                     partitioner, the unit tests); for most of the
-#                     server (serve/serve.rey, grpc.rey, main.rey,
-#                     tests/serve/host_json.rey), which is compiled in
-#                     raisin's own dialect, but which walks the parser's
-#                     ASTs and other dicts of anything, whose every value
-#                     the checker takes for one that may be None (hundreds
-#                     of errors); serve/host.rey and serve/admin.rey, which
-#                     don't, are checked with contagious None; and for
+#                     partitioner, the unit tests); and for
 #                     starlark-go's programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
+#                     (Not for the server, serve/* and
+#                     tests/serve/host_json.rey: it is compiled in raisin's
+#                     own dialect, and checked so. serve.rey, grpc.rey and
+#                     main.rey walk the parser's ASTs and other dicts of
+#                     anything, whose every value the checker takes for one
+#                     that may be None: their counts of errors, hundreds,
+#                     are a tripwire, which a new None problem trips. They
+#                     count the errors of the modules they load, which serve
+#                     runs in raisin's dialect too (compiler/parser.rey,
+#                     resolve.rey, ext/field_template.rey,
+#                     template/template.rey), so a change there moves them
+#                     too. Look at what changed in out/typecheck_all/
+#                     before --update.)
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the server (serve/*: serve/main.rey's test_catch)
@@ -38,12 +44,11 @@ update=0
 one() {
   src=$1
   case "$src" in
-    compiler/*|lib/*|typecheck/*|template/*.rey|serve/*|tests/serve/host_json.rey|partition/*|tests/*_test.rey|\
+    compiler/*|lib/*|typecheck/*|template/*.rey|partition/*|tests/*_test.rey|\
     tests/selfhost/*|tests/runtime/*|tests/upstream/*|\
     tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
     *) sc="" ;;
   esac
-  case "$src" in serve/host.rey|serve/admin.rey) sc="" ;; esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   ds=--descriptor_set=tests/proto/test.binpb
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
