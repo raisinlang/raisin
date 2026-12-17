@@ -54,8 +54,8 @@ function write(fd, data) {
 // --lax_any (experimental; EXTENSIONS.md "Static types"): with contagious
 // None, an Any is taken as not None unless a None went into it, and a dict
 // indexed by strings written out is a record. Far fewer errors in code full
-// of syntax trees and JSON (serve.rey: about 480 -> 3), but a None inside an
-// Any made from values of other types is missed.
+// of syntax trees and JSON (serve/*: about 500 each -> none), but a None
+// inside an Any made from values of other types is missed.
 const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
 
 function main() {

@@ -1236,6 +1236,12 @@ def _any_inside(st, a, e):
     if a["name"] not in ["list", "dict", "set"] or len(a["args"]) != len(e["args"]):
         return False
     for i in range(len(a["args"])):
+        if i == 1 and len(a["args"]) == 3 and st.get("lax_any", False):
+            # (--lax_any: dicts used as records: their entries are checked
+            # one by one, as their rows unify; the values view, what a
+            # record's stores made it, isn't all that a record passed may
+            # hold)
+            continue
         x = resolve(a["args"][i])
         y = resolve(e["args"][i])
         if _none_into(st, x, y) or _any_inside(st, x, y):

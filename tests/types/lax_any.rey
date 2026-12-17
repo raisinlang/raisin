@@ -25,6 +25,31 @@ def info(d):
     r["note"] = d.get("note")
     return r
 
+# a None written out in a tuple stored in a list: a T | None, T from the
+# list's other tuples
+def answers(ok):
+    ready = []
+    ready.append(("m", 1, None))
+    if not ok:
+        ready.append(("m", None, ("INTERNAL", "why")))
+    return ready
+
+# a record passed to a def that stores one entry: its other entries (one
+# that may be None) aren't the stored one's type
+def mark(n):
+    n["spread"] = (1, 2)
+
+def marked():
+    n = {"kind": "x", "name": {"a": "b"}.get("b")}
+    mark(n)
+    return n
+
+# a variable whose type is asked may be assigned what may be None
+def pick(values):
+    these = {}
+    these = values() if type(values) == "function" else values
+    return type(these) != "NoneType"
+
 def walk(x, out):
     if type(x) == "list":
         for v in x:
@@ -35,6 +60,6 @@ def walk(x, out):
 def main():
     out = []
     walk(copy(["a", ["b"]]), out)
-    print(out, keys({"k": 1}), info({"note": "n"})["size"] + 1)
+    print(out, keys({"k": 1}), info({"note": "n"})["size"] + 1, answers(False), marked(), pick(None))
 
 main()

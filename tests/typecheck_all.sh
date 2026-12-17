@@ -9,6 +9,7 @@
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
+#   --lax_any         for a file with a line "# option:lax_any"
 #                     (Not for the server, serve/* and
 #                     tests/serve/host_json.rey: it is compiled in raisin's
 #                     own dialect, and checked so. serve.rey, grpc.rey and
@@ -21,7 +22,10 @@
 #                     resolve.rey, ext/field_template.rey,
 #                     template/template.rey), so a change there moves them
 #                     too. Look at what changed in out/typecheck_all/
-#                     before --update.)
+#                     before --update.) The server is also checked with
+#                     --lax_any (experimental: an Any is None only if a None
+#                     went into it), a line "<file> --lax_any: ...": all ok,
+#                     so that any error there is a new one to read.
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the server (serve/*: serve/main.rey's test_catch)
@@ -50,6 +54,7 @@ one() {
     *) sc="" ;;
   esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
+  grep -q '^# option:lax_any' "$src" && sc=--lax_any
   ds=--descriptor_set=tests/proto/test.binpb
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own" ] && ds=--descriptor_set=$own
@@ -62,15 +67,24 @@ one() {
   host=""
   case "$src" in serve/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
-  s=0; node host/typecheck.mjs --print $sc $host $ds $forms "$src" > /dev/null 2> "out/typecheck_all/$key.err" || s=$?
-  last=$(tail -1 "out/typecheck_all/$key.err")
-  case $s in
-    0) line="$src: ok" ;;
-    1) n=$(printf '%s' "$last" | sed -n 's/^\([0-9]* type errors\{0,1\}\) in .*/\1/p')
-       if [ -n "$n" ]; then line="$src: $n"; else line="$src: $last"; fi ;;  # (a syntax error)
-    *) line="$src: exit $s, $last" ;;
+  result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
+  case "$src" in
+    serve/*) result "$src --lax_any" "$key.lax" --lax_any $host $ds $forms >> "out/typecheck_all/$key.line" ;;
   esac
-  printf '%s\n' "$line" > "out/typecheck_all/$key.line"
+}
+
+# result <name> <key> <option>...: the line for $src checked with the options
+result() {
+  name=$1; k=$2; shift 2
+  s=0; node host/typecheck.mjs --print "$@" "$src" > /dev/null 2> "out/typecheck_all/$k.err" || s=$?
+  last=$(tail -1 "out/typecheck_all/$k.err")
+  case $s in
+    0) line="$name: ok" ;;
+    1) n=$(printf '%s' "$last" | sed -n 's/^\([0-9]* type errors\{0,1\}\) in .*/\1/p')
+       if [ -n "$n" ]; then line="$name: $n"; else line="$name: $last"; fi ;;  # (a syntax error)
+    *) line="$name: exit $s, $last" ;;
+  esac
+  printf '%s\n' "$line"
 }
 
 if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
