@@ -83,7 +83,9 @@ def rdict(st, level, kt, vt, items, at = None):
     """A dict used as a record: keys kt, values vt, and the row of its
     entries with string keys written out (items: fields), open: an entry
     may be added to it."""
-    return con("dict", [kt, vt, rec(row(items + [new_var(st, "row", level)]), at)], at)
+    tail = new_var(st, "row", level)
+    tail["made"] = True  # (a dict made, not a parameter's: unify.rey, unstored_keys)
+    return con("dict", [kt, vt, rec(row(items + [tail]), at)], at)
 
 def is_rdict(t):
     return t["k"] == "con" and t["name"] == "dict" and len(t["args"]) == 3

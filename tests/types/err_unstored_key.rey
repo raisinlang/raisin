@@ -1,0 +1,43 @@
+# option:lax_any
+# An entry of a dict used as a record that is read by a key written out
+# but that nothing stores: a typo of the key (d["k"] fails; d.get("k") is
+# always the default, a warning). Not one that a dict may hold whose keys
+# aren't all written out, nor a def's parameter's that some caller gives.
+
+def request(path):
+    return {"path": path, "method": "GET", "query": {}}
+
+def handle(req):
+    if req["methd"] == "POST":                 # typo: method
+        return "posted"
+    return req.get("qeury", {}).get("q", "")   # typo: query (.get: the default)
+
+def api(req):
+    return req["json"] if req["method"] == "POST" else req["path"]
+
+def route(req):
+    # a copy of the def's parameter: what is read from it may be in what
+    # the def is given
+    return api(dict(req, method = req["method"].upper()))
+
+def title(opts):
+    return opts.get("title", "untitled")       # given by one caller
+
+def main():
+    r = request("/")
+    print(handle(r), route(dict(r, json = "{}")))
+    print(title({}), title({"title": "t"}))
+
+    counts = {"a": 1}
+    print(counts["a"] + counts["b"])           # nothing stores b
+
+    later = {}
+    x = later.get("n")                         # stored below
+    later["n"] = 2
+
+    names = {}
+    for k in ["x", "y"]:
+        names[k] = len(k)                      # any key
+    print(x, names["x"])
+
+main()

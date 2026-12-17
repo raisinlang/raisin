@@ -1,0 +1,10 @@
+tests/types/err_unstored_key.rey:11:11: error: the dict has no entry 'methd': nothing stores it (a typo of the key?)
+   11 |     if req["methd"] == "POST":                 # typo: method
+      |           ^
+tests/types/err_unstored_key.rey:13:20: warning: the dict has no entry 'qeury' (nothing stores it): .get() always gives the default
+   13 |     return req.get("qeury", {}).get("q", "")   # typo: query (.get: the default)
+      |                    ^
+tests/types/err_unstored_key.rey:32:31: error: the dict has no entry 'b': nothing stores it (a typo of the key?)
+   32 |     print(counts["a"] + counts["b"])           # nothing stores b
+      |                               ^
+2 type errors in tests/types/err_unstored_key.rey
