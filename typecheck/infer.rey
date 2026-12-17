@@ -83,10 +83,6 @@ load(
     "view_add",
     "soft_from",
     "dict_field",
-    "copy_cell",
-    "copied_from",
-    "open_keys",
-    "unknown_copy",
     "attr_type",
     "binop_pred",
     "data_pred",
@@ -3239,8 +3235,6 @@ def _sp_dict_update(st, fc, e, h):
                 l = resolve_label(f["label"])
                 if l["k"] == "lit":
                     _dict_store(st, fc, h, con("str", [], ctx), f["type"], ctx, l["name"])
-            if is_rdict(h):
-                copied_from(st, h, t)
         elif is_con(t, "dict"):
             _dict_store(st, fc, h, t["args"][0], t["args"][1], ctx)
         elif t["k"] == "con" and t["name"] in ["list", "vtuple", "set", "tuple"]:
@@ -3249,9 +3243,8 @@ def _sp_dict_update(st, fc, e, h):
             add_pred(st, pred("iter", t, [con("tuple", [kt, vt], ctx)], ctx), ctx)
             _dict_store(st, fc, h, kt, vt, ctx)
         elif is_con(t, "Any"):
-            open_keys(h)
+            pass
         else:
-            open_keys(h)
             return None
     for a in e["args"]:
         if a["name"] != None:
@@ -3799,7 +3792,7 @@ def infer_call(st, fc, e):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
                 flow_report(st, kt, h["args"][0], ctx)
-                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx, None, "get")[0]
+                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx)[0]
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
@@ -4692,7 +4685,6 @@ def _sp_dict(st, fc, e):
             # is a record (of the entries of a dict given, once known).
             vt = soft_var(st, fc["scope"]["level"])
             r = rdict(st, fc["scope"]["level"], kt, vt, [], _ctx(fc, e["pos"], "result of dict()"))
-            unknown_copy(r)
             add_pred(st, pred("updates", t, [kt, vt, r], ctx), ctx)
             if st["contagious"]:
                 _hashable(st, fc, kt, a["pos"])
@@ -4728,10 +4720,8 @@ def _rdict_copy(st, fc, h, at):
     """A copy of h, a dict used as a record: the same entries, each of its
     own (soft) type, so that changing the copy doesn't change h's."""
     level = fc["scope"]["level"]
-    items = [copy_cell(f, field(f["label"], soft_from(st, level, f["type"], at), at)) for f in rdict_fields(h)]
-    out = rdict(st, level, h["args"][0], soft_from(st, level, h["args"][1], at), items, at)
-    copied_from(st, out, h)
-    return out
+    items = [field(f["label"], soft_from(st, level, f["type"], at), at) for f in rdict_fields(h)]
+    return rdict(st, level, h["args"][0], soft_from(st, level, h["args"][1], at), items, at)
 
 def _sp_unrepr(st, fc, e):
     """unrepr(s): a value read from a literal, which is data (no function

@@ -2347,21 +2347,6 @@ types (but see None below) and no classes; types are structural.
   - *Entries narrow*: `if d["k"] != None:` (and the other tests below)
     narrows `d["k"]` as it narrows a variable, until `d["k"]` is
     assigned.
-  - *An entry read must be stored somewhere*: `d["k"]` of a record that
-    nothing stores `k` in (not the literal, nor `d["k"] = v`, nor a dict it
-    is unified with: a def's parameter, read there, given a record that
-    has it) is an error, a typo of the key; `d.get("k")` is a warning (it
-    always gives the default). Not of a record that may hold keys not
-    written out (`d[k] = v` with a key computed, an update from a
-    `dict[K, V]`, one that is or meets an `Any`), of a copy of one whose
-    original is given it later, nor of a def's parameter that no dict made
-    meets. Only once the program has no other error, which may have kept a
-    record from meeting the one that stores the entry, and only in
-    raisin's dialect (not with `--starlarkcompat`: the checker's own code,
-    whose records of several shapes meet through `Any`, would get errors
-    that are wrong). Tests:
-    tests/types/err_unstored_key.rey. Code: typecheck/unify.rey
-    (`unstored_keys`).
   - `dict(d)` copies a record (a change to the copy doesn't retype `d`);
     a name tested with `type(x) == "..."` is `Any`, since the test is how
     the program tells the types it may be apart.

@@ -1,8 +1,5 @@
 # Types inferred from compare_inside.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in compare_inside.reytx instead.
-# tests/types/compare_inside.rey:17:36: warning: the dict has no entry 'b' (nothing stores it): .get() always gives the default
-#    17 | maybe = wrapped_equal({"a": 1}.get("b"), 1)   # bool | None: a None inside
-#       |                                    ^
 
 def same_list[T: NoneFree, U: NoneFree](xs: T, ys: U) -> str
 def wrapped_equal[T: Contagious, U: Contagious](a: T, b: U) -> bool

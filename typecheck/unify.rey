@@ -535,8 +535,6 @@ def _soft_any(st, a, b, ctx):
 
 def soften(st, v, a, b, ctx):
     """Make soft variable v, which can't be both a and b, Any."""
-    open_deep(a, 6)
-    open_deep(b, 6)
     t = _soft_any(st, a, b, ctx)
     if v["ref"] == None:
         bind(st, v, t, ctx)
@@ -661,8 +659,6 @@ def _unify(st, a0, b0, ctx):
     if bk == "var":
         return _bind_var(st, b, a, a0, b0, ctx)
     if ak == "con" and a["name"] == "Any" or bk == "con" and b["name"] == "Any":
-        open_keys(a)
-        open_keys(b)
         _demand_data(st, a, b, ctx)
         _demand_data(st, b, a, ctx)
         return None
@@ -677,8 +673,6 @@ def _unify(st, a0, b0, ctx):
             return None
         if an == "dict" and bn == "dict":
             # (a dict used as a record, and one that isn't: as dicts)
-            open_keys(a)
-            open_keys(b)
             for i in range(2):
                 err = unify(st, a["args"][i], b["args"][i], ctx)
                 if err != None:
@@ -1012,7 +1006,6 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
         # the same item at the same end of both rows: unify and drop it
         if a and b and _same_item(a[0], b[0]):
             if a[0]["k"] == "f":
-                _same_key(a[0], b[0])
                 err = same(st, a[0]["type"], b[0]["type"], ctx)
                 if err != None:
                     return err
@@ -1021,7 +1014,6 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
             continue
         if a and b and _same_item(a[-1], b[-1]):
             if a[-1]["k"] == "f":
-                _same_key(a[-1], b[-1])
                 err = same(st, a[-1]["type"], b[-1]["type"], ctx)
                 if err != None:
                     return err
@@ -1037,13 +1029,6 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
             if len(x) == 1 and x[0]["k"] == "var" and not x[0]["rigid"]:
                 if _occurs_in(x[0], y):
                     return failure(rec(r1), rec(r2), "a struct type would contain itself")
-                if x[0].get("dyn", False):
-                    _open_items(y)
-                if y and y[-1]["k"] == "var" and not y[-1]["rigid"]:
-                    pass_on(x[0], y[-1])
-                for it in y:
-                    if it["k"] == "f" and it.get("cell") != None:
-                        _add_rest(it["cell"], x[0])
                 err = bind(st, x[0], row(y), ctx)
                 if err != None:
                     return err
@@ -1094,19 +1079,13 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
             if status == "loop":
                 return failure(rec(r1), rec(r2), "a struct type would contain itself")
             if status == "found":
-                _same_key(f, y[j])
                 err = same(st, f["type"], y[j]["type"], ctx) if x_is_a else same(st, y[j]["type"], f["type"], ctx)
                 if err != None:
                     return err
                 y2 = y[:j] + y[j + 1:]
             else:  # extend: the row variable y[j] is (name: type | fresh)
                 fresh = new_var(st, "row", y[j]["level"])
-                nf = copy_cell(f, field(lit(name), f["type"], f.get("at")))
-                pass_on(y[j], fresh)
-                if y[j].get("dyn", False):
-                    _give(nf.get("cell"))
-                elif nf.get("cell") != None:
-                    _add_rest(nf["cell"], fresh)
+                nf = field(lit(name), f["type"], f.get("at"))
                 err = bind(st, y[j], row([fresh, nf] if backwards else [nf, fresh]), ctx)
                 if err != None:
                     return err
@@ -1171,13 +1150,11 @@ def _flow(st, actual, expected, ctx):
         # (an Any of a .reytx file, with contagious None: not None)
         return failure(actual, expected, "the value may be None")
     if is_con(e, "Any"):
-        open_keys(a)
         _demand_data(st, e, a, ctx)
         return None  # used as Any: nothing is learned about the value
     if is_con(a, "Any"):
         if e["k"] == "var" and not e["rigid"] and e["lit"] == None and not e["num"]:
             return bind(st, e, a, ctx)
-        open_keys(e)
         return None
     if is_con(e, "opt"):
         if is_con(a, "None"):
@@ -1320,10 +1297,8 @@ def join(st, a, b, ctx):
     if is_con(ra, "float") and is_con(rb, "int"):
         return ra
     if is_con(ra, "Any"):
-        open_keys(rb)
         return _any_with(ra, b)
     if is_con(rb, "Any"):
-        open_keys(ra)
         return _any_with(rb, a)
     if is_con(ra, "tuple") and is_con(rb, "tuple") and len(ra["args"]) == len(rb["args"]):
         return con("tuple", [join(st, ra["args"][i], rb["args"][i], ctx) for i in range(len(ra["args"]))], ra["at"])
@@ -1775,7 +1750,7 @@ def _dispatch(st, s, p, ctx):
         elif name == "dict" and p.get("key") != None and len(s["args"]) == 3:
             # a dict used as a record, read by a key written out: its entry
             _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
-            _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx, None, "index")[0], args[1], None, True)
+            _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
         elif name == "dict" or name == MAP:
             _check(st, p, ctx, args[0], s["args"][0], "dict key" if name == "dict" else "map key", True)
             _check(st, p, ctx, s["args"][1], args[1], None, True)
@@ -1806,7 +1781,6 @@ def _dispatch(st, s, p, ctx):
         elif name == "dict" and len(s["args"]) == 3:
             # a dict used as a record, by a key not written out: its
             # values are of the type stored if they can be (else Any)
-            open_keys(s)
             _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
             view_add(st, s["args"][1], args[1], pctx)
         elif name == "dict":
@@ -1826,17 +1800,9 @@ def _dispatch(st, s, p, ctx):
     elif k == "updates":
         # (dict.update's or dict()'s argument: a dict, or pairs, of keys args[0] and
         # values args[1])
-        if len(args) == 3:
-            if is_rdict(resolve(args[2])):
-                for x in _chain(resolve(args[2])["args"][2]["row"]["items"][-1]):
-                    x["unk"] = False
-                if not is_rdict(s):
-                    open_keys(args[2])
         if len(args) == 3 and (name == "dict" or name == MAP):
             # (dict(d) for a d not known then: args[2] is the copy, a record)
             _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
-            if is_rdict(s):
-                copied_from(st, args[2], s)
             if is_rdict(s):
                 for f in rdict_fields(s):
                     l = resolve_label(f["label"])
@@ -2315,222 +2281,7 @@ def pattern(st, name, level):
         return con(name, [new_var(st, "type", level), soft_var(st, level), rec(row([new_var(st, "row", level)]))])
     return con(name)
 
-# A dict used as a record whose entry is read by a key written out
-# (d["k"], d.get("k")) but that nothing stores: a typo of the key. Each
-# entry a read adds to a record's row carries a cell, shared by its copies
-# (instantiate) and the entries it is found to be (unify_rows); one stored,
-# or made by a literal, is given (a field without a cell is); the cell
-# keeps the row variables that follow the entry in each row it is added
-# to (rests). Row variables are marked, and pass the marks on to those
-# that continue their rows (pass_on): made, of a dict made (types.rdict),
-# not a parameter's; dyn, of a record that may hold any key (a key not
-# written out stored in it, one from Any or a dict[K, V]): what is read
-# from it is given; from, the rows a copy was made of (dict(d)): what is
-# stored in them later the copy may hold; unk, of a copy of a dict not
-# known yet. What is still not given at the end, in the row of a dict
-# made that is not a def's parameter's or result's, is reported
-# (unstored_keys).
-
-def key_cell(st, ctx, how):
-    st["next"] += 1
-    c = {"id": st["next"], "ref": None, "given": False, "at": ctx, "how": how, "rests": []}
-    st.setdefault("key_reads", []).append(c)
-    return c
-
-def _cell_root(c):
-    for _ in range(1 << 30):
-        r = c["ref"]
-        if r == None:
-            return c
-        c = r
-    return c
-
-def _give(c):
-    if c != None:
-        _cell_root(c)["given"] = True
-
-def _same_key(a, b):
-    """Fields a and b are found to be the same entry."""
-    ca = a.get("cell")
-    cb = b.get("cell")
-    if ca == None or cb == None:
-        _give(ca)
-        _give(cb)
-        return
-    ra = _cell_root(ca)
-    rb = _cell_root(cb)
-    if ra["id"] == rb["id"]:
-        return
-    if ra["given"] or rb["given"]:
-        ra["given"] = True
-        rb["given"] = True
-        return
-    ra["ref"] = rb
-    rb["rests"] = rb["rests"] + ra["rests"]
-
-def copy_cell(f, nf):
-    """nf, a copy of field f, is the same entry."""
-    c = f.get("cell")
-    if c != None:
-        nf["cell"] = c
-    return nf
-
-def _add_rest(c, rest):
-    """c's entry is in a row that continues with rest."""
-    _cell_root(c)["rests"].append(rest)
-
-def _open_items(items):
-    for it in items:
-        if it["k"] == "f":
-            _give(it.get("cell"))
-        elif it["k"] == "var" and not it["rigid"]:
-            it["dyn"] = True
-
-def open_keys(t):
-    """t, if a dict used as a record, may hold any key: what is read from
-    it by a key written out is given (also of a dict | None)."""
-    t = resolve(t)
-    if t["k"] == "con" and t["name"] == "opt":
-        t = resolve(t["args"][0])
-    if t["k"] == "con" and t["name"] == "dict" and len(t["args"]) == 3:
-        r = resolve(t["args"][2])
-        if r["k"] == "rec":
-            _open_items(flatten(r["row"]))
-
-def pass_on(v, w):
-    """Row variable w continues the row v did (as its rest, or its copy):
-    if v's record may hold any key, w's may; if v's was copied, w's was."""
-    if v.get("dyn", False):
-        w["dyn"] = True
-    if v.get("from") != None:
-        _add_from(w, v["from"])
-    if v.get("unk", False):
-        w["unk"] = True
-    if v.get("made", False):
-        w["made"] = True
-
-def _add_from(w, more):
-    """w["from"] (by id) with the row variables more too: shared until it
-    changes, since most variables pass theirs on unchanged."""
-    have = w.get("from")
-    if have == None:
-        w["from"] = more
-    elif len([k for k in more if k not in have]) > 0:
-        d = dict(have)
-        d.update(more)
-        w["from"] = d
-
-def copied_from(st, copy, orig):
-    """Record copy (an rdict) was made from orig's entries: an entry stored
-    in orig later is one the copy may have too."""
-    t = _row_tail(resolve(copy["args"][2])["row"])
-    o = _row_tail(resolve(orig["args"][2])["row"])
-    if t != None and o != None:
-        _add_from(t, {o["id"]: o})
-
-def unknown_copy(r):
-    """r (an rdict) is a copy of a dict not known yet: until it is (the
-    "updates" constraint), anything read from r may be in it."""
-    t = _row_tail(resolve(r["args"][2])["row"])
-    if t != None:
-        t["unk"] = True
-
-def _chain(v):
-    """The row variables of the row that starts at v, solved or not, in
-    order."""
-    out = []
-    for _ in range(1 << 30):
-        if v == None or v["k"] != "var":
-            return out
-        out.append(v)
-        r = v["ref"]
-        for _ in range(1 << 30):
-            if r == None or r["k"] != "row":
-                break
-            r = r["items"][-1] if r["items"] else None
-        v = r
-    return out
-
-def _stored_in_origin(rest, name):
-    """Is entry name stored in a record that the one ending in rest was
-    copied from, after the copy (or may that hold any key)?"""
-    todo = [rest]
-    seen = {}
-    for _ in range(1 << 30):
-        if not todo:
-            return False
-        ch = [x for x in _chain(todo[0]) if x["id"] not in seen]
-        todo = todo[1:]
-        for v in ch:
-            seen[v["id"]] = True
-            if v.get("dyn", False) or v.get("unk", False):
-                return True
-        for o in [o for v in ch for o in (v.get("from") or {}).values()]:
-            och = _chain(o)
-            if och and och[-1]["ref"] == None and och[-1]["level"] == GENERIC:
-                return True  # (a copy of a def's parameter: of what the def is given)
-            items = flatten(row([o]))
-            for it in items:
-                if it["k"] == "f":
-                    l = resolve_label(it["label"])
-                    if l["k"] == "lit" and l["name"] == name and (it.get("cell") == None or _cell_root(it["cell"])["given"]):
-                        return True
-            todo.append(o)
-    return False
-
-def open_deep(t, depth):
-    """open_keys of each dict used as a record in t (an entry that becomes
-    Any: what was read from them may be what it held)."""
-    t = resolve(t)
-    if depth == 0:
-        return
-    if t["k"] == "con":
-        open_keys(t)
-        for a in t["args"]:
-            open_deep(a, depth - 1)
-    elif t["k"] == "rec":
-        for it in flatten(t["row"]):
-            if it["k"] == "f":
-                open_deep(it["type"], depth - 1)
-
-def _row_tail(t):
-    items = flatten(row([t]))
-    return items[-1] if items and items[-1]["k"] == "var" else None
-
-def unstored_keys(st):
-    """Report the entries read by a key written out that nothing stores."""
-    seen = {}
-    for c in st.get("key_reads", []):
-        r = _cell_root(c)
-        if r["given"] or r["id"] in seen:
-            continue
-        seen[r["id"]] = True
-        # the rows the entry was added to: reported if one of them is of a
-        # dict made (rdict: not a parameter's, whose reads are reported
-        # where the def is given a dict made that hasn't the entry, which
-        # the read's entry is added to), and not one of a def's own
-        # parameters or result (a dict made in a def, `x.get(k, {})`, that
-        # is unified with what the def is given)
-        known = False
-        skip = False
-        for v in r["rests"]:
-            ch = _chain(v)
-            if _stored_in_origin(v, r["how"][1]):
-                skip = True
-            if ch and ch[-1]["ref"] == None and ch[-1]["level"] == GENERIC:
-                continue
-            if [x for x in ch if x.get("made", False)]:
-                known = True
-        if skip or not known:
-            continue
-        for c2 in st["key_reads"]:
-            if _cell_root(c2)["id"] == r["id"]:
-                if c2["how"][0] == "get":
-                    warn(st, c2["at"], "the dict has no entry '" + c2["how"][1] + "' (nothing stores it): .get() always gives the default")
-                else:
-                    report(st, c2["at"], "the dict has no entry '" + c2["how"][1] + "': nothing stores it (a typo of the key?)")
-
-def dict_field(st, d, name, level, ctx, value = None, read = None):
+def dict_field(st, d, name, level, ctx, value = None):
     """The type of entry `name` (a string key written out) of d, a dict
     used as a record. One it isn't known to have yet is added to its row:
     of type `value` if given (it is being assigned), else of what the
@@ -2543,8 +2294,6 @@ def dict_field(st, d, name, level, ctx, value = None, read = None):
         if it["k"] == "f":
             l = resolve_label(it["label"])
             if l["k"] == "lit" and l["name"] == name:
-                if value != None:
-                    _give(it.get("cell"))
                 return it["type"], False
         elif it["k"] == "var" and not it["rigid"]:
             tail = it
@@ -2562,15 +2311,7 @@ def dict_field(st, d, name, level, ctx, value = None, read = None):
             sv = _last_soft(d["args"][1])
             if sv != None:
                 soften(st, sv, vt, vt, ctx)
-    nf = field(lit(name), t, ctx)
-    rest = new_var(st, "row", tail["level"])
-    pass_on(tail, rest)
-    if tail.get("dyn", False):
-        pass
-    elif value == None and read != None:
-        nf["cell"] = key_cell(st, ctx, (read, name))
-        _add_rest(nf["cell"], rest)
-    bind(st, tail, row([nf, rest]), ctx)
+    bind(st, tail, row([field(lit(name), t, ctx), new_var(st, "row", tail["level"])]), ctx)
     return t, True
 
 def ground(t):
@@ -2633,14 +2374,9 @@ def _copy_flows(st, t, level, memo, ctx):
         items = []
         for it in flatten(t["row"]):
             if it["k"] == "f":
-                items.append(copy_cell(it, field(it["label"], _copy_flows(st, it["type"], level, memo, ctx), it.get("at"))))
-            elif it["k"] == "var" and not it["rigid"]:
-                nv = new_var(st, "row", level)
-                pass_on(it, nv)
-                _add_from(nv, {it["id"]: it})
-                items.append(nv)
+                items.append(field(it["label"], _copy_flows(st, it["type"], level, memo, ctx), it.get("at")))
             else:
-                items.append(it)
+                items.append(new_var(st, "row", level) if it["k"] == "var" and not it["rigid"] else it)
         return rec(row(items), t["at"])
     return t
 
@@ -2980,7 +2716,6 @@ def _inst(st, t, level, memo):
         v["name"] = t["name"]
         if t.get("soft", False):
             v["soft"] = True
-        pass_on(t, v)
         memo[t["id"]] = v
         for p in t["preds"]:
             q = dict(p)
@@ -3015,7 +2750,7 @@ def _inst(st, t, level, memo):
         items = []
         for it in flatten(t["row"]):
             if it["k"] == "f":
-                items.append(copy_cell(it, field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at"))))
+                items.append(field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at")))
             else:
                 items.append(_inst(st, it, level, memo))
         return rec(row(items), t["at"])

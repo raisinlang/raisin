@@ -1,8 +1,5 @@
 # Types inferred from lax_any.rey by raisin's type checker (typecheck/main.rey).
 # Rewritten by every check: put annotations in lax_any.reytx instead.
-# tests/types/lax_any.rey:43:46: warning: the dict has no entry 'b' (nothing stores it): .get() always gives the default
-#    43 |     n = {"kind": "x", "name": {"a": "b"}.get("b")}
-#       |                                              ^
 
 def copy(x: Any | None) -> Any | None:
     t: str
