@@ -162,7 +162,7 @@ and Y more tightly than Z, that does **not** mean that X binds more tightly Z.
 
 These are the relative precedence rules, transitive only within each line:
 <table>
-<tr><th style="border:hidden;"></th><th style="border:hidden;">tighest binding</th><th style="border:hidden;"></th><th style="border:hidden;"></th><th style="border:hidden;"></th><th style="border:hidden;">loosest binding</th></tr>
+<tr><th></th><th>tighest binding</th><th></th><th></th><th></th><th>loosest binding</th></tr>
 <tr><td>1.</td><td colspan=2><code>not</code></td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
 <tr><td>2.</td><td colspan=2>comparison operators</td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
 <tr><td>3.</td><td colspan=2>prefix <code>-</code></td><td><code>*</code> <code>/</code> <code>//</code> <code>%</code></td><td><code>+</code> <code>-</code></td><td>comparison operators</td></tr>
