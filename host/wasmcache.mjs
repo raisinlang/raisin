@@ -259,22 +259,12 @@ export function compileStar(src, flags = [], compilerBytes = null) {
 }
 
 /**
- * serve/serve.rey as a browser runs it (host/serve_web.mjs): its Wasm,
- * compiled with serve/browser.rey after it, which defines bin/raisinserve's
- * builtins, and a last line handing the host its entry point (with --test:
- * test_catch). The source is serve/browser.serve.rey (made here; rewritten
- * only when it changes, so the cache holds).
+ * The Wasm of serve/main.rey (serve/serve.rey and serve/grpc.rey, called
+ * by name: serve/host.rey's entry), which bin/raisinserve runs
+ * (host/serve_node.mjs), and a browser (host/serve_web.mjs). In raisin's
+ * own dialect, with --test for test_catch, which hands the host the entry.
  */
+export const SERVE_FLAGS = ["--test", "--recursion"];
 export function compileServe() {
-  const src = join(ROOT, "serve", "browser.serve.rey");
-  // (serve.rey first: its line numbers are the file's, in tracebacks)
-  const text = readFileSync(join(ROOT, "serve", "serve.rey"), "utf8") + "\n" +
-    readFileSync(join(ROOT, "serve", "browser.rey"), "utf8") + "\n" +
-    "test_catch(entry(start, handle, tick))\n";
-  let old = null;
-  try {
-    old = readFileSync(src, "utf8");
-  } catch {}
-  if (old !== text) writeFileSync(src, text);
-  return compileStar(src, ["--test", ...TOOL_FLAGS]);
+  return compileStar(join(ROOT, "serve", "main.rey"), SERVE_FLAGS);
 }

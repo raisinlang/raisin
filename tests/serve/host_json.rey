@@ -1,7 +1,6 @@
-# option:starlarkcompat
-# serve/browser.rey's json: must print tests/serve/browser_json.out, which is what
+# serve/host.rey's json: must print tests/serve/host_json.out, which is what
 # starlark-go's lib/json prints (tests/serve_web.mjs runs it)
-load("../../serve/browser.rey", "json_decode", "json_encode")
+load("../../serve/host.rey", "json_decode", "json_encode")
 
 def main():
     print(json_encode(None))
@@ -18,4 +17,4 @@ def main():
     for t in ['{"a": [1, 2.5, -1e3, true, null, "x\\u00e9\\ud83d\\ude00\\n"]}', ' [ ] ', '{}', '"\\/"', '12', 'bad', '[1,]', '{"a" 1}']:
         print(repr(json_decode(t, default = "DEFAULT")))
 
-main()
+_done = main()

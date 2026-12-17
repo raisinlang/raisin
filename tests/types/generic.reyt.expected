@@ -4,12 +4,12 @@
 def size[X: Sized & NotNone](x: X) -> int
 def elements[T: Iterable[U], U](x: T) -> list[U]
 def has[T: Container[U] & Contagious, U: Contagious](c: T, x: U) -> bool
-def at[T: GetItem[U, V], U, V](c: T, i: U) -> V | None
+def at[T: GetItem[U, V], U, V](c: T, i: U) -> V
 def put[T: SetItem[U, V], U, V](c: T, i: U, v: V) -> None
 def add[T: Add[U, V], U, V](a: T, b: U) -> V
 def biggest[T: Ordered & NoneFree](a: T, b: T) -> T
 def middle[T: Sliceable[U], U](x: T) -> U
-def drain[T: NotNone & HasAttr["pop", () -> U], U](x: T) -> U | None
+def drain[T: NotNone & HasAttr["pop", () -> U], U](x: T) -> U
 def negate[T: (int, float)](x: T) -> T
 def copied[T: Updates[U, V], U: Hashable, V](x: T) -> dict[U, V]
 n1: int
@@ -21,9 +21,9 @@ e3: list[int]
 h1: bool
 h2: bool
 h3: bool
-a1: float | None
-a2: str | None
-a3: str | None
+a1: float
+a2: str
+a3: str
 p1: None
 p2: None
 s1: int
@@ -36,8 +36,8 @@ b1: int
 b2: str
 m1: list[int]
 m2: str
-d1: int | None
-d2: str | None
+d1: int
+d2: str
 g1: int
 g2: float
 c1: dict[str, int]

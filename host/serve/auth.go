@@ -15,8 +15,6 @@ import (
 	"os"
 	"strconv"
 	"strings"
-
-	"go.starlark.net/starlark"
 )
 
 const pbkdf2Iterations = 200000
@@ -25,41 +23,33 @@ var b64 = base64.RawURLEncoding
 
 // hash_password(password): "pbkdf2_sha256$<iterations>$<salt>$<hash>",
 // with a random salt.
-func hashPassword(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var pw string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &pw); err != nil {
-		return nil, err
-	}
+func hashPassword(pw string) (string, error) {
 	salt := make([]byte, 16)
 	rand.Read(salt)
 	key, err := pbkdf2.Key(sha256.New, pw, salt, pbkdf2Iterations, 32)
 	if err != nil {
-		return nil, err
+		return "", err
 	}
-	return starlark.String(fmt.Sprintf("pbkdf2_sha256$%d$%s$%s", pbkdf2Iterations, b64.EncodeToString(salt), b64.EncodeToString(key))), nil
+	return fmt.Sprintf("pbkdf2_sha256$%d$%s$%s", pbkdf2Iterations, b64.EncodeToString(salt), b64.EncodeToString(key)), nil
 }
 
 // check_password(password, hash): does password have that hash?
-func checkPassword(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var pw, encoded string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &pw, &encoded); err != nil {
-		return nil, err
-	}
+func checkPassword(pw, encoded string) bool {
 	parts := strings.Split(encoded, "$")
 	if len(parts) != 4 || parts[0] != "pbkdf2_sha256" {
-		return starlark.False, nil
+		return false
 	}
 	n, err1 := strconv.Atoi(parts[1])
 	salt, err2 := b64.DecodeString(parts[2])
 	want, err3 := b64.DecodeString(parts[3])
 	if err1 != nil || err2 != nil || err3 != nil || n < 1 || n > 10000000 {
-		return starlark.False, nil
+		return false
 	}
 	key, err := pbkdf2.Key(sha256.New, pw, salt, n, len(want))
 	if err != nil {
-		return starlark.False, nil
+		return false
 	}
-	return starlark.Bool(subtle.ConstantTimeCompare(key, want) == 1), nil
+	return subtle.ConstantTimeCompare(key, want) == 1
 }
 
 // signer signs text with a secret key (HMAC-SHA256).
@@ -95,24 +85,16 @@ func (s *signer) mac(text string) string {
 }
 
 // sign(text): text and its signature, for a cookie.
-func (s *signer) sign(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var text string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &text); err != nil {
-		return nil, err
-	}
-	return starlark.String(b64.EncodeToString([]byte(text)) + "." + s.mac(text)), nil
+func (s *signer) sign(text string) string {
+	return b64.EncodeToString([]byte(text)) + "." + s.mac(text)
 }
 
-// unsign(token): the text sign made token of, or None if it didn't.
-func (s *signer) unsign(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var token string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &token); err != nil {
-		return nil, err
-	}
+// unsign(token): the text sign made token of, and whether it did.
+func (s *signer) unsign(token string) (string, bool) {
 	enc, sig, ok := strings.Cut(token, ".")
 	text, err := b64.DecodeString(enc)
 	if !ok || err != nil || !hmac.Equal([]byte(sig), []byte(s.mac(string(text)))) {
-		return starlark.None, nil
+		return "", false
 	}
-	return starlark.String(text), nil
+	return string(text), true
 }

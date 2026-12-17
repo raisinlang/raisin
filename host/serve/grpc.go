@@ -9,6 +9,7 @@ package main
 
 import (
 	"context"
+	"encoding/json"
 	"fmt"
 	"math"
 	"os"
@@ -18,7 +19,6 @@ import (
 	"sync"
 	"time"
 
-	"go.starlark.net/starlark"
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
@@ -91,8 +91,8 @@ func methods(files *protoregistry.Files) []*method {
 // sender didn't give (top: the message is a request's or reply's, not one
 // inside it). (A member's key is its relation's name + "_id": a message's
 // id is a field like any other.)
-func fields(m protoreflect.Message, top bool) starlark.Tuple {
-	var out starlark.Tuple
+func fields(m protoreflect.Message, top bool) [][2]string {
+	out := [][2]string{}
 	fds := m.Descriptor().Fields()
 	for i := 0; i < fds.Len(); i++ {
 		fd := fds.Get(i)
@@ -103,7 +103,7 @@ func fields(m protoreflect.Message, top bool) starlark.Tuple {
 		if top && fd.Name() == "id" && !m.Has(fd) {
 			continue
 		}
-		out = append(out, starlark.Tuple{starlark.String(fd.Name()), starlark.String(source(fd, m.Get(fd)))})
+		out = append(out, [2]string{string(fd.Name()), source(fd, m.Get(fd))})
 	}
 	return out
 }
@@ -111,8 +111,7 @@ func fields(m protoreflect.Message, top bool) starlark.Tuple {
 func structSource(m protoreflect.Message) string {
 	var parts []string
 	for _, f := range fields(m, false) {
-		t := f.(starlark.Tuple)
-		parts = append(parts, fmt.Sprintf("%s = %s", t[0].(starlark.String).GoString(), t[1].(starlark.String).GoString()))
+		parts = append(parts, fmt.Sprintf("%s = %s", f[0], f[1]))
 	}
 	return "struct(" + strings.Join(parts, ", ") + ")"
 }
@@ -184,50 +183,69 @@ func source1(fd protoreflect.FieldDescriptor, v protoreflect.Value) string {
 // message is a value of the program (as serve.rey reads one: a struct is
 // a dict) as a message of type desc: the struct's fields named like the
 // message's; others (its key, references) are left out, and so are None.
-func toMessage(desc protoreflect.MessageDescriptor, v starlark.Value) (*dynamicpb.Message, error) {
+//
+// Values are as JSON gives them (serve/host.rey's json_encode): a dict is
+// a map, a list or tuple a slice, a number a json.Number (an int's
+// without "." or exponent).
+func toMessage(desc protoreflect.MessageDescriptor, v any) (*dynamicpb.Message, error) {
 	m := dynamicpb.NewMessage(desc)
-	d, ok := v.(*starlark.Dict)
+	d, ok := v.(map[string]any)
 	if !ok {
-		if s, ok := v.(starlark.String); ok {
-			return nil, fmt.Errorf("%s: not made of literals and structs: %s", desc.FullName(), s.GoString())
+		if s, ok := v.(string); ok {
+			return nil, fmt.Errorf("%s: not made of literals and structs: %s", desc.FullName(), strconv.Quote(s))
 		}
-		return nil, fmt.Errorf("%s: want a struct, got %s", desc.FullName(), v.Type())
+		return nil, fmt.Errorf("%s: want a struct, got %s", desc.FullName(), typeName(v))
 	}
-	for _, item := range d.Items() {
-		name, _ := starlark.AsString(item[0])
+	names := make([]string, 0, len(d))
+	for name := range d {
+		names = append(names, name)
+	}
+	sort.Strings(names)
+	for _, name := range names {
 		fd := desc.Fields().ByName(protoreflect.Name(name))
-		if fd == nil || item[1] == starlark.None {
+		if fd == nil || d[name] == nil {
 			continue
 		}
-		if err := setField(m, fd, item[1]); err != nil {
+		if err := setField(m, fd, d[name]); err != nil {
 			return nil, fmt.Errorf("%s.%s: %v", desc.FullName(), name, err)
 		}
 	}
 	return m, nil
 }
 
-func elements(v starlark.Value) ([]starlark.Value, bool) {
-	it, ok := v.(starlark.Iterable)
-	if !ok {
-		return nil, false
+// typeName is v's type, as the program names it.
+func typeName(v any) string {
+	switch x := v.(type) {
+	case nil:
+		return "NoneType"
+	case bool:
+		return "bool"
+	case string:
+		return "string"
+	case json.Number:
+		if isInt(x) {
+			return "int"
+		}
+		return "float"
+	case []any:
+		return "list"
+	case map[string]any:
+		return "dict"
 	}
-	if _, isDict := v.(*starlark.Dict); isDict {
-		return nil, false
-	}
-	var out []starlark.Value
-	iter := it.Iterate()
-	defer iter.Done()
-	var x starlark.Value
-	for iter.Next(&x) {
-		out = append(out, x)
-	}
-	return out, true
+	return fmt.Sprintf("%T", v)
 }
 
-func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v starlark.Value) error {
+func isInt(n json.Number) bool { return !strings.ContainsAny(string(n), ".eE") }
+
+func elements(v any) ([]any, bool) {
+	l, ok := v.([]any)
+	return l, ok
+}
+
+func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v any) error {
 	if fd.IsMap() {
 		mp := m.Mutable(fd).Map()
-		add := func(k, x starlark.Value) error {
+		add := func(k, x any) error {
 			kv, err := value(fd.MapKey(), k)
 			if err != nil {
 				return fmt.Errorf("key: %v", err)
@@ -239,9 +257,16 @@ func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v starlark.
 			mp.Set(kv.MapKey(), xv)
 			return nil
 		}
-		if d, ok := v.(*starlark.Dict); ok {
-			for _, item := range d.Items() {
-				if err := add(item[0], item[1]); err != nil {
+		if d, ok := v.(map[string]any); ok {
+			// (JSON's keys are strings: an int key is its digits)
+			for k, x := range d {
+				var key any = k
+				if mk := fd.MapKey().Kind(); mk != protoreflect.StringKind && mk != protoreflect.BoolKind {
+					key = json.Number(k)
+				} else if mk == protoreflect.BoolKind {
+					key = k == "true" || k == "True"
+				}
+				if err := add(key, x); err != nil {
 					return err
 				}
 			}
@@ -249,14 +274,15 @@ func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v starlark.
 		}
 		es, ok := elements(v)
 		if !ok {
-			return fmt.Errorf("want a dict or a list of struct(key, value), got %s", v.Type())
+			return fmt.Errorf("want a dict or a list of struct(key, value), got %s", typeName(v))
 		}
 		for _, e := range es {
-			d, ok := e.(*starlark.Dict)
-			k, kok := dictGet(d, "key")
-			x, xok := dictGet(d, "value")
+			d, ok := e.(map[string]any)
+			k, kok := d["key"]
+			x, xok := d["value"]
 			if !ok || !kok || !xok {
-				return fmt.Errorf("want struct(key = ..., value = ...), got %s", e.String())
+				data, _ := json.Marshal(e)
+				return fmt.Errorf("want struct(key = ..., value = ...), got %s", data)
 			}
 			if err := add(k, x); err != nil {
 				return err
@@ -267,7 +293,7 @@ func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v starlark.
 	if fd.IsList() {
 		es, ok := elements(v)
 		if !ok {
-			return fmt.Errorf("want a list, got %s", v.Type())
+			return fmt.Errorf("want a list, got %s", typeName(v))
 		}
 		l := m.Mutable(fd).List()
 		for i, e := range es {
@@ -287,57 +313,48 @@ func setField(m *dynamicpb.Message, fd protoreflect.FieldDescriptor, v starlark.
 	return nil
 }
 
-func dictGet(d *starlark.Dict, k string) (starlark.Value, bool) {
-	if d == nil {
-		return nil, false
-	}
-	v, found, _ := d.Get(starlark.String(k))
-	return v, found
-}
-
 // value is v as one value of field fd.
-func value(fd protoreflect.FieldDescriptor, v starlark.Value) (protoreflect.Value, error) {
+func value(fd protoreflect.FieldDescriptor, v any) (protoreflect.Value, error) {
 	bad := func() (protoreflect.Value, error) {
-		return protoreflect.Value{}, fmt.Errorf("want %s, got %s", fd.Kind(), v.Type())
+		return protoreflect.Value{}, fmt.Errorf("want %s, got %s", fd.Kind(), typeName(v))
 	}
+	num, isNum := v.(json.Number)
+	intOK := isNum && isInt(num)
+	str, isStr := v.(string)
 	switch fd.Kind() {
 	case protoreflect.BoolKind:
-		b, ok := v.(starlark.Bool)
+		b, ok := v.(bool)
 		if !ok {
 			return bad()
 		}
-		return protoreflect.ValueOfBool(bool(b)), nil
+		return protoreflect.ValueOfBool(b), nil
 	case protoreflect.Int32Kind, protoreflect.Sint32Kind, protoreflect.Sfixed32Kind:
-		i, ok := v.(starlark.Int)
-		n, exact := i.Int64()
-		if !ok || !exact || n < math.MinInt32 || n > math.MaxInt32 {
+		n, err := strconv.ParseInt(string(num), 10, 32)
+		if !intOK || err != nil {
 			return bad()
 		}
 		return protoreflect.ValueOfInt32(int32(n)), nil
 	case protoreflect.Int64Kind, protoreflect.Sint64Kind, protoreflect.Sfixed64Kind:
-		i, ok := v.(starlark.Int)
-		n, exact := i.Int64()
-		if !ok || !exact {
+		n, err := strconv.ParseInt(string(num), 10, 64)
+		if !intOK || err != nil {
 			return bad()
 		}
 		return protoreflect.ValueOfInt64(n), nil
 	case protoreflect.Uint32Kind, protoreflect.Fixed32Kind:
-		i, ok := v.(starlark.Int)
-		n, exact := i.Uint64()
-		if !ok || !exact || n > math.MaxUint32 {
+		n, err := strconv.ParseUint(string(num), 10, 32)
+		if !intOK || err != nil {
 			return bad()
 		}
 		return protoreflect.ValueOfUint32(uint32(n)), nil
 	case protoreflect.Uint64Kind, protoreflect.Fixed64Kind:
-		i, ok := v.(starlark.Int)
-		n, exact := i.Uint64()
-		if !ok || !exact {
+		n, err := strconv.ParseUint(string(num), 10, 64)
+		if !intOK || err != nil {
 			return bad()
 		}
 		return protoreflect.ValueOfUint64(n), nil
 	case protoreflect.FloatKind, protoreflect.DoubleKind:
-		f, ok := starlark.AsFloat(v)
-		if !ok {
+		f, err := num.Float64()
+		if !isNum || err != nil {
 			return bad()
 		}
 		if fd.Kind() == protoreflect.FloatKind {
@@ -345,28 +362,25 @@ func value(fd protoreflect.FieldDescriptor, v starlark.Value) (protoreflect.Valu
 		}
 		return protoreflect.ValueOfFloat64(f), nil
 	case protoreflect.StringKind:
-		s, ok := starlark.AsString(v)
-		if !ok {
+		if !isStr {
 			return bad()
 		}
-		return protoreflect.ValueOfString(s), nil
+		return protoreflect.ValueOfString(str), nil
 	case protoreflect.BytesKind:
-		s, ok := starlark.AsString(v)
-		if !ok {
+		if !isStr {
 			return bad()
 		}
-		return protoreflect.ValueOfBytes([]byte(s)), nil
+		return protoreflect.ValueOfBytes([]byte(str)), nil
 	case protoreflect.EnumKind:
-		if s, ok := starlark.AsString(v); ok {
-			ev := fd.Enum().Values().ByName(protoreflect.Name(s))
+		if isStr {
+			ev := fd.Enum().Values().ByName(protoreflect.Name(str))
 			if ev == nil {
-				return protoreflect.Value{}, fmt.Errorf("no value %s in enum %s", s, fd.Enum().FullName())
+				return protoreflect.Value{}, fmt.Errorf("no value %s in enum %s", str, fd.Enum().FullName())
 			}
 			return protoreflect.ValueOfEnum(ev.Number()), nil
 		}
-		i, ok := v.(starlark.Int)
-		n, exact := i.Int64()
-		if !ok || !exact || n < math.MinInt32 || n > math.MaxInt32 {
+		n, err := strconv.ParseInt(string(num), 10, 32)
+		if !intOK || err != nil {
 			return bad()
 		}
 		return protoreflect.ValueOfEnum(protoreflect.EnumNumber(n)), nil
@@ -390,9 +404,7 @@ type answer struct {
 // grpcHost runs serve/grpc.rey's side: it is called under the lock
 // (*mu) that serves the program one update at a time.
 type grpcHost struct {
-	thread  *starlark.Thread
-	module  starlark.StringDict
-	server  starlark.Value // serve.rey's state
+	sv      *serveRey  // serve.rey (and grpc.rey), whose state is the server's
 	mu      *sync.Mutex
 	byName  map[string]*method // the methods served and called, by name
 	served  map[string]*method // the methods served, by path
@@ -402,11 +414,18 @@ type grpcHost struct {
 	timeout time.Duration
 }
 
-func (g *grpcHost) call(fn string, args ...starlark.Value) (starlark.Value, error) {
-	return starlark.Call(g.thread, g.module[fn], starlark.Tuple(args), nil)
+// call calls grpc.rey's function fn (serve/main.rey's "grpc." + fn), which
+// is given the server's state first.
+func (g *grpcHost) call(fn string, args ...any) (any, error) {
+	v, _, err := g.sv.call("grpc."+fn, args...)
+	return v, err
 }
 
-func waitKey(name string, id starlark.Value) string { return name + "\x00" + id.String() }
+// waitKey: a request's, by its method's name and its id (JSON).
+func waitKey(name string, id any) string {
+	data, _ := json.Marshal(id)
+	return name + "\x00" + string(data)
+}
 
 // codeName is c as gRPC's documents write it: DEADLINE_EXCEEDED.
 func codeName(c codes.Code) string {
@@ -435,25 +454,24 @@ func codeOf(name string) codes.Code {
 // after): answers to the requests waiting, and new calls, which it starts.
 // Under the lock.
 func (g *grpcHost) after() {
-	res, err := g.call("after", g.server)
+	res, err := g.call("after")
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", message(err))
+		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
 		return
 	}
-	d := res.(*starlark.Dict)
-	ready, _ := dictGet(d, "ready")
-	for _, r := range listOf(ready) {
-		t := r.(starlark.Tuple)
-		name, _ := starlark.AsString(t[0])
+	d, _ := res.(map[string]any)
+	for _, r := range listOf(d["ready"]) {
+		t := listOf(r) // (method, id, value, error)
+		name, _ := t[0].(string)
 		ch := g.waiting[waitKey(name, t[1])]
 		if ch == nil {
 			continue
 		}
 		delete(g.waiting, waitKey(name, t[1]))
 		var a answer
-		if e, ok := t[3].(starlark.Tuple); ok {
-			c, _ := starlark.AsString(e[0])
-			msg, _ := starlark.AsString(e[1])
+		if e := listOf(t[3]); e != nil {
+			c, _ := e[0].(string)
+			msg, _ := e[1].(string)
 			a.err = status.Error(codeOf(c), msg)
 		} else if m, err := toMessage(g.byName[name].output, t[2]); err != nil {
 			a.err = status.Error(codes.Internal, err.Error())
@@ -462,27 +480,26 @@ func (g *grpcHost) after() {
 		}
 		ch <- a
 	}
-	calls, _ := dictGet(d, "calls")
-	for _, c := range listOf(calls) {
-		t := c.(starlark.Tuple)
-		name, _ := starlark.AsString(t[0])
+	for _, c := range listOf(d["calls"]) {
+		t := listOf(c) // (method, id, value)
+		name, _ := t[0].(string)
 		go g.invoke(g.byName[name], t[1], t[2])
 	}
 }
 
-func listOf(v starlark.Value) []starlark.Value {
+func listOf(v any) []any {
 	es, _ := elements(v)
 	return es
 }
 
 // invoke makes a call of m (id: the call's id in the program; v: its
 // value) and gives the program the answer.
-func (g *grpcHost) invoke(m *method, id, v starlark.Value) {
-	var fieldsOut starlark.Value = starlark.Tuple{}
-	var failure starlark.Value = starlark.None
+func (g *grpcHost) invoke(m *method, id, v any) {
+	fieldsOut := [][2]string{}
+	var failure any // (code, message), if it failed
 	fail := func(err error) {
 		s := status.Convert(err)
-		failure = starlark.Tuple{starlark.String(codeName(s.Code())), starlark.String(s.Message())}
+		failure = []string{codeName(s.Code()), s.Message()}
 	}
 	if req, err := toMessage(m.input, v); err != nil {
 		fail(status.Error(codes.InvalidArgument, err.Error()))
@@ -508,15 +525,10 @@ func (g *grpcHost) invoke(m *method, id, v starlark.Value) {
 	}
 	g.mu.Lock()
 	defer g.mu.Unlock()
-	if _, err := g.call("reply", g.server, starlark.String(m.name), id, starlark.NewList(tupleItems(fieldsOut)), failure, v); err != nil {
-		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", message(err))
+	if _, err := g.call("reply", m.name, id, fieldsOut, failure, v); err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
 	}
 	g.after()
-}
-
-func tupleItems(v starlark.Value) []starlark.Value {
-	t, _ := v.(starlark.Tuple)
-	return []starlark.Value(t)
 }
 
 func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
@@ -555,12 +567,12 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, 1)
 	g.mu.Lock()
-	res, err := g.call("request", g.server, starlark.String(m.name), starlark.NewList(tupleItems(fields(req, true))))
-	var id starlark.Value
+	res, err := g.call("request", m.name, fields(req, true))
+	var id any
 	if err == nil {
-		if e, ok := res.(starlark.Tuple); ok {
-			c, _ := starlark.AsString(e[0])
-			msg, _ := starlark.AsString(e[1])
+		if e := listOf(res); e != nil { // (code, message): refused
+			c, _ := e[0].(string)
+			msg, _ := e[1].(string)
 			err = status.Error(codeOf(c), msg)
 		} else {
 			id = res
@@ -568,7 +580,7 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			g.after()
 		}
 	} else {
-		err = status.Error(codes.Internal, message(err))
+		err = status.Error(codes.Internal, err.Error())
 	}
 	g.mu.Unlock()
 	if err != nil {
@@ -589,9 +601,10 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	case <-ctx.Done():
 		g.mu.Lock()
 		delete(g.waiting, waitKey(m.name, id))
-		g.call("forget", g.server, starlark.String(m.name), id)
+		g.call("forget", m.name, id)
 		g.mu.Unlock()
-		return status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, id.String())
+		idText, _ := json.Marshal(id)
+		return status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, idText)
 	}
 }
 

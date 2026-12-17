@@ -124,7 +124,7 @@ TOKEN_NAMES = {
 
 def token_name(kind):
     n = TOKEN_NAMES.get(kind)
-    if n != None:
+    if type(n) != "NoneType":
         return n
     if kind[0] >= "a" and kind[0] <= "z":
         return kind  # a keyword (or "not in")
@@ -340,7 +340,7 @@ def parse_on_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    if n.get("spread") != None and n.get("cond") != None:
+    if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
         fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
     p["reactive_value"] = n["name"]
     n["value"] = parse_expr(p, False)
@@ -402,7 +402,7 @@ def parse_guarded_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    if n.get("spread") != None:
+    if type(n.get("spread")) != "NoneType":
         fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
     p["reactive_value"] = n["name"]
     n["value"] = parse_expr(p, False)
@@ -494,7 +494,7 @@ def parse_struct_block(p, t, relation = False, top = False):
             if tok(p) != "eof":
                 consume(p, "newline")
         arg = {"name": ft["val"], "star": "", "value": value, "pos": pos(ft)}
-        if triggers != None:
+        if type(triggers) != "NoneType":
             arg["on"] = triggers
         if idfield:
             arg["idfield"] = True
@@ -872,7 +872,7 @@ def parse_primary_with_suffix(p):
                 consume(p, ")")
                 if x["kind"] == "name" and ITERATING.get(x["id"], False):
                     for a in n["args"]:
-                        if a["name"] == None and a["star"] == "":
+                        if type(a["name"]) == "NoneType" and a["star"] == "":
                             _iterated(a["value"])
             x = n
         else:

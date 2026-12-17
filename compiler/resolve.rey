@@ -53,7 +53,7 @@ def free_names(e, bound, out):
     """Append to out the name nodes of expression e that it doesn't bind
     itself (as a comprehension variable or a lambda's parameter) and that
     aren't in bound (name -> True), in source order."""
-    if e == None:
+    if type(e) == "NoneType":
         return
     k = e["kind"]
     if k == "name":
@@ -89,7 +89,7 @@ def free_names(e, bound, out):
         inner = dict(bound)
         for p in e["params"]:
             free_names(p["default"], bound, out)  # evaluated where the lambda is
-            if p["name"] != None:
+            if type(p["name"]) != "NoneType":
                 inner[p["name"]] = True
         free_names(e["body"], inner, out)
     elif k == "comp":
@@ -174,16 +174,16 @@ def resolve_fields(stmts, is_builtin):
             _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
             # (and in a relation's condition, `a x on t if f == t.f:`, a
             # name that is a field of its block is x.f, the member's)
-            if s.get("cond") != None:
+            if type(s.get("cond")) != "NoneType":
                 top = {a["name"]: ([s["name"], a["name"]], a["value"].get("block", False))
-                       for a in s["value"]["args"] if a["name"] != None and a["name"] not in ("del", "new")}
+                       for a in s["value"]["args"] if type(a["name"]) != "NoneType" and a["name"] not in ("del", "new")}
                 _fields_expr(s["cond"], [top], what, is_builtin, True, errors)
     return errors
 
 def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
     here = {}
     for a in v["args"]:
-        if a["name"] != None and a["name"] != "del" and not (relation and a["name"] == "new" and len(path) == 1):
+        if type(a["name"]) != "NoneType" and a["name"] != "del" and not (relation and a["name"] == "new" and len(path) == 1):
             here[a["name"]] = (path + [a["name"]], a["value"].get("block", False))
     scopes = [here] + scopes
     for a in v["args"]:
@@ -220,10 +220,10 @@ def _fields_expr(e, scopes, what, is_builtin, relation, errors):
             if n in sc:
                 found = sc[n]
                 break
-        if found == None:
+        if type(found) == "NoneType":
             continue
         target, is_block = found
-        if what.get(n) != None or is_builtin(n):
+        if type(what.get(n)) != "NoneType" or is_builtin(n):
             continue  # (it means that)
         if u.get("%dotbase", False) and relation and not is_block:
             continue  # (f.attr: may be an implicit relation f)
@@ -258,21 +258,21 @@ def new_scope(kind, parent):
     return {"kind": kind, "parent": parent, "bindings": {}, "free": [], "free_index": {}, "wasm": {}}
 
 def bind(sc, name, is_param):
-    if sc["bindings"].get(name) == None:
+    if type(sc["bindings"].get(name)) == "NoneType":
         sc["bindings"][name] = {"cell": False, "param": is_param}
 
 def resolve_ref(sc, name):
     crossed = []  # function scopes between the use and the binding
     s = sc
     for _ in range(100000):
-        if s == None or s["kind"] == "module":
+        if type(s) == "NoneType" or s["kind"] == "module":
             break
         b = s["bindings"].get(name)
-        if b != None:
+        if type(b) != "NoneType":
             if crossed:
                 b["cell"] = True
                 for f in crossed:
-                    if f["free_index"].get(name) == None:
+                    if type(f["free_index"].get(name)) == "NoneType":
                         f["free_index"][name] = len(f["free"])
                         f["free"].append(name)
             return
@@ -319,12 +319,12 @@ def bind_top(sc, name, posn, kind):
         return
     prev = sc["first"].get(name)
     if kind == "local":
-        if prev != None and prev[0] == "local":
+        if type(prev) != "NoneType" and prev[0] == "local":
             rerr(sc, posn, "cannot reassign top-level " + name)
-        if prev == None:
+        if type(prev) == "NoneType":
             sc["first"][name] = (kind, posn)
         return
-    if prev != None:
+    if type(prev) != "NoneType":
         rerr(sc, posn, "cannot reassign " + prev[0] + " " + name + " declared at " +
              sc["file"] + ":" + str(prev[1][0]) + ":" + str(prev[1][1]))
     sc["first"][name] = (kind, posn)
@@ -337,7 +337,7 @@ def check_control(sc, s, what):
 
 def module_of(sc):
     for _ in range(100000):
-        if sc["parent"] == None:
+        if type(sc["parent"]) == "NoneType":
             break
         sc = sc["parent"]
     return sc
@@ -348,7 +348,7 @@ def runs_at_top(sc):
     for _ in range(100000):
         if sc["kind"] == "function":
             return False
-        if sc["parent"] == None:
+        if type(sc["parent"]) == "NoneType":
             return True
         sc = sc["parent"]
     return True
@@ -361,7 +361,7 @@ def see(sc, name):
 def rerr(sc, posn, msg):
     """A static error at posn, as the compiler reports them."""
     for _ in range(100000):
-        if sc["parent"] == None:
+        if type(sc["parent"]) == "NoneType":
             break
         sc = sc["parent"]
     fail(sc["file"] + ":" + str(posn[0]) + ":" + str(posn[1]) + ": " + msg)
@@ -383,7 +383,7 @@ def check_call_args(sc, e):
             elif seen_varargs:
                 rerr(sc, a["pos"], "multiple *args not allowed")
             seen_varargs = True
-        elif a["name"] != None:
+        elif type(a["name"]) != "NoneType":
             if seen_kwargs:
                 rerr(sc, a["pos"], "keyword argument may not follow **kwargs")
             elif seen_varargs:
@@ -438,7 +438,7 @@ def walk_stmt(s, sc):
         walk_expr(s["test"], sc)
         walk_stmts(s["body"], sc)
     elif k == "return":
-        if s["value"] != None:
+        if type(s["value"]) != "NoneType":
             walk_expr(s["value"], sc)
 
 # starlark-go's names for expressions that can't be assigned to
@@ -500,29 +500,29 @@ def check_params(sc, params):
     kwonly = 0
     for p in params:
         if p["star"] == "*":
-            if starstar != None:
+            if type(starstar) != "NoneType":
                 rerr(sc, p["pos"], "* parameter may not follow **" + starstar)
-            elif star != None:
+            elif type(star) != "NoneType":
                 rerr(sc, p["pos"], "multiple * parameters not allowed")
             else:
                 star = p
         elif p["star"] == "**":
-            if starstar != None:
+            if type(starstar) != "NoneType":
                 rerr(sc, p["pos"], "multiple ** parameters not allowed")
             starstar = p["name"]
-        elif p["default"] != None:
-            if starstar != None:
+        elif type(p["default"]) != "NoneType":
+            if type(starstar) != "NoneType":
                 rerr(sc, p["eqpos"], "optional parameter may not follow **" + starstar)
-            elif star != None:
+            elif type(star) != "NoneType":
                 kwonly += 1
             if seen.get(p["name"], False):
                 rerr(sc, p["eqpos"], "duplicate parameter: " + p["name"])
             seen[p["name"]] = True
             seen_optional = True
         else:
-            if starstar != None:
+            if type(starstar) != "NoneType":
                 rerr(sc, p["pos"], "required parameter may not follow **" + starstar)
-            elif star != None:
+            elif type(star) != "NoneType":
                 kwonly += 1
             elif seen_optional:
                 rerr(sc, p["pos"], "required parameter may not follow optional")
@@ -530,14 +530,14 @@ def check_params(sc, params):
                 rerr(sc, p["pos"], "duplicate parameter: " + p["name"])
             seen[p["name"]] = True
     # *args and **kwargs are bound last (starlark-go's order of checks)
-    if star != None:
-        if star["name"] != None:
+    if type(star) != "NoneType":
+        if type(star["name"]) != "NoneType":
             if seen.get(star["name"], False):
                 rerr(sc, star["namepos"], "duplicate parameter: " + star["name"])
             seen[star["name"]] = True
         elif kwonly == 0:
             rerr(sc, star["pos"], "bare * must be followed by keyword-only parameters")
-    if starstar != None:
+    if type(starstar) != "NoneType":
         for p in params:
             if p["star"] == "**":
                 if seen.get(starstar, False):
@@ -562,12 +562,12 @@ def walk_target(t, sc):
 
 def walk_function(node, sc, params, body, is_lambda):
     for p in params:
-        if p["default"] != None:
+        if type(p["default"]) != "NoneType":
             walk_expr(p["default"], sc)  # defaults evaluate in the enclosing scope
     fs = new_scope("function", sc)
     check_params(fs, params)
     for p in params:
-        if p["name"] != None:
+        if type(p["name"]) != "NoneType":
             bind(fs, p["name"], True)
     if is_lambda:
         walk_expr(body, fs)
@@ -585,7 +585,7 @@ def walk_expr(e, sc):
         if sc["kind"] == "module" and sc["reassign"] and not sc["seen"].get(e["id"], False):
             e["early"] = sc["order"][:]  # the names a hint may suggest
         elif not module_of(sc)["reassign"] and runs_at_top(sc) and module_of(sc)["loaded"].get(e["id"], False) and \
-             module_of(sc)["first"].get(e["id"]) == None:
+             type(module_of(sc)["first"].get(e["id"])) == "NoneType":
             # a top-level use of a loaded name before its load statement: as
             # starlark-go, "local variable x referenced before assignment"
             # (a load binds in the file block); codegen sees e["preload"]
@@ -618,7 +618,7 @@ def walk_expr(e, sc):
     elif k == "slice":
         walk_expr(e["x"], sc)
         for part in [e["lo"], e["hi"], e["step"]]:
-            if part != None:
+            if type(part) != "NoneType":
                 walk_expr(part, sc)
     elif k == "dot":
         walk_expr(e["x"], sc)

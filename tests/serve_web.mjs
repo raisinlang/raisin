@@ -6,8 +6,8 @@
 // tests/serve/spa.out exactly (but the Set-Cookie values; a restart is a
 // new WebServer on the same store).
 //
-// Also serve/browser.rey's json, which must print as starlark-go's does
-// (tests/serve/browser_json.rey and .out).
+// Also serve/host.rey's json, which must print as starlark-go's does
+// (tests/serve/host_json.rey and .out).
 //
 //   node tests/serve_web.mjs        (prints "serve web: ok (N requests)")
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
@@ -104,14 +104,14 @@ const r = req(`${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0
 out.length = before;
 out.push(`== ${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000 -o /dev/null -w %{http_code}`, "", `${r.status}`, "", "");
 
-// serve/browser.rey's json, as starlark-go's
+// serve/host.rey's json, as starlark-go's
 let json = "";
-const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/browser_json.rey"), TOOL_FLAGS)), {
+const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/host_json.rey"), ["--recursion"])), {
   stdout: (b) => (json += new TextDecoder().decode(b)),
   stderr: (t) => (json += t),
 });
-if (jstatus !== 0 || json !== readFileSync(join(ROOT, "tests/serve/browser_json.out"), "utf8")) {
-  console.log(`serve web: serve/browser.rey's json: MISMATCH (tests/serve/browser_json.out vs):\n${json}`);
+if (jstatus !== 0 || json !== readFileSync(join(ROOT, "tests/serve/host_json.out"), "utf8")) {
+  console.log(`serve web: serve/host.rey's json: MISMATCH (tests/serve/host_json.out vs):\n${json}`);
   process.exitCode = 1;
 }
 

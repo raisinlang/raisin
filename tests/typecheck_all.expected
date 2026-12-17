@@ -11,7 +11,7 @@ compiler/parser.rey: ok
 compiler/recursion.rey: ok
 compiler/resolve.rey: ok
 compiler/spell.rey: ok
-examples/demo.rey: 291 type errors
+examples/demo.rey: 68 type errors
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
 examples/grpc/shop.rey: ok
@@ -33,9 +33,10 @@ lib/unicode_tables.rey: ok
 lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
-serve/browser.rey: ok
-serve/grpc.rey: ok
-serve/serve.rey: ok
+serve/grpc.rey: 545 type errors
+serve/host.rey: ok
+serve/main.rey: 546 type errors
+serve/serve.rey: 525 type errors
 template/template.rey: ok
 template/template_test.rey: ok
 template/testdata/errors/cycle.rey: ok
@@ -879,7 +880,7 @@ tests/extensions/noeffect_err.rey: ok
 tests/extensions/noeffect_err_top.rey: ok
 tests/extensions/noeffect_ok.rey: ok
 tests/extensions/noeffect_starlarkcompat.rey: 1 type error
-tests/extensions/none_basic.rey: 130 type errors
+tests/extensions/none_basic.rey: 129 type errors
 tests/extensions/none_err_is_chain.rey: tests/extensions/none_err_is_chain.rey:3:19: is does not associate with == (use parens)
 tests/extensions/none_err_is_expr.rey: tests/extensions/none_err_is_expr.rey:3:12: is must be followed by None or not None: x is None, x is not None
 tests/extensions/none_err_is_not_value.rey: tests/extensions/none_err_is_not_value.rey:3:16: is must be followed by None or not None: x is None, x is not None
@@ -912,6 +913,7 @@ tests/extensions/none_err_literal_star.rey: 1 type error
 tests/extensions/none_err_literal_unpack.rey: 1 type error
 tests/extensions/none_err_literal_while.rey: 1 type error
 tests/extensions/none_err_provenance.rey: ok
+tests/extensions/none_fail_message.rey: ok
 tests/extensions/none_is.rey: 4 type errors
 tests/extensions/none_is_plain.rey: ok
 tests/extensions/none_nested.rey: 26 type errors
@@ -1117,8 +1119,8 @@ tests/runtime/expect.rey: 10 type errors
 tests/selfhost/frontend_driver.rey: 2 type errors
 tests/selfhost/gen_frontend_test.rey: ok
 tests/serve/admin/shop.rey: ok
-tests/serve/browser_json.rey: ok
 tests/serve/forms/forms.rey: ok
+tests/serve/host_json.rey: ok
 tests/serve/txn/shop.rey: ok
 tests/types/annotated.rey: ok
 tests/types/call_shapes.rey: ok
@@ -1186,6 +1188,7 @@ tests/types/modules/broken.rey: 1 type error
 tests/types/modules/journal.rey: ok
 tests/types/modules/shapes.rey: ok
 tests/types/mutation.rey: ok
+tests/types/narrow_type.rey: ok
 tests/types/numeric_params.rey: ok
 tests/types/optional.rey: ok
 tests/types/passed_on.rey: ok

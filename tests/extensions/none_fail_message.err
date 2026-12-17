@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/extensions/none_fail_message.rey:19:10: in <toplevel>
+  tests/extensions/none_fail_message.rey:16:21: in main
+  tests/extensions/none_fail_message.rey:11:13: in check
+Error in fail: fail: want a string, got a NoneType

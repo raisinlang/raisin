@@ -22,7 +22,7 @@ def quote(s):
 def qs(params):
     """A query string ("?a=1&b=2", or "") of params, a list of (name,
     value), leaving out those with an empty value."""
-    kept = ["%s=%s" % (quote(k), quote(v)) for k, v in params if v != "" and v != None]
+    kept = ["%s=%s" % (quote(k), quote(v)) for k, v in params if v is not None and v != ""]
     return ("?" + "&".join(kept)) if kept else ""
 
 def humanize(name):
@@ -98,7 +98,7 @@ def csv(cols, rows):
     """A CSV file (RFC 4180) of rows (dicts) by cols. A text that starts as
     a spreadsheet's formula would is written with a ' first."""
     def field(v):
-        if v == None:
+        if v is None:
             return ""
         s = ("true" if v else "false") if type(v) == "bool" else (str(v) if type(v) != "string" else v)
         if s[:1] in ("=", "@", "\t", "\r") or (s[:1] in ("+", "-") and type(v) == "string" and not _number_like(s)):
@@ -145,9 +145,9 @@ def sidebar(groups, current):
             continue
         out.append('  <section class="module"><h2>%s</h2><ul>' % esc(title))
         for name, url, add in items:
-            here = ' class="current" aria-current="page"' if name == current else ""
+            here = ' class="current" aria-current="page"' if current is not None and name == current else ""
             out.append('    <li%s><a href="%s">%s</a>%s</li>' % (here, esc(url), esc(name),
-                       ' <a class="addlink" href="%s" title="Add %s"><span class="visually-hidden">Add %s</span></a>' % (esc(add), esc(noun(name)), esc(noun(name))) if add else ""))
+                       ' <a class="addlink" href="%s" title="Add %s"><span class="visually-hidden">Add %s</span></a>' % (esc(add), esc(noun(name)), esc(noun(name))) if add is not None else ""))
         out.append("  </ul></section>")
     out.append("</nav>")
     return out
@@ -158,14 +158,14 @@ def layout(site, title, crumbs, body, user = None, users = False, nav = None, me
     the list of variables (nav: sidebar()'s lines, or None), what the last
     POST said (messages), the error (error) and body (a list of lines)."""
     tools = []
-    if users and user != None:
+    if users and user is not None:
         tools.append("<span>Welcome, <strong>%s</strong>.</span>" % esc(user))
     tools.append('<a href="/">View site</a>')
-    if users and user != None:
+    if users and user is not None:
         tools.append('<form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form>')
     trail = []
     for text, url in crumbs:
-        trail.append(('<a href="%s">%s</a>' % (esc(url), esc(text))) if url else '<span aria-current="page">%s</span>' % esc(text))
+        trail.append(('<a href="%s">%s</a>' % (esc(url), esc(text))) if url is not None else '<span aria-current="page">%s</span>' % esc(text))
     head = [
         "<!doctype html>",
         '<html lang="en" data-theme="auto">',
@@ -177,7 +177,7 @@ def layout(site, title, crumbs, body, user = None, users = False, nav = None, me
         '<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>',
         '<script src="/admin/admin.js" defer></script>',
         "</head>",
-        '<body class="%s">' % ("with-sidebar" if nav else "no-sidebar"),
+        '<body class="%s">' % ("with-sidebar" if nav ?? [] else "no-sidebar"),
         '<a class="skip-link" href="#content">Skip to main content</a>',
         '<header id="header">',
         '  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>%s <span class="brand-sub">administration</span></a>' % esc(site),
@@ -191,8 +191,8 @@ def layout(site, title, crumbs, body, user = None, users = False, nav = None, me
         main.append('  <ul class="messagelist" role="status">')
         main += ['    <li class="success">%s</li>' % esc(m) for m in messages]
         main.append("  </ul>")
-    if error:
+    if error ?? "":
         main.append('  <p class="errornote" role="alert">%s</p>' % esc(error))
     main += body
     main += ["</main>", "</div>", "</body>", "</html>", ""]
-    return "\n".join(head + (nav or []) + main)
+    return "\n".join(head + (nav ?? []) + main)

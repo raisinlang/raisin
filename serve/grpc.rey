@@ -42,13 +42,14 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/parser.rey", "parse_file")
+load("host.rey", "same")
 load("serve.rey", "exchange", "source")
 
 def _names(x, out):
     """The names that AST x reads."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "name":
+        if (x.get("kind") ?? "") == "name":
             out[x["id"]] = True
             return
         for v in x.values():
@@ -66,7 +67,7 @@ def plan(path, methods, targets):
     M_response that is its request's key}, errors: [text]}."""
     stmts = parse_file(read_file(path), path)
     defined = {s["name"]: True for s in stmts if s["kind"] == "reactive"}
-    blocks = {s["name"]: s["value"] for s in stmts if s["kind"] == "reactive" and type(s.get("value")) == "dict" and s["value"].get("block", False)}
+    blocks = {s["name"]: s["value"] for s in stmts if s["kind"] == "reactive" and type(s.get("value")) == "dict" and (s["value"].get("block") ?? False)}
     read = {}
     _names(stmts, read)
     out = {"served": [], "called": [], "extra": [], "keys": {}, "errors": []}
@@ -85,7 +86,7 @@ def plan(path, methods, targets):
             out["errors"].append("%s is a streaming method: only unary methods are served and called" % m["path"])
             continue
         if serves:
-            ids = [a["name"] for a in blocks.get(n + "_response", {}).get("args", []) if a.get("idfield", False)]
+            ids = [a["name"] for a in blocks.get(n + "_response", {}).get("args", []) if (a.get("idfield") ?? False) and a["name"] is not None]
             if n + "_request_id" in ids:
                 out["keys"][n] = n + "_request_id"
             elif "id" in ids:
@@ -112,14 +113,14 @@ def _members(v):
     variable's value (if it has one)."""
     if type(v) == "list":
         return v
-    return [] if v == None else [v]
+    return [] if v is None else [v]
 
 def _seen(v, m):
     """What tells calls of method m apart: a call's key (id), if it has
     one (a member recomputed with the same key, e.g. by a change of state
     it reads, is the same call: it isn't made again), else its value."""
     if type(v) == "dict":
-        if v.get("id") != None:
+        if v.get("id") is not None:
             return (v["id"], None)
     return (None, repr(v))
 
@@ -128,14 +129,14 @@ def setup(server, plan):
     a journal's replay) aren't made again."""
     sent = {}
     for m in plan["called"]:
-        sent[m["name"]] = {_seen(v, m["name"]): True for v in _members(server["values"].get(m["name"] + "_call"))}
+        sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_call"))}
     server["grpc"] = {
         "served": {m["name"]: m for m in plan["served"]},
         "called": {m["name"]: m for m in plan["called"]},
         "reads": {x: True for x in plan["reads"]},
         "keys": plan["keys"],
-        "sent": sent,
-        "waiting": {},  # (method, request id) -> True
+        "sent": sent,  # method -> {repr(_seen(call)): True}
+        "waiting": {},  # repr((method, request id)) -> True (repr: an id may be None, which no == compares)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
     }
@@ -167,11 +168,11 @@ def request(server, m, fields):
     errors = _errors(log)
     if rel not in changed or errors:
         resp = m + "_response"
-        if resp in changed and rid != None:
+        if resp in changed and rid is not None:
             # (an answer all the same: one made from `transaction`, after
             # the update failed, that names it, transaction.event.id)
             for v in _members(server["values"][resp]):
-                if type(v) == "dict" and v.get(g["keys"][m]) == rid:
+                if type(v) == "dict" and same(v.get(g["keys"][m]), rid):
                     g["ready"].append((m, rid, v, None))
                     return rid
         why = errors[-1] if errors else "the program didn't take the request"
@@ -182,20 +183,20 @@ def request(server, m, fields):
             e = _members(server["values"].get(x)) if x.endswith("_error") else []
             if e and type(e[-1]) == "dict" and not errors:
                 f = e[-1].get("field")
-                why = "%s would be None" % (x[:-len("_error")] + ("." + f if f else ""))
+                why = "%s would be None" % (x[:-len("_error")] + ("." + f if f ?? "" else ""))
                 if x == m + "_response_error":
                     code = "INTERNAL"  # (the answer, not the request)
         return (code, why)
     members = _members(server["values"][rel])
     id = members[-1].get("id") if members and type(members[-1]) == "dict" else None
-    g["waiting"][(m, id)] = True
+    g["waiting"][repr((m, id))] = True
     resp = m + "_response"
     if resp in changed:
         vals = _members(server["values"][resp])
-        if vals and not [v for v in vals if type(v) == "dict" and v.get(g["keys"][m]) == id]:
+        if vals and not [v for v in vals if type(v) == "dict" and same(v.get(g["keys"][m]), id)]:
             # (an explicit key: the member this update added)
             g["ready"].append((m, id, vals[-1], None))
-            g["waiting"].pop((m, id))
+            g["waiting"].pop(repr((m, id)))
     return id
 
 def _next_id(server, m):
@@ -219,13 +220,13 @@ def _answered(server, m, rid):
     if k == "id":
         return rid
     for v in _members(server["values"][m + "_response"]):
-        if type(v) == "dict" and v.get("id") == rid:
+        if type(v) == "dict" and same(v.get("id"), rid):
             return v.get(k)
     return None
 
 def forget(server, m, id):
     """The request (m, id) is no longer waited for (its deadline passed)."""
-    server["grpc"]["waiting"].pop((m, id), None)
+    server["grpc"]["waiting"].pop(repr((m, id)), None)
 
 def reply(server, m, id, fields, failure, call):
     """The answer to call id of method m (call: its value): the reply's
@@ -233,7 +234,7 @@ def reply(server, m, id, fields, failure, call):
     member of m_reply or m_failure, if the program reads it, with the
     call's fields first (the reply's replace those of the same name)."""
     g = server["grpc"]
-    if failure != None:
+    if failure is not None:
         name = m + "_failure"
         fields = [("code", repr(failure[0])), ("message", repr(failure[1]))]
     else:
@@ -243,7 +244,7 @@ def reply(server, m, id, fields, failure, call):
     given = {f: True for f, _ in fields}
     context = [(k, source(v)) for k, v in call.items() if k != "id" and k not in given] if type(call) == "dict" else []
     given.update({k: True for k, _ in context})
-    extra = [(m + "_call_id", repr(id))] + ([("id", repr(id))] if "id" not in given and id != None else [])
+    extra = [(m + "_call_id", repr(id))] + ([("id", repr(id))] if "id" not in given and id is not None else [])
     exchange(server, ["%s : %s" % (name, _struct(context + list(fields) + extra))])
 
 def after(server):
@@ -259,15 +260,15 @@ def after(server):
         if resp in changed:
             for v in _members(server["values"][resp]):
                 key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
-                if key in g["waiting"]:
-                    g["waiting"].pop(key)
+                if repr(key) in g["waiting"]:
+                    g["waiting"].pop(repr(key))
                     g["ready"].append((m, key[1], v, None))
         if resp + "_error" in changed:
             for e in _members(server["values"][resp + "_error"]):
                 key = (m, _answered(server, m, e.get(resp + "_id")) if type(e) == "dict" else None)
-                if key in g["waiting"]:
-                    g["waiting"].pop(key)
-                    g["ready"].append((m, key[1], None, ("INTERNAL", "%s.%s would be None" % (resp, e.get("field")) if e.get("field") else "%s couldn't be computed" % resp)))
+                if repr(key) in g["waiting"]:
+                    g["waiting"].pop(repr(key))
+                    g["ready"].append((m, key[1], None, ("INTERNAL", "%s.%s would be None" % (resp, e.get("field")) if e.get("field") ?? "" else "%s couldn't be computed" % resp)))
     calls = []
     for m in g["called"]:
         name = m + "_call"
@@ -275,9 +276,9 @@ def after(server):
             continue
         for v in _members(server["values"][name]):
             k = _seen(v, m)
-            if k in g["sent"][m]:
+            if repr(k) in g["sent"][m]:
                 continue
-            g["sent"][m][k] = True
+            g["sent"][m][repr(k)] = True
             calls.append((m, k[0], v))
     ready = g["ready"]
     g["ready"] = []

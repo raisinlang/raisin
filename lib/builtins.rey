@@ -154,7 +154,10 @@ def _misc(m):
             if_(get("i"), if_(is_null(get("sep")), call("rt_buf_byte", get("b"), i32(32)), call("rt_buf_str", get("b"), as_("Str", get("sep"))))),
             call("rt_buf_value", get("b"), arr_get("Vals", get("items"), get("i")), i32(0)),
         )),
-        call("rt_fail", call("rt_buf_to_str", get("b"))),
+        # (2: the program's own failure, which no None's error is, whatever
+        # it says: caught only while a reactive program is updated)
+        call("rt_fail_ex", call("rt_buf_to_str", get("b")), i32(2)),
+        I("unreachable"),
     ))
 
     # Elements of x for `a, b = x`, checked to be exactly n.

@@ -88,7 +88,7 @@ def is_ascii_ident(c):
 
 def byte_at(st, i):
     bv = st["bv"]
-    if bv == None:
+    if type(bv) == "NoneType":
         bv = list(bytes(st["src"]).elems())
         st["bv"] = bv
     return bv[i]
@@ -181,7 +181,7 @@ def unquote(st, quoted, raw, is_bytes, triple, line, col):
         simple = SIMPLE_ESCAPES.get(e)
         if e == "\n":  # line continuation
             i = k + 2
-        elif simple != None:
+        elif type(simple) != "NoneType":
             _piece(out, b, is_bytes, simple)
             i = k + 2
         elif e >= "0" and e <= "7":
