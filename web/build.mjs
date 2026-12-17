@@ -8,8 +8,8 @@
 // needs bin/raisinhost), and typecheck.wasm, the type checker
 // (typecheck/main.rey) compiled by it; and bin/raisinserve's web platform,
 // run by the browser itself (NOTES.md, "Serving in a browser"): serve.wasm
-// (serve/serve.rey with serve/browser.rey: host/wasmcache.mjs's
-// compileServe), the service worker serve_sw.js over host/serve_web.mjs,
+// (serve/main.rey, which loads serve/serve.rey: host/wasmcache.mjs's
+// compileServe, as bin/raisinserve runs it), the service worker serve_sw.js over host/serve_web.mjs,
 // and for each example site of SITES, its files under apps/<name>/ (listed
 // in apps/<name>.json) and serve/<name>/index.html, the page that installs
 // the worker (web/serve_start.html), which then answers serve/<name>/.

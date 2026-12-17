@@ -307,7 +307,7 @@ def attach(st, v, p):
         p["id"] = st["next"]
     if p["kind"] in MERGED:
         # a second constraint of the same kind says the same of v
-        for q in v["preds"]:
+        for q in list(v["preds"]):
             if q["kind"] == p["kind"] and q["op"] == p["op"]:
                 for i in range(len(p["args"])):
                     unify_report(st, p["args"][i], q["args"][i], p["ctx"])
@@ -315,7 +315,7 @@ def attach(st, v, p):
     if p["kind"] == "getitem" and p.get("key") == None and p["op"] == None:
         # (indexed twice by keys not written out: a list's, a dict's or a
         # string's elements are of one type)
-        for q in v["preds"]:
+        for q in list(v["preds"]):
             if q["kind"] == "getitem" and q.get("key") == None and q["op"] == None:
                 unify(st, p["args"][0], q["args"][0], p["ctx"])
                 unify(st, p["args"][1], q["args"][1], p["ctx"])
@@ -323,7 +323,7 @@ def attach(st, v, p):
     if p.get("key") != None:
         # an entry of a dict used as a record, read or assigned twice: one
         # type (and said once)
-        for q in v["preds"]:
+        for q in list(v["preds"]):
             if q.get("key") == p["key"] and q["kind"] in ("getitem", "setitem"):
                 unify(st, p["args"][1], q["args"][1], p["ctx"])
                 if q["kind"] == p["kind"]:

@@ -138,7 +138,7 @@ def _find_close(src, name, i, n):
                 i = lt + 2
         else:
             tag = _parse_tag(src, lt, n)
-            if tag == None:
+            if type(tag) == "NoneType":
                 i = lt + 1
             else:
                 if tag["name"] == name and not tag["selfclose"]:
@@ -239,19 +239,19 @@ def _directive_attrs(st, tag, pos):
     els = None
     for a in tag["attrs"]:
         if a["name"] in ("$for", "$if", "$include", "$else"):
-            if a["value"] == None:
+            if type(a["value"]) == "NoneType":
                 _fail(st, pos, "the %s attribute of <%s> needs a value" % (a["name"], tag["name"]))
             if a["name"] == "$else":
-                if els != None:
+                if type(els) != "NoneType":
                     _fail(st, pos, "<%s> has two $else attributes" % tag["name"])
                 els = a
-            elif found != None:
+            elif type(found) != "NoneType":
                 _fail(st, pos, "<%s> has both %s and %s" % (tag["name"], found["name"], a["name"]))
             else:
                 found = a
-    if els != None and (found == None or found["name"] != "$if"):
+    if type(els) != "NoneType" and (type(found) == "NoneType" or found["name"] != "$if"):
         _fail(st, pos, "the $else attribute of <%s> needs an $if attribute" % tag["name"])
-    if found == None:
+    if type(found) == "NoneType":
         return None
     return (found, els)
 
@@ -273,7 +273,7 @@ def _html_directive(st, tag, attrs, p, t0, closes):
 
     # An $include always replaces its element; so does an $if with $else
     # that has no content to fall back to.
-    whole = kind == "include" or (els != None and tag["selfclose"])
+    whole = kind == "include" or (type(els) != "NoneType" and tag["selfclose"])
     desc = "<%s %s>" % (name, attr["name"])
 
     # The end of the element.
@@ -281,7 +281,7 @@ def _html_directive(st, tag, attrs, p, t0, closes):
     e = tag["end"]
     if not tag["selfclose"]:
         close = _find_close(src, name, tag["end"], n)
-        if close == None:
+        if type(close) == "NoneType":
             _fail(st, p, "%s has no closing </%s>" % (desc, name))
         cs, e = close
         if whole and src[tag["end"]:cs].strip() != "":
@@ -303,7 +303,7 @@ def _html_directive(st, tag, attrs, p, t0, closes):
         last = eol + 1 if nl >= 0 else n
 
     _text(st, t0, first)
-    if els != None:
+    if type(els) != "NoneType":
         files = [_check_file(st, p, "$else", w) for w in els["value"].split()]
         if not files:
             _fail(st, p, "the $else attribute takes a list of file names")
@@ -326,7 +326,7 @@ def _html_directive(st, tag, attrs, p, t0, closes):
 
     # The opening tag, without the directive attributes.
     cut = [attr]
-    if els != None:
+    if type(els) != "NoneType":
         cut = [attr, els] if attr["start"] < els["start"] else [els, attr]
     a = first
     for c in cut:
@@ -367,8 +367,8 @@ def _tokenize(name, src):
                     continue
         if src[i] == "<":
             tag = _parse_tag(src, i, n)
-            attrs = _directive_attrs(st, tag, i) if tag != None else None
-            if tag != None and attrs != None:
+            attrs = _directive_attrs(st, tag, i) if type(tag) != "NoneType" else None
+            if type(tag) != "NoneType" and type(attrs) != "NoneType":
                 i, t0 = _html_directive(st, tag, attrs, i, t0, closes)
             else:
                 i += 1
@@ -397,7 +397,7 @@ def _compile(name, src):
     stack = []
     for i, tok in enumerate(toks):
         k = tok["k"]
-        if k == "for" or k == "if" or (k == "alt" and tok.get("block")):
+        if k == "for" or k == "if" or (k == "alt" and tok.get("block", False)):
             stack.append(i)
         elif k == "endfor" or k == "endif" or k == "endalt":
             if not stack:
@@ -439,7 +439,7 @@ def _choose(where, tok, found, v):
     """The file that an $if with alternatives includes, or None."""
     files = tok["files"]
     t = type(v)
-    if not found or v == None or (t == "string" and v == ""):
+    if not found or type(v) == "NoneType" or (t == "string" and v == ""):
         return None
     if t == "bool":
         if v:
@@ -462,7 +462,7 @@ def _read(read, path, where):
         if path not in read:
             fail("%sno template %r" % (where, path))
         return read[path]
-    if read == None:
+    if type(read) == "NoneType":
         fail("%scannot include %r: no read function was given" % (where, path))
     return read(path)
 
@@ -540,7 +540,9 @@ def _run(name, vars, read, cache, escape):
             t = type(v)
             if t != "string":
                 if t not in ("int", "float", "bool"):
-                    fail("%s: $%s is a %s: only strings and numbers can be substituted" % (where, ".".join(tok["path"]), t))
+                    # (None said so, not "a NoneType": an error that names
+                    # NoneType is taken for a None's, with contagious None)
+                    fail("%s: $%s is %s: only strings and numbers can be substituted" % (where, ".".join(tok["path"]), "None" if t == "NoneType" else "a " + t))
                 v = str(v)
             elif escape:
                 v = _escape(v)
@@ -555,7 +557,7 @@ def _run(name, vars, read, cache, escape):
             if not found:
                 fail("%s: $for %s: not defined" % (where, ".".join(tok["path"])))
             if type(v) not in ("list", "tuple"):
-                fail("%s: $for %s: it is a %s, not a list" % (where, ".".join(tok["path"]), type(v)))
+                fail("%s: $for %s: it is %s, not a list" % (where, ".".join(tok["path"]), "None" if type(v) == "NoneType" else "a " + type(v)))
             if len(v) == 0:
                 f["pc"] = f["prog"]["jump"][pc] + 1
             else:
@@ -576,8 +578,8 @@ def _run(name, vars, read, cache, escape):
         elif k == "alt":
             found, v = _lookup(tok["path"], bindings, vars)
             file = _choose(where, tok, found, v)
-            if file != None:
-                if tok.get("block"):  # skip the content: it is the fallback
+            if type(file) != "NoneType":
+                if tok.get("block", False):  # skip the content: it is the fallback
                     f["pc"] = f["prog"]["jump"][pc] + 1
                 _enter(frames, cache, read, f, file, where, out, tok["inline"], tok["nl"])
     if frames:
@@ -648,11 +650,11 @@ def _input_kind(tag):
     "float" or "bool", optional whether it may send nothing (a number left
     empty, no radio button checked), or None if it sends nothing at all."""
     name = tag["name"]
-    required = _attr(tag, "required") != None
+    required = type(_attr(tag, "required")) != "NoneType"
     if name in ("select", "textarea"):
         return "str", False
     ta = _attr(tag, "type")
-    t = (ta[0] or "").lower() if ta != None else "text"
+    t = _or_empty(ta[0]).lower() if type(ta) != "NoneType" else "text"
     if t in _NOT_SENT:
         return None
     if t == "checkbox":
@@ -664,7 +666,7 @@ def _input_kind(tag):
         # "any": any number): whole numbers if both are.
         step = _attr(tag, "step")
         low = _attr(tag, "min")
-        whole = (step == None or (step[0] != None and _integral(step[0]))) and (low == None or (low[0] != None and _integral(low[0])))
+        whole = (type(step) == "NoneType" or (type(step[0]) != "NoneType" and _integral(step[0]))) and (type(low) == "NoneType" or (type(low[0]) != "NoneType" and _integral(low[0])))
         return "int" if whole else "float", t == "number" and not required
     return "str", False  # (text, and any type HTML doesn't know: text)
 
@@ -703,7 +705,7 @@ def form_fields(name, src):
             i += 8
             continue
         tag = _parse_tag(src, i, n)
-        if tag == None:
+        if type(tag) == "NoneType":
             i += 1
             continue
         pos = _pos_at(src, i)
@@ -716,8 +718,8 @@ def form_fields(name, src):
             cur = None
             method = _attr(tag, "method")
             action = _attr(tag, "action")
-            given = action[0] if action != None else None
-            if method == None or (method[0] or "").lower() != "post" or given == None:
+            given = action[0] if type(action) != "NoneType" else None
+            if type(method) == "NoneType" or _or_empty(method[0]).lower() != "post" or type(given) == "NoneType":
                 continue
             target = given.strip().partition("?")[0]  # (the query is the server's: ?next=)
             if not target.startswith("/") or _ident_end(target, 1, len(target)) != len(target) or len(target) == 1:
@@ -725,18 +727,18 @@ def form_fields(name, src):
             cur = {"target": target[1:], "file": name, "pos": pos, "fields": {}, "edits": False}
             out.append(cur)
             continue
-        if tag["name"] == "option" and select != None:
+        if tag["name"] == "option" and type(select) != "NoneType":
             v = _attr(tag, "value")
-            if v == None or v[0] == None:  # (the option's text is its value)
+            if type(v) == "NoneType" or type(v[0]) == "NoneType":  # (the option's text is its value)
                 e = src.find("<", i)
                 v = [src[i:n if e < 0 else e].strip()]
             if v[0] not in select:
                 select.append(v[0])
             continue
-        if cur == None or tag["name"] not in ("input", "select", "textarea"):
+        if type(cur) == "NoneType" or tag["name"] not in ("input", "select", "textarea"):
             continue
         fname = _attr(tag, "name")
-        if fname == None or fname[0] == None or _attr(tag, "disabled") != None:
+        if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
             continue
         fname = fname[0]
         if fname == "id":
@@ -745,12 +747,12 @@ def form_fields(name, src):
         if _ident_end(fname, 0, len(fname)) != len(fname) or fname == "":
             continue  # (a precondition a.b, or a name a template makes)
         k = _input_kind(tag)
-        if k == None:
+        if type(k) == "NoneType":
             continue
         kind, optional = k
         checks = _checks(tag)
         had = cur["fields"].get(fname)
-        if had == None:
+        if type(had) == "NoneType":
             cur["fields"][fname] = {"kind": kind, "optional": optional, "pos": pos, "checks": checks}
             had = cur["fields"][fname]
         elif had["kind"] != kind:
@@ -759,7 +761,7 @@ def form_fields(name, src):
             had["optional"] = had["optional"] and optional  # (a radio group: required if one is)
             had["checks"]["required"] = had["checks"]["required"] or checks["required"]
             old, new = had["checks"]["options"], checks["options"]
-            if old != None and new != None:
+            if type(old) != "NoneType" and type(new) != "NoneType":
                 had["checks"]["options"] = old + [o for o in new if o not in old]
         if tag["name"] == "select":
             select = had["checks"]["options"]
@@ -767,7 +769,7 @@ def form_fields(name, src):
 
 def _number(s):
     """The number attribute text s says, or None."""
-    s = s.strip() if s != None else ""
+    s = s.strip() if type(s) != "NoneType" else ""
     if s[:1] in ("+", "-"):
         sign, s = s[0], s[1:]
     else:
@@ -788,18 +790,18 @@ def _checks(tag):
     None for any)."""
     def num(a):
         v = _attr(tag, a)
-        return _number(v[0]) if v != None else None
+        return _number(v[0]) if type(v) != "NoneType" else None
     ta = _attr(tag, "type")
-    t = (ta[0] or "").lower() if ta != None else ("select" if tag["name"] == "select" else "text")
+    t = _or_empty(ta[0]).lower() if type(ta) != "NoneType" else ("select" if tag["name"] == "select" else "text")
     if t == "radio":
         v = _attr(tag, "value")
-        options = ["on" if v == None else v[0] or ""]
+        options = ["on" if type(v) == "NoneType" else _or_empty(v[0])]
     elif t == "select":
         options = []  # (its options follow)
     else:
         options = None
     return {
-        "required": _attr(tag, "required") != None and t != "checkbox",
+        "required": type(_attr(tag, "required")) != "NoneType" and t != "checkbox",
         "min": num("min") if t in ("number", "range") else None,
         "max": num("max") if t in ("number", "range") else None,
         "minlength": num("minlength"),
@@ -840,7 +842,7 @@ def input_widgets(files):
                 i += 8
                 continue
             tag = _parse_tag(src, i, n)
-            if tag == None:
+            if type(tag) == "NoneType":
                 i += 1
                 continue
             i = tag["end"]
@@ -851,20 +853,20 @@ def input_widgets(files):
             e = src.find("<", i)
             text = src[i:n if e < 0 else e].strip()  # (what follows the tag: an option's, a radio button's label)
             if tag["name"] == "option":
-                if select != None:
+                if type(select) != "NoneType":
                     v = _attr(tag, "value")
-                    v = v[0] if v != None and v[0] != None else text
+                    v = v[0] if type(v) != "NoneType" and type(v[0]) != "NoneType" else text
                     if "$" not in v and "$" not in text:
                         select["options"].append((v, text or v))
                 continue
             if tag["name"] not in ("input", "select", "textarea", "button"):
                 continue
             fname = _attr(tag, "name")
-            if fname == None or fname[0] == None or "$" in fname[0]:
+            if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or "$" in fname[0]:
                 continue
             field = fname[0].rpartition(".")[2]
             t = _attr(tag, "type")
-            t = (t[0] or "").lower() if t != None else "text"
+            t = (t[0] if type(t[0]) != "NoneType" else "").lower() if type(t) != "NoneType" else "text"
             if tag["name"] == "select":
                 widget = "select"
             elif tag["name"] == "textarea":
@@ -876,16 +878,16 @@ def input_widgets(files):
             else:
                 widget = t
             had = out.get(field)
-            if had != None and had["widget"] != widget:
+            if type(had) != "NoneType" and had["widget"] != widget:
                 continue  # (the first way a page asks for it)
-            if had == None:
+            if type(had) == "NoneType":
                 had = {"widget": widget, "options": []}
                 out[field] = had
             if widget == "select":
                 select = had
             if widget in ("radio", "checkbox", "buttons"):
                 v = _attr(tag, "value")
-                v = (v[0] if v[0] != None else "") if v != None else ("on" if widget != "buttons" else text)
+                v = (v[0] if type(v[0]) != "NoneType" else "") if type(v) != "NoneType" else ("on" if widget != "buttons" else text)
                 label = text if widget != "buttons" else (text or v)
                 if "$" not in v and "$" not in label and v not in [o for o, _ in had["options"]]:
                     had["options"].append((v, label or v))
@@ -895,7 +897,7 @@ def _loosest(a, b):
     """What both of two forms' checks of a field allow (a value either
     form would let through is let through)."""
     def opt(f, x, y):
-        return f(x, y) if x != None and y != None else None
+        return f(x, y) if type(x) != "NoneType" and type(y) != "NoneType" else None
     ao, bo = a["options"], b["options"]
     return {
         "required": a["required"] and b["required"],
@@ -903,10 +905,19 @@ def _loosest(a, b):
         "max": opt(max, a["max"], b["max"]),
         "minlength": opt(min, a["minlength"], b["minlength"]),
         "maxlength": opt(max, a["maxlength"], b["maxlength"]),
-        "type": a["type"] if a["type"] == b["type"] else None,
-        "options": ao + [o for o in bo if o not in ao] if ao != None and bo != None else None,
-        "widget": a.get("widget") if a.get("widget") == b.get("widget") else None,
+        "type": a["type"] if _same(a["type"], b["type"]) else None,
+        "options": ao + [o for o in bo if o not in ao] if type(ao) != "NoneType" and type(bo) != "NoneType" else None,
+        "widget": a.get("widget") if _same(a.get("widget"), b.get("widget")) else None,
     }
+
+def _or_empty(s):
+    """s, or "" if it is None (an attribute without a value)."""
+    return s if type(s) != "NoneType" else ""
+
+def _same(a, b):
+    """a == b for values that may be None (a string, a number), in either
+    dialect (contagious None, or Starlark's)."""
+    return type(a) == type(b) and (type(a) == "NoneType" or a == b)
 
 def _retag(src, start, tag, drop, add):
     """The tag at src[start:tag["end"]] without its attributes named in
@@ -934,14 +945,14 @@ def _form_id(src, i, target):
         if i < 0 or i >= end:
             return None
         tag = _parse_tag(src, i, n)
-        if tag == None:
+        if type(tag) == "NoneType":
             i += 1
             continue
         i = tag["end"]
         name = _attr(tag, "name")
-        if tag["name"] == "input" and name != None and name[0] == "id":
+        if tag["name"] == "input" and type(name) != "NoneType" and name[0] == "id":
             v = _attr(tag, "value")
-            return v[0] if v != None else None
+            return v[0] if type(v) != "NoneType" else None
     return None
 
 def refill(src, target, values, invalid = []):
@@ -979,7 +990,7 @@ def refill(src, target, values, invalid = []):
             i += 8
             continue
         tag = _parse_tag(src, i, n)
-        if tag == None:
+        if type(tag) == "NoneType":
             i += 1
             continue
         start = i
@@ -991,18 +1002,18 @@ def refill(src, target, values, invalid = []):
         if tag["name"] == "form":
             method = _attr(tag, "method")
             action = _attr(tag, "action")
-            cur = (method != None and (method[0] or "").lower() == "post" and action != None and
-                   (action[0] or "").strip().partition("?")[0] == "/" + target)
+            cur = (type(method) != "NoneType" and _or_empty(method[0]).lower() == "post" and type(action) != "NoneType" and
+                   _or_empty(action[0]).strip().partition("?")[0] == "/" + target)
             if cur:
                 these = values(_form_id(src, i, target)) if type(values) == "function" else values
-                cur = these != None
+                cur = type(these) != "NoneType"
             continue
         if not cur:
             continue
         if tag["name"] == "option":
-            if select != None:
+            if type(select) != "NoneType":
                 v = _attr(tag, "value")
-                if v == None or v[0] == None:
+                if type(v) == "NoneType" or type(v[0]) == "NoneType":
                     e = src.find("<", i)
                     v = [src[i:n if e < 0 else e].strip()]
                 out.append(src[last:start])
@@ -1012,11 +1023,11 @@ def refill(src, target, values, invalid = []):
         if tag["name"] not in ("input", "select", "textarea"):
             continue
         fname = _attr(tag, "name")
-        if fname == None or fname[0] == None or _attr(tag, "disabled") != None:
+        if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
             continue
         fname = fname[0]
         t = _attr(tag, "type")
-        t = (t[0] or "").lower() if t != None else "text"
+        t = (t[0] if type(t[0]) != "NoneType" else "").lower() if type(t) != "NoneType" else "text"
         if tag["name"] == "input" and (t == "hidden" or t == "password" or t in _NOT_SENT):
             continue  # (a password isn't sent back)
         drop = ["aria-invalid"]
@@ -1024,24 +1035,24 @@ def refill(src, target, values, invalid = []):
         posted = these.get(fname)
         content = None
         if tag["name"] == "select":
-            select = [posted] if posted != None else None
+            select = [posted] if type(posted) != "NoneType" else None
         elif tag["name"] == "textarea":
-            if posted != None:
+            if type(posted) != "NoneType":
                 e = src.lower().find("</textarea", i)
                 content = (n if e < 0 else e, _escape(posted))
         elif t == "checkbox" or t == "radio":
             v = _attr(tag, "value")
-            v = "on" if v == None else v[0] or ""
+            v = "on" if type(v) == "NoneType" else _or_empty(v[0])
             drop.append("checked")
-            if posted != None and (posted == v or (t == "checkbox" and _attr(tag, "value") == None)):
+            if type(posted) != "NoneType" and (posted == v or (t == "checkbox" and type(_attr(tag, "value")) == "NoneType")):
                 add.append(" checked")
-        elif posted != None:
+        elif type(posted) != "NoneType":
             drop.append("value")
             add.append(' value="%s"' % _escape(posted))
         out.append(src[last:start])
         out.append(_retag(src, start, tag, drop, add))
         last = i
-        if content != None:
+        if type(content) != "NoneType":
             out.append(content[1])
             last = content[0]
             i = content[0]

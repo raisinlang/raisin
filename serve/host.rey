@@ -1,26 +1,25 @@
-# browser.rey — serve.rey's builtins, for running it in a browser
-# (web/serve_host.js; NOTES.md, "Serving in a browser").
+# host.rey — what serve/serve.rey has of its host (EXTENSIONS.md,
+# "Serving reactive programs"; NOTES.md, "Serving in a browser").
 #
-# bin/raisinserve gives serve/serve.rey its builtins in Go
-# (host/serve/main.go): json, now, files, the program as a child process,
-# password hashes and signatures. In a browser, serve.rey is compiled to
-# Wasm by raisin itself (web/build.mjs), with this file after it, which
-# defines the same builtins in Starlark: json here, and the rest by
-# asking the host, through the one channel a compiled program has to it,
-# its files. A write to a path under /%host/ asks a question (the path
-# names it, the data is its argument); a read of the same path is the
-# answer:
+# serve.rey is compiled to Wasm by raisin (serve/main.rey is the program),
+# and its host is bin/raisinserve (host/serve/main.go, through Node:
+# host/serve_node.mjs) or a browser (host/serve_web.mjs). This file is
+# what they give it: json here, in Starlark, and the rest by asking the
+# host, through the one channel a compiled program has to it, its files.
+# A write to a path under /%host/ asks a question (the path names it, the
+# data is its argument); a read of the same path is the answer:
 #
 #   "+" + text      the answer, text
 #   "-"             None
 #
-# And entry(start, handle, tick) is how the host calls serve.rey: what it
-# returns, given to test_catch (the module is compiled with --test), is
-# kept by the host (web/serve_host.js), not called, and called by it for
-# each request afterwards: it reads the request from /%host/request (JSON:
-# {"op": "start", "config": {...}} or {"op": "handle", "request": {...}},
-# as host/serve/main.go makes them) and writes the answer to
-# /%host/response (the status and the headers, JSON) and /%host/body.
+# And entry(functions) is how the host calls serve.rey (and grpc.rey):
+# what it returns, given to test_catch (the program is compiled with
+# --test), is kept by the host, not called, and called by it for each
+# call afterwards: it reads the call from /%host/request (JSON: {"fn":
+# name, "args": [...]}), calls functions[name](state, *args), where state
+# is a dict kept from call to call (serve.rey's server, once started),
+# which returns (value, body), and writes json_encode(value) to
+# /%host/response and the text body to /%host/body.
 
 HOST = "/%host/"
 
@@ -34,8 +33,8 @@ def _ask(question, arg = ""):
 
 def _ask_str(question, arg = ""):
     answer = _ask(question, arg)
-    if answer == None:
-        fail("the browser's host has no answer to " + question)
+    if answer is None:
+        fail("the host has no answer to " + question)
     return answer
 
 def now():
@@ -48,7 +47,7 @@ def is_file(path):
 def list_dir(path):
     """The names of the entries of directory path, sorted."""
     text = _ask("list_dir", path)
-    if text == None:
+    if text is None:
         fail("list_dir: no directory " + path)
     return [n for n in text.split("\n") if n != ""]
 
@@ -76,8 +75,8 @@ def sign(text):
 def unsign(token):
     return _ask("unsign", token)
 
-# ---- json: starlark-go's lib/json module (encode, decode, indent), as
-# serve.rey uses it
+# ---- json: starlark-go's lib/json module's encode and decode, as serve.rey
+# uses them
 
 _ESCAPES = {"\"": "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
 _HEX = "0123456789abcdef"
@@ -97,7 +96,7 @@ def _quote(s):
     for c in s.codepoints():
         n = ord(c)
         e = _ESCAPES.get(c)
-        if e != None:
+        if e is not None:
             out.append(e)
         elif n < 32 or n == 0x2028 or n == 0x2029:
             out.append("\\u%s%s%s%s" % (_HEX[n >> 12], _HEX[(n >> 8) & 15], _HEX[(n >> 4) & 15], _HEX[n & 15]))
@@ -109,7 +108,7 @@ def _encode(x, out, depth):
     if depth > 1000:
         fail("json.encode: cycle in JSON structure")
     t = type(x)
-    if x == None:
+    if x is None:
         out.append("null")
     elif t == "bool":
         out.append("true" if x else "false")
@@ -304,31 +303,43 @@ def json_decode(x, **default):
         fail("json.decode: at offset %d, %s" % (p["i"], p["error"]))
     return unrepr(text)
 
-def json_indent(text, prefix = "", indent = "\t"):
-    return text  # (serve.rey doesn't indent)
-
-json = struct(encode = json_encode, decode = json_decode, indent = json_indent)
-
 # ---- how the host calls serve.rey
 
-def entry(start, handle, tick):
-    """The function the host calls for each request (see the top)."""
+def entry(functions):
+    """The function the host calls for each call (see the top)."""
     state = {}
 
     def serve():
         req = json_decode(read_file(HOST + "request"))
-        if req["op"] == "start":
-            state["server"] = start(req["config"])
-            write_file(HOST + "response", "{}")
-            write_file(HOST + "body", "")
-        elif req["op"] == "tick":
-            tick(state["server"])
-            write_file(HOST + "response", "{}")
-            write_file(HOST + "body", "")
-        else:
-            tick(state["server"])  # (an alarm that came due since the last request)
-            status, headers, body = handle(state["server"], req["request"])
-            write_file(HOST + "response", json_encode({"status": status, "headers": headers}))
-            write_file(HOST + "body", body)
+        value, body = functions[req["fn"]](state, *req["args"])
+        write_file(HOST + "response", json_encode(value))
+        write_file(HOST + "body", body)
 
     return serve
+
+# ---- Starlark's ==, for values that may hold None (the program's values):
+# raisin's None is contagious (None == x is None), in lists and dicts too
+
+def same(a, b):
+    """a == b as Starlark has it: None is equal to None, and to nothing
+    else, also inside lists, tuples and dicts."""
+    ta, tb = type(a), type(b)
+    if ta == "NoneType" or tb == "NoneType":
+        return ta == tb
+    if ta == "list" or ta == "tuple":
+        if ta != tb or len(a) != len(b):
+            return False
+        for i in range(len(a)):
+            if not same(a[i], b[i]):
+                return False
+        return True
+    if ta == "dict":
+        if tb != "dict" or len(a) != len(b):
+            return False
+        for k, v in a.items():
+            if k not in b or not same(v, b[k]):
+                return False
+        return True
+    if ta in ("int", "float") and tb in ("int", "float"):
+        return a == b
+    return ta == tb and a == b

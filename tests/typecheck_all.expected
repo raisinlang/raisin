@@ -33,8 +33,9 @@ lib/unicode_tables.rey: ok
 lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
-serve/browser.rey: ok
 serve/grpc.rey: ok
+serve/host.rey: ok
+serve/main.rey: ok
 serve/serve.rey: ok
 template/template.rey: ok
 template/template_test.rey: ok
@@ -1117,8 +1118,8 @@ tests/runtime/expect.rey: 10 type errors
 tests/selfhost/frontend_driver.rey: 2 type errors
 tests/selfhost/gen_frontend_test.rey: ok
 tests/serve/admin/shop.rey: ok
-tests/serve/browser_json.rey: ok
 tests/serve/forms/forms.rey: ok
+tests/serve/host_json.rey: ok
 tests/serve/txn/shop.rey: ok
 tests/types/annotated.rey: ok
 tests/types/call_shapes.rey: ok

@@ -1,12 +1,12 @@
 // serve_web.mjs — bin/raisinserve's web platform, in a browser (NOTES.md,
-// "Serving in a browser"): serve/serve.rey, compiled to Wasm with
-// serve/browser.rey after it (web/build.mjs), answers requests that a
+// "Serving in a browser"): serve/serve.rey, compiled to Wasm (serve/main.rey,
+// host/wasmcache.mjs's compileServe; web/build.mjs), answers requests that a
 // service worker (web/serve_sw.js) hands it, and the reactive program runs
 // here too, compiled by the compiler's Wasm. Nothing in it needs a server,
 // nor Node: tests/serve_web.mjs runs it in Node all the same.
 //
 // What host/serve/main.go gives serve.rey, this gives it through the
-// files of the module (serve/browser.rey's /%host/ questions):
+// files of the module (serve/host.rey's /%host/ questions):
 //
 // - Files: a Map of absolute paths to bytes (the program, its templates,
 //   serve/admin.css and admin.js), which the program's copy is written to.
@@ -182,8 +182,8 @@ function parseSetCookie(line, now) {
 
 /**
  * serve/serve.rey, run in a browser.
- *   serve     the WebAssembly.Module of serve.rey with browser.rey
- *             (web/build.mjs: serve.wasm)
+ *   serve     the WebAssembly.Module of serve/main.rey (web/build.mjs:
+ *             serve.wasm)
  *   compiler  the compiler's Module (compiler.wasm)
  *   checker   the type checker's Module (typecheck.wasm), or null: no check
  *   files     Map: absolute path -> Uint8Array (the program, its
@@ -202,7 +202,7 @@ export class WebServer {
     this.request = null; // the JSON of the request being answered
     this.response = null;
     this.body = null;
-    this.call = null; // serve.rey's entry (browser.rey's entry())
+    this.call = null; // serve.rey's entry (host.rey's entry())
     this.dataDir = null;
     this.program = null; // the program being run: {module, pending, output, first}
     let secret = store.get("secret");
@@ -226,7 +226,10 @@ export class WebServer {
       readFile: (p) => this.readFile(p),
       writeFile: (p, d) => this.writeFile(p, d),
       stdout: (b) => this.log(text(b)),
-      stderr: (t) => (out += t),
+      stderr: (t) => {
+        out += t;
+        this.log(t); // (enter() collects it, for its error)
+      },
       entry: (call) => (this.call = call),
     });
     if (status !== 0 || !this.call) throw new Error(out || `serve.rey's top level failed (exit status ${status})`);
@@ -234,11 +237,12 @@ export class WebServer {
       extra: [], id: Date.now().toString(16), program, templates, journal,
       run: ["node", "/raisin/host/run.mjs", ...flags, `--journal=${journal}`, `--forms=${templates}`],
     };
-    this.enter({ op: "start", config });
+    this.enter("start", config);
   }
 
-  enter(request) {
-    this.request = utf8.encode(JSON.stringify(request));
+  /** serve/main.rey's function fn(args...): {value, body}. */
+  enter(fn, ...args) {
+    this.request = utf8.encode(JSON.stringify({ fn, args }));
     this.response = this.body = null;
     let err = "";
     const log = this.log;
@@ -252,7 +256,7 @@ export class WebServer {
     } finally {
       this.log = log;
     }
-    return { ...JSON.parse(text(this.response)), body: this.body };
+    return { value: JSON.parse(text(this.response)), body: this.body };
   }
 
   /**
@@ -279,7 +283,9 @@ export class WebServer {
       time: new Date(now).toISOString().replace(/\.\d+Z$/, "Z"), origin: req.origin ?? "", json: req.json ?? "",
       accept: req.accept ?? "", cookies: Object.fromEntries(jar.map((c) => [c.name, c.value])),
     };
-    const res = this.enter({ op: "handle", request });
+    this.enter("tick"); // (an alarm that came due since the last request)
+    const { value, body } = this.enter("handle", request);
+    const res = { ...value, body };
     const headers = {};
     const cookies = [];
     let changed = false;
@@ -302,7 +308,7 @@ export class WebServer {
     return { status: res.status, headers, body: res.body, cookies };
   }
 
-  // ---- files, and the questions of browser.rey
+  // ---- files, and the questions of host.rey
 
   readFile(path) {
     if (path === HOST + "request") return this.request;
@@ -382,7 +388,7 @@ export class WebServer {
       case "recv":
         return this.recv();
       default:
-        throw new Error(`browser.rey asked ${q}, which this host doesn't answer`);
+        throw new Error(`host.rey asked ${q}, which this host doesn't answer`);
     }
   }
 

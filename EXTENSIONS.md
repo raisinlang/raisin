@@ -3283,9 +3283,20 @@ reads no other becomes a line of the program's standard input.
   page again with the variable `error` (422, or 409): the field that
   didn't convert, the conflict, or the program's error for the line.
 - How it is made. serve/serve.rey is all of it but the HTTP: bin/raisinserve
-  (host/serve/main.go) is Go's net/http server, which runs that file with
-  starlark-go and calls its `handle(server, request)` for every request,
-  one at a time. serve.rey parses the program with the compiler's parser
+  (host/serve/main.go) is Go's net/http server, which calls its
+  `handle(server, request)` for every request, one at a time. serve.rey
+  is written in raisin's own dialect (contagious None: `x is None`, `x ??
+  default`, and serve/host.rey's `same(a, b)` for an == of values that
+  may hold None), compiled to Wasm by raisin (serve/main.rey, the
+  functions a host calls by name, with `--test --recursion`:
+  host/wasmcache.mjs's compileServe), and run by Node
+  (host/serve_node.mjs, a child process of raisinserve's), which main.go
+  calls through two pipes, a JSON value a line (host/serve/rey.go). What
+  serve.rey has of its host is serve/host.rey's: JSON in raisin, files
+  from Node, and the questions Node passes on to raisinserve (the time,
+  the keys that hash passwords and sign cookies, the program's input and
+  output). A browser runs the same Wasm (NOTES.md, "Serving in a
+  browser"). serve.rey parses the program with the compiler's parser
   (to find the reactive variables, which read others, and the fields'
   types; and the templates, for their forms), and runs it with `node
   host/run.mjs --changes` (on a copy, `<name>.serve.rey` next to it, with

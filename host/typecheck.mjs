@@ -15,8 +15,8 @@
 // after the errors (to standard error).
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
-// --host=serve: the programs are run by bin/raisinserve, which gives them
-// builtins of its own (is_file, spawn, sign, json, ...).
+// --host=serve: the programs are serve/main.rey's (bin/raisinserve's,
+// compiled with --test), which has test_catch.
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
 // run with (as for host/run.mjs): the proto module's values are then
 // typed from its schema.

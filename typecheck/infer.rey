@@ -2866,9 +2866,9 @@ def infer_expr(st, fc, e):
         _unfired_read(st, fc, e["x"])
         ct = infer_expr(st, fc, e["x"])
         it = infer_expr(st, fc, e["i"])
-        key = entry_path(e)
-        if key != None and key in fc["narrow"]:
-            return fc["narrow"][key]  # (an entry tested: _narrowable_entry)
+        path = entry_path(e)  # (not key: the dict literals' loops above have that)
+        if path != None and path in fc["narrow"]:
+            return fc["narrow"][path]  # (an entry tested: _narrowable_entry)
         h = resolve(ct)
         if is_con(h, "tuple") and e["i"]["kind"] == "int":
             n = len(h["args"])

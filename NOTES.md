@@ -64,12 +64,16 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
     host/serve_web.mjs    serve.rey and the program, run in a browser
-                          ("Serving in a browser"); serve/browser.rey, the
-                          builtins main.go gives serve.rey, in Starlark
+                          ("Serving in a browser")
     serve/serve.rey      a reactive program over HTTP, as HTML
                           from templates (an extension: EXTENSIONS.md,
-                          "Serving reactive programs")
-    host/serve/main.go    runs it: bin/raisinserve prog.rey, Go's net/http
+                          "Serving reactive programs"), in raisin's own
+                          dialect, compiled to Wasm (serve/main.rey, the
+                          functions a host calls; serve/host.rey, what it
+                          has of its host)
+    host/serve/main.go    runs it: bin/raisinserve prog.rey, Go's net/http;
+                          the Wasm runs in Node (host/serve_node.mjs,
+                          host/serve/rey.go)
     serve/grpc.rey       ... and over gRPC, served and called (EXTENSIONS.md,
                           "gRPC"); host/serve/grpc.go is grpc-go and the
                           messages' conversion
@@ -451,23 +455,24 @@ opens examples/NAME/ (spa, order, payment, tasks) in a new tab as
 bin/raisinserve would serve it, but with no server: the browser runs it
 all, in a service worker, and keeps the site's data.
 
-- serve/serve.rey runs unchanged, compiled to Wasm by raisin itself
-  (serve.wasm; `--test --recursion --starlarkcompat`), with
-  serve/browser.rey after it (host/wasmcache.mjs's compileServe writes the
-  two, and a last line, to serve/browser.serve.rey, which is ignored by git). browser.rey
-  defines the builtins host/serve/main.go gives serve.rey: `json` in
-  Starlark (tests/serve/browser_json.rey prints what starlark-go's
-  lib/json does; decode reads the JSON as the text of a Starlark literal,
-  then unrepr()s it, which keeps it typed), and the rest by asking the host
-  through the one channel a compiled program has, its files: a write to
+- serve.wasm is the same Wasm bin/raisinserve runs (EXTENSIONS.md,
+  "Serving reactive programs", "How it is made"): serve/main.rey, compiled
+  by raisin itself with `--test --recursion` (host/wasmcache.mjs's
+  compileServe). serve/host.rey has what serve.rey needs of its host:
+  `json_encode` and `json_decode` in raisin (tests/serve/host_json.rey
+  prints what they make of JSON as starlark-go's lib/json did; decode
+  reads the JSON as the text of a Starlark literal, then unrepr()s it,
+  which keeps it typed), and the rest by asking the host through the one
+  channel a compiled program has, its files: a write to
   /%host/<question> asks, a read of it answers ("+" text, or "-" for None).
 - Calling serve.rey again and again: a compiled module runs its top level
-  once (main). Its last line is `test_catch(entry(start, handle, tick))`:
+  once (main). serve/main.rey's last line is `test_catch(entry(FUNCTIONS))`:
   the host (wasmhost.mjs's `opts.entry`) keeps the function given to
   test_catch instead of calling it, and calls it (the test_call0 export)
-  for each request afterwards; the instance, and serve.rey's state in the
-  closure, live on. The request comes as JSON in /%host/request, the
-  answer goes to /%host/response and /%host/body.
+  for each call afterwards; the instance, and serve.rey's state in the
+  closure, live on. The call comes as JSON in /%host/request (`{"fn":
+  "handle", "args": [request]}`), its value goes to /%host/response and
+  the body to /%host/body.
 - The program (host/serve_web.mjs, the WebServer): compiled by
   compiler.wasm and type checked by typecheck.wasm with the templates'
   forms, as run.mjs does, when the site starts (the Wasm is kept, with the

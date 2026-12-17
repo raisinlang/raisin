@@ -27,9 +27,9 @@
 # compiles it, without contagious None (EXTENSIONS.md, "Fallible
 # operations"), which is otherwise on.
 #
-# --host=serve: the program is run by bin/raisinserve, which gives it
-# builtins of its own (is_file, list_dir, spawn, send, recv, sign, json,
-# ...: builtins.rey, HOSTS).
+# --host=serve: the program is serve/main.rey (bin/raisinserve's, compiled
+# with --test), which hands its host its entry with test_catch
+# (builtins.rey, HOSTS).
 #
 # --types-too: with type errors, the types inferred are printed too
 # (after the errors), as --print prints them.

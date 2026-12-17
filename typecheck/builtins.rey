@@ -175,22 +175,14 @@ def _scheme(st, d, file):
 # the modules typed as Any, and their members that aren't functions
 MODULES = {"proto": [], "time": []}
 
-# the builtins a host adds (--host=NAME): bin/raisinserve's
-# (host/serve/main.go), which runs serve/serve.rey
+# the builtins a host adds (--host=NAME): serve/main.rey, which
+# bin/raisinserve and a browser run (compiled with --test: test_catch hands
+# the host serve/host.rey's entry; the rest of what serve.rey has of its
+# host is host.rey's)
 HOSTS = {
     "serve": ("""
-def append_file(path: str, data: str) -> None
-def is_file(path: str) -> bool
-def list_dir(path: str) -> list[str]
-def spawn(argv: list[str]) -> None
-def send(line: str) -> None
-def recv() -> str | None
-def hash_password(password: str) -> str
-def check_password(password: str, encoded: str) -> bool
-def sign(text: str) -> str
-def unsign(token: str) -> str | None
-def now() -> float
-""", ["json"]),
+def test_catch(f: Any) -> str | None
+""", []),
 }
 
 def load_builtins(st):

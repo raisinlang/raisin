@@ -15,7 +15,7 @@ FILES = {
 }
 
 def eq(label, got, want):
-    if got != want:
+    if repr(got) != repr(want):  # (repr: either dialect, None in them or not)
         fail("%s:\n--- want\n%s\n--- got\n%s" % (label, want, got))
 
 def t(label, src, vars, want):
@@ -133,7 +133,7 @@ def test_forms():
 def test_checks():
     def checks(*files):
         targets, errors = form_types([("f%d.html" % i, src) for i, src in enumerate(files)])
-        return {f: {k: v for k, v in c.items() if v not in (None, False)} for f, c in targets["x"]["checks"].items()}
+        return {f: {k: v for k, v in c.items() if type(v) != "NoneType" and v != False} for f, c in targets["x"]["checks"].items()}
     eq("one form's checks", checks("""<form method=post action=/x>
   <input name=a required minlength=2 maxlength="10"><input name=n type=number min=1 max=9.5 required>
   <input name=m type=email><input name=u type=url><input name=c type=checkbox required>

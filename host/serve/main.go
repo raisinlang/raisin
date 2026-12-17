@@ -6,10 +6,12 @@
 //	[compiler options] <program.rey>
 //
 // It is net/http and little else: every request is answered by handle() in
-// serve/serve.rey, run here by starlark-go, which is where the routes, the
-// forms and the templates are. This file gives that code its builtins:
-// files, and the reactive program as a child process (node host/run.mjs)
-// whose standard input it writes and whose output it reads.
+// serve/serve.rey, which is where the routes, the forms and the templates
+// are. serve.rey is compiled to Wasm (serve/main.rey is the program) and
+// run by Node (host/serve_node.mjs, a child process, rey.go), which asks
+// this process what serve/host.rey can't do itself: the time, the keys
+// (auth.go), and the reactive program, another child process (node
+// host/run.mjs), whose standard input it writes and whose output it reads.
 //
 // Options:
 //
@@ -45,9 +47,7 @@
 package main
 
 import (
-	"bufio"
 	"fmt"
-	"google.golang.org/grpc"
 	"io"
 	"net"
 	"net/http"
@@ -61,166 +61,8 @@ import (
 	"syscall"
 	"time"
 
-	"go.starlark.net/lib/json"
-	"go.starlark.net/starlark"
-	"go.starlark.net/syntax"
+	"google.golang.org/grpc"
 )
-
-// child is the reactive program.
-type child struct {
-	cmd *exec.Cmd
-	in  io.WriteCloser
-	out *bufio.Reader
-}
-
-func (c *child) spawn(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var argv *starlark.List
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &argv); err != nil {
-		return nil, err
-	}
-	if c.cmd != nil {
-		return nil, fmt.Errorf("spawn: the program is already running")
-	}
-	var words []string
-	for i := 0; i < argv.Len(); i++ {
-		s, ok := starlark.AsString(argv.Index(i))
-		if !ok {
-			return nil, fmt.Errorf("spawn: got %s, want a list of strings", argv.Index(i).Type())
-		}
-		words = append(words, s)
-	}
-	if len(words) == 0 {
-		return nil, fmt.Errorf("spawn: empty command")
-	}
-	cmd := exec.Command(words[0], words[1:]...)
-	in, err := cmd.StdinPipe()
-	if err != nil {
-		return nil, err
-	}
-	out, err := cmd.StdoutPipe()
-	if err != nil {
-		return nil, err
-	}
-	cmd.Stderr = cmd.Stdout // one pipe, so that errors come in order with the output
-	if err := cmd.Start(); err != nil {
-		return nil, err
-	}
-	c.cmd, c.in, c.out = cmd, in, bufio.NewReader(out)
-	return starlark.None, nil
-}
-
-func (c *child) send(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var line string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &line); err != nil {
-		return nil, err
-	}
-	if c.cmd == nil || strings.Contains(line, "\n") {
-		return nil, fmt.Errorf("send: want one line, for a running program")
-	}
-	if _, err := io.WriteString(c.in, line+"\n"); err != nil {
-		return nil, fmt.Errorf("send: %v", err)
-	}
-	return starlark.None, nil
-}
-
-func (c *child) recv(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 0); err != nil {
-		return nil, err
-	}
-	if c.cmd == nil {
-		return nil, fmt.Errorf("recv: no program is running")
-	}
-	line, err := c.out.ReadString('\n')
-	if err != nil && line == "" {
-		return starlark.None, nil
-	}
-	return starlark.String(strings.TrimRight(line, "\r\n")), nil
-}
-
-// stop ends the program by ending its input, as it ends normally.
-func (c *child) stop() {
-	if c.cmd == nil {
-		return
-	}
-	c.in.Close()
-	done := make(chan struct{})
-	go func() { c.cmd.Wait(); close(done) }()
-	select {
-	case <-done:
-	case <-time.After(5 * time.Second):
-		c.cmd.Process.Kill()
-	}
-}
-
-func readFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var path string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &path); err != nil {
-		return nil, err
-	}
-	data, err := os.ReadFile(path)
-	if err != nil {
-		return nil, err
-	}
-	return starlark.String(data), nil
-}
-
-// isFile(path): is there a regular file at path?
-func isFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var path string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &path); err != nil {
-		return nil, err
-	}
-	fi, err := os.Stat(path)
-	return starlark.Bool(err == nil && fi.Mode().IsRegular()), nil
-}
-
-// listDir(path): the names of the entries of directory path, sorted.
-func listDir(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var path string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 1, &path); err != nil {
-		return nil, err
-	}
-	entries, err := os.ReadDir(path)
-	if err != nil {
-		return nil, err
-	}
-	var names []starlark.Value
-	for _, e := range entries {
-		names = append(names, starlark.String(e.Name()))
-	}
-	return starlark.NewList(names), nil
-}
-
-func writeFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var path, data string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &path, &data); err != nil {
-		return nil, err
-	}
-	return starlark.None, os.WriteFile(path, []byte(data), 0o644)
-}
-
-// appendFile(path, data): data added at the end of the file (made if
-// there is none): serve.rey's admin history.
-func appendFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
-	var path, data string
-	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &path, &data); err != nil {
-		return nil, err
-	}
-	f, err := os.OpenFile(path, os.O_APPEND|os.O_CREATE|os.O_WRONLY, 0o644)
-	if err != nil {
-		return nil, err
-	}
-	defer f.Close()
-	_, err = f.WriteString(data)
-	return starlark.None, err
-}
-
-func message(err error) string {
-	if e, ok := err.(*starlark.EvalError); ok {
-		return e.Backtrace()
-	}
-	return err.Error()
-}
 
 func main() {
 	addr := "localhost:8080"
@@ -230,7 +72,7 @@ func main() {
 	proxy := false // behind a reverse proxy: trust its X-Forwarded-* headers
 	targets := map[string]string{}
 	timeout := 30 * time.Second
-	run := []starlark.Value{}
+	run := []any{}
 	args := os.Args[1:]
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
@@ -245,7 +87,7 @@ func main() {
 			now = strings.TrimPrefix(a, "--now=")
 		case strings.HasPrefix(a, "--descriptor_set="):
 			descriptorSet = strings.TrimPrefix(a, "--descriptor_set=")
-			run = append(run, starlark.String(a))
+			run = append(run, a)
 		case strings.HasPrefix(a, "--grpc="):
 			grpcAddr = strings.TrimPrefix(a, "--grpc=")
 		case strings.HasPrefix(a, "--grpc_target="):
@@ -268,11 +110,11 @@ func main() {
 			secret = strings.TrimPrefix(a, "--secret=")
 		case strings.HasPrefix(a, "--journal="):
 			journal = strings.TrimPrefix(a, "--journal=")
-			run = append(run, starlark.String(a))
+			run = append(run, a)
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
-			run = append(run, starlark.String(a))
+			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
-			run = append(run, starlark.String(a))
+			run = append(run, a)
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
@@ -300,7 +142,7 @@ func main() {
 	// This checks it as written, for the errors to name it; run.mjs then
 	// checks the program derived from it (serve.rey's start), which it
 	// runs, with the same forms (cached: a second check is quick).
-	run = append(run, starlark.String("--forms="+templates))
+	run = append(run, "--forms="+templates)
 	{
 		argv := []string{filepath.Join(root, "host", "typecheck.mjs"), "--print", "--forms=" + templates}
 		if descriptorSet != "" {
@@ -318,19 +160,15 @@ func main() {
 		}
 	}
 
-	// serve/serve.rey, as bin/raisinhost --recursion would run it (it loads
-	// the compiler's parser, which is recursive).
 	prog := &child{}
-	started := time.Now()
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.rey's tick and EXTENSIONS.md, "Time")
-	_ = started
 	fixed, fixedErr := time.Parse(time.RFC3339, now) // (--now: the clock stands still, for tests)
-	nowFn := func(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	nowFn := func() float64 {
 		if now != "" && fixedErr == nil {
-			return starlark.Float(float64(fixed.UnixNano()) / 1e9), nil
+			return float64(fixed.UnixNano()) / 1e9
 		}
-		return starlark.Float(float64(time.Now().UnixNano()) / 1e9), nil
+		return float64(time.Now().UnixNano()) / 1e9
 	}
 	// the key that signs session cookies: --secret's file, else one next
 	// to the journal (so that sessions outlast a restart, as the data
@@ -343,62 +181,24 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(1)
 	}
-	predeclared := starlark.StringDict{
-		"json":           json.Module,
-		"hash_password":  starlark.NewBuiltin("hash_password", hashPassword),
-		"check_password": starlark.NewBuiltin("check_password", checkPassword),
-		"sign":           starlark.NewBuiltin("sign", sig.sign),
-		"unsign":         starlark.NewBuiltin("unsign", sig.unsign),
-		"now":            starlark.NewBuiltin("now", nowFn),
-		"read_file":      starlark.NewBuiltin("read_file", readFile),
-		"write_file":     starlark.NewBuiltin("write_file", writeFile),
-		"append_file":    starlark.NewBuiltin("append_file", appendFile),
-		"is_file":        starlark.NewBuiltin("is_file", isFile),
-		"list_dir":       starlark.NewBuiltin("list_dir", listDir),
-		"spawn":          starlark.NewBuiltin("spawn", prog.spawn),
-		"send":           starlark.NewBuiltin("send", prog.send),
-		"recv":           starlark.NewBuiltin("recv", prog.recv),
-	}
-	opts := &syntax.FileOptions{Recursion: true, Set: true}
-	print := func(_ *starlark.Thread, msg string) { fmt.Println(msg) }
-	type entry struct {
-		globals starlark.StringDict
-		err     error
-	}
-	cache := map[string]*entry{}
-	var load func(*starlark.Thread, string) (starlark.StringDict, error)
-	load = func(from *starlark.Thread, module string) (starlark.StringDict, error) {
-		path := filepath.Clean(filepath.Join(filepath.Dir(from.Name), module))
-		e, ok := cache[path]
-		if e == nil {
-			if ok {
-				return nil, fmt.Errorf("cycle in load graph at %s", module)
-			}
-			cache[path] = nil
-			t := &starlark.Thread{Name: path, Load: load, Print: print}
-			g, err := starlark.ExecFileOptions(opts, t, path, nil, predeclared)
-			e = &entry{g, err}
-			cache[path] = e
-		}
-		return e.globals, e.err
-	}
-	main := filepath.Join(root, "serve", "serve.rey")
-	thread := &starlark.Thread{Name: main, Load: load, Print: print}
-	die := func(err error) {
-		fmt.Fprintln(os.Stderr, "raisinserve:", message(err))
+	sv, err := startServeRey(root, answers(prog, nowFn, sig))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		prog.stop()
 		os.Exit(1)
 	}
-	globals, err := starlark.ExecFileOptions(opts, thread, main, nil, predeclared)
-	if err != nil {
-		die(err)
+	die := func(err error) {
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		prog.stop()
+		sv.stop()
+		os.Exit(1)
 	}
 
 	// gRPC: the methods of the descriptor set's services that the program
 	// serves and calls (serve/grpc.rey's plan)
 	var g *grpcHost
-	var extra []starlark.Value
-	var grpcPlan starlark.Value
+	extra := []any{}
+	var grpcPlan any
 	if grpcAddr != "" || len(targets) > 0 {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
@@ -407,59 +207,42 @@ func main() {
 		if err != nil {
 			die(err)
 		}
-		gmod, err := load(thread, "grpc.rey")
-		if err != nil {
-			die(err)
-		}
-		g = &grpcHost{thread: thread, module: gmod, byName: map[string]*method{}, served: map[string]*method{}, waiting: map[string]chan answer{},
+		g = &grpcHost{sv: sv, byName: map[string]*method{}, served: map[string]*method{}, waiting: map[string]chan answer{},
 			conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout}
-		var ms []starlark.Value
+		ms := []any{}
 		all := map[string]*method{}
 		for _, m := range methods(files) {
 			all[m.path] = m
-			d := starlark.NewDict(6)
-			d.SetKey(starlark.String("name"), starlark.String(m.name))
-			d.SetKey(starlark.String("path"), starlark.String(m.path))
-			d.SetKey(starlark.String("service"), starlark.String(m.service))
-			d.SetKey(starlark.String("streaming"), starlark.Bool(m.streaming))
-			ms = append(ms, d)
+			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming})
 		}
-		tdict := starlark.NewDict(len(targets))
-		for k, v := range targets {
-			tdict.SetKey(starlark.String(k), starlark.String(v))
-		}
-		grpcPlan, err = g.call("plan", starlark.String(program), starlark.NewList(ms), tdict)
+		grpcPlan, err = g.call("plan", program, ms, targets)
 		if err != nil {
 			die(err)
 		}
-		pd := grpcPlan.(*starlark.Dict)
-		errs, _ := dictGet(pd, "errors")
-		if es := listOf(errs); len(es) > 0 {
+		pd, _ := grpcPlan.(map[string]any)
+		if es := listOf(pd["errors"]); len(es) > 0 {
 			for _, e := range es {
-				s, _ := starlark.AsString(e)
-				fmt.Fprintln(os.Stderr, "raisinserve: grpc:", s)
+				fmt.Fprintln(os.Stderr, "raisinserve: grpc:", e)
 			}
 			prog.stop()
+			sv.stop()
 			os.Exit(1)
 		}
 		for _, role := range []string{"served", "called"} {
-			v, _ := dictGet(pd, role)
-			for _, m := range listOf(v) {
-				p, _ := dictGet(m.(*starlark.Dict), "path")
-				ps, _ := starlark.AsString(p)
+			for _, m := range listOf(pd[role]) {
+				md, _ := m.(map[string]any)
+				ps, _ := md["path"].(string)
 				g.byName[all[ps].name] = all[ps]
 				if role == "served" {
 					g.served[ps] = all[ps]
 				}
 			}
 		}
-		x, _ := dictGet(pd, "extra")
-		extra = listOf(x)
-		if grpcAddr != "" {
-			served, _ := dictGet(pd, "served")
-			if len(listOf(served)) == 0 {
-				die(fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)"))
-			}
+		if x := listOf(pd["extra"]); x != nil {
+			extra = x
+		}
+		if grpcAddr != "" && len(listOf(pd["served"])) == 0 {
+			die(fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)"))
 		}
 	}
 
@@ -482,24 +265,22 @@ func main() {
 			die(err)
 		}
 	}
-	config := starlark.NewDict(5)
-	config.SetKey(starlark.String("extra"), starlark.NewList(extra))
-	config.SetKey(starlark.String("id"), starlark.String(fmt.Sprintf("%x", time.Now().UnixNano())))
-	config.SetKey(starlark.String("program"), starlark.String(program))
-	config.SetKey(starlark.String("templates"), starlark.String(templates))
-	config.SetKey(starlark.String("journal"), starlark.String(journal))
-	config.SetKey(starlark.String("run"), starlark.NewList(append([]starlark.Value{
-		starlark.String("node"), starlark.String(filepath.Join(root, "host", "run.mjs")),
-	}, run...)))
-	server, err := starlark.Call(thread, globals["start"], starlark.Tuple{config}, nil)
-	if err != nil {
+	config := map[string]any{
+		"extra":     extra,
+		"id":        fmt.Sprintf("%x", time.Now().UnixNano()),
+		"program":   program,
+		"templates": templates,
+		"journal":   journal,
+		"run":       append([]any{"node", filepath.Join(root, "host", "run.mjs")}, run...),
+	}
+	if _, _, err := sv.call("start", config); err != nil {
 		die(err)
 	}
 
 	var mu sync.Mutex // the program takes one update at a time
 	if g != nil {
-		g.server, g.mu = server, &mu
-		if _, err := g.call("setup", server, grpcPlan); err != nil {
+		g.mu = &mu
+		if _, err := g.call("setup", grpcPlan); err != nil {
 			die(err)
 		}
 		mu.Lock()
@@ -512,29 +293,20 @@ func main() {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		form := starlark.NewDict(len(r.PostForm))
-		formAll := starlark.NewDict(len(r.PostForm)) // (every value of a field sent more than once: the admin's checkboxes)
+		form := map[string]any{}
+		formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
 		for k, v := range r.PostForm {
-			form.SetKey(starlark.String(k), starlark.String(v[0]))
-			vs := make([]starlark.Value, len(v))
-			for i, x := range v {
-				vs[i] = starlark.String(x)
-			}
-			formAll.SetKey(starlark.String(k), starlark.NewList(vs))
+			form[k] = v[0]
+			formAll[k] = v
 		}
 		at := now
 		if at == "" {
 			at = time.Now().UTC().Format(time.RFC3339)
 		}
-		query := starlark.NewDict(0)
+		query := map[string]any{}
 		for k, v := range r.URL.Query() {
-			query.SetKey(starlark.String(k), starlark.String(v[0]))
+			query[k] = v[0]
 		}
-		req := starlark.NewDict(8)
-		req.SetKey(starlark.String("method"), starlark.String(r.Method))
-		req.SetKey(starlark.String("path"), starlark.String(r.URL.Path))
-		req.SetKey(starlark.String("query"), query)
-		req.SetKey(starlark.String("referer"), starlark.String(r.Referer()))
 		host, scheme := r.Host, "http"
 		if r.TLS != nil {
 			scheme = "https"
@@ -547,12 +319,6 @@ func main() {
 				scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
 			}
 		}
-		req.SetKey(starlark.String("host"), starlark.String(host))
-		req.SetKey(starlark.String("scheme"), starlark.String(scheme))
-		req.SetKey(starlark.String("form"), form)
-		req.SetKey(starlark.String("form_all"), formAll)
-		req.SetKey(starlark.String("time"), starlark.String(at))
-		req.SetKey(starlark.String("origin"), starlark.String(r.Header.Get("Origin")))
 		jsonBody := ""
 		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
 			data, err := io.ReadAll(r.Body)
@@ -562,60 +328,69 @@ func main() {
 			}
 			jsonBody = string(data)
 		}
-		req.SetKey(starlark.String("json"), starlark.String(jsonBody))
-		req.SetKey(starlark.String("accept"), starlark.String(r.Header.Get("Accept")))
-		cookies := starlark.NewDict(0)
+		cookies := map[string]any{}
 		for _, c := range r.Cookies() {
-			cookies.SetKey(starlark.String(c.Name), starlark.String(c.Value))
+			cookies[c.Name] = c.Value
 		}
-		req.SetKey(starlark.String("cookies"), cookies)
+		req := map[string]any{
+			"method":   r.Method,
+			"path":     r.URL.Path,
+			"query":    query,
+			"referer":  r.Referer(),
+			"host":     host,
+			"scheme":   scheme,
+			"form":     form,
+			"form_all": formAll,
+			"time":     at,
+			"origin":   r.Header.Get("Origin"),
+			"json":     jsonBody,
+			"accept":   r.Header.Get("Accept"),
+			"cookies":  cookies,
+		}
 
 		mu.Lock()
-		res, err := starlark.Call(thread, globals["handle"], starlark.Tuple{server, req}, nil)
+		res, body, err := sv.call("handle", req)
 		if g != nil {
 			g.after() // (a post may make calls, and answer requests)
 		}
 		mu.Unlock()
 		if err != nil {
-			fmt.Fprintln(os.Stderr, message(err))
+			fmt.Fprintln(os.Stderr, err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
 			return
 		}
-		var status int
-		var headers *starlark.Dict
-		var body string
-		if err := starlark.UnpackPositionalArgs("handle's result", res.(starlark.Tuple), nil, 3, &status, &headers, &body); err != nil {
-			http.Error(w, err.Error(), http.StatusInternalServerError)
+		rd, _ := res.(map[string]any)
+		status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
+		headers, ok := rd["headers"].(map[string]any)
+		if err != nil || !ok {
+			http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
 			return
 		}
-		for _, item := range headers.Items() {
-			k, _ := starlark.AsString(item[0])
-			v, _ := starlark.AsString(item[1])
-			for _, line := range strings.Split(v, "\n") { // (several headers: a line each)
+		for k, v := range headers {
+			s, _ := v.(string)
+			for _, line := range strings.Split(s, "\n") { // (several headers: a line each)
 				w.Header().Add(k, line)
 			}
 		}
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.WriteHeader(status)
-		io.WriteString(w, body)
+		w.Write(body)
 	}
 
 	// time: a program with a source `time` and a variable `alarm` is sent
 	// the time when an alarm is due (tick), checked every 10 ms
-	if tick, ok := globals["tick"]; ok {
-		go func() {
-			for range time.Tick(10 * time.Millisecond) {
-				mu.Lock()
-				if _, err := starlark.Call(thread, tick, starlark.Tuple{server}, nil); err != nil {
-					fmt.Fprintln(os.Stderr, message(err))
-				}
-				if g != nil {
-					g.after() // (an alarm's update may make calls, and answer requests)
-				}
-				mu.Unlock()
+	go func() {
+		for range time.Tick(10 * time.Millisecond) {
+			mu.Lock()
+			if _, _, err := sv.call("tick"); err != nil {
+				fmt.Fprintln(os.Stderr, err)
 			}
-		}()
-	}
+			if g != nil {
+				g.after() // (an alarm's update may make calls, and answer requests)
+			}
+			mu.Unlock()
+		}
+	}()
 
 	signals := make(chan os.Signal, 1)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -623,6 +398,7 @@ func main() {
 		<-signals
 		mu.Lock() // not in the middle of an update
 		prog.stop()
+		sv.stop()
 		os.Exit(0)
 	}()
 	if grpcListener != nil {

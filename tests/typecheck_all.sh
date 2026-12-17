@@ -4,14 +4,20 @@
 # checked as it is run:
 #   --starlarkcompat  for the tools run by starlark-go (the compiler, the
 #                     libraries, the checker, the template language, the
-#                     server, the partitioner, the unit tests) and for
+#                     partitioner, the unit tests); for the server
+#                     (serve/*, tests/serve/host_json.rey), which is
+#                     compiled in raisin's own dialect, but which walks
+#                     the parser's ASTs and other dicts of anything, whose
+#                     every value the checker takes for one that may be
+#                     None (thousands of errors), and is written to work
+#                     either way; and for
 #                     starlark-go's programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
-#   --host=serve      for the server (serve/*), run by bin/raisinserve
+#   --host=serve      for the server (serve/*: serve/main.rey's test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
 #                     bin/raisinserve's default --templates)
@@ -31,7 +37,7 @@ update=0
 one() {
   src=$1
   case "$src" in
-    compiler/*|lib/*|typecheck/*|template/*.rey|serve/*|partition/*|tests/*_test.rey|\
+    compiler/*|lib/*|typecheck/*|template/*.rey|serve/*|tests/serve/host_json.rey|partition/*|tests/*_test.rey|\
     tests/selfhost/*|tests/runtime/*|tests/upstream/*|\
     tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
     *) sc="" ;;
