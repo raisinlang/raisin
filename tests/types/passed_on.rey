@@ -1,0 +1,33 @@
+# Values that may be None, passed on: a parameter that a def only passes
+# to one that takes None too may be None itself (allowed, page, top take
+# a user or None); d.get(k) with a k that may be None is the default; a
+# None written out in a tuple appended to a list leaves room for a value
+# there in the list's other tuples.
+# option:starlarkcompat (written for the checker without contagious None)
+
+def allowed(me):
+    return me != None and me.get("name") == "admin"
+
+def page(me):
+    return "admin" if allowed(me) else "public"
+
+def top(me, path):
+    if path == "/admin":
+        return page(me)
+    return path
+
+LINKS = {"added": "addlink", "changed": "changelink"}
+
+def link(entry):
+    return LINKS.get(entry.get("action"), "changelink")
+
+def results(answers, failures):
+    ready = []
+    for a in answers:
+        ready.append((a, None))
+    for f in failures:
+        ready.append((None, ("INTERNAL", f)))
+    return ready
+
+print(top(None, "/admin"), top({"name": "admin"}, "/admin"), link({"action": "added"}), link({}))
+print(results([1], ["broken"]))

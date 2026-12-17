@@ -33,8 +33,8 @@ lib/unicode_tables.rey: ok
 lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
-serve/grpc.rey: 24 type errors
-serve/serve.rey: 23 type errors
+serve/grpc.rey: ok
+serve/serve.rey: ok
 template/template.rey: ok
 template/template_test.rey: ok
 template/testdata/errors/cycle.rey: ok
@@ -1185,6 +1185,7 @@ tests/types/modules/shapes.rey: ok
 tests/types/mutation.rey: ok
 tests/types/numeric_params.rey: ok
 tests/types/optional.rey: ok
+tests/types/passed_on.rey: ok
 tests/types/precedence.rey: ok
 tests/types/proto.rey: ok
 tests/types/proto_contagious.rey: ok
@@ -1203,18 +1204,18 @@ tests/types/recursion.rey: ok
 tests/types/redefine.rey: ok
 tests/types/rows.rey: ok
 tests/types/self_apply.rey: ok
-tests/types_test.rey: 61 type errors
+tests/types_test.rey: 57 type errors
 tests/upstream/assert.star: 13 type errors
 tests/upstream/parse_only.rey: ok
 tests/wasm_test.rey: ok
-typecheck/builtins.rey: 61 type errors
+typecheck/builtins.rey: 57 type errors
 typecheck/facts.rey: 5 type errors
-typecheck/infer.rey: 157 type errors
-typecheck/main.rey: 157 type errors
-typecheck/mutation.rey: 20 type errors
+typecheck/infer.rey: 158 type errors
+typecheck/main.rey: 158 type errors
+typecheck/mutation.rey: 19 type errors
 typecheck/nones.rey: 4 type errors
 typecheck/precedence.rey: 5 type errors
 typecheck/proto.rey: 34 type errors
-typecheck/stubs.rey: 61 type errors
+typecheck/stubs.rey: 57 type errors
 typecheck/types.rey: 3 type errors
-typecheck/unify.rey: 52 type errors
+typecheck/unify.rey: 48 type errors

@@ -843,6 +843,9 @@ def infer_def(st, b):
         tested = {}
         _type_tested(node["body"], tested)
         params = [param(p[0], (T_ANY if p[0] in tested else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
+        for p in params:
+            if p["type"]["k"] == "var":
+                p["type"]["param"] = True  # (passed on where None is fine: it may be None, unify.rey's _flow)
     for i, p in enumerate(params):
         pnode = nps[i][4]
         if pnode["default"] != None:
@@ -3554,6 +3557,8 @@ def infer_call(st, fc, e):
                 # d.get(k, default), d.pop(k, default): a V or the default
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 dt = infer_expr(st, fc, e["args"][1]["value"])
+                if not st["contagious"] and maybe_none(st, kt) != None:
+                    kt = maybe_none(st, kt)  # (a key that is None: the default, as for any key d doesn't have)
                 flow_report(st, kt, h["args"][0], _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of ." + name + "()"))
                 return join(st, h["args"][1], dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of ." + name + "() and the dict's values have different types"))
         if name == "setdefault" and npos == 1 and len(e["args"]) == 1:
@@ -3576,9 +3581,16 @@ def infer_call(st, fc, e):
             f["callee"] = True  # (a def called, not used as a value: lookup)
         ft = infer_expr(st, fc, f)
     wants = _param_wants(ft, e["args"], _calls_builtin(fc, f, ft))
-    args = [{"name": a["name"], "star": a["star"], "type": infer_want(st, fc, a["value"], wants[i]) if wants[i] != None else infer_expr(st, fc, a["value"]), "pos": a["value"]["pos"], "x": a["value"]} for i, a in enumerate(e["args"])]
+    stored = f["kind"] == "dot" and f["name"] in ("append", "insert")
+    args = [{"name": a["name"], "star": a["star"], "type": _stored_tuple(st, fc, a["value"]) if stored and wants[i] == None and a["value"]["kind"] == "tuple" else
+                                                         infer_want(st, fc, a["value"], wants[i]) if wants[i] != None else infer_expr(st, fc, a["value"]), "pos": a["value"]["pos"], "x": a["value"]} for i, a in enumerate(e["args"])]
     if st["contagious"] and f["kind"] == "name":
         _record_call(st, fc, e)
+    if not st["contagious"] and f["kind"] == "dot" and f["name"] in ("get", "pop") and args and args[0]["name"] == None and args[0]["star"] == "":
+        # d.get(None) is the default, as for any key d doesn't have
+        s = maybe_none(st, args[0]["type"])
+        if s != None:
+            args[0]["type"] = s
     maybe = False
     if st["contagious"]:
         # an argument that may be None makes the result of a builtin None
@@ -4205,6 +4217,18 @@ def apply(st, fc, ft, args, pos, fname):
     if missing:
         report(st, ctx, fname + " is missing argument" + ("s " if len(missing) > 1 else " ") + ", ".join(missing), defined)
     return h["ret"]
+
+def _stored_tuple(st, fc, e):
+    """The type of tuple literal e appended to (or inserted in) a list: a
+    None written out in it is a T | None, as the list's other tuples may
+    have a value there ((m, v, None) and (m, None, failure) in one list)."""
+    ts = []
+    for x in e["elems"]:
+        if _is_none(x) and not st["contagious"]:
+            ts.append(mk_opt(_fresh(st, fc)))
+        else:
+            ts.append(infer_expr(st, fc, x))
+    return con("tuple", ts, _ctx(fc, e["pos"], "a tuple"))
 
 # Builtins with a typing rule of their own. Each returns the call's type,
 # or None to have the call checked against the builtin's signature.
