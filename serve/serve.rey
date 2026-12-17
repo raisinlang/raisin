@@ -676,8 +676,8 @@ def _status(status, text, headers = {}):
 def _back(req):
     """Where a POST's answer goes: the page it came from (the Referer's
     path, if it is of this server), else /."""
-    ref = req.get("referer", "")
-    host = req.get("host", "")
+    ref = req["referer"]
+    host = req["host"]
     for prefix in ("http://" + host, "https://" + host):
         if host != "" and ref.startswith(prefix + "/"):
             return ref[len(prefix):]
@@ -723,7 +723,7 @@ def _next(req, server, name):
     changed, so `action="/order_request?next=/edit?order={id}"` goes to
     the new order, whose order_id is that order_request_id),
     else the page it came from (_back)."""
-    nxt = req.get("query", {}).get("next", "")
+    nxt = req["query"].get("next", "")
     if nxt == "":  # (a login page's, as /login?next=/x was asked for)
         nxt = _unquote(_query(_back(req).partition("?")[2]).get("next", ""))
     if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
@@ -855,7 +855,7 @@ def _post(server, req, name, me = None):
                 failed.append(n)
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             admin_said = _log_post(server, req, name, member, doomed, me)
-            if req.get("api", False):
+            if req["api"]:
                 v = server["values"][name]
                 if type(v) == "list":  # (the member made or changed: the last)
                     v = v[-1] if v else None
@@ -899,7 +899,7 @@ def _failed(server, req, name, me, problems, invalid, status, txn = None):
     program was sent the update, `transaction` its transaction (txn)."""
     form = req["form"]
     error = "; ".join(problems)
-    if req.get("api", False):
+    if req["api"]:
         answer = {"error": error, "fields": invalid}
         if server.get("transaction", False) and txn is not None:
             answer[TRANSACTION] = _jsonable(txn)
@@ -970,7 +970,7 @@ def _me(server, req):
     a user)."""
     if not server.get("users", False):
         return None
-    token = req.get("cookies", {}).get(SESSION)
+    token = req["cookies"].get(SESSION)
     name = unsign(token) if token is not None else None
     if name is None:
         return None
@@ -1018,7 +1018,7 @@ def _login(server, req, me):
 def _logout(server, req):
     """POST /logout: forgets the session cookie, and redirects (_next, but
     to / by default: the page may be for users)."""
-    nxt = _next(req, server, "logout") if req.get("query", {}).get("next") ?? "" else "/"
+    nxt = _next(req, server, "logout") if req["query"].get("next") ?? "" else "/"
     return 303, {"Location": nxt, "Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % SESSION}, ""
 
 def _may_post(server, me, name):
@@ -1039,9 +1039,9 @@ def _same_origin(req):
     """Was req sent by a page of this server, as far as its Origin says (a
     browser sends one with every POST)? Against cross-site request
     forgery, with the cookie's SameSite."""
-    origin = req.get("origin", "")
-    host = req.get("host", "")
-    if req.get("scheme", "") != "":
+    origin = req["origin"]
+    host = req["host"]
+    if req["scheme"] != "":
         return origin == "" or origin == req["scheme"] + "://" + host
     return origin == "" or origin in ("http://" + host, "https://" + host)
 
@@ -1869,7 +1869,7 @@ def _admin_delete(server, req, me, name, ids):
     done = 0
     problems = []
     for id in ids:
-        status, _, body = _post(server, dict(req, form = {"id": id, d[1]: d[2]}, api = True, via = "admin"), d[0], me)
+        status, _, body = _post(server, dict(req, form = {"id": str(id), str(d[1]): str(d[2])}, api = True, via = "admin"), d[0], me)
         if status == 200:
             done += 1
         else:
@@ -1937,8 +1937,8 @@ def _admin_post(server, req, me):
         return 303, _flash({"Location": base}, ["The %s “%s” was deleted successfully." % (noun(name), _label(m))]), ""
     if len(parts) == 2 and parts[1] == "actions":
         action = form.get("action", "")
-        ids = req.get("form_all", {}).get("_selected") ?? ([form["_selected"]] if "_selected" in form else [])
-        back = base + qs(_params(req.get("query", {}), lambda k: True))
+        ids = req["form_all"].get("_selected") ?? ([form["_selected"]] if "_selected" in form else [])
+        back = base + qs(_params(req["query"], lambda k: True))
         if not ids:
             return 303, _flash({"Location": back}, ["Items must be selected in order to perform actions on them. No items have been changed."]), ""
         members = _members(server, name)
@@ -1947,7 +1947,7 @@ def _admin_post(server, req, me):
             return _export(server, name, chosen, action[len("export_"):])
         if action == "delete_selected" and _deleter(server, name) is not None:
             if (form.get("post") ?? "") != "yes":
-                return _delete_page(server, me, name, ids, bulk = True, query = qs(_params(req.get("query", {}), lambda k: True)))
+                return _delete_page(server, me, name, ids, bulk = True, query = qs(_params(req["query"], lambda k: True)))
             done, problems = _admin_delete(server, req, me, name, [str(m["id"]) for m in chosen])
             lines = (["Successfully deleted %d %s." % (done, noun(name, done))] if done else []) + (["Not deleted: " + p for p in problems])
             return 303, _flash({"Location": back}, lines), ""
@@ -1986,7 +1986,7 @@ def _log_post(server, req, name, before, doomed, me):
     or None; doomed: what it deletes), and returns what the admin says of
     it (Django's "The task “x” was added successfully.")."""
     r = server["reactives"][name]
-    via = (req.get("via") ?? "") or ("api" if req.get("api", False) else ("admin" if _back(req).startswith("/admin") else "site"))
+    via = req["via"] or ("api" if req["api"] else ("admin" if _back(req).startswith("/admin") else "site"))
     user = me.get("name", "") if me is not None else ""
     v = server["values"][name]
     if not r["relation"]:
@@ -2011,7 +2011,7 @@ def _log_post(server, req, name, before, doomed, me):
     _record(server, {"time": req["time"], "user": user, "action": "added" if before is None else "changed", "name": name,
                      "id": m.get("id"), "label": _label(_public(m) if name == USERS else m), "change": change, "via": via})
     said = "The %s “%s” was %s successfully." % (noun(name), _label(m), "added" if before is None else "changed")
-    nxt = req.get("query", {}).get("next", "")
+    nxt = req["query"].get("next", "")
     if nxt.endswith("/new"):
         said += " You may add another %s below." % noun(name)
     elif nxt.endswith("/{id}"):
@@ -2059,13 +2059,13 @@ def _api(server, req, me):
     if req["method"] == "POST":
         if not r["source"] or r.get("errors_of") is not None:
             return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
-        body = json_decode((req.get("json") ?? "") or "{}", default = None)
+        body = json_decode(req["json"] or "{}", default = None)
         if type(body) != "dict":
             return _json(400, {"error": "want a JSON object (Content-Type: application/json)"})
         form = {}
         for k, v in body.items():
-            if v is None or (type(v) == "bool" and not v):
-                continue
+            if type(k) != "string" or v is None or (type(v) == "bool" and not v):
+                continue  # (a JSON object's keys are strings)
             form[k] = "on" if type(v) == "bool" else (v if type(v) == "string" else json_encode(v))
         return _post(server, dict(req, form = form, api = True), name, me)
     if req["method"] != "GET":
@@ -2073,7 +2073,7 @@ def _api(server, req, me):
     v = _mine(server, me, server["values"][name])
     if r["relation"]:
         v = [_public(m) for m in v] if name == USERS else v
-        id = req.get("query", {}).get("id")
+        id = req["query"].get("id")
         if id is not None:
             found = [m for m in v if type(m) == "dict" and str(m.get("id")) == id]
             if not found:
@@ -2081,12 +2081,54 @@ def _api(server, req, me):
             v = found[-1]
     return _json(200, _jsonable(v))
 
-def handle(server, req):
+def _text_of(v):
+    """v, a string the host gave (or nothing): "" for anything else."""
+    return v if type(v) == "string" else ""
+
+def _texts(d):
+    """d, a dict of strings the host gave: its entries that are strings."""
+    if type(d) != "dict":
+        return {}
+    return {k: v for k, v in d.items() if type(k) == "string" and type(v) == "string"}
+
+def _request(raw):
+    """The request raw (JSON, as the host gives it: host/serve/main.go,
+    host/serve_web.mjs) with every field serve.rey reads, of the type it
+    reads it as: a field missing, or of another type, is empty. api and
+    via are serve.rey's own (dict(req, api = True, via = "admin")), for
+    the requests the admin and the API make."""
+    d = raw if type(raw) == "dict" else {}
+    all = d.get("form_all")
+    form_all = {}
+    if type(all) == "dict":
+        for k, vs in all.items():
+            if type(k) == "string" and type(vs) == "list":
+                form_all[k] = [v for v in vs if type(v) == "string"]
+    return {
+        "method": _text_of(d.get("method")),
+        "path": _text_of(d.get("path")),
+        "query": _texts(d.get("query")),
+        "form": _texts(d.get("form")),
+        "form_all": form_all,
+        "cookies": _texts(d.get("cookies")),
+        "referer": _text_of(d.get("referer")),
+        "host": _text_of(d.get("host")),
+        "scheme": _text_of(d.get("scheme")),
+        "origin": _text_of(d.get("origin")),
+        "time": _text_of(d.get("time")),
+        "json": _text_of(d.get("json")),
+        "accept": _text_of(d.get("accept")),
+        "api": False,
+        "via": "",
+    }
+
+def handle(server, raw):
     """_handle, with the cookies of an answer over HTTPS (as the proxy
     says, with --proxy) marked Secure: a browser then never sends them
     over plain HTTP."""
+    req = _request(raw)
     status, headers, body = _handle(server, req)
-    if (req.get("scheme") ?? "") == "https" and "Set-Cookie" in headers:
+    if req["scheme"] == "https" and "Set-Cookie" in headers:
         headers = dict(headers, **{"Set-Cookie": "\n".join([c + "; Secure" for c in headers["Set-Cookie"].split("\n")])})
     return status, headers, body
 
@@ -2146,9 +2188,9 @@ def _handle(server, req):
             if me is None and _template(server, "/login") is not None:
                 return 303, {"Location": "/login?next=" + path}, ""
             return _status(403, "forbidden: only the users in admins may use /admin")
-        token = req.get("cookies", {}).get(MESSAGES)
+        token = req["cookies"].get(MESSAGES)
         said = unsign(token) if token is not None else None
-        status, headers, body = _admin(server, path, req.get("query", {}), me, messages = said.split("\n") if said is not None and said != "" else [], now = req.get("time", ""))
+        status, headers, body = _admin(server, path, req["query"], me, messages = said.split("\n") if said is not None and said != "" else [], now = req["time"])
         if token is not None:
             headers = dict(headers, **{"Set-Cookie": "%s=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0" % MESSAGES})
         return status, headers, body
@@ -2158,14 +2200,14 @@ def _handle(server, req):
     page = _template(server, path)
     if page is None:
         return _status(404, "not found: no template " + path.strip("/"))
-    vars, missing = _vars(server, req.get("query", {}), me)
+    vars, missing = _vars(server, req["query"], me)
     if vars is None:
         return _status(404, missing or "not found")  # (missing says why, when vars is None)
-    token = req.get("cookies", {}).get(MESSAGES)
+    token = req["cookies"].get(MESSAGES)
     said = unsign(token) if token is not None else None
     vars["messages"] = said.split("\n") if said is not None and said != "" else []
     # (the transaction of the POST that redirected here, once)
-    txn_token = req.get("cookies", {}).get(TRANSACTION) if TRANSACTION in vars else None
+    txn_token = req["cookies"].get(TRANSACTION) if TRANSACTION in vars else None
     txn = unsign(txn_token) if txn_token is not None else None
     if txn is not None:
         vars[TRANSACTION] = json_decode(txn, default = None)

@@ -332,14 +332,14 @@ def _html_directive(st, tag, attrs, p, t0, closes):
     for c in cut:
         _text(st, a, c["start"])
         a = c["end"]
-    closes.append([last, {"k": "end" + tok["k"], "line": _line(st, cs), "form": "html"}, cs])
+    closes.append((last, {"k": "end" + tok["k"], "line": _line(st, cs), "form": "html"}, cs))
     return (tag["end"], a)
 
 def _tokenize(name, src):
     n = len(src)
     st = {"name": name, "src": src, "toks": [], "lpos": 0, "lno": 1}
     toks = st["toks"]
-    closes = []  # open HTML $for/$if elements: [end position, end token, start of closing tag]
+    closes = []  # open HTML $for/$if elements: (end position, end token, start of closing tag)
     i = 0
     t0 = 0  # start of the text not yet tokenized
     for _ in range(3 * n + 3):

@@ -139,6 +139,12 @@ def _fields_of(n, defs, known):
         return _known_fields(defs[n])
     return known.get(n)
 
+def _fields_or_empty(n, defs, known):
+    """_fields_of, [] for None. (Not `_fields_of(...) or []`: with
+    contagious None, as serve.rey runs this module, None or [] is None.)"""
+    fs = _fields_of(n, defs, known)
+    return fs if type(fs) != "NoneType" else []
+
 def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None):
     """Replace the templates of block v (at path: the variable, then the
     nested blocks' fields) by their fields. enclosing: the names of the
@@ -184,7 +190,7 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
                 if f in own:
                     errors.append((t["fieldpos"][i], "field template *" + var + ": field " + f + " is also defined by the block"))
                 for n in sources:
-                    if f not in (_fields_of(n, defs, known) or []):
+                    if f not in _fields_or_empty(n, defs, known):
                         errors.append((t["fieldpos"][i], "field template *" + var + ": " + n + " has no field " + f))
                 names.append(f)
         elif not sources:
@@ -192,8 +198,8 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
                                      "): name its fields, *" + var + " in a, b: ..."))
             continue
         else:
-            names = [f for f in (_fields_of(sources[0], defs, known) or []) if f != "del" and f != "new" and f != "id" and f != path[0] + "_id" and f not in [n + "_id" for n in sources] and f not in own and
-                     not [n for n in sources[1:] if f not in (_fields_of(n, defs, known) or [])]]
+            names = [f for f in _fields_or_empty(sources[0], defs, known) if f != "del" and f != "new" and f != "id" and f != path[0] + "_id" and f not in [n + "_id" for n in sources] and f not in own and
+                     not [n for n in sources[1:] if f not in _fields_or_empty(n, defs, known)]]
             if not names:
                 errors.append((a["pos"], "field template *" + var + ": " + ", ".join(sources) + " have no fields in common that the block doesn't define"
                                          if len(sources) > 1 else
