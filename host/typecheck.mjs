@@ -1,7 +1,7 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
+//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--lax_any] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.reytx if that file exists, and writes the
@@ -51,13 +51,17 @@ function write(fd, data) {
   }
 }
 
+// --lax_any (experimental): with contagious None, an Any is taken as not
+// None unless a None was lost into it (a `T | None` joined with another
+// type). Far fewer errors in code full of syntax trees and JSON (serve.rey:
+// 525 -> about 105), but a None read from a dict entry of type Any is missed.
 const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

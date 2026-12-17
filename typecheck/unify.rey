@@ -289,7 +289,7 @@ def bind(st, v, t, ctx):
         # (`Any | None` with contagious None) would not take back the
         # values it stands for (a tree's kids, structs), so that the
         # inferred types, as annotations, would reject the program
-        t = con("Any", [], ctx) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
+        t = dict(con("Any", [], ctx), none = True) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
     v["ref"] = t
     v["at"] = ctx
     preds = v["preds"]
@@ -430,7 +430,11 @@ def _parts(t, deep, out):
 def maybe_any(st, t):
     """With contagious None: is t (resolved) an Any that may be None (not
     the Any of `x ?? y`: types.rey, ANY_SOME)?"""
-    return st.get("contagious", False) and is_con(t, "Any") and not is_some_any(t)
+    if not st.get("contagious", False) or not is_con(t, "Any") or is_some_any(t):
+        return False
+    # (--lax_any: only an Any that a None was lost into may be None; one the
+    # checker made where it can't say the type isn't)
+    return not st.get("lax_any", False) or t.get("none", False)
 
 def _solve_watch(st, p):
     parts = []
