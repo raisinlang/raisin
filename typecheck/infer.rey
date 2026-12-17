@@ -651,6 +651,10 @@ def finish_scope(st, scope):
 
 # ---------------------------------------------------------------- defs
 
+# A parameter whose type a def tests (_type_tested): it takes values of any
+# type, None too (also under --lax_any: unify.maybe_any).
+T_ANY_NONE = dict(T_ANY, none = True)
+
 def _type_tested(x, out):
     """The names that the AST x asks the type of, type(name): into out.
     A def's parameter that it does is Any: the def takes values of several
@@ -845,6 +849,7 @@ def infer_def(st, b):
     # the signature
     nps = _node_params(node)
     ret = None
+    tested = {}
     cv = b["cv"]
     if b["declared"] != None:
         memo = {}
@@ -861,7 +866,7 @@ def infer_def(st, b):
     else:
         tested = {}
         _type_tested(node["body"], tested)
-        params = [param(p[0], (T_ANY if p[0] in tested else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
+        params = [param(p[0], (T_ANY_NONE if p[0] in tested else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             if p["type"]["k"] == "var":
                 p["type"]["param"] = True  # (passed on where None is fine: it may be None, unify.rey's _flow)
@@ -869,7 +874,9 @@ def infer_def(st, b):
         pnode = nps[i][4]
         if pnode["default"] != None:
             dt = infer_expr(st, outer_fc, pnode["default"])
-            if _is_none(pnode["default"]) and b["declared"] == None:
+            pt = resolve(p["type"])
+            if _is_none(pnode["default"]) and (b["declared"] == None or (pt["k"] == "var" and not pt["rigid"])):
+                # (= None, and no type declared for it: a T | None)
                 p["type"] = mk_opt(p["type"])
             else:
                 flow_report(st, dt, p["type"], _ctx(outer_fc, pnode["default"]["pos"], "default value of parameter '" + (p["name"] or "") + "'"))
@@ -889,6 +896,10 @@ def infer_def(st, b):
     _returns(node["body"], rs)
     falls = not terminates(node["body"])
     declared_ret = ret != None
+    any_ret = st["contagious"] and ret == None and len(tested) > 0
+    if any_ret and st["widen"].get("return " + _widen_key(fc, node["namepos"]), False):
+        # (a walk over any value, whose returns are of several types: Any)
+        ret = mk_opt(T_ANY) if rs["none"] or falls else T_ANY
     if ret == None:
         ret = _tuple_ret(st, rs, level)
         if ret == None:
@@ -903,6 +914,7 @@ def infer_def(st, b):
     b["fails"] = False
     b["outer_ret"] = outer_ret if separate else None
     b["ret_none"] = None if declared_ret else False  # (without contagious None: some return gives a T | None)
+    b["any_ret"] = "return " + _widen_key(fc, node["namepos"]) if any_ret else None
     if st["contagious"]:
         bad, nested = unbound_def(node, _outer_unbound(st, mod, node), _node_key(mod))
         st["unbound"].update(nested)
@@ -1359,6 +1371,8 @@ def _type_test(st, fc, e):
         return None
     name, t = _narrowable(st, fc, subject)
     if name == None or t == None:
+        name, t = _any_named(st, fc, subject)
+    if name == None or t == None:
         return {}, {}
     if "NoneType" in names:
         if len(names) > 1:
@@ -1367,6 +1381,23 @@ def _type_test(st, fc, e):
     else:
         holds, fails = {name: _of_type_name(t, names)}, {}
     return (holds, fails) if op in ("==", "in") else (fails, holds)
+
+def _any_named(st, fc, e):
+    """If e is a variable that is an Any that isn't None (as --lax_any has
+    a plain Any): (name, its type), for a type test to say what it is; else
+    (None, None)."""
+    if e["kind"] != "name":
+        return None, None
+    b = _find(fc["scope"], e["id"])
+    if e["id"] in fc["narrow"]:
+        t = fc["narrow"][e["id"]]
+    elif b != None and b["kind"] == "var":
+        t = b["type"]
+    else:
+        return None, None
+    if not is_con(resolve(t), "Any") or maybe_none(st, t) != None:
+        return None, None
+    return e["id"], t
 
 # The types that type() names, for _of_type_name, and how many values of
 # types not known (Any) they hold: a list's elements, a dict's keys and
@@ -1990,7 +2021,7 @@ def _maybe_fails(st, fc, t, pos, iterating = False):
     while statement tests may not be None: _not_none.)"""
     if st["contagious"]:
         s = maybe_none(st, t)
-        if s != None or (iterating and is_con(resolve(t), "Any")):
+        if s != None or (iterating and _fallible(st) and is_con(resolve(t), "Any")):
             _fails(st, fc)
             return s if s != None else t
         if fc["def"] != None:
@@ -2031,7 +2062,10 @@ def _infer_stmt(st, fc, s):
         if s["value"] == None:
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
-            t = infer_want(st, fc, s["value"], fc["ret"])
+            any_ret = fc["def"] != None and fc["def"].get("any_ret") != None and is_con(resolve(fc["ret"]), "Any")
+            # (a def found to return Any, _type_tested: what it returns is
+            # what it is given, not checked against that Any)
+            t = infer_expr(st, fc, s["value"]) if any_ret else infer_want(st, fc, s["value"], fc["ret"])
         pos = s["value"]["pos"] if s["value"] != None else s["pos"]
         if st["contagious"] and fc["def"] != None and fc["def"].get("outer_ret") != None and is_con(resolve(t), "opt"):
             # a T | None returned by a def whose return type isn't declared:
@@ -2045,7 +2079,19 @@ def _infer_stmt(st, fc, s):
             # whichever return comes first)
             fc["def"]["ret_none"] = True
             t = resolve(t)["args"][0]
-        flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
+        widen = fc["def"].get("any_ret") if fc["def"] != None else None
+        if widen != None and not is_con(resolve(fc["ret"]), "Any"):
+            # a def that takes values of several types and tells them apart
+            # (_type_tested): returning one of them (an Any), or returns of
+            # different types, make it return Any when the module is
+            # checked again (check in main.rey)
+            ctx = _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()")
+            if is_con(resolve(t), "Any") or flow(st, t, fc["ret"], ctx) != None:
+                st["widen"][widen] = True
+        elif widen != None:
+            pass  # (it returns Any, as it was found to: what it is given)
+        else:
+            flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
     elif k == "if":
         _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
         yes, no = cond_narrow(st, fc, s["test"])
@@ -2067,7 +2113,7 @@ def _infer_stmt(st, fc, s):
             fc["narrow"] = _join_narrow(after_body, after_else)
     elif k == "for":
         it = _not_none(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], "what for iterates over")
-        if st["contagious"] and is_con(resolve(it), "Any"):
+        if _fallible(st) and is_con(resolve(it), "Any"):
             _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
         add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
@@ -2322,13 +2368,18 @@ def _widened(st, fc, pos):
     (assign_target)?"""
     return st["contagious"] and st["widen"].get(_widen_key(fc, pos), False)
 
+def _record_dicts(st):
+    """Is a dict indexed by strings written out a record (_as_record)?
+    Without contagious None, and with it under --lax_any (experimental)."""
+    return not st["contagious"] or st.get("lax_any", False)
+
 def _as_record(st, fc, ct, ctx):
     """ct, indexed by a string key written out: if its type isn't known
     yet, it is a dict used as a record (types.rey, rdict), whose entries
     are found from what it is indexed by. (With contagious None it is left
     to the constraint: an indexed value that may be None gives None.)"""
     h = head(st, ct)
-    if not st["contagious"] and h["k"] == "var" and not h["rigid"] and h["lit"] == None and not h["num"]:
+    if _record_dicts(st) and h["k"] == "var" and not h["rigid"] and h["lit"] == None and not h["num"]:
         _by_use(h)
         unify(st, h, pattern(st, "dict", h["level"]), ctx)
 
@@ -2390,7 +2441,9 @@ def assign_target(st, fc, target, t, what, value = None):
         if key != None and key in fc["narrow"]:
             fc["narrow"].pop(key)
         if st["contagious"]:
-            t = _widen_elements(st, ct, t)
+            if not (target["i"]["kind"] == "string" and is_rdict(head(st, ct))):
+                # (a record's entry: only it may be None, the setitem constraint)
+                t = _widen_elements(st, ct, t)
             if fc["def"] != None:
                 # (nones.safe_setitems: only into a dict or list that the
                 # def made can't it fail)
@@ -2442,7 +2495,7 @@ def destructure(st, fc, t, n, pos):
         if name == "range":
             return [con("int", [], ctx)] * n
         if name == "Any":
-            if st["contagious"] and fc["def"] != None:
+            if st["contagious"] and fc["def"] != None and (_fallible(st) or maybe_none(st, h) != None):
                 _fails(st, fc)  # (it may be None, or not have n elements)
             return [T_ANY] * n
         if name == "opt":
@@ -3154,7 +3207,8 @@ def _dict_store(st, fc, h, kt, vt, ctx, key = None):
     None, a value that may be None makes the dict literal that made h have
     optional values, _widen_elements). key: the key, if it is written out
     (d["k"] = v: a dict used as a record gets that entry)."""
-    if st["contagious"]:
+    if st["contagious"] and not (key != None and is_rdict(resolve(h))):
+        # (a record's entry: only it may be None, the setitem constraint)
         vt = _widen_elements(st, h, vt)
     p = pred("setitem", h, [kt, vt], ctx)
     if key != None:
@@ -3727,7 +3781,7 @@ def infer_call(st, fc, e):
             # d.get("k"), d.get("k", default) of a dict used as a record: its
             # entry, or None (or the default)
             h = head(st, rt)
-            if h["k"] == "var" and not h["rigid"] and not st["contagious"]:
+            if h["k"] == "var" and not h["rigid"] and _record_dicts(st):
                 _by_use(h)
                 unify(st, h, pattern(st, "dict", h["level"]), _ctx(fc, f["pos"], ".get is used here"))
                 h = resolve(h)

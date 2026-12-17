@@ -1,0 +1,7 @@
+tests/types/err_lax_any.rey:6:28: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
+    6 |     if values.get("alarm") == 1:    # .get: may be None
+      |                            ^
+tests/types/err_lax_any.rey:14:20: error: the condition of if may be None (it is bool | None): give a value that isn't None (x ?? default)
+   14 |     if r["fields"] == []:           # None, or a list
+      |                    ^
+2 type errors in tests/types/err_lax_any.rey

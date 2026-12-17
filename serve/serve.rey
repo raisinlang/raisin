@@ -216,7 +216,7 @@ def analyze(src, filename, forms = {}):
         reads = [r for r in reads if r != name]
         form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
         default = _literal(s["value"])
-        info = {"relation": s.get("relation") ?? False, "source": not reads and s.get("when") is None and s.get("on") is None,
+        info = {"relation": bool(s.get("relation") ?? False), "source": not reads and s.get("when") is None and s.get("on") is None,
                 "fields": None, "type": _kind(default) if default is not None or name not in form else form[name][0], "form": form,
                 "checks": forms.get(name, {}).get("checks", {})}
         # for the admin (_admin): what it reads, what the comments above it
@@ -227,7 +227,8 @@ def analyze(src, filename, forms = {}):
         info["default"] = default
         info["field_docs"] = {}
         if _is_block(s["value"]):
-            info["fields"] = []
+            fields = []
+            info["fields"] = fields
             for a in s["value"]["args"]:
                 if a["name"] is not None and "pos" in a["value"]:
                     c = _comment(lines[a["value"]["pos"][0] - 1]) if a["value"]["pos"][0] <= len(lines) else ""
@@ -243,7 +244,7 @@ def analyze(src, filename, forms = {}):
                     continue
                 d = _literal(a["value"])
                 kind = _kind(d) if d is not None or a["name"] not in form else form[a["name"]][0]
-                info["fields"].append((a["name"], kind, d))
+                fields.append((a["name"], kind, d))
             rule = info.get("delete")
             if rule is not None and rule[0] != (info.get("key_of") ?? ""):
                 info["delete"] = None  # (a rule of another relation's member than the one with its key)
@@ -650,7 +651,7 @@ def _page(server, name, vars, status = 200):
     body = render(server["templates"] + "/" + name, _shown(vars), read_file)
     for target, r in server["reactives"].items():
         if r["relation"] and r["source"] and r.get("errors_of") is None and ("action=\"/" + target) in body:
-            body = refill(body, target, lambda id: _member_values(server, target, id, vars.get("me") or None))
+            body = refill(body, target, lambda id: _member_values(server, target, id, (vars.get("me") ?? False) or None))  # (False: no one is logged in)
     return status, HTML, body
 
 def _member_values(server, name, id, me = None):
@@ -784,7 +785,7 @@ def _post(server, req, name, me = None):
         status, refused = _users(server, form, member, me, problems, invalid)
         if refused:
             return _failed(server, req, name, me, problems, invalid, status)
-    for k in sorted(form):
+    for k in sorted(form.keys()):
         r, dot, f = k.partition(".")
         if dot == "" or problems:
             continue
@@ -1101,7 +1102,8 @@ def _admin_allowed(server, me):
     if not server.get("users", False):
         return True
     admins = server["values"].get("admins")
-    return me is not None and type(admins) == "list" and me.get("name") is not None and me.get("name") in admins
+    name = me.get("name") if me is not None else None
+    return name is not None and type(admins) == "list" and name in admins
 
 def _site(server):
     """The program's name: examples/tasks/tasks.rey is tasks."""
@@ -2202,7 +2204,7 @@ def _handle(server, req):
         return _status(404, "not found: no template " + path.strip("/"))
     vars, missing = _vars(server, req["query"], me)
     if vars is None:
-        return _status(404, missing or "not found")  # (missing says why, when vars is None)
+        return _status(404, missing ?? "not found")  # (missing says why, when vars is None)
     token = req["cookies"].get(MESSAGES)
     said = unsign(token) if token is not None else None
     vars["messages"] = said.split("\n") if said is not None and said != "" else []

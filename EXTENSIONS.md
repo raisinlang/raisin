@@ -2389,7 +2389,26 @@ types (but see None below) and no classes; types are structural.
   type(x) == "dict"` leaves it not None. With contagious None an
   assignment of a value that isn't None makes an `Any` variable not
   None from there on too (`s = str(s) if type(s) != "string" else s`
-  makes `s` a `str`). Tests: tests/types/narrow_type.rey.
+  makes `s` a `str`). A def that tests the type of a parameter takes
+  values of any type there (`Any`), and if it returns that parameter, or
+  values of different types (a walk over any value: `return {k:
+  copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
+  Tests: tests/types/narrow_type.rey, walk_any.rey.
+- **`--lax_any`** (experimental; with contagious None): an `Any` is
+  taken not to be None, unless a None went into it (a dict's entry that
+  holds a None and values of other types, the parameter of a walk over
+  any value), and a dict indexed by strings written out is a record, as
+  without contagious None (only an entry that a None is stored in may be
+  None). Most of what a program's syntax trees and JSON hold is then
+  not taken to be None: serve/serve.rey checks with a handful of errors
+  (rather than about 500), all limits of the checker (a record passed
+  to a def that reads other entries of it), and an error is still found
+  where a `.get()` may give None, or an entry may hold one; but not
+  where a None is inside an `Any` made from values of other types (a
+  record with entries of several shapes). The test of the tool as a
+  whole is the crawler, tests/serve_crawl.mjs. Tests:
+  tests/types/lax_any.rey, err_lax_any.rey. Code: typecheck/unify.rey
+  (`maybe_any`, `_soft_any`), infer.rey (`_record_dicts`, `_any_named`).
 - **Triggers that didn't fire**: in a definition with several triggers
   (`x on t1, t2:`, and a relation's block), a trigger that may not have
   fired in the update is a `T | None`, and `t is not None` (or `t is
@@ -2437,7 +2456,8 @@ types (but see None below) and no classes; types are structural.
   int written out), `.split` and `.rsplit` by a separator that may be
   empty (one not written out), `range` with a step that may be 0,
   unpacking a list (or other sequence that isn't a tuple: it may have
-  another length),
+  another length; or an `Any`), looping over an `Any` (it may not be
+  iterable),
   `.index`, `.rindex`, `.remove`, `.pop` (without a default), `.popitem`,
   `.partition` and `.rpartition` by a separator that may be empty,
   `.format` of a format not written out, a slice by a step that may be 0
@@ -2549,7 +2569,8 @@ types (but see None below) and no classes; types are structural.
   (value) type was known already, the list or dict literal (or
   comprehension) that made it has optional elements from the start, the
   module being checked again (one made otherwise is an error: the value
-  may be None). A list or dict literal used where one with optional
+  may be None); but in a dict used as a record, `d["k"] = v` makes only
+  that entry optional. A list or dict literal used where one with optional
   elements is wanted gets them the same way. A reactive variable's type, and its struct
   block's fields', have no None unless its definition (or the field's)
   ends in `?? None` (or is `None`): an update in which it would be None

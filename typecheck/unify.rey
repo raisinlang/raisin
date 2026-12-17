@@ -527,7 +527,10 @@ def _soft_any(st, a, b, ctx):
     for t in [a, b]:
         r = resolve(t)
         if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
-            return con("Any", [], ctx)
+            # (none: it may be None even under --lax_any, maybe_any, if a
+            # None went into it, or an Any that may be one)
+            none = not is_con(r, "Any") or r.get("none", False)
+            return dict(con("Any", [], ctx), none = True) if none else con("Any", [], ctx)
     return dict(ANY_SOME, at = ctx)
 
 def soften(st, v, a, b, ctx):

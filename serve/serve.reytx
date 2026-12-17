@@ -1,0 +1,10 @@
+# Type annotations for serve.rey, for the type checker (typecheck/; node
+# host/typecheck.mjs --host=serve serve/serve.rey). Where its inference
+# can't say what the code means:
+
+# the value of a literal AST n, of whatever type it has, in a list (or None)
+def _literal(n) -> list[Any | None] | None
+
+def _vars(server, query, me):
+    # a page's variables: the program's values, of any type
+    vars: dict[str, Any | None]
