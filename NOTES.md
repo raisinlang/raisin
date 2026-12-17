@@ -536,6 +536,14 @@ all, in a service worker, and keeps the site's data.
   `--lax_any` missed one the default found; the types found no key typo
   (a dict literal's record type is open: a key read that nothing stores
   extends it), the crawl 6 of 8; a `.get` typo (always None) none.
+  The check for keys read but never stored (unify.rey, unstored_keys)
+  left those numbers as they were: it finds a typo where the record read
+  meets the dict literal that makes it, but serve's records reach the
+  code that reads them through `Any` (config, from the host's JSON; the
+  server's state, kept in the host's dict between calls: serve/main.rey;
+  the reactive variables, from the program analyzed), which may hold any
+  key. To find serve's key typos the types would have to follow the
+  state through the host (a typed `start` -> `handle` path).
 
 ## The prelude: builtins written in Starlark
 
