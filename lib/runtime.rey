@@ -394,8 +394,9 @@ def _declare(m, test = False):
     add_global(m, "False", ref("Bool"), False, seq(i32(0), I("struct.new", "Bool")))
     # Catching failures (for the "contagious None" extension, EXTENSIONS.md):
     # while catch_depth > 0, a failure doesn't end the program if its
-    # message mentions NoneType, or if catch_all is set (as it is while a
-    # reactive program is updated): rt_fail_ex throws it with tag $caught,
+    # message mentions NoneType (and isn't the program's own fail(): plain
+    # bit 2), or if catch_all is set (as it is while a reactive program is
+    # updated): rt_fail_ex throws it with tag $caught,
     # for the `try` that counted itself in catch_depth, as the tuple
     # ("error", message, file, line, col). Nothing else raises catch_depth, so
     # otherwise failures are as ever.
@@ -536,8 +537,8 @@ def _buffers(m):
         set("n", arr_len(get("a"))),
         if_(op("i32.gt_s", get("n"), i32(65536)), set("n", i32(65536))),
         for_i32("i", i32(0), get("n"), seq(get("i"), arr_get_u("U8", get("a"), get("i")), In("i32.store8", 0))),
-        if_(gget("catch_depth"), if_(or_(gget("catch_all"), call("rt_mentions_none", get("a"))), seq(
-            set("line", call("host_caught", i32(0), get("n"), get("plain"), gget("catch_all"))),
+        if_(gget("catch_depth"), if_(or_(gget("catch_all"), and_(eqz(op("i32.and", get("plain"), i32(2))), call("rt_mentions_none", get("a")))), seq(
+            set("line", call("host_caught", i32(0), get("n"), op("i32.and", get("plain"), i32(1)), gget("catch_all"))),
             set("col", call("host_caught_col")),
             set("n", call("host_caught_file")),
             if_(op("i32.gt_s", get("n"), i32(65536)), set("n", i32(65536))),
@@ -549,7 +550,7 @@ def _buffers(m):
                                  call("rt_int", op("i64.extend_i32_s", get("col"))))),
             I("throw", "caught"),
         ))),
-        call("host_fail", i32(0), get("n"), get("plain")),
+        call("host_fail", i32(0), get("n"), op("i32.and", get("plain"), i32(1))),
         I("unreachable"),
     ))
     add_func(m, "rt_fail", [("msg", STR)], [], seq(call("rt_fail_ex", get("msg"), i32(0)), I("unreachable")))

@@ -32,7 +32,8 @@
 #    A None further in (sorted([1, None]), [None] < [1]) fails inside the
 #    runtime, where there is no test: so binary operations, builtin calls
 #    and calls through values run in a Wasm `try` (_protect) that turns a
-#    failure whose message mentions NoneType into a None.
+#    failure whose message mentions NoneType into a None (not the
+#    program's own fail(), whatever it says: lib/runtime.rey's rt_fail_ex).
 #
 #    In a reactive program, on startup and while it is updated (catch_all:
 #    _catch_all and rt_none_try, used by the reactive runtime), the same

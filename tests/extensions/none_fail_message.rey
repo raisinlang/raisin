@@ -1,0 +1,19 @@
+# status: 1
+# fail() ends the program whatever its message says. With contagious None,
+# an error inside a def called with a None argument (or in a builtin's
+# arguments) that mentions NoneType is a None's, and the call becomes that
+# None; the program's own fail() is never one, even one that names the
+# type of a None: it isn't caught (but while a reactive program is
+# updated, where every error is).
+
+def check(v):
+    if type(v) != "string":
+        fail("want a string, got a " + type(v))
+    return v
+
+def main():
+    print(check("ok"))
+    print(repr(check(None)))
+    print("not reached")
+
+_r = main()

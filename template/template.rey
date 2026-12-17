@@ -540,9 +540,7 @@ def _run(name, vars, read, cache, escape):
             t = type(v)
             if t != "string":
                 if t not in ("int", "float", "bool"):
-                    # (None said so, not "a NoneType": an error that names
-                    # NoneType is taken for a None's, with contagious None)
-                    fail("%s: $%s is %s: only strings and numbers can be substituted" % (where, ".".join(tok["path"]), "None" if t == "NoneType" else "a " + t))
+                    fail("%s: $%s is a %s: only strings and numbers can be substituted" % (where, ".".join(tok["path"]), t))
                 v = str(v)
             elif escape:
                 v = _escape(v)
@@ -557,7 +555,7 @@ def _run(name, vars, read, cache, escape):
             if not found:
                 fail("%s: $for %s: not defined" % (where, ".".join(tok["path"])))
             if type(v) not in ("list", "tuple"):
-                fail("%s: $for %s: it is %s, not a list" % (where, ".".join(tok["path"]), "None" if type(v) == "NoneType" else "a " + type(v)))
+                fail("%s: $for %s: it is a %s, not a list" % (where, ".".join(tok["path"]), type(v)))
             if len(v) == 0:
                 f["pc"] = f["prog"]["jump"][pc] + 1
             else:

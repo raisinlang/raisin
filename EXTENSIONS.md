@@ -2092,7 +2092,10 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     runs in a Wasm `try` (`_protect`), with the global `catch_depth`
     raised. While it is, `rt_fail_ex`, where every runtime error ends
     up, doesn't end the program if the message mentions `NoneType` (as
-    every error about a None does) or if the global `catch_all` is set:
+    every error about a None does; but not the program's own `fail()`,
+    whatever it says: `rt_fail_args` passes bit 2 of `plain`;
+    tests/extensions/none_fail_message.rey) or if the global `catch_all`
+    is set:
     it asks the host for the place (host import `caught`, which maps the
     stack to source positions as for a traceback, and prints the
     traceback if `catch_all`), and throws `("error", message, file,
