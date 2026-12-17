@@ -43,6 +43,8 @@ jobs:
         run: node web/build.mjs _site
       - name: Check the REPL session as the browser runs it
         run: node tests/repl/browser_mode.mjs _site/compiler.wasm < tests/repl/session.in | diff -u tests/repl/session.out -
+      - name: Check a site as the browser serves it (.serve spa)
+        run: node tests/serve_web.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

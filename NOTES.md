@@ -17,7 +17,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/repl.mjs         interactive REPL on the self-compiled compiler
                           (a terminal over host/repl_core.mjs, the session)
     web/                  the REPL in a browser (web/build.mjs assembles
-                          the site; .github/workflows/pages.yml publishes it)
+                          the site; .github/workflows/pages.yml publishes it),
+                          and bin/raisinserve's sites run by the browser
+                          (web/serve_sw.js, a service worker)
     lib/wasm.rey         Wasm + WasmGC binary encoder (instructions as data:
                           each a tuple (op, a, b, n, t, u), header of the file)
     lib/dsl.rey          code fragments (closures that append instructions:
@@ -61,6 +63,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           a check that passed is cached)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
+    host/serve_web.mjs    serve.rey and the program, run in a browser
+                          ("Serving in a browser"); serve/browser.rey, the
+                          builtins main.go gives serve.rey, in Starlark
     serve/serve.rey      a reactive program over HTTP, as HTML
                           from templates (an extension: EXTENSIONS.md,
                           "Serving reactive programs")
@@ -438,6 +443,77 @@ compiler as compiler.wasm. Differences from the terminal REPL:
 
 Locally: `node web/build.mjs` (into out/site; builds the compiler if
 needed), then `python3 -m http.server -d out/site`.
+
+### Serving in a browser
+
+The REPL page's `.serve NAME` (or the "a web site" button: `.serve spa`)
+opens examples/NAME/ (spa, order, payment, tasks) in a new tab as
+bin/raisinserve would serve it, but with no server: the browser runs it
+all, in a service worker, and keeps the site's data.
+
+- serve/serve.rey runs unchanged, compiled to Wasm by raisin itself
+  (serve.wasm; `--test --recursion --starlarkcompat`), with
+  serve/browser.rey after it (host/wasmcache.mjs's compileServe writes the
+  two, and a last line, to serve/browser.serve.rey, which is ignored by git). browser.rey
+  defines the builtins host/serve/main.go gives serve.rey: `json` in
+  Starlark (tests/serve/browser_json.rey prints what starlark-go's
+  lib/json does; decode reads the JSON as the text of a Starlark literal,
+  then unrepr()s it, which keeps it typed), and the rest by asking the host
+  through the one channel a compiled program has, its files: a write to
+  /%host/<question> asks, a read of it answers ("+" text, or "-" for None).
+- Calling serve.rey again and again: a compiled module runs its top level
+  once (main). Its last line is `test_catch(entry(start, handle, tick))`:
+  the host (wasmhost.mjs's `opts.entry`) keeps the function given to
+  test_catch instead of calling it, and calls it (the test_call0 export)
+  for each request afterwards; the instance, and serve.rey's state in the
+  closure, live on. The request comes as JSON in /%host/request, the
+  answer goes to /%host/response and /%host/body.
+- The program (host/serve_web.mjs, the WebServer): compiled by
+  compiler.wasm and type checked by typecheck.wasm with the templates'
+  forms, as run.mjs does, when the site starts (the Wasm is kept, with the
+  hashes of the files it came from). It can't wait for its next line
+  of input (no thread to block in without SharedArrayBuffer), so it is run
+  again for each exchange: from its state after the lines before (the
+  snapshot's "\0restore"), "\0changes", the lines serve.rey sent (with
+  run.mjs's `.echo` done here), then "\0dump", the state after them. What
+  it prints before the lines (its top level again, the variables'
+  values) is dropped, except on the site's first run, which serve.rey reads
+  as startup's. So an exchange costs a run of the top level and a restore
+  of the state, not of the history; the snapshot is the journal. A
+  snapshot that no longer fits the program (it changed) is dropped, with a
+  note in the console.
+- Kept in IndexedDB (database "raisin-serve", keys "<name>:<key>";
+  service workers have no localStorage): the program's state, the admin's
+  history (the files under the data directory), the cookie jar, the key
+  that signs cookies, the program's Wasm. The site outlasts the tab, the
+  worker (which the browser stops when idle: the next request starts the
+  site again from what was kept) and the browser. `serve/NAME/.reset`
+  forgets it.
+- Cookies: browsers drop the Set-Cookie of a service worker's answers, so
+  the WebServer keeps the cookies serve.rey sets (session, messages,
+  transaction) in a jar of its own and sends them with each request.
+  Password hashes and signatures are auth.go's (PBKDF2-SHA256, 200,000
+  rounds; HMAC-SHA256), in JavaScript: crypto.subtle answers only
+  asynchronously, and serve.rey asks mid-request (signing up takes ~2 s).
+- Paths: a raisinserve site is at the root of its host (`/pick_time`,
+  `action="/appointment_request"`); here it is under serve/NAME/, so the
+  worker gives serve.rey paths without that, and puts it back in front of
+  root-relative href, src, action and url() in HTML and CSS, of a
+  redirect's Location, and takes it off a Referer (host/serve_web.mjs's
+  rebase).
+- web/serve_sw.js is the worker (a module worker, scope serve/): one
+  request at a time per site, as raisinserve. Before it is installed, the
+  static host answers serve/NAME/ with web/serve_start.html, which
+  installs it and loads the page again. web/build.mjs puts each site's
+  files under apps/NAME/ (listed in apps/NAME.json).
+- Alarms (a program's `alarm`) fire on the next request after they are
+  due (tick before each), not on their own: nothing runs between requests.
+- Not covered: gRPC; `--shards`; a site's own pages linking elsewhere on
+  the host by root-relative URLs in JavaScript (only HTML and CSS are
+  rebased).
+- Tests: tests/serve_web.mjs (in test.sh), in Node: tests/serve.sh's
+  requests of examples/spa/ must get tests/serve/spa.out's answers, a
+  restart included.
 
 ## The prelude: builtins written in Starlark
 

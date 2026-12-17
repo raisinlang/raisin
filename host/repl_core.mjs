@@ -38,7 +38,7 @@ export function helpText({ web = false } = {}) {
   .check on|off   types on each line (defs: of functions)
   .snapshot       keep the state, not the updates, and show it
   .reset          start over
-${web ? "  .edit N         change input N (or click it)\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
+${web ? "  .edit N         change input N (or click it)\n  .serve NAME     open examples/NAME/ (spa ...) as a site, served by this browser\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
 
 ` + prose('Blocks, open brackets and triple-quoted strings continue on "..." lines, ' +
     "which start indented as the block is (backspace to dedent); end a block with an empty line. " +

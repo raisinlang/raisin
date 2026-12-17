@@ -16,6 +16,10 @@
 // it prints now. An input the session refused (a def with type errors,
 // say) opens the same way; fixed, it is added in its place, and the session
 // replayed the same way (Session.insert).
+// .serve NAME opens an example site (examples/NAME/) in a new tab, served
+// by this browser: bin/raisinserve's serve/serve.rey and the program, run
+// by a service worker (web/serve_sw.js; NOTES.md, "Serving in a browser"),
+// with the site's data kept in the browser (IndexedDB).
 import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
 
 const $ = (id) => document.getElementById(id);
@@ -367,6 +371,39 @@ function start(note) {
   setBusy();
 }
 
+// A line typed (or an example's): .serve here, else to the worker.
+function enter(line) {
+  const serve = /^\s*\.serve(?:\s+(\S+))?\s*$/.exec(line);
+  if (serve && pending === 0 && promptEl.textContent === ">>> ") openSite(line, serve[1]);
+  else send(line);
+}
+
+// ---- .serve NAME: an example site, run by this browser (web/serve_sw.js)
+
+let siteNames = ["spa", "order", "payment", "tasks"]; // (apps/index.json says, once fetched)
+fetch("apps/index.json").then((r) => (r.ok ? r.json() : null)).then((names) => names && (siteNames = names)).catch(() => {});
+
+function openSite(line, name) {
+  write(">>> " + line.trim() + "\n", "echo");
+  if (!name || !siteNames.includes(name)) {
+    write(`${name ? `there is no site ${name}. ` : ""}usage: .serve NAME, one of ${siteNames.join(", ")}: examples/NAME/ as a web site, ` +
+      "served by this browser (bin/raisinserve's serve.rey and the program, in a service worker), in a new tab; " +
+      "its data is kept in this browser (serve/NAME/.reset forgets it)\n", name ? "err" : "note");
+    return;
+  }
+  const url = new URL(`serve/${name}/`, location.href).href;
+  // (Enter, or a click: the browser lets a page open a tab then)
+  const opened = window.open(url, "_blank");
+  const { span } = write(`${opened ? "opened" : "open"} examples/${name}/ as a site: `, "note");
+  const a = document.createElement("a");
+  a.href = url;
+  a.target = "_blank";
+  a.textContent = url;
+  span.append(a, "\n");
+  screen[screen.length - 1][1] += url + "\n"; // (as saved: text)
+  saveScreenSoon();
+}
+
 // (the worker echoes the line when it gets to it)
 function send(line) {
   pending++;
@@ -471,7 +508,7 @@ input.addEventListener("keydown", (e) => {
     if (line.trim() !== "" && history[history.length - 1] !== line) history.push(line);
     histAt = history.length;
     edited();
-    send(line);
+    enter(line);
   } else if (e.key === "ArrowUp" && histAt > 0) {
     e.preventDefault();
     input.value = history[--histAt];
@@ -596,7 +633,7 @@ for (const b of document.querySelectorAll("[data-example]")) {
   b.addEventListener("click", () => {
     // (no focus to the input: on a phone that would raise the keyboard
     // over the example's output)
-    for (const line of b.dataset.example.split("\n")) send(line);
+    for (const line of b.dataset.example.split("\n")) enter(line);
   });
 }
 

@@ -3574,6 +3574,10 @@ reads no other becomes a line of the program's standard input.
     more programs, more processes, each with its own socket. The site
     must be at the root of its host (templates' links are `/...`).
   Test: tests/serve.sh (a Unix socket, `--proxy`), tests/serve/proxy.out.
+- In a browser: the browser REPL's `.serve spa` serves examples/spa/
+  (and order, payment, tasks) with no server, serve.rey and the program
+  both compiled to Wasm and run by a service worker, the data kept in the
+  browser (NOTES.md, "Serving in a browser"; tests/serve_web.mjs).
 - Not covered: choosing a member by anything but its key; nested
   blocks from a form (they keep the block's values); forms with several
   values per field or file uploads; authentication without users (it

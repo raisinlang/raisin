@@ -46,7 +46,9 @@
 //                              frames inside f) and return 1
 // and, for programs compiled with --test (tests/upstream/):
 //   catch(f)                   call f() via the test_call0 export; -1, or
-//                              the length of its error message (at 0)
+//                              the length of its error message (at 0);
+//                              with opts.entry, f is kept, not called
+//                              (serve.rey in a browser: serve_web.mjs)
 //   test_error(ptr, len)       report a test failure (see testErrorLine)
 //   matches(plen, slen)        regexp at 0 matches the string after it
 //   floateq(x, y)              equal within 1 ULP
@@ -655,6 +657,12 @@ export function loadModule(bytes) {
  *   opts.readLine(before) -> Uint8Array (a line of standard input, without
  *                    its line end) or null if none is due (see read_line
  *                    below); default: no input
+ *   opts.entry(call)  for a program compiled with --test: test_catch(f)
+ *                    doesn't call f, but returns None and hands the host
+ *                    call, which calls f (any number of times, after the
+ *                    run too: the instance lives on) and returns an exit
+ *                    status as below (bin/raisinserve's serve.rey, run in a
+ *                    browser: web/serve_host.js)
  *   opts.readFile(path) -> Uint8Array, opts.writeFile(path, bytes): the
  *                    program's file access (read_file and the compiler's
  *                    output); default: node:fs, relative to the cwd (none
@@ -802,6 +810,11 @@ export function runModule(module, opts = {}) {
         return b.length;
       },
       catch(f) {
+        if (opts.entry) {
+          // (the host's entry point: kept, called later; see opts.entry)
+          opts.entry(() => guarded(() => instance.exports.test_call0(f)));
+          return -1;
+        }
         try {
           instance.exports.test_call0(f);
           return -1;
@@ -870,7 +883,7 @@ export function runModule(module, opts = {}) {
     stderr(`no exported function "${exportName}"\n`);
     return 2;
   }
-  try {
+  return guarded(() => {
     let result;
     try {
       result = fn(...rawArgs.map(Number));
@@ -879,16 +892,23 @@ export function runModule(module, opts = {}) {
       result = fn(...rawArgs.map(BigInt));
     }
     if (result !== undefined) stdout(encode(String(result) + "\n"));
-    return 0;
-  } catch (e) {
-    if (e instanceof Exit) return e.code;
-    if (e instanceof StarlarkError) {
-      stderr(formatError(module, e.message, e.trace, e.plain, e.callnames));
-      return 1;
+  });
+
+  // call() as the program's entry: its exit status, errors reported
+  function guarded(call) {
+    try {
+      call();
+      return 0;
+    } catch (e) {
+      if (e instanceof Exit) return e.code;
+      if (e instanceof StarlarkError) {
+        stderr(formatError(module, e.message, e.trace, e.plain, e.callnames));
+        return 1;
+      }
+      // Wasm traps (unreachable, null deref, bad cast, stack overflow): still a
+      // traceback, but this is an internal error, so exit status 3.
+      stderr(formatError(module, `internal error: ${e.message}`, e.stack || ""));
+      return 3;
     }
-    // Wasm traps (unreachable, null deref, bad cast, stack overflow): still a
-    // traceback, but this is an internal error, so exit status 3.
-    stderr(formatError(module, `internal error: ${e.message}`, e.stack || ""));
-    return 3;
   }
 }

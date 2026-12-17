@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>raisin: starting the site</title>
+<!-- serve_start.html: serve/<name>/index.html (web/build.mjs). The sites
+     under serve/ are answered by a service worker (serve_sw.js); this page
+     is what the static host serves before there is one: it installs it,
+     then loads the page asked for again, which the worker answers. -->
+<style>
+  body { font: 16px/1.5 system-ui, sans-serif; max-width: 40em; margin: 3em auto; padding: 0 1em; color: #1d1d1b; background: #fbfbf9; }
+  @media (prefers-color-scheme: dark) { body { color: #e8e7e2; background: #151514; } }
+  .err { color: #b3261e; }
+</style>
+<p id="msg">Starting the site in this browser: serve/serve.rey, compiled to WebAssembly, will serve it from a service worker…</p>
+<script type="module">
+  const msg = document.getElementById("msg");
+  const fail = (text) => {
+    msg.className = "err";
+    msg.textContent = text;
+  };
+  const tries = Number(sessionStorage.getItem("raisin-serve-tries") ?? 0);
+  if (!("serviceWorker" in navigator)) {
+    fail("This browser can't run the site: it has no service workers (or the page isn't served over HTTPS or from localhost).");
+  } else if (navigator.serviceWorker.controller) {
+    // a worker, which didn't answer this page: one that was being
+    // replaced, say; then again, but not forever
+    if (tries >= 2) fail("The site's service worker is installed but didn't answer: try reloading.");
+    else {
+      sessionStorage.setItem("raisin-serve-tries", String(tries + 1));
+      location.reload();
+    }
+  } else {
+    sessionStorage.setItem("raisin-serve-tries", "0");
+    try {
+      // this page is serve/<name>/index.html: the worker is the root's, for all of serve/
+      await navigator.serviceWorker.register(new URL("../../serve_sw.js", location.href), { scope: new URL("../", location.href).pathname, type: "module" });
+      await navigator.serviceWorker.ready;
+      if (navigator.serviceWorker.controller) location.reload();
+      else navigator.serviceWorker.addEventListener("controllerchange", () => location.reload(), { once: true });
+    } catch (e) {
+      fail(`The site's service worker couldn't be installed: ${e.message}`);
+    }
+  }
+</script>

@@ -91,6 +91,9 @@ tests/frp.sh || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1
+# ... and as a browser runs it (host/serve_web.mjs): tests/serve.sh's
+# requests of examples/spa/, the same answers
+node tests/serve_web.mjs || fail=1
 tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,

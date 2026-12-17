@@ -1,0 +1,334 @@
+# browser.rey — serve.rey's builtins, for running it in a browser
+# (web/serve_host.js; NOTES.md, "Serving in a browser").
+#
+# bin/raisinserve gives serve/serve.rey its builtins in Go
+# (host/serve/main.go): json, now, files, the program as a child process,
+# password hashes and signatures. In a browser, serve.rey is compiled to
+# Wasm by raisin itself (web/build.mjs), with this file after it, which
+# defines the same builtins in Starlark: json here, and the rest by
+# asking the host, through the one channel a compiled program has to it,
+# its files. A write to a path under /%host/ asks a question (the path
+# names it, the data is its argument); a read of the same path is the
+# answer:
+#
+#   "+" + text      the answer, text
+#   "-"             None
+#
+# And entry(start, handle, tick) is how the host calls serve.rey: what it
+# returns, given to test_catch (the module is compiled with --test), is
+# kept by the host (web/serve_host.js), not called, and called by it for
+# each request afterwards: it reads the request from /%host/request (JSON:
+# {"op": "start", "config": {...}} or {"op": "handle", "request": {...}},
+# as host/serve/main.go makes them) and writes the answer to
+# /%host/response (the status and the headers, JSON) and /%host/body.
+
+HOST = "/%host/"
+
+def _ask(question, arg = ""):
+    """The host's answer to question, given arg: a string, or None."""
+    write_file(HOST + question, arg)
+    answer = read_file(HOST + question)
+    if answer.startswith("+"):
+        return answer[1:]
+    return None
+
+def _ask_str(question, arg = ""):
+    answer = _ask(question, arg)
+    if answer == None:
+        fail("the browser's host has no answer to " + question)
+    return answer
+
+def now():
+    """Seconds since 1970 (UTC)."""
+    return float(_ask_str("now"))
+
+def is_file(path):
+    return _ask("is_file", path) == "1"
+
+def list_dir(path):
+    """The names of the entries of directory path, sorted."""
+    text = _ask("list_dir", path)
+    if text == None:
+        fail("list_dir: no directory " + path)
+    return [n for n in text.split("\n") if n != ""]
+
+def append_file(path, data):
+    _ask_str("append_file", path + "\n" + data)
+
+def spawn(argv):
+    _ask_str("spawn", "\n".join(argv))
+
+def send(line):
+    _ask_str("send", line)
+
+def recv():
+    return _ask("recv")
+
+def hash_password(password):
+    return _ask_str("hash_password", password)
+
+def check_password(password, encoded):
+    return _ask("check_password", encoded + "\n" + password) == "1"
+
+def sign(text):
+    return _ask_str("sign", text)
+
+def unsign(token):
+    return _ask("unsign", token)
+
+# ---- json: starlark-go's lib/json module (encode, decode, indent), as
+# serve.rey uses it
+
+_ESCAPES = {"\"": "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
+_HEX = "0123456789abcdef"
+
+def _quote(s):
+    """s as a JSON string, as starlark-go writes it: printable ASCII with
+    only " and \\ escaped (strconv.Quote), anything else as Go's
+    encoding/json (which also escapes <, > and &)."""
+    plain = True
+    for c in s.elems():
+        if ord(c) < 32 or ord(c) > 126:
+            plain = False
+            break
+    if plain:
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    out = []
+    for c in s.codepoints():
+        n = ord(c)
+        e = _ESCAPES.get(c)
+        if e != None:
+            out.append(e)
+        elif n < 32 or n == 0x2028 or n == 0x2029:
+            out.append("\\u%s%s%s%s" % (_HEX[n >> 12], _HEX[(n >> 8) & 15], _HEX[(n >> 4) & 15], _HEX[n & 15]))
+        else:
+            out.append(c)
+    return "\"" + "".join(out) + "\""
+
+def _encode(x, out, depth):
+    if depth > 1000:
+        fail("json.encode: cycle in JSON structure")
+    t = type(x)
+    if x == None:
+        out.append("null")
+    elif t == "bool":
+        out.append("true" if x else "false")
+    elif t == "int":
+        out.append(str(x))
+    elif t == "float":
+        if x != x or x in (float("inf"), float("-inf")):
+            fail("json.encode: cannot encode non-finite float %s" % x)
+        out.append(str(x))
+    elif t == "string":
+        out.append(_quote(x))
+    elif t == "dict":
+        for k in x:
+            if type(k) != "string":
+                fail("json.encode: dict has %s key, want string" % type(k))
+        out.append("{")
+        for i, k in enumerate(sorted(x.keys())):
+            if i > 0:
+                out.append(",")
+            out.append(_quote(k))
+            out.append(":")
+            _encode(x[k], out, depth + 1)
+        out.append("}")
+    elif t in ("list", "tuple", "set"):
+        out.append("[")
+        for i, e in enumerate(x):
+            if i > 0:
+                out.append(",")
+            _encode(e, out, depth + 1)
+        out.append("]")
+    elif t == "struct":
+        out.append("{")
+        for i, k in enumerate(sorted(dir(x))):
+            if i > 0:
+                out.append(",")
+            out.append(_quote(k))
+            out.append(":")
+            _encode(getattr(x, k), out, depth + 1)
+        out.append("}")
+    else:
+        fail("json.encode: cannot encode %s as JSON" % t)
+
+def json_encode(x):
+    out = []
+    _encode(x, out, 0)
+    return "".join(out)
+
+_WS = " \t\r\n"
+_NUM = "0123456789+-.eE"
+_UNESCAPE = {"\"": "\"", "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+# (decode reads the JSON text as the text of a Starlark literal, then
+# unrepr()s that: True for true, None for null, repr of each string)
+
+def _bad(p, what):
+    """The error what, at p["i"]; "" (no text)."""
+    if "error" not in p:
+        p["error"] = what
+    return ""
+
+def _skip(s, p):
+    i = p["i"]
+    for _ in range(len(s)):
+        if i >= len(s) or s[i] not in _WS:
+            break
+        i += 1
+    p["i"] = i
+
+def _hex4(s, i):
+    """The number the 4 hex digits at s[i:] spell, or -1."""
+    if i + 4 > len(s):
+        return -1
+    n = 0
+    for c in s[i:i + 4].elems():
+        d = _HEX.find(c.lower())
+        if d < 0:
+            return -1
+        n = n * 16 + d
+    return n
+
+def _string(s, p):
+    """The string that starts at s[p["i"]] (a quote)."""
+    i = p["i"] + 1
+    out = []
+    start = i
+    for _ in range(len(s) + 1):
+        if i >= len(s):
+            return _bad(p, "unexpected end of string")
+        c = s[i]
+        if c == "\"":
+            out.append(s[start:i])
+            p["i"] = i + 1
+            return "".join(out)
+        if c == "\\":
+            out.append(s[start:i])
+            e = s[i + 1:i + 2]
+            if e == "u":
+                n = _hex4(s, i + 2)
+                if n < 0:
+                    return _bad(p, "invalid escape")
+                i += 6
+                if n >= 0xD800 and n < 0xDC00 and s[i:i + 2] == "\\u":
+                    m = _hex4(s, i + 2)
+                    if m >= 0xDC00 and m < 0xE000:
+                        n = 0x10000 + ((n - 0xD800) << 10) + (m - 0xDC00)
+                        i += 6
+                out.append(chr(n) if n < 0xD800 or n >= 0xE000 else "\ufffd")
+            elif e in _UNESCAPE:
+                out.append(_UNESCAPE[e])
+                i += 2
+            else:
+                return _bad(p, "invalid escape")
+            start = i
+            continue
+        if ord(c) < 32:
+            return _bad(p, "control character in string")
+        i += 1
+    return _bad(p, "unexpected end of string")
+
+def _value(s, p, depth):
+    """The JSON value at s[p["i"]:], as the text of a Starlark literal."""
+    if depth > 1000:
+        return _bad(p, "nesting too deep")
+    _skip(s, p)
+    i = p["i"]
+    if i >= len(s):
+        return _bad(p, "unexpected end of file")
+    c = s[i]
+    if c == "\"":
+        return repr(_string(s, p))
+    if c == "{" or c == "[":
+        close = "}" if c == "{" else "]"
+        out = [c]
+        p["i"] = i + 1
+        _skip(s, p)
+        if s[p["i"]:p["i"] + 1] == close:
+            p["i"] += 1
+            return c + close
+        for _ in range(len(s)):
+            _skip(s, p)
+            if c == "{":
+                if s[p["i"]:p["i"] + 1] != "\"":
+                    return _bad(p, "want string for object key")
+                out.append(repr(_string(s, p)))
+                _skip(s, p)
+                if s[p["i"]:p["i"] + 1] != ":":
+                    return _bad(p, "want ':'")
+                p["i"] += 1
+                out.append(": ")
+            out.append(_value(s, p, depth + 1))
+            if "error" in p:
+                return ""
+            _skip(s, p)
+            d = s[p["i"]:p["i"] + 1]
+            p["i"] += 1
+            if d == close:
+                out.append(close)
+                return "".join(out)
+            if d != ",":
+                return _bad(p, "want ',' or '%s'" % close)
+            out.append(", ")
+        return _bad(p, "unexpected end of file")
+    for word, v in (("true", "True"), ("false", "False"), ("null", "None")):
+        if s[i:i + len(word)] == word:
+            p["i"] = i + len(word)
+            return v
+    if c in "-0123456789":
+        j = i
+        for _ in range(len(s)):
+            if j >= len(s) or s[j] not in _NUM:
+                break
+            j += 1
+        num = s[i:j]
+        p["i"] = j
+        if "." in num or "e" in num or "E" in num:
+            return repr(float(num))
+        return repr(int(num, 10))
+    return _bad(p, "unexpected character %r" % c)
+
+def json_decode(x, **default):
+    """json.decode(x, default = ...): default, if given, for text that
+    isn't JSON."""
+    p = {"i": 0}
+    text = _value(x, p, 0)
+    if "error" not in p:
+        _skip(x, p)
+        if p["i"] < len(x):
+            p["error"] = "unexpected text after value"
+    if "error" in p:
+        if "default" in default:
+            return default["default"]
+        fail("json.decode: at offset %d, %s" % (p["i"], p["error"]))
+    return unrepr(text)
+
+def json_indent(text, prefix = "", indent = "\t"):
+    return text  # (serve.rey doesn't indent)
+
+json = struct(encode = json_encode, decode = json_decode, indent = json_indent)
+
+# ---- how the host calls serve.rey
+
+def entry(start, handle, tick):
+    """The function the host calls for each request (see the top)."""
+    state = {}
+
+    def serve():
+        req = json_decode(read_file(HOST + "request"))
+        if req["op"] == "start":
+            state["server"] = start(req["config"])
+            write_file(HOST + "response", "{}")
+            write_file(HOST + "body", "")
+        elif req["op"] == "tick":
+            tick(state["server"])
+            write_file(HOST + "response", "{}")
+            write_file(HOST + "body", "")
+        else:
+            tick(state["server"])  # (an alarm that came due since the last request)
+            status, headers, body = handle(state["server"], req["request"])
+            write_file(HOST + "response", json_encode({"status": status, "headers": headers}))
+            write_file(HOST + "body", body)
+
+    return serve
