@@ -36,14 +36,16 @@
 # (fail), as a syntax error in the program does.
 #
 # Parsed types ("type ASTs") are dicts with "t" and "pos":
-#   name {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields: ("f", name, type, pos) |
-#   ("row", name, pos)}   literal {val}   fn {params, ret}   opt {arg}
+#   name {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields:
+#   {kind: "f", name, type, pos, quoted} | {kind: "row", name, pos}}
+#   literal {val}   fn {params, ret}   opt {arg}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
 # Declarations: {d: "var", name, tparams, type, pos}
 #   {d: "def", name, tparams, params, ret (or None), body (or None), pos}
 #   {d: "alias", name, tparams, type, pos}
 #   tparam: {name, kind: "type" | "row" | "label", bounds: [...], pos}
-#   bound: ("among", [names], pos) | ("proto", name, [arg type ASTs or strings], pos)
+#   bound: {kind: "among", names, pos} | {kind: "proto", name, args: [type ASTs,
+#     or {t: "string", val} for a string], pos}
 #   param: {name (or None), type (or None), opt, star, kw, pos}
 
 load("../compiler/lexer.rey", "lex")
@@ -242,7 +244,7 @@ def _parse_tparams(p):
                             _advance(p)
                             names.append(_dotted(p))
                         _want(p, ")")
-                        tp["bounds"].append(("among", names, _pos(bt)))
+                        tp["bounds"].append({"kind": "among", "names": names, "name": "", "args": [], "pos": _pos(bt)})
                     else:
                         bt = _want(p, "name")
                         args = []
@@ -254,11 +256,11 @@ def _parse_tparams(p):
                                 if args:
                                     _want(p, ",")
                                 if _tok(p) == "string":
-                                    args.append(_advance(p)["val"])
+                                    args.append({"t": "string", "val": _advance(p)["val"]})
                                 else:
                                     args.append(_parse_type(p))
                             _want(p, "]")
-                        tp["bounds"].append(("proto", bt["val"], args, _pos(bt)))
+                        tp["bounds"].append({"kind": "proto", "names": [], "name": bt["val"], "args": args, "pos": _pos(bt)})
                     if _tok(p) != "&":
                         break
                     _advance(p)
@@ -408,13 +410,13 @@ def _parse_prim(p):
             if ft["kind"] == "**":
                 _advance(p)
                 nt = _want(p, "name")
-                fields.append(("row", nt["val"], _pos(nt)))
+                fields.append({"kind": "row", "name": nt["val"], "type": None, "pos": _pos(nt), "quoted": False})
                 continue
             if ft["kind"] != "name" and ft["kind"] != "string":
                 _error(p, ft, "got " + token_name(ft["kind"]) + ", want a field `name: type` or `**R`")
             _advance(p)
             _want(p, ":")
-            fields.append(("f", ft["val"], _parse_type(p), _pos(ft), ft["kind"] == "string"))
+            fields.append({"kind": "f", "name": ft["val"], "type": _parse_type(p), "pos": _pos(ft), "quoted": ft["kind"] == "string"})
         _want(p, "]")
         return {"t": "rdict" if record else "struct", "fields": fields, "pos": _pos(t)}
     if name == "Literal" and _tok(p) == "[":
@@ -496,7 +498,7 @@ def _some_any(cv):
     return cv["st"] != None and cv["st"].get("contagious", False) and not cv["file"].startswith("<builtins")
 
 def _err(cv, pos, msg):
-    report(cv["st"], _at(cv, pos, None), msg)
+    report(cv["st"], _at(cv, pos, ""), msg)
 
 def declare_tparams(cv, tparams, level):
     """Bind a def's type parameters in cv as fresh variables at level
@@ -512,14 +514,14 @@ def declare_tparams(cv, tparams, level):
     for i, tp in enumerate(tparams):
         v = out[i]
         for b in tp["bounds"]:
-            if b[0] == "among":
+            if b["kind"] == "among":
                 pool = cv["st"].get("pb") if cv["st"] != None else None
-                for n in b[1]:
+                for n in b["names"]:
                     if n not in SIMPLE and n not in ARITY and n != "tuple" and not (pool != None and (n in pool["msgs"] or n in pool["enums"])):
-                        _err(cv, b[2], "unknown type '" + n + "' in the bound of " + tp["name"])
-                v["preds"].append({"kind": "among", "subj": v, "args": [], "op": b[1], "ctx": _at(cv, b[2])})
+                        _err(cv, b["pos"], "unknown type '" + n + "' in the bound of " + tp["name"])
+                v["preds"].append({"kind": "among", "subj": v, "args": [], "op": None, "ctx": _at(cv, b["pos"]), "names": b["names"]})
                 continue
-            _, name, args, pos = b
+            name, args, pos = b["name"], b["args"], b["pos"]
             ctx = _at(cv, pos, "bound of " + tp["name"])
             if name == "Contagious":
                 # (typecheck/unify.rey, mark_contagious)
@@ -528,12 +530,12 @@ def declare_tparams(cv, tparams, level):
                 v["preds"].append({"kind": "contagious", "subj": v, "args": [], "op": None, "ctx": ctx})
                 continue
             if name == "HasAttr" or name == "SetAttr":
-                if len(args) != 2 or type(args[0]) != "string" or type(args[1]) == "string":
+                if len(args) != 2 or args[0]["t"] != "string" or args[1]["t"] == "string":
                     _err(cv, pos, name + " takes a field name and a type: " + name + "[\"name\", T]")
                     continue
-                v["preds"].append({"kind": name.lower(), "subj": v, "args": [to_type(cv, args[1])], "op": args[0], "ctx": ctx})
+                v["preds"].append({"kind": name.lower(), "subj": v, "args": [to_type(cv, args[1])], "op": args[0]["val"], "ctx": ctx})
                 continue
-            if len([a for a in args if type(a) == "string"]) > 0:
+            if len([a for a in args if a["t"] == "string"]) > 0:
                 _err(cv, pos, "unexpected string in the bound " + name)
                 continue
             proto = PROTOS.get(name)
@@ -586,15 +588,15 @@ def to_type(cv, a):
     if k == "struct":
         items = []
         for f in a["fields"]:
-            if f[0] == "row":
-                tv = cv["tvars"].get(f[1])
+            name, ft, fpos, quoted = f["name"], f["type"], f["pos"], f["quoted"]
+            if f["kind"] == "row" or ft == None:
+                tv = cv["tvars"].get(name)
                 if tv == None or tv["kind"] != "row":
-                    _err(cv, f[2], "'" + f[1] + "' is not a row parameter: declare it as `**" + f[1] + "` in the def's type parameters, e.g. def f[**" + f[1] + "](...)")
+                    _err(cv, fpos, "'" + name + "' is not a row parameter: declare it as `**" + name + "` in the def's type parameters, e.g. def f[**" + name + "](...)")
                     items.append(new_var(st, "row", cv["level"]))
                 else:
                     items.append(tv["val"])
                 continue
-            _, name, ft, fpos, quoted = f
             tv = cv["tvars"].get(name)
             if tv != None and tv["kind"] == "label" and not quoted:
                 label = tv["val"]
@@ -631,7 +633,8 @@ def to_type(cv, a):
     alias = cv["aliases"].get(name)
     if alias != None:
         want = len(alias["tparams"])
-        if len(args or []) != want:
+        given = args or []
+        if len(given) != want:
             _err(cv, pos, "'" + name + "' takes " + str(want) + " type argument" + ("" if want == 1 else "s"))
             return T_ANY
         if cv["expanding"].get(name, False):
@@ -644,7 +647,7 @@ def to_type(cv, a):
         for i, tp in enumerate(alias["tparams"]):
             if tp["kind"] != "type" or tp["bounds"]:
                 _err(cv, tp["pos"], "the parameters of a type alias are plain type parameters")
-            inner["tvars"][tp["name"]] = {"kind": "type", "val": to_type(cv, args[i])}
+            inner["tvars"][tp["name"]] = {"kind": "type", "val": to_type(cv, given[i])}
         return to_type(inner, alias["type"])
     if name == "Data" and args == None:
         # data: an Any with no function in it (types.rey, any_of)
@@ -765,21 +768,25 @@ def to_params(cv, params, missing):
     out = []
     for q in params:
         nonzero = False
-        if q["type"] != None and q["type"]["t"] == "name" and q["type"]["name"] == "NonZero" and q["type"]["args"] != None and len(q["type"]["args"]) == 1:
+        qt = q["type"]
+        nz_args = None
+        if qt != None and qt["t"] == "name" and qt["name"] == "NonZero" and qt["args"] != None:
+            nz_args = qt["args"]
+        if qt != None and nz_args != None and len(nz_args) == 1:
             # NonZero[T]: a T that isn't 0, a def's parameter it divides by
             # (infer.rey, _check_divisor)
             nonzero = True
-            t = to_type(cv, q["type"]["args"][0])
-        elif q["type"] != None:
-            t = to_type(cv, q["type"])
+            t = to_type(cv, nz_args[0])
+        elif qt != None:
+            t = to_type(cv, qt)
         elif missing == None:
             _err(cv, q["pos"], "parameter '" + (q["name"] or "?") + "' of a function type needs a type")
             t = T_ANY
         else:
             t = missing
         p = param(q["name"], t, q["opt"], q["star"], q["kw"])
-        if nonzero:
-            p["nonzero"] = (q["type"]["pos"] if "pos" in q["type"] else None)
+        if nonzero and qt != None:
+            p["nonzero"] = (qt["pos"] if "pos" in qt else None)
         out.append(p)
     return out
 

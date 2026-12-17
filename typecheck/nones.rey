@@ -290,8 +290,8 @@ def _fresh_kind(e):
     return None
 
 def _fresh_locals(stmts, params, out):
-    """out[name] = "dict" / "list" / False: the kind of what every binding
-    of name in stmts makes, or False if one is anything else."""
+    """out[name] = "dict" / "list" / "": the kind of what every binding
+    of name in stmts makes, or "" if one is anything else."""
     for s in stmts:
         k = s["kind"]
         if k == "assign":
@@ -300,12 +300,12 @@ def _fresh_locals(stmts, params, out):
             for n in names:
                 kind = _fresh_kind(s["rhs"]) if s["op"] == "=" and s["lhs"]["kind"] == "name" else None
                 prev = out.get(n["id"])
-                out[n["id"]] = kind if kind != None and (prev == None or prev == kind) else False
+                out[n["id"]] = kind if kind != None and (prev == None or prev == kind) else ""
         elif k == "for":
             names = []
             targets(s["target"], names)
             for n in names:
-                out[n["id"]] = False
+                out[n["id"]] = ""
             _fresh_locals(s["body"], params, out)
         elif k == "if":
             _fresh_locals(s["body"], params, out)
@@ -313,9 +313,9 @@ def _fresh_locals(stmts, params, out):
         elif k == "while":
             _fresh_locals(s["body"], params, out)
         elif k == "def":
-            out[s["name"]] = False
+            out[s["name"]] = ""
     for p in params:
-        out[p] = False
+        out[p] = ""
 
 def _reads(e, name):
     """Does expression e read name (anywhere in it)?"""

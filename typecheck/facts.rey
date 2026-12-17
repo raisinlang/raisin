@@ -102,9 +102,10 @@ def join(a, b):
     """What holds when one of a and b does (the end of an if's branches)."""
     if a == None or b == None:
         return None
+    nz = nonzero(a) and nonzero(b)
     lo, los = _looser_lo(a["lo"], a["los"], b["lo"], b["los"])
     hi, his = _looser_hi(a["hi"], a["his"], b["hi"], b["his"])
-    return _some(fact(lo, los, hi, his, nonzero(a) and nonzero(b)))
+    return _some(fact(lo, los, hi, his, nz))
 
 def neg(a):
     if a == None:
@@ -134,7 +135,7 @@ def mul(a, b, ints = False):
     factors is nonzero; a float product of tiny factors may be 0)."""
     if a == None or b == None:
         return None
-    if _exact(a) and _exact(b):
+    if _exact(a) and _exact(b) and a["lo"] != None and b["lo"] != None:
         return point(a["lo"] * b["lo"])
     nz = (nonzero(a) and nonzero(b)) and (ints or _big(a) or _big(b))
     lo, los = None, False
@@ -148,7 +149,7 @@ def mul(a, b, ints = False):
 
 def abs_(a):
     if a == None:
-        return NONNEG
+        return fact(lo = 0)
     if a["lo"] != None and a["lo"] >= 0:
         return a
     if a["hi"] != None and a["hi"] <= 0:
@@ -157,14 +158,16 @@ def abs_(a):
 
 def max_(a, b):
     """max(a, b) is at least each one's lower bound."""
-    lo, los = _tighter_lo(a["lo"] if a else None, a["los"] if a else False, b["lo"] if b else None, b["los"] if b else False)
-    hi, his = _looser_hi(a["hi"] if a else None, a["his"] if a else False, b["hi"] if b else None, b["his"] if b else False)
-    return _some(fact(lo, los, hi, his, nonzero(a) and nonzero(b)))
+    nz = nonzero(a) and nonzero(b)
+    lo, los = _tighter_lo(a["lo"] if a != None else None, a["los"] if a != None else False, b["lo"] if b != None else None, b["los"] if b != None else False)
+    hi, his = _looser_hi(a["hi"] if a != None else None, a["his"] if a != None else False, b["hi"] if b != None else None, b["his"] if b != None else False)
+    return _some(fact(lo, los, hi, his, nz))
 
 def min_(a, b):
-    lo, los = _looser_lo(a["lo"] if a else None, a["los"] if a else False, b["lo"] if b else None, b["los"] if b else False)
-    hi, his = _tighter_hi(a["hi"] if a else None, a["his"] if a else False, b["hi"] if b else None, b["his"] if b else False)
-    return _some(fact(lo, los, hi, his, nonzero(a) and nonzero(b)))
+    nz = nonzero(a) and nonzero(b)
+    lo, los = _looser_lo(a["lo"] if a != None else None, a["los"] if a != None else False, b["lo"] if b != None else None, b["los"] if b != None else False)
+    hi, his = _tighter_hi(a["hi"] if a != None else None, a["his"] if a != None else False, b["hi"] if b != None else None, b["his"] if b != None else False)
+    return _some(fact(lo, los, hi, his, nz))
 
 FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
 

@@ -2348,25 +2348,32 @@ types (but see None below) and no classes; types are structural.
     a name tested with `type(x) == "..."` is `Any`, since the test is how
     the program tells the types it may be apart.
   - A def whose returns are tuples of as many elements, some with None in
-    a place and some not (`return v, None` / `return None, "is wrong"`), returns a
+    a place and some not (`return v, None` / `return None, "is wrong"`, or
+    both in one `return (v, None) if ok else (None, "is wrong")`), returns a
     tuple whose element there may be None, and is `Any` if the values
     given there are of different types.
 - **None**: a value that may be None has type `T | None`, and a `T` is
   accepted where a `T | None` is wanted, but not the other way round: it
-  must be tested first. A variable assigned `None` somewhere, a parameter
-  with default `None`, a function that returns a value on some paths and
-  nothing on others, `d.get(k)`, and anything compared with `None` are
-  optional; so is a parameter that the def only passes on where a `T |
-  None` is wanted (`def page(me): return allowed(me)`, for an `allowed`
-  that takes None: `page` does too). Without contagious None, `d.get(k)`
-  and `d.pop(k, default)` take a `k` that may be None (the default, as for
-  any key `d` lacks), and a None written out in a tuple appended to a list
-  (`ready.append((m, None))`) is a `T | None`, so that another tuple of
-  the list may have a value there. Tests narrow: after `if x != None:`, `if x:`, `x != None and
+  must be tested first. A variable assigned `None` somewhere (`x = None`,
+  `x, y = None, 0`, `x = v if c else None`), a parameter with default
+  `None`, a function that returns a value on some paths and nothing on
+  others, `d.get(k)`, and anything compared with `None` are optional; so
+  is a parameter that the def only passes on where a `T | None` is wanted
+  (`def page(me): return allowed(me)`, for an `allowed` that takes None:
+  `page` does too). Without contagious None, a def one of whose returns
+  gives a `T | None` returns a `T | None`, whichever return comes first;
+  `d.get(k)` and `d.pop(k, default)` take a `k` that may be None (the
+  default, as for any key `d` lacks); a None written out in a tuple
+  appended to a list (`ready.append((m, None))`) is a `T | None`, so that
+  another tuple of the list may have a value there; and a value not known
+  yet (a dict's entry, say) passed where a `T | None` is wanted is fixed
+  only when its def is done, so that a later use of it as a `T | None`
+  fits. Tests narrow: after `if x != None:`, `if x:`, `x != None and
   ...`, `x if x else ...`, an early `if x == None: return` (or `fail`,
   `break`, `continue`), or an assignment of a non-None value, `x` is a
-  `T`. Only variables and dict entries by a key written out are narrowed
-  (not `p.x`), and only by these forms.
+  `T`; after `if None in xs: return`, the elements of the list, set or
+  tuple `xs` are. Only variables and dict entries by a key written out
+  are narrowed (not `p.x`), and only by these forms.
   (With contagious None, below, comparing with None is an error instead,
   and so is testing, looping over or calling a method of an `x` that may
   be None, `if x:` or `x or y`: `x is not None` narrows.)
@@ -3095,10 +3102,10 @@ reproduce itself);
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs), must give its result recorded in
 `tests/typecheck_all.expected`: ok, or its number of errors. (The
-compiler, lib/, template/, partition/ and serve/ (checked
-`--host=serve`, with bin/raisinserve's builtins) check without errors,
-and without annotations; typecheck/ doesn't yet. `--update` records
-a change.)
+compiler, lib/, template/, partition/, serve/ (checked
+`--host=serve`, with bin/raisinserve's builtins) and the type checker
+itself, typecheck/, check without errors, and without annotations.
+`--update` records a change.)
 
 ## Serving reactive programs
 

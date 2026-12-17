@@ -21,7 +21,7 @@ def _level(g):
 
 def test_consistent():
     for lo, hi in BELOW:
-        if not _level(lo) < _level(hi):
+        if not (_level(lo) < _level(hi)):
             failures.append("relation " + lo + " < " + hi + " disagrees with the parser's ranking")
     for op, g in GROUP.items():
         check_eq("ASSOC has " + g, g in ASSOC, True)

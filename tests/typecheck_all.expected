@@ -1110,7 +1110,7 @@ tests/parser_test.rey: ok
 tests/partition/edge.rey: ok
 tests/partition/shop.rey: ok
 tests/partition/timed.rey: ok
-tests/precedence_test.rey: 6 type errors
+tests/precedence_test.rey: ok
 tests/runtime/build.rey: ok
 tests/runtime/expect.rey: 10 type errors
 tests/selfhost/frontend_driver.rey: 2 type errors
@@ -1204,18 +1204,18 @@ tests/types/recursion.rey: ok
 tests/types/redefine.rey: ok
 tests/types/rows.rey: ok
 tests/types/self_apply.rey: ok
-tests/types_test.rey: 57 type errors
+tests/types_test.rey: ok
 tests/upstream/assert.star: 13 type errors
 tests/upstream/parse_only.rey: ok
 tests/wasm_test.rey: ok
-typecheck/builtins.rey: 57 type errors
-typecheck/facts.rey: 5 type errors
-typecheck/infer.rey: 158 type errors
-typecheck/main.rey: 158 type errors
-typecheck/mutation.rey: 19 type errors
-typecheck/nones.rey: 4 type errors
-typecheck/precedence.rey: 5 type errors
-typecheck/proto.rey: 34 type errors
-typecheck/stubs.rey: 57 type errors
-typecheck/types.rey: 3 type errors
-typecheck/unify.rey: 48 type errors
+typecheck/builtins.rey: ok
+typecheck/facts.rey: ok
+typecheck/infer.rey: ok
+typecheck/main.rey: ok
+typecheck/mutation.rey: ok
+typecheck/nones.rey: ok
+typecheck/precedence.rey: ok
+typecheck/proto.rey: ok
+typecheck/stubs.rey: ok
+typecheck/types.rey: ok
+typecheck/unify.rey: ok

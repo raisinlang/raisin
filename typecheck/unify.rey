@@ -829,7 +829,10 @@ def unify_fn(st, a, b, a0, b0, ctx):
             err = unify(st, p["type"], q["type"], ctx)
             if err != None:
                 return err
-    return unify(st, a["ret"], b["ret"], ctx)
+    err = unify(st, a["ret"], b["ret"], ctx)
+    if err != None:
+        return err
+    return None
 
 def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
     """s: the shape of the calls made of an unknown function (positional
@@ -863,25 +866,29 @@ def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
             return failure(a0, b0, "it is called with " + str(i + 1) + " positional argument" + ("" if i == 0 else "s") +
                                    ", but takes " + ("none" if n == 0 else "at most " + str(n)))
     for p in snamed:
-        q = [x for x in fparams if x["name"] == p["name"]]
-        if q:
-            if q[0]["name"] in given:
-                return failure(a0, b0, "it is called with argument '" + p["name"] + "' both by position and by name")
-            err = _unify_in(st, p["type"], q[0]["type"], ctx, shape_first)
+        name = p["name"] or ""
+        qs = [x for x in fparams if x["name"] == name]
+        if qs:
+            if qs[0]["name"] in given:
+                return failure(a0, b0, "it is called with argument '" + name + "' both by position and by name")
+            err = _unify_in(st, p["type"], qs[0]["type"], ctx, shape_first)
             if err != None:
                 return err
-            given[p["name"]] = not p["opt"]
+            given[name] = not p["opt"]
         elif fkw:
             err = _unify_in(st, p["type"], fkw[0]["type"], ctx, shape_first)
             if err != None:
                 return err
         else:
-            return failure(a0, b0, "it is called with argument '" + p["name"] + "', but has no parameter of that name" + hint(p["name"], [x["name"] for x in fparams if x["name"] != None]))
+            return failure(a0, b0, "it is called with argument '" + name + "', but has no parameter of that name" + hint(name, [x["name"] for x in fparams if x["name"] != None]))
     for q in fparams:
         if not q["opt"] and not given.get(q["name"], False):
             why = "some call leaves it out" if q["name"] in given else "no call gives it"
             return failure(a0, b0, "its parameter '" + (q["name"] or "?") + "' has no default, but " + why)
-    return _unify_in(st, s["ret"], f["ret"], ctx, shape_first)
+    err = _unify_in(st, s["ret"], f["ret"], ctx, shape_first)
+    if err != None:
+        return err
+    return None
 
 def _unify_in(st, x, y, ctx, x_first):
     """unify x and y, in the order of the types they come from."""
@@ -982,12 +989,12 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
         for it in y:
             name = _lit_name(it)
             if name != None and name not in have:
-                err = failure(rec(r1), rec(r2))
-                err["field"] = name
-                err["missing_in"] = "a" if x_is_a else "b"
-                err["have"] = have
-                err["at"] = it.get("at")
-                return err
+                miss = failure(rec(r1), rec(r2))
+                miss["field"] = name
+                miss["missing_in"] = "a" if x_is_a else "b"
+                miss["have"] = have
+                miss["at"] = it.get("at")
+                return miss
     for _ in range(1 << 30):
         # the same item at the same end of both rows: unify and drop it
         if a and b and _same_item(a[0], b[0]):
@@ -1029,12 +1036,12 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
             for it in rest:
                 if it["k"] == "f" or it["rigid"]:
                     name = show_label(it["label"], new_namer(False)) if it["k"] == "f" else "**" + (it["name"] or "?")
-                    err = failure(rec(r1), rec(r2))
-                    err["field"] = name
-                    err["missing_in"] = "a" if not a else "b"
-                    err["have"] = all_a if not a else all_b
-                    err["at"] = it.get("at")
-                    return err
+                    miss = failure(rec(r1), rec(r2))
+                    miss["field"] = name
+                    miss["missing_in"] = "a" if not a else "b"
+                    miss["have"] = all_a if not a else all_b
+                    miss["at"] = it.get("at")
+                    return miss
             for it in rest:
                 if it["ref"] == None:
                     bind(st, it, row([]), ctx)
@@ -1056,12 +1063,12 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
                     blocker = blk
                 continue
             if status == "missing":
-                err = failure(rec(r1), rec(r2))
-                err["field"] = name
-                err["missing_in"] = "b" if x_is_a else "a"
-                err["have"] = all_b if x_is_a else all_a
-                err["at"] = f.get("at")
-                return err
+                miss = failure(rec(r1), rec(r2))
+                miss["field"] = name
+                miss["missing_in"] = "b" if x_is_a else "a"
+                miss["have"] = all_b if x_is_a else all_a
+                miss["at"] = f.get("at")
+                return miss
             if status == "loop":
                 return failure(rec(r1), rec(r2), "a struct type would contain itself")
             if status == "found":
@@ -1147,12 +1154,13 @@ def _flow(st, actual, expected, ctx):
             return None
         if is_con(a, "opt"):
             return flow(st, a["args"][0], e["args"][0], ctx)
-        if _plain_unknown(a) and a.get("param", False) and not a.get("soft", False):
+        if _plain_unknown(a) and _passed(ctx):
             # a value not known yet where a T | None is wanted (a parameter
             # passed on to a def that takes None too): it may be None, or
             # not; once known, it must fit. Still not known when its def
             # is generalized, it is a T | None (_settle_opt_flows)
-            attach(st, a, {"kind": "flows", "subj": a, "args": [e], "op": None, "ctx": ctx})
+            attach(st, a, {"kind": "flows", "subj": a, "args": [e], "op": None, "ctx": ctx, "pass": True})
+            st.setdefault("passes", []).append(a)
             return None
         return flow(st, a, e["args"][0], ctx)
     if is_con(a, "opt"):
@@ -1320,8 +1328,9 @@ def join(st, a, b, ctx):
 # they are the variables' bounds ("X: Iterable[T]"), checked where the def
 # is used.
 
-def pred(kind, subj, args, ctx, op = None):
-    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx}
+def pred(kind, subj, args, ctx, op = None, names = None):
+    """A constraint; names: an "among"'s types' names."""
+    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx, "names": names}
 
 def binop_pred(op, l, r, res, ctx):
     return {"kind": "binop", "op": op, "l": l, "r": r, "res": res, "subj": l, "args": [r, res], "ctx": ctx}
@@ -1396,7 +1405,7 @@ def _number_hint(p):
     of what it is given: how to write the def for other types too."""
     role = p["ctx"].get("role") or ""
     op = role.partition("operand of ")[2]
-    if not p.get("inst") or op not in BINOP_NAMES or p["op"] != ["int", "float"]:
+    if not p.get("inst") or op not in BINOP_NAMES or p["names"] != ["int", "float"]:
         return ""
     return ("; the def takes it to be a number, as an operand of " + op + ": if it is meant for other types too, " +
             "annotate the def in a .reytx with a type parameter bounded by the operator, " + BINOP_NAMES[op] +
@@ -1574,7 +1583,7 @@ def _rigid_pred(st, v, p, ctx):
                 return
             continue
         if p["kind"] == "among":
-            if len([n for n in q["op"] if n not in p["op"]]) == 0:
+            if len([n for n in q["names"] if n not in p["names"]]) == 0:
                 return
             continue
         if q["op"] != p["op"] and p["kind"] != "getitem":
@@ -1842,8 +1851,8 @@ def _dispatch(st, s, p, ctx):
         if name not in ORDERED:
             _pred_error(st, p, ctx, show(s) + " values cannot be ordered with < or >")
     elif k == "among":
-        if name not in p["op"]:
-            _pred_error(st, p, ctx, "expected " + " or ".join(p["op"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else "") +
+        if name not in p["names"]:
+            _pred_error(st, p, ctx, "expected " + " or ".join(p["names"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else "") +
                                     ("" if name in ("opt", "None") else _number_hint(p)))
     elif k == "hasattr":
         t = attr_type(st, s, p["op"], pctx, _level_of(args[0]))
@@ -1897,7 +1906,7 @@ def _numeric_param(t):
     if t["k"] != "var" or not t["rigid"]:
         return False
     for q in t["preds"]:
-        if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float"]]) == 0:
+        if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float"]]) == 0:
             return True
     return False
 
@@ -2178,7 +2187,7 @@ def default_pending(st, level):
                 # then be a number: x - int(x))
                 s["preds"] = [q for q in s["preds"] if q.get("id") != p["id"]]
                 if len([q for q in s["preds"] if q["kind"] == "among"]) == 0:
-                    attach(st, s, pred("among", s, [], p["ctx"], ["int", "float"]))
+                    attach(st, s, pred("among", s, [], p["ctx"], None, ["int", "float"]))
                 opt = False
                 if conv != None:
                     opt = not _decide_conv(st, conv)
@@ -2239,7 +2248,7 @@ def _decide_conv(st, e):
 def _numbers_only(v):
     """Does type variable v have the bound (int, float) (or one of them)?"""
     for q in v["preds"]:
-        if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float"]]) == 0:
+        if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float"]]) == 0:
             return True
     return False
 
@@ -2445,7 +2454,7 @@ def _pb_attr(st, s, name, ctx, level):
 
 def _among(st, names, level, ctx):
     v = new_var(st, "type", level)
-    attach(st, v, pred("among", v, [], ctx, names))
+    attach(st, v, pred("among", v, [], ctx, None, names))
     return v
 
 def setter(st, t, level, ctx):
@@ -2501,7 +2510,7 @@ def row_get(st, s, name, ctx, level):
         report(st, ctx, msg, notes)
         return T_ANY
     # stuck: something before the field may shadow it
-    what = "a field whose name is not known yet" if blocker["kind"] == "label" else "other fields, which may include one named '" + name + "'"
+    what = "a field whose name is not known yet" if blocker != None and blocker["kind"] == "label" else "other fields, which may include one named '" + name + "'"
     report(st, ctx, "cannot tell which field '" + name + "' of " + show(s, nm) + " this is: before it come " + what +
                     ", and the first field of a name is the one that counts")
     return T_ANY
@@ -2543,29 +2552,37 @@ def _merge_flows(st, t, level):
         e["preds"] = []
         e["ref"] = v
 
+def _passed(ctx):
+    """Is ctx an argument of a call (not, say, a dict's value: the dict
+    literal's values flow to one type, from which a record is made)?"""
+    r = ctx.get("role") if ctx != None else None
+    return type(r) == "string" and r.startswith("argument ")
+
 def _settle_opt_flows(st, t, level):
-    """A parameter of the def's, not known, that only flowed where a T |
-    None is wanted (_flow) is that T | None: the def passes it on, and may
-    be given None. Another unknown (a part of a parameter's type, say),
-    or one also used otherwise (a bound: indexed, called, ...), isn't
-    None: it is that T."""
+    """A parameter of the def's (or of the defs generalized with it), not
+    known, that only flowed where a T | None is wanted (_flow) is that T |
+    None: the def passes it on, and may be given None. Another unknown (a
+    part of a parameter's type, a dict's entry, a local), or one also used
+    otherwise (a bound: indexed, called, ...), isn't None: it is that T."""
     vars = []
-    r = resolve(t)
-    _def_vars(r, level, {}, vars)
-    params = {}  # (the def's parameters themselves, not a part of one)
-    if r["k"] == "fn":
-        for p in r["params"]:
-            pt = resolve(p["type"])
-            if pt["k"] == "var":
-                params[pt["id"]] = True
+    _def_vars(resolve(t), level, {}, vars)
+    left = []
+    for v in st.get("passes", []):
+        if v["ref"] != None:
+            continue
+        if v["level"] != GENERIC and v["level"] > level:
+            vars.append(v)
+        else:
+            left.append(v)  # (an outer def's, settled with it)
+    st["passes"] = left
     for v in vars:
         if v["ref"] != None:
             continue
-        flows = [p for p in v["preds"] if p["kind"] == "flows" and is_con(resolve(p["args"][0]), "opt")]
+        flows = [p for p in v["preds"] if p.get("pass", False)]
         if not flows:
             continue
-        v["preds"] = [p for p in v["preds"] if not (p["kind"] == "flows" and is_con(resolve(p["args"][0]), "opt"))]
-        if not v["preds"] and params.get(v["id"], False):
+        v["preds"] = [p for p in v["preds"] if not p.get("pass", False)]
+        if not v["preds"] and v.get("param", False):  # (a def's parameter itself, not a part of one)
             bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
             flows = flows[1:]
         for p in flows:

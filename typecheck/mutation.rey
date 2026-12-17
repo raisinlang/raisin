@@ -379,13 +379,14 @@ def _name(cx, fr, e, cenv):
     if name in cenv:
         return cenv[name]
     kind, f = _resolve(cx, fr, name)
-    if kind == "param":
-        return _param_v(f, name)
-    if kind == "local":
-        return f["env"].get(name, EMPTY)
-    if kind == "def":
-        _function_value(cx, fr, f, e["pos"], name + "()")
-        return EMPTY
+    if f != None:  # (else a module's name)
+        if kind == "param":
+            return _param_v(f, name)
+        if kind == "local":
+            return f["env"].get(name, EMPTY)
+        if kind == "def":
+            _function_value(cx, fr, f, e["pos"], name + "()")
+            return EMPTY
     mf = _module_function(cx, name)
     if mf != None:
         _function_value(cx, fr, mf, e["pos"], name + "()")
@@ -419,7 +420,7 @@ def _store(cx, fr, target, v, cenv):
     if r == None or r["id"] in cenv:
         return
     kind, f = _resolve(cx, fr, r["id"])
-    if kind == "local":
+    if kind == "local" and f != None:
         cur = f["env"].get(r["id"])
         if cur == None:
             cur = _v()
@@ -432,7 +433,7 @@ def _bind(cx, fr, target, v, cenv):
         if target["id"] in cenv:
             return
         kind, f = _resolve(cx, fr, target["id"])
-        if kind == "local":
+        if kind == "local" and f != None:
             cur = f["env"].get(target["id"])
             if cur == None:
                 cur = _v()
@@ -615,15 +616,15 @@ def _may_have_mutators(t):
     mutates it?"""
     if t == None:
         return True
-    t = resolve(t)
+    u = resolve(t)
     for _ in range(100):
-        if t["k"] == "con" and t["name"] == "opt":
-            t = resolve(t["args"][0])
+        if u["k"] == "con" and u["name"] == "opt":
+            u = resolve(u["args"][0])
         else:
             break
-    if t["k"] == "var":
-        return not t.get("num", False) and t.get("lit") == None
-    return t["k"] == "con" and t["name"] in ("list", "dict", "set", "Any")
+    if u["k"] == "var":
+        return not u.get("num", False) and u.get("lit") == None
+    return u["k"] == "con" and u["name"] in ("list", "dict", "set", "Any")
 
 def _bindings(callee, args):
     """param name -> V of what the call passes it."""
