@@ -2356,7 +2356,13 @@ types (but see None below) and no classes; types are structural.
   must be tested first. A variable assigned `None` somewhere, a parameter
   with default `None`, a function that returns a value on some paths and
   nothing on others, `d.get(k)`, and anything compared with `None` are
-  optional. Tests narrow: after `if x != None:`, `if x:`, `x != None and
+  optional; so is a parameter that the def only passes on where a `T |
+  None` is wanted (`def page(me): return allowed(me)`, for an `allowed`
+  that takes None: `page` does too). Without contagious None, `d.get(k)`
+  and `d.pop(k, default)` take a `k` that may be None (the default, as for
+  any key `d` lacks), and a None written out in a tuple appended to a list
+  (`ready.append((m, None))`) is a `T | None`, so that another tuple of
+  the list may have a value there. Tests narrow: after `if x != None:`, `if x:`, `x != None and
   ...`, `x if x else ...`, an early `if x == None: return` (or `fail`,
   `break`, `continue`), or an assignment of a non-None value, `x` is a
   `T`. Only variables and dict entries by a key written out are narrowed
@@ -3089,9 +3095,9 @@ reproduce itself);
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs), must give its result recorded in
 `tests/typecheck_all.expected`: ok, or its number of errors. (The
-compiler, lib/, template/ and partition/ check without errors, and
-without annotations; serve/ (checked `--host=serve`, with
-bin/raisinserve's builtins) and typecheck/ don't yet. `--update` records
+compiler, lib/, template/, partition/ and serve/ (checked
+`--host=serve`, with bin/raisinserve's builtins) check without errors,
+and without annotations; typecheck/ doesn't yet. `--update` records
 a change.)
 
 ## Serving reactive programs

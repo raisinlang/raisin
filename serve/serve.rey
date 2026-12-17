@@ -1146,7 +1146,7 @@ def _order(server, name):
     """The fields of relation name as its definition (or its forms) has
     them, or None."""
     fields = server["reactives"].get(name, {}).get("fields")
-    return [f for f, _, _ in fields] if fields else None
+    return [f for f, _, _ in fields] if type(fields) == "list" else None
 
 def _sort_key(v):
     """A key that orders values of any type: by type, then value."""
@@ -1326,7 +1326,7 @@ def _filters(members, cols, query, now):
                 dates += [("Today", "today"), ("Past 7 days", "7d"), ("This month", "month"), ("This year", "year")]
             want = query.get("d." + c, "")
             def keep(v, w):
-                if w == "" or not is_time(v):
+                if w == "" or v == None or not is_time(v):
                     return w == ""
                 if w == "today":
                     return v[:10] == now[:10]
@@ -1539,11 +1539,19 @@ def _guess_widget(server, name, f):
     """A time's or a date's input for field f of relation name, if every
     value its members have is one (06:10, 2026-12-14), or, with none, if
     the comment after the field is one (as an example), else None."""
-    values = [m.get(f) for m in _members(server, name) if type(m) == "dict" and m.get(f) not in (None, "")]
+    values = []
+    for m in _members(server, name):
+        v = m.get(f) if type(m) == "dict" else None
+        if v == None or v == "":
+            continue
+        if type(v) != "string":
+            return None
+        values.append(v)
     if not values:
-        values = [server["reactives"][name].get("field_docs", {}).get(f, "").strip()]
-    if not values or [v for v in values if type(v) != "string" or v == ""]:
-        return None
+        doc = server["reactives"][name].get("field_docs", {}).get(f, "").strip()
+        if doc == "":
+            return None
+        values = [doc]
     def clock(v):
         return len(v) == 5 and v[2] == ":" and v[:2].isdigit() and v[3:].isdigit()
     if not [v for v in values if not clock(v)]:
@@ -1623,10 +1631,9 @@ def _deletable(server, name, m):
             return "/admin/%s/%s/delete" % (quote(n), quote(m["id"]))
     return None
 
-def _change_form(server, me, name, id, messages, error):
+def _change_form(server, me, name, id, messages, error, fields):
     """The form that adds a member to source relation name (id "new"), or
-    changes one."""
-    fields = _admin_fields(server, name)
+    changes one: of fields, those _admin_fields gives."""
     members = _members(server, name)
     m = _find(members, id) if id != "new" else None
     if id != "new" and m == None:
@@ -1722,6 +1729,8 @@ def _delete_page(server, me, name, ids, error = None, bulk = False, query = ""):
     base = "/admin/" + quote(name)
     rs = server["reactives"]
     d = _deleter(server, name)
+    if d == None:
+        return _status(404, "the program doesn't say how to delete a member of %s (with its del)" % name)
     if len(found) == 1 and not bulk:
         title = "Are you sure?"
         intro = "Are you sure you want to delete the %s “%s”? All of the following will go:" % (noun(name), _label(found[0]))
@@ -1835,7 +1844,7 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
     fields = _admin_fields(server, name)
     if len(parts) == 2:
         if fields != None:
-            return _change_form(server, me, name, id, messages, error)
+            return _change_form(server, me, name, id, messages, error, fields)
         if id == "new":
             return _status(404, "%s is computed: it has no form" % name)
         return _detail(server, me, name, id, messages, error)
@@ -1851,6 +1860,8 @@ def _admin_delete(server, req, me, name, ids):
     """Deletes members ids of name, as the program says (its `del`: a form
     to the source with the field it reads): (how many, the problems)."""
     d = _deleter(server, name)
+    if d == None:
+        return 0, ["the program doesn't say how to delete a member of %s (with its del)" % name]
     done = 0
     problems = []
     for id in ids:
@@ -1898,7 +1909,7 @@ def _admin_post(server, req, me):
             changed, log = _exchange(server, ["%s : %s" % (name, _source(v))])
             failed = [n for n in changed if server["reactives"][n].get("errors_of") != None]
             if not failed and not [l for l in log if l.startswith("<stdin>:")]:
-                _record(server, {"time": req["time"], "user": (me or {}).get("name", ""), "action": "changed", "name": name, "id": None,
+                _record(server, {"time": req["time"], "user": me.get("name", "") if me != None else "", "action": "changed", "name": name, "id": None,
                                  "label": name, "change": "Changed %s." % name if before != server["values"][name] else "No change.", "via": "admin"})
                 said = _said(server, changed)
                 return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
@@ -2145,7 +2156,7 @@ def _handle(server, req):
         return _status(404, "not found: no template " + path.strip("/"))
     vars, missing = _vars(server, req.get("query", {}), me)
     if vars == None:
-        return _status(404, missing)
+        return _status(404, missing or "not found")  # (missing says why, when vars is None)
     token = req.get("cookies", {}).get(MESSAGES)
     said = unsign(token) if token != None else None
     vars["messages"] = said.split("\n") if said else []

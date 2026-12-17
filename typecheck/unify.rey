@@ -1147,6 +1147,13 @@ def _flow(st, actual, expected, ctx):
             return None
         if is_con(a, "opt"):
             return flow(st, a["args"][0], e["args"][0], ctx)
+        if _plain_unknown(a) and a.get("param", False) and not a.get("soft", False):
+            # a value not known yet where a T | None is wanted (a parameter
+            # passed on to a def that takes None too): it may be None, or
+            # not; once known, it must fit. Still not known when its def
+            # is generalized, it is a T | None (_settle_opt_flows)
+            attach(st, a, {"kind": "flows", "subj": a, "args": [e], "op": None, "ctx": ctx})
+            return None
         return flow(st, a, e["args"][0], ctx)
     if is_con(a, "opt"):
         if e["k"] == "var" and not e["rigid"]:
@@ -2507,6 +2514,7 @@ def generalize(st, t, level, ctx):
     use of the def its own copy. A string literal's type settles as str."""
     default_pending(st, level)
     _merge_flows(st, t, level)
+    _settle_opt_flows(st, t, level)
     _generalize(st, resolve(t), level, ctx)
     return t
 
@@ -2528,12 +2536,40 @@ def _merge_flows(st, t, level):
         if len(pairs) != 1:
             continue
         v, i, e = pairs[0]
-        if e["ref"] != None or resolve(v)["id"] != v["id"] or e["id"] == v["id"] or v["id"] in done:
+        if e["ref"] != None or v["ref"] != None or e["id"] == v["id"] or v["id"] in done:
             continue
         done[v["id"]] = True  # (one entry for each: i is where its flows is)
         v["preds"] = v["preds"][:i] + v["preds"][i + 1:] + e["preds"]  # (what the entry must be, v must be)
         e["preds"] = []
         e["ref"] = v
+
+def _settle_opt_flows(st, t, level):
+    """A parameter of the def's, not known, that only flowed where a T |
+    None is wanted (_flow) is that T | None: the def passes it on, and may
+    be given None. Another unknown (a part of a parameter's type, say),
+    or one also used otherwise (a bound: indexed, called, ...), isn't
+    None: it is that T."""
+    vars = []
+    r = resolve(t)
+    _def_vars(r, level, {}, vars)
+    params = {}  # (the def's parameters themselves, not a part of one)
+    if r["k"] == "fn":
+        for p in r["params"]:
+            pt = resolve(p["type"])
+            if pt["k"] == "var":
+                params[pt["id"]] = True
+    for v in vars:
+        if v["ref"] != None:
+            continue
+        flows = [p for p in v["preds"] if p["kind"] == "flows" and is_con(resolve(p["args"][0]), "opt")]
+        if not flows:
+            continue
+        v["preds"] = [p for p in v["preds"] if not (p["kind"] == "flows" and is_con(resolve(p["args"][0]), "opt"))]
+        if not v["preds"] and params.get(v["id"], False):
+            bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
+            flows = flows[1:]
+        for p in flows:
+            flow(st, v, resolve(p["args"][0])["args"][0] if resolve(v)["k"] == "var" else p["args"][0], p["ctx"])
 
 def _def_vars(t, level, seen, out):
     """The unsolved variables of a def's (deeper than level) in t."""
