@@ -14,14 +14,18 @@
 //
 //   node tests/serve_crawl.mjs [-v]   (prints "serve crawl: ok (N requests)";
 //                                      -v: each request)
+//   --serve=FILE  serve the Wasm of FILE (a copy of serve/main.rey) instead
+//   --stop        stop at the first failure (tests/mutate_serve.mjs)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebServer } from "../host/serve_web.mjs";
-import { compileServe, compileStar, defaultCompiler, TOOL_FLAGS } from "../host/wasmcache.mjs";
+import { compileServe, compileStar, defaultCompiler, SERVE_FLAGS, TOOL_FLAGS } from "../host/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const verbose = process.argv.includes("-v");
+const stop = process.argv.includes("--stop");
+const serveArg = process.argv.find((a) => a.startsWith("--serve="));
 // the programs, and who to sign up as first, where /admin is for admins
 const PROGRAMS = [
   { dir: "examples/order", program: "order.rey" },
@@ -36,7 +40,7 @@ const MAX = 600; // requests for one program
 const HOST = "localhost:8080";
 const U = `http://${HOST}`;
 
-const serve = new WebAssembly.Module(compileServe());
+const serve = new WebAssembly.Module(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SERVE_FLAGS) : compileServe());
 const compiler = new WebAssembly.Module(defaultCompiler());
 const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.rey"), TOOL_FLAGS));
 
@@ -208,7 +212,7 @@ function crawl({ dir, program, admin }) {
     seen.clear();
     visit(`${U}/`);
     visit(`${U}/admin`);
-    for (; i < queue.length && count < MAX; i++) queue[i]();
+    for (; i < queue.length && count < MAX && !(stop && failures.length); i++) queue[i]();
     if (round === 1) posted.clear();
   }
   return { count, failures };
@@ -222,6 +226,7 @@ for (const p of PROGRAMS) {
   if (verbose || failures.length) console.log(`${p.dir}/${p.program}: ${count} requests, ${failures.length} failures`);
   for (const f of failures.slice(0, 10)) console.log("  " + f.replace(/\n/g, "\n    "));
   failed += failures.length;
+  if (stop && failed) break;
 }
 if (failed) {
   console.log(`serve crawl: FAILED (${failed} failures in ${total} requests)`);

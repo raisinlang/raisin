@@ -527,6 +527,15 @@ all, in a service worker, and keeps the site's data.
   traceback. About 2,700 requests, under a minute; it reaches what
   tests/serve.sh's requests don't (a None planted in the admin's JSON
   export: tests/serve.sh passes, the crawl fails).
+- How well the checks find bugs: tests/mutate_serve.mjs (not in test.sh;
+  ~25 minutes for 48 mutants) plants one bug at a time in serve.rey (drop
+  a `?? default`, a `.get` default, a test for None; a typo in a key, in
+  a `.get` key; `return None`) and runs the type checker (default, and
+  `--lax_any`) and the crawl on each. Its first run (8 of each kind):
+  default 18 of 48, `--lax_any` 20, the crawl 15, any of them 29.
+  `--lax_any` missed one the default found; the types found no key typo
+  (a dict literal's record type is open: a key read that nothing stores
+  extends it), the crawl 6 of 8; a `.get` typo (always None) none.
 
 ## The prelude: builtins written in Starlark
 
