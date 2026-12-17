@@ -94,6 +94,9 @@ tests/serve.sh || fail=1
 # ... and as a browser runs it (host/serve_web.mjs): tests/serve.sh's
 # requests of examples/spa/, the same answers
 node tests/serve_web.mjs || fail=1
+# ... and every page and form it makes for the example programs, followed
+# and posted as a visitor and an admin would: none may fail
+node tests/serve_crawl.mjs || fail=1
 tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,

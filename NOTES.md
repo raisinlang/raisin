@@ -518,7 +518,15 @@ all, in a service worker, and keeps the site's data.
   rebased).
 - Tests: tests/serve_web.mjs (in test.sh), in Node: tests/serve.sh's
   requests of examples/spa/ must get tests/serve/spa.out's answers, a
-  restart included.
+  restart included. tests/serve_crawl.mjs (in test.sh) serves each
+  example program so, follows every link from / and /admin (once for each
+  path and set of query names) and posts every form (filled in from its
+  fields, empty, with each named button and each select's options),
+  twice (the second time with the members the first made), as an admin
+  where /admin is for admins: none may fail, answer 5xx or show a
+  traceback. About 2,700 requests, under a minute; it reaches what
+  tests/serve.sh's requests don't (a None planted in the admin's JSON
+  export: tests/serve.sh passes, the crawl fails).
 
 ## The prelude: builtins written in Starlark
 
