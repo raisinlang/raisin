@@ -289,7 +289,12 @@ def bind(st, v, t, ctx):
         # (`Any | None` with contagious None) would not take back the
         # values it stands for (a tree's kids, structs), so that the
         # inferred types, as annotations, would reject the program
-        t = dict(con("Any", [], ctx), none = True) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
+        if st.get("track", ""):
+            t0 = t
+            t = site_any(st, ctx)
+            note_into(st, t0, t)
+        else:
+            t = dict(con("Any", [], ctx), none = True) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
     v["ref"] = t
     v["at"] = ctx
     preds = v["preds"]
@@ -432,9 +437,80 @@ def maybe_any(st, t):
     the Any of `x ?? y`: types.rey, ANY_SOME)?"""
     if not st.get("contagious", False) or not is_con(t, "Any") or is_some_any(t):
         return False
+    if st.get("track", ""):
+        return t.get("none", False) or _any_flag(st, t, "self")
     # (--lax_any: only an Any that a None was lost into may be None; one the
     # checker made where it can't say the type isn't)
     return not st.get("lax_any", False) or t.get("none", False)
+
+# --track_any (experimental, a measurement): an Any the checker makes (a
+# soft entry that clashes, a type that would contain itself, what is read
+# from such an Any) has a site; whether it may be None ("self") and whether
+# a None may be inside it ("in") are found from what goes into it: a value
+# that may be None (or has one inside) going into it marks its site, in
+# st["widen"], and the module is checked again (main.rey) until no new
+# mark appears. What is read from an Any of site S is an Any whose self and
+# in are S's in. An Any without a site (a builtin's, JSON's) may be None
+# with --track_any=strict, not with --track_any=loose.
+
+def _any_key(t, flag):
+    if t.get("site") != None:
+        return "any" + flag + " " + t["site"]
+    if t.get("inof") != None:
+        return "anyin " + t["inof"]
+    return None
+
+def _any_flag(st, t, flag):
+    k = _any_key(t, flag)
+    if k == None:
+        return st.get("track", "").startswith("strict")
+    return st["widen"].get(k, False)
+
+def site_any(st, ctx):
+    """An Any made by the checker at ctx (with --track_any: with a site)."""
+    t = con("Any", [], ctx)
+    if ctx == None:
+        return t
+    if not st.get("track", ""):
+        return t
+    t["site"] = str(ctx.get("file")) + ":" + str(ctx.get("pos"))
+    return t
+
+def _may_be_none(st, x):
+    r = resolve(x)
+    if is_con(r, "opt") or is_con(r, "None"):
+        return True
+    return is_con(r, "Any") and maybe_any(st, r)
+
+def _none_inside(st, x, depth):
+    r = resolve(x)
+    if depth == 0:
+        return False
+    if is_con(r, "Any"):
+        return not is_some_any(r) and (r.get("none", False) or _any_flag(st, r, "in"))
+    if r["k"] == "con":
+        for a in r["args"]:
+            if _may_be_none(st, a) or _none_inside(st, a, depth - 1):
+                return True
+    elif r["k"] == "rec":
+        for it in flatten(r["row"]):
+            if it["k"] == "f" and (_may_be_none(st, it["type"]) or _none_inside(st, it["type"], depth - 1)):
+                return True
+    return False
+
+def note_into(st, x, a):
+    """A value of type x goes into a, an Any (--track_any: marks a's site)."""
+    if not st.get("track", "") or "widen" not in st:
+        return
+    a = resolve(a)
+    if not is_con(a, "Any"):
+        return
+    ks = _any_key(a, "self")
+    ki = _any_key(a, "in")
+    if ks != None and not st["widen"].get(ks, False) and _may_be_none(st, x):
+        st["widen"][ks] = True
+    if ki != None and not st["widen"].get(ki, False) and _none_inside(st, x, 4):
+        st["widen"][ki] = True
 
 def _solve_watch(st, p):
     parts = []
@@ -524,6 +600,11 @@ def _first_soft(t):
 def _soft_any(st, a, b, ctx):
     """What a soft variable becomes where it would be both a and b: Any,
     which with contagious None may be None only if one of them may be."""
+    if st.get("track", "") and ctx != None:
+        out = site_any(st, ctx)
+        note_into(st, a, out)
+        note_into(st, b, out)
+        return out
     for t in [a, b]:
         r = resolve(t)
         if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
@@ -659,6 +740,13 @@ def _unify(st, a0, b0, ctx):
     if bk == "var":
         return _bind_var(st, b, a, a0, b0, ctx)
     if ak == "con" and a["name"] == "Any" or bk == "con" and b["name"] == "Any":
+        # (--track_any=...-oneway: not from one Any to another here, where
+        # they are made equal, only as a value flows: _flow)
+        oneway = st.get("track", "").endswith("-oneway") and ak == "con" and a["name"] == "Any" and bk == "con" and b["name"] == "Any"
+        if ak == "con" and a["name"] == "Any" and not oneway:
+            note_into(st, b, a)
+        if bk == "con" and b["name"] == "Any" and not oneway:
+            note_into(st, a, b)
         _demand_data(st, a, b, ctx)
         _demand_data(st, b, a, ctx)
         return None
@@ -1150,6 +1238,7 @@ def _flow(st, actual, expected, ctx):
         # (an Any of a .reytx file, with contagious None: not None)
         return failure(actual, expected, "the value may be None")
     if is_con(e, "Any"):
+        note_into(st, a, e)
         _demand_data(st, e, a, ctx)
         return None  # used as Any: nothing is learned about the value
     if is_con(a, "Any"):
@@ -1297,8 +1386,10 @@ def join(st, a, b, ctx):
     if is_con(ra, "float") and is_con(rb, "int"):
         return ra
     if is_con(ra, "Any"):
+        note_into(st, b, ra)
         return _any_with(ra, b)
     if is_con(rb, "Any"):
+        note_into(st, a, rb)
         return _any_with(rb, a)
     if is_con(ra, "tuple") and is_con(rb, "tuple") and len(ra["args"]) == len(rb["args"]):
         return con("tuple", [join(st, ra["args"][i], rb["args"][i], ctx) for i in range(len(ra["args"]))], ra["at"])
@@ -1676,7 +1767,10 @@ def _dispatch(st, s, p, ctx):
         # is an Any, which with contagious None may be None; of one made
         # from types that may hold a function, one made from them too)
         out = {"iter": 0, "getitem": 1, "slice": 0, "hasattr": 0}.get(k)
-        if out != None and resolve(args[out])["k"] == "var":
+        src = s.get("site") or s.get("inof")
+        if out != None and resolve(args[out])["k"] == "var" and src != None and st.get("track", ""):
+            unify(st, args[out], {"k": "con", "name": "Any", "args": [], "at": pctx, "inof": src}, pctx)
+        elif out != None and resolve(args[out])["k"] == "var":
             if "of" in s:
                 unify(st, args[out], any_of(s["of"], at = pctx), pctx)
             else:

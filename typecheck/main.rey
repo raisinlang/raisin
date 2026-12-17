@@ -253,7 +253,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", lax_any = False):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", lax_any = False, track = ""):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"), as
     the compiler has it unless --starlarkcompat.
@@ -267,16 +267,17 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     has too (builtins.rey, HOSTS), or "". lax_any (experimental): an Any
     may be None only if a None was lost into it (unify.maybe_any)."""
     widen = {}
-    for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, lax_any)
+    for _ in range(30 if track else 8):
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, lax_any, track)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", lax_any = False):
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", lax_any = False, track = ""):
     st = {
-        "lax_any": lax_any,
+        "lax_any": lax_any or track != "",
+        "track": track,
         "host": host,
         "reactive_only": reactive_only,
         "pb": pool,
@@ -339,6 +340,7 @@ def main():
     types_too = False
     host = ""
     lax_any = False
+    track = ""
     for a in argv:
         if a == "--print":
             printing = True
@@ -372,6 +374,8 @@ def main():
             host = a[len("--host="):]
         elif a == "--lax_any":
             lax_any = True
+        elif a.startswith("--track_any="):
+            track = a[len("--track_any="):]  # (experimental: unify.rey, note_into)
         elif a.startswith("--"):
             fail("typecheck: unknown option " + a)
         else:
@@ -379,7 +383,7 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.rey [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.rey>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any, track)
     if mod.get("skipped", False):
         return  # (--reactive_only, and the program has no reactive variables: not checked)
     if attrs != None or params != None or probe != None or listing:

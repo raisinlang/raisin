@@ -56,13 +56,16 @@ function write(fd, data) {
 // indexed by strings written out is a record. Far fewer errors in code full
 // of syntax trees and JSON (serve/*: about 500 each -> none), but a None
 // inside an Any made from values of other types is missed.
+// --track_any=loose|strict[-oneway] (experimental, a measurement: NOTES.md):
+// --lax_any, with whether each Any the checker makes may be None found
+// from what goes into it.
 const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && !a.startsWith("--track_any=") && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

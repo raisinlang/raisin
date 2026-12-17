@@ -536,6 +536,35 @@ all, in a service worker, and keeps the site's data.
   `--lax_any` missed one the default found; the types found no key typo
   (a dict literal's record type is open: a key read that nothing stores
   extends it), the crawl 6 of 8; a `.get` typo (always None) none.
+- Whether an Any may be None, found rather than fixed when it is made:
+  `--track_any=MODE` (experimental, a measurement; unify.rey, note_into).
+  An Any the checker makes (a soft entry that clashes, a type that would
+  contain itself, what is read from such an Any) has a site; two flags,
+  "self" (it may be None) and "in" (a None may be inside it, at any
+  depth), are marked when a value that may be None (has one inside) goes
+  into it, and the module is checked again until no new mark appears.
+  What is read from an Any of site S has S's "in" as both its flags. Any
+  without a site (a builtin's, JSON's, and the checker's other Anys) is
+  not None with MODE loose, may be None with strict. With MODE ending in
+  -oneway a mark passes from one Any to another only where a value flows
+  (`flow`), not where unify makes two equal. On serve.rey (default 481
+  errors, `--lax_any` 0), and the mutants (n=8 of each kind, 48;
+  `tests/mutate_serve.mjs --no_crawl --extra=--track_any=...`):
+    loose            153 errors, finds 19 (default 18, --lax_any 20)
+    loose-oneway      22 errors, finds 20: the same ones as --lax_any
+    strict(-oneway)  ~620 (481): no better than the default
+  Marks spread through unification (most of the checker's Anys meet), so
+  the flags must follow flows, not equalities; even then a node of a
+  syntax tree with a None in one field (a positional argument's name)
+  makes all that is read from nodes maybe None (the 22: one "in" for all
+  depths is too coarse; it would take a flag per record field). And the
+  mutant only the default finds (line 99, `x.get("kind")` without `??`)
+  is a None in an Any without a site: to find it the checker's other
+  Anys would need sites, and what is made from JSON would be maybe None,
+  which is what strict does wholesale, at the default's cost. So: no bug
+  found that --lax_any misses, on this sample; not worth the full design
+  (nullability variables in unification) without per-field flags and
+  sites on every Any the checker makes.
 
 ## The prelude: builtins written in Starlark
 
