@@ -517,7 +517,7 @@ def declare_tparams(cv, tparams, level):
                 for n in b[1]:
                     if n not in SIMPLE and n not in ARITY and n != "tuple" and not (pool != None and (n in pool["msgs"] or n in pool["enums"])):
                         _err(cv, b[2], "unknown type '" + n + "' in the bound of " + tp["name"])
-                v["preds"].append({"kind": "among", "subj": v, "args": [], "op": b[1], "ctx": _at(cv, b[2])})
+                v["preds"].append({"kind": "among", "subj": v, "args": [], "op": None, "ctx": _at(cv, b[2]), "names": b[1]})
                 continue
             _, name, args, pos = b
             ctx = _at(cv, pos, "bound of " + tp["name"])

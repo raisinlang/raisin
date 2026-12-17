@@ -102,9 +102,10 @@ def join(a, b):
     """What holds when one of a and b does (the end of an if's branches)."""
     if a == None or b == None:
         return None
+    nz = nonzero(a) and nonzero(b)
     lo, los = _looser_lo(a["lo"], a["los"], b["lo"], b["los"])
     hi, his = _looser_hi(a["hi"], a["his"], b["hi"], b["his"])
-    return _some(fact(lo, los, hi, his, nonzero(a) and nonzero(b)))
+    return _some(fact(lo, los, hi, his, nz))
 
 def neg(a):
     if a == None:

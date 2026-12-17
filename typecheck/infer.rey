@@ -306,11 +306,16 @@ def collect_bound(stmts, bound, order, top = True):
         elif k == "assign":
             names = []
             _targets(s["lhs"], names)
+            nones = {}  # (a, b = None, x: a is assigned None)
+            if s["op"] == "=" and s["lhs"]["kind"] == "tuple" and s["rhs"]["kind"] == "tuple" and len(s["lhs"]["elems"]) == len(s["rhs"]["elems"]):
+                for i, t in enumerate(s["lhs"]["elems"]):
+                    if t["kind"] == "name" and _is_none(s["rhs"]["elems"][i]):
+                        nones[t["id"]] = True
             for n in names:
                 info = _bound(bound, order, n["id"], n["pos"])
                 info["assigned"] = True
                 info["binds"] += 1
-                if s["op"] == "=" and s["lhs"]["kind"] == "name" and _is_none(s["rhs"]):
+                if s["op"] == "=" and s["lhs"]["kind"] == "name" and _is_none(s["rhs"]) or n["id"] in nones:
                     info["none"] = True
                 if top and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["rhs"]["kind"] == "lambda":
                     info["lambda"] = s
@@ -333,10 +338,11 @@ def collect_bound(stmts, bound, order, top = True):
                 info["load"] = (s, orig, s["namepos"][i])
         elif k == "reactive":
             info = _bound(bound, order, s["name"], s["pos"])
-            if info["reactive"] != None and info["reactive"].get("kind") == "reactive":
+            was = info["reactive"]
+            if was != None and was.get("kind") == "reactive":
                 # redefined (--globalreassign): the last definition replaces
                 # it everywhere, and gives the variable its type
-                info["reactive"]["superseded"] = True
+                was["superseded"] = True
             info["reactive"] = s
             if s.get("relation", False):
                 # its implicit relation of errors (EXTENSIONS.md)
@@ -592,7 +598,7 @@ def _node_params(node):
     return out
 
 def _sig_text(params):
-    return "(" + ", ".join([star + name for name, star in params]) + ")"
+    return "(" + ", ".join([star + (name or "") for name, star in params]) + ")"
 
 def _declare_def_annotation(st, fc, b, d, cv):
     """Attach the annotation d to def binding b: b["declared"] is its
@@ -667,8 +673,13 @@ def _returns(stmts, out):
                 out["none"] = True
             else:
                 out["value"] = True
-            if s["value"] != None and s["value"]["kind"] == "tuple":
-                out["tuples"].append(s["value"])
+            v = s["value"]
+            if v != None and v["kind"] == "cond" and v["then"]["kind"] == "tuple" and v["else_"]["kind"] == "tuple":
+                # (return (key, t) if t != None else (None, None))
+                out["tuples"].append(v["then"])
+                out["tuples"].append(v["else_"])
+            elif v != None and v["kind"] == "tuple":
+                out["tuples"].append(v)
             else:
                 out["other"] = True
         elif k == "if":
@@ -792,7 +803,7 @@ def _fill_missing(st, t, level):
             ty = new_var(st, "type", level)
         ps.append(param(p["name"], ty, p["opt"], p["star"], p["kw"]))
     ret = t["ret"]
-    if is_con(resolve(ret), MISSING):
+    if ret != None and is_con(resolve(ret), MISSING):
         ret = None
     return ps, ret
 
@@ -853,7 +864,7 @@ def infer_def(st, b):
             if _is_none(pnode["default"]) and b["declared"] == None:
                 p["type"] = mk_opt(p["type"])
             else:
-                flow_report(st, dt, p["type"], _ctx(outer_fc, pnode["default"]["pos"], "default value of parameter '" + p["name"] + "'"))
+                flow_report(st, dt, p["type"], _ctx(outer_fc, pnode["default"]["pos"], "default value of parameter '" + (p["name"] or "") + "'"))
         local = p["type"]
         ppos = pnode.get("namepos") or pnode["pos"]
         if p["star"] == "*":
@@ -899,8 +910,9 @@ def infer_def(st, b):
     st["stack"].append(b)
 
     ann_vars, ann_defs = {}, {}
-    if b["ann"] != None and b["ann"]["body"] != None:
-        ann_vars, ann_defs, aliases = split_decls(cv, b["ann"]["body"], name)
+    ann_body = b["ann"]["body"] if b["ann"] != None else None
+    if ann_body != None:
+        ann_vars, ann_defs, aliases = split_decls(cv, ann_body, name)
         for a in aliases.values():
             report(st, {"file": cv["file"], "pos": a["pos"], "role": None}, "type aliases are declared at the top level of the file")
     declare_scope(st, fc, node["body"], cv, ann_vars, ann_defs, name)
@@ -2783,7 +2795,7 @@ def infer_expr(st, fc, e):
             return con("int", [], ctx)
         r = resolve(t)
         if not (r["k"] == "var" and r["num"]):
-            add_pred(st, pred("among", t, [], ctx, ["int", "float"]), ctx)
+            add_pred(st, pred("among", t, [], ctx, None, ["int", "float"]), ctx)
         return t
     if k == "binop":
         return _infer_binop(st, fc, e)
@@ -3193,12 +3205,12 @@ def _conv_fits(st, c, t, ctx):
         wrong, _ = _conv_fits(st, c, h["args"][0], ctx)
         return wrong, True
     if h["k"] == "var" and c in "diouxXeEfFgG" and not h["rigid"]:
-        add_pred(st, pred("among", h, [], ctx, ["int", "float"]), ctx)
+        add_pred(st, pred("among", h, [], ctx, None, ["int", "float"]), ctx)
         return False, False
     if h["k"] == "var" and c in "diouxXeEfFgG":
         # a type parameter of an annotation: fine if its bound says number
         for q in h["preds"]:
-            if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float", "bool"]]) == 0:
+            if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float", "bool"]]) == 0:
                 return False, False
     if h["k"] == "var":
         return False, True
@@ -3313,7 +3325,7 @@ def _fallible_op(st, e, a):
 
 def _among_numbers(v):
     for q in v["preds"]:
-        if q["kind"] == "among" and len([n for n in q["op"] if n not in ["int", "float"]]) == 0:
+        if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float"]]) == 0:
             return True
     return False
 
@@ -3336,7 +3348,7 @@ def _infer_binop_on(st, fc, e, a, b):
                 # unified with the int literal's type, which would make
                 # it an int)
                 ctx = _ctx(fc, pos, "operand of " + op)
-                add_pred(st, pred("among", y, [], ctx, ["int", "float"]), ctx)
+                add_pred(st, pred("among", y, [], ctx, None, ["int", "float"]), ctx)
                 return con("bool", [], _ctx(fc, pos, "a comparison"))
         if not (_numeric(a) and _numeric(b)):
             ctx = _ctx(fc, pos, "operands of " + op + " have different types")

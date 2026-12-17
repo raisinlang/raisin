@@ -498,7 +498,7 @@ def show_pred(p, nm):
     if k == "ordered":
         return "Ordered"
     if k == "among":
-        return "(" + ", ".join(p["op"]) + ")"
+        return "(" + ", ".join(p["names"]) + ")"
     if k == "binop":
         return BINOP_NAMES[p["op"]] + "[" + a[0] + ", " + a[1] + "]"
     if k == "rbinop":
@@ -539,7 +539,7 @@ def describe_pred(p):
     if k == "ordered":
         return "ordered"
     if k == "among":
-        return " or ".join(p["op"])
+        return " or ".join(p["names"])
     if k == "binop" or k == "rbinop":
         return "an operand of " + p["op"]
     if k == "hasattr":
@@ -555,7 +555,8 @@ def collect_generic(t, nm):
     the bounds of each included)."""
     _collect(resolve(t), nm, {})
 
-def _collect(t, nm, seen):
+def _collect(t0, nm, seen):
+    t = resolve(t0)
     k = t["k"]
     if k == "var":
         if t["level"] == GENERIC or t["rigid"] or (nm.get("all", False) and t["lit"] == None and not t["num"]):
@@ -567,7 +568,7 @@ def _collect(t, nm, seen):
                 if p["kind"] == "flows":
                     continue  # (not shown: a dict's entry it is stored in)
                 for a in p["args"]:
-                    _collect(resolve(a), nm, seen)
+                    _collect(a, nm, seen)
     elif k == "con":
         for a in shown_args(t):
             _collect(resolve(a), nm, seen)

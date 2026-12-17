@@ -77,8 +77,8 @@ def _varint(o, i):
 
 def _fields(d, o, lo, hi):
     """The fields of the message encoded in o[lo:hi]: (number, wire type,
-    value), the value an int for a varint, (start, end) for a
-    length-delimited field (others are skipped)."""
+    varint, span), the varint's value for a varint (else 0), (start, end)
+    for a length-delimited field (else (0, 0)); others are skipped."""
     out = []
     i = lo
     for _ in range(hi - lo + 1):
@@ -89,12 +89,12 @@ def _fields(d, o, lo, hi):
         wt = tag & 7
         if wt == 0:
             v, i = _varint(o, i)
-            out.append((num, wt, v))
+            out.append((num, wt, v, (0, 0)))
         elif wt == 2:
             n, i = _varint(o, i)
             if n < 0 or i + n > hi:
                 fail("typecheck: invalid descriptor set")
-            out.append((num, wt, (i, i + n)))
+            out.append((num, wt, 0, (i, i + n)))
             i += n
         elif wt == 1:
             i += 8
@@ -118,7 +118,7 @@ def decode_pool(data):
     nested types and extensions (a file's top-level ones)."""
     o = list(data.elem_ords())
     pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "methods": {}}
-    for num, wt, v in _fields(data, o, 0, len(o)):
+    for num, wt, n, v in _fields(data, o, 0, len(o)):
         if num == 1 and wt == 2:
             _file(pool, data, o, v)
     for f in pool["exts"]:
@@ -155,12 +155,12 @@ def _str(data, v):
 def _file(pool, data, o, span):
     fd = {"name": "", "package": "", "members": {}}
     raw = _fields(data, o, span[0], span[1])
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num == 1 and wt == 2:
             fd["name"] = _str(data, v)
         elif num == 2 and wt == 2:
             fd["package"] = _str(data, v)
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num == 4 and wt == 2:
             m = _message(pool, data, o, v, fd["package"])
             fd["members"].setdefault(m["name"], ("msg", m["full"]))
@@ -181,14 +181,14 @@ def _service(pool, data, o, span, prefix):
     method of a name)."""
     name = ""
     raw = _fields(data, o, span[0], span[1])
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num == 1 and wt == 2:
             name = _str(data, v)
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num != 2 or wt != 2:
             continue
         m = {"service": _join(prefix, name), "name": "", "input": "", "output": "", "streaming": False}
-        for n2, w2, v2 in _fields(data, o, v[0], v[1]):
+        for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
             if n2 == 1 and w2 == 2:
                 m["name"] = _str(data, v2)
             elif n2 == 2 and w2 == 2:
@@ -202,15 +202,15 @@ def _service(pool, data, o, span, prefix):
 def _message(pool, data, o, span, prefix):
     m = {"full": "", "name": "", "fields": [], "by_name": {}, "members": {}, "exts": [], "map_entry": False, "required": False}
     raw = _fields(data, o, span[0], span[1])
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num == 1 and wt == 2:
             m["name"] = _str(data, v)
         elif num == 7 and wt == 2:
-            for n2, w2, v2 in _fields(data, o, v[0], v[1]):
+            for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
                 if n2 == 7 and w2 == 0:
                     m["map_entry"] = v2 != 0
     m["full"] = _join(prefix, m["name"])
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if wt != 2:
             continue
         if num == 2:
@@ -235,17 +235,17 @@ def _message(pool, data, o, span, prefix):
 def _enum(pool, data, o, span, prefix):
     e = {"full": "", "name": "", "values": [], "by_name": {}, "numbers": {}}
     raw = _fields(data, o, span[0], span[1])
-    for num, wt, v in raw:
+    for num, wt, n, v in raw:
         if num == 1 and wt == 2:
             e["name"] = _str(data, v)
         elif num == 2 and wt == 2:
             name = ""
             number = 0
-            for n2, w2, v2 in _fields(data, o, v[0], v[1]):
+            for n2, w2, i2, v2 in _fields(data, o, v[0], v[1]):
                 if n2 == 1 and w2 == 2:
                     name = _str(data, v2)
                 elif n2 == 2 and w2 == 0:
-                    number = v2
+                    number = i2
             if name not in e["by_name"]:
                 e["values"].append(name)
                 e["by_name"][name] = number
@@ -256,23 +256,23 @@ def _enum(pool, data, o, span, prefix):
 
 def _field(data, o, span, containing):
     f = {"name": "", "label": 1, "type": 0, "type_name": "", "containing": containing, "required": False}
-    for num, wt, v in _fields(data, o, span[0], span[1]):
+    for num, wt, n, v in _fields(data, o, span[0], span[1]):
         if num == 1 and wt == 2:
             f["name"] = _str(data, v)
         elif num == 2 and wt == 2:
             f["containing"] = _str(data, v)
         elif num == 4 and wt == 0:
-            f["label"] = v
+            f["label"] = n
         elif num == 5 and wt == 0:
-            f["type"] = v
+            f["type"] = n
         elif num == 6 and wt == 2:
             f["type_name"] = _str(data, v)
         elif num == 8 and wt == 2:
             # FieldOptions.features.field_presence == LEGACY_REQUIRED
-            for n2, w2, v2 in _fields(data, o, v[0], v[1]):
+            for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
                 if n2 == 21 and w2 == 2:
-                    for n3, w3, v3 in _fields(data, o, v2[0], v2[1]):
-                        if n3 == 1 and w3 == 0 and v3 == 3:
+                    for n3, w3, i3, _ in _fields(data, o, v2[0], v2[1]):
+                        if n3 == 1 and w3 == 0 and i3 == 3:
                             f["required"] = True
     f["type_name"] = f["type_name"].removeprefix(".")
     if f["containing"] != None:
