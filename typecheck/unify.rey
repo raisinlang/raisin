@@ -289,7 +289,7 @@ def bind(st, v, t, ctx):
         # (`Any | None` with contagious None) would not take back the
         # values it stands for (a tree's kids, structs), so that the
         # inferred types, as annotations, would reject the program
-        t = con("Any", [], ctx) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
+        t = dict(con("Any", [], ctx), none = True) if r["k"] == "con" and r["name"] == "opt" else dict(ANY_SOME, at = ctx)
     v["ref"] = t
     v["at"] = ctx
     preds = v["preds"]
@@ -430,7 +430,11 @@ def _parts(t, deep, out):
 def maybe_any(st, t):
     """With contagious None: is t (resolved) an Any that may be None (not
     the Any of `x ?? y`: types.rey, ANY_SOME)?"""
-    return st.get("contagious", False) and is_con(t, "Any") and not is_some_any(t)
+    if not st.get("contagious", False) or not is_con(t, "Any") or is_some_any(t):
+        return False
+    # (--lax_any: only an Any that a None was lost into may be None; one the
+    # checker made where it can't say the type isn't)
+    return not st.get("lax_any", False) or t.get("none", False)
 
 def _solve_watch(st, p):
     parts = []
@@ -523,7 +527,10 @@ def _soft_any(st, a, b, ctx):
     for t in [a, b]:
         r = resolve(t)
         if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
-            return con("Any", [], ctx)
+            # (none: it may be None even under --lax_any, maybe_any, if a
+            # None went into it, or an Any that may be one)
+            none = not is_con(r, "Any") or r.get("none", False)
+            return dict(con("Any", [], ctx), none = True) if none else con("Any", [], ctx)
     return dict(ANY_SOME, at = ctx)
 
 def soften(st, v, a, b, ctx):
@@ -1229,6 +1236,12 @@ def _any_inside(st, a, e):
     if a["name"] not in ["list", "dict", "set"] or len(a["args"]) != len(e["args"]):
         return False
     for i in range(len(a["args"])):
+        if i == 1 and len(a["args"]) == 3 and st.get("lax_any", False):
+            # (--lax_any: dicts used as records: their entries are checked
+            # one by one, as their rows unify; the values view, what a
+            # record's stores made it, isn't all that a record passed may
+            # hold)
+            continue
         x = resolve(a["args"][i])
         y = resolve(e["args"][i])
         if _none_into(st, x, y) or _any_inside(st, x, y):

@@ -1,0 +1,18 @@
+# option:lax_any
+# --lax_any still finds a None that a .get() gives, and an entry that a None
+# went into (a dict used as a record)
+
+def due(values):
+    if values.get("alarm") == 1:    # .get: may be None
+        return True
+    return False
+
+def kind(rs):
+    r = {"fields": None, "type": "string"}
+    if rs:
+        r["fields"] = []
+    if r["fields"] == []:           # None, or a list
+        return 1
+    return 2
+
+print(due({"alarm": 1}), kind(True))

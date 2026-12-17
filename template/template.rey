@@ -915,7 +915,7 @@ def _or_empty(s):
 def _same(a, b):
     """a == b for values that may be None (a string, a number), in either
     dialect (contagious None, or Starlark's)."""
-    return type(a) == type(b) and (type(a) == "NoneType" or a == b)
+    return type(a) == type(b) and (type(a) == "NoneType" or (type(b) != "NoneType" and a == b))
 
 def _retag(src, start, tag, drop, add):
     """The tag at src[start:tag["end"]] without its attributes named in

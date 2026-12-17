@@ -1,0 +1,8 @@
+# Types inferred from walk_any.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in walk_any.reytx instead.
+
+def jsonable(v: Any | None) -> Any | None:
+    t: str
+def count(x: Any | None) -> int:
+    n: int
+    _: Any | None

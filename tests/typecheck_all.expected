@@ -33,10 +33,15 @@ lib/unicode_tables.rey: ok
 lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
-serve/grpc.rey: 545 type errors
+serve/admin.rey --lax_any: ok
+serve/grpc.rey: 496 type errors
+serve/grpc.rey --lax_any: ok
 serve/host.rey: ok
-serve/main.rey: 546 type errors
-serve/serve.rey: 525 type errors
+serve/host.rey --lax_any: ok
+serve/main.rey: 497 type errors
+serve/main.rey --lax_any: ok
+serve/serve.rey: 481 type errors
+serve/serve.rey --lax_any: ok
 template/template.rey: ok
 template/template_test.rey: ok
 template/testdata/errors/cycle.rey: ok
@@ -1156,6 +1161,7 @@ tests/types/err_forms.rey: 5 type errors
 tests/types/err_generic.rey: 13 type errors
 tests/types/err_grpc.rey: 5 type errors
 tests/types/err_lambda.rey: 3 type errors
+tests/types/err_lax_any.rey: 2 type errors
 tests/types/err_load.rey: 3 type errors
 tests/types/err_mismatch.rey: 13 type errors
 tests/types/err_mutation.rey: 11 type errors
@@ -1183,6 +1189,7 @@ tests/types/is_none.rey: ok
 tests/types/lambdas.rey: ok
 tests/types/language.rey: ok
 tests/types/later_none.rey: ok
+tests/types/lax_any.rey: ok
 tests/types/loads.rey: ok
 tests/types/modules/broken.rey: 1 type error
 tests/types/modules/journal.rey: ok
@@ -1210,6 +1217,7 @@ tests/types/recursion.rey: ok
 tests/types/redefine.rey: ok
 tests/types/rows.rey: ok
 tests/types/self_apply.rey: ok
+tests/types/walk_any.rey: ok
 tests/types_test.rey: ok
 tests/upstream/assert.star: 13 type errors
 tests/upstream/parse_only.rey: ok

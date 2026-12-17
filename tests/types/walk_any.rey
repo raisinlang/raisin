@@ -1,0 +1,21 @@
+# A def that tells the types of what it is given apart (type(x) == ...)
+# takes values of any type (Any); one that returns values of several types,
+# or what it was given, returns Any (EXTENSIONS.md "Static types"). And
+# iterating over an Any fails (it may not be iterable) only where a failure
+# gives None: in a reactive program.
+
+def jsonable(v):
+    t = type(v)
+    if t == "dict":
+        return {(k if type(k) == "string" else str(k)): jsonable(x) for k, x in v.items()}
+    if t == "list" or t == "tuple":
+        return [jsonable(x) for x in v]
+    return v
+
+def count(x):
+    n = 0
+    for _ in x if type(x) == "list" else []:
+        n += 1
+    return n
+
+print(jsonable({1: [2, (3,)]}), count([1, 2]))

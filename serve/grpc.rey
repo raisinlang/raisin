@@ -67,7 +67,7 @@ def plan(path, methods, targets):
     M_response that is its request's key}, errors: [text]}."""
     stmts = parse_file(read_file(path), path)
     defined = {s["name"]: True for s in stmts if s["kind"] == "reactive"}
-    blocks = {s["name"]: s["value"] for s in stmts if s["kind"] == "reactive" and type(s.get("value")) == "dict" and (s["value"].get("block") ?? False)}
+    blocks = {s["name"]: s["value"] for s in stmts if s["kind"] == "reactive" and type(s["value"]) == "dict" and (s["value"].get("block") ?? False)}
     read = {}
     _names(stmts, read)
     out = {"served": [], "called": [], "extra": [], "keys": {}, "errors": []}
