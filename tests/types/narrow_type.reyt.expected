@@ -1,0 +1,20 @@
+# Types inferred from narrow_type.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in narrow_type.reytx instead.
+
+def esc(v: Any | None) -> str:
+    s: str
+def size(v: Any | None) -> int
+def number(v: Any | None) -> Any | None
+def kind(v: Any | None) -> str:
+    t: str
+def pair(a: Any | None, b: Any | None) -> int:
+    ta: str
+    tb: str
+def quote(s: Any | None) -> list[int]
+def has[T: Container[U] & Contagious, U: Contagious](d: T, k: U) -> bool
+cells: dict[a: None, b: int]
+found: bool
+def first[T: GetItem[int, U], U](xs: T) -> U
+def code(n: int) -> str
+def depth[T: NotNone & Sliceable[T]](t: T) -> int
+head: int

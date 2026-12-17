@@ -42,7 +42,7 @@ def now():
     return float(_ask_str("now"))
 
 def is_file(path):
-    return _ask("is_file", path) == "1"
+    return (_ask("is_file", path) ?? "") == "1"
 
 def list_dir(path):
     """The names of the entries of directory path, sorted."""
@@ -67,7 +67,7 @@ def hash_password(password):
     return _ask_str("hash_password", password)
 
 def check_password(password, encoded):
-    return _ask("check_password", encoded + "\n" + password) == "1"
+    return (_ask("check_password", encoded + "\n" + password) ?? "") == "1"
 
 def sign(text):
     return _ask_str("sign", text)
@@ -121,11 +121,13 @@ def _encode(x, out, depth):
     elif t == "string":
         out.append(_quote(x))
     elif t == "dict":
+        keys = []
         for k in x:
             if type(k) != "string":
                 fail("json.encode: dict has %s key, want string" % type(k))
+            keys.append(k)
         out.append("{")
-        for i, k in enumerate(sorted(x.keys())):
+        for i, k in enumerate(sorted(keys)):
             if i > 0:
                 out.append(",")
             out.append(_quote(k))
@@ -337,7 +339,13 @@ def same(a, b):
         if tb != "dict" or len(a) != len(b):
             return False
         for k, v in a.items():
-            if k not in b or not same(v, b[k]):
+            if k is None or type(k) == "tuple":
+                # (a key that is None, or may hold one: `in` and indexing
+                # would give None)
+                found = [w for kb, w in b.items() if same(k, kb)]
+                if not found or not same(v, found[0]):
+                    return False
+            elif k not in b or not same(v, b[k]):
                 return False
         return True
     if ta in ("int", "float") and tb in ("int", "float"):

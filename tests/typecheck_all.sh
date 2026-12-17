@@ -4,13 +4,14 @@
 # checked as it is run:
 #   --starlarkcompat  for the tools run by starlark-go (the compiler, the
 #                     libraries, the checker, the template language, the
-#                     partitioner, the unit tests); for the server
-#                     (serve/*, tests/serve/host_json.rey), which is
-#                     compiled in raisin's own dialect, but which walks
-#                     the parser's ASTs and other dicts of anything, whose
-#                     every value the checker takes for one that may be
-#                     None (thousands of errors), and is written to work
-#                     either way; and for
+#                     partitioner, the unit tests); for most of the
+#                     server (serve/serve.rey, grpc.rey, main.rey,
+#                     tests/serve/host_json.rey), which is compiled in
+#                     raisin's own dialect, but which walks the parser's
+#                     ASTs and other dicts of anything, whose every value
+#                     the checker takes for one that may be None (hundreds
+#                     of errors); serve/host.rey and serve/admin.rey, which
+#                     don't, are checked with contagious None; and for
 #                     starlark-go's programs (tests/compile, compile_errors,
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
@@ -42,6 +43,7 @@ one() {
     tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
     *) sc="" ;;
   esac
+  case "$src" in serve/host.rey|serve/admin.rey) sc="" ;; esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   ds=--descriptor_set=tests/proto/test.binpb
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")

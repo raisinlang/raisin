@@ -19,7 +19,7 @@ def twice[T](f: (T) -> T, x: T) -> T
 def inc[T: (int, float)](x: T) -> T
 def half(x: float) -> float
 def greet(name: str, punctuation: str = ...) -> str
-def first[T: GetItem[int, U], U](xs: T) -> U | None
+def first[T: GetItem[int, U], U](xs: T) -> U
 def total[T: Iterable[int]](xs: T) -> int:
     t: int
     x: int
@@ -35,8 +35,8 @@ s: str
 four: int
 quarter: float
 hello: str
-head: int | None
-initial: str | None
+head: int
+initial: str
 sum_: int
 sum_ages: int
 swapped: tuple[str, int]
@@ -47,11 +47,11 @@ text: str
 squares: list[int]
 by_length: dict[str, int]
 upper: str
-ordered: list[tuple[str, int]] | None
+ordered: list[tuple[str, int]]
 longest: int | None
 zipped: list[tuple[int, str]]
 indexed: list[tuple[int, int]]
-last: int | None
+last: int
 tail: list[int]
 found: int | None
 found_or_zero: int

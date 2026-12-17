@@ -38,4 +38,7 @@ def names(rows):
         out.append(r.get("name"))    # append keeps a maybe None
     return out
 
+def depth(t):
+    return 1 + depth(t[1:]) if t else 0   # recursive: a call may go too deep
+
 tick : 1

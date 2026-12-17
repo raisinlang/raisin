@@ -970,10 +970,11 @@ def infer_def(st, b):
     st["passes"] = outer_passes + st["passes"]  # (an outer def's left)
 
 def _recursive(st, b):
-    """With contagious None: def b, being inferred, is referred to again (a
-    recursive call, or one of a cycle of defs): a call may go too deep,
-    which fails, and gives None. Every def of the cycle may fail."""
-    if not st["contagious"] or b.get("state") != "busy" or "index" not in b:
+    """With contagious None, in a reactive program (_fallible): def b,
+    being inferred, is referred to again (a recursive call, or one of a
+    cycle of defs): a call may go too deep, which fails, and gives None.
+    Every def of the cycle may fail."""
+    if not _fallible(st) or b.get("state") != "busy" or "index" not in b:
         return
     for d in st["stack"][b["index"]:]:
         if d.get("fails") == False:
@@ -1117,9 +1118,15 @@ def _narrowable_entry(st, fc, e):
     for it in rdict_fields(h):
         l = resolve_label(it["label"])
         if l["k"] == "lit" and l["name"] == e["i"]["val"]:
-            t = _strip_opt(it["type"])
+            t = _without_none(st, it["type"])
             return (key, t) if t != None else (None, None)
     return None, None
+
+def _without_none(st, t):
+    """t without None, if a value of type t may be None (else None): a
+    `T | None`'s T, and with contagious None, an Any's Any that isn't None
+    (maybe_none)."""
+    return maybe_none(st, t) if st["contagious"] else _strip_opt(t)
 
 def _narrowable(st, fc, e):
     """If e is a variable whose type is optional: (name, its type without
@@ -1134,7 +1141,10 @@ def _narrowable(st, fc, e):
             t = _strip_opt(fc["narrow"][e["id"]])
             if t != None:
                 return e["id"], t
-        return None, None
+            return None, None
+        t = fc["narrow"][e["id"]]
+        # (narrowed already: not None; a type test may say more, _type_test)
+        return (e["id"], t) if maybe_none(st, t) == None else (None, None)
     b = _find(fc["scope"], e["id"])
     if b == None or b["kind"] != "var":
         return None, None
@@ -1142,7 +1152,7 @@ def _narrowable(st, fc, e):
         # (only ever None, as far as is known, as a dict's entry that
         # starts as None and is set elsewhere: when not None, not known)
         return e["id"], T_ANY
-    t = _strip_opt(b["type"])
+    t = _without_none(st, b["type"])
     if t == None:
         return None, None
     return e["id"], t
@@ -1252,6 +1262,10 @@ def _cond_narrow(st, fc, e):
             if other != None:
                 return (known, other) if op == "is not" else (other, known)
             return (known, {}) if op == "is not" else ({}, known)
+        if op in ("==", "!=", "in", "not in"):
+            got = _type_test(st, fc, e)
+            if got != None:
+                return got
         if (op == "!=" or op == "==") and not st["contagious"]:
             # (with contagious None, comparing with None is an error)
             x, y = e["x"], e["y"]
@@ -1275,8 +1289,100 @@ def _cond_narrow(st, fc, e):
                 y1.update(y2)
                 return y1, {}
             n1.update(n2)
-            return {}, n1
+            # (x is not None, or so is it: when either holds, it isn't None,
+            # whichever type each side says it is: type(x) == "list" or
+            # type(x) == "dict")
+            both = {}
+            for name in y1:
+                if name in y2 and not (name.startswith("#") or name.startswith("@") or "[" in name):
+                    _, t = _narrowable(st, fc, {"kind": "name", "id": name, "pos": e["pos"]})
+                    if t != None:
+                        both[name] = t
+            return both, n1
     return {}, {}
+
+def _type_names(e):
+    """The type names string e, or a tuple or list of strings e, writes
+    out, or None."""
+    if e["kind"] == "string":
+        return [e["val"]]
+    if e["kind"] in ("tuple", "list") and e["elems"] and not [x for x in e["elems"] if x["kind"] != "string"]:
+        return [x["val"] for x in e["elems"]]
+    return None
+
+def _type_aliases(fc, lhs, rhs):
+    """After lhs = rhs: a variable assigned type(x) (t = type(x), or
+    ta, tb = type(a), type(b)) is noted, for the tests of it (_type_test)."""
+    if lhs["kind"] in ("tuple", "list") and rhs["kind"] == "tuple" and len(lhs["elems"]) == len(rhs["elems"]):
+        names = [x["id"] for x in lhs["elems"] if x["kind"] == "name"]
+        for i, x in enumerate(lhs["elems"]):
+            of = _type_of(fc, rhs["elems"][i])
+            if x["kind"] == "name" and of != None and of["kind"] == "name" and of["id"] not in names:
+                fc["narrow"]["@" + x["id"]] = of["id"]
+        return
+    of = _type_of(fc, rhs)
+    if lhs["kind"] == "name" and of != None and of["kind"] == "name" and of["id"] != lhs["id"]:
+        fc["narrow"]["@" + lhs["id"]] = of["id"]
+
+def _type_subject(fc, e):
+    """If e is type(x), or a variable assigned type(x) (_type_aliases): x,
+    else None."""
+    if e["kind"] == "name" and "@" + e["id"] in fc["narrow"]:
+        return {"kind": "name", "id": fc["narrow"]["@" + e["id"]], "pos": e["pos"]}
+    return _type_of(fc, e)
+
+def _type_of(fc, e):
+    """If e is type(x) (the builtin's) of a variable x: x (its name
+    expression), else None."""
+    if e["kind"] != "call" or e["fn"]["kind"] != "name" or e["fn"]["id"] != "type" or len(e["args"]) != 1:
+        return None
+    a = e["args"][0]
+    if a["name"] != None or a["star"] != "" or a["value"]["kind"] not in ("name", "index") or not _special(fc, "type"):
+        return None  # (or a type of the program's own)
+    return a["value"]
+
+def _type_test(st, fc, e):
+    """What a test of a value's type tells of whether it is None: `type(x)
+    == "dict"` (or !=, or `type(x) in ("int", "float")`, `not in`) about
+    variable (or entry) x: (when it holds, when it doesn't), as cond_narrow;
+    or None if e isn't one. A type other than "NoneType" means x isn't
+    None (type(x) is "NoneType" for a None, in either mode)."""
+    op = e["op"]
+    x, y = e["x"], e["y"]
+    if op in ("==", "!=") and y["kind"] in ("call", "name") and x["kind"] == "string":
+        x, y = y, x  # ("dict" == type(x))
+    subject = _type_subject(fc, x)
+    if subject == None:
+        return None
+    names = _type_names(y)
+    if names == None or (op in ("==", "!=") and y["kind"] != "string"):
+        return None
+    name, t = _narrowable(st, fc, subject)
+    if name == None or t == None:
+        return {}, {}
+    if "NoneType" in names:
+        if len(names) > 1:
+            return {}, {}
+        holds, fails = {}, {name: t}  # (type(x) == "NoneType": None, or not)
+    else:
+        holds, fails = {name: _of_type_name(t, names)}, {}
+    return (holds, fails) if op in ("==", "in") else (fails, holds)
+
+# The types that type() names, for _of_type_name, and how many values of
+# types not known (Any) they hold: a list's elements, a dict's keys and
+# values.
+_TYPE_NAMED = {"string": ("str", 0), "int": ("int", 0), "float": ("float", 0), "bool": ("bool", 0),
+               "bytes": ("bytes", 0), "list": ("list", 1), "tuple": ("vtuple", 1), "set": ("set", 1),
+               "dict": ("dict", 2)}
+
+def _of_type_name(t, names):
+    """What a value of type t (not None) is when type() gives one of names:
+    an Any whose type is named is of that type (a list of Any, ...); else
+    t."""
+    if len(names) != 1 or names[0] not in _TYPE_NAMED or not is_con(resolve(t), "Any"):
+        return t
+    name, n = _TYPE_NAMED[names[0]]
+    return con(name, [T_ANY] * n)
 
 def _with(fc, more):
     """fc's narrowings plus `more`, as a new dict (a fact met with what was
@@ -1294,6 +1400,9 @@ def _join_narrow(a, b):
             j = fact_join(t, b[n])
             if j != None:
                 out[n] = j
+        elif n.startswith("@"):
+            if t == b[n]:
+                out[n] = t
         else:
             out[n] = t
     return out
@@ -1332,6 +1441,8 @@ def _forget(fc, stmts):
 def _forget_name(fc, n):
     if n in fc["narrow"]:
         fc["narrow"].pop(n)
+    for k in [k for k in fc["narrow"].keys() if k.startswith("@") and (k == "@" + n or fc["narrow"][k] == n)]:
+        fc["narrow"].pop(k)  # (t = type(x), of t or x: _type_test)
     for k in [k for k in fc["narrow"].keys() if k.startswith(n + "[")]:
         fc["narrow"].pop(k)  # (its entries: entry_path)
     for k in [k for k in fc["narrow"].keys() if k.startswith("#") and mentions(k, n)]:
@@ -1854,6 +1965,16 @@ def _record_entry(fc, e):
         scope = scope["parent"]
     return False
 
+def _fallible(st):
+    """Does an operation that fails on values of the right types (an index
+    out of range, chr() of no code point, fail(), ...: "Fallible
+    operations" in EXTENSIONS.md) give None, rather than end the program?
+    With contagious None, in a reactive program (and the REPL), whose
+    updates turn every error into a None (the runtime's catch_all); in any
+    other program it fails, as in Starlark: only an error about a None is
+    caught, and that None was in the types already."""
+    return st["contagious"] and (st.get("reactive_program", False) or st["repl"])
+
 def _fails(st, fc, why = ""):
     """With contagious None: the def (or lambda) being inferred may fail (a
     statement fails on a None, ...), and so its call give None (infer_def).
@@ -1900,7 +2021,7 @@ def _infer_stmt(st, fc, s):
     if k == "expr":
         infer_expr(st, fc, s["x"])
         x = s["x"]
-        if x["kind"] == "call" and x["fn"]["kind"] == "name" and x["fn"]["id"] == "fail" and _special(fc, "fail"):
+        if x["kind"] == "call" and x["fn"]["kind"] == "name" and x["fn"]["id"] == "fail" and _special(fc, "fail") and _fallible(st):
             _fails(st, fc)
     elif k == "assign":
         _infer_assign(st, fc, s)
@@ -2146,6 +2267,7 @@ def _infer_assign(st, fc, s):
             t = infer_expr(st, fc, s["rhs"])
         f = _fact(st, fc, s["rhs"]) if st["contagious"] and lhs["kind"] == "name" else None
         assign_target(st, fc, lhs, t, "assignment", s["rhs"])
+        _type_aliases(fc, lhs, s["rhs"])
         if f != None:
             fc["narrow"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
@@ -2156,7 +2278,7 @@ def _infer_assign(st, fc, s):
     bop = op[:-1]
     ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
-    if st["contagious"] and _fallible_op(st, {"op": bop, "x": lhs, "y": s["rhs"]}, lt):
+    if _fallible(st) and _fallible_op(st, {"op": bop, "x": lhs, "y": s["rhs"]}, lt):
         res = mk_opt(res)  # (x //= y: as x // y)
     f = None
     if st["contagious"]:
@@ -2252,7 +2374,7 @@ def assign_target(st, fc, target, t, what, value = None):
             # x = <not None> makes an optional x not None from here on
             r = resolve(t)
             known = r["k"] != "var" or r["num"] or r["lit"] != None
-            if _strip_opt(b["type"]) != None and not is_con(r, "opt") and not is_con(r, "None") and known and not maybe_any(st, r):
+            if _without_none(st, b["type"]) != None and not is_con(r, "opt") and not is_con(r, "None") and known and not maybe_any(st, r):
                 fc["narrow"][name] = t
         return
     if k == "tuple" or k == "list":
@@ -2272,7 +2394,7 @@ def assign_target(st, fc, target, t, what, value = None):
             if fc["def"] != None:
                 # (nones.safe_setitems: only into a dict or list that the
                 # def made can't it fail)
-                if not fc.get("setitems", {}).get(pos, False):
+                if not fc.get("setitems", {}).get(pos, False) and _fallible(st):
                     _fails(st, fc, "an item assignment may fail: an index out of range, a frozen value, one being iterated over")
         p = pred("setitem", ct, [kt, t], ctx)
         if target["i"]["kind"] == "string":
@@ -2314,7 +2436,7 @@ def destructure(st, fc, t, n, pos):
                 return [T_ANY] * n
             return h["args"]
         if name == "vtuple" or name == "list" or name == "set" or name == "dict":
-            if st["contagious"] and fc["def"] != None:
+            if _fallible(st) and fc["def"] != None:
                 _fails(st, fc)  # (of another length: unpacking fails)
             return [h["args"][0]] * n
         if name == "range":
@@ -2887,7 +3009,7 @@ def infer_expr(st, fc, e):
         # (with contagious None, a missing index or key gives None; but not
         # a record's: _record_entry; nor an index known to be in range of
         # a sequence: _in_range)
-        return mk_opt(res) if st["contagious"] and not _record_entry(fc, e) and not _in_range(st, fc, e, ct) else res
+        return mk_opt(res) if _fallible(st) and not _record_entry(fc, e) and not _in_range(st, fc, e, ct) else res
     if k == "slice":
         ct = infer_expr(st, fc, e["x"])
         for part in ["lo", "hi", "step"]:
@@ -2897,7 +3019,7 @@ def infer_expr(st, fc, e):
         ctx = _ctx(fc, pos, "slicing")
         add_pred(st, pred("slice", ct, [res], ctx), ctx)
         step = e["step"]
-        if st["contagious"] and step != None and not _is_none(step):
+        if _fallible(st) and step != None and not _is_none(step):
             # (by a step that may be 0)
             k = -step["x"]["val"] if step["kind"] == "unop" and step["op"] == "-" and step["x"]["kind"] == "int" else step.get("val") if step["kind"] == "int" else 0
             if k == 0:
@@ -3192,7 +3314,7 @@ def _infer_binop(st, fc, e):
         _check_divisor(st, fc, e["y"], b, op)
     # (a format written out: checked against the values, _percent_check)
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
-    if maybe or (st["contagious"] and (_fallible_op(st, e, a) or pct)):
+    if maybe or (_fallible(st) and (_fallible_op(st, e, a) or pct)):
         return mk_opt(t)
     if st["contagious"] and op == "%" and _formats(e["x"]):
         # formatting with values that may have a None inside (in a tuple or
@@ -3205,7 +3327,13 @@ def _infer_binop(st, fc, e):
         # an operand, or something in one (a comparison looks inside), may
         # be None, or its type isn't known yet and may turn out to be
         res = _fresh(st, fc)
-        watch(st, [a, b], ("res", res), _ctx(fc, pos, "a comparison"), True)
+        looked = [a, b]
+        h = resolve(b)
+        if op in ("in", "not in") and (is_rdict(h) or is_con(h, "dict")):
+            # (k in d: None only if k is, or holds one; a None among d's
+            # keys, or its values, doesn't make it None)
+            looked = [a]
+        watch(st, looked, ("res", res), _ctx(fc, pos, "a comparison"), True)
         return res
     return t
 
@@ -3727,7 +3855,7 @@ def infer_call(st, fc, e):
     # stands for here may have a None in it, the call may be None
     marked = contagious_vars(ft) if st["contagious"] else []
     # (before the arguments meet the parameters: what literals they are)
-    pb_fails = st["contagious"] and _pb_fallible_call(st, head(st, ft), args)
+    pb_fails = _fallible(st) and _pb_fallible_call(st, head(st, ft), args)
     t = apply(st, fc, ft, args, pos, _callee_name(f))
     for v in marked:
         r = resolve(v)
@@ -3744,9 +3872,9 @@ def infer_call(st, fc, e):
         if len([a for a in args if a["star"] != ""]) > 0 and not (f["kind"] == "name" and f["id"] == "print" and _special(fc, "print")):
             # (*args, **kwargs: how many there are, and what names, isn't
             # checked; a call that doesn't fit fails, and gives None)
-            maybe = True
+            maybe = maybe or _fallible(st)
     later = {}
-    fails = st["contagious"] and _fallible_call(st, e, args, later)
+    fails = _fallible(st) and _fallible_call(st, e, args, later)
     if later.get("conv", False) and not maybe and not pb_fails:
         # int(x) or float(x) of an x whose type isn't known yet: None if it
         # turns out to be a string (decided where x's def is generalized:
@@ -4823,7 +4951,7 @@ def _pb_assign(st, fc, m, target, t, value):
     g = pb_field_type(pool, f)
     ctx = _ctx(fc, pos, "assignment to ." + name + " of " + m["name"])
     _pb_check_value(st, fc, f, value)
-    if st["contagious"] and not _pb_safe(st, g, t, value):
+    if _fallible(st) and not _pb_safe(st, g, t, value):
         _fails(st, fc)
     flow_report(st, t, mk_opt(setter(st, g, fc["scope"]["level"], ctx)), ctx)
 

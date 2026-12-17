@@ -1,5 +1,6 @@
-# With contagious None (on unless --starlarkcompat): proto
-# operations that can fail on values of the right types give None there.
+# With contagious None (on unless --starlarkcompat), in a reactive program
+# (it has a reactive variable: tick): proto operations that can fail on
+# values of the right types give None there.
 p3 = proto.file("p3.proto")
 qty = int("3")  # (an int not known here)
 
@@ -25,3 +26,5 @@ def set_name(m, s):
 
 counted = set_count(p3.Scalars(), 5)
 named = set_name(p3.Scalars(), "x")
+
+tick : 1

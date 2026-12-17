@@ -2380,6 +2380,16 @@ types (but see None below) and no classes; types are structural.
   (With contagious None, below, comparing with None is an error instead,
   and so is testing, looping over or calling a method of an `x` that may
   be None, `if x:` or `x or y`: `x is not None` narrows.)
+  A test of the type, `type(x) == "string"` (or `!=`, `in ("int",
+  "float")`, `not in`; also of a variable assigned `type(x)`: `t =
+  type(x)`, `ta, tb = type(a), type(b)`), narrows in both modes: `x`
+  isn't None where the type is another (`"NoneType"` alone: where it
+  isn't), and an `x` of type `Any` is of the type named there (a
+  `str`, ..., a `list[Any]`, a `dict[Any, Any]`); `type(x) == "list" or
+  type(x) == "dict"` leaves it not None. With contagious None an
+  assignment of a value that isn't None makes an `Any` variable not
+  None from there on too (`s = str(s) if type(s) != "string" else s`
+  makes `s` a `str`). Tests: tests/types/narrow_type.rey.
 - **Triggers that didn't fire**: in a definition with several triggers
   (`x on t1, t2:`, and a relation's block), a trigger that may not have
   fired in the update is a `T | None`, and `t is not None` (or `t is
@@ -2408,7 +2418,11 @@ types (but see None below) and no classes; types are structural.
   `_alone_trigger`; `_cond_narrow`, `_narrowable`).
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
-  dialect): an operation that can fail
+  dialect; and only in a reactive program, or the REPL, whose updates
+  turn every error into a None: in any other program such an operation
+  fails, as in Starlark, since only an error about a None is caught, and
+  that None was in the types already; tests/types/narrow_type.rey): an
+  operation that can fail
   on values of the right types, depending on the data, gives None
   there, so its type is `T | None`: `%` formatting (but of a format
   written out: below); indexing (but not a tuple by
@@ -2483,7 +2497,9 @@ types (but see None below) and no classes; types are structural.
   NoneFree](a: T, b: U) -> str`; a call `same([1, None], [1, None])` is
   an error: "a value compared may have a None in it (it holds int |
   None), which would make the comparison None, and a test of None
-  fails"). A comparison whose result is only kept, not tested, gives
+  fails"). A membership test in a dict (`k in d`) looks only at `k`: a
+  None among the dict's values (or keys) doesn't make it None. A
+  comparison whose result is only kept, not tested, gives
   `Contagious` instead (below). A
   `.reytx` annotation must give the bound where the def needs it ("type
   parameter 'T' may stand for a type with None, which the condition of
@@ -2555,15 +2571,16 @@ types (but see None below) and no classes; types are structural.
   where its type says so.) A def also fails, and gives None, where a statement fails
   outside an expression: one that may read a variable before it is
   assigned (`for x in xs: pass` then `return x`; or a global that the
-  module doesn't always assign), a recursive one (a call may go too
-  deep), and one that assigns an item (`x[k] = v`, `x[k] += v`) of
+  module doesn't always assign), and, in a reactive program (as for
+  fallible operations, above), a recursive one (a call may go too
+  deep) and one that assigns an item (`x[k] = v`, `x[k] += v`) of
   anything but a dict it made itself, not while looping over it, or a
   list it made, by an index each of its literals has, that it doesn't
   shrink or give away: a list index may be out of range, a value
   iterated over can't change, and every global is frozen after startup
   (a closure's dict too, with the global that holds the closure). A
   lambda that may fail is `T | None` itself. A call with `*args` or
-  `**kwargs` is `T | None` (how many arguments, and which names, isn't
+  `**kwargs` is `T | None` in a reactive program (how many arguments, and which names, isn't
   checked). A dict key or set element must be hashable (`Hashable`,
   below): a list, dict or set, or a tuple or struct with one in it, fails.
   What a builtin method stores is checked as an item assignment is:
@@ -3076,8 +3093,8 @@ reads as empty, and the exit status).
   lib/dsl.rey's code fragments are closures for that reason (a fragment
   is a function that appends its instructions to a list, and an
   instruction is one tuple of six elements, whatever its kind).
-- Flow typing other than for None: `x = int(x)` for a string `x` is an
-  error, and `type(x) == "int"` narrows nothing.
+- Flow typing other than for None and for `type(x)` tests of an `Any`:
+  `x = int(x)` for a string `x` is an error.
 - An accumulator that starts as an int literal and is added floats that
   only a caller supplies (`total = 0` in a def summing its argument) is an
   int: start it at `0.0`.
