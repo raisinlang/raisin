@@ -944,7 +944,7 @@ def parse_args(p):
         t = peek(p)
         if t["kind"] == "*" or t["kind"] == "**":
             advance(p)
-            args.append({"name": None, "star": t["kind"], "value": parse_test(p), "pos": pos(t)})
+            args.append({"name": None, "star": "*" if t["kind"] == "*" else "**", "value": parse_test(p), "pos": pos(t)})
             continue
         if t["kind"] == "del" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "=":
             # `del = cond` (a reserved word): in the struct a component

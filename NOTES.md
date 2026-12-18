@@ -814,12 +814,34 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   the one the sorted names are listed in. Inside codegen one error
   remains here, from codegen's own types (a scope's "wasm" table), to
   go with codegen's.
-- No cast and no declaration so far. The gate: tests/typecheck_all.sh
-  checks each check of raisin's own code is ok, and the modules at 0 in
-  raisin's dialect (DIALECT) so too; it records counts only for test
-  programs.
-- What remains: compiler/ext/* (none 91, reactive 354,
-  extensions.rey 6), codegen 865 (406 its own; it loads the
+- compiler/ext/none.rey 91 to 0, after two checker commits of their
+  own. A dict literal whose "kind" is one of the parser's kinds, in a
+  module that sees the nodes without making them, is a node of that kind
+  (compiler/ext/reactive.rey's generated nodes; tests/types/
+  err_literal_nodes.rey). And a kind starting with "%" (none.rey's
+  "%code" stand-in) is a kind of its own; an entry stored into a node
+  whose kind isn't known ("%via", "%core") is one every node may have,
+  read before the store or after; dict(x) of a parameter is a node once
+  x is one (_core's copy; tests/types/err_percent_kinds.rey). In
+  none.rey: None tests written as type(x) == "NoneType"; .get and
+  optional entries read into locals and narrowed (_op_pos, _ext_on, the
+  "%via" and "%site" marks); the helpers that take a call node (_call,
+  _method_call, _dynamic, _reactive_op, _args) test its kind first and
+  fail on any other (expr calls them only for calls); a name's id and a
+  dot's name are read where the kind is known; reactive.rey's "gen"
+  through _flag; _mark's lambdas and comprehensions apart (_mark_fn).
+  Two casts, in _entry: a node's line and column, ints from the
+  parser's tokens (Any to the checker), where failing is right. The
+  parser gives *args and **kwargs their star as "*" or "**", not the
+  token's kind (the same string, Any to the checker). Checked inside
+  extensions.rey, 27 errors remain here, from reactive.rey's nodes, to
+  go with reactive's.
+- Two casts so far (none.rey's _entry) and no declaration. The gate:
+  tests/typecheck_all.sh checks each check of raisin's own code is
+  ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
+  records counts only for test programs.
+- What remains: compiler/ext/reactive.rey 475 (extensions.rey has none
+  of its own now), codegen 923 (419 its own; it loads the
   extensions, so it reaches 0 only after them), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
