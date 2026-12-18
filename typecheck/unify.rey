@@ -1771,15 +1771,23 @@ def fam_entry(st, s, name, ctx, level, value = None):
 def fam_any_entry(st, s, name, ctx, level):
     """The type of entry `name` of a node of type s whatever its kind (as
     x.get("name") reads it: None where it has none): of every kind that has
-    it, or None if no kind does."""
+    it (where none has it yet, fam_check tells at the end whether one is
+    stored)."""
     if fam_kinds(s) != None or has_entry(fam_shared(st, fam_id(s)), name):
-        return fam_entry(st, s, name, ctx, level)
+        ft = fam_entry(st, s, name, ctx, level)
+        if ft != None:
+            return ft
     out = None
     for kd, d in _fams(st)[fam_id(s)]["kinds"].items():
         if has_entry(d, name):
             if out == None:
                 out = soft_var(st, level)
             flow_soft(st, dict_field(st, d, name, level, ctx)[0], out, ctx)
+    if out == None:
+        # (no node has it yet: one stored later into a node whose kind
+        # isn't known may, fam_check)
+        _fams(st)[fam_id(s)]["reads"].append((None, name, ctx))
+        out = soft_var(st, level)
     return out
 
 def _fam_dispatch(st, s, p, ctx):
@@ -1836,9 +1844,22 @@ def _shared_names(st, s):
 
 def fam_check(st):
     """At the end: an entry read from nodes of a kind that no node of that
-    kind is ever given (a typo of its name, or a test of the wrong kind)."""
+    kind is ever given (a typo of its name, or a test of the wrong kind);
+    or, by x.get, from any node, that no node is given. An entry stored,
+    anywhere in the module, into a node whose kind isn't known is one
+    every node may have, read before the store or after."""
     for fid, f in _fams(st).items():
         for kind, name, ctx in f["reads"]:
+            if has_entry(f["shared"], name):
+                d = f["kinds"].get(kind) if kind != None else None
+                if d != None and has_entry(d, name):
+                    # (read before the store: the entry read is the one stored)
+                    unify_report(st, dict_field(st, d, name, 0, ctx)[0], dict_field(st, f["shared"], name, 0, ctx)[0], ctx)
+                continue
+            if kind == None:
+                if len([1 for kd in f.get("written", {}) if _written(st, f, kd, name)]) == 0:
+                    report(st, ctx, "no " + fid.split(" ")[0] + " has an entry '" + name + "'")
+                continue
             if not _written(st, f, kind, name):
                 d = f["kinds"].get(kind)
                 names = [resolve_label(it["label"])["name"] for it in rdict_fields(d) if _written(st, f, kind, resolve_label(it["label"])["name"])] if d != None else []
@@ -1870,6 +1891,13 @@ def _dispatch(st, s, p, ctx):
         else:
             unify(st, args[0], s, pctx)
         return
+    if k == "updates" and len(args) == 4 and name != "opt":
+        # (dict(x) for an x not known then, args[3] the copy: x's node,
+        # else the record args[2], infer.rey's _sp_dict)
+        if name == "fam":
+            unify(st, args[3], s, pctx)
+            return
+        unify(st, args[3], args[2], pctx)
     if name == "fam":
         _fam_dispatch(st, s, p, ctx)
         return
@@ -2011,7 +2039,7 @@ def _dispatch(st, s, p, ctx):
     elif k == "updates":
         # (dict.update's or dict()'s argument: a dict, or pairs, of keys args[0] and
         # values args[1])
-        if len(args) == 3 and (name == "dict" or name == MAP):
+        if len(args) >= 3 and (name == "dict" or name == MAP):
             # (dict(d) for a d not known then: args[2] is the copy, a record)
             _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
             if is_rdict(s):

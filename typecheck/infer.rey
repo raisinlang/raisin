@@ -112,6 +112,7 @@ load(
     "contagious_vars",
     "kinds_on",
     "fam_shared",
+    "fam_kind",
     "fam_any_entry",
     "fam_check",
     "kinds_known",
@@ -3328,7 +3329,7 @@ def infer_expr(st, fc, e):
             _hashable(st, fc, kt, pos)
         if fid != None:
             return _family_node(st, fc, e, fid, items, ctx)
-        if lfid != None:
+        if lfid != None and lkind != None:
             # a node written out (_literal_node): of its family and kind,
             # each entry stored in it as by n["k"] = v
             t = fam_type(lfid, _kind_lit(st, fc, [lkind]), ctx)
@@ -3451,6 +3452,13 @@ def _family_of(st, fc, e):
             return "node " + fc["mod"]["path"]
     return None
 
+def _is_param(fc, x):
+    """Is expression x a parameter of the def being checked?"""
+    if x["kind"] != "name" or fc["def"] == None:
+        return False
+    b = _find(fc["scope"], x["id"])
+    return b != None and b.get("param", False)
+
 def _literal_node(st, fc, e):
     """If dict literal e is a node written out, in a module that doesn't
     make the family's nodes but sees them (as a parameter whose kind is
@@ -3466,6 +3474,11 @@ def _literal_node(st, fc, e):
     for key, val in e["entries"]:
         if key["val"] == "kind":
             if val["kind"] == "string" and val["val"] in st["fams"][fids[0]]["kinds"]:
+                return fids[0], val["val"]
+            if val["kind"] == "string" and val["val"].startswith("%"):
+                # (a kind of the module's own, as a stand-in for a node: "%code";
+                # a kind the parser can't make, its name starting with "%")
+                fam_kind(st, fids[0], val["val"])
                 return fids[0], val["val"]
             return None, None
     return None, None
@@ -4190,9 +4203,6 @@ def infer_call(st, fc, e):
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
                 name = e["args"][0]["value"]["val"]
                 et = fam_any_entry(st, h, name, ctx, fc["scope"]["level"])
-                if et == None:
-                    report(st, ctx, "no node has an entry '" + name + "'")
-                    et = T_ANY
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
@@ -5109,9 +5119,16 @@ def _sp_dict(st, fc, e):
             # is a record (of the entries of a dict given, once known).
             vt = soft_var(st, fc["scope"]["level"])
             r = rdict(st, fc["scope"]["level"], kt, vt, [], _ctx(fc, e["pos"], "result of dict()"))
-            add_pred(st, pred("updates", t, [kt, vt, r], ctx), ctx)
             if st["contagious"]:
                 _hashable(st, fc, kt, a["pos"])
+            if kinds_on(st) and kinds_known(st) and not named and _is_param(fc, a):
+                # (in a module that sees nodes, a copy of a parameter, as
+                # def _core(e): e2 = dict(e): of a node, a node, of a dict
+                # the record; which, once the type is known)
+                out = _fresh(st, fc)
+                add_pred(st, pred("updates", t, [kt, vt, r, out], ctx), ctx)
+                return out
+            add_pred(st, pred("updates", t, [kt, vt, r], ctx), ctx)
             return _named_entries(st, fc, r, named)
         else:
             m_e = maybe_none(st, h["args"][0]) if h["k"] == "con" and h["name"] in ["list", "vtuple", "set"] else None

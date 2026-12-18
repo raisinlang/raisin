@@ -1,0 +1,4 @@
+tests/types/err_percent_kinds.rey:44:17: error: a node of kind "%code" has no entry 'cod' (did you mean 'code'?)
+   44 |         return e["cod"]
+      |                 ^
+1 type error in tests/types/err_percent_kinds.rey
