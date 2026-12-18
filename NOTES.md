@@ -766,12 +766,19 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   component.rey now shows one more error of its own (the statements it
   makes and passes to expand_field_templates aren't nodes), and 25 fewer
   (field_template's).
+- compiler/recursion.rey 23 to 0. Its None tests are type(x) ==
+  "NoneType" (14 of them); walk_stmts walks one statement at a time
+  (walk_stmt), with if and while apart (only an if has else_);
+  add_function, nested_function and walk_function take the function's
+  node alone, and test its kind (a def or a lambda: they fail on any
+  other) rather than being told by a flag which it is and given its body
+  apart; a context's calls start as [] (they were None: never read).
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
 - What remains: compiler/ext/* (component 36, dir 14, none 222,
-  reactive 405, extensions.rey 6), recursion.rey 23, codegen 551, and lib/runtime.rey
+  reactive 405, extensions.rey 6), codegen 551, and lib/runtime.rey
   2371, lib/builtins.rey 1625, lib/dsl.rey 36, lib/wasm.rey 7 (which
   codegen and the extensions load, so they need 0 first), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
