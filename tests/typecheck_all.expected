@@ -1,4 +1,4 @@
-examples/demo.rey: 62 type errors
+examples/demo.rey: 2 type errors
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
 examples/grpc/shop.rey: ok
@@ -1197,6 +1197,7 @@ tests/types/recursion.rey: ok
 tests/types/redefine.rey: ok
 tests/types/rows.rey: ok
 tests/types/self_apply.rey: ok
+tests/types/star_none.rey: ok
 tests/types/walk_any.rey: ok
 tests/types_test.rey: ok
 tests/upstream/assert.star: 13 type errors

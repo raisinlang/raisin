@@ -700,6 +700,20 @@ def _type_tested(x, out):
         for v in x:
             _type_tested(v, out)
 
+def _loop_vars(x, name, out):
+    """The loop variables of the AST x's loops over variable name (`for v
+    in name:`): into out."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "for" and x["iter"].get("kind") == "name" and x["iter"]["id"] == name and x["target"].get("kind") == "name":
+            out.append(x["target"]["id"])
+        for k, v in x.items():
+            if k != "pos":
+                _loop_vars(v, name, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _loop_vars(v, name, out)
+
 def _type_dispatched(x, out):
     """The names that the AST x tells apart by type, as values of several
     types: out[name] is True for one whose type() is kept (`t = type(v)`,
@@ -940,6 +954,14 @@ def infer_def(st, b):
                 # from one type takes values of others too)
                 tested.pop(np[0])
                 several[np[0]] = "opt"
+            elif np[1] == "*" and np[0] not in tested:
+                # *parts, whose elements a loop asks only whether they are
+                # None (`for p in parts: if type(p) != "NoneType": p(out)`):
+                # each of them may be None
+                vs = []
+                _loop_vars(node["body"], np[0], vs)
+                if vs and len([v for v in vs if v in tested and several.get(v) == []]) == len(vs):
+                    several[np[0]] = "opt"
         params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if several.get(p[0]) == "opt" else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             if p["type"]["k"] == "var":
@@ -2403,6 +2425,12 @@ def _infer_stmt(st, fc, s):
         if _fallible(st) and is_con(resolve(it), "Any"):
             _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
+        tb = fc["scope"]["vars"].get(s["target"]["id"]) if s["target"]["kind"] == "name" else None
+        if tb != None and tb["kind"] == "var" and tb.get("tested", False) and is_con(resolve(tb["type"]), "opt"):
+            # (a loop variable told apart from None only, `for p in parts:
+            # if type(p) != "NoneType": ...`: the elements may be None, as
+            # with `p != None`; not only the variable)
+            elem = tb["type"]
         add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
         saved = fc["narrow"]
         fc["narrow"] = dict(saved)
