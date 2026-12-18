@@ -660,7 +660,7 @@ def _functions(m):
     def fail_named(sig, msg, extra):
         # "function <name> <msg><extra>"; extra is code for a Str, or None
         out = [start_msg(sig)] + [call("rt_buf_str", b, S(m, " " + msg))]
-        if extra != None:
+        if type(extra) != "NoneType":
             out.append(call("rt_buf_str", b, extra))
         out.append(call("rt_fail", call("rt_buf_to_str", b)))
         return seq_of(out)
