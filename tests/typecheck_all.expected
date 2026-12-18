@@ -35,13 +35,13 @@ lib/wasm.rey: ok
 partition/partition.rey: ok
 serve/admin.rey: ok
 serve/admin.rey --lax_any: ok
-serve/grpc.rey: 477 type errors
+serve/grpc.rey: 381 type errors
 serve/grpc.rey --lax_any: ok
 serve/host.rey: ok
 serve/host.rey --lax_any: ok
-serve/main.rey: 478 type errors
+serve/main.rey: 382 type errors
 serve/main.rey --lax_any: ok
-serve/serve.rey: 468 type errors
+serve/serve.rey: 372 type errors
 serve/serve.rey --lax_any: ok
 template/template.rey: ok
 template/template_test.rey: ok

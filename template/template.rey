@@ -948,7 +948,7 @@ def _form_id(src, i, target):
             continue
         i = tag["end"]
         name = _attr(tag, "name")
-        if tag["name"] == "input" and type(name) != "NoneType" and name[0] == "id":
+        if tag["name"] == "input" and type(name) != "NoneType" and type(name[0]) != "NoneType" and name[0] == "id":
             v = _attr(tag, "value")
             return v[0] if type(v) != "NoneType" else None
     return None
