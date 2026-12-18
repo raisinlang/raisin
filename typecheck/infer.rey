@@ -5028,6 +5028,16 @@ def _sp_dict(st, fc, e):
         if is_rdict(h):
             # a copy, with the entries named (dict(d, k = v))
             return _named_entries(st, fc, _rdict_copy(st, fc, h, _ctx(fc, e["pos"], "result of dict()")), named)
+        if is_fam(h):
+            # a copy of a node (dict(n), dict(n, k = v)): a node of its
+            # family and kind, each named entry stored in it as by
+            # n["k"] = v
+            for a in named:
+                actx = _ctx(fc, a["value"]["pos"], "argument '" + a["name"] + "' of dict()")
+                p = pred("setitem", h, [con("str", [], actx), infer_expr(st, fc, a["value"])], actx)
+                p["key"] = a["name"]
+                add_pred(st, p, actx)
+            return h
         if is_con(h, "dict") or is_con(h, MAP):
             kt, vt = h["args"][0], h["args"][1]
         elif h["k"] == "var":

@@ -773,11 +773,23 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   node alone, and test its kind (a def or a lambda: they fail on any
   other) rather than being told by a flag which it is and given its body
   apart; a context's calls start as [] (they were None: never read).
+- compiler/ext/component.rey 36 to 0, after a checker fix in a commit
+  of its own: dict(n) and dict(n, k = v) of a node were taken as
+  dict(pairs) ("expected tuple[_, _], got str"); a copy of a node is now
+  a node of its family and kind (tests/types/err_family_copy.rey). An
+  instance is then a reactive definition with another value, a node
+  that expand_field_templates takes. Statements go one at a time
+  through _expand_stmt, whose parameter's kind is tested, and defs
+  through _defs, as in field_template; a call of a name is read through
+  _called (the name, or None); names the parser always gives, through
+  _str; the lists of a comprehension's clauses, a lambda's parameters
+  and a target's elements, through _list; the generic walkers compare
+  through _is and _flag.
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
-- What remains: compiler/ext/* (component 36, dir 14, none 222,
+- What remains: compiler/ext/* (dir 14, none 222,
   reactive 405, extensions.rey 6), codegen 551, and lib/runtime.rey
   2371, lib/builtins.rey 1625, lib/dsl.rey 36, lib/wasm.rey 7 (which
   codegen and the extensions load, so they need 0 first), and
