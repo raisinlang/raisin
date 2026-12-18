@@ -1,0 +1,28 @@
+# option:starlarkcompat
+# Without contagious None, a variable asked only whether it is None,
+# type(x) == "NoneType", is as one compared with None (x == None): of the
+# type of its values, not declared a T | None that each value assigned to
+# it is checked against (which made the None that a record's entry starts
+# with, until its value is set, its type).
+def check(st, path, from_ctx = None):
+    mod = st["modules"].get(path)
+    if type(mod) != "NoneType":
+        if mod["state"] == "busy" and type(from_ctx) != "NoneType":
+            print("cycle")
+        return mod
+    mod = {"path": path, "state": "busy", "scope": None}
+    st["modules"][path] = mod
+    if st["contagious"]:
+        mod["unbound"] = [1]
+    mod["scope"] = {"vars": {}}
+    return mod
+
+def names(st, orig):
+    m = check(st, "x", 1)
+    b = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
+    if type(b) == "NoneType":
+        return [n for n in m["scope"]["vars"]]
+    return []
+
+def run():
+    return names({"modules": {}, "contagious": False}, "y")

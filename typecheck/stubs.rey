@@ -330,8 +330,8 @@ def _parse_type(p):
             break
         bar = _advance(p)
         y = _parse_prim(p)
-        xn = x["t"] == "name" and x["name"] == "None" and x["args"] == None
-        yn = y["t"] == "name" and y["name"] == "None" and y["args"] == None
+        xn = x["t"] == "name" and x["name"] == "None" and type(x["args"]) == "NoneType"
+        yn = y["t"] == "name" and y["name"] == "None" and type(y["args"]) == "NoneType"
         if not xn and not yn:
             _error(p, bar, "the only union types are `T | None`: a value that may be None")
         x = {"t": "opt", "arg": y if xn else x, "pos": _pos(t)}
@@ -495,7 +495,7 @@ def _some_any(cv):
     """Is Any here, with contagious None, a value that isn't None: in a
     .reytx file (not in the builtins' signatures, whose Any takes
     anything, None included)?"""
-    return cv["st"] != None and cv["st"].get("contagious", False) and not cv["file"].startswith("<builtins")
+    return type(cv["st"]) != "NoneType" and cv["st"].get("contagious", False) and not cv["file"].startswith("<builtins")
 
 def _err(cv, pos, msg):
     report(cv["st"], _at(cv, pos, ""), msg)
@@ -515,9 +515,9 @@ def declare_tparams(cv, tparams, level):
         v = out[i]
         for b in tp["bounds"]:
             if b["kind"] == "among":
-                pool = cv["st"].get("pb") if cv["st"] != None else None
+                pool = cv["st"].get("pb") if type(cv["st"]) != "NoneType" else None
                 for n in b["names"]:
-                    if n not in SIMPLE and n not in ARITY and n != "tuple" and not (pool != None and (n in pool["msgs"] or n in pool["enums"])):
+                    if n not in SIMPLE and n not in ARITY and n != "tuple" and not (type(pool) != "NoneType" and (n in pool["msgs"] or n in pool["enums"])):
                         _err(cv, b["pos"], "unknown type '" + n + "' in the bound of " + tp["name"])
                 v["preds"].append({"kind": "among", "subj": v, "args": [], "op": None, "ctx": _at(cv, b["pos"]), "names": b["names"]})
                 continue
@@ -540,7 +540,7 @@ def declare_tparams(cv, tparams, level):
                 continue
             proto = PROTOS.get(name)
             rname = name[1:] if name.startswith("R") else ""
-            if proto != None:
+            if type(proto) != "NoneType":
                 if len(args) != proto[1]:
                     _err(cv, pos, name + " takes " + str(proto[1]) + " type argument" + ("" if proto[1] == 1 else "s"))
                     continue
@@ -589,16 +589,16 @@ def to_type(cv, a):
         items = []
         for f in a["fields"]:
             name, ft, fpos, quoted = f["name"], f["type"], f["pos"], f["quoted"]
-            if f["kind"] == "row" or ft == None:
+            if f["kind"] == "row" or type(ft) == "NoneType":
                 tv = cv["tvars"].get(name)
-                if tv == None or tv["kind"] != "row":
+                if type(tv) == "NoneType" or tv["kind"] != "row":
                     _err(cv, fpos, "'" + name + "' is not a row parameter: declare it as `**" + name + "` in the def's type parameters, e.g. def f[**" + name + "](...)")
                     items.append(new_var(st, "row", cv["level"]))
                 else:
                     items.append(tv["val"])
                 continue
             tv = cv["tvars"].get(name)
-            if tv != None and tv["kind"] == "label" and not quoted:
+            if type(tv) != "NoneType" and tv["kind"] == "label" and not quoted:
                 label = tv["val"]
             else:
                 label = lit(name)
@@ -619,10 +619,10 @@ def to_type(cv, a):
     name = SYNONYMS.get(a["name"], a["name"])
     args = a["args"]
     tv = cv["tvars"].get(a["name"])
-    if tv != None:
+    if type(tv) != "NoneType":
         name = a["name"]
-    if tv != None:
-        if args != None:
+    if type(tv) != "NoneType":
+        if type(args) != "NoneType":
             _err(cv, pos, "type parameter '" + name + "' takes no arguments")
         if tv["kind"] == "row":
             _err(cv, pos, "'" + name + "' is a row parameter: it stands for fields, so it goes in a struct type as struct[**" + name + "]")
@@ -631,7 +631,7 @@ def to_type(cv, a):
             return lab(tv["val"], _at(cv, pos))
         return tv["val"]
     alias = cv["aliases"].get(name)
-    if alias != None:
+    if type(alias) != "NoneType":
         want = len(alias["tparams"])
         given = args or []
         if len(given) != want:
@@ -649,7 +649,7 @@ def to_type(cv, a):
                 _err(cv, tp["pos"], "the parameters of a type alias are plain type parameters")
             inner["tvars"][tp["name"]] = {"kind": "type", "val": to_type(cv, given[i])}
         return to_type(inner, alias["type"])
-    if name == "Data" and args == None:
+    if name == "Data" and type(args) == "NoneType":
         # data: an Any with no function in it (types.rey, any_of)
         # (what flows into it, or is unified with it, must be data:
         # unify.rey, _demand_data)
@@ -657,14 +657,14 @@ def to_type(cv, a):
         out["demand"] = True
         return out
     if name in SIMPLE:
-        if args != None:
+        if type(args) != "NoneType":
             _err(cv, pos, name + " takes no type arguments")
         if name == "Any" and _some_any(cv):
             return ANY_SOME  # (with contagious None, `Any | None` may be None, Any not)
         return con(name, [], _at(cv, pos))
     if name in ARITY:
         n = ARITY[name]
-        if args == None:
+        if type(args) == "NoneType":
             # (list: list[Any], with contagious None an Any that isn't None)
             some = _some_any(cv)
             return con(name, [ANY_SOME if some else T_ANY] * n, _at(cv, pos))
@@ -673,7 +673,7 @@ def to_type(cv, a):
             return T_ANY
         return con(name, [to_type(cv, x) for x in args], _at(cv, pos))
     if name == "tuple":
-        if args == None:
+        if type(args) == "NoneType":
             some = _some_any(cv)
             return con("vtuple", [ANY_SOME if some else T_ANY], _at(cv, pos))
         if len(args) == 1 and args[0]["t"] == "unit":
@@ -685,19 +685,19 @@ def to_type(cv, a):
         return _bare_struct(cv, pos)
     if name == "NonZero":
         _err(cv, pos, "NonZero[T] is the type of a def's parameter (one it divides by), not of a value elsewhere")
-        return to_type(cv, args[0]) if args != None and len(args) == 1 else T_ANY
-    if name == "math.Module" and args == None:
+        return to_type(cv, args[0]) if type(args) != "NoneType" and len(args) == 1 else T_ANY
+    if name == "math.Module" and type(args) == "NoneType":
         return con(name, [], _at(cv, pos))
     pt = _proto_type(cv, name, args, pos)
-    if pt != None:
+    if type(pt) != "NoneType":
         return pt
     if name == "Optional":
-        if args == None or len(args) != 1:
+        if type(args) == "NoneType" or len(args) != 1:
             _err(cv, pos, "Optional takes 1 type argument: Optional[T], which is T | None")
             return T_ANY
         return mk_opt(to_type(cv, args[0]), _at(cv, pos))
     if name == "Callable":
-        if args == None or len(args) != 2 or args[0]["t"] != "group":
+        if type(args) == "NoneType" or len(args) != 2 or args[0]["t"] != "group":
             _err(cv, pos, "Callable is written Callable[[A, B], R], which is (A, B) -> R")
             return T_ANY
         ps = [param(None, to_type(cv, x)) for x in args[0]["types"]]
@@ -719,14 +719,14 @@ PROTO_ARITY = {pb.REPEATED: 1, pb.MAP: 2, pb.FIELD: 2}
 def _proto_type(cv, name, args, pos):
     """The protocol buffer type `name[args]` (proto.rey), or None if it
     names none."""
-    pool = cv["st"].get("pb") if cv["st"] != None else None
+    pool = cv["st"].get("pb") if type(cv["st"]) != "NoneType" else None
     at = _at(cv, pos)
     if name == pb.MODULE or name == pb.FILE:
-        if args == None:
+        if type(args) == "NoneType":
             return con(name, [], at)
         if name == pb.FILE and len(args) == 1 and args[0]["t"] == "literal":
             f = args[0]["val"]
-            if pool != None and f not in pool["files"]:
+            if type(pool) != "NoneType" and f not in pool["files"]:
                 _err(cv, pos, "no file '" + f + "' in the descriptor set" + pb.hint(f, pool["files"].keys()))
                 return T_ANY
             return pb.file_type(f)
@@ -734,25 +734,25 @@ def _proto_type(cv, name, args, pos):
         return T_ANY
     if name in PROTO_ARITY:
         n = PROTO_ARITY[name]
-        if args == None or len(args) != n:
+        if type(args) == "NoneType" or len(args) != n:
             _err(cv, pos, name + " takes " + str(n) + " type argument" + ("" if n == 1 else "s"))
             return T_ANY
         return con(name, [to_type(cv, x) for x in args], at)
     if name == pb.TYPE:
-        if args == None or len(args) != 1:
+        if type(args) == "NoneType" or len(args) != 1:
             _err(cv, pos, "type takes 1 type argument: type[pkg.Msg], a message or enum descriptor")
             return T_ANY
         x = to_type(cv, args[0])
         r = resolve(x)
-        if r["k"] != "var" and not (r["k"] == "con" and r["name"] == "Any") and pb.kind(pool, r) == None:
+        if r["k"] != "var" and not (r["k"] == "con" and r["name"] == "Any") and type(pb.kind(pool, r)) == "NoneType":
             _err(cv, pos, "type[...] is the type of a message or enum descriptor: type[pkg.Msg]")
             return T_ANY
         return con(pb.TYPE, [x], at)
-    if pool != None and (name in pool["msgs"] or name in pool["enums"]):
-        if args != None:
+    if type(pool) != "NoneType" and (name in pool["msgs"] or name in pool["enums"]):
+        if type(args) != "NoneType":
             _err(cv, pos, name + " takes no type arguments")
         return con(name, [], at)
-    if pool != None and "." in name:
+    if type(pool) != "NoneType" and "." in name:
         cands = list(pool["msgs"].keys()) + list(pool["enums"].keys())
         _err(cv, pos, "no message or enum '" + name + "' in the descriptor set" + pb.hint(name, cands))
         return T_ANY
@@ -770,22 +770,22 @@ def to_params(cv, params, missing):
         nonzero = False
         qt = q["type"]
         nz_args = None
-        if qt != None and qt["t"] == "name" and qt["name"] == "NonZero" and qt["args"] != None:
+        if type(qt) != "NoneType" and qt["t"] == "name" and qt["name"] == "NonZero" and type(qt["args"]) != "NoneType":
             nz_args = qt["args"]
-        if qt != None and nz_args != None and len(nz_args) == 1:
+        if type(qt) != "NoneType" and type(nz_args) != "NoneType" and len(nz_args) == 1:
             # NonZero[T]: a T that isn't 0, a def's parameter it divides by
             # (infer.rey, _check_divisor)
             nonzero = True
             t = to_type(cv, nz_args[0])
-        elif qt != None:
+        elif type(qt) != "NoneType":
             t = to_type(cv, qt)
-        elif missing == None:
+        elif type(missing) == "NoneType":
             _err(cv, q["pos"], "parameter '" + (q["name"] or "?") + "' of a function type needs a type")
             t = T_ANY
         else:
             t = missing
         p = param(q["name"], t, q["opt"], q["star"], q["kw"])
-        if nonzero and qt != None:
+        if nonzero and type(qt) != "NoneType":
             p["nonzero"] = (qt["pos"] if "pos" in qt else None)
         out.append(p)
     return out
