@@ -652,6 +652,36 @@ changes need tests.
   (output, order, policy). One that adds or moves a cast, or changes
   the bucket, needs tests of that path.
 
+Progress on step 2 (December 2026). serve/serve.rey went from 468
+errors to 372 (grpc 477 to 381, main 478 to 382), with --lax_any still
+ok everywhere and no new error elsewhere:
+- A local whose type a def asks (`v = d.get(k)`, then `type(v) ==
+  "NoneType"`) was Any (_type_tested). Now, assigned once (a plain `=`)
+  and told apart from None or from one type only, it keeps the type it
+  is assigned, which the test narrows. Assigned more than once, or told
+  apart from several types (`t = type(v)`, or `type(v) == "dict"` and
+  `type(v) == "list"`: _type_dispatched), it stays Any: it holds values
+  of several types (a walk over a tree, `v = todo.pop()`).
+- `x[0]` (an int index) narrows like `x["k"]`; the right operand of
+  `and`/`or` is checked under what the left one says (`type(x) ==
+  "NoneType" or type(x[0]) == ...`); a type test of a value of a known
+  type that names another (a dict's value of several types, inferred as
+  one) narrows to the type named.
+- It found a None bug in template.rey's _form_id (`<input name>` with
+  no value: name[0] of None), fixed; and one in parser.rey (`a["name"]
+  == "id"` for a positional argument, whose name is None: None == "id"
+  is None in raisin's dialect, an if of it an error), not yet.
+
+What is left of the 372, roughly: the syntax tree (about half: the
+nodes are one record merged across kinds, recursive positions Any,
+generic walkers over any node), template.rey's form_types results, and
+serve's `server` dict and its parameters whose type serve tests (Any,
+None included). So step 2 can't reach 0 without step 3: the counts stay
+a tripwire until the syntax tree is typed. Step 3 needs recursive record
+types and unions told apart by "kind" in the checker (it makes a
+recursive type Any today), the larger part of the work; steps 4 and 5
+(the mutation harness) are not started.
+
 ## The prelude: builtins written in Starlark
 
 lib/prelude.rey holds ~45 builtins/methods as plain Starlark, compiled into

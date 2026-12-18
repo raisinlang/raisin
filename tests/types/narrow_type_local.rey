@@ -1,0 +1,51 @@
+# With contagious None: a local variable assigned once whose type is
+# tested keeps the type it is assigned, which the test narrows (it is
+# Any only if it is assigned more than once: values of several types);
+# an element written out, x[0], is narrowed as an entry x["k"] is; the
+# right operand of `or` (`and`) is narrowed by what the left one says
+# when it doesn't hold (holds); and a test of a type other than the one
+# inferred (a value that holds values of several types, typed from how it
+# is used) says it is of the type tested where it holds.
+NAMES = {"name": "name", "eof": "end of file"}
+
+def name_of(kind):
+    n = NAMES.get(kind)
+    if type(n) != "NoneType":
+        return n
+    return "'" + kind + "'"
+
+def label(kind):
+    return "got " + name_of(kind)
+
+ATTRS = [{"name": "name", "value": "a.b"}, {"name": "value", "value": None}]
+
+def attr(name):
+    for a in ATTRS:
+        if a["name"] == name:
+            return [a["value"]]
+    return None
+
+def field():
+    f = attr("name")
+    if type(f) == "NoneType" or type(f[0]) == "NoneType" or "$" in f[0]:
+        return ""
+    return f[0].rpartition(".")[2]
+
+def is_id():
+    f = attr("name")
+    return type(f) != "NoneType" and type(f[0]) != "NoneType" and f[0] == "id"
+
+def reused(flag):
+    x = 1
+    if flag:
+        x = "a"
+    return type(x) == "string"
+
+VALUES = {"x": [1, 2], "y": [3]}
+
+def entries(name):
+    v = VALUES[name]
+    return len(v.items()) if type(v) == "dict" else len(v)
+
+widget = field()
+counted = entries("x")

@@ -322,6 +322,8 @@ def collect_bound(stmts, bound, order, top = True):
                 info = _bound(bound, order, n["id"], n["pos"])
                 info["assigned"] = True
                 info["binds"] += 1
+                if s["op"] == "=" and s["lhs"]["kind"] == "name":
+                    info["plain"] += 1
                 if s["op"] == "=" and s["lhs"]["kind"] == "name" and _none_written(s["rhs"]) or n["id"] in nones:
                     info["none"] = True
                 if top and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["rhs"]["kind"] == "lambda":
@@ -404,7 +406,7 @@ def _implicit_transaction(stmts, scope, bound, order):
 def _bound(bound, order, name, pos):
     info = bound.get(name)
     if info == None:
-        info = {"pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None, "binds": 0, "lambda": None}
+        info = {"pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None, "binds": 0, "lambda": None, "plain": 0}
         bound[name] = info
         order.append(name)
     return info
@@ -435,8 +437,10 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     order = []
     collect_bound(stmts, bound, order)
     tested = {}
+    several = {}
     if where != "":
         _type_tested(stmts, tested)
+        _type_dispatched(stmts, several)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         _implicit_transaction(stmts, scope, bound, order)
@@ -552,8 +556,15 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 t = T_ANY
         elif d != None:
             t = to_type(cv, d["type"])
-        elif name in tested:
+        elif name in tested and (info["binds"] != 1 or info["plain"] != 1 or several.get(name) == True):
             t = T_ANY  # (asked its type: values of several types, _type_tested)
+        elif name in tested:
+            # asked its type (_type_tested), and assigned once (`x =
+            # d.get(k)`): of the type it is assigned, which type tests
+            # narrow (`type(x) == "NoneType"`); Any if it is
+            t = _fresh(st, fc)
+            if info["none"] or _widened(st, fc, pos):
+                t = mk_opt(t)
         else:
             t = _fresh(st, fc)
             if info["none"] or _widened(st, fc, pos):
@@ -672,6 +683,44 @@ def _type_tested(x, out):
     elif t == "list" or t == "tuple":
         for v in x:
             _type_tested(v, out)
+
+def _type_dispatched(x, out):
+    """The names that the AST x tells apart by type, as values of several
+    types: out[name] is True for one whose type() is kept (`t = type(v)`,
+    tested against several types), or tested against two types or more
+    but None (`type(v) == "dict"`, `type(v) == "list"`); else the types it
+    is tested against."""
+    t = type(x)
+    if t == "dict":
+        if x.get("kind") == "assign" and x["lhs"]["kind"] == "name":
+            a = _type_arg(x["rhs"])
+            if a != None:
+                out[a] = True
+        if x.get("op") in ("==", "!=", "in", "not in") and "x" in x and "y" in x:
+            l, r = x["x"], x["y"]
+            if _type_arg(l) == None:
+                l, r = r, l
+            a = _type_arg(l)
+            names = _type_names(r) if a != None else None
+            if a != None and names != None and out.get(a) != True:
+                seen = out.get(a) or []
+                for n in names:
+                    if n != "NoneType" and n not in seen:
+                        seen = seen + [n]
+                out[a] = True if len(seen) > 1 else seen
+        for k, v in x.items():
+            if k != "pos":
+                _type_dispatched(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _type_dispatched(v, out)
+
+def _type_arg(e):
+    """If the AST e is type(name): that name, else None."""
+    if type(e) != "dict" or e.get("kind") != "call" or e["fn"].get("kind") != "name" or e["fn"].get("id") != "type" or len(e["args"]) != 1:
+        return None
+    a = e["args"][0]["value"]
+    return a["id"] if a.get("kind") == "name" else None
 
 def _returns(stmts, out):
     """out["value"]: some `return <expr>` (not the literal None);
@@ -1108,8 +1157,9 @@ def _some_any(a):
 
 def entry_path(e):
     """If e is an entry of a variable by a string key written out (x["k"]),
-    the key its narrowing is kept under, else None."""
-    if e["kind"] != "index" or e["x"]["kind"] != "name" or e["i"]["kind"] != "string":
+    or an element by an index written out (x[0]), the key its narrowing is
+    kept under, else None."""
+    if e["kind"] != "index" or e["x"]["kind"] != "name" or e["i"]["kind"] not in ("string", "int"):
         return None
     return e["x"]["id"] + "[" + repr(e["i"]["val"]) + "]"
 
@@ -1125,6 +1175,16 @@ def _narrowable_entry(st, fc, e):
     if b == None or b["kind"] != "var":
         return None, None
     h = resolve(fc["narrow"].get(e["x"]["id"]) or b["type"])
+    if e["i"]["kind"] == "int":
+        # an element of a list (or tuple) by an index written out, x[0]
+        if is_con(h, "list"):
+            et = h["args"][0]
+        elif is_con(h, "tuple") and 0 <= e["i"]["val"] and e["i"]["val"] < len(h["args"]):
+            et = h["args"][e["i"]["val"]]
+        else:
+            return None, None
+        t = _without_none(st, et)
+        return (key, t) if t != None else (None, None)
     if not (h["k"] == "con" and h["name"] == "dict" and len(h["args"]) == 3):
         return None, None
     for it in rdict_fields(h):
@@ -1296,7 +1356,12 @@ def _cond_narrow(st, fc, e):
             return ({}, {name: t}) if op == "in" else ({name: t}, {})
         if op == "and" or op == "or":
             y1, n1 = _cond_narrow(st, fc, e["x"])
+            # (the right operand is tested only when the left one holds, or
+            # doesn't: `type(x) == "NoneType" or type(x[0]) == ...`)
+            saved = fc["narrow"]
+            fc["narrow"] = _with(fc, y1 if op == "and" else n1)
             y2, n2 = _cond_narrow(st, fc, e["y"])
+            fc["narrow"] = saved
             if op == "and":
                 y1.update(y2)
                 return y1, {}
@@ -1372,6 +1437,8 @@ def _type_test(st, fc, e):
     name, t = _narrowable(st, fc, subject)
     if name == None or t == None:
         name, t = _any_named(st, fc, subject)
+    if (name == None or t == None) and "NoneType" not in names:
+        name, t = _known_named(fc, subject)
     if name == None or t == None:
         return {}, {}
     if "NoneType" in names:
@@ -1381,6 +1448,24 @@ def _type_test(st, fc, e):
     else:
         holds, fails = {name: _of_type_name(t, names)}, {}
     return (holds, fails) if op in ("==", "in") else (fails, holds)
+
+def _known_named(fc, e):
+    """If e is a variable whose type is known (not None, not Any): (name,
+    its type), for a type test that names another type (_of_type_name);
+    else (None, None)."""
+    if e["kind"] != "name":
+        return None, None
+    b = _find(fc["scope"], e["id"])
+    if e["id"] in fc["narrow"]:
+        t = fc["narrow"][e["id"]]
+    elif b != None and b["kind"] == "var":
+        t = b["type"]
+    else:
+        return None, None
+    r = resolve(t)
+    if r["k"] not in ("con", "rec") or is_con(r, "opt") or is_con(r, "Any") or is_con(r, "None"):
+        return None, None
+    return e["id"], t
 
 def _any_named(st, fc, e):
     """If e is a variable that is an Any that isn't None (as --lax_any has
@@ -1410,10 +1495,22 @@ def _of_type_name(t, names):
     """What a value of type t (not None) is when type() gives one of names:
     an Any whose type is named is of that type (a list of Any, ...); else
     t."""
-    if len(names) != 1 or names[0] not in _TYPE_NAMED or not is_con(resolve(t), "Any"):
+    if len(names) != 1 or names[0] not in _TYPE_NAMED:
         return t
     name, n = _TYPE_NAMED[names[0]]
-    return con(name, [T_ANY] * n)
+    r = resolve(t)
+    if r["k"] == "con" and r["name"] != "Any" and _CON_NAMED.get(r["name"], r["name"]) == name:
+        return t
+    if r["k"] == "con" or r["k"] == "rec" or (r["k"] == "rec" and name != "struct"):
+        # an Any whose type is named; a value whose type is known to be
+        # another (inferred from how it is used, as a dict's value that
+        # holds values of several types is): where the test holds, it is
+        # of the type named (else the branch is never taken)
+        return con(name, [T_ANY] * n)
+    return t
+
+# (a type's name as _TYPE_NAMED's types have it)
+_CON_NAMED = {"tuple": "vtuple"}
 
 def _with(fc, more):
     """fc's narrowings plus `more`, as a new dict (a fact met with what was
