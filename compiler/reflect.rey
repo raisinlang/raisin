@@ -31,6 +31,25 @@ def _text(x):
     name), as a str: "" if it isn't one."""
     return x if type(x) == "string" else ""
 
+def _has(x, key):
+    """Is x, any value, a dict with an entry key?"""
+    return type(x) == "dict" and key in x
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _trigger_ids(a):
+    """The ids of the triggers of field a (`f on t1, t2: value`), [] if it
+    has none."""
+    on = a.get("on") if type(a) == "dict" else None
+    if type(on) != "list":
+        return []
+    return [_text(o["id"]) for o in on]
+
 def _pos(n):
     p = n["pos"]
     return (p[0], p[1])
@@ -174,14 +193,14 @@ def _field(a, lines):
     if v["kind"] == "dot" and v["name"] == "id" and v["x"]["kind"] == "name":
         ref = v["x"]["id"]
     return struct(
-        name = a["name"],
-        pos = _pos(a) if "pos" in a else _pos(v),
+        name = _text(a["name"]),
+        pos = _pos(a) if _has(a, "pos") else _pos(v),
         comment = comment,
-        key = bool(a.get("idfield", False)),
+        key = _flag(a, "idfield"),
         ref = ref,
         literal = _literal(v),
         block = _is_struct(v),
-        triggers = [o["id"] for o in a.get("on", [])],
+        triggers = _trigger_ids(a),
     )
 
 def _var(s, lines):
@@ -200,7 +219,7 @@ def _var(s, lines):
             if _none(a["name"]):
                 continue
             fields.append(_field(a, lines))
-            if a["name"] == "del":
+            if _text(a["name"]) == "del":
                 delete = _delete_rule(a["value"])
     return struct(
         name = s["name"],

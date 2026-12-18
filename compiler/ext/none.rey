@@ -968,13 +968,20 @@ def _reactive_op(cg, mc, fc, e, name):
     spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), _op_pos(e))
     return seq(seq_of(setup), _first_none(temps, code, spread))
 
+def _string_val(e):
+    """The text of string node e (the operator or field name that
+    compiler/ext/reactive.rey passes a prelude function)."""
+    if e["kind"] != "string":
+        fail("none: not a string node: " + e["kind"])
+    return e["val"]
+
 def _reactive_op_name(name, args):
     """How a trace names the operation that a call of prelude function
     name (REACTIVE_OPS) with args stands for."""
     if name == "_r_binop" or name == "_r_unop":
-        return args[0]["value"]["val"]
+        return _string_val(args[0]["value"])
     if name == "_r_attr":
-        return "." + args[1]["value"]["val"]
+        return "." + _string_val(args[1]["value"])
     return {"_r_not": "not", "_r_index": "[]", "_r_slice": "[:]", "_r_conv": "conversion"}[name]
 
 # ---------------------------------------------------------------- runtime
