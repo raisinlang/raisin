@@ -1,0 +1,21 @@
+# cast(x, t) (EXTENSIONS.md, "cast()"): the one way to tell the checker a
+# value's type. It checks the outer type when the program runs; a
+# container's elements stay what x's are (here data, of unknown type).
+def total(text):
+    v = unrepr(text)
+    xs = cast(v, list) ?? []
+    n = 0
+    for x in xs:
+        n += cast(x, int) ?? 0
+    return n
+
+def name(text):
+    s = cast(unrepr(text), struct)
+    return cast(s.name, str) ?? ""
+
+def known(xs):
+    return cast(xs, tuple)
+
+n = total("[1, 2]")
+who = name("struct(name = 'ann')")
+pair = known((1, 2))

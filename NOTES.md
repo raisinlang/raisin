@@ -592,6 +592,48 @@ compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
   of each field, and the served programs' reflection, kept in
   tests/golden/reflect.txt (`--update` rewrites it).
 
+### Checking raisin's own code: the plan
+
+The goal: in as much of raisin's implementation as possible (serve,
+template, the compiler, the checker: raisin proper, not throwaway), a
+change that type-checks can be made without fear, and it is clear which
+changes need tests.
+
+- One discipline, conservative: a checked module has 0 errors, in
+  raisin's dialect. No counts of expected errors, no tripwires: a module
+  is either checked (0) or not yet. When the checker can't tell, it says
+  so, and the code narrows (`type(x) == "list"`) or casts.
+- Run-time failures come only from `cast` (EXTENSIONS.md, "cast()"):
+  its target is a constructor, checked in constant time, and what it
+  says of a container's elements is what the value's are. A None is an
+  ordinary value (contagious None), handled with `??`, as everywhere.
+- What can never be escaped, even by a cast: a reactive definition that
+  mutates, a function kept in a reactive value (across transactions).
+  A way around either is a bug in raisin (sanity and security).
+- What can't be checked is as small as possible, ideally one bucket:
+  the run time's `cast` and the builtins that make data of unknown
+  shape (`unrepr`, JSON, what the program prints). Users don't see it.
+  Declarations are kept to a minimum (no building on .reytx files).
+- The biggest source of what can't be checked is the syntax tree: dicts
+  told apart by "kind", in about 620 places (parser, resolve, codegen,
+  the extensions, template.rey, the checker). The plan gives the checker
+  unions of record dicts told apart by a "kind" literal (`n["kind"] ==
+  "call"` narrows n), inferred from where the parser makes each node, so
+  that no declaration is needed; a prototype first (reflect.rey,
+  field_template.rey), then go/no-go.
+- The compiler stays valid Starlark (starlark-go bootstraps it), not a
+  fork of the language: `cast` and `type()` narrowing are both portable.
+- Steps: (1) `cast` (done); (2) the checker treats an unknown as data,
+  conservatively, and serve/* reaches 0 (its counts go); (3) the
+  syntax-tree prototype; (4) the rest of raisin, module by module; (5)
+  what needs tests written down, and the mutation harness
+  (tests/mutate_serve.mjs) to measure what the checker alone catches.
+- Which changes need tests: one to checked code is safe from None
+  mistakes, mutation and functions in reactive values, typos of fields and
+  keys, and values of the wrong type; it needs tests for what it does
+  (output, order, policy). One that adds or moves a cast, or changes
+  the bucket, needs tests of that path.
+
 ## The prelude: builtins written in Starlark
 
 lib/prelude.rey holds ~45 builtins/methods as plain Starlark, compiled into

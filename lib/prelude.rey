@@ -1312,4 +1312,21 @@ def _m_issuperset(s, other):
     if type(s) != "set":
         _no_attr(s, "issuperset")
     return s >= _set_arg("issuperset", other)
+
+# ---------------------------------------------------------------- cast
+
+# cast(x, t): x, if it is of type t (one of the constructors below; an int
+# is a float too); else an error. The one escape from the type checker:
+# it takes the result to be of type t (EXTENSIONS.md, "cast()").
+
+_CAST = [(str, "string"), (bytes, "bytes"), (int, "int"), (float, "float"), (bool, "bool"), (list, "list"),
+         (tuple, "tuple"), (dict, "dict"), (set, "set"), (struct, "struct")]
+
+def cast(x, t):
+    for f, name in _CAST:
+        if t == f:
+            if type(x) == name or (name == "float" and type(x) == "int"):
+                return x
+            _error("cast: got " + type(x) + ", want " + name)
+    _error("cast: the type must be str, bytes, int, float, bool, list, tuple, dict, set or struct, got " + repr(t))
 '''

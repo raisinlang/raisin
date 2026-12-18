@@ -1,0 +1,11 @@
+# cast(x, t): x, if it is of type t, else an error (an extension:
+# EXTENSIONS.md, "cast()"). In raisin's dialect a None is a value, and
+# cast(None, t) is None, as any builtin of None is (contagious None).
+print(cast("s", str), cast(b"b", bytes), cast(1, int), cast(1.5, float), cast(True, bool))
+print(cast(2, float))  # (an int is a float too)
+print(cast([1], list), cast((1, 2), tuple), cast({"k": 1}, dict), cast(set([1]), set), cast(struct(a = 1), struct))
+v = unrepr("struct(xs = [1, 2], name = 'n')")
+s = cast(v, struct)
+print(cast(s.xs, list)[1] + 1, (cast(s.name, str) ?? "").upper())
+xs = [None]
+print(cast(xs[0], list))

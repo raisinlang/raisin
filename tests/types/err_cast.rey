@@ -1,0 +1,12 @@
+# cast's type is a constructor named in the call, and what it says of a
+# container's elements is what the value's are: a function stays one.
+def double(x):
+    return x * 2
+
+def f(v, list_type):
+    a = cast(v, len)
+    b = cast(v, list_type)
+    c = cast(v, "list")
+    return a, b, c
+
+ops : cast([double], list)
