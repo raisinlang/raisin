@@ -632,7 +632,7 @@ def unify(st, a0, b0, ctx):
         return None
     _any_to_soft(st, a0, b0, ctx)
     err = _unify(st, a0, b0, ctx)
-    if err != None and _soften_failed(st, a0, b0, ctx):
+    if err != None and not err.get("hard", False) and _soften_failed(st, a0, b0, ctx):
         return None
     return err
 
@@ -1137,7 +1137,7 @@ def flow(st, actual, expected, ctx):
     if is_con(resolve(actual), "Any"):
         _any_to_soft(st, actual, expected, ctx)
     err = _flow(st, actual, expected, ctx)
-    if err != None and _soften_failed(st, actual, expected, ctx):
+    if err != None and not err.get("hard", False) and _soften_failed(st, actual, expected, ctx):
         return None
     return err
 
@@ -1659,6 +1659,12 @@ def dispatch(st, s, p, ctx):
     if sv == None or p["kind"] == "data" or not (sv.get("by_use", False) or _structured(resolve(sv)) or is_con(resolve(sv), "None")):
         _dispatch(st, s, p, ctx)
         return
+    if sv.get("fam_entry", False):
+        # (an entry of a family's nodes, shared by every module of the run:
+        # Any there would hide its uses everywhere, so a use that fails is
+        # an error, not two uses of the entry)
+        _dispatch(st, s, p, ctx)
+        return
     n = len(st["errors"])
     _dispatch(st, s, p, ctx)
     if len(st["errors"]) > n:
@@ -1741,11 +1747,11 @@ def fam_entry(st, s, name, ctx, level, value = None):
     fid = fam_id(s)
     sh = fam_shared(st, fid)
     if has_entry(sh, name):
-        return dict_field(st, sh, name, level, ctx, value)[0]
+        return _fam_mark(dict_field(st, sh, name, level, ctx, value)[0])
     kinds = fam_kinds(s)
     if kinds == None:
         if value != None:
-            return dict_field(st, sh, name, level, ctx, value)[0]  # (an entry any node may have)
+            return _fam_mark(dict_field(st, sh, name, level, ctx, value)[0])  # (an entry any node may have)
         return None
     if value != None:
         w = st["fams"][fid].setdefault("written", {})
@@ -1757,16 +1763,25 @@ def fam_entry(st, s, name, ctx, level, value = None):
         d = fam_kind(st, fid, kinds[0])
         if value == None and not has_entry(d, name):
             st["fams"][fid]["reads"].append((kinds[0], name, ctx))
-        return dict_field(st, d, name, level, ctx, value)[0]
+        return _fam_mark(dict_field(st, d, name, level, ctx, value)[0])
     out = soft_var(st, level)
     for kd in kinds:
         d = fam_kind(st, fid, kd)
         if value == None and not has_entry(d, name):
             st["fams"][fid]["reads"].append((kd, name, ctx))
         ft, added = dict_field(st, d, name, level, ctx, value)
+        _fam_mark(ft)
         if value == None:
             flow_soft(st, ft, out, ctx)
-    return out
+    return _fam_mark(out)
+
+def _fam_mark(t):
+    """t, an entry of a family's nodes: its soft variable is marked as
+    one (dispatch)."""
+    sv = _last_soft(t)
+    if sv != None:
+        sv["fam_entry"] = True
+    return t
 
 def fam_any_entry(st, s, name, ctx, level):
     """The type of entry `name` of a node of type s whatever its kind (as
@@ -1828,7 +1843,11 @@ def _fam_as_dict(st, s, d, a0, b0, ctx):
         name = resolve_label(it["label"])["name"]
         ft = fam_entry(st, s, name, ctx, _level_of(it["type"]))
         if ft == None:
-            return failure(a0, b0, "entry '" + name + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first")
+            # (hard: not forgiven where a soft variable is on the way, as
+            # unify does, since the one on the way may be the family's own
+            # entry, a def's body, which would then be Any for every module
+            # of the run)
+            return dict(failure(a0, b0, "entry '" + name + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first"), hard = True)
         err = unify(st, ft, it["type"], ctx)
         if err != None:
             return err

@@ -83,6 +83,13 @@ def _str(x):
         return x
     fail("components: not a name: " + repr(x))
 
+def _name_or_empty(x):
+    """x, the name of an argument (None for a positional one): a str, ""
+    for None."""
+    if type(x) == "string":
+        return x
+    return ""
+
 def _is(a, want):
     """Is a, any value (a field of a node, None included), the string want?"""
     return type(a) == "string" and a == want
@@ -114,13 +121,24 @@ def _old_form(d, errors):
     """A def holding reactive definitions and ending in a return: a
     component of the old form. (Without the return its reactive
     definitions are just misplaced, which ext/reactive.rey reports.)"""
-    if not d["body"] or d["body"][-1]["kind"] != "return":
+    if d["kind"] != "def":
+        fail("components: not a def: " + d["kind"])
+    body = d["body"]
+    if not body or body[-1]["kind"] != "return":
         return
-    for s in d["body"]:
-        if s["kind"] == "reactive":
-            errors.append((s["pos"], "a component is a struct block with parameters, `def " + d["name"] + "(...): return:` + a block: " +
-                                     "its definitions are the block's fields (`" + s["name"] + ": ...`)"))
+    for s in body:
+        r = _reactive_name(s)
+        if r != "":
+            errors.append((s["pos"], "a component is a struct block with parameters, `def " + _str(d["name"]) + "(...): return:` + a block: " +
+                                     "its definitions are the block's fields (`" + r + ": ...`)"))
             return
+
+def _reactive_name(s):
+    """The name that statement s defines if it is a reactive definition,
+    else ""."""
+    if s["kind"] != "reactive":
+        return ""
+    return _str(s["name"])
 
 def _component_of(e, comps):
     n = _called(e)
@@ -131,30 +149,79 @@ def _component_of(e, comps):
 def _check_body(c, errors):
     """A component's body: `return:` + a struct block; a docstring may
     come first. Its fields are a block's: no triggers of their own."""
+    if c["kind"] != "def":
+        fail("components: not a def: " + c["kind"])
     body = c["body"]
     for i, s in enumerate(body):
-        if i == len(body) - 1:
-            if type(s.get("on")) != "NoneType":
-                errors.append((s["pos"], "a component's block has no triggers (`return on t:`): its instance has them " +
-                                         "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
-            _no_field_on(c, s["value"], errors)
-            continue
-        if i == 0 and s["kind"] == "expr" and s["x"]["kind"] == "string":
-            continue
-        errors.append((s["pos"], "a component (" + c["name"] + ") is `return:` + a struct block, after an optional docstring: no other statements"))
+        _check_stmt(c, s, i, len(body), errors)
     for p in c["params"]:
         if p["star"]:
             errors.append((p["pos"], "a component's parameters are named: no *args or **kwargs"))
-    names = [p["name"] for p in c["params"]]
-    for a in body[-1]["value"]["args"]:
-        if a["name"] in names:
-            errors.append((a["pos"], "component " + c["name"] + " has a field and a parameter named " + a["name"]))
+    names = [_str(p["name"]) for p in c["params"]]
+    for a in _block_of(body[-1]):
+        f = _name_or_empty(a["name"])
+        if f != "" and f in names:
+            errors.append((a["pos"], "component " + _str(c["name"]) + " has a field and a parameter named " + f))
+
+def _check_stmt(c, s, i, n, errors):
+    """Statement i of component c's body (of n), as _check_body checks it."""
+    if i == n - 1:
+        if s["kind"] != "return":
+            fail("components: a body that doesn't end in return: " + s["kind"])
+        if type(s.get("on")) != "NoneType":
+            errors.append((s["pos"], "a component's block has no triggers (`return on t:`): its instance has them " +
+                                     "(`x on t: " + _str(c["name"]) + "(...)`, `a x on t: " + _str(c["name"]) + "(...)`)"))
+        _no_field_on(c, s["value"], errors)
+        return
+    if i == 0 and _is_docstring(s):
+        return
+    errors.append((s["pos"], "a component (" + _str(c["name"]) + ") is `return:` + a struct block, after an optional docstring: no other statements"))
+
+def _is_docstring(s):
+    """Is statement s a string on its own (a docstring, first in a body)?"""
+    if s["kind"] != "expr":
+        return False
+    return s["x"]["kind"] == "string"
+
+def _as_def(d):
+    """d, a def (a component)."""
+    if d["kind"] != "def":
+        fail("components: not a def: " + d["kind"])
+    return d
+
+def _returned(c):
+    """The struct block that component c (a def) returns."""
+    if c["kind"] != "def":
+        fail("components: not a def: " + c["kind"])
+    s = c["body"][-1]
+    if s["kind"] != "return":
+        fail("components: not a return: " + s["kind"])
+    return _as_call(s["value"])
+
+def _as_call(v):
+    """v, a call (a struct block)."""
+    if v["kind"] != "call":
+        fail("components: not a call: " + v["kind"])
+    return v
+
+def _block_of(s):
+    """The fields of the struct block of s, the `return:` that ends a
+    component's body."""
+    if s["kind"] != "return":
+        fail("components: not a return: " + s["kind"])
+    return _args(s["value"])
+
+def _args(v):
+    """The arguments of v, a call (a struct block)."""
+    if v["kind"] != "call":
+        fail("components: not a call: " + v["kind"])
+    return v["args"]
 
 def _no_field_on(c, block, errors):
     for a in block["args"]:
         if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
-                                     "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
+                                     "(`x on t: " + _str(c["name"]) + "(...)`, `a x on t: " + _str(c["name"]) + "(...)`)"))
         if a["value"].get("block", False):
             _no_field_on(c, a["value"], errors)
 
@@ -225,12 +292,12 @@ def _block(call, comps, stack, errors, posn):
     """The block of instance call of a component: a copy of its `return:`
     block with the arguments in place of the parameters (a field that is
     itself an instance: a nested block)."""
-    c = comps[_str(_called(call))]
+    c = _as_def(comps[_str(_called(call))])
     if c["name"] in stack:
         errors.append((posn, "component " + c["name"] + " instantiates itself (" + " -> ".join(stack + [c["name"]]) + ")"))
         return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": [], "pos": posn, "lparen": posn, "block": True}
     env = _bind(c, call, errors)
-    ret = c["body"][-1]["value"]
+    ret = _returned(c)
     fields = {a["name"]: True for a in ret["args"]}
     for p, e in env.items():
         for n in _names_in(e):

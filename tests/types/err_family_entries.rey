@@ -1,0 +1,14 @@
+# An entry of a node read before its node's kind is known, in a module
+# this one loads, is an error there, and it leaves the family as it is: a
+# block's body is still a list of nodes here, not Any (the error was once
+# forgiven by making that entry Any, for every module the run checks).
+load("modules/blocks.rey", "make", "first")
+
+def body_of(b):
+    if b["kind"] != "block":
+        fail("not a block")
+    return b["body"]
+
+def run():
+    body = body_of(make(5))
+    return body + 1

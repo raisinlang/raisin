@@ -43,21 +43,34 @@ def _known_fields(s):
     """The fields of reactive definition s, if they are known when
     compiling (a struct block, or struct(...) with named arguments only):
     [names], else None."""
-    v = s["value"]
-    if v.get("kind", "") != "call" or v["fn"].get("kind", "") != "name" or v["fn"]["id"] != "struct":
+    names = _struct_fields(s["value"])
+    if type(names) == "NoneType":
         return None
-    if [a for a in v["args"] if type(a["name"]) == "NoneType" or a["star"] != ""]:
-        return None
-    if [a for a in v["args"] if type(a.get("template")) != "NoneType"]:
-        return None  # (not yet expanded)
-    names = [n for n in [a["name"] for a in v["args"]] if type(n) == "string" and not n.startswith("%")]
     key = "id"
     if s.get("implicit_id", False) and key not in names:
         names.append(key)
     return names
 
+def _struct_fields(v):
+    """The fields of v, a definition's value, if it is a struct block or
+    struct(...) with named arguments only, and its templates are
+    expanded: [names], else None."""
+    if v["kind"] != "call" or not _is_name(v["fn"], "struct"):
+        return None
+    if [a for a in v["args"] if type(a["name"]) == "NoneType" or a["star"] != ""]:
+        return None
+    if [a for a in v["args"] if type(a.get("template")) != "NoneType"]:
+        return None  # (not yet expanded)
+    return [n for n in [a["name"] for a in v["args"]] if type(n) == "string" and not n.startswith("%")]
+
+def _is_name(x, want):
+    """Is node x the name want?"""
+    if x["kind"] != "name":
+        return False
+    return x["id"] == want
+
 def _has_templates(v):
-    if v.get("kind", "") != "call" or not v.get("block", False):
+    if v["kind"] != "call" or not _flag(v, "block"):
         return False
     for a in v["args"]:
         if type(a.get("template")) != "NoneType" or _has_templates(a["value"]):

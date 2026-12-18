@@ -1,0 +1,10 @@
+tests/types/err_family_entries.rey:14:17: error: cannot apply + to list[node] and int
+   14 |     return body + 1
+      |                 ^
+tests/types/modules/blocks.rey:31:21: error: indexing: entry 'id' of a node is read before its kind is known: test x["kind"] first (only "kind", "pos" are entries every node has)
+   31 |     return c["body"][0]["id"]
+      |                     ^
+tests/types/modules/blocks.rey:31:24: note: required here (indexing)
+   31 |     return c["body"][0]["id"]
+      |                        ^
+2 type errors in tests/types/err_family_entries.rey

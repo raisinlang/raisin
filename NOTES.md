@@ -836,6 +836,30 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   token's kind (the same string, Any to the checker). Checked inside
   extensions.rey, 27 errors remain here, from reactive.rey's nodes, to
   go with reactive's.
+- A checker fix, in a commit of its own: a node's entry could become
+  Any for the whole run, silently, from a use elsewhere. The family's
+  entries are soft variables shared by every module the run loads, and
+  two forgiving paths made one Any: an entry read before a node's kind
+  is known, a failure that unify forgave where a soft variable was on
+  the way (_soften_failed), and a use that an entry holding a list or a
+  dict failed, which dispatch takes as two uses of the entry. Once
+  compiler/ext/component.rey was loaded, a def's "body" was Any in
+  reactive.rey and every other module of that run. Now the first
+  failure is hard (not
+  forgiven) and an entry of a family isn't made Any by the second
+  (tests/types/err_family_entries.rey). What it found, all reads that
+  the code's flow makes right: field_template.rey's _known_fields and
+  _has_templates read a block's entries before its kind (now
+  _struct_fields, _is_name, a kind test first); component.rey read a
+  component's body, its last statement and its block without a kind
+  (_check_stmt, _block_of, _args, _returned, _as_def, _as_call);
+  none.rey read the operator of a generated prelude call
+  (_string_val); reflect.rey's field names, triggers and flags are
+  read through _text, _trigger_ids and _flag (a struct block's
+  arguments hold the parser's Any | None names, which reflect.reytx's
+  str would not take). An Any stored into an entry still makes it Any
+  (_any_to_soft), as does a None then a node (the parser's return
+  value, a slice's parts): those are left as they are.
 - Two casts so far (none.rey's _entry) and no declaration. The gate:
   tests/typecheck_all.sh checks each check of raisin's own code is
   ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
