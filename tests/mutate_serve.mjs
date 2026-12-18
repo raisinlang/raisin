@@ -11,6 +11,9 @@
 //
 //   node tests/mutate_serve.mjs [--n=N] [--seed=S] [--jobs=J] [--kind=K] [-v]
 //
+// Kinds: coalesce, get_default, guard, key, field, get_key, return_none
+// (KINDS below).
+//
 // N mutants of each kind (default 6), chosen with seed S (default 1), J at
 // a time (default 3), each in its own copy of the sources (out/mutate/).
 // Slow: a mutant takes a minute or two (the crawl most of it). Not run by
@@ -50,6 +53,8 @@ const KINDS = {
   guard: { re: /[\w.\[\]"]+ is (?:not None and|None or) /g, to: () => "" },
   // d["key"] → d["key_"]: an entry it doesn't have (a typo)
   key: { re: /\["([a-z_]+)"\]/g, to: (m, k) => `["${k}_"]` },
+  // r.field → r.field_: a struct field it doesn't have (a typo)
+  field: { re: /(?<![\w"'\/.%])([a-z_]\w*)\.([a-z_]{2,})\b(?![\w(])(?<!\.(?:rey|reytx|html|css|js|mjs|json))/g, to: (m, x, f) => `${x}.${f}_` },
   // d.get("key") → d.get("key_"): always None
   get_key: { re: /\.get\("([a-z_]+)"\)/g, to: (m, k) => `.get("${k}_")` },
   // return x → return None, in a def that returns a value
