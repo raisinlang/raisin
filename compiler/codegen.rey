@@ -488,11 +488,13 @@ def is_builtin(mc, name):
         return True
     if name == "provenance":
         return True  # ext/none.rey's, in the programs that have it
-    if type(mc["prelude_names"]) == "NoneType":
+    names = mc["prelude_names"]
+    if type(names) == "NoneType":
         # (add_prelude uses these statements: the prelude is parsed once)
         mc["prelude_stmts"] = parse_file(PRELUDE, "lib/prelude.rey")
-        mc["prelude_names"] = {_text(s["name"]): True for s in mc["prelude_stmts"] if s["kind"] == "def"}
-    return mc["prelude_names"].get(name, False)
+        names = {_text(s["name"]): True for s in mc["prelude_stmts"] if s["kind"] == "def"}
+        mc["prelude_names"] = names
+    return names.get(name, False)
 
 def spell_hint(name, names):
     """ " (did you mean x?)" for the name nearest to name, or ""."""
