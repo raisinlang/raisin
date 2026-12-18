@@ -32,3 +32,14 @@ def uses():
     return both({"options": None}, {"options": ["a"]}), both({"options": ["b"]}, {"options": ["a"]})
 
 print(copied(), filled(), unfilled(), uses())
+
+# A default for .get on a dict whose values are known: the result is the
+# values' type, not Any (the values' soft variable, made Any by a default
+# of another type, is not what the values are).
+PREC = {"or": 1, "and": 2}
+
+def prec(op):
+    return PREC.get(op, -1)
+
+def binds(op):
+    return prec(op) > 0

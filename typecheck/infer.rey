@@ -93,6 +93,7 @@ load(
     "default_pending",
     "flow",
     "flow_report",
+    "ground",
     "generalize",
     "head",
     "instantiate",
@@ -4149,7 +4150,12 @@ def infer_call(st, fc, e):
                 if not st["contagious"] and m_kt != None:
                     kt = m_kt  # (a key that is None: the default, as for any key d doesn't have)
                 flow_report(st, kt, h["args"][0], _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of ." + name + "()"))
-                return join(st, h["args"][1], dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of ." + name + "() and the dict's values have different types"))
+                vt = h["args"][1]
+                if ground(vt):
+                    # (what the values are, not the dict's way to them, a soft
+                    # variable that the default mustn't make Any)
+                    vt = resolve(vt)
+                return join(st, vt, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of ." + name + "() and the dict's values have different types"))
         if name == "setdefault" and npos == 1 and len(e["args"]) == 1:
             h = head(st, rt)
             if is_con(h, "dict"):
