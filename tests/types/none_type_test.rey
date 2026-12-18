@@ -1,0 +1,21 @@
+# option:starlarkcompat
+# Without contagious None, a test of a value's type for None,
+# type(x) == "NoneType", says what x == None says: a parameter (or an
+# entry of one) of unknown type may be None, and the test narrows it.
+def fact(lo = None, hi = None):
+    return {"lo": lo, "hi": hi}
+
+def neg(a):
+    if type(a) == "NoneType":
+        return None
+    return fact(-a["hi"] if type(a["hi"]) != "NoneType" else None, -a["lo"] if type(a["lo"]) != "NoneType" else None)
+
+def abs_(a):
+    if type(a) == "NoneType":
+        return fact(lo = 0)
+    if type(a["lo"]) != "NoneType" and a["lo"] >= 0:
+        return a
+    return neg(a)
+
+def run():
+    return [abs_(None), abs_(fact(lo = -2, hi = 3)), abs_(fact(hi = -1))]
