@@ -565,6 +565,40 @@ all, in a service worker, and keeps the site's data.
   found that --lax_any misses, on this sample; not worth the full design
   (nullability variables in unification) without per-field flags and
   sites on every Any the checker makes.
+- Persistent dicts, inferred: `--persist` (experimental; unify.rey,
+  site_join). A dict literal with keys written out that nothing stores
+  into (by any key), pops from or clears is persistent. Its entries have
+  the types of its values (not soft), its row is closed (a read of a key
+  it hasn't is an error, `.get` of one gives None, or the default), and it
+  goes where another dict is wanted as a struct does (entries flow, not
+  unify). Whether something stores into a literal is a fixpoint: each
+  literal's dict type has its site; dict types unified, or one flowing
+  into the other, join their sites (a union-find, so a store through any
+  alias counts); at the end of a check the literals found stored go in
+  st["widen"] and the module is checked again. On top of this, a key
+  check: a read of a key that no literal reaching the read has is an
+  error, when the reached literals are all persistent and nothing else
+  feeds them (a dict from dict(), a comprehension, a key not written out,
+  or any meeting with an Any, inside lists too, marks them opaque). `{}`
+  is left out: as `.get(k, {})`, `x ?? {}` or a default it is a fallback,
+  not a record. On serve.rey: 58 of its 88 literals are persistent; with
+  --lax_any, 5 errors (--lax_any alone: 0), all from data of mixed shapes
+  (a token's val: str, int or list; a node holding nodes), the third
+  cause of Anys, which persistence doesn't touch. The mutants (n=8 of each
+  kind): 20 of 48 found, the same as --lax_any, and none of the 16 key or
+  .get typos. Why, from `--persist=debug` (what each read was checked
+  against): of the ~1020 key reads in serve.rey and what it loads, 3 are
+  checked; the rest read dicts something stores into (~475: serve's
+  server and request records, the lexer's and parser's state, mutable by
+  design) or that come through an Any or a mixed shape (~545: the
+  reactive records as serve gets them back, every syntax tree node).
+  Counting stores as nothing, the parser's stored reads are of its cursor
+  (`st["toks"]`, `st["i"]`), not of nodes: its nodes are read through the
+  syntax tree's one merged record type, which is Any. So rewriting the
+  parser to build nodes whole (planned as the first step) would make no
+  node read checkable; it is not done. What would: a type per node kind
+  (the third cause), and records passed back from the host typed rather
+  than Any.
 
 ## The prelude: builtins written in Starlark
 

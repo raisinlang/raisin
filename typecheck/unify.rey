@@ -443,6 +443,149 @@ def maybe_any(st, t):
     # checker made where it can't say the type isn't)
     return not st.get("lax_any", False) or t.get("none", False)
 
+# --persist (experimental): a dict literal with keys written out that no
+# one stores into, by any key, once made (nor pops from, nor clears) is
+# persistent: its entries are of the types of its values, not soft (no
+# entry becomes Any when two uses differ), and it is used where another
+# dict is wanted as a value flows (its entries flow into the other's), not
+# made equal to it. Whether a literal is stored into is found as a fixpoint:
+# each dict type of a literal has its site ("file:pos"); dict types made
+# equal, or one flowing into the other, have their sites joined (st["sites"],
+# a union-find, so that a store through any alias of the literal's value
+# counts); a store marks the joined sites. At the end of a check, each
+# literal's site found stored is noted in st["widen"], and the module is
+# checked again (main.rey) until no new one is: a literal is persistent in
+# a check if its site isn't noted.
+
+def _site_root(st, s):
+    uf = st["sites"]
+    for _ in range(1 << 30):
+        u = uf.get(s, s)
+        if u == s:
+            return s
+        s = u
+    return s
+
+def _new_site(st, d):
+    st["next"] += 1
+    s = "?" + str(st["next"])
+    d["site"] = s
+    return s
+
+def site_join(st, a, b):
+    """--persist: dict types a and b are of the same values (unified, or a
+    value of type a used where a b is wanted): their sites are joined."""
+    if not st.get("persist", False):
+        return
+    sa = a.get("site")
+    sb = b.get("site")
+    if sa == None:
+        sa = sb if sb != None else _new_site(st, b)
+        a["site"] = sa
+        return
+    if sb == None:
+        b["site"] = sa
+        return
+    ra = _site_root(st, sa)
+    rb = _site_root(st, sb)
+    if ra != rb:
+        st["sites"][ra] = rb
+        if st["stored"].get(ra, False):
+            st["stored"][rb] = True
+        if st["opaque"].get(ra, False):
+            st["opaque"][rb] = True
+
+def site_opaque(st, d):
+    """--persist: a dict whose entries aren't known (made by dict(), a
+    comprehension, or an Any) is of type d: the keys of its dict literals
+    aren't all it may have (note_stored)."""
+    if st.get("persist", False):
+        _opaque_in(st, d, 4)
+
+def _opaque_in(st, t, depth):
+    """site_opaque of t and of each dict inside it (a list of them, ...),
+    to depth."""
+    t = resolve(t) if t["k"] != "row" else t
+    if depth == 0:
+        return
+    if t["k"] == "rec":
+        for it in flatten(t["row"]):
+            if it["k"] == "f":
+                _opaque_in(st, it["type"], depth - 1)
+        return
+    if t["k"] != "con" or t["name"] == "Any":
+        return
+    if t["name"] == "dict":
+        s = t.get("site")
+        if s == None:
+            s = _new_site(st, t)
+        st["opaque"][_site_root(st, s)] = True
+    for a in t["args"]:
+        _opaque_in(st, a, depth - 1)
+
+def site_read(st, d, name, ctx, get):
+    """--persist: entry `name` of a value of dict type d is read (by
+    d["name"], or by .get if get): checked by note_stored."""
+    if st.get("persist", False):
+        st["site_reads"].append((d, name, ctx, get))
+        if d.get("reads") == None:
+            d["reads"] = []
+        d["reads"].append((name, ctx, get))  # (for each use of a def that reads it: _inst)
+
+def site_store(st, d):
+    """--persist: a value of dict type d is stored into (or popped from)."""
+    if not st.get("persist", False):
+        return
+    s = d.get("site")
+    if s == None:
+        s = _new_site(st, d)
+    st["stored"][_site_root(st, s)] = True
+
+def note_stored(st):
+    """--persist: at the end of a check, each literal's site found stored
+    (site_store) in st["widen"]. And an entry read of dicts that come only
+    from literals that no one stores into (none from dict(), a
+    comprehension, an Any: site_opaque), none of which has it, is an
+    error: a key misspelled."""
+    keys = {}  # root -> {key: True} of its literals
+    where = {}  # root -> a literal's site
+    for s in st["lit_sites"]:
+        r = _site_root(st, s)
+        if st["stored"].get(r, False):
+            st["widen"]["stored " + s] = True
+        if not st["lit_keys"][s]:
+            continue  # ({}: a default, a map to be, as often as a record: what keys it has says nothing)
+        ks = keys.setdefault(r, {})
+        for k in st["lit_keys"][s]:
+            ks[k] = True
+        where[r] = s
+    seen = {}
+    for d, name, ctx, get in st["site_reads"]:
+        if st.get("persist_debug", False):
+            print("read", name, ctx.get("pos"), d.get("site"), _site_root(st, d["site"]) if d.get("site") != None else None)
+        s = d.get("site")
+        if s == None:
+            continue
+        r = _site_root(st, s)
+        if st.get("persist_debug", False):
+            print("why", name, ctx.get("file"), ctx.get("pos"), "nolit" if r not in keys else "opaque" if st["opaque"].get(r, False) else "stored" if st["stored"].get(r, False) else "checked")
+        if r not in keys or st["stored"].get(r, False) or st["opaque"].get(r, False) or name in keys[r]:
+            continue
+        at = str(ctx.get("file")) + ":" + str(ctx.get("pos")) + ":" + name
+        if at in seen:
+            continue
+        seen[at] = True
+        known = ", ".join(sorted(keys[r].keys()))
+        report(st, ctx, ("no dict that gets here has an entry '" + name + "'" + (": .get always gives None" if get else "") +
+                         " (they are made by dict literals, with entries " + (known or "none") + ", one made at " + where[r] +
+                         ", and nothing stores into them)"))
+    if st.get("persist_debug", False):
+        for s in st["lit_sites"]:
+            print("site", s, _site_root(st, s), st["opaque"].get(_site_root(st, s), False), "stored" if st["stored"].get(_site_root(st, s), False) else "persistent")
+
+def is_persistent(t):
+    return t.get("persist", False)
+
 # --track_any (experimental, a measurement): an Any the checker makes (a
 # soft entry that clashes, a type that would contain itself, what is read
 # from such an Any) has a site; whether it may be None ("self") and whether
@@ -616,6 +759,8 @@ def _soft_any(st, a, b, ctx):
 
 def soften(st, v, a, b, ctx):
     """Make soft variable v, which can't be both a and b, Any."""
+    site_opaque(st, a)  # (--persist: whichever is a dict, as it goes into an Any)
+    site_opaque(st, b)
     t = _soft_any(st, a, b, ctx)
     if v["ref"] == None:
         bind(st, v, t, ctx)
@@ -747,12 +892,16 @@ def _unify(st, a0, b0, ctx):
             note_into(st, b, a)
         if bk == "con" and b["name"] == "Any" and not oneway:
             note_into(st, a, b)
+        site_opaque(st, a)  # (--persist: whichever is the dict, if one is)
+        site_opaque(st, b)
         _demand_data(st, a, b, ctx)
         _demand_data(st, b, a, ctx)
         return None
     if ak == "con" and bk == "con":
         an = a["name"]
         bn = b["name"]
+        if an == "dict" and bn == "dict":
+            site_join(st, a, b)
         if an == bn and len(a["args"]) == len(b["args"]):
             for i in range(len(a["args"])):
                 err = unify(st, a["args"][i], b["args"][i], ctx)
@@ -1073,6 +1222,11 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
     a = flatten(r1)
     b = flatten(r2)
     all_a = _field_names(a)
+    if flowing and len(all_a) == len(a):
+        # (--persist: a persistent dict literal, its row closed, used where
+        # a dict is wanted that is only read by .get of an entry it hasn't:
+        # that gives None)
+        b = [it for it in b if not (it["k"] == "f" and it.get("maybe", False) and _lit_name(it) not in all_a)]
     all_b = _field_names(b)
 
     # a row with nothing unknown must have every field the other names:
@@ -1240,8 +1394,11 @@ def _flow(st, actual, expected, ctx):
     if is_con(e, "Any"):
         note_into(st, a, e)
         _demand_data(st, e, a, ctx)
+        if st.get("persist", "") == "escape":
+            site_opaque(st, a)  # (--persist=escape: a dict that goes into an Any may come back, stored into)
         return None  # used as Any: nothing is learned about the value
     if is_con(a, "Any"):
+        site_opaque(st, e)  # (--persist: an Any used as a dict, whose entries aren't known)
         if e["k"] == "var" and not e["rigid"] and e["lit"] == None and not e["num"]:
             return bind(st, e, a, ctx)
         return None
@@ -1284,6 +1441,21 @@ def _flow(st, actual, expected, ctx):
         return None
     if a["k"] == "rec" and e["k"] == "rec":
         return unify_rows(st, a["row"], e["row"], ctx, True)
+    if is_rdict(a) and is_con(e, "dict") and is_persistent(a):
+        # (--persist: a persistent dict literal's entries flow into the
+        # other dict's, as a struct's fields do)
+        site_join(st, a, e)
+        err = unify(st, a["args"][0], e["args"][0], ctx)
+        if err != None:
+            return err
+        err = flow(st, a["args"][1], e["args"][1], ctx)
+        if err != None:
+            return err
+        ra = resolve(a["args"][2])
+        re = resolve(e["args"][2]) if len(e["args"]) == 3 else None
+        if re != None and ra["k"] == "rec" and re["k"] == "rec":
+            return unify_rows(st, ra["row"], re["row"], ctx, True)
+        return None if re == None else unify(st, a["args"][2], e["args"][2], ctx)
     if e["k"] == "rec" and pb_kind(st.get("pb"), a) == "msg":
         # a message is read like a struct of its fields
         return unify_rows(st, pb_rec(st["pb"], a)["row"], e["row"], ctx, True)
@@ -1387,9 +1559,11 @@ def join(st, a, b, ctx):
         return ra
     if is_con(ra, "Any"):
         note_into(st, b, ra)
+        site_opaque(st, rb)  # (--persist: note_stored)
         return _any_with(ra, b)
     if is_con(rb, "Any"):
         note_into(st, a, rb)
+        site_opaque(st, ra)
         return _any_with(rb, a)
     if is_con(ra, "tuple") and is_con(rb, "tuple") and len(ra["args"]) == len(rb["args"]):
         return con("tuple", [join(st, ra["args"][i], rb["args"][i], ctx) for i in range(len(ra["args"]))], ra["at"])
@@ -1862,6 +2036,8 @@ def _dispatch(st, s, p, ctx):
         else:
             _pred_error(st, p, ctx, show(s) + " is not indexable")
     elif k == "setitem":
+        if name == "dict":
+            site_store(st, s)
         if name == "list":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             _check(st, p, ctx, args[1], s["args"][0], "list element", True)
@@ -2375,12 +2551,14 @@ def pattern(st, name, level):
         return con(name, [new_var(st, "type", level), soft_var(st, level), rec(row([new_var(st, "row", level)]))])
     return con(name)
 
-def dict_field(st, d, name, level, ctx, value = None):
+def dict_field(st, d, name, level, ctx, value = None, get = False):
     """The type of entry `name` (a string key written out) of d, a dict
     used as a record. One it isn't known to have yet is added to its row:
     of type `value` if given (it is being assigned), else of what the
     dict's values are if it has no such entries yet (a dict of ints read by
     a key written out), else of a type to be found. Returns (type, added)."""
+    if value == None:
+        site_read(st, d, name, ctx, get)
     r = resolve(d["args"][2])
     items = flatten(r["row"]) if r["k"] == "rec" else []
     tail = None
@@ -2388,9 +2566,20 @@ def dict_field(st, d, name, level, ctx, value = None):
         if it["k"] == "f":
             l = resolve_label(it["label"])
             if l["k"] == "lit" and l["name"] == name:
+                if not get and it.get("maybe", False):
+                    it["maybe"] = False  # (read by d["k"] too: it must be there)
                 return it["type"], False
         elif it["k"] == "var" and not it["rigid"]:
             tail = it
+    if tail == None and is_persistent(d) and value == None:
+        # (--persist: a persistent dict literal hasn't the entry: .get gives
+        # None, d["k"] fails)
+        if get:
+            n = con("None", [], ctx)
+            n["absent"] = True
+            return n, False
+        report(st, ctx, "the dict has no entry '" + name + "' (it is " + show(d) + ", made at " + d["site"] + ", and nothing stores into it)")
+        return T_ANY, False
     if tail == None:
         return d["args"][1], False  # (not open: what the dict's values are)
     if value != None:
@@ -2405,7 +2594,10 @@ def dict_field(st, d, name, level, ctx, value = None):
             sv = _last_soft(d["args"][1])
             if sv != None:
                 soften(st, sv, vt, vt, ctx)
-    bind(st, tail, row([field(lit(name), t, ctx), new_var(st, "row", tail["level"])]), ctx)
+    f = field(lit(name), t, ctx)
+    if get and st.get("persist", False):
+        f["maybe"] = True  # (read only by .get so far: unify_rows)
+    bind(st, tail, row([f, new_var(st, "row", tail["level"])]), ctx)
     return t, True
 
 def ground(t):
@@ -2827,7 +3019,16 @@ def _inst(st, t, level, memo):
     if k == "con":
         if not t["args"]:
             return t
-        return con(t["name"], [_inst_soft(st, a, level, memo) for a in t["args"]], t["at"])
+        c = con(t["name"], [_inst_soft(st, a, level, memo) for a in t["args"]], t["at"])
+        if t.get("reads") != None:
+            c["reads"] = list(t["reads"])
+            for name, rctx, get in t["reads"]:
+                st["site_reads"].append((c, name, rctx, get))
+        if t.get("site") != None:
+            c["site"] = t["site"]  # (--persist: a literal's, in each use of the def that makes it)
+            if t.get("persist", False):
+                c["persist"] = True
+        return c
     if k == "fn":
         ps = []
         for p in t["params"]:
@@ -2844,7 +3045,10 @@ def _inst(st, t, level, memo):
         items = []
         for it in flatten(t["row"]):
             if it["k"] == "f":
-                items.append(field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at")))
+                nf = field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at"))
+                if it.get("maybe", False):
+                    nf["maybe"] = True
+                items.append(nf)
             else:
                 items.append(_inst(st, it, level, memo))
         return rec(row(items), t["at"])

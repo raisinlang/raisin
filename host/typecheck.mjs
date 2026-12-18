@@ -65,7 +65,7 @@ function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && !a.startsWith("--track_any=") && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && a !== "--persist" && !a.startsWith("--persist=") && !a.startsWith("--track_any=") && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

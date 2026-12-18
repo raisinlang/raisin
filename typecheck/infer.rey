@@ -105,6 +105,8 @@ load(
     "hint",
     "watch",
     "contagious_vars",
+    "site_store",
+    "site_opaque",
     WIDENABLE = "WIDENABLE",
 )
 
@@ -2263,7 +2265,7 @@ def infer_want(st, fc, e, want):
             kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
             first = False
             infer_want(st, fc, val, w)
-        return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
+        return _lit_site(st, fc, e, con("dict", [kt, w], _ctx(fc, e["pos"], "a dict")))
     if k == "list" and is_con(w, "list") and _has_any(w["args"][0]):
         for x in e["elems"]:
             flow_report(st, infer_want(st, fc, x, w["args"][0]), w["args"][0], _ctx(fc, x["pos"], "list element"))
@@ -2272,10 +2274,25 @@ def infer_want(st, fc, e, want):
         for key, val in e["entries"]:
             flow_report(st, infer_want(st, fc, key, w["args"][0]), w["args"][0], _ctx(fc, key["pos"], "dict key"))
             flow_report(st, infer_want(st, fc, val, w["args"][1]), w["args"][1], _ctx(fc, val["pos"], "dict value"))
-        return con("dict", [w["args"][0], w["args"][1]], _ctx(fc, e["pos"], "a dict"))
+        return _lit_site(st, fc, e, con("dict", [w["args"][0], w["args"][1]], _ctx(fc, e["pos"], "a dict")))
     if k == "tuple" and is_con(w, "tuple") and len(w["args"]) == len(e["elems"]) and _has_any(w):
         return con("tuple", [infer_want(st, fc, x, w["args"][i]) for i, x in enumerate(e["elems"])], _ctx(fc, e["pos"], "a tuple"))
     return infer_expr(st, fc, e)
+
+def _lit_site(st, fc, e, t):
+    """--persist: t, the type of dict literal e (checked against an Any,
+    not as a record: infer_want), has e's site (unify.rey, site_join): its
+    keys, if written out, are known."""
+    if not st.get("persist", False):
+        return t
+    if len([1 for key, _ in e["entries"] if key["kind"] != "string"]) > 0:
+        site_opaque(st, t)
+        return t
+    site = str(fc["mod"]["path"]) + ":" + str(e["pos"])
+    t["site"] = site
+    st["lit_sites"].append(site)
+    st["lit_keys"][site] = [key["val"] for key, _ in e["entries"]]
+    return t
 
 def _item_want(st, fc, lhs, rhs):
     """For `x[k] = rhs`, where x is a variable or an item of one, and rhs a
@@ -2987,16 +3004,32 @@ def infer_expr(st, fc, e):
         ctx = _ctx(fc, pos, "a dict")
         vt = soft_var(st, level)
         items = []
+        site = None
+        persist = False
+        if st.get("persist", False):
+            # (--persist: unify.rey, site_join)
+            site = str(fc["mod"]["path"]) + ":" + str(pos)
+            # (not {}: a map to be, or a default, as often as a record)
+            persist = len(e["entries"]) > 0 and not st["widen"].get("stored " + site, False)
+            st["lit_sites"].append(site)
+            st["lit_keys"][site] = [key["val"] for key, _ in e["entries"]]
         for key, val in e["entries"]:
             v1 = infer_expr(st, fc, val)
             if _widened(st, fc, pos):
                 v1 = mk_opt(v1)
-            items.append(field(lit(key["val"]), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'")), _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
+            ft = v1 if persist else soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'"))
+            items.append(field(lit(key["val"]), ft, _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
             view_add(st, vt, v1, _ctx(fc, val["pos"], "dict value"))
         kt = con("str", [], ctx) if e["entries"] else _fresh(st, fc)
         if st["contagious"] and not e["entries"]:
             _hashable(st, fc, kt, pos)
-        return rdict(st, level, kt, vt, items, ctx)
+        # (--persist: a persistent one's row is closed: it has these entries)
+        d = con("dict", [kt, vt, rec(row(items), ctx)], ctx) if persist else rdict(st, level, kt, vt, items, ctx)
+        if site != None:
+            d["site"] = site
+            if persist:
+                d["persist"] = True
+        return d
     if k == "dict":
         kt = _fresh(st, fc)
         vt = _fresh(st, fc)
@@ -3011,7 +3044,9 @@ def infer_expr(st, fc, e):
             vt = mk_opt(vt)  # (a value stored in it may be None: _widen_elements)
         if st["contagious"]:
             _hashable(st, fc, kt, e["entries"][0][0]["pos"] if e["entries"] else pos)
-        return con("dict", [kt, vt], _ctx(fc, pos, "a dict"))
+        t = con("dict", [kt, vt], _ctx(fc, pos, "a dict"))
+        site_opaque(st, t)  # (--persist: keys not written out; unify.rey, note_stored)
+        return t
     if k == "unop":
         op = e["op"]
         t = infer_cond(st, fc, e["x"]) if op == "not" else infer_expr(st, fc, e["x"])
@@ -3258,6 +3293,13 @@ def _hashable(st, fc, t, pos):
     ctx = _ctx(fc, pos, "a dict key")
     add_pred(st, pred("hashable", t, [], ctx), ctx)
 
+def _either_any(st, a, b, some):
+    """An Any made from a or b (any_of), which may each be a dict whose
+    entries are then not all known (--persist: unify.rey, site_opaque)."""
+    site_opaque(st, a)
+    site_opaque(st, b)
+    return any_of([a, b], some = some)
+
 def _quiet_join(st, fc, a, b, op):
     """The type of `a or b` / `a and b`: these are mostly used for their
     truth, so operands of different types are no error (the result is then
@@ -3278,11 +3320,11 @@ def _quiet_join(st, fc, a, b, op):
         y = rb["args"][0] if is_con(rb, "opt") else rb
         return mk_opt(_quiet_join(st, fc, x, y, op))
     if maybe_any(st, ra) or maybe_any(st, rb):
-        return any_of([a, b])
+        return _either_any(st, a, b, False)
     if ra["k"] != rb["k"] or (ra["k"] == "con" and (ra["name"] != rb["name"] or len(ra["args"]) != len(rb["args"]))):
-        return any_of([a, b], some = True)  # (neither may be None: shown as Any)
+        return _either_any(st, a, b, True)  # (neither may be None: shown as Any)
     if unify(st, a, b, _ctx(fc, (0, 0))) != None:
-        return any_of([a, b], some = True)
+        return _either_any(st, a, b, True)
     return a
 
 def _numeric(t):
@@ -3312,7 +3354,7 @@ def _infer_binop(st, fc, e):
         if is_some_any(resolve(a)):
             # (Any but None, or y: not None, unless y may be; made from
             # what each is: any_of)
-            return any_of([a, b], some = maybe_none(st, b) == None and not is_con(resolve(b), "None"))
+            return _either_any(st, a, b, maybe_none(st, b) == None and not is_con(resolve(b), "None"))
         m = _merge_structs(st, fc, a, b, e)
         if m != None:
             return m
@@ -3638,6 +3680,7 @@ def _infer_comp(st, fc, e):
         if _widened(st, fc, e["pos"]):
             vt = mk_opt(vt)
         t = con("dict", [kt, vt], _ctx(fc, e["pos"], "a dict comprehension"))
+        site_opaque(st, t)  # (--persist: unify.rey, note_stored)
     else:
         et = infer_expr(st, cfc, e["body"])
         t = con("list", [mk_opt(et) if _widened(st, fc, e["pos"]) else et], _ctx(fc, e["pos"], "a list comprehension"))
@@ -3769,6 +3812,8 @@ def infer_call(st, fc, e):
         return T_ANY
     if f["kind"] == "name" and f["id"] in SPECIAL and _special(fc, f["id"]):
         t = SPECIAL[f["id"]](st, fc, e)
+        if t != None and f["id"] == "dict":
+            site_opaque(st, t)  # (--persist: unify.rey, note_stored)
         if t != None:
             return t
     if f["kind"] == "dot":
@@ -3792,11 +3837,17 @@ def infer_call(st, fc, e):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
                 flow_report(st, kt, h["args"][0], ctx)
-                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx)[0]
+                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx, None, True)[0]
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
+                if et.get("absent", False):
+                    return dt  # (--persist: an entry a persistent dict literal hasn't)
                 return join(st, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
+        if name in ["pop", "popitem", "clear"] and st.get("persist", False):
+            h = head(st, rt)
+            if is_con(h, "dict"):
+                site_store(st, h)  # (--persist: unify.rey, site_store)
         if name in ["get", "pop"] and npos == 2 and len(e["args"]) == 2:
             h = head(st, rt)
             if h["k"] == "var" and not h["rigid"] and name == "get":

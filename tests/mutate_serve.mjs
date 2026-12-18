@@ -17,7 +17,7 @@
 // Slow: a mutant takes a minute or two (the crawl most of it). Not run by
 // test.sh: it measures the checks, it doesn't check serve.rey.
 // --extra=OPTION: one more check, the type checker with OPTION (an
-// experimental mode: --extra=--track_any=loose), the column "extra".
+// experimental mode: --extra=--track_any=loose; options apart by spaces), the column "extra".
 // --no_crawl: the type checker only (the crawl's column is then empty).
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
@@ -134,7 +134,7 @@ async function check(dir, src) {
   const [d, l, x] = await Promise.all([
     run("node", ["host/typecheck.mjs", "--host=serve", file]),
     run("node", ["host/typecheck.mjs", "--host=serve", "--lax_any", file]),
-    EXTRA ? run("node", ["host/typecheck.mjs", "--host=serve", EXTRA, file]) : Promise.resolve({ out: "" }),
+    EXTRA ? run("node", ["host/typecheck.mjs", "--host=serve", ...EXTRA.split(" "), file]) : Promise.resolve({ out: "" }),
   ]);
   r.default = errors(d.out);
   r.lax = errors(l.out);
