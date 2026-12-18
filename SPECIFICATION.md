@@ -1,7 +1,7 @@
 # Raisin specification
 
 Raisin is a dialect of Python with a couple of large design differences, intended
-to make it even better for general high level general programming.
+to make it even better for general high level programming.
 It builds on top of the <a href=https://starlark-lang.org/>Starlark</a> dialect,
 and this document only describes differences from
 <a href=https://starlark-lang.org/spec.html>the Starlark specification</a>.
@@ -163,8 +163,8 @@ and Y more tightly than Z, that does **not** mean that X binds more tightly Z.
 These are the relative precedence rules, transitive only within each line:
 <table>
 <tr><th></th><th>tighest binding</th><th></th><th></th><th></th><th>loosest binding</th></tr>
-<tr><td>1.</td><td colspan=2><code>not</code></td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
-<tr><td>2.</td><td colspan=2>comparison operators</td><td><code>and</code></td><td colspan=2><code>or</code></td></tr>
+<tr><td>1.</td><td colspan=2><code>not</code></td><td rowspan=2><code>and</code></td><td rowspan=2 colspan=2><code>or</code></td></tr>
+<tr><td>2.</td><td colspan=2>comparison operators</td></tr>
 <tr><td>3.</td><td colspan=2>prefix <code>-</code></td><td><code>*</code> <code>/</code> <code>//</code> <code>%</code></td><td><code>+</code> <code>-</code></td><td>comparison operators</td></tr>
 <tr><td>4.</td><td><code>~</code></td><td><code>&gt;&gt;</code> <code>&lt;&lt;</code></td><td><code>&</code></td><td colspan=2><code>|</code> <code>^</code></td></tr>
 </table>
