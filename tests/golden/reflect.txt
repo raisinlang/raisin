@@ -1,0 +1,207 @@
+== examples/grpc/client.rey
+names: struct order True Place_reply Place_failure
+a order @12:4 = {"customer": "ann", "sku": "apple", "qty": 1}
+  reads: struct
+  .customer @13:5 = "ann"
+  .sku @14:5 = "apple"
+  .qty @15:5 = 1
+a Place_call @17:3
+  reads: struct order True | dotted: order
+  .customer @18:5
+  .side @19:5 = "BUY"
+  .items @20:5
+  .notes @21:5 = [{"key": "via", "value": "web"}]
+  .new @22:5 = True  # each one makes a call
+a placed @24:3
+  reads: struct Place_reply | dotted: Place_reply
+  .call @25:5
+  .order_id @26:5 ref=Place_reply
+  .status @27:5
+  .skus @28:5
+a failed @30:3
+  reads: struct Place_failure | dotted: Place_failure
+  .call @31:5
+  .code @32:5
+  .message @33:5
+
+== examples/grpc/prices.rey
+names: PRICES struct Quote_request
+a Quote_response @13:3
+  reads: struct Quote_request PRICES | dotted: Quote_request PRICES
+  .Quote_request_id @14:8 key ref=Quote_request  # the request it answers
+  .sku @15:5
+  .price @16:5
+
+== examples/grpc/shop.rey
+names: n i items struct Place_request total Quote_reply
+a Quote_call @23:3
+  reads: struct Place_request total i | dotted: Place_request i
+  .id @24:8 key ref=Place_request  # the call's key is the request's
+  .sku @25:5
+  .customer @26:5
+  .qty @27:5
+  .skus @28:5
+a Place_response @30:3
+  reads: struct Quote_reply | dotted: Quote_reply
+  .id @31:8 key  # the order's id (OrderReply.id): its request's key, which the call carries
+  .status @32:5
+  .total_qty @33:5
+  .skus @34:5
+
+== examples/order/order.rey
+names: qty price fail struct order_request str checked order
+a order @28:4
+  reads: struct order_request str checked order | dotted: order_request order
+  .id @29:8 key ref=order_request
+  .clordid @30:5
+  .symbol @31:5
+  .qty @32:5
+  .price @33:5
+  .lastupdate @34:5
+  .version @35:5
+  .del @36:5
+  del: order_request.cancel == "yes"
+
+== examples/payment/payment.rey
+names: struct card None bank
+method @23:1 = "card"
+  reads: 
+a payment @25:3 on card,bank
+  reads: struct card None bank | dotted: card bank
+  .id @26:8 key
+  .*field @27:5
+  .account @28:5
+  .reference @29:5
+
+== examples/spa/calendar.rey
+names: DAY_NAMES y m era yoe doy d doe z mp weekday day s str n width len civil_from_days _pad parts text all p days_from_civil int first _ instant start _nth_sunday end t utc_offset guess minute h colon JD_2000 jd seconds mean omega math epsilon _obliquity l0 _mean_longitude _mean_anomaly e _eccentricity sinm eq center apparent approx _centuries lon noon _equation_of_time dec _declination lat_r lat angle zenith _solar_noon approximate hours _sunset_minutes at False local date rest from_iso hms
+
+== examples/spa/spa.rey
+names: LATITUDE LONGITUDE BEST_TIME WEEKDAY_APPOINTMENT_MINUTES FRIDAY_APPOINTMENT_MINUTES EARLIEST_OPEN EARLIEST_CLOSE OPEN_MINUTES WEEKDAY_OPEN_MINUTES LATEST_CLOSE NONSATURDAY_LATEST_CLOSE TOTAL_MINUTES NONFRIDAY_TOTAL_MINUTES PREP_MINUTES PREP_MINUTES_AT_CLOSE FEE PAYMENT_LINK PHONE SHOWN struct False name day_name day z zman c configs from_iso hhmm opening max close min step h times candidate start _ range prep len taken True asked best rounded key first todo seen out earlier later offered last iso clock t today now_minute minute local now hours a appointments day_slots d instant text from_rfc3339 request days m from_clock fail me digits appointment_request booking appointment day_config all_slots time upcoming_days next_wakeup int None ahead sorted by set xs agenda_of
+a user @43:3 = {"name": "", "password": ""}
+  doc: the users: attendants, whom an admin adds at /admin/user (no one signs up; the first user may, on /signup)
+  reads: struct
+  .name @44:5 = ""
+  .password @45:5 = ""
+admins @47:1 = ["admin"]
+  reads: 
+anonymous_posts @48:1 = ["appointment_request"]
+  reads: 
+a day_config @51:3 = {"date": "", "opening": "", "closing": "", "first_come_first_served": False}
+  doc: a day's own hours, instead of the zman's (set at /admin/day_config)
+  reads: struct False
+  .date @52:5 = ""  # 2026-12-24
+  .opening @53:5 = ""  # 18:00
+  .closing @54:5 = ""  # 21:00
+  .first_come_first_served @55:5 = False
+time @57:1 = 0.0
+  reads: 
+a appointment @183:4 on appointment_request
+  doc: the appointments: one per contact (a new one replaces it)
+  reads: struct digits appointment_request booking a appointment c day_config | dotted: appointment_request appointment
+  .id @184:8 key
+  .owner @185:5 = ""  # no one's: only the admins see it
+  .contact @186:5
+  .when @187:5
+  .day @188:5
+  .minute @189:5
+  .arrival @190:5
+  .prep @191:5
+  .textable @192:5
+  .payment @193:5
+  .notes @194:5
+  .created @195:5
+slots @197:1
+  reads: all_slots time a appointment c day_config
+days @198:1
+  reads: upcoming_days time
+alarm @199:1
+  reads: next_wakeup int time c day_config None
+agenda @210:1
+  reads: agenda_of time a appointment
+message @213:1 on appointment_request
+  doc: What the program says to a booking (`message`): shown on the page after it.
+  reads: appointment | dotted: appointment
+
+== examples/tasks/tasks.rey
+names: struct was by fail task_request owner task False sorted t len
+a user @16:3 = {"name": "", "password": ""}
+  doc: The users: what signup.html sends (the server checks that the name is free, and turns the password into its hash).
+  reads: struct
+  .name @17:5 = ""
+  .password @18:5 = ""
+anonymous_posts @21:1 = ["user"]
+  doc: Anyone may sign up (else only an admin could add users, at /admin/user).
+  reads: 
+admins @25:1 = ["alice"]
+  doc: Who may use /admin, the pages the server makes for every reactive variable (EXTENSIONS.md, "Admin").
+  reads: 
+a task @33:3 on task_request
+  reads: struct task_request owner task False | dotted: task_request task
+  .id @34:8 key ref=task_request  # a task's key is its request's
+  .owner @35:5  # (?? "": a new task has none)
+  .title @36:5
+  .done @37:5
+  .updated @38:5
+  .del @39:5
+  del: task_request.remove == "yes"
+board @42:1
+  doc: What the index page shows: open tasks first.
+  reads: sorted task t | dotted: t
+open_count @43:1
+  reads: len t task | dotted: t
+message @47:1
+  doc: What the program says to a post, its variable `message`, is shown on the page the post goes to next, as `messages` (Django's messages).
+  reads: task_request | dotted: task_request
+
+== examples/total.rey
+names: price qty
+price @8:1 = 10.0
+  reads: 
+qty @9:1 = 1
+  reads: 
+total @10:1
+  reads: price qty
+
+== tests/serve/admin/shop.rey
+names: struct item False len product
+page_size @5:1 = 20
+  doc: How many products a page shows.
+  reads: 
+subscribers @8:1 = ["ann@example.com"]
+  doc: Who gets the newsletter.
+  reads: 
+a product @11:3 on item
+  doc: What is for sale: a product for each item index.html posts.
+  reads: struct item False | dotted: item
+  .id @12:8 key ref=item  # a product's key is its item's
+  .name @13:5  # what the shop calls it
+  .price @14:5
+  .kind @15:5
+  .on_sale @16:5
+  .available @17:5  # the day it can be bought from
+  .notes @18:5
+  .del @19:5
+  del: item.gone == "on"
+catalog_size @21:1
+  reads: len product
+
+== tests/serve/forms/forms.rey
+names: struct item
+a entry @6:4
+  reads: struct item | dotted: item
+  .id @7:8 key ref=item
+  .name @8:5
+  .qty @9:5
+  .price @10:5
+  .gift @11:5
+  .at @12:5
+
+== tests/serve/txn/shop.rey
+names: STOCK n fruit qty None struct buy left
+a order @13:4
+  reads: struct buy left | dotted: buy
+  .id @14:8 key ref=buy
+  .fruit @15:5
+  .qty @16:5
+  .left @17:5

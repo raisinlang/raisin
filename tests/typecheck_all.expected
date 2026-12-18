@@ -9,6 +9,7 @@ compiler/lexer.rey: ok
 compiler/main.rey: ok
 compiler/parser.rey: ok
 compiler/recursion.rey: ok
+compiler/reflect.rey: ok
 compiler/resolve.rey: ok
 compiler/spell.rey: ok
 examples/demo.rey: 68 type errors
@@ -1119,6 +1120,7 @@ tests/partition/edge.rey: ok
 tests/partition/shop.rey: ok
 tests/partition/timed.rey: ok
 tests/precedence_test.rey: ok
+tests/reflect_test.rey: ok
 tests/runtime/build.rey: ok
 tests/runtime/expect.rey: 10 type errors
 tests/selfhost/frontend_driver.rey: 2 type errors
