@@ -4732,8 +4732,39 @@ def _sp_unrepr(st, fc, e):
     unify_report(st, infer_expr(st, fc, a["value"]), con("str"), _ctx(fc, a["value"]["pos"], "argument 's' of unrepr()"))
     return any_of([], at = _ctx(fc, e["pos"], "result of unrepr()"))
 
+_CAST = {"str": "str", "bytes": "bytes", "int": "int", "float": "float", "bool": "bool", "list": "list", "tuple": "vtuple",
+         "dict": "dict", "set": "set", "struct": "struct"}
+
+def _sp_cast(st, fc, e):
+    """cast(x, t): x taken to be of type t, a constructor named in the call
+    (checked when the program runs: EXTENSIONS.md, "cast()"). A container's
+    elements (a struct's fields) are an Any made from x's type: data if x
+    is (it can't smuggle a function into a reactive value: unify.rey,
+    _data). With contagious None, the result may be None if x may be."""
+    if len(e["args"]) != 2 or [a for a in e["args"] if a["name"] != None or a["star"] != ""]:
+        return None
+    x, t = e["args"][0]["value"], e["args"][1]["value"]
+    ctx = _ctx(fc, e["pos"], "result of cast()")
+    xt = infer_expr(st, fc, x)
+    if t["kind"] != "name" or t["id"] not in _CAST or not _special(fc, t["id"]):
+        report(st, _ctx(fc, t["pos"]), "the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)")
+        return T_ANY
+    name = _CAST[t["id"]]
+    some = maybe_none(st, xt) if st["contagious"] else None
+    elem = any_of([xt], at = ctx)
+    if name == "struct":
+        out = any_of([xt], some = True, at = ctx)
+    elif name in ("list", "vtuple", "set"):
+        out = con(name, [elem], ctx)
+    elif name == "dict":
+        out = con("dict", [elem, any_of([xt], at = ctx)], ctx)
+    else:
+        out = con(name, [], ctx)
+    return mk_opt(out, ctx) if some != None else out
+
 SPECIAL = {
     "unrepr": _sp_unrepr,
+    "cast": _sp_cast,
     "struct": _sp_struct,
     "getattr": _sp_getattr,
     "min": _sp_minmax,

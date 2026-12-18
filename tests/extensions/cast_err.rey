@@ -1,0 +1,4 @@
+# status: 1
+# cast fails on a value that isn't of the type, saying what it got.
+v = unrepr("[1, 2]")
+print(cast(v, dict))

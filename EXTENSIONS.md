@@ -105,6 +105,34 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   back with it (below). Tests: tests/extensions/unrepr.rey,
   unrepr_err.rey.
 
+## cast()
+
+`cast(x, t)` is x, if x is of type t; otherwise it fails ("Error in
+cast: cast: got list, want dict"). It is the one way to tell the type
+checker what a value is when it can't know, as a cast does in Java.
+
+- t is one of the constructors `str`, `bytes`, `int`, `float`, `bool`,
+  `list`, `tuple`, `dict`, `set`, `struct`, written in the call (not a
+  variable holding one, nor a string). An int is a float too.
+- When the program runs, cast checks only the outer type, in constant
+  time. The checker takes the result to be of type t. For a container,
+  it takes the elements to be what x's elements are: `cast(unrepr(s),
+  list)` is a `list[Data]`, whose elements need a cast or a `type()` test
+  of their own. A struct's fields are likewise what x's are. So a cast
+  can't make a function look like data: `ops : cast([double], list)` is
+  still "an element of ops may hold a function"
+  (tests/types/err_cast.rey).
+- With contagious None, a None is a value like any other: `cast(None,
+  t)` is None, as is any builtin of None, and the checker takes the
+  result to be `t | None` if x may be None (`cast(v, list) ?? []`).
+  Without it (`--starlarkcompat`), None is not of type t, and fails.
+- A `type(x) == "list"` test narrows x the same way without failing
+  (below, "Static types"); a cast says the other branch can't happen.
+- Code: `cast` in lib/prelude.rey (compiled programs) and host/main.go
+  (bin/raisinhost, starlark-go); `_sp_cast` in typecheck/infer.rey.
+  Tests: tests/extensions/cast.rey, cast_starlarkcompat.rey, cast_err.rey,
+  tests/cast_test.rey (starlark-go), tests/types/cast.rey, err_cast.rey.
+
 ## Expression statements with no effect
 
 starlark-go accepts an expression statement whatever it is; here one must

@@ -69,6 +69,31 @@ func readFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwar
 	return starlark.String(data), nil
 }
 
+// cast(x, t): x, if it is of type t (str, bytes, int, float, bool, list,
+// tuple, dict, set or struct; an int is a float too), else an error, as
+// lib/prelude.rey's cast in compiled programs (EXTENSIONS.md, "cast()").
+var castTypes = map[string]string{"str": "string", "bytes": "bytes", "int": "int", "float": "float", "bool": "bool",
+	"list": "list", "tuple": "tuple", "dict": "dict", "set": "set", "struct": "struct"}
+
+func cast(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
+	var x, t starlark.Value
+	if err := starlark.UnpackPositionalArgs(b.Name(), args, kwargs, 2, &x, &t); err != nil {
+		return nil, err
+	}
+	f, ok := t.(*starlark.Builtin)
+	want := ""
+	if ok {
+		want = castTypes[f.Name()]
+	}
+	if want == "" {
+		return nil, fmt.Errorf("cast: the type must be str, bytes, int, float, bool, list, tuple, dict, set or struct, got %s", t.String())
+	}
+	if got := x.Type(); got == want || (want == "float" && got == "int") {
+		return x, nil
+	}
+	return nil, fmt.Errorf("cast: got %s, want %s", x.Type(), want)
+}
+
 func writeFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwargs []starlark.Tuple) (starlark.Value, error) {
 	var path string
 	var data starlark.Value
@@ -131,6 +156,7 @@ func main() {
 	predeclared := starlark.StringDict{
 		"read_file":  starlark.NewBuiltin("read_file", readFile),
 		"write_file": starlark.NewBuiltin("write_file", writeFile),
+		"cast":       starlark.NewBuiltin("cast", cast),
 		"argv":       starlark.NewList(argv),
 		// struct is not a core builtin; starlark-go provides it in a library.
 		"struct": starlark.NewBuiltin("struct", starlarkstruct.Make),
