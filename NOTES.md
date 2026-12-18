@@ -753,17 +753,30 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   _kind_is, _flag; walk_function no longer takes a body that is either
   statements or an expression; _block_args and _expr fail where the
   parser can't give anything else. serve to 153, --lax_any ok again.
+- compiler/ext/field_template.rey 25 to 0, and with it reflect.rey 1
+  to 0 (its error was field_template's). It loads parser.rey's node for
+  the types too. Statements are picked by kind through small defs whose
+  parameter's kind is tested (_reactives, _defs: the statements come
+  as a list of unknown type, and only a parameter becomes a node by a
+  test of its kind; one variable used for both a node and an untyped
+  statement is untyped); names the parser always
+  gives (a reactive definition's, a struct block's fields', a
+  template's) are read through _str, which fails on anything else; its
+  generic walker compares through _is, _kind_is, _flag, as resolve's.
+  component.rey now shows one more error of its own (the statements it
+  makes and passes to expand_field_templates aren't nodes), and 25 fewer
+  (field_template's).
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
-- What remains: compiler/ext/* (field_template 25, component 35, dir
-  14, none 222, reactive 405, extensions.rey 6), recursion.rey 23,
-  reflect.rey 1 (field_template's), codegen 551, and lib/runtime.rey
+- What remains: compiler/ext/* (component 36, dir 14, none 222,
+  reactive 405, extensions.rey 6), recursion.rey 23, codegen 551, and lib/runtime.rey
   2371, lib/builtins.rey 1625, lib/dsl.rey 36, lib/wasm.rey 7 (which
   codegen and the extensions load, so they need 0 first), and
-  typecheck/* (about 4,500). Of serve's 153, 125 are its own (serve.rey
-  115, grpc.rey 9, main.rey 1), 27 field_template's, 1 reflect's.
+  typecheck/* (about 4,500). serve's 153 are now 125, all its own
+  (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
+  field_template's and reflect's.
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):

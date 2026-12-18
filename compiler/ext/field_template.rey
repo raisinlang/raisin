@@ -24,6 +24,7 @@
 # first), so the compiler and the type checker both see only the fields
 # it writes.
 
+load("../parser.rey", "node")  # (for the types only: the syntax tree's nodes)
 load("../resolve.rey", "free_names")
 
 def expand_field_templates(stmts, known = {}, listed = None):
@@ -49,7 +50,7 @@ def _known_fields(s):
         return None
     if [a for a in v["args"] if type(a.get("template")) != "NoneType"]:
         return None  # (not yet expanded)
-    names = [n for n in [a["name"] for a in v["args"]] if type(n) != "NoneType" and not n.startswith("%")]
+    names = [n for n in [a["name"] for a in v["args"]] if type(n) == "string" and not n.startswith("%")]
     key = "id"
     if s.get("implicit_id", False) and key not in names:
         names.append(key)
@@ -67,43 +68,93 @@ def _expand_scope(stmts, outer, errors, known, listed = None):
     """outer: name -> its reactive definition, in an enclosing scope (the
     module's, for a component's body)."""
     defs = dict(outer)
-    for s in stmts:
-        if s["kind"] == "reactive":
-            defs[s["name"]] = s
-    pending = [s for s in stmts if s["kind"] == "reactive" and _has_templates(s["value"])]
+    reactives = _reactives(stmts)
+    for s in reactives:
+        defs[_str(s["name"])] = s
+    pending = [s for s in reactives if _has_templates(s["value"])]
     for _ in range(len(pending) + 1):
         if not pending:
             break
         waiting = []
         for s in pending:
             # a template reads the fields of other blocks: expand theirs first
-            if [n for n in _sources_of(s["value"]) if n != s["name"] and type(defs.get(n)) != "NoneType" and _has_templates(defs[n]["value"])]:
+            if [n for n in _sources_of(s["value"]) if n != _str(s["name"]) and type(defs.get(n)) != "NoneType" and _has_templates(defs[n]["value"])]:
                 waiting.append(s)
                 continue
-            _expand_block(s, s["value"], [s["name"]], [], defs, errors, known, listed)
-            s["implicit_id"] = len([a for a in s["value"]["args"] if a["name"] == "id"]) == 0
+            _expand_block(s, s["value"], [_str(s["name"])], [], defs, errors, known, listed)
+            s["implicit_id"] = len([a for a in _block_args(s["value"]) if _is(a["name"], "id")]) == 0
         if len(waiting) == len(pending):
             for s in waiting:
-                errors.append((s["pos"], "field templates of " + s["name"] + " read the fields of blocks whose templates read " + s["name"] + "'s: a cycle"))
+                name = _str(s["name"])
+                errors.append((s["pos"], "field templates of " + name + " read the fields of blocks whose templates read " + name + "'s: a cycle"))
             break
         pending = waiting
+    for d in _defs(stmts):
+        _expand_scope(d["body"], defs, errors, {}, None)
+        ret = _block_return(d)
+        if type(ret) != "NoneType" and _has_templates(ret["value"]):
+            errors.append((ret["pos"], "a `return:` block can't have field templates (*f: ...)"))
+
+def _reactives(stmts):
+    """The reactive definitions among statements stmts, in order."""
+    out = []
     for s in stmts:
-        if s["kind"] == "def":
-            _expand_scope(s["body"], defs, errors, {}, None)
-            ret = s["body"][-1] if s["body"] else None
-            if type(ret) != "NoneType" and ret.get("block_return", False) and _has_templates(ret["value"]):
-                errors.append((ret["pos"], "a `return:` block can't have field templates (*f: ...)"))
+        r = _reactive(s)
+        if type(r) != "NoneType":
+            out.append(r)
+    return out
+
+def _reactive(s):
+    """Statement s if it is a reactive definition, else None."""
+    if s["kind"] == "reactive":
+        return s
+    return None
+
+def _defs(stmts):
+    """The function definitions among statements stmts, in order."""
+    out = []
+    for s in stmts:
+        d = _def(s)
+        if type(d) != "NoneType":
+            out.append(d)
+    return out
+
+def _def(s):
+    """Statement s if it is a function definition, else None."""
+    if s["kind"] == "def":
+        return s
+    return None
+
+def _block_return(d):
+    """The `return:` block (parse_suite) that ends function d's body, or
+    None."""
+    ret = d["body"][-1] if d["body"] else None
+    if type(ret) == "NoneType" or ret["kind"] != "return" or not _flag(ret, "block_return"):
+        return None
+    return ret
+
+def _str(x):
+    """x, a name the parser gave (an entry of a node, or of a field
+    template): a str."""
+    if type(x) == "string":
+        return x
+    fail("field templates: not a name: " + repr(x))
+
+def _field_name(a):
+    """The name of a struct block's field a (an argument of the block's
+    call: parse_struct_block names every one)."""
+    return _str(a["name"])
 
 def _sources_of(v):
     """The names whose fields the templates of block v (and of its nested
     blocks) read, x of x.f."""
     out = []
-    for a in v["args"]:
+    for a in _block_args(v):
         t = a.get("template")
         if type(t) != "NoneType":
             for d in _dots(a["value"], t["var"]):
-                out.append(d["x"]["id"])
-        elif a["value"].get("block", False):
+                out.append(_base_name(d))
+        elif _flag(a["value"], "block"):
             out.extend(_sources_of(a["value"]))
     return out
 
@@ -121,13 +172,42 @@ def _dots(e, var, any_base = False):
         u.pop("%free")
     return out
 
+def _block_args(v):
+    """The arguments of a struct block (a call node: parse_struct_block)."""
+    if v["kind"] != "call":
+        fail("field templates: a struct block that isn't a call: " + v["kind"])
+    return v["args"]
+
+def _base_name(d):
+    """x of a node x.f that _find_dots found (not any_base): a name's."""
+    b = d.get("x") if type(d) == "dict" else None
+    n = b.get("id") if type(b) == "dict" else None
+    if type(n) != "string":
+        fail("field templates: not a name's field: " + repr(d))
+    return n
+
+def _is(a, want):
+    """Is a, any value (a field of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    """Is x, any value, a node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
 def _find_dots(x, var, any_base, out):
     t = type(x)
     if t == "dict":
-        if x.get("kind", "") == "dot" and x["name"] == var and (any_base or (x["x"].get("kind", "") == "name" and x["x"].get("%free", False))):
+        if _kind_is(x, "dot") and _is(x.get("name"), var) and (any_base or (_kind_is(x.get("x"), "name") and _flag(x["x"], "%free"))):
             out.append(x)
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _find_dots(v, var, any_base, out)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -149,26 +229,27 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
     """Replace the templates of block v (at path: the variable, then the
     nested blocks' fields) by their fields. enclosing: the names of the
     fields of the blocks around v."""
-    own = [a["name"] for a in v["args"] if type(a.get("template")) == "NoneType"]
-    for a in v["args"]:
-        if type(a.get("template")) == "NoneType" and a["value"].get("block", False):
-            _expand_block(s, a["value"], path + [a["name"]], enclosing + own, defs, errors, known, listed)
+    block = _block_args(v)
+    own = [_field_name(a) for a in block if type(a.get("template")) == "NoneType"]
+    for a in block:
+        if type(a.get("template")) == "NoneType" and _flag(a["value"], "block"):
+            _expand_block(s, a["value"], path + [_field_name(a)], enclosing + own, defs, errors, known, listed)
     args = []
     made = {}  # field -> True, written by a template
-    for a in v["args"]:
+    for a in block:
         t = a.get("template")
         if type(t) == "NoneType":
             args.append(a)
             continue
-        var = t["var"]
+        var = _str(t["var"])
         if var in own or var in enclosing:
             errors.append((t["varpos"], "field template *" + var + ": the block has a field " + var + " (name the template's field otherwise)"))
             continue
         sources = []
         unknown = None
         for d in _dots(a["value"], var):
-            n = d["x"]["id"]
-            if n == s["name"] or n in sources:
+            n = _base_name(d)
+            if n == _str(s["name"]) or n in sources:
                 continue  # (the block itself: a self-reference)
             if type(_fields_of(n, defs, known)) == "NoneType":
                 # (an implicit relation, a global, a component's parameter,
@@ -186,7 +267,8 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
             continue
         if type(t["fields"]) != "NoneType":
             names = []
-            for i, f in enumerate(t["fields"]):
+            for i, field in enumerate(t["fields"]):
+                f = _str(field)
                 if f in own:
                     errors.append((t["fieldpos"][i], "field template *" + var + ": field " + f + " is also defined by the block"))
                 for n in sources:
