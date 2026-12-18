@@ -805,12 +805,22 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
 - lib/builtins.rey 2 to 0 (1625 before lib/dsl.rey's fix): one None
   test written as type(x) == "NoneType", which lets fail_named take
   None for its extra code.
+- compiler/ext/dir.rey 6 to 0: two None tests written as type(x) ==
+  "NoneType" (and with them a str where the key was str | None), one
+  more of a function's scope; the names it lists come from the scope's
+  tables (Any), so they are read through _str, which fails on anything
+  but a name, before they are sorted (a None among them would make
+  sorted None); the loops that collect them use their own variable, not
+  the one the sorted names are listed in. Inside codegen one error
+  remains here, from codegen's own types (a scope's "wasm" table), to
+  go with codegen's.
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
-- What remains: compiler/ext/* (dir 8, none 99,
-  reactive 354, extensions.rey 6: fewer with lib/dsl.rey at 0), codegen 551 (406 its own now), and
+- What remains: compiler/ext/* (none 91, reactive 354,
+  extensions.rey 6), codegen 865 (406 its own; it loads the
+  extensions, so it reaches 0 only after them), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
   field_template's and reflect's.

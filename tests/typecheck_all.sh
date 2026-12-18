@@ -70,7 +70,7 @@
 cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
-DIALECT="template/template.rey compiler/lexer.rey compiler/parser.rey compiler/resolve.rey compiler/ext/field_template.rey compiler/reflect.rey compiler/recursion.rey compiler/ext/component.rey lib/wasm.rey lib/dsl.rey lib/runtime.rey lib/builtins.rey"
+DIALECT="template/template.rey compiler/lexer.rey compiler/parser.rey compiler/resolve.rey compiler/ext/field_template.rey compiler/reflect.rey compiler/recursion.rey compiler/ext/component.rey compiler/ext/dir.rey lib/wasm.rey lib/dsl.rey lib/runtime.rey lib/builtins.rey"
 NOT_YET="serve/grpc.rey serve/main.rey serve/serve.rey"
 
 # implementation <file>: is it raisin's code, not a test program?
