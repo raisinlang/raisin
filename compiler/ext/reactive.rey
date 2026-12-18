@@ -103,6 +103,59 @@ def _err(mod, posn, msg):
     """A compile error, in the compiler's format."""
     fail(mod["path"] + ":" + str(posn[0]) + ":" + str(posn[1]) + ": " + msg)
 
+def _text(x):
+    """x, a name the parser gave (an entry of a node, as a name's id): a
+    str."""
+    if type(x) == "string":
+        return x
+    fail("reactive: not a name: " + repr(x))
+
+def _is(a, want):
+    """Is a, any value (an entry of a node, None included), the string
+    want?"""
+    return type(a) == "string" and a == want
+
+def _pos(x):
+    """The position of node x: (line, column), ints from the parser's
+    tokens."""
+    return _at(x["pos"])
+
+def _at(p):
+    """Position p, (line, column), whose parts are ints from the parser's
+    tokens."""
+    l, c = p
+    return (cast(l, int), cast(c, int))
+
+def _kind(x):
+    """x's kind if x is a node, else ""."""
+    if type(x) != "dict":
+        return ""
+    k = x.get("kind")
+    return k if type(k) == "string" else ""
+
+def _name_of(y):
+    """The id of y, any value, if it is a name node, else ""."""
+    if type(y) != "dict" or not _is(y.get("kind"), "name"):
+        return ""
+    return _text(y.get("id"))
+
+def _id_of(x):
+    """The name of node x if it is a name (`f`), else ""."""
+    if x["kind"] != "name":
+        return ""
+    return _text(x["id"])
+
+def _entry_is(x, key, want):
+    """Is x, any value, a dict whose entry key is the string want?"""
+    return type(x) == "dict" and _is(x.get(key), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
 def _nested_reactive(stmts):
     """The first `name : expr` statement inside a block of stmts, or None."""
     for s in stmts:
@@ -110,44 +163,58 @@ def _nested_reactive(stmts):
         blocks = []
         if k == "reactive":
             return s
-        elif k == "def" or k == "for" or k == "while":
+        elif k in ("def", "for", "while"):
             blocks = [s["body"]]
         elif k == "if":
             blocks = [s["body"], s["else_"]]
         for b in blocks:
             r = _nested_reactive(b)
-            if r != None:
+            if type(r) != "NoneType":
                 return r
     return None
 
-def _fn(cx, fname, params, body, bound, is_lambda):
-    """Check a function's body: it may not read a reactive variable (a
-    name not bound by a parameter or local of it or an enclosing
-    function)."""
-    inner = dict(bound)
+def _params_bound(params, bound):
+    """bound (name -> True) with params' names added (a new dict)."""
+    inner = {}
+    for n in bound:
+        inner[n] = True
     for p in params:
-        if p["name"] != None:
-            inner[p["name"]] = True
-    if is_lambda:
-        _expr(cx, body, inner, fname)
-        return
+        pname = p["name"]
+        if type(pname) == "string":
+            inner[_text(pname)] = True
+    return inner
+
+def _lambda(cx, f, bound):
+    """Check the body of lambda f: it may not read a reactive variable
+    (a name not bound by a parameter or local of it or an enclosing
+    function)."""
+    if f["kind"] != "lambda":
+        fail("reactive: not a lambda: " + f["kind"])
+    _expr(cx, f["body"], _params_bound(f["params"], bound), "lambda")
+
+def _def(cx, f, bound):
+    """Check the body of def f, as _lambda does."""
+    if f["kind"] != "def":
+        fail("reactive: not a def: " + f["kind"])
+    inner = _params_bound(f["params"], bound)
+    body = f["body"]
     b = {}
     collect_bindings(body, b)
     for n in b:
-        inner[n] = True
-    _stmts(cx, body, inner, fname)
+        inner[_text(n)] = True
+    _stmts(cx, body, inner, _text(f["name"]))
 
 def _expr(cx, e, bound, fn):
     """Walk expression e. Reads of reactive variables are errors inside
     functions (fn: the innermost function's name, "lambda", or "" at top
     level), else appended to cx["uses"]. bound: names of enclosing
     functions and comprehensions, which hide module variables."""
-    if e == None:
+    if type(e) == "NoneType":
         return
     k = e["kind"]
     if k == "name":
-        n = e["id"]
-        if cx["reactive"].get(n) != None and not bound.get(n, False):
+        n = _text(e["id"])
+        if type(cx["reactive"].get(n)) != "NoneType" and not bound.get(n, False):
             if fn != "":
                 what = "lambda" if fn == "lambda" else "function " + fn
                 _err(cx["mod"], e["pos"], what + " refers to reactive variable " + n + " (pass it as an argument instead)")
@@ -181,7 +248,7 @@ def _expr(cx, e, bound, fn):
     elif k == "lambda":
         for p in e["params"]:
             _expr(cx, p["default"], bound, fn)  # evaluated where the lambda is
-        _fn(cx, "lambda", e["params"], e["body"], bound, True)
+        _lambda(cx, e, bound)
     elif k == "comp":
         inner = dict(bound)
         for c in e["clauses"]:
@@ -189,7 +256,7 @@ def _expr(cx, e, bound, fn):
                 names = []
                 target_names(c["target"], names)
                 for n in names:
-                    inner[n] = True
+                    inner[_text(n)] = True
         first = True
         for c in e["clauses"]:
             if c["kind"] == "for":
@@ -219,36 +286,39 @@ def _target(cx, t, bound, fn):
 
 def _stmts(cx, stmts, bound, fn):
     for s in stmts:
-        k = s["kind"]
-        if k == "def":
-            for p in s["params"]:
-                _expr(cx, p["default"], bound, fn)  # evaluated where the def is
-            _fn(cx, s["name"], s["params"], s["body"], bound, False)
-        elif k == "assign":
-            _expr(cx, s["rhs"], bound, fn)
-            _target(cx, s["lhs"], bound, fn)
-        elif k == "expr":
-            _expr(cx, s["x"], bound, fn)
-        elif k == "if":
-            _expr(cx, s["test"], bound, fn)
-            _stmts(cx, s["body"], bound, fn)
-            _stmts(cx, s["else_"], bound, fn)
-        elif k == "for":
-            _expr(cx, s["iter"], bound, fn)
-            _target(cx, s["target"], bound, fn)
-            _stmts(cx, s["body"], bound, fn)
-        elif k == "while":
-            _expr(cx, s["test"], bound, fn)
-            _stmts(cx, s["body"], bound, fn)
-        elif k == "return":
-            _expr(cx, s["value"], bound, fn)
+        _stmt(cx, s, bound, fn)
+
+def _stmt(cx, s, bound, fn):
+    k = s["kind"]
+    if k == "def":
+        for p in s["params"]:
+            _expr(cx, p["default"], bound, fn)  # evaluated where the def is
+        _def(cx, s, bound)
+    elif k == "assign":
+        _expr(cx, s["rhs"], bound, fn)
+        _target(cx, s["lhs"], bound, fn)
+    elif k == "expr":
+        _expr(cx, s["x"], bound, fn)
+    elif k == "if":
+        _expr(cx, s["test"], bound, fn)
+        _stmts(cx, s["body"], bound, fn)
+        _stmts(cx, s["else_"], bound, fn)
+    elif k == "for":
+        _expr(cx, s["iter"], bound, fn)
+        _target(cx, s["target"], bound, fn)
+        _stmts(cx, s["body"], bound, fn)
+    elif k == "while":
+        _expr(cx, s["test"], bound, fn)
+        _stmts(cx, s["body"], bound, fn)
+    elif k == "return":
+        _expr(cx, s["value"], bound, fn)
 
 def _merge_operands(e, self, reactive, relations):
     """If e, the definition of lone variable self, is `a ?? b ?? ...` with
     every operand the bare name of another lone reactive variable (at
     least two), those names, in order: a merge (see _r_merge). Else None:
     any other `??` is the plain one."""
-    if e.get("kind") != "binop" or e.get("op") != "??":
+    if e["kind"] != "binop" or e["op"] != "??":
         return None
     names = []
     todo = [e]
@@ -256,13 +326,16 @@ def _merge_operands(e, self, reactive, relations):
         if not todo:
             break
         x = todo.pop()
-        if x.get("kind") == "binop" and x.get("op") == "??" and not x.get("paren", False):
+        if x["kind"] == "binop" and x["op"] == "??" and not _flag(x, "paren"):
             todo.append(x["y"])
             todo.append(x["x"])
             continue
-        if x.get("kind") != "name" or x["id"] == self or reactive.get(x["id"]) == None or relations.get(x["id"], False):
+        if x["kind"] != "name":
             return None
-        names.append(x["id"])
+        n = _text(x["id"])
+        if n == self or type(reactive.get(n)) == "NoneType" or relations.get(n, False):
+            return None
+        names.append(n)
     if todo or len(names) < 2:
         return None
     return names
@@ -293,18 +366,17 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     _expr(cx, e, {}, "")
     deps = []
     has_self = False
-    if forward == None:
-        forward = triggers != None
+    fwd = type(triggers) != "NoneType" if type(forward) == "NoneType" else forward == True
     for u in cx["uses"]:
-        n = u["id"]
-        posn = u["pos"]
-        if u.get("iter", False) and cx["relations"].get(n, False) and not listed and (n == self or defined.get(n, False)):
-            if n != self and n not in deps:
+        n = _text(u["id"])
+        posn = _pos(u)
+        if _flag(u, "iter") and cx["relations"].get(n, False) and not listed and (_is(self, n) or defined.get(n, False)):
+            if not _is(self, n) and n not in deps:
                 deps.append(n)
             u.clear()
             u.update(_value_ref(n + "[]", posn))
             continue
-        if n == self:
+        if _is(self, n):
             has_self = True
             u.clear()
             if cx["relations"].get(n, False):
@@ -317,7 +389,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
         if not defined.get(n, False):
-            if not forward:
+            if not fwd:
                 _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
                                           " (only a definition with triggers, `x on t: ...`, may read one defined later: its value before the update)")
             # a forward reference, in `x on t: ...`: n's value from before
@@ -330,12 +402,12 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
             deps.append(n)
         u.clear()
         if cx["relations"].get(n, False) and not listed:
-            args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if reader != None else _none(posn),
+            args = [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn) if type(reader) != "NoneType" else _none(posn),
                     _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
             read = _prelude_call("_r_read", args, posn)
         else:
             read = _value_ref(n + "[]" if listed and cx["relations"].get(n, False) else n, posn)
-        if triggers != None and triggers.get(n, False):
+        if type(triggers) != "NoneType" and triggers.get(n, False):
             # a trigger of `x on t: ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
@@ -359,10 +431,10 @@ def _in_context(e):
     """e, with its operations rewritten as calls of the prelude's _r_*
     functions (nodes are replaced in place)."""
     k = e["kind"]
+    if k in ("index", "name", "cond", "call") and e.get("gen", False):
+        return e  # (generated: the kinds of node marked "gen")
     posn = e["pos"]
     new = None
-    if e.get("gen", False):
-        return e
     if k == "binop" and (e["op"] == "is" or e["op"] == "is not"):
         # x is None, where x may be the identity (no previous value): as
         # for a None (as ?? has it)
@@ -379,9 +451,9 @@ def _in_context(e):
         y = _in_context(e["y"])
         c = _name("%c", posn)
         test = _prelude_call("_is_id", [_name("%c", posn)], posn)
-        keep = {"kind": "binop", "op": "??", "x": c, "y": _copy(y), "pos": posn}
+        keep = {"kind": "binop", "op": "??", "x": c, "y": _copied(y), "pos": posn}
         body = {"kind": "cond", "test": test, "then": y, "else_": keep, "pos": posn}
-        clause = {"kind": "for", "target": _name("%c", posn), "iter": {"kind": "list", "elems": [x], "pos": posn}, "pos": posn}
+        clause = _for_clause(_name("%c", posn), {"kind": "list", "elems": [x], "pos": posn}, posn)
         comp = {"kind": "comp", "comp": "list", "body": body, "clauses": [clause], "pos": posn}
         new = {"kind": "index", "x": comp, "i": {"kind": "int", "val": 0, "pos": posn}, "pos": posn, "gen": True}
     elif k == "binop":
@@ -390,11 +462,11 @@ def _in_context(e):
     elif k == "unop":
         new = _prelude_call("_r_not" if e["op"] == "not" else "_r_unop", ([] if e["op"] == "not" else [_str(e["op"], posn)]) + [_in_context(e["x"])], posn)
     elif k == "dot":
-        new = _prelude_call("_r_attr", [_in_context(e["x"]), _str(e["name"], posn)], posn)
+        new = _prelude_call("_r_attr", [_in_context(e["x"]), _str(_text(e["name"]), posn)], posn)
     elif k == "index":
         new = _prelude_call("_r_index", [_in_context(e["x"]), _in_context(e["i"])], posn)
     elif k == "slice":
-        parts = [_in_context(e[p]) if e[p] != None else _none(posn) for p in ["lo", "hi", "step"]]
+        parts = [_in_context(_sub(x)) if type(x) != "NoneType" else _none(posn) for x in [e["lo"], e["hi"], e["step"]]]
         new = _prelude_call("_r_slice", [_in_context(e["x"])] + parts, posn)
     elif k == "cond":
         e["test"] = _prelude_call("_r_truth", [_in_context(e["test"])], e["test"]["pos"])
@@ -402,56 +474,93 @@ def _in_context(e):
         _in_context(e["else_"])
     elif k == "call":
         fn = e["fn"]
-        plain = len([a for a in e["args"] if a["name"] != None or a["star"] != ""]) == 0
-        if fn["kind"] == "dot":
-            # x.m(args), evaluating x once: [_identity if _is_id(%m) else
-            # %m.m(args) for %m in [x]][0] (a method value from _attr would
-            # need the method in main's method table)
-            for a in e["args"]:
-                _in_context(a["value"])
-            recv = _in_context(fn["x"])
-            fn["x"] = _name("%m", fn["pos"])
-            call = dict(e)
-            test = _prelude_call("_is_id", [_name("%m", posn)], posn)
-            body = {"kind": "cond", "test": test, "then": _name("%prelude._identity", posn), "else_": call, "pos": posn}
-            clause = {"kind": "for", "target": _name("%m", posn), "iter": {"kind": "list", "elems": [recv], "pos": posn}, "pos": posn}
-            comp = {"kind": "comp", "comp": "list", "body": body, "clauses": [clause], "pos": posn}
-            new = {"kind": "index", "x": comp, "i": {"kind": "int", "val": 0, "pos": posn}, "pos": posn, "gen": True}
-        elif fn["kind"] == "name" and CONVERSIONS.get(fn["id"], False) and plain and len(e["args"]) == 1:
-            new = _prelude_call("_r_conv", [_str(fn["id"], posn), _in_context(e["args"][0]["value"])], e["lparen"])
+        plain = len([a for a in e["args"] if type(a["name"]) != "NoneType" or a["star"] != ""]) == 0
+        fk = _kind(fn)
+        if fk == "dot":
+            new = _method_in_context(e, fn, posn)
+        elif fk == "name" and CONVERSIONS.get(_id_of(fn), False) and plain and len(e["args"]) == 1:
+            new = _prelude_call("_r_conv", [_str(_id_of(fn), posn), _in_context(e["args"][0]["value"])], e["lparen"])
         else:
-            if fn["kind"] != "name":
+            if fk != "name":
                 _in_context(fn)
             for a in e["args"]:
                 _in_context(a["value"])
     elif k == "list" or k == "tuple":
-        for x in e["elems"]:
-            _in_context(x)
+        for el in e["elems"]:
+            _in_context(el)
     elif k == "dict":
         for key, val in e["entries"]:
             _in_context(key)
             _in_context(val)
     elif k == "comp":
-        for c in e["clauses"]:
-            if c["kind"] == "for":
-                c["iter"] = _prelude_call("_r_iter", [_in_context(c["iter"])], c["iter"]["pos"])
-            else:
-                c["test"] = _prelude_call("_r_truth", [_in_context(c["test"])], c["test"]["pos"])
+        for cl in e["clauses"]:
+            _clause_in_context(cl)
         if e["comp"] == "dict":
-            _in_context(e["body"][0])
-            _in_context(e["body"][1])
+            _in_context(_sub(e["body"][0]))
+            _in_context(_sub(e["body"][1]))
         else:
-            _in_context(e["body"])
+            _in_context(_sub(e["body"]))
     # names, literals, lambdas (which can't read reactive variables): as is
-    if new != None:
+    if type(new) != "NoneType":
         e.clear()
         e.update(new)
     return e
 
+def _names_set(d):
+    """{name: True} for each key of d, names (str)."""
+    return {_text(n): True for n in d}
+
+def _sub(x):
+    """x, an entry of a node that holds a node: Any to the checker where
+    the parser stores another value there too (a None, a dict
+    comprehension's (key, value))."""
+    if type(x) != "dict":
+        fail("reactive: not a node: " + repr(x))
+    return x
+
+def _method_in_context(e, fn, posn):
+    """x.m(args) (call e, fn its x.m), evaluating x once: [_identity if
+    _is_id(%m) else %m.m(args) for %m in [x]][0] (a method value from
+    _attr would need the method in main's method table)."""
+    if fn["kind"] != "dot":
+        fail("reactive: not a method: " + fn["kind"])
+    for a in e["args"]:
+        _in_context(a["value"])
+    recv = _in_context(fn["x"])
+    fn["x"] = _name("%m", fn["pos"])
+    call = dict(e)
+    test = _prelude_call("_is_id", [_name("%m", posn)], posn)
+    body = {"kind": "cond", "test": test, "then": _name("%prelude._identity", posn), "else_": call, "pos": posn}
+    clause = _for_clause(_name("%m", posn), {"kind": "list", "elems": [recv], "pos": posn}, posn)
+    comp = {"kind": "comp", "comp": "list", "body": body, "clauses": [clause], "pos": posn}
+    return {"kind": "index", "x": comp, "i": {"kind": "int", "val": 0, "pos": posn}, "pos": posn, "gen": True}
+
+def _for_clause(target, it, posn):
+    """A comprehension's clause `for target in it`: a record as the parser
+    makes it (parse_comp_clauses), not a node (its kind is a variable, so
+    that the checker doesn't take it for a for statement's)."""
+    kind = "for"
+    return {"kind": kind, "target": target, "iter": it, "pos": posn}
+
+def _clause_in_context(c):
+    """A comprehension's clause c in the self-reference context: its
+    iterable through _r_iter, its test through _r_truth. (A clause isn't
+    a node of the syntax tree's family, though its kind is "for" or "if":
+    not tested as a node's.)"""
+    k = _text(c["kind"])
+    if _is(k, "for"):
+        it = _sub(c["iter"])
+        c["iter"] = _prelude_call("_r_iter", [_in_context(it)], it["pos"])
+    elif _is(k, "if"):
+        t = _sub(c["test"])
+        c["test"] = _prelude_call("_r_truth", [_in_context(t)], t["pos"])
+    else:
+        fail("reactive: a comprehension clause that is neither for nor if: " + k)
+
 # ---------------------------------------------------------------- AST builders
 
 def _name(n, posn):
-    return {"kind": "name", "id": n, "pos": posn}
+    return {"kind": "name", "id": _text(n), "pos": posn}
 
 def _none(posn):
     """None, generated (not written by the user: "gen")."""
@@ -463,10 +572,10 @@ def _defines(e, name):
     that track where values come from (ext/none.rey)."""
     at = start_of(e)
     e["defines"] = (name, at[0], at[1])
-    if e.get("block", False):
+    if _flag(e, "block"):
         for a in e["args"]:
-            if a["name"] != None:
-                _defines(a["value"], name + "." + a["name"])
+            if type(a["name"]) != "NoneType":
+                _defines(a["value"], name + "." + _text(a["name"]))
 
 def _str(s, posn):
     return {"kind": "string", "val": s, "pos": posn}
@@ -477,11 +586,11 @@ def _guard(v, cond, name, on, main, posn):
     name as it is: with triggers (on), "no event" (_r_skip, for _r_on);
     without, its value so far (_r_kept: on startup, a None that says it
     hasn't been set yet, as a variable with triggers before one fires)."""
-    if cond == None:
+    if type(cond) == "NoneType":
         return v
     where = [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
     other = _prelude_call("_r_skip", where, posn) if on else _prelude_call("_r_kept", [_name(VALUES, posn)] + where, posn)
-    return {"kind": "cond", "then": v, "test": _copy(cond), "else_": other, "pos": posn, "ifpos": cond["pos"], "gen": True}
+    return {"kind": "cond", "then": v, "test": _copied(cond), "else_": other, "pos": posn, "ifpos": cond["pos"], "gen": True}
 
 def _value_ref(n, posn):
     """%reactive["n"]"""
@@ -519,32 +628,54 @@ def _global_checks(stmts, reactive):
     allowed = {}
     lits = {}
     for s in stmts:
-        touched = []
-        if s["kind"] == "assign":
-            ns = []
-            target_names(s["lhs"], ns)
-            touched = ns + _base_names(s["lhs"])
-            for n in ns:
-                if n.startswith("%") or reactive.get(n) != None:
-                    continue
-                if _says_none(s["rhs"]):
-                    allowed[n] = True
-                if n not in names:
-                    names.append(n)
-        elif s["kind"] == "expr" and s["x"].get("kind") == "call" and s["x"]["fn"].get("kind") == "dot":
-            touched = _base_names(s["x"]["fn"]["x"])
-        for n in touched:
+        for n in _global_touched(s, reactive, names, allowed):
             _literal_nones(s, lits.setdefault(n, {}))
     return [(n, lits.get(n, {})) for n in names if not allowed.get(n, False)]
+
+def _global_touched(s, reactive, names, allowed):
+    """For _global_checks: the globals that top-level statement s assigns
+    or changes, noting in names those it assigns, and in allowed those
+    whose assignment says `?? None`."""
+    if s["kind"] == "assign":
+        ns = []
+        target_names(s["lhs"], ns)
+        for n0 in ns:
+            n = _text(n0)
+            if n.startswith("%") or type(reactive.get(n)) != "NoneType":
+                continue
+            if _says_none(s["rhs"]):
+                allowed[n] = True
+            if n not in names:
+                names.append(n)
+        return [_text(n) for n in ns] + _base_names(s["lhs"])
+    if s["kind"] == "expr":
+        return _method_base(s["x"])
+    return []
+
+def _method_base(x):
+    """The globals that call x (a top-level expression) may change: the
+    name at the base of x.m(...), or []."""
+    if x["kind"] != "call":
+        return []
+    fn = x["fn"]
+    if _kind(fn) != "dot":
+        return []
+    return _base_names(_x_of(fn))
+
+def _x_of(t):
+    """The x of t, an index, a dot or a slice (`x[i]`, `x.f`, `x[a:b]`)."""
+    if t["kind"] in ("index", "dot", "slice"):
+        return t["x"]
+    fail("reactive: no x in a node of kind " + t["kind"])
 
 def _base_names(t):
     """The name at the base of t (`g`, `g[k]`, `g.f[k]`), or []."""
     for _ in range(100):
-        k = t.get("kind")
+        k = _kind(t)
         if k == "name":
-            return [t["id"]]
-        if k == "index" or k == "dot" or k == "slice":
-            t = t["x"]
+            return [_id_of(t)]
+        if k in ("index", "dot", "slice"):
+            t = _x_of(t)
             continue
         return []
     return []
@@ -556,9 +687,9 @@ def _says_none(x):
         return len([v for v in x if _says_none(v)]) > 0
     if t != "dict":
         return False
-    if x.get("kind") == "binop" and x.get("op") == "??" and type(x.get("y")) == "dict" and x["y"].get("kind") == "name" and x["y"].get("id") == "None":
+    if _is(x.get("kind"), "binop") and _is(x.get("op"), "??") and _entry_is(x.get("y"), "kind", "name") and _entry_is(x.get("y"), "id", "None"):
         return True
-    return len([v for k, v in x.items() if k != "pos" and _says_none(v)]) > 0
+    return len([v for k, v in x.items() if not _is(k, "pos") and _says_none(v)]) > 0
 
 def _effects(x, cg, mc):
     """Rewrite each call of the builtin write_file in AST x (the main
@@ -571,10 +702,11 @@ def _effects(x, cg, mc):
     if t != "dict":
         return
     for k, v in x.items():
-        if k != "pos":
+        if not _is(k, "pos"):
             _effects(v, cg, mc)
-    if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"]["id"] == "write_file" and cg["is_builtin"](mc, "write_file"):
-        posn = x["fn"]["pos"]
+    fn = x.get("fn")
+    if _is(x.get("kind"), "call") and _entry_is(fn, "kind", "name") and _entry_is(fn, "id", "write_file") and cg["is_builtin"](mc, "write_file"):
+        posn = _pos(fn)
         x["fn"] = _name("%prelude._r_write_file", posn)
         x["args"] = [{"name": None, "star": "", "value": _name(STATE, posn), "pos": posn}] + x["args"]
 
@@ -599,7 +731,64 @@ def _copy(x):
         return tuple([_copy(v) for v in x])  # positions, dict entries
     return x
 
+def _on_of(a):
+    """The triggers of field a (`f on t1, t2: value`), or None."""
+    return a.get("on") if type(a) == "dict" else None
+
+def _marks(a, key):
+    """The list that _field_deps marked field a with under key ("%deps",
+    "%sdeps"), [] if none."""
+    v = a.get(key) if type(a) == "dict" else None
+    return v if type(v) == "list" else []
+
+def _copied(x):
+    """A deep copy of node x (_copy)."""
+    return _sub(_copy(x))
+
 # ---------------------------------------------------------------- hooks
+
+def _top_parts(s):
+    """The expressions of top-level statement s (a reactive definition, an
+    expression or an assignment) that may read a variable."""
+    k = s["kind"]
+    if k == "reactive":
+        return [s.get("cond"), s.get("value")]
+    if k == "expr":
+        return [s["x"]]
+    if k == "assign":
+        return [s["rhs"]]
+    return []
+
+def _triggers(s):
+    """The triggers (on) of statement s, if it's a reactive definition."""
+    if s["kind"] != "reactive":
+        return []
+    on = s.get("on")
+    if type(on) == "NoneType":
+        return []
+    return on
+
+def _note_def(main, mc, s, reactive, redefined, relations):
+    """Note reactive definition s in reactive (name -> its last
+    definition), redefined and relations (see transform)."""
+    if s["kind"] != "reactive":
+        fail("reactive: not a reactive definition: " + s["kind"])
+    name = _text(s["name"])
+    prev = reactive.get(name)
+    if type(prev) != "NoneType":
+        # with --globalreassign, a later definition replaces it
+        # (see "redefinitions" below); it must be of the same kind
+        if not mc["globalreassign"]:
+            _err(main, s["pos"], "reactive variable " + name + " defined twice")
+        if prev.get("relation", False) != s.get("relation", False):
+            what = "a relation" if s.get("relation", False) else "a lone variable (not a relation)"
+            pl, pc = _pos(prev)
+            _err(main, s["pos"], "reactive variable " + name + " can't be redefined as " + what +
+                                 " (defined at " + str(pl) + ":" + str(pc) + ")")
+        redefined[name] = True
+    reactive[name] = s
+    if s.get("relation", False):
+        relations[name] = True
 
 def transform(cg, mc):
     """Check where reactive variables are defined and used, and rewrite the
@@ -608,7 +797,7 @@ def transform(cg, mc):
     # a field of a struct block can't have triggers of its own (a
     # component's `return:` block can: its fields are definitions)
     for s in main["stmts"]:
-        if s["kind"] == "reactive" and s["value"].get("block", False):
+        if s["kind"] == "reactive" and _flag(s["value"], "block"):
             _no_field_on(s["value"], main)
     # components (ext/component.rey): instances expanded, defs removed
     main["stmts"], errors = expand_components(main["stmts"])
@@ -619,8 +808,8 @@ def transform(cg, mc):
             if s["kind"] == "reactive" and mod["id"] != 0:
                 _err(mod, s["pos"], "reactive variables can only be defined in the main file, not in a loaded module")
             r = _nested_reactive([s]) if s["kind"] != "reactive" else None
-            if r != None:
-                _err(mod, r["pos"], "reactive variable " + r["name"] + " must be defined at top level" +
+            if type(r) != "NoneType":
+                _err(mod, r["pos"], "reactive variable " + _text(r["name"]) + " must be defined at top level" +
                                     (" (a def holding reactive definitions and ending with `return <outputs>` is a component, in the main file)" if mod["id"] == 0 else ""))
     stmts = main["stmts"]
     reactive = {}  # name -> its (last) definition
@@ -628,20 +817,7 @@ def transform(cg, mc):
     relations = {}  # name -> True, for relations (`a name:`)
     for s in stmts:
         if s["kind"] == "reactive":
-            prev = reactive.get(s["name"])
-            if prev != None:
-                # with --globalreassign, a later definition replaces it
-                # (see "redefinitions" below); it must be of the same kind
-                if not mc["globalreassign"]:
-                    _err(main, s["pos"], "reactive variable " + s["name"] + " defined twice")
-                if prev.get("relation", False) != s.get("relation", False):
-                    what = "a relation" if s.get("relation", False) else "a lone variable (not a relation)"
-                    _err(main, s["pos"], "reactive variable " + s["name"] + " can't be redefined as " + what +
-                                         " (defined at " + str(prev["pos"][0]) + ":" + str(prev["pos"][1]) + ")")
-                redefined[s["name"]] = True
-            reactive[s["name"]] = s
-            if s.get("relation", False):
-                relations[s["name"]] = True
+            _note_def(main, mc, s, reactive, redefined, relations)
     if not reactive:
         return
     if mc["contagious_none"] == False:
@@ -652,7 +828,7 @@ def transform(cg, mc):
     # given an unhandled None, it fails it (_r_write_file)
     own = {}
     collect_bindings(main["stmts"], own)
-    if own.get("write_file") == None:
+    if type(own.get("write_file")) == "NoneType":
         _effects(main["stmts"], cg, mc)
     # a block's own fields, read without its name: rewritten to x.field
     errors = resolve_fields(stmts, lambda n: cg["is_builtin"](mc, n))
@@ -665,8 +841,8 @@ def transform(cg, mc):
     for s in stmts:
         if s["kind"] == "load":
             for i, (local, _) in enumerate(s["names"]):
-                if local not in bound:
-                    bound[local] = s["namepos"][i]
+                if _text(local) not in bound:
+                    bound[_text(local)] = s["namepos"][i]
     # implicit relations: a name that a relation's definition reads and
     # that nothing defines (no reactive definition, no other top-level
     # binding, no builtin) is a relation too, with no definition of its
@@ -680,47 +856,48 @@ def transform(cg, mc):
         if s["kind"] != "reactive" or not s.get("relation", False):
             continue
         uses = []
-        free_names(s.get("when"), {}, uses)
         free_names(s["value"], {}, uses)
         # only a name whose fields are read (`name.field`) and that isn't
         # called: any other is "undefined" (a misspelling, a missing def)
-        called = {}
-        called_names([s.get("when"), s["value"]], called)
-        dotted = {}
-        dotted_names([s.get("when"), s["value"]], dotted)
+        c0 = {}
+        called_names([s["value"]], c0)
+        called = _names_set(c0)
+        d0 = {}
+        dotted_names([s["value"]], d0)
+        dotted = _names_set(d0)
         for u in uses:
-            n = u["id"]
+            n = _text(u["id"])
             r = reactive.get(n)
-            if r != None and mc["repl"] and r["pos"] > s["pos"] and not r.get("relation", False) and dotted.get(n, False) and not called.get(n, False):
+            if type(r) != "NoneType" and mc["repl"] and r["pos"] > s["pos"] and not r.get("relation", False) and dotted.get(n, False) and not called.get(n, False):
                 # In a REPL session, `request : value` typed after a
                 # relation that made request implicit gives it a new value,
                 # as `request = value` does: the REPL sends it as standard
                 # input when the compiler says so (host/repl_core.mjs).
                 _err(main, r["pos"], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
-            if r != None or n.startswith("%") or called.get(n, False) or not dotted.get(n, False) or n == TRANSACTION:
+            if type(r) != "NoneType" or n.startswith("%") or called.get(n, False) or not dotted.get(n, False) or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: below)
-            if bound.get(n) != None and not (mc["repl"] and bound[n] > s["pos"]):
+            if type(bound.get(n)) != "NoneType" and not (mc["repl"] and bound[n] > s["pos"]):
                 continue
             if cg["is_builtin"](mc, n):
                 continue
-            reactive[n] = {"kind": "reactive", "name": n, "relation": True, "pos": u["pos"], "value": {"args": []}}
+            reactive[n] = _implicit(n, True, u["pos"])
             relations[n] = True
             implicit.append(n)
     # transaction: a lone variable that the runtime gives a value after
     # each event (_r_event), implicit where a definition, a top-level expression (the REPL's) or a top-level
     # assignment (the REPL's `_ = (...)`) reads it and nothing defines it
     txn = None
-    if reactive.get(TRANSACTION) == None and bound.get(TRANSACTION) == None and not cg["is_builtin"](mc, TRANSACTION):
+    if type(reactive.get(TRANSACTION)) == "NoneType" and type(bound.get(TRANSACTION)) == "NoneType" and not cg["is_builtin"](mc, TRANSACTION):
         for s in stmts:
             if s["kind"] not in ("reactive", "expr", "assign"):
                 continue
             uses = []
-            for part in [s.get("when"), s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+            for part in _top_parts(s):
                 free_names(part, {}, uses)
-            uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
+            uses = [u for u in uses if _text(u["id"]) == TRANSACTION] + [tr for tr in _triggers(s) if _text(tr["id"]) == TRANSACTION]
             if uses:
                 txn = uses[0]["pos"]
-                reactive[TRANSACTION] = {"kind": "reactive", "name": TRANSACTION, "relation": False, "pos": txn, "value": {"args": []}}
+                reactive[TRANSACTION] = _implicit(TRANSACTION, False, txn)
                 break
     # each reactive variable has an implicit relation, <name>_error (see
     # _r_reject): a definition with no fields, which is never evaluated (an
@@ -728,11 +905,11 @@ def transform(cg, mc):
     errored = list(reactive)
     for name in errored:
         ename = name + ERRORS
-        if reactive.get(ename) != None:
+        if type(reactive.get(ename)) != "NoneType":
             what = "relation " if relations.get(name, False) else ""
             _err(main, reactive[ename]["pos"], "reactive variable " + ename + " defined twice (" + what + name + " defines it: its errors)")
         r = reactive[name]
-        reactive[ename] = {"kind": "reactive", "name": ename, "relation": True, "pos": r["pos"], "value": {"args": []}}
+        reactive[ename] = _implicit(ename, True, r["pos"])
         relations[ename] = True
     # what dir() at top level lists besides the module's globals (ext/dir.rey):
     # each name is bound once its entry in %reactive is there
@@ -741,13 +918,13 @@ def transform(cg, mc):
     # nothing else may bind a reactive variable at top level
     for n in bound:
         r = reactive.get(n)
-        if r != None:
+        if type(r) != "NoneType":
             if bound[n] < r["pos"]:
                 # bound first: the reactive definition is what's wrong
                 _err(main, r["pos"], "cannot define reactive variable " + n + ": " + n + " is already bound")
             _err(main, bound[n], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
 
-    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": own.get("dir") == None, "repl": mc["repl"]}
+    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": type(own.get("dir")) == "NoneType", "repl": mc["repl"]}
     defined = {}
     first = stmts[0]["pos"]
     out = [
@@ -761,12 +938,12 @@ def transform(cg, mc):
     # implicit relations are there from the start, empty (and so are
     # their relations of errors)
     for name in implicit:
-        posn = reactive[name]["pos"]
+        posn = _pos(reactive[name])
         for i, n in enumerate([name, name + ERRORS]):
             init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (posn[0], posn[1] + i))
             out.append({"kind": "expr", "pos": posn, "x": init})
             defined[n] = True
-    if txn != None:
+    if type(txn) != "NoneType":
         # (a None that says no event has come yet, till the first one)
         args = [_name(VALUES, txn), _name(STATE, txn), _str(main["path"], txn),
                 {"kind": "int", "val": txn[0], "pos": txn}, {"kind": "int", "val": txn[1], "pos": txn}]
@@ -795,37 +972,37 @@ def transform(cg, mc):
         if defined:
             out.append(_input_call(s["pos"][0], s["pos"]))  # a sync point
         thunk = None
-        if k == "reactive" and relations.get(s["name"], False):
+        if k == "reactive" and relations.get(_text(s["name"]), False):
             # a relation (_rel_def, _r_rel)
-            redef = seen_def.get(s["name"], False)
-            seen_def[s["name"]] = True
-            fn, deps = _rel_def(cx, main, defined, s, strict, redefined.get(s["name"], False), redef, nthunks, out)
+            redef = seen_def.get(_text(s["name"]), False)
+            seen_def[_text(s["name"])] = True
+            fn, deps = _rel_def(cx, main, defined, s, strict, redefined.get(_text(s["name"]), False), redef, nthunks, out)
             nthunks += 1  # (its fields' functions are "%r.<n>.<field>")
             required = [d for d in deps if unset.get(d, False)]
-            if fn != None:
+            if type(fn) != "NoneType":
                 # its node: a function the runtime makes (_r_rel_fn), so
                 # that a traceback shows only the field that failed
                 p = s["pos"]
                 entry = {"kind": "tuple", "pos": p, "elems": [
-                    _str(s["name"], p), fn,
+                    _str(_text(s["name"]), p), fn,
                     {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in deps]},
                     {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in required]},
                 ]}
-                if redefined.get(s["name"], False):
+                if redefined.get(_text(s["name"]), False):
                     out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_add_node", [_name(NODES, p), entry], p)})
                 else:
                     out.append({"kind": "expr", "pos": p, "x": _call({"kind": "dot", "x": _name(NODES, p), "name": "append", "pos": p}, [entry], p)})
             redef_value = None
             if redefined:
-                active[s["name"]] = [d for d in deps if d != s["name"]]
-                cyc = _cycle(active, s["name"])
-                if cyc:
-                    _err(main, s["pos"], "reactive variable " + s["name"] + " would depend on itself: " + " -> ".join(cyc) +
+                active[_text(s["name"])] = [d for d in deps if d != _text(s["name"])]
+                cyc = _cycle(active, _text(s["name"]))
+                if type(cyc) != "NoneType":
+                    _err(main, s["pos"], "reactive variable " + _text(s["name"]) + " would depend on itself: " + " -> ".join(cyc) +
                                          " (a redefinition replaces the earlier definition everywhere)")
         elif k == "reactive":
-            if s["value"].get("block", False):
+            if _flag(s["value"], "block"):
                 _no_del(s["value"], main, "a lone variable's block")
-            name = s["name"]
+            name = _text(s["name"])
             posn = s["pos"]
             relation = False  # (relations: _rel_def)
             redef = seen_def.get(name, False)  # a later definition of it (--globalreassign)
@@ -834,56 +1011,55 @@ def transform(cg, mc):
             cdeps = []
             reader = None
             on = s.get("on")  # `name on t1, t2: ...`: its triggers
-            if on != None:
+            if type(on) != "NoneType":
                 if relation:
                     _err(main, posn, "a relation can't have triggers (on): only a lone reactive variable")
                 if redefined.get(name, False):
                     _err(main, posn, "reactive variable " + name + " has triggers (on): it can't be redefined")
                 for tr in on:
-                    if tr["id"] == name:
+                    if _text(tr["id"]) == name:
                         _err(main, tr["pos"], "reactive variable " + name + " can't be its own trigger")
-                    elif cx["reactive"].get(tr["id"]) == None:
-                        _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + ")")
-                    elif not defined.get(tr["id"], False):
-                        _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
+                    elif type(cx["reactive"].get(_text(tr["id"]))) == "NoneType":
+                        _err(main, tr["pos"], _text(tr["id"]) + " is not a reactive variable (a trigger of " + name + ")")
+                    elif not defined.get(_text(tr["id"]), False):
+                        _err(main, tr["pos"], "reactive variable " + _text(tr["id"]) + " used before its definition")
             spread = s.get("spread")  # `name : *list`: a split
-            if spread != None:
+            if type(spread) != "NoneType":
                 if redefined.get(name, False):
                     _err(main, posn, "reactive variable " + name + " is a split (name : *list): it can't be redefined")
-            if s["value"].get("block", False):
+            if _flag(s["value"], "block"):
                 _field_order(main, s["value"], name)  # (before reads are rewritten)
-            if s["value"].get("block", False) and on == None:
+            if _flag(s["value"], "block") and type(on) == "NoneType":
                 _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
-            merged = None if relation or cond != None or on != None or spread != None else _merge_operands(s["value"], name, cx["reactive"], relations)
-            lone_block = not relation and s["value"].get("block", False)
+            merged = None if relation or type(cond) != "NoneType" or type(on) != "NoneType" or type(spread) != "NoneType" else _merge_operands(s["value"], name, cx["reactive"], relations)
+            lone_block = not relation and _flag(s["value"], "block")
             deps, has_self = _top_uses(cx, defined, s["value"], name, reader = reader,
-                                       triggers = {tr["id"]: True for tr in on} if on != None else None, so_far = lone_block,
-                                       first_none = s.get("start", False))
+                                       triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None, so_far = lone_block)
             # (a lone block reading itself: computed field by field, _so_far)
             so_far = lone_block and has_self
             # its condition (`name if c: ...`, `name on t if c: ...`): an
             # update in which it doesn't hold leaves name as it is (_guard)
             cond = s.get("cond")
-            if cond != None:
+            if type(cond) != "NoneType":
                 if redefined.get(name, False):
                     _err(main, s["ifpos"], "reactive variable " + name + " has a condition (if): it can't be redefined")
                 cdeps, cself = _top_uses(cx, defined, cond, name, reader = reader,
-                                         triggers = {tr["id"]: True for tr in on} if on != None else None)
+                                         triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None)
                 cdeps = [d for d in cdeps if d not in deps]
                 if cself:
                     _in_context(cond)
-                if on == None:
+                if type(on) == "NoneType":
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_guarded", [_name(STATE, posn), _str(name, posn)], posn)})
-            if on != None:
-                deps = deps + [tr["id"] for tr in on if tr["id"] not in deps]
-            if merged != None:
+            if type(on) != "NoneType":
+                deps = deps + [_text(tr["id"]) for tr in on if _text(tr["id"]) not in deps]
+            if type(merged) != "NoneType":
                 # `x : a ?? b`: a merge of events (_r_merge)
                 p = s["value"]["pos"]
                 names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in merged]}
                 s["value"] = _prelude_call("_r_merge", [_name(VALUES, p), _name(STATE, p), _str(name, p), names], p)
             if has_self:
                 _in_context(s["value"])
-            if spread != None:
+            if type(spread) != "NoneType":
                 # `name : *list`: each element an event of name, in an update
                 # of its own after this one (_r_spread); name itself doesn't
                 # change in this update, and is computed as a definition
@@ -891,25 +1067,25 @@ def transform(cg, mc):
                 if not [d for d in deps if d != name]:
                     _err(main, spread, "a split (" + name + " : *list) must read a reactive variable: it splits what an update brings")
                 s["value"] = _prelude_call("_r_spread", [_name(VALUES, spread), _name(STATE, spread), _str(name, spread), s["value"]], spread)
-                if on == None:
+                if type(on) == "NoneType":
                     on = [{"id": d, "pos": posn} for d in deps if d != name]
             deps = cdeps + [d for d in deps if d not in cdeps]
             # a struct block that reads no reactive variable is the
             # constructor of the values standard input gives it (_r_ctor):
             # its fields, in order, and their values as defaults
             ctor = None
-            if not deps and not has_self and cond == None and s["value"].get("block", False):
-                ctor = [_shape(s["value"], posn), _copy(s["value"])]
-            if ctor != None or redefined.get(name, False):
-                cargs = [_name(STATE, posn), _str(name, posn)] + (ctor if ctor != None else [_none(posn), _none(posn)])
+            if not deps and not has_self and type(cond) == "NoneType" and _flag(s["value"], "block"):
+                ctor = [_shape(s["value"], posn), _copied(s["value"])]
+            if type(ctor) != "NoneType" or redefined.get(name, False):
+                cargs = [_name(STATE, posn), _str(name, posn)] + (ctor if type(ctor) != "NoneType" else [_none(posn), _none(posn)])
                 out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
             # the triggering change's id: for a relation, which member it
             # adds or replaces; for a lone struct read from relations, its id
             from_rel = len([d for d in deps if relations.get(d, False)]) > 0
             implicit = s.get("implicit_id", False)
-            if not implicit and not relation and s["value"].get("block", False):
-                for a in s["value"]["args"]:
-                    if a["name"] == "id" and not a.get("idfield", False):
+            if not implicit and not relation and _flag(s["value"], "block"):
+                for a in _struct_block(s["value"])["args"]:
+                    if _text(a["name"]) == "id" and not _flag(a, "idfield"):
                         _err(main, a["pos"], "the key of " + name + " is an id field: write `id id: ...`")
             keyed = relation or (from_rel and implicit)
             if implicit:
@@ -919,7 +1095,7 @@ def transform(cg, mc):
                     idv = _prelude_call("_r_lone_id", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)], posn)
                 else:
                     idv = _next_id(name, posn)
-                s["value"]["args"].append({"name": "id", "star": "", "value": idv, "pos": posn})
+                _struct_block(s["value"])["args"].append({"name": "id", "star": "", "value": idv, "pos": posn})
             defined[name] = True
             _defines(s["value"], name)
             # computed only once what it reads is set
@@ -929,9 +1105,9 @@ def transform(cg, mc):
             if redefined.get(name, False):
                 # its kind, field shapes and condition are this definition's
                 # (_r_apply, _r_reject)
-                block = s["value"].get("block", False)
+                block = _flag(s["value"], "block")
                 args = [_name(STATE, posn), _str(name, posn), _shape(s["value"], posn) if relation else _none(posn),
-                        _name("True" if cond != None else "False", posn),
+                        _name("True" if type(cond) != "NoneType" else "False", posn),
                         _shape(s["value"], posn) if block else {"kind": "tuple", "pos": posn, "elems": []},
                         _nullable_tuple(s["value"], posn)]
                 out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_meta", args, posn)})
@@ -942,7 +1118,7 @@ def transform(cg, mc):
                 # it starts empty (its definition is evaluated only on updates)
                 # (and so does its implicit relation of errors)
                 for i, n in enumerate([name, name + ERRORS]):
-                    init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (s["colon"][0], s["colon"][1] + i))
+                    init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (_at(s["colon"])[0], _at(s["colon"])[1] + i))
                     out.append({"kind": "expr", "pos": posn, "x": init})
                 defined[name + ERRORS] = True
             else:
@@ -951,31 +1127,21 @@ def transform(cg, mc):
                     init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(name + ERRORS, posn)], posn)
                     out.append({"kind": "expr", "pos": posn, "x": init})
                     defined[name + ERRORS] = True
-                if on != None:
+                if type(on) != "NoneType":
                     # not computed on startup (nothing has fired): it is
                     # a None that says so, until a trigger fires (_r_on)
-                    trig = {"kind": "tuple", "pos": posn, "elems": [_str(tr["id"], posn) for tr in on]}
+                    trig = {"kind": "tuple", "pos": posn, "elems": [_str(_text(tr["id"]), posn) for tr in on]}
                     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), trig], posn)})
                     unfired = _prelude_call("_r_unfired", [_str(name, posn), _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
                     out.append(_assign(_value_ref(name, posn), unfired, s["colon"]))
-                    if s.get("start", False):
-                        # (a `return on t:` block's: computed when the
-                        # instance is made, on startup, too)
-                        v = _copy(s["value"])
-                        if so_far:
-                            v = _so_far(v, name)
-                        v = _prelude_call("_r_on", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), v], posn)
-                        v = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), v,
-                                                      _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
-                        out.append(_assign(_value_ref(name, posn), v, s["colon"]))
-            if relation or on != None:
+            if relation or type(on) != "NoneType":
                 pass
             else:
                 if keyed:
                     out.append(_tid_stmt(name, deps, False, posn))
-                value = _so_far(_copy(s["value"]), name) if so_far else s["value"]
-                if cond != None:
-                    value = _guard(value, _copy(cond), name, False, main, posn)
+                value = _sub(_so_far(_copied(s["value"]), name) if so_far else s["value"])
+                if type(cond) != "NoneType":
+                    value = _guard(value, _copied(cond), name, False, main, posn)
                 # (an unhandled None on startup makes it fail: _r_init)
                 value = _prelude_call("_r_init", [_name(STATE, posn), _str(name, posn), value,
                                                   _str(main["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}], posn)
@@ -986,11 +1152,11 @@ def transform(cg, mc):
             if redefined:
                 active[name] = [d for d in deps if d != name]
                 cyc = _cycle(active, name)
-                if cyc:
+                if type(cyc) != "NoneType":
                     _err(main, posn, "reactive variable " + name + " would depend on itself: " + " -> ".join(cyc) +
                                      " (a redefinition replaces the earlier definition everywhere)")
-            if on != None:
-                v = _copy(s["value"])
+            if type(on) != "NoneType":
+                v = _copied(s["value"])
                 if so_far:
                     v = _so_far(v, name)
                 v = _guard(v, cond, name, True, main, posn)
@@ -1000,7 +1166,7 @@ def transform(cg, mc):
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
             elif deps or relation:
-                v = _partial(_copy(s["value"]), name, relation)
+                v = _partial(_copied(s["value"]), name, relation)
                 if so_far:
                     v = _so_far(v, name)
                 v = _guard(v, cond, name, False, main, posn)
@@ -1027,15 +1193,15 @@ def transform(cg, mc):
             if cx["uses"]:
                 u = cx["uses"][0]
                 if cx["repl"]:
-                    _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
-                                         "(name : expr), recomputed when it changes, or an expression (" + u["id"] +
-                                         ", print(" + u["id"] + ")): what this sets would not follow its changes")
+                    _err(main, u["pos"], "reactive variable " + _text(u["id"]) + " can only be read in a reactive definition " +
+                                         "(name : expr), recomputed when it changes, or an expression (" + _text(u["id"]) +
+                                         ", print(" + _text(u["id"]) + ")): what this sets would not follow its changes")
                 else:
-                    _err(main, u["pos"], "reactive variable " + u["id"] + " can only be read in a reactive definition " +
+                    _err(main, u["pos"], "reactive variable " + _text(u["id"]) + " can only be read in a reactive definition " +
                                          "(name : expr), recomputed when it changes; the top level runs once, at startup " +
                                          "(to see what each update changes, run the program with --changes)")
             out.append(s)
-        if thunk != None:
+        if type(thunk) != "NoneType":
             body, label = thunk
             p = s["pos"]
             fname = "%r." + str(nthunks)
@@ -1047,21 +1213,21 @@ def transform(cg, mc):
                 {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in deps]},
                 {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in required]},
             ]}
-            if redefined.get(s.get("name"), False) and k == "reactive":
+            if redefined.get(_text(s.get("name")), False) and k == "reactive":
                 # (replacing an earlier definition's node)
                 out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_add_node", [_name(NODES, p), entry], p)})
             else:
                 out.append({"kind": "expr", "pos": p, "x": _call({"kind": "dot", "x": _name(NODES, p), "name": "append", "pos": p}, [entry], p)})
-            if k == "reactive" and redef_value != None:
+            if k == "reactive" and type(redef_value) != "NoneType":
                 # x's new value, as a change of x: what reads it is recomputed
-                args = [_name(VALUES, p), _name(NODES, p), _name(STATE, p), _str(s["name"], p), redef_value]
+                args = [_name(VALUES, p), _name(NODES, p), _name(STATE, p), _str(_text(s["name"]), p), redef_value]
                 out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_redefine", args, s["colon"])})
-        elif k == "reactive" and redef_value != None:
+        elif k == "reactive" and type(redef_value) != "NoneType":
             # a redefinition that reads no reactive variable: x is now a
             # source, which nothing recomputes (its earlier node goes)
             p = s["pos"]
-            out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_drop_node", [_name(NODES, p), _str(s["name"], p)], p)})
-            args = [_name(VALUES, p), _name(NODES, p), _name(STATE, p), _str(s["name"], p), redef_value]
+            out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_drop_node", [_name(NODES, p), _str(_text(s["name"]), p)], p)})
+            args = [_name(VALUES, p), _name(NODES, p), _name(STATE, p), _str(_text(s["name"]), p), redef_value]
             out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_redefine", args, s["colon"])})
     p = stmts[-1]["pos"]
     # its globals: a None from an error left in one makes startup fail
@@ -1093,10 +1259,10 @@ def _no_field_on(block, main):
     """No field of struct block `block` (nested ones included) has
     triggers of its own (`f on t: ...`)."""
     for a in block.get("args", []):
-        if a.get("on") != None:
+        if type(a.get("on")) != "NoneType":
             _err(main, a["pos"], "a field of a struct block can't have triggers (on): give them to the definition " +
                                  "(`x on t:`, `a name on t:`), or make the field a definition of a component (`return on t:`)")
-        if a["value"].get("block", False):
+        if _flag(a["value"], "block"):
             _no_field_on(a["value"], main)
 
 def _no_del(block, main, where):
@@ -1104,16 +1270,16 @@ def _no_del(block, main, where):
     for a in block.get("args", []):
         if a["name"] == "del":
             _err(main, a["pos"], "del (whether to delete the member) is a field of a relation's block only, not of " + where)
-        if a["value"].get("block", False):
+        if _flag(a["value"], "block"):
             _no_del(a["value"], main, "a nested block")
 
 def _no_new(block, main):
     """A relation's field new (whether a member may be made) is a plain
     one of its block: not in a nested block, nor with triggers."""
     for a in block.get("args", []):
-        if a["name"] == "new" and a.get("on") != None:
+        if a["name"] == "new" and type(a.get("on")) != "NoneType":
             _err(main, a["pos"], "new (whether a member may be made) can't have triggers (on)")
-        if a["value"].get("block", False):
+        if _flag(a["value"], "block"):
             if a["name"] == "new":
                 _err(main, a["pos"], "new (whether a member may be made) is a bool, not a nested block")
 
@@ -1132,14 +1298,21 @@ def _self_fields(e, name):
             continue
         if t != "dict":
             continue
-        if x.get("kind") == "dot" and type(x.get("x")) == "dict" and x["x"].get("kind") == "name" and x["x"]["id"] == name:
-            if x["name"] not in out:
-                out.append(x["name"])
+        if _kind(x) == "dot" and _name_of(x.get("x")) == name:
+            if _text(x["name"]) not in out:
+                out.append(_text(x["name"]))
             continue
-        if x.get("kind") == "name" and x.get("id") == name and not x.get("iter", False):
+        if _kind(x) == "name" and _is(x.get("id"), name) and not _flag(x, "iter"):
             return None
-        todo.extend([v for k, v in x.items() if k != "pos"])
+        todo.extend([v for k, v in x.items() if not _is(k, "pos")])
     return out
+
+def _struct_block(v):
+    """v, a relation's value: a struct block, a call node (the parser's,
+    or component.rey's instance)."""
+    if v["kind"] != "call":
+        fail("reactive: a relation's value that isn't a call: " + v["kind"])
+    return v
 
 def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     """Compile relation s: appends to out its (empty) start (not for a
@@ -1147,87 +1320,90 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     (and one for cond), "%r.<n>.<field>"; returns its node's function,
     `_r_rel_fn(...)` (None if it reads no reactive variable: its members
     come from standard input), and what it reads."""
-    name = s["name"]
+    name = _text(s["name"])
     posn = s["pos"]
+    value = _struct_block(s["value"])
     relations = cx["relations"]
     head = s.get("on")
-    if head != None:
+    if type(head) != "NoneType":
         for tr in head:
-            if tr["id"] == name:
+            if _text(tr["id"]) == name:
                 _err(main, tr["pos"], "relation " + name + " can't be its own trigger")
-            elif cx["reactive"].get(tr["id"]) == None:
-                _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + ")")
-            elif not defined.get(tr["id"], False):
-                _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
-    lone_head = {tr["id"]: True for tr in head if not relations.get(tr["id"], False)} if head != None else {}
+            elif type(cx["reactive"].get(_text(tr["id"]))) == "NoneType":
+                _err(main, tr["pos"], _text(tr["id"]) + " is not a reactive variable (a trigger of " + name + ")")
+            elif not defined.get(_text(tr["id"]), False):
+                _err(main, tr["pos"], "reactive variable " + _text(tr["id"]) + " used before its definition")
+    lone_head = {_text(tr["id"]): True for tr in head if not relations.get(_text(tr["id"]), False)} if type(head) != "NoneType" else {}
     key = "id"
     # id fields (`id f: value`): matched to an event's field f (outside
     # the relation, its key id is name + "_id"), and unique among the
     # members (_r_key, _r_member, _r_unique); the key, id, is one always
     idf = []
-    for a in s["value"]["args"]:
-        if a.get("idfield", False) and a["name"] != key and a["name"] not in idf:
-            idf.append(a["name"])
-        if a["name"] == key and not a.get("idfield", False) and not s.get("implicit_id", False):
+    for a in value["args"]:
+        an = _text(a["name"])  # ("" for a positional argument)
+        if _flag(a, "idfield") and an != key and an not in idf:
+            idf.append(an)
+        if an == key and not _flag(a, "idfield") and not s.get("implicit_id", False):
             _err(main, a["pos"], "the key of " + name + " is an id field: write `id id: ...`")
-        if a["name"] == "new" and a.get("idfield", False):
+        if an == "new" and _flag(a, "idfield"):
             _err(main, a["pos"], "new (whether a member may be made) can't be an id field")
-    _no_new(s["value"], main)
+    _no_new(value, main)
     # fields computed in dependency order (_field_order); a field that
     # reads another relation (keyed by the member's id fields: _r_member)
     # after the id fields
     extra = {}
     if idf:
-        for a in s["value"]["args"]:
-            if a["name"] == None or a["name"] in idf or a["name"] == key:
+        for a in value["args"]:
+            an = _text(a["name"])
+            if type(a["name"]) == "NoneType" or an in idf or an == key:
                 continue
             fu = []
             free_names(a["value"], {}, fu)
-            if [u for u in fu if u["id"] != name and relations.get(u["id"], False)]:
-                extra[a["name"]] = list(idf)
-    _field_order(main, s["value"], name, extra)
-    _field_deps(s["value"], name, cx["reactive"])  # (nested blocks' partial updates, before reads are rewritten)
-    _defines(s["value"], name)  # (where values come from: ext/none.rey)
+            if [u for u in fu if _text(u["id"]) != name and relations.get(_text(u["id"]), False)]:
+                extra[an] = list(idf)
+    _field_order(main, value, name, extra)
+    _field_deps(value, name, cx["reactive"])  # (nested blocks' partial updates, before reads are rewritten)
+    _defines(value, name)  # (where values come from: ext/none.rey)
     fname = "%r." + str(nthunks)
     fields = []
     any_self = False
     reads = []  # what the block's plain fields read
     others = []  # what else is read: fields' triggers, del
-    for a in _in_order(s["value"]):
-        f = a["name"]
+    for a in _in_order(value):
+        f = _text(a["name"])
         trig = a.get("on")
         tmap = dict(lone_head)
-        if trig != None:
-            if head == None:
+        if type(trig) != "NoneType":
+            if type(head) == "NoneType":
                 _err(main, a["pos"], "only a field of a relation with triggers (a name on t:) can have triggers (on)")
             for tr in trig:
-                if tr["id"] == name:
+                if _text(tr["id"]) == name:
                     _err(main, tr["pos"], "relation " + name + " can't be a trigger of its own field " + f)
-                elif cx["reactive"].get(tr["id"]) == None:
-                    _err(main, tr["pos"], tr["id"] + " is not a reactive variable (a trigger of " + name + "." + f + ")")
-                elif not defined.get(tr["id"], False):
-                    _err(main, tr["pos"], "reactive variable " + tr["id"] + " used before its definition")
-                tmap[tr["id"]] = True
-        v = a["value"]
+                elif type(cx["reactive"].get(_text(tr["id"]))) == "NoneType":
+                    _err(main, tr["pos"], _text(tr["id"]) + " is not a reactive variable (a trigger of " + name + "." + f + ")")
+                elif not defined.get(_text(tr["id"]), False):
+                    _err(main, tr["pos"], "reactive variable " + _text(tr["id"]) + " used before its definition")
+                tmap[_text(tr["id"])] = True
+        v = _sub(a["value"])
         sdeps = _self_fields(v, name)
-        if sdeps != None:
+        if type(sdeps) != "NoneType":
             sdeps = [g for g in sdeps if g != f]
-        fdeps, fself = _top_uses(cx, defined, v, name, reader = name, triggers = tmap if tmap else None, forward = trig != None)
+        fdeps, fself = _top_uses(cx, defined, v, name, reader = name, triggers = tmap if tmap else None, forward = type(trig) != "NoneType")
         if fself:
             any_self = True
             _in_context(v)
-        if v.get("block", False):
+        if _flag(v, "block"):
             p = v["pos"]
             prev = _prelude_call("_r_sub", [_prelude_call("_r_rel_self", [_name(VALUES, p), _name(STATE, p), _str(name, p)], p), _str(f, p)], p)
             _partial(v, name, True, prev)
         fdeps = [d for d in fdeps if d != name]
-        own = [tr["id"] for tr in trig] if trig != None else fdeps
-        if v.get("block", False):
+        own = [_text(tr["id"]) for tr in trig] if type(trig) != "NoneType" else fdeps
+        if _flag(v, "block"):
             _no_del(v, main, "a nested block")
         for d in own:
-            if f == "new" and trig == None:
+            if f == "new" and type(trig) == "NoneType":
                 continue  # (what new reads is only read: it neither makes nor recomputes members)
-            if trig != None:
+            if type(trig) != "NoneType":
                 if d not in others:
                     others.append(d)
             elif d not in reads:
@@ -1239,21 +1415,21 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             _str(f, p),
             _name(fname + "." + f, p),
             {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in own]},
-            {"kind": "tuple", "pos": p, "elems": [_str(tr["id"], p) for tr in trig]} if trig != None else _none(p),
-            {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if sdeps != None else _none(p),
-            _name("True" if a.get("start", False) else "False", p),
+            {"kind": "tuple", "pos": p, "elems": [_str(_text(tr["id"]), p) for tr in trig]} if type(trig) != "NoneType" else _none(p),
+            {"kind": "tuple", "pos": p, "elems": [_str(g, p) for g in sdeps]} if type(sdeps) != "NoneType" else _none(p),
+            _name("False", p),
         ]})
     # the condition (`a name if c:`, `a name on t if c:`): which events
     # update the relation (_r_rel); what it reads is only read
     cond = s.get("cond")
     cfn = None
-    if cond != None:
+    if type(cond) != "NoneType":
         cpos = cond["pos"]
         uses = []
         free_names(cond, {}, uses)
         for u in uses:
-            if u["id"] != name and cx["reactive"].get(u["id"]) != None and not defined.get(u["id"], False):
-                _err(main, u["pos"], "reactive variable " + u["id"] + " used before its definition")
+            if _text(u["id"]) != name and type(cx["reactive"].get(_text(u["id"]))) != "NoneType" and not defined.get(_text(u["id"]), False):
+                _err(main, u["pos"], "reactive variable " + _text(u["id"]) + " used before its definition")
         _, cself = _top_uses(cx, defined, cond, name, reader = name, triggers = dict(lone_head) if lone_head else None, forward = False)
         if cself:
             _in_context(cond)
@@ -1261,11 +1437,11 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         out.append({"kind": "def", "name": fn, "params": [], "pos": cpos, "display": "<toplevel>",
                     "body": [{"kind": "return", "value": cond, "pos": cpos}]})
         cfn = _name(fn, cpos)
-    triggers = [tr["id"] for tr in head] if head != None else reads
+    triggers = [_text(tr["id"]) for tr in head] if type(head) != "NoneType" else reads
     # (with `on`, what plain fields read besides the triggers is read when
     # a trigger fires, as in a lone `x on t:`; it doesn't recompute the
     # members: only what fields with triggers, del and conditions read does)
-    others = [d for d in (others if head != None else reads + others) if d not in triggers and d != name]
+    others = [d for d in (others if type(head) != "NoneType" else reads + others) if d not in triggers and d != name]
     deps = []
     for d in triggers + others:
         if d not in deps:
@@ -1274,27 +1450,27 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     defined[name + ERRORS] = True
     if redefined:
         # its field shapes are this definition's (_r_reject)
-        args = [_name(STATE, posn), _str(name, posn), _shape(s["value"], posn), _name("False", posn),
-                _shape(s["value"], posn), _nullable_tuple(s["value"], posn)]
+        args = [_name(STATE, posn), _str(name, posn), _shape(value, posn), _name("False", posn),
+                _shape(value, posn), _nullable_tuple(value, posn)]
         out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_meta", args, posn)})
     if not redef:
         # it starts empty (its definition is evaluated only on updates)
         # (and so does its implicit relation of errors)
         for i, n in enumerate([name, name + ERRORS]):
-            init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (s["colon"][0], s["colon"][1] + i))
+            init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(n, posn)], (_at(s["colon"])[0], _at(s["colon"])[1] + i))
             out.append({"kind": "expr", "pos": posn, "x": init})
     if not deps:
         # a block that reads no reactive variable: the constructor of the
         # members standard input gives it (_r_ctor)
         if not any_self:
-            cargs = [_name(STATE, posn), _str(name, posn), _shape(s["value"], posn), _copy(s["value"])]
+            cargs = [_name(STATE, posn), _str(name, posn), _shape(value, posn), _copied(value)]
             out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_ctor", cargs, posn)})
         return None, deps
     tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in xs]}
     call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(triggers), tup(others),
                                        {"kind": "tuple", "pos": posn, "elems": fields},
-                                       _name("True" if head != None else "False", posn), tup(deps),
-                                       cfn if cfn != None else _none(posn)], posn)
+                                       _name("True" if type(head) != "NoneType" else "False", posn), tup(deps),
+                                       cfn if type(cfn) != "NoneType" else _none(posn)], posn)
     return call, deps
 
 # ---- partial updates: in an update, a struct block's field that reads
@@ -1312,24 +1488,24 @@ def _field_deps(block, self, reactive, top = True):
     And in the block itself (top), each field with the block's other
     fields that it reads ("%sdeps": `self.f`, or f by name), which are
     computed before it (_field_order)."""
-    names = [a["name"] for a in block["args"] if a["name"] != None]
+    names = [a["name"] for a in block["args"] if type(a["name"]) != "NoneType"]
     for a in block["args"]:
-        if a["name"] == None or (top and a["name"] == "id"):
+        if type(a["name"]) == "NoneType" or (top and _is(a["name"], "id")):
             continue
         v = a["value"]
         if top:
             sd = []
             _fields_read(v, self, [n for n in names if n != a["name"]], sd)
             a["%sdeps"] = sd
-        if v.get("block", False):
+        if _flag(v, "block"):
             _field_deps(v, self, reactive, False)
             continue
         uses = []
         free_names(v, {}, uses)
         deps = []
         for u in uses:
-            n = u["id"]
-            if n != self and reactive.get(n) != None and n not in deps:
+            n = _text(u["id"])
+            if n != self and type(reactive.get(n)) != "NoneType" and n not in deps:
                 deps.append(n)
         a["%deps"] = deps
 
@@ -1337,10 +1513,10 @@ def _fields_read(x, self, fields, out):
     """Append to out the names in fields that AST x reads as self.f."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == self and x["name"] in fields and x["name"] not in out:
-            out.append(x["name"])
+        if _kind(x) == "dot" and _name_of(x.get("x")) == self and _text(x["name"]) in fields and _text(x["name"]) not in out:
+            out.append(_text(x["name"]))
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _fields_read(v, self, fields, out)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -1363,8 +1539,10 @@ def _field_order(main, block, self, extra = {}):
     reads = {}
     where = {}
     for a in block["args"]:
-        f = a["name"]
-        if f == None or f in reads:
+        if type(a["name"]) == "NoneType":
+            continue
+        f = _text(a["name"])
+        if f in reads:
             continue
         names.append(f)
         r = _self_fields(a["value"], self) or []
@@ -1373,8 +1551,8 @@ def _field_order(main, block, self, extra = {}):
     for f in names:
         reads[f] = [g for g in reads[f] if g in reads]
     for a in block["args"]:
-        f = a["name"]
-        if f != None and a.get("on") != None:
+        if type(a["name"]) != "NoneType" and type(_on_of(a)) != "NoneType":
+            f = _text(a["name"])
             # (its forward references: those fields come after it)
             later = names[names.index(f) + 1:]
             for g in [g for g in reads[f] if g in later]:
@@ -1389,7 +1567,7 @@ def _field_order(main, block, self, extra = {}):
             if not done.get(f, False) and not [g for g in reads[f] if not done.get(g, False)]:
                 pick = f
                 break
-        if pick == None:
+        if type(pick) == "NoneType":
             # a cycle: from a field left, follow what it reads until one repeats
             f = [f for f in names if not done.get(f, False)][0]
             path = [f]
@@ -1411,11 +1589,11 @@ def _in_order(block):
     """block's args in the order its fields are computed (_field_order):
     any unnamed ones first, fields not ordered (the implicit id) last."""
     order = block.get("%order")
-    if order == None:
+    if type(order) == "NoneType":
         return block["args"]
     idx = {f: i for i, f in enumerate(order)}
     n = len(order)
-    return sorted(block["args"], key = lambda a: -1 if a["name"] == None else idx.get(a["name"], n))
+    return sorted(block["args"], key = lambda a: -1 if type(a["name"]) == "NoneType" else idx.get(a["name"], n))
 
 def _so_far(block, name):
     """block, a lone struct block that reads itself, computed field by
@@ -1426,12 +1604,12 @@ def _so_far(block, name):
     implicit one added already): one computed before the start would
     read what the last computation left."""
     posn = block["pos"]
-    names = [a["name"] for a in block["args"] if a["name"] != None]
+    names = [a["name"] for a in block["args"] if type(a["name"]) != "NoneType"]
     tup = {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in names]}
     block["args"] = _in_order(block)  # (keyword arguments: the struct is the same)
     first = True
     for a in block["args"]:
-        if a["name"] == None:
+        if type(a["name"]) == "NoneType":
             continue
         p = a["value"]["pos"]
         st = _name(STATE, p)
@@ -1447,32 +1625,32 @@ def _partial(block, name, relation, prev = None):
     becoming `value if _r_fresh(%rstate, prev, field, deps) else
     _r_sub(prev, field)`; prev: the previous value (for a relation, the member being
     replaced), or for a nested block, its field of that."""
-    if not block.get("block", False):
+    if not _flag(block, "block"):
         return block
     posn = block["pos"]
-    top = prev == None
-    if prev == None:
+    top = type(prev) == "NoneType"
+    if type(prev) == "NoneType":
         if relation:
             prev = _prelude_call("_r_rel_self", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)], posn)
         else:
             prev = _prelude_call("_r_self", [_name(VALUES, posn), _str(name, posn)], posn)
     for a in block["args"]:
-        if a["name"] == None or (top and a["name"] == "id"):
+        if type(a["name"]) == "NoneType" or (top and _is(a["name"], "id")):
             continue
         v = a["value"]
         p = v["pos"]
-        if v.get("block", False):
-            _partial(v, name, relation, _prelude_call("_r_sub", [_copy(prev), _str(a["name"], p)], p))
+        if _flag(v, "block"):
+            _partial(v, name, relation, _prelude_call("_r_sub", [_copied(prev), _str(a["name"], p)], p))
             continue
-        if not a.get("%deps"):
+        if not _marks(a, "%deps"):
             continue  # (none: always recomputed)
-        names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in a["%deps"]]}
-        test = _prelude_call("_r_fresh", [_name(STATE, p), _copy(prev), _str(a["name"], p), names], p)
-        if a.get("%sdeps") and not relation:
+        names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in _marks(a, "%deps")]}
+        test = _prelude_call("_r_fresh", [_name(STATE, p), _copied(prev), _str(a["name"], p), names], p)
+        if _marks(a, "%sdeps") and not relation:
             # (or a field of the block before it that it reads changed)
-            sdeps = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in a["%sdeps"]]}
-            test = _prelude_call("_r_fresh_self", [test, _name(STATE, p), _copy(prev), _str(name, p), sdeps], p)
-        old = _prelude_call("_r_sub", [_copy(prev), _str(a["name"], p)], p)
+            sdeps = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in _marks(a, "%sdeps")]}
+            test = _prelude_call("_r_fresh_self", [test, _name(STATE, p), _copied(prev), _str(name, p), sdeps], p)
+        old = _prelude_call("_r_sub", [_copied(prev), _str(a["name"], p)], p)
         a["value"] = {"kind": "cond", "test": test, "then": v, "else_": old, "pos": p}
     return block
 
@@ -1505,25 +1683,24 @@ def _marked_none(e):
     """Does definition (or field) e allow None: is it `... ?? None`, or
     None itself? (With contagious None, any other one that is None makes
     its update fail as a whole: _r_bad.)"""
-    if e["kind"] == "binop" and e["op"] == "??":
-        e = e["y"]
-    return e["kind"] == "name" and e["id"] == "None"
+    x = e["y"] if e["kind"] == "binop" and e["op"] == "??" else e
+    return _name_of(x) == "None"
 
 def _nullable(value, prefix, out):
     """Append to out the paths ("" for the value itself, "f" for a field
     of a struct block, "f.g" in a nested one) of value, a definition, that
     may be None (_marked_none)."""
-    if not value.get("block", False):
+    if not _flag(value, "block"):
         if _marked_none(value):
             out.append(prefix)
         return
     for a in value["args"]:
-        if a["name"] != None:
-            _nullable(a["value"], prefix + "." + a["name"] if prefix else a["name"], out)
+        if type(a["name"]) != "NoneType":
+            _nullable(a["value"], prefix + "." + _text(a["name"]) if prefix else _text(a["name"]), out)
 
 def _nullable_tuple(value, posn):
     out = []
-    if value.get("kind") != None:
+    if type(value.get("kind")) != "NoneType":
         _nullable(value, "", out)
         if _none_inside(value):
             out.append("*")
@@ -1534,10 +1711,17 @@ def _shape(block, posn):
     field's own block: () unless it is a nested one)."""
     elems = []
     for a in block["args"]:
-        if a["name"] != None:
-            sub = _shape(a["value"], posn) if a["value"].get("block", False) else {"kind": "tuple", "pos": posn, "elems": []}
+        if type(a["name"]) != "NoneType":
+            sub = _shape(a["value"], posn) if _flag(a["value"], "block") else {"kind": "tuple", "pos": posn, "elems": []}
             elems.append({"kind": "tuple", "pos": posn, "elems": [_str(a["name"], posn), sub]})
     return {"kind": "tuple", "pos": posn, "elems": elems}
+
+def _implicit(name, relation, posn):
+    """The definition of an implicit reactive variable (a relation that a
+    definition's reads make, transaction, a relation of errors): one with
+    no fields, an empty struct block."""
+    block = {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": [], "pos": posn, "lparen": posn, "block": True}
+    return {"kind": "reactive", "name": name, "relation": relation, "pos": posn, "value": block}
 
 def _needed(stmts, implicit):
     """{implicit relation: the fields its members must have}: those the
@@ -1548,8 +1732,8 @@ def _needed(stmts, implicit):
         fields = {}
         for s in stmts:
             if s["kind"] == "reactive" and s.get("relation", False):
-                read_fields([s.get("when"), s["value"]], n, fields)
-        out[n] = sorted([f for f, guarded in fields.items() if not guarded])
+                read_fields([s["value"]], n, fields)
+        out[n] = sorted([_text(f) for f, guarded in fields.items() if not guarded])
     return out
 
 def _none_inside(x):
@@ -1560,11 +1744,11 @@ def _none_inside(x):
         return len([v for v in x if _none_inside(v)]) > 0
     if t != "dict":
         return False
-    if x.get("kind") == "name" and x.get("id") == "None":
+    if _name_of(x) == "None":
         return True
-    if x.get("kind") == "binop" and x.get("op") == "??" and type(x.get("y")) == "dict" and x["y"].get("kind") == "name" and x["y"].get("id") == "None":
+    if _kind(x) == "binop" and _is(x.get("op"), "??") and _name_of(x.get("y")) == "None":
         return _none_inside(x["x"])
-    return len([v for k, v in x.items() if k != "pos" and _none_inside(v)]) > 0
+    return len([v for k, v in x.items() if not _is(k, "pos") and _none_inside(v)]) > 0
 
 def _literal_nones(x, out):
     """Add to out "line:col" for each None written in AST x (not in a
@@ -1576,13 +1760,13 @@ def _literal_nones(x, out):
         return
     if t != "dict":
         return
-    if x.get("kind") == "name" and x.get("id") == "None" and type(x.get("pos")) == "tuple":
+    if _name_of(x) == "None" and type(x.get("pos")) == "tuple":
         out[str(x["pos"][0]) + ":" + str(x["pos"][1])] = True
         return
-    if x.get("kind") == "lambda":
+    if _kind(x) == "lambda":
         return
     for k, v in x.items():
-        if k != "pos":
+        if not _is(k, "pos"):
             _literal_nones(v, out)
 
 def _state_dict(reactive, relations, whens, need, posn, path):
@@ -1607,13 +1791,13 @@ def _state_dict(reactive, relations, whens, need, posn, path):
             p = (posn[0], posn[1] + i)
             v = reactive[n]["value"]
             if what == "shape":
-                x = _shape(v, p) if v.get("block", False) or v.get("kind") == None else {"kind": "tuple", "pos": p, "elems": []}
+                x = _shape(v, p) if _flag(v, "block") or type(v.get("kind")) == "NoneType" else {"kind": "tuple", "pos": p, "elems": []}
             elif what == "nullable":
                 x = _nullable_tuple(v, p)
             elif what == "idfields":
                 fs = []
                 for a in v.get("args", []):
-                    if a.get("idfield", False) and a["name"] not in fs:
+                    if _flag(a, "idfield") and a["name"] not in fs:
                         fs.append(a["name"])
                 x = {"kind": "tuple", "pos": p, "elems": [_str(f, p) for f in fs]}
             elif what == "literals":
@@ -1627,7 +1811,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
     entries = [
         (_str("lineno", posn), {"kind": "int", "val": 0, "pos": posn}),
         (_str("relations", posn), table(relations, "shape")),
-        (_str("whens", posn), table(whens, None)),
+        (_str("whens", posn), table(whens, "")),
         (_str("shapes", posn), table(reactive, "shape")),
         (_str("nullable", posn), table(reactive, "nullable")),
         (_str("literals", posn), table(reactive, "literals")),
@@ -1644,7 +1828,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("hid", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("over", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
-        (_str("idfields", posn), table([n for n in relations if [a for a in reactive[n]["value"].get("args", []) if a.get("idfield", False)]], "idfields")),
+        (_str("idfields", posn), table([n for n in relations if [a for a in reactive[n]["value"].get("args", []) if _flag(a, "idfield")]], "idfields")),
         (_str("removed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
@@ -1669,9 +1853,9 @@ def _mentions(x, name):
     """Does AST x have a name node for name?"""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "name" and x.get("id") == name:
+        if _kind(x) == "name" and _is(x.get("id"), name):
             return True
-        return any([_mentions(v, name) for k, v in x.items() if k != "pos"])
+        return any([_mentions(v, name) for k, v in x.items() if not _is(k, "pos")])
     if t == "list" or t == "tuple":
         return any([_mentions(v, name) for v in x])
     return False
@@ -1691,20 +1875,32 @@ def _dir_of_relations(cx, e):
         if t == "list" or t == "tuple":
             todo.extend(x)
             continue
-        if t != "dict" or x.get("kind") == "lambda":
+        if t != "dict" or _kind(x) == "lambda":
             continue
-        if x.get("kind") == "call" and not x.get("gen", False):
-            fn, args = x["fn"], x["args"]
-            if (fn["kind"] == "name" and fn["id"] == "dir" and len(args) == 1 and args[0]["name"] == None and
-                args[0]["star"] == "" and args[0]["value"]["kind"] == "name" and cx["relations"].get(args[0]["value"]["id"], False)):
-                x["fn"] = _name("%prelude._r_dir", fn["pos"])
-        todo.extend([v for k, v in x.items() if k != "pos"])
+        if _kind(x) == "call" and not _flag(x, "gen"):
+            n = _dir_of(x)
+            if n != "" and cx["relations"].get(n, False):
+                x["fn"] = _name("%prelude._r_dir", _pos(x["fn"]))
+        todo.extend([v for k, v in x.items() if not _is(k, "pos")])
+
+def _dir_of(x):
+    """The name that call x passes to dir, `dir(name)` (one positional
+    argument, a name), else ""."""
+    if _name_of(x.get("fn")) != "dir":
+        return ""
+    args = x.get("args")
+    if type(args) != "list" or len(args) != 1:
+        return ""
+    a = args[0]
+    if type(a) != "dict" or type(a.get("name")) != "NoneType" or not _is(a.get("star"), ""):
+        return ""
+    return _name_of(a.get("value"))
 
 def _call(fn, args, posn):
     # (each argument gets its own column: codegen used to tell a call's
     # arguments apart by position)
-    args = [{"name": None, "star": "", "value": a, "pos": (posn[0], posn[1] + i)} for i, a in enumerate(args)]
-    return {"kind": "call", "fn": fn, "args": args, "pos": posn, "lparen": posn}
+    cargs = [{"name": None, "star": "", "value": _sub(a), "pos": (posn[0], posn[1] + i)} for i, a in enumerate(args)]
+    return {"kind": "call", "fn": fn, "args": cargs, "pos": posn, "lparen": posn}
 
 def _input_call(before, posn):
     """_reactive_input(%reactive, %nodes, %rstate, before) as a

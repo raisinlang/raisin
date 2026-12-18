@@ -860,16 +860,41 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   str would not take). An Any stored into an entry still makes it Any
   (_any_to_soft), as does a None then a node (the parser's return
   value, a slice's parts): those are left as they are.
-- Two casts so far (none.rey's _entry) and no declaration. The gate:
+- compiler/ext/reactive.rey 475 to 0, and compiler/extensions.rey with
+  it (checked with every extension it loads), after the checker fix
+  above (before it, a def's body was Any here, from component.rey).
+  None tests written as type(x) == "NoneType"; names, which the parser
+  gives as tokens' values (Any), read through _text; the generic
+  walkers over the syntax tree (_mentions, _none_inside,
+  _literal_nones, _fields_read, _dir_of_relations, _merge_operands)
+  compare through _is, _kind, _name_of and _flag, or test a node's kind
+  first; a relation's value is read through _struct_block (a call:
+  the parser's struct block or component.rey's instance), a copy of a
+  node through _copied (_copy, then a dict), the marks _field_deps
+  leaves through _marks, a field's triggers through _on_of, and
+  extensions.rey's hooks' results through type(code) == "NoneType".
+  The implicit definitions (a relation that reads make, transaction,
+  a relation of errors) now have an empty struct block as their value,
+  not a dict with no kind (the shapes and tables they give are the
+  same). Two casts, in _at (as none.rey's): a position's line and
+  column, ints from the parser's tokens. What the checker found, all
+  dead code that the parser no longer reaches: the reads of a
+  definition's "when" (the parser rejects `when` now: a relation's
+  member is deleted by a `del:` field) and of "start" (set by the
+  `return on t:` blocks that component.rey now rejects), whose branches
+  never ran; they are gone. In none.rey, checked with reactive.rey's
+  nodes: range's bounds and a prelude call's operator are read through
+  _int_arg, _unsigned and _val_of (an argument's value there may be
+  Any: component.rey's copies store one).
+- Four casts so far (none.rey's _entry, reactive.rey's _at) and no
+  declaration. The gate:
   tests/typecheck_all.sh checks each check of raisin's own code is
   ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
   records counts only for test programs.
-- What remains: compiler/ext/reactive.rey 475 (extensions.rey has none
-  of its own now), codegen 923 (419 its own; it loads the
-  extensions, so it reaches 0 only after them), and
-  typecheck/* (about 4,500). serve's 153 are now 125, all its own
-  (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
-  field_template's and reflect's.
+- What remains: codegen 393 (391 its own, one dir.rey's from codegen's
+  scope tables, one reported in <builtins>), and typecheck/*
+  (about 4,500). serve, as last counted (at none.rey's step), 125, all
+  its own (serve.rey 115, grpc.rey 9, main.rey 1).
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):

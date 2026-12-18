@@ -124,41 +124,41 @@ def ext_prelude(mc):
 def ext_direct_call(cg, mc, fc, e, kind, w):
     for hook in DIRECT_CALL:
         code = hook(cg, mc, fc, e, kind, w)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None
 
 def ext_dynamic_call(cg, mc, fc, callee, e):
     for hook in DYNAMIC_CALL:
         code = hook(cg, mc, fc, callee, e)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None
 
 def ext_expr(cg, mc, fc, e):
     for hook in EXPR:
         code = hook(cg, mc, fc, e)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None
 
 def ext_cond(cg, mc, fc, e):
     for hook in COND:
         code = hook(cg, mc, fc, e)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None
 
 def ext_assign(cg, mc, fc, t, value, posn):
     for hook in ASSIGN:
         code = hook(cg, mc, fc, t, value, posn)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None
 
 def ext_stmt(cg, mc, fc, s):
     for hook in STMT:
         code = hook(cg, mc, fc, s)
-        if code != None:
+        if type(code) != "NoneType":
             return code
     return None

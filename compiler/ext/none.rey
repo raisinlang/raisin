@@ -202,6 +202,31 @@ COMPARE = {"==": True, "!=": True, "<": True, ">": True, "<=": True, ">=": True,
 def _active(mc):
     return _ext_on(mc, "none") and not mc["mod"].get("prelude", False)
 
+def _int_arg(a):
+    """Is argument a an int literal (or a negated one), positional: one of
+    range's that keeps codegen's counted loop?"""
+    v = _unsigned(_node_of(a["value"]))
+    return _entry_is(v, "kind", "int") and type(a["name"]) == "NoneType" and a["star"] == ""
+
+def _node_of(x):
+    """x, an entry of a node that holds a node."""
+    if type(x) != "dict":
+        fail("none: not a node: " + repr(x))
+    return x
+
+def _unsigned(v):
+    """Node v without a minus sign in front (`-1`: `1`)."""
+    if v["kind"] == "unop" and v["op"] == "-":
+        return v["x"]
+    return v
+
+def _entry_is(x, key, want):
+    """Is x, any value, a dict whose entry key is the string want?"""
+    if type(x) != "dict":
+        return False
+    v = x.get(key)
+    return type(v) == "string" and v == want
+
 def _flag(x, key):
     """Is x, any value, a dict whose entry key is True? (As "gen", which
     compiler/ext/reactive.rey gives the nodes it makes.)"""
@@ -299,10 +324,7 @@ def _mark_iter(e, kind):
     if e["kind"] == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] == "range":
         lit = True
         for a in e["args"]:
-            v = a["value"]
-            if v["kind"] == "unop" and v["op"] == "-":
-                v = v["x"]
-            if v["kind"] != "int" or type(a["name"]) != "NoneType" or a["star"] != "":
+            if not _int_arg(a):
                 lit = False
         if lit:
             return
@@ -941,7 +963,7 @@ def _reactive_op(cg, mc, fc, e, name):
     if type(idxs) == "NoneType":
         return None
     args = e["args"]
-    op = args[0]["value"].get("val", "")  # (a string node: the builtin's name, or the operator)
+    op = _val_of(args[0]["value"])  # (a string node: the builtin's name, or the operator)
     if name == "_r_conv" and _tolerant(op, args[1], 0):
         idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
     strict = name == "_r_binop" and COMPARE.get(op, False)
@@ -967,6 +989,13 @@ def _reactive_op(cg, mc, fc, e, name):
     # (_r_truth: the conditional, and, or or around it says it spread)
     spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), _op_pos(e))
     return seq(seq_of(setup), _first_none(temps, code, spread))
+
+def _val_of(e):
+    """The text of e if it is a string node, else "" (the first argument
+    of a prelude call that stands for an operation: the builtin's name,
+    or the operator, where it is one)."""
+    v = e.get("val", "") if type(e) == "dict" else ""
+    return v if type(v) == "string" else ""
 
 def _string_val(e):
     """The text of string node e (the operator or field name that
