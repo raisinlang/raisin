@@ -2514,6 +2514,7 @@ def dict_field(st, d, name, level, ctx, value = None):
         t = soft_from(st, tail["level"], value, ctx)
     else:
         t = soft_var(st, tail["level"])
+        t["read"] = True  # (read, not stored to: _settle_opt_flows)
         vt = resolve(d["args"][1])
         if vt["k"] != "var" and not is_con(vt, "Any") and len([it for it in items if it["k"] == "f"]) == 0:
             bind(st, t, vt, ctx)  # (a dict used as a map, read by a key written out)
@@ -2557,6 +2558,10 @@ def view_add(st, vt, t, ctx):
         return
     if not ground(t):
         t = _copy_flows(st, t, sv["level"], {}, ctx)
+    else:
+        # (what t stands for, not its way there: an entry of another
+        # record, a soft variable, that a values' Any mustn't reach)
+        t = resolve(t)
     unify(st, vt, t, ctx)
 
 def _copy_flows(st, t, level, memo, ctx):
@@ -2752,6 +2757,7 @@ def generalize(st, t, level, ctx):
     default_pending(st, level)
     _merge_flows(st, t, level)
     _settle_opt_flows(st, t, level)
+    _own_softs(t, level)
     _generalize(st, resolve(t), level, ctx)
     return t
 
@@ -2810,7 +2816,7 @@ def _settle_opt_flows(st, t, level):
         if not flows:
             continue
         v["preds"] = [p for p in v["preds"] if not p.get("pass", False)]
-        if not v["preds"] and v.get("param", False):  # (a def's parameter itself, not a part of one)
+        if not v["preds"] and (v.get("param", False) or v.get("read", False)):  # (a def's parameter itself, or an entry read of one, not a part of one's type)
             bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
             flows = flows[1:]
         for p in flows:
@@ -2889,6 +2895,51 @@ def _generalize(st, t, level, ctx):
                 _generalize(st, it, level, ctx)
     elif k == "lab":
         _generalize(st, resolve_label(t["label"]), level, ctx)
+
+def _own_softs(t, level):
+    """Mark the soft variables of what a def returns that the def made (a
+    dict's entry, known: "own") and that no parameter's type reaches, so
+    that each use of the def gets its own (_inst_soft): one use that makes
+    it Any mustn't make the def's Any too, nor its other uses'. (An entry
+    a parameter's type reaches is the caller's: shared.)"""
+    t = resolve(t)
+    if t["k"] != "fn":
+        return
+    params = {}
+    for p in t["params"]:
+        _softs(p["type"], level, params, {})
+    mine = {}
+    _softs(t["ret"], level, mine, {})
+    for vid, v in mine.items():
+        if vid not in params:
+            v["own"] = True
+
+def _softs(t, level, out, seen):
+    """The soft variables (of a def deeper than level) on t's way and in
+    its parts, by id, into out."""
+    for _ in range(1 << 30):
+        if t["k"] != "var" or t["ref"] == None:
+            break
+        if t["id"] in seen:
+            return  # (its parts are counted)
+        seen[t["id"]] = True
+        if t.get("soft", False) and t["level"] != GENERIC and t["level"] > level:
+            out[t["id"]] = t
+        t = t["ref"]
+    k = t["k"]
+    if k == "var" or (k == "con" and not t["args"]):
+        return
+    if k == "con":
+        for a in t["args"]:
+            _softs(a, level, out, seen)
+    elif k == "fn":
+        for p in t["params"]:
+            _softs(p["type"], level, out, seen)
+        _softs(t["ret"], level, out, seen)
+    elif k == "rec":
+        for it in flatten(t["row"]):
+            if it["k"] == "f":
+                _softs(it["type"], level, out, seen)
 
 def has_generic(t):
     return _has_generic(resolve(t))
@@ -2990,7 +3041,11 @@ def _inst_soft(st, t, level, memo):
         return _inst(st, resolve(t), level, memo)
     r = resolve(t)
     if not _has_generic(r):
-        return t
+        if not sv.get("own", False):
+            return t
+        out = soft_var(st, level)
+        out["ref"] = r
+        return out
     out = soft_var(st, level)
     out["ref"] = _inst(st, r, level, memo)
     return out

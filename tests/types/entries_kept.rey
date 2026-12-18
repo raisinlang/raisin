@@ -1,0 +1,34 @@
+# Entries a def's use mustn't change: an entry copied into a dict whose
+# entries differ keeps its type (not the values' Any); a def's own entry,
+# made Any by one use, stays what the def put there for the def and its
+# other uses; and an entry of a parameter read and passed only where None
+# is fine may be None, as a parameter would.
+
+def copied():
+    r = {"path": ["a"], "line": 1}
+    x = {"path": r["path"], "item": 1}
+    return r["path"][0] + str(x["item"])
+
+def made():
+    return {"value": None, "name": "n"}
+
+def filled():
+    n = made()
+    n["value"] = 3
+    return n
+
+def unfilled():
+    return made()
+
+def either(a, b):
+    if type(a) == "NoneType" or type(b) == "NoneType":
+        return None
+    return a + [x for x in b if x not in a]
+
+def both(r, s):
+    return {"options": either(r["options"], s["options"])}
+
+def uses():
+    return both({"options": None}, {"options": ["a"]}), both({"options": ["b"]}, {"options": ["a"]})
+
+print(copied(), filled(), unfilled(), uses())
