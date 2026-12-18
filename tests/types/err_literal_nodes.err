@@ -1,0 +1,4 @@
+tests/types/err_literal_nodes.rey:25:17: error: a node of kind "name" has no entry 'gn'
+   25 |         return e["gn"]
+      |                 ^
+1 type error in tests/types/err_literal_nodes.rey
