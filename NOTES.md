@@ -785,13 +785,17 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   _str; the lists of a comprehension's clauses, a lambda's parameters
   and a target's elements, through _list; the generic walkers compare
   through _is and _flag.
+- lib/wasm.rey 7 to 0: three None tests written as type(x) ==
+  "NoneType", one of them `as_name or field` (as_name: a str or None),
+  now `field if type(as_name) == "NoneType" or as_name == "" else
+  as_name`.
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
 - What remains: compiler/ext/* (dir 14, none 222,
   reactive 405, extensions.rey 6), codegen 551, and lib/runtime.rey
-  2371, lib/builtins.rey 1625, lib/dsl.rey 36, lib/wasm.rey 7 (which
+  2371, lib/builtins.rey 1625, lib/dsl.rey 36 (which
   codegen and the extensions load, so they need 0 first), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were

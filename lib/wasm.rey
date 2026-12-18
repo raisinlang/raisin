@@ -379,7 +379,7 @@ def import_func(m, module, field, params, results, as_name = None):
     """Declare an imported function. Imports must precede defined functions."""
     if m["funcs"]:
         fail("import_func(%r): imports must be declared before functions" % field)
-    fname = as_name or field
+    fname = field if type(as_name) == "NoneType" or as_name == "" else as_name
     _declare(m, fname)
     m["imports"].append({
         "name": fname,
@@ -400,7 +400,7 @@ def add_func(m, fname, params, results, body, locals = [], export = "", typ = No
                     call_ref of that type); default: structural func type
     """
     _declare(m, fname)
-    tidx = func_type(m, [t for _, t in params], results) if typ == None else _type_ref(m, typ, fname)
+    tidx = func_type(m, [t for _, t in params], results) if type(typ) == "NoneType" else _type_ref(m, typ, fname)
     m["funcs"].append({
         "name": fname,
         "params": params,
@@ -565,7 +565,7 @@ def _encode_instrs(m, ctx, instrs):
             elif kind == "field":
                 tname = a
                 fields = m["fields"].get(tname)
-                if fields == None or x not in fields:
+                if type(fields) == "NoneType" or x not in fields:
                     fail("%s: %s: type %r has no field %r" % (what, op, tname, x))
                 out.extend(uleb(fields[x]))
             elif kind == "data":
