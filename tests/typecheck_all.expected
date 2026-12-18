@@ -1180,6 +1180,7 @@ tests/types/mutation.rey: ok
 tests/types/narrow_none_param.rey: ok
 tests/types/narrow_type.rey: ok
 tests/types/narrow_type_local.rey: ok
+tests/types/narrow_type_loop.rey: ok
 tests/types/none_type_test.rey: ok
 tests/types/numeric_params.rey: ok
 tests/types/optional.rey: ok

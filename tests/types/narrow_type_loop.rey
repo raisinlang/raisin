@@ -1,0 +1,18 @@
+# A variable told apart from None by a type test, then reused as a loop
+# variable: the loop's elements aren't taken to be maybe None. Only a
+# loop variable tested in the loop's own body makes them so (`for p in
+# parts: if type(p) != "NoneType": ...`).
+def required(names):
+    msgs = {"a": {"required": False, "subs": []}, "b": {"required": True, "subs": []}}
+    for n in names:
+        m = msgs.get(n)
+        if type(m) != "NoneType":
+            m["subs"].append(n)
+    count = 0
+    for m in msgs.values():
+        if m["required"]:
+            count += 1
+    return count
+
+def run():
+    return required(["a", "c"])

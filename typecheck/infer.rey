@@ -2442,10 +2442,15 @@ def _infer_stmt(st, fc, s):
             _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
         tb = fc["scope"]["vars"].get(s["target"]["id"]) if s["target"]["kind"] == "name" else None
+        tested = {}
         if tb != None and tb["kind"] == "var" and tb.get("tested", False) and is_con(resolve(tb["type"]), "opt"):
+            _type_tested(s["body"], tested)
+        if s["target"]["kind"] == "name" and s["target"]["id"] in tested:
             # (a loop variable told apart from None only, `for p in parts:
             # if type(p) != "NoneType": ...`: the elements may be None, as
-            # with `p != None`; not only the variable)
+            # with `p != None`; not only the variable. Not when it is the
+            # variable that is tested, elsewhere: `m = d.get(k)`, `if
+            # type(m) != "NoneType": ...`, then `for m in d.values():`)
             elem = tb["type"]
         add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
         saved = fc["narrow"]
