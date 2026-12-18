@@ -252,7 +252,7 @@ def binop_err(m, a, sym, b):
 
 def obj_op(n, x, a = None, b = None):
     """Code calling the prelude's dispatcher for operation n on $Obj x."""
-    return call("rt_obj_op", i32(n), x, null("eq") if a == None else a, null("eq") if b == None else b)
+    return call("rt_obj_op", i32(n), x, null("eq") if type(a) == "NoneType" else a, null("eq") if type(b) == "NoneType" else b)
 
 def _mix32(h):
     """h = murmur3-style finalizer of h (i32 local)."""
@@ -717,9 +717,9 @@ def _ints(m):
 
     def rest(sym, fop = None, setop = None):
         out = []
-        if fop != None:
+        if type(fop) != "NoneType":
             out.append(if_(and_(either_float(), eqz(or_(is_("Obj", A), is_("Obj", B)))), ret(call(fop, A, B))))
-        if setop != None:
+        if type(setop) != "NoneType":
             out.append(if_(both("Set", A, B), ret(call(setop, as_("Set", A), as_("Set", B)))))
         out.append(binop_err(m, A, sym, B))
         return seq_of(out)
@@ -1581,7 +1581,7 @@ def _floats(m):
             set("x", call("rt_f64", get("a"))),
             set("y", call("rt_f64", get("b"))),
         ]
-        if zero_msg != None:
+        if type(zero_msg) != "NoneType":
             body.append(if_(op("f64.eq", y, fc(0)), fail_(m, zero_msg)))
         body.append(call("rt_float", code))
         add_func(m, name, [("a", V), ("b", V)], [V], seq_of(body), locals = [("x", F64), ("y", F64), ("z", F64)])

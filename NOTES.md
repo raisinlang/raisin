@@ -800,13 +800,15 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   what lib/runtime.rey and lib/builtins.rey showed: with them, runtime
   goes from 2371 to 11 and builtins from 1625 to 2 of its own (the rest
   of builtins' are runtime's).
+- lib/runtime.rey 11 to 0: four None tests written as type(x) ==
+  "NoneType".
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
 - What remains: compiler/ext/* (dir 8, none 99,
   reactive 354, extensions.rey 6: fewer with lib/dsl.rey at 0), codegen 551 (411 its own now),
-  and lib/runtime.rey 11, lib/builtins.rey 2 (which
+  and lib/builtins.rey 2 (which
   codegen and the extensions load, so they need 0 first), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
