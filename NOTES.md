@@ -789,13 +789,24 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   "NoneType", one of them `as_name or field` (as_name: a str or None),
   now `field if type(as_name) == "NoneType" or as_name == "" else
   as_name`.
+- lib/dsl.rey 36 to 0, after a checker fix in a commit of its own:
+  the elements of a collection that a loop asks only whether they are
+  None take None, as a parameter asked only that does (a *parts
+  parameter's, and a list's that a loop variable told apart from None
+  only goes over: seq and seq_of, where None is no code;
+  tests/types/star_none.rey). The rest: five None tests written as type(x) ==
+  "NoneType" (I's lookup of an instruction made once, Ib's result, seq
+  and seq_of's parts, if_'s else_). Its None tests were the most of
+  what lib/runtime.rey and lib/builtins.rey showed: with them, runtime
+  goes from 2371 to 11 and builtins from 1625 to 2 of its own (the rest
+  of builtins' are runtime's).
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
-- What remains: compiler/ext/* (dir 14, none 222,
-  reactive 405, extensions.rey 6), codegen 551, and lib/runtime.rey
-  2371, lib/builtins.rey 1625, lib/dsl.rey 36 (which
+- What remains: compiler/ext/* (dir 8, none 99,
+  reactive 354, extensions.rey 6: fewer with lib/dsl.rey at 0), codegen 551 (411 its own now),
+  and lib/runtime.rey 11, lib/builtins.rey 2 (which
   codegen and the extensions load, so they need 0 first), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were

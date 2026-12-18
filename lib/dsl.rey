@@ -34,7 +34,7 @@ def I(op, a = "", b = ""):
     I("local.get", "x"), I("struct.get", "Str", "b")."""
     if a == "":
         f = _PLAIN.get(op)
-        if f != None:
+        if type(f) != "NoneType":
             return f
     return _ins((op, a, b, 0, NO_TYPE, NO_TYPE))
 
@@ -52,7 +52,7 @@ def Im(op, a, n):
 def Ib(op, result, label = ""):
     """A block instruction (block, loop, if, try): its result type (None:
     none) and label ("": none)."""
-    return _ins((op, label, "", 0, NO_TYPE if result == None else result, NO_TYPE))
+    return _ins((op, label, "", 0, NO_TYPE if type(result) == "NoneType" else result, NO_TYPE))
 
 def Iref(op, t):
     """ref.test or ref.cast of reference type t."""
@@ -66,7 +66,7 @@ def seq(*parts):
     """Fragments one after another; None among them is no code."""
     def emit(out):
         for p in parts:
-            if p != None:
+            if type(p) != "NoneType":
                 p(out)
     return emit
 
@@ -75,7 +75,7 @@ def seq_of(parts):
     it is no code."""
     def emit(out):
         for p in parts:
-            if p != None:
+            if type(p) != "NoneType":
                 p(out)
     return emit
 
@@ -131,7 +131,7 @@ def inc(x, n = 1):
 # ---- control flow
 
 def if_(cond, then, else_ = None, result = None, label = ""):
-    if else_ == None:
+    if type(else_) == "NoneType":
         return seq(cond, Ib("if", result, label), then, I("end"))
     return seq(cond, Ib("if", result, label), then, I("else"), else_, I("end"))
 
