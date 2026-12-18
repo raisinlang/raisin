@@ -18,6 +18,8 @@
 #
 # Module-level names (globals, top-level defs, builtins) are never captured.
 
+load("parser.rey", "node")  # (for the types only: the syntax tree's nodes)
+
 def target_names(t, out):
     """Names bound by assignment target t, appended to out."""
     k = t["kind"]
@@ -111,14 +113,30 @@ def free_names(e, bound, out):
         for x in (e["body"] if e["comp"] == "dict" else [e["body"]]):
             free_names(x, inner, out)
 
+def _is(a, want):
+    """Is a, any value (a field of an AST node, None included), the
+    string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    """Is x, any value, an AST node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
 def called_names(x, out):
     """out[name] = True for every name that AST x calls (`name(...)`)."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "call" and x["fn"]["kind"] == "name":
+        if _kind_is(x, "call") and _kind_is(x["fn"], "name"):
             out[x["fn"]["id"]] = True
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 called_names(v, out)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -129,10 +147,10 @@ def dotted_names(x, out):
     (`name.field`)."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "dot" and x["x"]["kind"] == "name":
+        if _kind_is(x, "dot") and _kind_is(x["x"], "name"):
             out[x["x"]["id"]] = True
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 dotted_names(v, out)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -170,24 +188,34 @@ def resolve_fields(stmts, is_builtin):
             what[s["name"] + "_error"] = "a reactive variable (" + s["name"] + "'s errors)"
     errors = []
     for s in stmts:
-        if s["kind"] == "reactive" and s["value"].get("block", False):
+        if s["kind"] == "reactive" and _flag(s["value"], "block"):
             _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
             # (and in a relation's condition, `a x on t if f == t.f:`, a
             # name that is a field of its block is x.f, the member's)
             if type(s.get("cond")) != "NoneType":
-                top = {a["name"]: ([s["name"], a["name"]], a["value"].get("block", False))
-                       for a in s["value"]["args"] if type(a["name"]) != "NoneType" and a["name"] not in ("del", "new")}
+                top = {}
+                for a in _block_args(s["value"]):
+                    name = a["name"]
+                    if type(name) == "string" and name not in ("del", "new"):
+                        top[name] = ([s["name"], name], _flag(a["value"], "block"))
                 _fields_expr(s["cond"], [top], what, is_builtin, True, errors)
     return errors
 
+def _block_args(v):
+    """The arguments of a struct block (a call node: parse_struct_block)."""
+    if v["kind"] != "call":
+        fail("resolve: a struct block that isn't a call: " + v["kind"])
+    return v["args"]
+
 def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
     here = {}
-    for a in v["args"]:
+    args = _block_args(v)
+    for a in args:
         if type(a["name"]) != "NoneType" and a["name"] != "del" and not (relation and a["name"] == "new" and len(path) == 1):
-            here[a["name"]] = (path + [a["name"]], a["value"].get("block", False))
+            here[a["name"]] = (path + [a["name"]], _flag(a["value"], "block"))
     scopes = [here] + scopes
-    for a in v["args"]:
-        if a["value"].get("block", False):
+    for a in args:
+        if _flag(a["value"], "block"):
             _fields_block(a["value"], path + [a["name"]], scopes, what, is_builtin, relation, errors)
         else:
             _fields_expr(a["value"], scopes, what, is_builtin, relation, errors)
@@ -197,13 +225,14 @@ def _mark_dot_bases(x, on):
     (the x of `x.attr`) with "%dotbase"."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "dot" and x["x"].get("kind") == "name":
+        b = x.get("x")
+        if _kind_is(x, "dot") and type(b) == "dict" and _kind_is(b, "name"):
             if on:
-                x["x"]["%dotbase"] = True
-            elif "%dotbase" in x["x"]:
-                x["x"].pop("%dotbase")
+                b["%dotbase"] = True
+            elif "%dotbase" in b:
+                b.pop("%dotbase")
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _mark_dot_bases(v, on)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -225,7 +254,7 @@ def _fields_expr(e, scopes, what, is_builtin, relation, errors):
         target, is_block = found
         if type(what.get(n)) != "NoneType" or is_builtin(n):
             continue  # (it means that)
-        if u.get("%dotbase", False) and relation and not is_block:
+        if _flag(u, "%dotbase") and relation and not is_block:
             continue  # (f.attr: may be an implicit relation f)
         x = {"kind": "name", "id": target[0], "pos": u["pos"]}
         for f in target[1:]:
@@ -241,14 +270,14 @@ def read_fields(x, name, out, guarded = False):
     the fields its members must have, and those they may lack.)"""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name:
+        if _kind_is(x, "dot") and _kind_is(x["x"], "name") and _is(x["x"]["id"], name):
             out[x["name"]] = out.get(x["name"], True) and guarded
-        if x.get("kind") == "binop" and x.get("op") == "??":
+        if _kind_is(x, "binop") and _is(x.get("op"), "??"):
             read_fields(x["x"], name, out, True)
             read_fields(x["y"], name, out, guarded)
             return
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 read_fields(v, name, out, guarded)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -408,7 +437,13 @@ def walk_stmt(s, sc):
         if sc["kind"] == "module":
             bind_top(sc, s["name"], s.get("namepos", s["pos"]), "global")
             see(sc, s["name"])
-        walk_function(s, sc, s["params"], s["body"], False)
+        fs = walk_function(sc, s["params"])
+        bound = {}
+        collect_bindings(s["body"], bound)
+        for name in bound:
+            bind(fs, name, False)
+        walk_stmts(s["body"], fs)
+        s["scope"] = fs
     elif k == "load":
         if sc["kind"] == "module":
             for i, (local, _) in enumerate(s["names"]):
@@ -560,7 +595,9 @@ def walk_target(t, sc):
     elif k == "dot":
         walk_expr(t["x"], sc)
 
-def walk_function(node, sc, params, body, is_lambda):
+def walk_function(sc, params):
+    """The scope of a def or a lambda with these params, in scope sc, with
+    the params bound (the caller binds and walks the body)."""
     for p in params:
         if type(p["default"]) != "NoneType":
             walk_expr(p["default"], sc)  # defaults evaluate in the enclosing scope
@@ -569,15 +606,14 @@ def walk_function(node, sc, params, body, is_lambda):
     for p in params:
         if type(p["name"]) != "NoneType":
             bind(fs, p["name"], True)
-    if is_lambda:
-        walk_expr(body, fs)
-    else:
-        bound = {}
-        collect_bindings(body, bound)
-        for name in bound:
-            bind(fs, name, False)
-        walk_stmts(body, fs)
-    node["scope"] = fs
+    return fs
+
+def _expr(x):
+    """x, an expression (a dict comprehension's key or value), never None
+    (parse_dict: the parser fails first)."""
+    if type(x) == "NoneType":
+        fail("resolve: a missing expression")
+    return x
 
 def walk_expr(e, sc):
     k = e["kind"]
@@ -623,7 +659,9 @@ def walk_expr(e, sc):
     elif k == "dot":
         walk_expr(e["x"], sc)
     elif k == "lambda":
-        walk_function(e, sc, e["params"], e["body"], True)
+        fs = walk_function(sc, e["params"])
+        walk_expr(e["body"], fs)
+        e["scope"] = fs
     elif k == "comp":
         cs = new_scope("comp", sc)
         for c in e["clauses"]:
@@ -643,8 +681,9 @@ def walk_expr(e, sc):
             else:
                 walk_expr(c["test"], cs)
         if e["comp"] == "dict":
-            walk_expr(e["body"][0], cs)
-            walk_expr(e["body"][1], cs)
+            key, value = e["body"]
+            walk_expr(_expr(key), cs)
+            walk_expr(_expr(value), cs)
         else:
             walk_expr(e["body"], cs)
         e["scope"] = cs
