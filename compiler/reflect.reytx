@@ -1,0 +1,51 @@
+# The types of reflect.rey: what a tool that reads programs gets. These are
+# the contract: reflect.rey is checked against them, and so is every
+# client, field by field.
+
+# a position in the program: (line, column), counted from 1
+type Pos = tuple[int, int]
+
+# a value written as a literal, of whatever type: [value] if it is one, else []
+# (Any, not Data: the checker can't see that what comes out of the AST is data)
+type Literal = list[Any]
+
+# what a relation's `del` says deletes a member, when a form can send it:
+# `(source.field ?? ...) == "text"`, or `source.field ?? False` (text "on")
+type DeleteRule = struct[source: str, field: str, text: str]
+
+# a named field of a struct block (or argument of struct(...))
+type Field = struct[
+    name: str,
+    pos: Pos,
+    comment: str,           # the comment at the end of its value's line, or ""
+    key: bool,              # an id field: `id f: value`
+    ref: str,               # x, if its value is `x.id`; else ""
+    literal: Literal,
+    block: bool,            # its value is a struct (a nested block)
+    triggers: list[str],    # `f on t1, t2: value`
+]
+
+# a reactive variable, `name : value` or a relation `a name: ...`
+type Var = struct[
+    name: str,
+    pos: Pos,
+    doc: str,               # the comment lines just above it, as a paragraph
+    relation: bool,
+    triggers: list[str],    # `a name on t1, t2: ...`
+    cond: list[str],        # the names its condition reads (`a name if cond:`)
+    names: list[str],       # the names its value reads, each once, in order
+    dotted: list[str],      # the names whose fields its value reads (x.f)
+    literal: Literal,
+    block: bool,            # its value is a struct (a block)
+    fields: list[Field],    # a block's named fields, in order
+    delete: list[DeleteRule],
+]
+
+type Program = struct[path: str, vars: list[Var], names: list[str]]
+
+def program(src: str, path: str) -> Program
+def parse_value(text: str) -> Literal
+def template_lists(src: str, path: str, known: dict[str, list[str]]) -> list[tuple[Pos, str, list[str]]]
+
+# (inside: a literal's value is of any type)
+def _literal(n) -> list[Any]

@@ -1,0 +1,125 @@
+# Unit tests for compiler/reflect.rey. Run: bin/raisinhost --recursion tests/reflect_test.rey
+# The served programs' reflection is kept in tests/golden/reflect.txt;
+# after a change that means to alter it:
+#   bin/raisinhost --recursion tests/reflect_test.rey --update
+
+load("../compiler/reflect.rey", "parse_value", "program", "template_lists")
+
+failures = []
+
+def check_eq(what, got, want):
+    if got != want:
+        failures.append(what + ": got " + repr(got) + ", want " + repr(want))
+
+SRC = """\
+# The things for sale
+# ----
+a item:
+    id: 0
+    name: "pen"  # what it is called
+    price: 1.5
+    del: (form.remove ?? "") == "yes"
+
+total : sum([i.price for i in item]) + (limit ?? 0)
+
+an order on cart if cart.ok:
+    id order_id: cart.id
+    lines:
+        n: 1
+    hidden : -2
+    note on stamp: "a#b"  # a comment
+
+def f():
+    return transaction
+"""
+
+p = program(SRC, "t.rey")
+check_eq("path", p.path, "t.rey")
+check_eq("var names", [v.name for v in p.vars], ["item", "total", "order"])
+item, total, order = p.vars
+check_eq("item relation", item.relation, True)
+check_eq("item pos", item.pos, (3, 3))
+check_eq("item doc", item.doc, "The things for sale")
+check_eq("item block", item.block, True)
+check_eq("item fields", [f.name for f in item.fields], ["id", "name", "price", "del"])
+check_eq("item literal", item.literal, [])
+check_eq("field literal", repr([f.literal for f in item.fields][:3]), '[[0], ["pen"], [1.5]]')
+check_eq("field comment", item.fields[1].comment, "what it is called")
+check_eq("field pos", item.fields[1].pos, (5, 5))
+check_eq("delete", [(d.source, d.field, d.text) for d in item.delete], [("form", "remove", "yes")])
+check_eq("item names", item.names, ["struct", "form"])  # (a block is a call of struct)
+check_eq("item dotted", item.dotted, ["form"])
+check_eq("total relation", total.relation, False)
+check_eq("total block", total.block, False)
+check_eq("total fields", total.fields, [])
+check_eq("total names", total.names, ["sum", "i", "item", "limit"])
+check_eq("total dotted", total.dotted, ["i"])
+check_eq("total doc", total.doc, "")
+check_eq("order triggers", order.triggers, ["cart"])
+check_eq("order cond", order.cond, ["cart"])
+check_eq("order names", order.names, ["struct", "cart"])
+check_eq("order key", [(f.name, f.key, f.ref) for f in order.fields if f.key], [("order_id", True, "cart")])
+check_eq("nested block", [f.name for f in order.fields if f.block], ["lines"])
+check_eq("negative literal", order.fields[2].literal, [-2])
+check_eq("field triggers", order.fields[3].triggers, ["stamp"])
+check_eq("comment after a string", order.fields[3].comment, "a comment")
+check_eq("no delete", order.delete, [])
+check_eq("program names", "transaction" in p.names and "form" in p.names, True)
+
+# a checkbox's rule; a rule a form can't send
+check_eq("checkbox", [(d.source, d.field, d.text) for d in program("a x:\n    del: f.gone ?? False\n", "t").vars[0].delete], [("f", "gone", "on")])
+check_eq("not a rule", program("a x:\n    del: len(y) > 1\n", "t").vars[0].delete, [])
+
+# struct(...) is a block too; a lone literal
+check_eq("struct call", [f.name for f in program("x : struct(a = 1, b = [2, (3,)])\n", "t").vars[0].fields], ["a", "b"])
+check_eq("struct literal", repr(program("x : struct(a = 1, b = [2, (3,)])\n", "t").vars[0].literal), '[{"a": 1, "b": [2, (3,)]}]')
+check_eq("literal", program("x : {'k': None, 'b': True}\n", "t").vars[0].literal, [{"k": None, "b": True}])
+
+check_eq("parse_value int", parse_value("12"), [12])
+check_eq("parse_value str", parse_value('"a b"'), ["a b"])
+check_eq("parse_value struct", parse_value("struct(id = 1, name = \"x\")"), [{"id": 1, "name": "x"}])
+check_eq("parse_value None", parse_value("None"), [None])
+check_eq("parse_value not literal", parse_value("f(1)"), [])
+
+# a field template over fields the program doesn't define
+TPL = "a pay:\n    *f: card.f ?? bank.f\n"
+check_eq("template_lists", template_lists(TPL, "t", {"card": ["id", "amount"], "bank": ["id", "amount", "time"]}),
+         [((2, 6), "f", ["amount"])])
+
+# ------------------------------------------------- the served programs
+
+PROGRAMS = [
+    "examples/grpc/client.rey", "examples/grpc/prices.rey", "examples/grpc/shop.rey",
+    "examples/order/order.rey", "examples/payment/payment.rey", "examples/spa/calendar.rey",
+    "examples/spa/spa.rey", "examples/tasks/tasks.rey", "examples/total.rey",
+    "tests/serve/admin/shop.rey", "tests/serve/forms/forms.rey", "tests/serve/txn/shop.rey",
+]
+
+def show(p):
+    out = ["== " + p.path, "names: " + " ".join(p.names)]
+    for v in p.vars:
+        out.append("%s%s @%d:%d%s%s%s" % ("a " if v.relation else "", v.name, v.pos[0], v.pos[1],
+                   " on " + ",".join(v.triggers) if v.triggers else "", " if(" + ",".join(v.cond) + ")" if v.cond else "",
+                   " = " + repr(v.literal[0]) if v.literal else ""))
+        if v.doc != "":
+            out.append("  doc: " + v.doc)
+        out.append("  reads: " + " ".join(v.names) + (" | dotted: " + " ".join(v.dotted) if v.dotted else ""))
+        for f in v.fields:
+            out.append("  .%s @%d:%d%s%s%s%s%s%s" % (f.name, f.pos[0], f.pos[1], " key" if f.key else "", " ref=" + f.ref if f.ref != "" else "",
+                       " block" if f.block else "", " on " + ",".join(f.triggers) if f.triggers else "",
+                       " = " + repr(f.literal[0]) if f.literal else "", "  # " + f.comment if f.comment != "" else ""))
+        for d in v.delete:
+            out.append("  del: %s.%s == %r" % (d.source, d.field, d.text))
+    return "\n".join(out)
+
+def check_golden():
+    got = "\n\n".join([show(program(read_file(path), path)) for path in PROGRAMS]) + "\n"
+    if "--update" in argv:
+        write_file("tests/golden/reflect.txt", got)
+    elif got != read_file("tests/golden/reflect.txt"):
+        failures.append("the served programs' reflection differs from tests/golden/reflect.txt (--update to rewrite it):\n" + got)
+
+check_golden()
+
+fail(str(len(failures)) + " failure(s):\n  " + "\n  ".join(failures)) if failures else None
+print("reflect_test: ok")

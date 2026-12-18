@@ -537,6 +537,44 @@ all, in a service worker, and keeps the site's data.
   (a dict literal's record type is open: a key read that nothing stores
   extends it), the crawl 6 of 8; a `.get` typo (always None) none.
 
+### A reflective API (compiler/reflect.rey)
+
+What the tools that read programs (serve.rey, its admin, grpc.rey) need
+to know of a program, as structs, from one module: `program(src, path)`
+(its reactive variables, in order, and every name it reads),
+`parse_value(text)` (a literal's value: `[v]` or `[]`) and
+`template_lists(src, path, known)` (what field templates over names the
+program doesn't define were expanded to). Their types are
+compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
+
+- Why: the tools walked the parser's ASTs themselves. An AST is dicts of
+  mixed shapes, which the checker can only see as Any, and in raisin's
+  dialect, where serve runs, as maybe-None everywhere: hundreds of errors
+  that are a tripwire, not a check (tests/typecheck_all.sh), and key
+  reads it can't check at all (--persist: 3 of ~1,020 were checkable).
+  A struct is a closed, row-typed record: a client of reflect.rey is
+  checked field by field (`v.feilds`: "struct has no field 'feilds'
+  (did you mean 'fields'?)"; `v.name + 1`; a bool used as a str).
+- One shape per query, facts not policy: a Var says what is written
+  (names read, in the order of a walk of the AST, unfiltered; names whose
+  fields are read; the literal value; the block's named fields, each with
+  its end-of-line comment, id field flag, the x of an `x.id` value),
+  never what a tool concludes from it (which names are reactive, which
+  relation is implicit, whether a delete rule fits the key): that stays
+  in the tool, typed. Absence is `[]` or `""`, never None, so it is the
+  same in both dialects and a client needs no `??`.
+- The AST stays inside: the walking is portable code (no `??`, `is`),
+  checked with --starlarkcompat (ok; with --lax_any ok; in raisin's
+  dialect it has the AST's errors, which a client that loads it counts).
+  A literal's value is Any (not Data: the checker can't see that what
+  the AST gives is data).
+- Not here: the checker's own walk of programs (typecheck/), which needs
+  the whole AST; expressions as values (opaque handles): no client needs
+  one yet.
+- Tests: tests/reflect_test.rey (in test.sh, with the unit tests): cases
+  of each field, and the served programs' reflection, kept in
+  tests/golden/reflect.txt (`--update` rewrites it).
+
 ## The prelude: builtins written in Starlark
 
 lib/prelude.rey holds ~45 builtins/methods as plain Starlark, compiled into
