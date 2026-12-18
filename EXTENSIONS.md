@@ -3341,8 +3341,9 @@ reads no other becomes a line of the program's standard input.
   from Node, and the questions Node passes on to raisinserve (the time,
   the keys that hash passwords and sign cookies, the program's input and
   output). A browser runs the same Wasm (NOTES.md, "Serving in a
-  browser"). serve.rey parses the program with the compiler's parser
-  (to find the reactive variables, which read others, and the fields'
+  browser"). serve.rey reads the program through compiler/reflect.rey,
+  which parses it with the compiler's parser (NOTES.md, "A reflective
+  API"; to find the reactive variables, which read others, and the fields'
   types; and the templates, for their forms), and runs it with `node
   host/run.mjs --changes` (on a copy, `<name>.serve.rey` next to it, with
   the fields of field templates listed, and a definition that reads

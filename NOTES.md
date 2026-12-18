@@ -43,6 +43,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/proto/          the proto tests' schemas and descriptor set
     compiler/lexer.rey   source -> tokens (indent/dedent, escapes, literals)
     compiler/parser.rey  tokens -> dict-based AST (format documented at top)
+    compiler/reflect.rey what a program says (its reactive variables, their
+                          fields), as typed structs, for serve/ (NOTES.md,
+                          "A reflective API")
     compiler/resolve.rey scope analysis: which variables closures capture (cells)
     compiler/codegen.rey AST -> Wasm module (scopes, calls, loops, closures)
     compiler/extensions.rey  hook points for extensions (EXTENSIONS.md)
@@ -568,6 +571,20 @@ compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
   dialect it has the AST's errors, which a client that loads it counts).
   A literal's value is Any (not Data: the checker can't see that what
   the AST gives is data).
+- Clients: serve.rey's `analyze` (the reactive variables' table: what
+  each reads, its fields and their types, key, delete rule, docs) and
+  `_list_template_fields`, the read-back of a value's text in `exchange`,
+  grpc.rey's `plan` and `request`; neither loads parser.rey any more.
+  The type checker's errors in serve.rey's own lines went from 159 to
+  131 (`analyze` and its AST helpers from 35 to 1, in the `info` dict it
+  builds) and in
+  grpc.rey's from 15 to 9; reflect.rey adds 23 where serve loads it
+  (tests/typecheck_all.expected: serve.rey 481 -> 476, grpc.rey 496 ->
+  485, main.rey 497 -> 486). The switch caught a bug of its own making:
+  `x = parse_value(...)` in grpc.rey's `request` reused a name that a
+  loop below it holds a str in (`--lax_any`: "for loop over it:
+  expected list[Any], got str"); the AST's `.get("val")` it replaced was
+  an Any, which hid such a mix.
 - Not here: the checker's own walk of programs (typecheck/), which needs
   the whole AST; expressions as values (opaque handles): no client needs
   one yet.
