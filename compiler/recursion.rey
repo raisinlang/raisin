@@ -31,7 +31,7 @@ def check_recursion(mods, lookup_def, err):
     for mod in mods:
         for s in mod["stmts"]:
             if s["kind"] == "def":
-                add_function(graph, nested, mod, lookup_def, s, s["fkey"], [], s["body"], False)
+                add_function(graph, nested, mod, lookup_def, s, s["fkey"])
     find_cycle(graph, err)
 
 def bound_once_by_def(params, body):
@@ -40,7 +40,7 @@ def bound_once_by_def(params, body):
     counts = {}
     defs = {}
     for p in params:
-        if p["name"] != None:
+        if type(p["name"]) != "NoneType":
             counts[p["name"]] = counts.get(p["name"], 0) + 1
     stack = [body]
     for _ in range(1000000):
@@ -67,27 +67,27 @@ def bound_once_by_def(params, body):
                 counts[n] = counts.get(n, 0) + 1
     return {n: d for n, d in defs.items() if counts[n] == 1}
 
-def add_function(graph, nested, mod, lookup_def, node, key, params, body, is_lambda):
-    """Add the function `node` (a def, or a lambda when is_lambda) under
-    key, and the functions nested in it."""
-    ctx = {"mod": mod, "lookup_def": lookup_def, "graph": graph, "nested": nested, "calls": None}
+def add_function(graph, nested, mod, lookup_def, node, key):
+    """Add the function `node` (a top-level def) under key, and the
+    functions nested in it."""
+    ctx = {"mod": mod, "lookup_def": lookup_def, "graph": graph, "nested": nested, "calls": []}
     node["rkey"] = key
-    walk_function(ctx, node, body, is_lambda)
+    walk_function(ctx, node)
 
 def callee(ctx, name, sc):
     """The key of the function a call of `name` in scope sc means
     statically, or None."""
     s = sc
     for _ in range(100000):
-        if s == None:
+        if type(s) == "NoneType":
             break
         if s["kind"] == "module":
             return ctx["lookup_def"](ctx["mod"], name)
-        if s["bindings"].get(name) != None:
+        if type(s["bindings"].get(name)) != "NoneType":
             if s["kind"] != "function":
                 return None  # a comprehension variable
             d = s.get("rdefs", {}).get(name)
-            if d == None:
+            if type(d) == "NoneType":
                 return None  # a parameter or variable
             return d.get("rkey")
         s = s["parent"]
@@ -95,39 +95,50 @@ def callee(ctx, name, sc):
 
 def walk_stmts(ctx, stmts, sc):
     for s in stmts:
-        k = s["kind"]
-        if k == "def":
-            for p in s["params"]:
-                if p["default"] != None:
-                    walk_expr(ctx, p["default"], sc)
-            nested_function(ctx, s, s["body"], False)
-        elif k == "assign":
-            walk_expr(ctx, s["rhs"], sc)
-            walk_expr(ctx, s["lhs"], sc)
-        elif k == "expr":
-            walk_expr(ctx, s["x"], sc)
-        elif k == "return":
-            if s["value"] != None:
-                walk_expr(ctx, s["value"], sc)
-        elif k == "if" or k == "while":
-            walk_expr(ctx, s["test"], sc)
-            walk_stmts(ctx, s["body"], sc)
-            walk_stmts(ctx, s.get("else_", []), sc)
-        elif k == "for":
-            walk_expr(ctx, s["iter"], sc)
-            walk_expr(ctx, s["target"], sc)
-            walk_stmts(ctx, s["body"], sc)
+        walk_stmt(ctx, s, sc)
+
+def walk_stmt(ctx, s, sc):
+    k = s["kind"]
+    if k == "def":
+        for p in s["params"]:
+            if type(p["default"]) != "NoneType":
+                walk_expr(ctx, p["default"], sc)
+        nested_function(ctx, s)
+    elif k == "assign":
+        walk_expr(ctx, s["rhs"], sc)
+        walk_expr(ctx, s["lhs"], sc)
+    elif k == "expr":
+        walk_expr(ctx, s["x"], sc)
+    elif k == "return":
+        if type(s["value"]) != "NoneType":
+            walk_expr(ctx, s["value"], sc)
+    elif k == "if":
+        walk_expr(ctx, s["test"], sc)
+        walk_stmts(ctx, s["body"], sc)
+        walk_stmts(ctx, s["else_"], sc)
+    elif k == "while":
+        walk_expr(ctx, s["test"], sc)
+        walk_stmts(ctx, s["body"], sc)
+    elif k == "for":
+        walk_expr(ctx, s["iter"], sc)
+        walk_expr(ctx, s["target"], sc)
+        walk_stmts(ctx, s["body"], sc)
 
 def new_key(ctx):
     ctx["nested"][0] += 1
     return "%nested" + str(ctx["nested"][0])
 
-def nested_function(ctx, node, body, is_lambda):
-    if node.get("rkey") == None:
-        node["rkey"] = new_key(ctx)
-    walk_function(ctx, node, body, is_lambda)
+def nested_function(ctx, node):
+    """Add the function `node` (a nested def, or a lambda), under a key of
+    its own unless it has one."""
+    if node["kind"] == "def" or node["kind"] == "lambda":
+        if type(node.get("rkey")) == "NoneType":
+            node["rkey"] = new_key(ctx)
+        walk_function(ctx, node)
+        return
+    fail("recursion: a function that is neither a def nor a lambda: " + node["kind"])
 
-def walk_function(ctx, node, body, is_lambda):
+def walk_function(ctx, node):
     """Add the graph node for function `node` (key node["rkey"]) and walk
     its body. Its nested defs that are the only binding of their name get
     keys first (node["scope"]["rdefs"]: name -> def), so a call of one
@@ -135,15 +146,18 @@ def walk_function(ctx, node, body, is_lambda):
     sub = dict(ctx)
     sub["calls"] = []
     ctx["graph"][node["rkey"]] = {"name": node.get("name", "lambda"), "calls": sub["calls"]}
-    if is_lambda:
-        walk_expr(sub, body, node["scope"])
+    if node["kind"] == "lambda":
+        walk_expr(sub, node["body"], node["scope"])
         return
-    defs = bound_once_by_def(node["params"], body)
-    for d in defs.values():
-        if d.get("rkey") == None:
-            d["rkey"] = new_key(ctx)
-    node["scope"]["rdefs"] = defs
-    walk_stmts(sub, body, node["scope"])
+    if node["kind"] == "def":
+        defs = bound_once_by_def(node["params"], node["body"])
+        for d in defs.values():
+            if type(d.get("rkey")) == "NoneType":
+                d["rkey"] = new_key(ctx)
+        node["scope"]["rdefs"] = defs
+        walk_stmts(sub, node["body"], node["scope"])
+        return
+    fail("recursion: a function that is neither a def nor a lambda: " + node["kind"])
 
 def walk_expr(ctx, e, sc):
     stack = [(e, sc)]
@@ -151,13 +165,13 @@ def walk_expr(ctx, e, sc):
         if not stack:
             break
         e, sc = stack.pop()
-        if e == None:
+        if type(e) == "NoneType":
             continue
         k = e["kind"]
         if k == "call":
             if e["fn"]["kind"] == "name":
                 c = callee(ctx, e["fn"]["id"], sc)
-                if c != None:
+                if type(c) != "NoneType":
                     ctx["calls"].append((c, e["pos"], ctx["mod"]))
             stack.append((e["fn"], sc))
             for a in e["args"]:
@@ -188,9 +202,9 @@ def walk_expr(ctx, e, sc):
             stack.append((e["x"], sc))
         elif k == "lambda":
             for p in e["params"]:
-                if p["default"] != None:
+                if type(p["default"]) != "NoneType":
                     stack.append((p["default"], sc))
-            nested_function(ctx, e, e["body"], True)
+            nested_function(ctx, e)
         elif k == "comp":
             cs = e["scope"]
             first = True
@@ -211,7 +225,7 @@ def find_cycle(graph, err):
     current path, report the call."""
     state = {}  # key -> 1 on the path, 2 done
     for root in graph.keys():
-        if state.get(root) != None:
+        if type(state.get(root)) != "NoneType":
             continue
         state[root] = 1
         path = [(root, 0)]
@@ -226,11 +240,11 @@ def find_cycle(graph, err):
                 continue
             path[-1] = (key, i + 1)
             c, posn, mod = calls[i]
-            if graph.get(c) == None:
+            if type(graph.get(c)) == "NoneType":
                 continue  # a def outside the program's modules (the prelude)
             st = state.get(c)
-            if st == 1:
+            if type(st) == "int" and st == 1:
                 err(mod, posn, "function " + graph[c]["name"] + " called recursively")
-            if st == None:
+            if type(st) == "NoneType":
                 state[c] = 1
                 path.append((c, 0))
