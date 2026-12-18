@@ -237,6 +237,8 @@ def attributes(st, mod, name):
         tyname = "str"
     elif t["k"] == "con":
         tyname = t["name"]
+    if tyname == None:
+        return out
     for m in sorted(st["methods"].get(tyname, {})):
         # the method's type for this receiver (a list[int]'s append takes an int)
         recv = t if t["k"] == "con" else con("str")

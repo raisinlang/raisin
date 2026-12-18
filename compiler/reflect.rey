@@ -26,6 +26,11 @@ load("ext/field_template.rey", "expand_field_templates")
 def _none(x):
     return type(x) == "NoneType"
 
+def _text(x):
+    """x, a value in a syntax tree walked without knowing its shape (a
+    name), as a str: "" if it isn't one."""
+    return x if type(x) == "string" else ""
+
 def _pos(n):
     p = n["pos"]
     return (p[0], p[1])
@@ -63,7 +68,7 @@ def _literal(n):
                 return []
             d[kx[0]] = vx[0]
         return [d]
-    if _is_struct(n):
+    if k == "call" and _is_struct(n):
         d = {}
         for a in n["args"]:
             x = _literal(a["value"])
@@ -81,10 +86,11 @@ def _names(x, out, seen):
     a walk of the AST."""
     t = type(x)
     if t == "dict":
-        if x.get("kind", "") == "name":
-            if x["id"] not in seen:
-                seen[x["id"]] = True
-                out.append(x["id"])
+        if _text(x.get("kind")) == "name":
+            i = _text(x["id"])
+            if i not in seen:
+                seen[i] = True
+                out.append(i)
             return
         for v in x.values():
             _names(v, out, seen)
@@ -97,12 +103,13 @@ def _dotted(x, out, seen):
     once."""
     t = type(x)
     if t == "dict":
-        if x.get("kind", "") == "dot" and type(x["x"]) == "dict" and x["x"].get("kind", "") == "name":
-            if x["x"]["id"] not in seen:
-                seen[x["x"]["id"]] = True
-                out.append(x["x"]["id"])
+        if _text(x.get("kind")) == "dot" and type(x["x"]) == "dict" and _text(x["x"].get("kind")) == "name":
+            i = _text(x["x"]["id"])
+            if i not in seen:
+                seen[i] = True
+                out.append(i)
         for k, v in x.items():
-            if k != "pos":
+            if _text(k) != "pos":
                 _dotted(v, out, seen)
     elif t == "list" or t == "tuple":
         for v in x:
@@ -188,7 +195,7 @@ def _var(s, lines):
         _names(s["cond"], cond, {})
     fields = []
     delete = []
-    if _is_struct(v):
+    if v["kind"] == "call" and _is_struct(v):
         for a in v["args"]:
             if _none(a["name"]):
                 continue

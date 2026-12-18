@@ -635,10 +635,17 @@ changes need tests.
 - The biggest source of what can't be checked is the syntax tree: dicts
   told apart by "kind", in about 620 places (parser, resolve, codegen,
   the extensions, template.rey, the checker). The plan gives the checker
-  unions of record dicts told apart by a "kind" literal (`n["kind"] ==
-  "call"` narrows n), inferred from where the parser makes each node, so
-  that no declaration is needed; a prototype first (reflect.rey,
-  field_template.rey), then go/no-go.
+  two things, and no more: a family of record dicts told apart by a
+  "kind" literal (two nodes of different kinds join into the family;
+  `n["kind"] == "call"` narrows n; an entry is read only after
+  narrowing, but for those every kind has), and recursion through the
+  family's name (unification stops at the name; no equirecursive
+  types, which are costly and fragile). The family is named by a
+  convention, not a declaration: the dicts that the parser's
+  `node(kind, t)` makes; each kind's entries are inferred from where its
+  nodes are built. A prototype first (reflect.rey, field_template.rey),
+  then go/no-go. The fallback, if even that is too much: children typed
+  as data, with a cast or a type() narrowing at each step.
 - The compiler stays valid Starlark (starlark-go bootstraps it), not a
   fork of the language: `cast` and `type()` narrowing are both portable.
 - Steps: (1) `cast` (done); (2) the checker treats an unknown as data,
@@ -667,20 +674,64 @@ ok everywhere and no new error elsewhere:
   "NoneType" or type(x[0]) == ...`); a type test of a value of a known
   type that names another (a dict's value of several types, inferred as
   one) narrows to the type named.
+- A parameter told apart from None only (`if type(s) == "NoneType":
+  return`, and nothing else) keeps its type too: T | None, which the
+  test narrows; told apart from a type, it takes values of others, and
+  stays Any. serve 372 to 316 (grpc 325, main 326).
 - It found a None bug in template.rey's _form_id (`<input name>` with
   no value: name[0] of None), fixed; and one in parser.rey (`a["name"]
   == "id"` for a positional argument, whose name is None: None == "id"
   is None in raisin's dialect, an if of it an error), not yet.
 
-What is left of the 372, roughly: the syntax tree (about half: the
+What is left of the 316, roughly: the syntax tree (about half: the
 nodes are one record merged across kinds, recursive positions Any,
 generic walkers over any node), template.rey's form_types results, and
 serve's `server` dict and its parameters whose type serve tests (Any,
 None included). So step 2 can't reach 0 without step 3: the counts stay
-a tripwire until the syntax tree is typed. Step 3 needs recursive record
-types and unions told apart by "kind" in the checker (it makes a
-recursive type Any today), the larger part of the work; steps 4 and 5
-(the mutation harness) are not started.
+a tripwire until the syntax tree is typed.
+
+Progress on step 3 (December 2026): the prototype.
+- First tried: recursive types in general (a dict's entry that holds
+  the dict became an equirecursive `mu`). It typed the recursive
+  positions but changed no error count, and touched unify, lower,
+  generalize and every constraint that looks at parts; set aside.
+- Then the node family (unify.rey, "Families"; infer.rey's
+  _family_of, _kind_narrow; tests/types/err_families.rey). A def named
+  `node`, unannotated, whose dict literal's "kind" entry is one of its
+  parameters, makes the family of its module: its nodes are of type
+  `fam`, with the family's id and the kinds the node may be (a literal,
+  or several joined, or any). An entry written to a node of a known
+  kind is that kind's; one written to every node (`pos`), shared. A
+  test of `x["kind"]` (or `x.get("kind")`, a local assigned it, `in`
+  a tuple, `or`, also of an entry: `e["fn"]["kind"]`) narrows x; a
+  read of an entry no kind written has is an error, and one read before
+  the kind is tested is one too. A def's parameter whose kind it tests,
+  in a module that doesn't make nodes, is a node of the one family it
+  sees (resolve.rey, reflect.rey). Assigning a node to a variable keeps
+  its own kinds (the variable's are a copy). Only in raisin's dialect
+  (contagious None, not lax_any): typecheck_all's --starlarkcompat
+  sweep is unchanged, but for serve, 5 errors fewer each.
+- What it took in the code (raisin's dialect, counts with MAX_SHOWN
+  raised): reflect.rey from 30 errors to 1, field_template.rey from 39
+  to 27 (25 checked alone), parser.rey 18 to 8, resolve.rey 84 to 82.
+  No declaration. Edits: parser.rey's `text(t)` (a token's text as a
+  str: a token's "val" is a name's, a string's, an int's value or None)
+  at 21 places; in reflect.rey a `_text(x)` helper at 8 places of its
+  generic walkers and 2 kind tests. The checker: about 490 lines.
+- Why field_template.rey doesn't reach 0, and what remains: it doesn't
+  load parser.rey, so checked alone it sees no family (a load of the
+  family's module, or a declaration, would do); its generic walkers
+  read an Any narrowed to a dict, whose comparisons are bool | None;
+  dict keys built from names are Any | None; and positional arguments'
+  "name" is None (the parser bug above: real None cases). reflect.rey's
+  last error is field_template's: its expand_field_templates reads an
+  entry of a node before testing its kind. Resolve.rey's scopes are
+  dicts with a "kind" too (not nodes).
+
+Step 4 is not started. Step 5: tests/mutate_serve.mjs, run again
+after step 2's first changes (8 of each kind, as the first run):
+default 20 of 48 (was 18), `--lax_any` 22 (20), the crawl 12, any of
+them 33 (29). The types still find no key typo (`key`, `get_key`).
 
 ## The prelude: builtins written in Starlark
 

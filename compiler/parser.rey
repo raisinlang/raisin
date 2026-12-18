@@ -166,6 +166,13 @@ def consume(p, kind):
         error_here(p, "got " + token_name(tok(p)) + ", want " + token_name(kind))
     return advance(p)
 
+def text(t):
+    """The text of token t, a name's or a string's: a str (the checker
+    can't tell it from what other kinds of token hold: an int's value, a
+    None)."""
+    v = t["val"]
+    return v if type(v) == "string" else ""
+
 def pos(t):
     return (t["line"], t["col"])
 
@@ -230,7 +237,7 @@ def parse_stmt(p, out):
         if p["toks"][p["i"] + 2]["kind"] not in ("name", "if") and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
-        article = advance(p)["val"]
+        article = text(advance(p))
         out.append(parse_struct_def(p, True, article))
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
@@ -259,7 +266,7 @@ def parse_struct_def(p, relation, article = None):
     `a name on t1 if cond:` (which events update it)."""
     t = advance(p)
     n = node("reactive", t)
-    n["name"] = t["val"]
+    n["name"] = text(t)
     if relation and tok(p) == "name" and peek(p)["val"] == "on":
         advance(p)
         n["on"] = _parse_triggers(p)
@@ -324,12 +331,12 @@ def parse_on_def(p):
     triggers = []
     for _ in range(len(p["toks"])):
         nt = parse_ident(p)
-        triggers.append({"id": nt["val"], "pos": pos(nt)})
+        triggers.append({"id": text(nt), "pos": pos(nt)})
         if tok(p) != ",":
             break
         advance(p)
     n = node("reactive", t)
-    n["name"] = t["val"]
+    n["name"] = text(t)
     n["on"] = triggers
     if tok(p) == "if":
         _parse_header_cond(p, n)
@@ -393,7 +400,7 @@ def parse_guarded_def(p):
     (extension: reactive variables; see compiler/ext/reactive.rey)."""
     t = advance(p)
     n = node("reactive", t)
-    n["name"] = t["val"]
+    n["name"] = text(t)
     _parse_header_cond(p, n)
     n["colon"] = pos(peek(p))
     if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
@@ -422,7 +429,7 @@ def _parse_triggers(p):
     triggers = []
     for _ in range(len(p["toks"])):
         nt = parse_ident(p)
-        triggers.append({"id": nt["val"], "pos": pos(nt)})
+        triggers.append({"id": text(nt), "pos": pos(nt)})
         if tok(p) != ",":
             break
         advance(p)
@@ -484,7 +491,7 @@ def parse_struct_block(p, t, relation = False, top = False):
                 triggers = []
                 for _ in range(len(p["toks"])):
                     nt = parse_ident(p)
-                    triggers.append({"id": nt["val"], "pos": pos(nt)})
+                    triggers.append({"id": text(nt), "pos": pos(nt)})
                     if tok(p) != ",":
                         break
                     advance(p)
@@ -493,7 +500,7 @@ def parse_struct_block(p, t, relation = False, top = False):
             value = parse_expr(p, False)
             if tok(p) != "eof":
                 consume(p, "newline")
-        arg = {"name": ft["val"], "star": "", "value": value, "pos": pos(ft)}
+        arg = {"name": text(ft), "star": "", "value": value, "pos": pos(ft)}
         if type(triggers) != "NoneType":
             arg["on"] = triggers
         if idfield:
@@ -524,7 +531,7 @@ def _parse_field_template(p):
         fields = []
         for _ in range(len(p["toks"])):
             nt = parse_ident(p)
-            fields.append(nt["val"])
+            fields.append(text(nt))
             fieldpos.append(pos(nt))
             if tok(p) != ",":
                 break
@@ -536,14 +543,14 @@ def _parse_field_template(p):
     value = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
-    return {"name": "*" + vt["val"], "star": "", "value": value, "pos": pos(star),
-            "template": {"var": vt["val"], "varpos": pos(vt), "fields": fields, "fieldpos": fieldpos}}
+    return {"name": "*" + text(vt), "star": "", "value": value, "pos": pos(star),
+            "template": {"var": text(vt), "varpos": pos(vt), "fields": fields, "fieldpos": fieldpos}}
 
 def parse_def(p):
     t = advance(p)
     n = node("def", t)
     nt = parse_ident(p)
-    n["name"] = nt["val"]
+    n["name"] = text(nt)
     n["namepos"] = pos(nt)
     consume(p, "(")
     n["params"] = parse_params(p)
@@ -569,11 +576,11 @@ def parse_params(p):
             namepos = None
             if t["kind"] == "**" or tok(p) == "name":
                 nt = parse_ident(p)
-                name = nt["val"]
+                name = text(nt)
                 namepos = pos(nt)
             params.append({"name": name, "default": None, "star": t["kind"], "pos": pos(t), "namepos": namepos})
             continue
-        name = parse_ident(p)["val"]
+        name = text(parse_ident(p))
         if tok(p) == "=":
             eq = advance(p)
             params.append({"name": name, "default": parse_test(p), "star": "", "pos": pos(t), "eqpos": pos(eq)})
@@ -685,7 +692,7 @@ def parse_load(p):
     lparen = consume(p, "(")
     if tok(p) != "string":
         error_here(p, "first operand of load statement must be a string literal")
-    n["module"] = advance(p)["val"]
+    n["module"] = text(advance(p))
     names = []
     namepos = []  # of each original name, just inside its quote (as starlark-go)
     localpos = []  # of each local name (the same for "name")
@@ -698,19 +705,19 @@ def parse_load(p):
         k = tok(p)
         if k == "string":
             st = advance(p)
-            names.append((st["val"], st["val"]))
+            names.append((text(st), text(st)))
             namepos.append((st["line"], st["col"] + 1))
             localpos.append((st["line"], st["col"] + 1))
         elif k == "name":
             lt = parse_ident(p)
-            local = lt["val"]
+            local = text(lt)
             if tok(p) != "=":
                 error_here(p, "load operand must be \"" + local + "\" or " + local + "=\"originalname\" (want '=' after " + local + ")")
             consume(p, "=")
             if tok(p) != "string":
                 error_here(p, "original name of loaded symbol must be quoted: " + local + "=\"originalname\"")
             st = advance(p)
-            names.append((local, st["val"]))
+            names.append((local, text(st)))
             namepos.append((st["line"], st["col"] + 1))
             localpos.append(pos(lt))
         else:
@@ -854,7 +861,7 @@ def parse_primary_with_suffix(p):
             advance(p)
             n = node("dot", t)
             n["x"] = x
-            n["name"] = parse_ident(p)["val"]
+            n["name"] = text(parse_ident(p))
             x = n
         elif k == "[":
             x = parse_slice_suffix(p, x)
@@ -945,7 +952,7 @@ def parse_primary(p):
     if k == "name":
         advance(p)
         n = node("name", t)
-        n["id"] = t["val"]
+        n["id"] = text(t)
         return n
     if k == "int" or k == "float" or k == "string" or k == "bytes":
         advance(p)
