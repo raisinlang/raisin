@@ -12,7 +12,7 @@ def mark[**R](n: dict[spread: tuple[int, int], **R]) -> None
 def marked[T, **R]() -> dict[kind: str, name: T | None, spread: tuple[int, int], **R]:
     n: dict[kind: str, name: T | None, spread: tuple[int, int], **R]
 def pick(values: Any | None) -> bool:
-    these: Any | None
+    these: dict[Any | None, Any | None] | None
 def walk(x: Any | None, out: list[str]) -> None:
     v: Any | None
 def main() -> None:

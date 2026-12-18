@@ -157,7 +157,21 @@ def _line(st, pos):
     return st["lno"]
 
 def _fail(st, pos, msg):
-    fail("%s:%d: %s" % (st["name"], _line(st, pos), msg))
+    fail("%s:%d: %s" % (str(st["name"]), _line(st, pos), msg))
+
+def node(kind, line, form):
+    """A token: kind is text, var, include, for, if, alt, endfor, endif
+    or endalt; line its line (0 for text); form how it is written (line:
+    $for alone on its line, html: an element's attribute, "" for text and
+    variables); desc what an element's directive is, for messages ("" if
+    it isn't one). The type checker tells tokens apart by kind
+    (typecheck/unify.rey, "Families")."""
+    return {"kind": kind, "line": line, "form": form, "desc": ""}
+
+def _text_tok(s):
+    t = node("text", 0, "")
+    t["s"] = s
+    return t
 
 def _text(st, a, b):
     """Appends the tokens of the plain text src[a:b]: text and variables."""
@@ -170,7 +184,7 @@ def _text(st, a, b):
             break
         nxt = src[d + 1] if d + 1 < b else ""
         if nxt == "$":
-            toks.append({"k": "text", "s": src[i:d + 1]})
+            toks.append(_text_tok(src[i:d + 1]))
             i = d + 2
             continue
         if nxt == "{":
@@ -182,18 +196,20 @@ def _text(st, a, b):
         else:
             e = _path_end(src, d + 1, b)
             if e == d + 1:  # a $ that starts no name is just a $
-                toks.append({"k": "text", "s": src[i:d + 1]})
+                toks.append(_text_tok(src[i:d + 1]))
                 i = d + 1
                 continue
             path = src[d + 1:e].split(".")
             if path[0] in _RESERVED:
                 _fail(st, d, "$%s must be alone on its line, or an HTML attribute with a value" % path[0])
         if d > i:
-            toks.append({"k": "text", "s": src[i:d]})
-        toks.append({"k": "var", "path": path, "line": _line(st, d)})
+            toks.append(_text_tok(src[i:d]))
+        v = node("var", _line(st, d), "")
+        v["path"] = path
+        toks.append(v)
         i = e
     if b > i:
-        toks.append({"k": "text", "s": src[i:b]})
+        toks.append(_text_tok(src[i:b]))
 
 def _check_path(st, pos, what, s):
     if not _valid_path(s):
@@ -211,25 +227,37 @@ def _directive(st, pos, kind, words, form, inline, nl):
     if kind == "include":
         if len(words) != 1:
             _fail(st, pos, "$include takes one file name")
-        return {"k": "include", "file": _check_file(st, pos, "$include", words[0]), "line": line, "inline": inline, "nl": nl}
+        t = node("include", line, form)
+        t["file"] = _check_file(st, pos, "$include", words[0])
+        t["inline"] = inline
+        t["nl"] = nl
+        return t
     if len(words) == 0:
         _fail(st, pos, "$%s takes a variable name" % kind)
     path = _check_path(st, pos, "$" + kind, words[0])
     if kind == "for":
         if len(words) != 1:
             _fail(st, pos, "$for takes only a variable name")
-        return {"k": "for", "path": path, "line": line, "form": form}
+        t = node("for", line, form)
+        t["path"] = path
+        return t
     if len(words) == 1:
-        return {"k": "if", "path": path, "line": line, "form": form}
-    files = [_check_file(st, pos, "$if", w) for w in words[1:]]
-    return {"k": "alt", "path": path, "files": files, "line": line, "inline": inline, "nl": nl}
+        t = node("if", line, form)
+        t["path"] = path
+        return t
+    t = node("alt", line, form)
+    t["path"] = path
+    t["files"] = [_check_file(st, pos, "$if", w) for w in words[1:]]
+    t["inline"] = inline
+    t["nl"] = nl
+    return t
 
 def _line_directive(st, pos, words, nl):
     kind = words[0][1:]
     if kind == "endfor" or kind == "endif":
         if len(words) != 1:
             _fail(st, pos, "$%s takes no arguments" % kind)
-        return {"k": kind, "line": _line(st, pos), "form": "line"}
+        return node(kind, _line(st, pos), "line")
     return _directive(st, pos, kind, words[1:], "line", False, nl)
 
 def _directive_attrs(st, tag, pos):
@@ -255,14 +283,14 @@ def _directive_attrs(st, tag, pos):
         return None
     return (found, els)
 
-def _html_directive(st, tag, attrs, p, t0, closes):
-    """Handles the tag at p, which has the directive attributes attrs.
+def _html_directive(st, tag, attr, els, p, t0, closes):
+    """Handles the tag at p, which has the directive attribute attr, and
+    els, its $else attribute or None.
 
     Returns the new (scan position, start of pending text).
     """
     src = st["src"]
     n = len(src)
-    attr, els = attrs
     kind = attr["name"][1:]
     words = attr["value"].split()
     name = tag["name"]
@@ -307,16 +335,12 @@ def _html_directive(st, tag, attrs, p, t0, closes):
         files = [_check_file(st, p, "$else", w) for w in els["value"].split()]
         if not files:
             _fail(st, p, "the $else attribute takes a list of file names")
-        tok = {
-            "k": "alt",
-            "path": _check_path(st, p, "$if", attr["value"].strip()),
-            "files": files,
-            "line": _line(st, p),
-            "inline": not own,
-            "nl": own and nl >= 0,
-            "block": not whole,
-            "form": "html",
-        }
+        tok = node("alt", _line(st, p), "html")
+        tok["path"] = _check_path(st, p, "$if", attr["value"].strip())
+        tok["files"] = files
+        tok["inline"] = not own
+        tok["nl"] = own and nl >= 0
+        tok["block"] = not whole
     else:
         tok = _directive(st, p, kind, words, "html", not own, own and nl >= 0)
     tok["desc"] = desc
@@ -332,7 +356,7 @@ def _html_directive(st, tag, attrs, p, t0, closes):
     for c in cut:
         _text(st, a, c["start"])
         a = c["end"]
-    closes.append((last, {"k": "end" + tok["k"], "line": _line(st, cs), "form": "html"}, cs))
+    closes.append((last, node("end" + tok["kind"], _line(st, cs), "html"), cs))
     return (tag["end"], a)
 
 def _tokenize(name, src):
@@ -369,7 +393,7 @@ def _tokenize(name, src):
             tag = _parse_tag(src, i, n)
             attrs = _directive_attrs(st, tag, i) if type(tag) != "NoneType" else None
             if type(tag) != "NoneType" and type(attrs) != "NoneType":
-                i, t0 = _html_directive(st, tag, attrs, i, t0, closes)
+                i, t0 = _html_directive(st, tag, attrs[0], attrs[1], i, t0, closes)
             else:
                 i += 1
             continue
@@ -387,8 +411,8 @@ def _tokenize(name, src):
 
 def _describe(tok):
     if tok["form"] == "html":
-        return tok["desc"] if "desc" in tok else "a closing tag"
-    return "$" + tok["k"]
+        return tok["desc"] if tok["desc"] != "" else "a closing tag"
+    return "$" + tok["kind"]
 
 def _compile(name, src):
     """Tokenizes a template and pairs up its block tokens."""
@@ -396,7 +420,7 @@ def _compile(name, src):
     jump = {}
     stack = []
     for i, tok in enumerate(toks):
-        k = tok["k"]
+        k = tok["kind"]
         if k == "for" or k == "if" or (k == "alt" and tok.get("block", False)):
             stack.append(i)
         elif k == "endfor" or k == "endif" or k == "endalt":
@@ -404,12 +428,12 @@ def _compile(name, src):
                 fail("%s:%d: $%s without $%s" % (name, tok["line"], k, k[3:]))
             oi = stack.pop()
             o = toks[oi]
-            if o["k"] != k[3:] or o["form"] != tok["form"]:
+            if o["kind"] != k[3:] or o["form"] != tok["form"]:
                 fail("%s:%d: %s at line %d is closed by %s" % (name, tok["line"], _describe(o), o["line"], _describe(tok)))
             jump[oi] = i
     if stack:
         o = toks[stack[-1]]
-        fail("%s:%d: %s has no $end%s" % (name, o["line"], _describe(o), o["k"]))
+        fail("%s:%d: %s has no $end%s" % (name, o["line"], _describe(o), o["kind"]))
     return {"toks": toks, "jump": jump}
 
 # --------------------------------------------------------------- rendering
@@ -419,9 +443,9 @@ def _lookup(path, bindings, vars):
     cur = vars
     rest = path
     for k in range(len(bindings) - 1, -1, -1):
-        bp = bindings[k][0]
+        bp = bindings[k]["path"]
         if path[:len(bp)] == bp:
-            cur = bindings[k][1]
+            cur = bindings[k]["item"]
             rest = path[len(bp):]
             break
     for seg in rest:
@@ -461,10 +485,14 @@ def _read(read, path, where):
     if type(read) == "dict":
         if path not in read:
             fail("%sno template %r" % (where, path))
-        return read[path]
-    if type(read) == "NoneType":
+        src = read[path]
+    elif type(read) == "NoneType":
         fail("%scannot include %r: no read function was given" % (where, path))
-    return read(path)
+    else:
+        src = read(path)
+    if type(src) != "string":
+        fail("%stemplate %r is a %s, not a string" % (where, path, type(src)))
+    return src
 
 def _load(cache, read, path, where):
     if path not in cache:
@@ -510,11 +538,16 @@ def _escape(s):
         s = s.replace("'", "&#39;")
     return s
 
-def _run(name, vars, read, cache, escape):
+def _run(name, vars, read, prog, escape):
+    """Renders the template file name, or prog, if it isn't None, as name
+    (compiled from text)."""
+    cache = {}  # the files compiled so far, by path
+    if type(prog) != "NoneType":
+        cache[name] = prog
     out = []
-    bindings = []  # innermost last: [path of a $for, its current item]
+    bindings = []  # innermost last: {path of a $for, its current item}
     root = _load(cache, read, name, "")
-    frames = [{"name": name, "dir": name[:name.rfind("/") + 1], "prog": root, "pc": 0, "loops": []}]
+    frames = [{"name": name, "dir": name[:name.rfind("/") + 1], "prog": root, "pc": 0, "loops": [], "mark": 0, "inline": False, "nl": False}]
     for _ in range(_STEPS):
         if not frames:
             break
@@ -527,7 +560,7 @@ def _run(name, vars, read, cache, escape):
                 _leave(f, out)
             continue
         tok = toks[pc]
-        k = tok["k"]
+        k = tok["kind"]
         f["pc"] = pc + 1
         if k == "text":
             out.append(tok["s"])
@@ -548,7 +581,7 @@ def _run(name, vars, read, cache, escape):
                 out.append(v)
         elif k == "if":
             found, v = _lookup(tok["path"], bindings, vars)
-            if not (found and v):
+            if not (found and type(v) != "NoneType" and v):
                 f["pc"] = f["prog"]["jump"][pc] + 1
         elif k == "for":
             found, v = _lookup(tok["path"], bindings, vars)
@@ -560,14 +593,14 @@ def _run(name, vars, read, cache, escape):
                 f["pc"] = f["prog"]["jump"][pc] + 1
             else:
                 items = list(v)
-                f["loops"].append([pc, items, 0])
-                bindings.append([tok["path"], items[0]])
+                f["loops"].append({"pc": pc, "items": items, "i": 0})
+                bindings.append({"path": tok["path"], "item": items[0]})
         elif k == "endfor":
             loop = f["loops"][-1]
-            loop[2] += 1
-            if loop[2] < len(loop[1]):
-                bindings[-1][1] = loop[1][loop[2]]
-                f["pc"] = loop[0] + 1
+            loop["i"] += 1
+            if loop["i"] < len(loop["items"]):
+                bindings[-1]["item"] = loop["items"][loop["i"]]
+                f["pc"] = loop["pc"] + 1
             else:
                 f["loops"].pop()
                 bindings.pop()
@@ -600,7 +633,7 @@ def render(name, vars, read, escape = True):
     Returns:
       The expanded text. Errors fail() with "file:line: message".
     """
-    return _run(name, vars, read, {}, escape)
+    return _run(name, vars, read, None, escape)
 
 def render_string(src, vars, read = None, name = "<string>", escape = True):
     """Renders the template text `src`.
@@ -609,7 +642,7 @@ def render_string(src, vars, read = None, name = "<string>", escape = True):
     default) is where included files are read from; `read` (see render) is
     only needed if the template includes files; `escape` is as for render.
     """
-    return _run(name, vars, read, {name: _compile(name, src)}, escape)
+    return _run(name, vars, read, _compile(name, src), escape)
 
 # ------------------------------------------------------------------- forms
 #
@@ -629,6 +662,17 @@ def _attr(tag, name):
         if a["name"].lower() == name:
             return [a["value"]]
     return None
+
+def _attr_value(tag, name, bare, absent):
+    """The value of attribute name of a tag: absent if the tag hasn't the
+    attribute, bare if it has it without a value."""
+    a = _attr(tag, name)
+    if type(a) == "NoneType":
+        return absent
+    v = a[0]
+    if type(v) == "string":
+        return str(v)  # (str: what bare and absent are, not of their type)
+    return bare  # (None: no "=")
 
 def _integral(s):
     """Is s a whole number as an attribute writes it: 3, -2, +1, 1.0?"""
@@ -726,19 +770,20 @@ def form_fields(name, src):
             out.append(cur)
             continue
         if tag["name"] == "option" and type(select) != "NoneType":
-            v = _attr(tag, "value")
-            if type(v) == "NoneType" or type(v[0]) == "NoneType":  # (the option's text is its value)
+            va = _attr(tag, "value")
+            v = va[0] if type(va) != "NoneType" else None
+            if type(v) == "NoneType":  # (the option's text is its value)
                 e = src.find("<", i)
-                v = [src[i:n if e < 0 else e].strip()]
-            if v[0] not in select:
-                select.append(v[0])
+                v = src[i:n if e < 0 else e].strip()
+            if v not in select:
+                select.append(v)
             continue
         if type(cur) == "NoneType" or tag["name"] not in ("input", "select", "textarea"):
             continue
-        fname = _attr(tag, "name")
-        if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
+        na = _attr(tag, "name")
+        fname = na[0] if type(na) != "NoneType" else None
+        if type(fname) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
             continue
-        fname = fname[0]
         if fname == "id":
             cur["edits"] = True  # (the member it names keeps the fields the form hasn't)
             continue
@@ -852,8 +897,7 @@ def input_widgets(files):
             text = src[i:n if e < 0 else e].strip()  # (what follows the tag: an option's, a radio button's label)
             if tag["name"] == "option":
                 if type(select) != "NoneType":
-                    v = _attr(tag, "value")
-                    v = v[0] if type(v) != "NoneType" and type(v[0]) != "NoneType" else text
+                    v = _attr_value(tag, "value", text, text)
                     if "$" not in v and "$" not in text:
                         select["options"].append((v, text or v))
                 continue
@@ -863,8 +907,7 @@ def input_widgets(files):
             if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or "$" in fname[0]:
                 continue
             field = fname[0].rpartition(".")[2]
-            t = _attr(tag, "type")
-            t = (t[0] if type(t[0]) != "NoneType" else "").lower() if type(t) != "NoneType" else "text"
+            t = _attr_value(tag, "type", "", "text").lower()
             if tag["name"] == "select":
                 widget = "select"
             elif tag["name"] == "textarea":
@@ -884,8 +927,7 @@ def input_widgets(files):
             if widget == "select":
                 select = had
             if widget in ("radio", "checkbox", "buttons"):
-                v = _attr(tag, "value")
-                v = (v[0] if type(v[0]) != "NoneType" else "") if type(v) != "NoneType" else ("on" if widget != "buttons" else text)
+                v = _attr_value(tag, "value", "", "on" if widget != "buttons" else text)
                 label = text if widget != "buttons" else (text or v)
                 if "$" not in v and "$" not in label and v not in [o for o, _ in had["options"]]:
                     had["options"].append((v, label or v))
@@ -894,19 +936,30 @@ def input_widgets(files):
 def _loosest(a, b):
     """What both of two forms' checks of a field allow (a value either
     form would let through is let through)."""
-    def opt(f, x, y):
-        return f(x, y) if type(x) != "NoneType" and type(y) != "NoneType" else None
-    ao, bo = a["options"], b["options"]
     return {
         "required": a["required"] and b["required"],
-        "min": opt(min, a["min"], b["min"]),
-        "max": opt(max, a["max"], b["max"]),
-        "minlength": opt(min, a["minlength"], b["minlength"]),
-        "maxlength": opt(max, a["maxlength"], b["maxlength"]),
+        "min": _least(a["min"], b["min"]),
+        "max": _most(a["max"], b["max"]),
+        "minlength": _least(a["minlength"], b["minlength"]),
+        "maxlength": _most(a["maxlength"], b["maxlength"]),
         "type": a["type"] if _same(a["type"], b["type"]) else None,
-        "options": ao + [o for o in bo if o not in ao] if type(ao) != "NoneType" and type(bo) != "NoneType" else None,
-        "widget": a.get("widget") if _same(a.get("widget"), b.get("widget")) else None,
+        "options": _either(a["options"], b["options"]),
+        "widget": a["widget"] if _same(a["widget"], b["widget"]) else None,
     }
+
+def _least(x, y):
+    """The lower of two bounds, numbers (None: no bound)."""
+    return min(float(x), float(y)) if type(x) != "NoneType" and type(y) != "NoneType" else None
+
+def _most(x, y):
+    """The higher of two bounds, numbers (None: no bound)."""
+    return max(float(x), float(y)) if type(x) != "NoneType" and type(y) != "NoneType" else None
+
+def _either(ao, bo):
+    """The options of either of two lists of them (None: any)."""
+    if type(ao) == "NoneType" or type(bo) == "NoneType":
+        return None
+    return ao + [o for o in bo if o not in ao]
 
 def _or_empty(s):
     """s, or "" if it is None (an attribute without a value)."""
@@ -968,8 +1021,7 @@ def refill(src, target, values, invalid = []):
     n = len(src)
     i = 0
     last = 0
-    cur = False
-    these = {}  # the values of the form being read
+    these = None  # the values of the form being read (None: not in one to refill)
     select = None  # [the posted value] of the select being read
     for _ in range(n + 1):
         i = src.find("<", i)
@@ -980,7 +1032,7 @@ def refill(src, target, values, invalid = []):
             i = n if e < 0 else e + 3
             continue
         if src.startswith("</form", i):
-            cur = False
+            these = None
             i += 6
             continue
         if src.startswith("</select", i):
@@ -1000,32 +1052,31 @@ def refill(src, target, values, invalid = []):
         if tag["name"] == "form":
             method = _attr(tag, "method")
             action = _attr(tag, "action")
-            cur = (type(method) != "NoneType" and _or_empty(method[0]).lower() == "post" and type(action) != "NoneType" and
-                   _or_empty(action[0]).strip().partition("?")[0] == "/" + target)
-            if cur:
+            these = None
+            if (type(method) != "NoneType" and _or_empty(method[0]).lower() == "post" and type(action) != "NoneType" and
+                _or_empty(action[0]).strip().partition("?")[0] == "/" + target):
                 these = values(_form_id(src, i, target)) if type(values) == "function" else values
-                cur = type(these) != "NoneType"
             continue
-        if not cur:
+        if type(these) == "NoneType":
             continue
         if tag["name"] == "option":
             if type(select) != "NoneType":
-                v = _attr(tag, "value")
-                if type(v) == "NoneType" or type(v[0]) == "NoneType":
+                va = _attr(tag, "value")
+                v = va[0] if type(va) != "NoneType" else None
+                if type(v) == "NoneType":
                     e = src.find("<", i)
-                    v = [src[i:n if e < 0 else e].strip()]
+                    v = src[i:n if e < 0 else e].strip()
                 out.append(src[last:start])
-                out.append(_retag(src, start, tag, ["selected"], [" selected"] if v[0] == select[0] else []))
+                out.append(_retag(src, start, tag, ["selected"], [" selected"] if v == select[0] else []))
                 last = i
             continue
         if tag["name"] not in ("input", "select", "textarea"):
             continue
-        fname = _attr(tag, "name")
-        if type(fname) == "NoneType" or type(fname[0]) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
+        na = _attr(tag, "name")
+        fname = na[0] if type(na) != "NoneType" else None
+        if type(fname) == "NoneType" or type(_attr(tag, "disabled")) != "NoneType":
             continue
-        fname = fname[0]
-        t = _attr(tag, "type")
-        t = (t[0] if type(t[0]) != "NoneType" else "").lower() if type(t) != "NoneType" else "text"
+        t = _attr_value(tag, "type", "", "text").lower()
         if tag["name"] == "input" and (t == "hidden" or t == "password" or t in _NOT_SENT):
             continue  # (a password isn't sent back)
         drop = ["aria-invalid"]
@@ -1039,8 +1090,7 @@ def refill(src, target, values, invalid = []):
                 e = src.lower().find("</textarea", i)
                 content = (n if e < 0 else e, _escape(posted))
         elif t == "checkbox" or t == "radio":
-            v = _attr(tag, "value")
-            v = "on" if type(v) == "NoneType" else _or_empty(v[0])
+            v = _attr_value(tag, "value", "", "on")
             drop.append("checked")
             if type(posted) != "NoneType" and (posted == v or (t == "checkbox" and type(_attr(tag, "value")) == "NoneType")):
                 add.append(" checked")

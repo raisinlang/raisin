@@ -566,6 +566,11 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 t = T_ANY
         elif d != None:
             t = to_type(cv, d["type"])
+        elif name in tested and (info["binds"] != 1 or info["plain"] != 1) and several.get(name) == []:
+            # told apart from None only (`cur = None` ... `cur = {...}`,
+            # then `type(cur) == "NoneType"`), assigned more than once: of
+            # the type its values have, or None, as a parameter (_def_type)
+            t = mk_opt(_fresh(st, fc))
         elif name in tested and (info["binds"] != 1 or info["plain"] != 1 or several.get(name) == True):
             t = T_ANY  # (asked its type: values of several types, _type_tested)
         elif name in tested:
@@ -1482,6 +1487,8 @@ def _kinds_or(st, fc, a, b):
     """Where `p or q` holds and p narrows a variable to a (kinds of a
     node, or string literals: _kind_narrow) and q to b: the kinds of
     both; else None."""
+    if a == None or b == None:
+        return None  # (not a narrowing: _narrowable found no name)
     a = resolve(a)
     b = resolve(b)
     if is_fam(a) and is_fam(b) and a["args"][0]["name"] == b["args"][0]["name"]:
@@ -3343,6 +3350,7 @@ def infer_expr(st, fc, e):
         p = pred("getitem", ct, [it, res], ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
         if e["i"]["kind"] == "string":
             p["key"] = e["i"]["val"]  # (a dict used as a record: its entry)
+            res["read"] = True  # (read, not stored to: it may be None where None is fine, unify.rey's _settle_opt_flows)
             _as_record(st, fc, ct, ctx)
         add_pred(st, p, ctx)
         # (with contagious None, a missing index or key gives None; but not
@@ -3380,9 +3388,12 @@ def _family_of(st, fc, e):
     "kind" entry is one of the def's parameters: the family's id (the
     def's name and module), else None."""
     b = fc["def"]
-    if not kinds_on(st) or b == None or b["node"]["name"] != "node" or b["declared"] != None:
+    if not kinds_on(st) or b == None or b.get("node") == None or b.get("declared") != None:
         return None
-    params = [p["name"] for p in b["node"]["params"]]
+    d = b["node"]
+    if d["kind"] != "def" or d["name"] != "node":
+        return None  # (a lambda's: not the family's)
+    params = [p["name"] for p in d["params"]]
     for key, val in e["entries"]:
         if key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
             return "node " + fc["mod"]["path"]

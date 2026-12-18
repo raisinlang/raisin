@@ -2,8 +2,8 @@
 # Rewritten by every check: put annotations in records.reytx instead.
 
 def token[T, U, V, **R](kind: T, val: U, line: V) -> dict[kind: T, val: U, line: V, **R]
-def node[T, U, V, **R, **R2](kind: T, tok: dict[line: U, val: V, **R]) -> dict[kind: T, pos: tuple[U, int], value: Any, id: V, **R2]:
-    n: dict[kind: T, pos: tuple[U, int], value: Any, id: V, **R2]
+def node[T, U, V, **R, **R2](kind: T, tok: dict[line: U, val: V, **R]) -> dict[kind: T, pos: tuple[U, int], value: None, id: V, **R2]:
+    n: dict[kind: T, pos: tuple[U, int], value: None, id: V, **R2]
 def lit[T, U, **R, **R2](tok: dict[line: T, val: U, **R]) -> dict[kind: str, pos: tuple[T, int], value: Any, id: U, **R2]:
     n: dict[kind: str, pos: tuple[T, int], value: Any, id: U, **R2]
 def first_line[T: GetItem[int, dict[pos: U, **R]], U: GetItem[int, int], **R](nodes: T) -> int
