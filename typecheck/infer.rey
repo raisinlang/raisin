@@ -1438,7 +1438,7 @@ def _kind_narrow(st, fc, e):
             t = infer_expr(st, fc, target)  # (an entry: v["x"]["kind"])
         if t != None:
             r = resolve(t)
-            fid = _param_family(st, fc, subject, r)
+            fid = _param_family(st, fc, subject, r, names)
             if fid != None:
                 # a parameter whose kind is tested, in a module that doesn't
                 # make the family's nodes: a node of the one family
@@ -1466,9 +1466,12 @@ def _kind_narrow(st, fc, e):
         return None
     return (holds, {}) if op in ("==", "in") else ({}, holds)
 
-def _param_family(st, fc, name, r):
+def _param_family(st, fc, name, r, kinds):
     """If name, of type r not known yet, is a parameter of the def being
-    checked, and there is one family, made in another module: its id."""
+    checked, whose kind is tested against kinds, and there is one family,
+    made in another module, whose nodes may be of those kinds: its id.
+    (Not for a kind the family's module never used: a dict of the
+    module's own with a "kind", as resolve.rey's scopes, isn't a node.)"""
     if r["k"] != "var" or r["rigid"] or r["lit"] != None or r["num"] or r["kind"] != "type" or fc["def"] == None:
         return None
     b = _find(fc["scope"], name)
@@ -1477,6 +1480,10 @@ def _param_family(st, fc, name, r):
     fids = list(st.get("fams", {}).keys())
     if len(fids) != 1 or fids[0].endswith(" " + fc["mod"]["path"]):
         return None
+    used = st["fams"][fids[0]]["kinds"]
+    for k in kinds:
+        if k not in used:
+            return None
     return fids[0]
 
 def _kind_lit(st, fc, names):
