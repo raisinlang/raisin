@@ -453,6 +453,12 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where != "":
         _type_tested(stmts, tested)
         _type_dispatched(stmts, several)
+    if not st["contagious"]:
+        # (without contagious None, a variable asked only whether it is
+        # None, type(x) == "NoneType", is as one compared with None, x ==
+        # None: of the type of its values, None among them if assigned it)
+        for name in [n for n in tested if several.get(n) == []]:
+            tested.pop(name)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         _implicit_transaction(stmts, scope, bound, order)
