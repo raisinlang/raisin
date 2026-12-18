@@ -111,12 +111,12 @@ def _grow_v(cx, into, v):
 def _frame(cx, kind, name, node, parent, params):
     fid = cx["path"] + "@" + str(node["pos"][0]) + ":" + str(node["pos"][1]) + ":" + kind
     anc = {}
-    if parent != None:
+    if type(parent) != "NoneType":
         anc = dict(parent["anc"])
         anc[parent["id"]] = True
     pnames = {}
     for p in params:
-        if p["name"] != None:
+        if type(p["name"]) != "NoneType":
             pnames[p["name"]] = p
     fr = {
         "id": fid,
@@ -185,7 +185,7 @@ def _collect(cx, fr, stmts):
 def _lambda_frame(cx, fr, e):
     fid = cx["path"] + "@" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ":lambda"
     lf = cx["by_id"].get(fid)
-    if lf == None:
+    if type(lf) == "NoneType":
         lf = _frame(cx, "lambda", "lambda", e, fr, e["params"])
     return lf
 
@@ -194,7 +194,7 @@ def _lambda_frame(cx, fr, e):
 def _set(cx, fr, key, w):
     """fr[key] = w, the first time. (The module frame's are reset for
     each top-level statement: no change to count.)"""
-    if fr[key] == None:
+    if type(fr[key]) == "NoneType":
         fr[key] = w
         if fr["kind"] != "module":
             cx["changes"] += 1
@@ -215,14 +215,14 @@ def _scalar(cx, name):
     """Does global `name` hold a number, string, bool or None (which
     can't be mutated), as the types inferred say?"""
     scope = cx["scope"]
-    if scope == None:
+    if type(scope) == "NoneType":
         return False
     b = scope["vars"].get(name)
     for _ in range(10):
-        if b == None or b.get("kind") != "alias":
+        if type(b) == "NoneType" or b.get("kind") != "alias":
             break
         b = b["to"]
-    if b == None or b.get("kind") != "var":
+    if type(b) == "NoneType" or b.get("kind") != "var":
         return False
     t = resolve(b["type"])
     if t["k"] == "con" and t["name"] == "opt":
@@ -245,11 +245,11 @@ def _describe(cx, src):
     if src.startswith("d:"):
         fid, _, p = src[2:].rpartition(":")
         f = cx["by_id"].get(fid)
-        return "the default value of parameter '" + p + "'" + (" of " + _show(f) if f != None else "")
+        return "the default value of parameter '" + p + "'" + (" of " + _show(f) if type(f) != "NoneType" else "")
     if src.startswith("p:"):
         return "parameter '" + src.rpartition(":")[2] + "'"
     f = cx["by_id"].get(src[2:])
-    if f != None and f["kind"] == "def":
+    if type(f) != "NoneType" and f["kind"] == "def":
         return "a collection that " + _show(f) + " made, and a function it made keeps"
     return "a collection"
 
@@ -271,7 +271,7 @@ def _record(cx, fr, src, w):
                 fr["mut_params"][p] = w
                 cx["changes"] += 1
         return  # (a fresh object of its own)
-    if o != None and o in fr["anc"]:
+    if type(o) != "NoneType" and o in fr["anc"]:
         # an enclosing function's object, captured: its mutation, and ours
         # if we are let out
         if src not in fr["captured"]:
@@ -284,7 +284,7 @@ def _record(cx, fr, src, w):
                 g["mut_params"][p] = w
                 cx["changes"] += 1
         return
-    if o != None:
+    if type(o) != "NoneType":
         return  # (another frame's fresh object: can't be reached here)
     if src.startswith("g:") and _scalar(cx, src[2:]):
         return
@@ -297,8 +297,8 @@ def _mutates(cx, fr, v, pos, what, x = None, hint = ""):
     """fr mutates the objects of v (the receiver of `what`, expression
     x)."""
     rebound = ""
-    r = _root(x) if x != None else None
-    if r != None and r["id"] in fr["locals"] and len(fr["binds"].get(r["id"], {})) > 1:
+    r = _root(x) if type(x) != "NoneType" else None
+    if type(r) != "NoneType" and r["id"] in fr["locals"] and len(fr["binds"].get(r["id"], {})) > 1:
         # (flow-insensitive: each of its values is any of them)
         rebound = (" ('" + r["id"] + "' is assigned more than once, and the analysis doesn't tell its values " +
                    "apart: if this one is a collection of its own, give it a name of its own)")
@@ -309,10 +309,10 @@ def _mutates(cx, fr, v, pos, what, x = None, hint = ""):
 def _effects(f):
     """A witness of anything function frame f mutates other than its own
     fresh objects, or None."""
-    if f["nonlocal"] != None:
+    if type(f["nonlocal"]) != "NoneType":
         return f["nonlocal"]
     for p in f["params"]:
-        if p["name"] != None and p["name"] in f["mut_params"]:
+        if type(p["name"]) != "NoneType" and p["name"] in f["mut_params"]:
             return f["mut_params"][p["name"]]
     for src in f["captured"]:
         return f["captured"][src]
@@ -322,7 +322,7 @@ def _function_value(cx, fr, f, pos, what):
     """Function f is referred to other than in a call: it may be called
     with anything, from anywhere."""
     w = _effects(f)
-    if w == None:
+    if type(w) == "NoneType":
         return
     w = _w(fr, pos, what + ", which mutates what it is given or keeps, is used as a value here", w)
     _set(cx, fr, "nonlocal", w)
@@ -334,7 +334,7 @@ def _resolve(cx, fr, name):
     """("param", frame) | ("local", frame) | ("def", frame) | ("module", None)."""
     f = fr
     for _ in range(100):
-        if f == None or f["kind"] in ("reactive", "module"):
+        if type(f) == "NoneType" or f["kind"] in ("reactive", "module"):
             return ("module", None)
         if name in f["pnames"]:
             return ("param", f)
@@ -347,30 +347,30 @@ def _resolve(cx, fr, name):
 
 def _param_v(f, name):
     src = {"p:" + f["id"] + ":" + name: True}
-    if f["pnames"][name]["default"] != None:
+    if type(f["pnames"][name]["default"]) != "NoneType":
         src["d:" + f["id"] + ":" + name] = True
     return {"t": src, "e": src}
 
 def _module_function(cx, name):
     """The frame of a top-level or loaded function `name`, or None."""
     f = cx["defs"].get(name)
-    if f != None:
+    if type(f) != "NoneType":
         return f
     ld = cx["loaded"].get(name)
-    if ld != None:
+    if type(ld) != "NoneType":
         m = cx["st"]["modules"].get(ld[0])
-        if m != None and m.get("mutation") != None:
+        if type(m) != "NoneType" and type(m.get("mutation")) != "NoneType":
             return m["mutation"]["defs"].get(ld[1])
     return None
 
 def _tainted(cx, name):
     w = cx["tainted"].get(name)
-    if w != None:
+    if type(w) != "NoneType":
         return w
     ld = cx["loaded"].get(name)
-    if ld != None:
+    if type(ld) != "NoneType":
         m = cx["st"]["modules"].get(ld[0])
-        if m != None and m.get("mutation") != None:
+        if type(m) != "NoneType" and type(m.get("mutation")) != "NoneType":
             return m["mutation"]["tainted"].get(ld[1])
     return None
 
@@ -379,7 +379,7 @@ def _name(cx, fr, e, cenv):
     if name in cenv:
         return cenv[name]
     kind, f = _resolve(cx, fr, name)
-    if f != None:  # (else a module's name)
+    if type(f) != "NoneType":  # (else a module's name)
         if kind == "param":
             return _param_v(f, name)
         if kind == "local":
@@ -388,11 +388,11 @@ def _name(cx, fr, e, cenv):
             _function_value(cx, fr, f, e["pos"], name + "()")
             return EMPTY
     mf = _module_function(cx, name)
-    if mf != None:
+    if type(mf) != "NoneType":
         _function_value(cx, fr, mf, e["pos"], name + "()")
         return EMPTY
     w = _tainted(cx, name)
-    if w != None:
+    if type(w) != "NoneType":
         _uses_tainted(cx, fr, name, e["pos"], w)
     if name in cx["globals"] or name in cx["loaded"]:
         src = {"g:" + name: True}
@@ -417,12 +417,12 @@ def _store(cx, fr, target, v, cenv):
     """v is stored into the object that `target` (x[i], x.f, x.m(v)'s
     receiver x) is in: the objects of its root local now hold v's."""
     r = _root(target)
-    if r == None or r["id"] in cenv:
+    if type(r) == "NoneType" or r["id"] in cenv:
         return
     kind, f = _resolve(cx, fr, r["id"])
-    if kind == "local" and f != None:
+    if kind == "local" and type(f) != "NoneType":
         cur = f["env"].get(r["id"])
-        if cur == None:
+        if type(cur) == "NoneType":
             cur = _v()
             f["env"][r["id"]] = cur
         _grow(cx, cur["e"], _all(v))
@@ -433,9 +433,9 @@ def _bind(cx, fr, target, v, cenv):
         if target["id"] in cenv:
             return
         kind, f = _resolve(cx, fr, target["id"])
-        if kind == "local" and f != None:
+        if kind == "local" and type(f) != "NoneType":
             cur = f["env"].get(target["id"])
-            if cur == None:
+            if type(cur) == "NoneType":
                 cur = _v()
                 f["env"][target["id"]] = cur
             _grow_v(cx, cur, v)
@@ -456,7 +456,7 @@ def _fresh(fr):
 
 def _expr(cx, fr, e, cenv):
     """The abstract value of e, recording what it mutates."""
-    if e == None:
+    if type(e) == "NoneType":
         return EMPTY
     k = e["kind"]
     if k == "name":
@@ -561,12 +561,12 @@ def _call(cx, fr, e, cenv):
             callee = f
         elif kind == "module":
             callee = _module_function(cx, name)
-            if callee == None:
+            if type(callee) == "NoneType":
                 w = _tainted(cx, name)
-                if w != None:
+                if type(w) != "NoneType":
                     _uses_tainted(cx, fr, name, fn["pos"], w)
                 args = _args(cx, fr, e, cenv)
-                if name in cx["globals"] or name in cx["loaded"] or w != None:
+                if name in cx["globals"] or name in cx["loaded"] or type(w) != "NoneType":
                     return {"t": {"?": True}, "e": {"?": True}}
                 # a builtin: a fresh result (or an argument's element)
                 if name in SCALAR_BUILTINS:
@@ -579,7 +579,7 @@ def _call(cx, fr, e, cenv):
                 if name in ELEMENT_BUILTINS:
                     return {"t": inner, "e": inner}
                 return {"t": _fresh(fr), "e": inner}
-        if callee != None:
+        if type(callee) != "NoneType":
             return _call_function(cx, fr, e, callee, _args(cx, fr, e, cenv))
     _expr(cx, fr, fn, cenv)
     _args(cx, fr, e, cenv)
@@ -598,7 +598,7 @@ def _getattr(cx, fr, e, args):
     elif _may_have_mutators(e.get("receiver")):
         t = e.get("receiver")
         hint = ""
-        if t == None or not _known_collection(t):
+        if type(t) == "NoneType" or not _known_collection(t):
             hint = (" (its type isn't known to be a struct, whose fields getattr would give: if it is one, " +
                     "say so with a .reytx annotation, e.g. struct[x: int, y: int])")
         _mutates(cx, fr, x, e["fn"]["pos"], what + "...), which may be a method that mutates its receiver,",
@@ -614,7 +614,7 @@ def _known_collection(t):
 def _may_have_mutators(t):
     """May a value of type t (None: not known) have a method that
     mutates it?"""
-    if t == None:
+    if type(t) == "NoneType":
         return True
     u = resolve(t)
     for _ in range(100):
@@ -623,26 +623,26 @@ def _may_have_mutators(t):
         else:
             break
     if u["k"] == "var":
-        return not u.get("num", False) and u.get("lit") == None
+        return not u.get("num", False) and type(u.get("lit")) == "NoneType"
     return u["k"] == "con" and u["name"] in ("list", "dict", "set", "Any")
 
 def _bindings(callee, args):
     """param name -> V of what the call passes it."""
     out = {}
-    plain = [p for p in callee["params"] if p["name"] != None and p["star"] == ""]
-    star = [p for p in callee["params"] if p["name"] != None and p["star"] != ""]
+    plain = [p for p in callee["params"] if type(p["name"]) != "NoneType" and p["star"] == ""]
+    star = [p for p in callee["params"] if type(p["name"]) != "NoneType" and p["star"] != ""]
     if star or [a for a, v in args if a["star"] != ""]:
         # (*args, **kwargs: anything may go anywhere)
         every = EMPTY
         for a, v in args:
             every = _join(every, v)
         for p in callee["params"]:
-            if p["name"] != None:
+            if type(p["name"]) != "NoneType":
                 out[p["name"]] = every
         return out
     i = 0
     for a, v in args:
-        if a["name"] == None:
+        if type(a["name"]) == "NoneType":
             if i < len(plain):
                 out[plain[i]["name"]] = v
             i += 1
@@ -656,15 +656,15 @@ def _call_function(cx, fr, e, callee, args):
     passed = _bindings(callee, args)
     for p, w in callee["mut_params"].items():
         v = passed.get(p)
-        if v == None:
+        if type(v) == "NoneType":
             continue
         for src in _all(v):
             _record(cx, fr, src, _w(fr, pos, show + " is called with " + _describe(cx, src) +
                                              " as its parameter '" + p + "', which it mutates" +
                                              (UNKNOWN_HINT if src == "?" else ""), w))
-    if callee["nonlocal"] != None:
+    if type(callee["nonlocal"]) != "NoneType":
         _set(cx, fr, "nonlocal", _w(fr, pos, show + " is called here", callee["nonlocal"]))
-        if callee["escape"] != None:
+        if type(callee["escape"]) != "NoneType":
             _set(cx, fr, "escape", _w(fr, pos, show + " is called here", callee["escape"]))
     for src, w in callee["captured"].items():
         _record(cx, fr, src, _w(fr, pos, show + " is called here", w))
@@ -674,7 +674,7 @@ def _call_function(cx, fr, e, callee, args):
         for src in callee["ret"][lvl]:
             if src.startswith("p:" + callee["id"] + ":"):
                 v = passed.get(src.rpartition(":")[2])
-                if v != None:
+                if type(v) != "NoneType":
                     out[lvl].update(v["t"] if lvl == "t" else _all(v))
                     if lvl == "t":
                         out["e"].update(v["e"])
@@ -707,7 +707,7 @@ def _stmts(cx, fr, stmts):
         elif k == "expr":
             _expr(cx, fr, s["x"], {})
         elif k == "return":
-            if s["value"] != None:
+            if type(s["value"]) != "NoneType":
                 _grow_v(cx, fr["ret"], _expr(cx, fr, s["value"], {}))
         elif k == "for":
             it = _expr(cx, fr, s["iter"], {})
@@ -788,21 +788,21 @@ def analyze_module(st, path, stmts, loaded, scope):
         for s in reactive:
             rf = cx["by_id"][s["_frame"]]
             _expr(cx, rf, s["value"], {})
-            if s.get("when") != None:
+            if type(s.get("when")) != "NoneType":
                 _expr(cx, rf, s["when"], {})
-            if s.get("cond") != None:
+            if type(s.get("cond")) != "NoneType":
                 _expr(cx, rf, s["cond"], {})
         # top-level variables that end up holding a mutating function
         for s in top:
             module["escape"] = None
             _stmts(cx, module, [s])
-            if module["escape"] != None:
+            if type(module["escape"]) != "NoneType":
                 names = []
                 if s["kind"] == "assign":
                     t = s["lhs"]
                     r = _root(t) if t["kind"] in ("index", "dot") else None
                     target_names(t, names)
-                    if r != None:
+                    if type(r) != "NoneType":
                         names.append(r["id"])
                 elif s["kind"] == "for":
                     target_names(s["target"], names)
@@ -816,7 +816,7 @@ def analyze_module(st, path, stmts, loaded, scope):
     errors = []
     for s in reactive:
         rf = cx["by_id"][s["_frame"]]
-        if rf["nonlocal"] != None:
+        if type(rf["nonlocal"]) != "NoneType":
             errors.append(_error(cx, s["name"], rf["nonlocal"]))
     rec = {"defs": cx["defs"], "tainted": cx["tainted"]}
     return rec, errors
@@ -826,7 +826,7 @@ def _error(cx, name, w):
     notes = []
     n = w["next"]
     for _ in range(100):
-        if n == None:
+        if type(n) == "NoneType":
             break
         notes.append({"file": n["file"], "pos": n["pos"], "msg": n["text"]})
         n = n["next"]

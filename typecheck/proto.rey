@@ -123,7 +123,7 @@ def decode_pool(data):
             _file(pool, data, o, v)
     for f in pool["exts"]:
         m = pool["msgs"].get(f["containing"])
-        if m != None:
+        if type(m) != "NoneType":
             m["exts"].append(f)
     # a message requires its required fields, and those of the messages it holds
     for _ in range(len(pool["msgs"]) + 1):
@@ -133,8 +133,8 @@ def decode_pool(data):
                 continue
             for f in m["fields"]:
                 sub = pool["msgs"].get(f["type_name"])
-                if f["required"] or (sub != None and sub["required"] and not sub["map_entry"]) or \
-                   (sub != None and sub["map_entry"] and _map_value_required(pool, sub)):
+                if f["required"] or (type(sub) != "NoneType" and sub["required"] and not sub["map_entry"]) or \
+                   (type(sub) != "NoneType" and sub["map_entry"] and _map_value_required(pool, sub)):
                     m["required"] = True
                     more = True
                     break
@@ -145,7 +145,7 @@ def decode_pool(data):
 def _map_value_required(pool, entry):
     for f in entry["fields"]:
         sub = pool["msgs"].get(f["type_name"])
-        if f["name"] == "value" and sub != None and sub["required"]:
+        if f["name"] == "value" and type(sub) != "NoneType" and sub["required"]:
             return True
     return False
 
@@ -275,7 +275,7 @@ def _field(data, o, span, containing):
                         if n3 == 1 and w3 == 0 and i3 == 3:
                             f["required"] = True
     f["type_name"] = f["type_name"].removeprefix(".")
-    if f["containing"] != None:
+    if type(f["containing"]) != "NoneType":
         f["containing"] = f["containing"].removeprefix(".")
     if f["label"] == 2:
         f["required"] = True
@@ -297,7 +297,7 @@ def file_of(t):
 
 def kind(pool, t):
     """What the resolved type t is in the schema: "msg", "enum", or None."""
-    if pool == None or t["k"] != "con" or t["args"]:
+    if type(pool) == "NoneType" or t["k"] != "con" or t["args"]:
         return None
     if t["name"] in pool["msgs"]:
         return "msg"
@@ -327,7 +327,7 @@ def field_type(pool, f):
     """The type of the value read from field f."""
     if f["label"] == 3:
         m = pool["msgs"].get(f["type_name"])
-        if m != None and m["map_entry"]:
+        if type(m) != "NoneType" and m["map_entry"]:
             k = m["by_name"].get("key")
             v = m["by_name"].get("value")
             return con(MAP, [_scalar(pool, k) if k else T_ANY, _scalar(pool, v) if v else T_ANY])
@@ -347,15 +347,15 @@ def members(pool, t):
     """[(name, type)] of what can follow "." after a value of the resolved
     type t (in dir() order), or None if t is not a proto type with known
     members."""
-    if pool == None or t["k"] != "con":
+    if type(pool) == "NoneType" or t["k"] != "con":
         return None
     n = t["name"]
     if n == MODULE:
         return None  # (infer.rey: from MEMBERS)
     fname = file_of(t)
-    if fname != None:
+    if type(fname) != "NoneType":
         fd = pool["files"].get(fname)
-        if fd == None:
+        if type(fd) == "NoneType":
             return None
         return sorted([(name, _member_type(pool, m)) for name, m in fd["members"].items()])
     if n == TYPE and len(t["args"]) == 1:
@@ -381,7 +381,7 @@ def member(pool, t, name):
     """(the type of x.name for an x of resolved type t, None), or (None,
     the error), or (None, None) if t's members aren't known."""
     ms = members(pool, t)
-    if ms == None:
+    if type(ms) == "NoneType":
         return None, None
     for n, mt in ms:
         if n == name:
@@ -394,7 +394,7 @@ def member(pool, t, name):
 def message_field(pool, t, name):
     """The field `name` of the message type t, or None."""
     m = pool["msgs"].get(t["name"])
-    return m["by_name"].get(name) if m != None else None
+    return m["by_name"].get(name) if type(m) != "NoneType" else None
 
 def show_proto(t):
     n = t["name"]
@@ -443,12 +443,12 @@ def grpc_role(pool, name):
     """(method, role suffix, message full name or None) if name is one of
     the relations of a gRPC method (unary, of one service only), else
     None."""
-    if pool == None:
+    if type(pool) == "NoneType":
         return None
     for suffix in GRPC_ROLES:
         if name.endswith(suffix):
             ms = pool["methods"].get(name[:-len(suffix)])
-            if ms == None or len(ms) != 1 or ms[0]["streaming"]:
+            if type(ms) == "NoneType" or len(ms) != 1 or ms[0]["streaming"]:
                 return None
             which = GRPC_ROLES[suffix][0]
             return (ms[0], suffix, ms[0][which] if which else None)
@@ -473,7 +473,7 @@ def _grpc_scalar(pool, f, depth):
 def grpc_field_type(pool, f, depth = 0):
     """The type of field f's value in the struct of a message."""
     m = pool["msgs"].get(f["type_name"])
-    if f["label"] == 3 and m != None and m["map_entry"]:
+    if f["label"] == 3 and type(m) != "NoneType" and m["map_entry"]:
         k = m["by_name"].get("key")
         v = m["by_name"].get("value")
         entry = rec(row([field(lit("key"), _grpc_scalar(pool, k, depth) if k else T_ANY),
@@ -487,6 +487,6 @@ def grpc_struct(pool, full, depth = 0):
     """The struct type of message `full` as a program gets it (Any where a
     message would hold itself, a few levels down)."""
     m = pool["msgs"].get(full)
-    if m == None or depth > 6:
+    if type(m) == "NoneType" or depth > 6:
         return T_ANY
     return rec(row([field(lit(f["name"]), grpc_field_type(pool, f, depth)) for f in m["fields"]]))

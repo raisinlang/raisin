@@ -47,7 +47,7 @@ def bound_names(stmts, out):
             out[n["id"]] = True
 
 def param_names(node):
-    return [p["name"] for p in node["params"] if p["name"] != None]
+    return [p["name"] for p in node["params"] if type(p["name"]) != "NoneType"]
 
 # ---------------------------------------------------------------- unbound reads
 #
@@ -60,15 +60,15 @@ def param_names(node):
 # the enclosing def that may be unassigned where the nested one is made.
 
 def _meet(a, b):
-    if a == None:
+    if type(a) == "NoneType":
         return b
-    if b == None:
+    if type(b) == "NoneType":
         return a
     return {n: True for n in a if n in b}
 
 def _ua_stmts(stmts, d, cx):
     for s in stmts:
-        if d == None:
+        if type(d) == "NoneType":
             return None
         d = _ua_stmt(s, d, cx)
     return d
@@ -93,7 +93,7 @@ def _ua_stmt(s, d, cx):
             d[n["id"]] = True
         return d
     if k == "return":
-        if s["value"] != None:
+        if type(s["value"]) != "NoneType":
             _ua_expr(s["value"], d, cx, {})
         return None
     if k == "break" or k == "continue":
@@ -117,16 +117,16 @@ def _ua_stmt(s, d, cx):
         return d
     if k == "def":
         for p in s["params"]:
-            if p["default"] != None:
+            if type(p["default"]) != "NoneType":
                 _ua_expr(p["default"], d, cx, {})
         _ua_nested(s, d, cx, {})
         d = dict(d)
         d[s["name"]] = True
         return d
     if k == "reactive":
-        if s.get("when") != None:
+        if type(s.get("when")) != "NoneType":
             _ua_expr(s["when"], d, cx, {})
-        if s.get("cond") != None:
+        if type(s.get("cond")) != "NoneType":
             _ua_expr(s["cond"], d, cx, {})
         _ua_expr(s["value"], d, cx, {})
         d = dict(d)
@@ -170,7 +170,7 @@ def _ua_read(name, d, cx, shadow):
         cx["bad"].append(name)
 
 def _ua_expr(e, d, cx, shadow):
-    if e == None:
+    if type(e) == "NoneType":
         return
     k = e["kind"]
     if k == "name":
@@ -225,7 +225,7 @@ def _ua_expr(e, d, cx, shadow):
             _ua_expr(e["body"], d, cx, inner)
     elif k == "lambda":
         for p in e["params"]:
-            if p["default"] != None:
+            if type(p["default"]) != "NoneType":
                 _ua_expr(p["default"], d, cx, shadow)
         _ua_nested(e, d, cx, shadow)
 
@@ -237,7 +237,7 @@ def unbound_module(stmts, key):
     bound_names(stmts, names)
     cx = {"locals": names, "outer": {}, "bad": [], "nested": {}, "key": key}
     d = _ua_stmts(stmts, {}, cx)
-    if d == None:
+    if type(d) == "NoneType":
         return {}, cx["nested"]
     out = {n: True for n in names if n not in d}
     for node in [s for s in stmts if s["kind"] == "def"]:
@@ -300,7 +300,7 @@ def _fresh_locals(stmts, params, out):
             for n in names:
                 kind = _fresh_kind(s["rhs"]) if s["op"] == "=" and s["lhs"]["kind"] == "name" else None
                 prev = out.get(n["id"])
-                out[n["id"]] = kind if kind != None and (prev == None or prev == kind) else ""
+                out[n["id"]] = kind if type(kind) != "NoneType" and (type(prev) == "NoneType" or prev == kind) else ""
         elif k == "for":
             names = []
             targets(s["target"], names)
@@ -395,7 +395,7 @@ def _shrinkable(x, name):
     k = x.get("kind")
     if k == "name":
         return x["id"] == name
-    if k == "return" and x["value"] != None and x["value"]["kind"] == "name":
+    if k == "return" and type(x["value"]) != "NoneType" and x["value"]["kind"] == "name":
         return False
     if k == "call" and x["fn"]["kind"] == "dot" and x["fn"]["x"]["kind"] == "name" and x["fn"]["x"]["id"] == name:
         if x["fn"]["name"] in ["pop", "remove", "clear"]:
@@ -426,7 +426,7 @@ def safe_setitems(node):
             i = _index_written(e["i"])
             lengths = []
             _list_lengths(node["body"], name, lengths)
-            if i == None or None in lengths or len([n for n in lengths if i >= n or i < -n]) > 0:
+            if type(i) == "NoneType" or None in lengths or len([n for n in lengths if i >= n or i < -n]) > 0:
                 continue
             if _shrinkable(node["body"], name):
                 continue

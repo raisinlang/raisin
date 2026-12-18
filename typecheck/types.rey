@@ -102,7 +102,7 @@ def shown_as_record(t):
     if len(t["args"]) != 3 or not rdict_fields(t):
         return False
     v = resolve(t["args"][1])
-    if (v["k"] == "var" and v["lit"] == None and not v["num"]) or (v["k"] == "con" and v["name"] == "Any"):
+    if (v["k"] == "var" and type(v["lit"]) == "NoneType" and not v["num"]) or (v["k"] == "con" and v["name"] == "Any"):
         return True
     # (an entry of a type of its own, not the values': dict(d, id = name))
     return len([f for f in rdict_fields(t) if not _same_type(f["type"], v)]) > 0
@@ -152,7 +152,7 @@ def fam_name(t):
 def fam_kinds(t):
     """The kinds node type t is known to be one of, or None (any)."""
     k = resolve(t["args"][1])
-    if k["k"] == "var" and k["lit"] != None:
+    if k["k"] == "var" and type(k["lit"]) != "NoneType":
         return k["lit"].split("|")
     return None
 
@@ -230,7 +230,7 @@ def resolve(t):
     """t with solved variables followed; T | None is kept normal (never
     around None, Any or another optional)."""
     for _ in range(1 << 30):
-        if t["k"] == "var" and t["ref"] != None:
+        if t["k"] == "var" and type(t["ref"]) != "NoneType":
             t = t["ref"]
         else:
             break
@@ -244,7 +244,7 @@ def resolve(t):
 
 def resolve_label(l):
     for _ in range(1 << 30):
-        if l["k"] == "var" and l["ref"] != None:
+        if l["k"] == "var" and type(l["ref"]) != "NoneType":
             l = l["ref"]
         else:
             break
@@ -281,7 +281,7 @@ def flatten(r):
 
 def _flatten(r, out):
     if r["k"] == "var":
-        if r["ref"] != None:
+        if type(r["ref"]) != "NoneType":
             _flatten(r["ref"], out)
         else:
             out.append(r)
@@ -299,13 +299,13 @@ def origin_of(t):
     it was solved, else where the type itself was made."""
     at = None
     for _ in range(1 << 30):
-        if t["k"] == "var" and t["ref"] != None:
-            if t["at"] != None:
+        if t["k"] == "var" and type(t["ref"]) != "NoneType":
+            if type(t["at"]) != "NoneType":
                 at = t["at"]
             t = t["ref"]
         else:
             break
-    if at != None:
+    if type(at) != "NoneType":
         return at
     return t.get("at")
 
@@ -339,10 +339,10 @@ def new_namer(sig, contagious = False):
 
 def var_name(nm, v):
     name = nm["names"].get(v["id"])
-    if name != None:
+    if type(name) != "NoneType":
         return name
     for _ in range(1 << 30):
-        if v["name"] != None and not nm["used"].get(v["name"], False):
+        if type(v["name"]) != "NoneType" and not nm["used"].get(v["name"], False):
             name = v["name"]
             break
         n = nm["n"][v["kind"]]
@@ -367,11 +367,11 @@ def _named(nm, v):
     if nm.get("closed", False):
         return v["id"] in nm["names"]
     if nm.get("all", False):
-        return v["lit"] == None and not v["num"]  # every unknown gets a name
+        return type(v["lit"]) == "NoneType" and not v["num"]  # every unknown gets a name
     return v["rigid"] or v["level"] == GENERIC or v["id"] in nm["names"]
 
 def show(t, nm = None):
-    if nm == None:
+    if type(nm) == "NoneType":
         nm = new_namer(False)
     return _show(resolve(t), nm, 0)
 
@@ -379,7 +379,7 @@ def _show(t, nm, prec):
     # prec 1: inside a union (function types need parentheses)
     k = t["k"]
     if k == "var":
-        if t["lit"] != None:
+        if type(t["lit"]) != "NoneType":
             return "str"
         if t["num"]:
             return "int"
@@ -404,12 +404,12 @@ def _show(t, nm, prec):
                 return "Any"
             kk = resolve(args[1])
             fname = fam_name(t)
-            if kk["k"] == "var" and kk["lit"] != None:
+            if kk["k"] == "var" and type(kk["lit"]) != "NoneType":
                 return fname + "[kind " + " | ".join([repr(x) for x in kk["lit"].split("|")]) + "]"
             return fname
         if name == "opt":
             a0 = resolve(args[0])
-            if nm["sig"] and a0["k"] == "var" and a0["lit"] == None and not a0["num"] and not _named(nm, a0):
+            if nm["sig"] and a0["k"] == "var" and type(a0["lit"]) == "NoneType" and not a0["num"] and not _named(nm, a0):
                 return "None"  # nothing but None was ever seen
             return _show(a0, nm, 1) + " | None"
         if name == "tuple":
@@ -483,7 +483,7 @@ def show_params(params, nm, nonzero = None):
     star_seen = False
     for p in params:
         t = _show(resolve(p["type"]), nm, 0)
-        if nonzero != None and p["name"] in nonzero:
+        if type(nonzero) != "NoneType" and p["name"] in nonzero:
             t = "NonZero[" + t + "]"
         if p["star"] != "":
             if p["star"] == "*":
@@ -493,7 +493,7 @@ def show_params(params, nm, nonzero = None):
         if p["kw"] and not star_seen:
             parts.append("*")
             star_seen = True
-        s = t if p["name"] == None else p["name"] + ": " + t
+        s = t if type(p["name"]) == "NoneType" else p["name"] + ": " + t
         if p["opt"]:
             s += " = ..."
         parts.append(s)
@@ -506,11 +506,11 @@ def show_pred(p, nm):
     if k == "iter":
         return "Iterable[" + a[0] + "]"
     if k == "getitem":
-        if p.get("key") != None:
+        if type(p.get("key")) != "NoneType":
             return "GetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "GetItem[" + a[0] + ", " + a[1] + "]"
     if k == "setitem":
-        if p.get("key") != None:
+        if type(p.get("key")) != "NoneType":
             return "SetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "SetItem[" + a[0] + ", " + a[1] + "]"
     if k == "sized":
@@ -593,7 +593,7 @@ def _collect(t0, nm, seen):
     t = resolve(t0)
     k = t["k"]
     if k == "var":
-        if t["level"] == GENERIC or t["rigid"] or (nm.get("all", False) and t["lit"] == None and not t["num"]):
+        if t["level"] == GENERIC or t["rigid"] or (nm.get("all", False) and type(t["lit"]) == "NoneType" and not t["num"]):
             if t["id"] in seen:
                 return
             seen[t["id"]] = True
