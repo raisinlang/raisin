@@ -596,7 +596,8 @@ def parse_params(p):
                 nt = parse_ident(p)
                 name = text(nt)
                 namepos = pos(nt)
-            params.append({"name": name, "default": None, "star": t["kind"], "pos": pos(t), "namepos": namepos})
+            star = "*" if t["kind"] == "*" else "**"  # (the token's kind, a str)
+            params.append({"name": name, "default": None, "star": star, "pos": pos(t), "namepos": namepos})
             continue
         name = text(parse_ident(p))
         if tok(p) == "=":

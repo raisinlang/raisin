@@ -27,6 +27,12 @@ load("../../lib/wasm.rey", "EQREF")
 
 V = EQREF
 
+def _listed(x):
+    """x, a list a scope keeps (its free names), as a list."""
+    if type(x) != "list":
+        fail("dir: not a list: " + repr(x))
+    return x
+
 def _dir_key(mc):
     """The Wasm name of the prelude's dir, or None if the program never
     mentions dir (then it can't be called, directly or as a value)."""
@@ -89,10 +95,11 @@ def gen_dir(cg, mc, fc):
     m = mc["m"]
     names = {}
     reactive = {}  # reactive variables (ext/reactive.rey), at the main module's top level
-    if type(fc["fscope"]) != "NoneType":
-        for k in fc["fscope"]["bindings"]:
+    fs = fc["fscope"]
+    if type(fs) != "NoneType":
+        for k in fs["bindings"]:
             names[k] = True
-        for k in fc["fscope"]["free"]:
+        for k in _listed(fs["free"]):
             names[k] = True
     else:
         mod = mc["mod"]
