@@ -3309,10 +3309,16 @@ def infer_expr(st, fc, e):
         vt = soft_var(st, level)
         items = []
         fid = _family_of(st, fc, e)
+        lfid, lkind = _literal_node(st, fc, e) if fid == None else (None, None)
+        lvals = []
         for key, val in e["entries"]:
             v1 = infer_expr(st, fc, val)
             if fid != None and key["val"] == "kind":
                 continue  # (the node's kind: _family_node)
+            if lfid != None:
+                if key["val"] != "kind":
+                    lvals.append((key, val, v1))
+                continue  # (a node written out: below)
             if _widened(st, fc, pos):
                 v1 = mk_opt(v1)
             items.append(field(lit(key["val"]), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'")), _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
@@ -3322,6 +3328,16 @@ def infer_expr(st, fc, e):
             _hashable(st, fc, kt, pos)
         if fid != None:
             return _family_node(st, fc, e, fid, items, ctx)
+        if lfid != None:
+            # a node written out (_literal_node): of its family and kind,
+            # each entry stored in it as by n["k"] = v
+            t = fam_type(lfid, _kind_lit(st, fc, [lkind]), ctx)
+            for key, val, v1 in lvals:
+                actx = _ctx(fc, val["pos"], "entry '" + key["val"] + "'")
+                p = pred("setitem", t, [con("str", [], actx), v1], actx)
+                p["key"] = key["val"]
+                add_pred(st, p, actx)
+            return t
         return rdict(st, level, kt, vt, items, ctx)
     if k == "dict":
         kt = _fresh(st, fc)
@@ -3434,6 +3450,25 @@ def _family_of(st, fc, e):
         if key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
             return "node " + fc["mod"]["path"]
     return None
+
+def _literal_node(st, fc, e):
+    """If dict literal e is a node written out, in a module that doesn't
+    make the family's nodes but sees them (as a parameter whose kind is
+    tested is one: _param_family): its "kind" entry is a string literal,
+    a kind the family's nodes are (not a dict of the module's own with a
+    "kind" of another sort): (the family's id, the kind), else (None,
+    None)."""
+    if not kinds_on(st):
+        return None, None
+    fids = list(st.get("fams", {}).keys())
+    if len(fids) != 1 or fids[0].endswith(" " + fc["mod"]["path"]):
+        return None, None
+    for key, val in e["entries"]:
+        if key["val"] == "kind":
+            if val["kind"] == "string" and val["val"] in st["fams"][fids[0]]["kinds"]:
+                return fids[0], val["val"]
+            return None, None
+    return None, None
 
 def _family_node(st, fc, e, fid, items, ctx):
     """The type of family fid's node that dict literal e makes (items: its

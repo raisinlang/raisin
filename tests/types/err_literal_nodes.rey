@@ -1,0 +1,26 @@
+# A dict literal whose "kind" is a kind of the family's nodes, written in
+# a module that sees the family but doesn't make its nodes, is a node of
+# that kind (typecheck/infer.rey, _literal_node), each entry stored in it
+# as by n["k"] = v: as compiler/ext/reactive.rey's generated nodes, and
+# their "gen", which compiler/ext/none.rey reads. (An error test: a
+# node's type isn't one an annotation can write.)
+load("modules/nodes.rey", "expr")
+
+def gen_name(posn):
+    return {"kind": "name", "id": "None", "pos": (posn, 0), "gen": True}
+
+def ident(e):
+    if e["kind"] == "name":
+        if e.get("gen", False):
+            return "generated"
+        return e["id"]
+    return ""
+
+def run():
+    return [ident(expr(1)), ident(gen_name(3))]
+
+# the one error: a typo of an entry of the kind is still one
+def typo(e):
+    if e["kind"] == "name":
+        return e["gn"]
+    return None
