@@ -13,13 +13,13 @@
 #                     (Not for the server, serve/* and
 #                     tests/serve/host_json.rey: it is compiled in raisin's
 #                     own dialect, and checked so. serve.rey, grpc.rey and
-#                     main.rey walk the parser's ASTs and other dicts of
+#                     main.rey walk dicts of
 #                     anything, whose every value the checker takes for one
 #                     that may be None: their counts of errors, hundreds,
 #                     are a tripwire, which a new None problem trips. They
 #                     count the errors of the modules they load, which serve
-#                     runs in raisin's dialect too (compiler/parser.rey,
-#                     resolve.rey, ext/field_template.rey,
+#                     runs in raisin's dialect too (compiler/reflect.rey,
+#                     parser.rey, resolve.rey, ext/field_template.rey,
 #                     template/template.rey), so a change there moves them
 #                     too. Look at what changed in out/typecheck_all/
 #                     before --update.) The server is also checked with

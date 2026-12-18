@@ -35,8 +35,7 @@
 # run of the server too: a journal replays the lines of earlier runs.)
 
 load("host.rey", "append_file", "check_password", "hash_password", "is_file", "json_decode", "json_encode", "list_dir", "now", "recv", "same", "send", "sign", "spawn", "unsign")
-load("../compiler/ext/field_template.rey", "expand_field_templates")
-load("../compiler/parser.rey", "parse_file")
+load("../compiler/reflect.rey", "parse_value", "program", "template_lists")
 load("../template/template.rey", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.rey", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 
@@ -48,139 +47,13 @@ TEXT = {"Content-Type": "text/plain; charset=utf-8"}
 
 # ------------------------------------------------------------- the program
 
-def _literal(n):
-    """The value of expression n if it is a literal, as [value], else None.
-    A struct(...) is a dict."""
-    k = n["kind"]
-    if k == "string" or k == "int":
-        return [n["val"]]
-    if k == "float":
-        return [float(n["val"])]
-    if k == "name":
-        if n["id"] in ("True", "False", "None"):
-            return [{"True": True, "False": False, "None": None}[n["id"]]]
-        return None
-    if k == "unop" and n["op"] in ("-", "+"):
-        x = _literal(n["x"])
-        if x is None or type(x[0]) not in ("int", "float"):
-            return None
-        return [-x[0] if n["op"] == "-" else x[0]]
-    if k == "list" or k == "tuple":
-        out = []
-        for e in n["elems"]:
-            x = _literal(e)
-            if x is None:
-                return None
-            out.append(x[0])
-        return [tuple(out) if k == "tuple" else out]
-    if k == "dict":
-        d = {}
-        for key, v in n["entries"]:
-            kx = _literal(key)
-            vx = _literal(v)
-            if kx is None or vx is None:
-                return None
-            d[kx[0]] = vx[0]
-        return [d]
-    if k == "call" and n["fn"]["kind"] == "name" and n["fn"]["id"] == "struct":
-        d = {}
-        for a in n["args"]:
-            x = _literal(a["value"])
-            if a["name"] is None or a["star"] != "" or x is None:
-                return None
-            d[a["name"]] = x[0]
-        return [d]
-    return None
-
-def _reads(x, reactive, out):
-    """Appends to out the reactive variables that AST x mentions, in order."""
-    t = type(x)
-    if t == "dict":
-        if (x.get("kind") ?? "") == "name":
-            if x["id"] in reactive and x["id"] not in out:
-                out.append(x["id"])
-            return
-        for v in x.values():
-            _reads(v, reactive, out)
-    elif t == "list" or t == "tuple":
-        for v in x:
-            _reads(v, reactive, out)
-
 def _kind(default):
     """The type a form field's text is converted to, from the value it has
     in the definition (default: [value], or None if it isn't a literal)."""
     kind = type(default[0]) if default is not None else "string"
     return kind if kind in ("int", "float", "bool") else "string"
 
-def _is_block(v):
-    return v["kind"] == "call" and v["fn"]["kind"] == "name" and v["fn"]["id"] == "struct"
-
-def _dotted(x, name):
-    """Does AST x read a field of name (name.f)?"""
-    t = type(x)
-    if t == "dict":
-        if (x.get("kind") ?? "") == "dot" and (x["x"].get("kind") ?? "") == "name" and x["x"]["id"] == name:
-            return True
-        for k, v in x.items():
-            if k != "pos" and _dotted(v, name):
-                return True
-    elif t == "list" or t == "tuple":
-        for v in x:
-            if _dotted(v, name):
-                return True
-    return False
-
 _KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
-
-def _comment(line):
-    """The text of the comment at the end of a line of the program (after a
-    # that isn't in a string), or ""."""
-    quote = ""
-    i = 0
-    for c in line.elems():
-        if quote != "":
-            if c == quote:
-                quote = ""
-        elif c == "'" or c == '"':
-            quote = c
-        elif c == "#":
-            return line[i + 1:].strip()
-        i += 1
-    return ""
-
-def _doc_above(lines, line):
-    """The comment lines just above line (counted from 1) of the program,
-    as one paragraph: what the program says of a definition."""
-    out = []
-    i = line - 2
-    for _ in range(len(lines)):
-        if i < 0 or not lines[i].strip().startswith("#"):
-            break
-        out.insert(0, lines[i].strip()[1:].strip().strip("-=*~").strip())  # (without a rule's ---- or ====)
-        i -= 1
-    return " ".join([l for l in out if l != ""])
-
-def _delete_rule(x):
-    """What a relation's `del` (AST x) says deletes a member, if it is one
-    a form can send: (source, field, text) for `(source.field ?? ...) ==
-    "text"` (a form sends field=text), or `source.field ?? False` (a
-    checkbox: field=on); else None."""
-    def field(e):  # source.field, maybe as (source.field ?? default)
-        if e["kind"] == "binop" and e["op"] == "??":
-            e = e["x"]
-        if e["kind"] == "dot" and e["x"]["kind"] == "name":
-            return e["x"]["id"], e["name"]
-        return None
-    if x["kind"] == "binop" and x["op"] == "==":
-        for a, b in ((x["x"], x["y"]), (x["y"], x["x"])):
-            f = field(a)
-            if f is not None and b["kind"] == "string":
-                return f[0], f[1], b["val"]
-        return None
-    if x["kind"] == "binop" and x["op"] == "??" and x["y"]["kind"] == "name" and x["y"]["id"] == "False":
-        f = field(x)
-        return (f[0], f[1], "on") if f is not None else None
-    return None
 
 def analyze(src, filename, forms = {}):
     """The reactive variables of a program: name -> {"relation": is it one,
@@ -197,54 +70,43 @@ def analyze(src, filename, forms = {}):
     define but reads fields of in a relation's definition (an implicit
     relation) that forms post to is a source, with the forms' fields and
     time ("implicit")."""
-    defs = {}
-    lines = src.split("\n")
-    stmts = parse_file(src, filename)
-    for s in stmts:
-        if s["kind"] == "reactive":
-            defs[s["name"]] = s
+    prog = program(src, filename)
+    defs = {v.name: v for v in prog.vars}
     implicit = {}
     for name in forms:
-        if name not in defs and [s for s in defs.values() if (s.get("relation") ?? False) and (_dotted(s.get("when"), name) or _dotted(s["value"], name))]:
+        if name not in defs and [v for v in prog.vars if v.relation and name in v.dotted]:
             implicit[name] = True
-    known = dict(defs, **implicit)
+    known = dict({name: True for name in defs}, **implicit)
     out = {}
-    for name, s in defs.items():
-        reads = []
-        _reads(s.get("when"), known, reads)
-        _reads(s["value"], known, reads)
-        reads = [r for r in reads if r != name]
+    for name, v in defs.items():
+        reads = [r for r in v.names if r in known and r != name]
         form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
-        default = _literal(s["value"])
-        info = {"relation": bool(s.get("relation") ?? False), "source": not reads and s.get("when") is None and s.get("on") is None,
+        default = v.literal if v.literal else None
+        info = {"relation": v.relation, "source": not reads and not v.triggers,
                 "fields": None, "type": _kind(default) if default is not None or name not in form else form[name][0], "form": form,
                 "checks": forms.get(name, {}).get("checks", {})}
         # for the admin (_admin): what it reads, what the comments above it
         # and after its fields say, its literal value, and, for a relation,
         # the source whose key it has and the rule that deletes its members
-        info["reads"] = reads + [o["id"] for o in s.get("on") ?? [] if (o.get("id") ?? "") in known and o["id"] not in reads]
-        info["doc"] = _doc_above(lines, s["pos"][0])
+        info["reads"] = reads + [t for t in v.triggers if t in known and t not in reads]
+        info["doc"] = v.doc
         info["default"] = default
         info["field_docs"] = {}
-        if _is_block(s["value"]):
+        if v.block:
             fields = []
             info["fields"] = fields
-            for a in s["value"]["args"]:
-                if a["name"] is not None and "pos" in a["value"]:
-                    c = _comment(lines[a["value"]["pos"][0] - 1]) if a["value"]["pos"][0] <= len(lines) else ""
-                    if c != "":
-                        info["field_docs"][a["name"]] = c
-                if (a["name"] ?? "") == "id" and (a.get("idfield") ?? False):
-                    k = a["value"]
-                    if k["kind"] == "dot" and k["name"] == "id" and k["x"]["kind"] == "name" and k["x"]["id"] in known:
-                        info["key_of"] = k["x"]["id"]
-                if (a["name"] ?? "") == "del":
-                    info["delete"] = _delete_rule(a["value"])
-                if a["name"] is None or a["name"] == "id" or _is_block(a["value"]):
+            for f in v.fields:
+                if f.comment != "":
+                    info["field_docs"][f.name] = f.comment
+                if f.name == "id" and f.key and f.ref in known:
+                    info["key_of"] = f.ref
+                if f.name == "del":
+                    info["delete"] = (v.delete[0].source, v.delete[0].field, v.delete[0].text) if v.delete else None
+                if f.name == "id" or f.block:
                     continue
-                d = _literal(a["value"])
-                kind = _kind(d) if d is not None or a["name"] not in form else form[a["name"]][0]
-                fields.append((a["name"], kind, d))
+                d = f.literal if f.literal else None
+                kind = _kind(d) if d is not None or f.name not in form else form[f.name][0]
+                fields.append((f.name, kind, d))
             rule = info.get("delete")
             if rule is not None and rule[0] != (info.get("key_of") ?? ""):
                 info["delete"] = None  # (a rule of another relation's member than the one with its key)
@@ -264,10 +126,8 @@ def analyze(src, filename, forms = {}):
         # (implicit: raisin gives it its value after each event; the
         # program's copy reads it (start). Not posted to, and not what pages see: theirs
         # is their request's, _transaction)
-        used = []
-        _reads(stmts, {TRANSACTION: True}, used)
         out[TRANSACTION] = {"relation": False, "source": False, "fields": None, "type": "string", "form": {}, "transaction": True,
-                            "read": len(used) > 0, "reads": [], "field_docs": {}, "doc": "What the last event did."}
+                            "read": TRANSACTION in prog.names, "reads": [], "field_docs": {}, "doc": "What the last event did."}
         out[TRANSACTION + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": TRANSACTION}
     return out
 
@@ -321,8 +181,7 @@ def _list_template_fields(src, path, reactives):
             known[name] = ["id"] + [f for f, _, _ in r["fields"]]
     if not known:
         return src
-    listed = []
-    expand_field_templates(parse_file(src, path), known, listed)
+    listed = template_lists(src, path, known)
     lines = src.split("\n")
     for (line, col), var, names in sorted(listed, reverse = True):
         text = lines[line - 1]
@@ -433,8 +292,8 @@ def _exchange(server, lines):
         if name not in server["reactives"]:
             continue  # (the copy's own: _serve_transaction, _serve_sync)
         op, sep, text = text.partition(" ")
-        x = _literal(parse_file(text + "\n", "<" + name + ">")[0]["x"])
-        v = x[0] if x is not None else text  # (not data: its repr)
+        x = parse_value(text)
+        v = x[0] if x else text  # (not data: its repr)
         if op == "=":
             server["values"][name] = v
         else:

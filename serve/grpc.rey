@@ -41,22 +41,9 @@
 #                                  answers to requests, and new calls
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
-load("../compiler/parser.rey", "parse_file")
+load("../compiler/reflect.rey", "parse_value", "program")
 load("host.rey", "same")
 load("serve.rey", "exchange", "source")
-
-def _names(x, out):
-    """The names that AST x reads."""
-    t = type(x)
-    if t == "dict":
-        if (x.get("kind") ?? "") == "name":
-            out[x["id"]] = True
-            return
-        for v in x.values():
-            _names(v, out)
-    elif t == "list" or t == "tuple":
-        for v in x:
-            _names(v, out)
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, input, output, streaming}) the
@@ -65,11 +52,10 @@ def plan(path, methods, targets):
     Returns {served: [method], called: [method], extra: the implicit
     relations to observe, keys: {method: the field of a member of
     M_response that is its request's key}, errors: [text]}."""
-    stmts = parse_file(read_file(path), path)
-    defined = {s["name"]: True for s in stmts if s["kind"] == "reactive"}
-    blocks = {s["name"]: s["value"] for s in stmts if s["kind"] == "reactive" and type(s["value"]) == "dict" and (s["value"].get("block") ?? False)}
-    read = {}
-    _names(stmts, read)
+    prog = program(read_file(path), path)
+    defined = {v.name: True for v in prog.vars}
+    ids_of = {v.name: [f.name for f in v.fields if f.key] for v in prog.vars}
+    read = prog.names
     out = {"served": [], "called": [], "extra": [], "keys": {}, "errors": []}
     seen = {}
     for m in methods:
@@ -86,7 +72,7 @@ def plan(path, methods, targets):
             out["errors"].append("%s is a streaming method: only unary methods are served and called" % m["path"])
             continue
         if serves:
-            ids = [a["name"] for a in blocks.get(n + "_response", {}).get("args", []) if (a.get("idfield") ?? False) and a["name"] is not None]
+            ids = ids_of.get(n + "_response", [])
             if n + "_request_id" in ids:
                 out["keys"][n] = n + "_request_id"
             elif "id" in ids:
@@ -157,7 +143,8 @@ def request(server, m, fields):
     rel = m + "_request"
     given = [v for n, v in fields if n == "id"]
     if given:
-        rid = parse_file(given[0] + "\n", "<id>")[0]["x"].get("val")
+        lit = parse_value(given[0])
+        rid = lit[0] if lit else None
     else:
         # (its key, given here: a request that fails isn't a member, and
         # the next one mustn't have its key, which an answer to it, made
