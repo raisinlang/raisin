@@ -1,0 +1,20 @@
+# A parameter whose type a def asks only to tell it from None keeps the
+# type it is given, which the test narrows: s is a str | None, not Any.
+
+def first_word(s):
+    if type(s) == "NoneType":
+        return ""
+    return s.split(" ")[0]
+
+def size(xs):
+    if type(xs) != "NoneType":
+        return len(xs)
+    return 0
+
+# Told apart from another type, it takes values of several: Any.
+def shown(v):
+    if type(v) == "list":
+        return ", ".join([str(x) for x in v])
+    return str(v)
+
+print(first_word("a b"), first_word(None), size([1, 2]), size(None), shown([1, 2]), shown(3))
