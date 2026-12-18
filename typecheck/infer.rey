@@ -915,7 +915,16 @@ def infer_def(st, b):
     else:
         tested = {}
         _type_tested(node["body"], tested)
-        params = [param(p[0], (T_ANY_NONE if p[0] in tested else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
+        several = {}
+        _type_dispatched(node["body"], several)
+        for np in nps:
+            if np[0] in tested and several.get(np[0]) == []:
+                # (asked only whether it is None: of the type it is given,
+                # or None, which the test narrows; a parameter told apart
+                # from one type takes values of others too)
+                tested.pop(np[0])
+                several[np[0]] = "opt"
+        params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if several.get(p[0]) == "opt" else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             if p["type"]["k"] == "var":
                 p["type"]["param"] = True  # (passed on where None is fine: it may be None, unify.rey's _flow)
