@@ -1,0 +1,34 @@
+# A family of nodes, and a helper that reads entries of one before its
+# kind is known (for tests/types/err_family_entries.rey).
+
+def node(kind, t):
+    return {"kind": kind, "pos": (t, 0)}
+
+def name(t, s):
+    n = node("name", t)
+    n["id"] = s
+    return n
+
+def block(t, body):
+    n = node("block", t)
+    n["body"] = body
+    return n
+
+def make(t):
+    if t > 3:
+        return block(t, [name(t, "x"), block(t, [])])
+    return name(t, "y")
+
+def blocks(t):
+    made = {}
+    b = make(t)
+    if b["kind"] == "block":
+        made["b"] = b
+    return made
+
+def first_of(made, k):
+    c = made[k]
+    return c["body"][0]["id"]
+
+def first(t):
+    return first_of(blocks(t), "b")
