@@ -2867,7 +2867,10 @@ def _settle_opt_flows(st, t, level):
             bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
             flows = flows[1:]
         for p in flows:
-            flow(st, v, resolve(p["args"][0])["args"][0] if resolve(v)["k"] == "var" else p["args"][0], p["ctx"])
+            # (its T, unless the T | None it flowed to is Any by now: a soft
+            # variable's, softened since, _soften_failed)
+            want = resolve(p["args"][0])
+            flow(st, v, want["args"][0] if resolve(v)["k"] == "var" and is_con(want, "opt") else p["args"][0], p["ctx"])
 
 def _def_vars(t, level, seen, out):
     """The unsolved variables of a def's (deeper than level) in t."""

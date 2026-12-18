@@ -1616,6 +1616,21 @@ def _type_of(fc, e):
         return None  # (or a type of the program's own)
     return a["value"]
 
+def _none_type_subject(fc, e):
+    """If binop e tests by its type whether a value is None (`type(x) ==
+    "NoneType"`, or !=, or `type(x) in (..., "NoneType")`): x, else None."""
+    op = e["op"]
+    x, y = e["x"], e["y"]
+    if op in ("==", "!=") and y["kind"] in ("call", "name") and x["kind"] == "string":
+        x, y = y, x  # ("NoneType" == type(x))
+    subject = _type_subject(fc, x)
+    if type(subject) == "NoneType":
+        return None
+    names = _type_names(y)
+    if type(names) == "NoneType" or (op in ("==", "!=") and y["kind"] != "string") or "NoneType" not in names:
+        return None
+    return subject
+
 def _type_test(st, fc, e):
     """What a test of a value's type tells of whether it is None: `type(x)
     == "dict"` (or !=, or `type(x) in ("int", "float")`, `not in`) about
@@ -3738,6 +3753,15 @@ def _infer_binop(st, fc, e):
         if r["k"] == "var" and not r["rigid"] and r["lit"] == None and not r["num"]:
             unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "a test for None"))
         return con("bool", [], _ctx(fc, pos, "a test for None"))
+    if op in ("==", "!=", "in", "not in") and not st["contagious"]:
+        # type(x) == "NoneType" (or !=, or in a tuple of names): as x ==
+        # None does without contagious None (_infer_binop_on), for an x of
+        # unknown type it says that x may be None
+        tx = _none_type_subject(fc, e)
+        if type(tx) != "NoneType":
+            r = resolve(infer_expr(st, fc, tx))
+            if r["k"] == "var" and not r["rigid"] and type(r["lit"]) == "NoneType" and not r["num"]:
+                unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "a test for None"))
     if op == "and" or op == "or":
         a = _not_none(st, fc, infer_expr(st, fc, e["x"]), e["x"]["pos"], "the left operand of " + op)
         yes, no = cond_narrow(st, fc, e["x"])
