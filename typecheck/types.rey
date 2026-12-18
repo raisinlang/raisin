@@ -132,6 +132,30 @@ def shown_args(t):
         return [t["args"][2]] if shown_as_record(t) else t["args"][:2]
     return t["args"]
 
+def fam_type(fid, kt, at = None):
+    """A node of the family of record dicts fid (a syntax tree's: dicts
+    told apart by a "kind" entry, unify.rey's families), of kind kt: the
+    type of a string literal (a variable whose lit is the kind, or the
+    kinds joined by "|") when known, else str (any of the family's)."""
+    return con("fam", [con(fid, [], at), kt], at)
+
+def is_fam(t):
+    return t["k"] == "con" and t["name"] == "fam"
+
+def fam_id(t):
+    return t["args"][0]["name"]
+
+def fam_name(t):
+    """How family t is shown: the name of the def that makes its nodes."""
+    return fam_id(t).split(" ")[0]
+
+def fam_kinds(t):
+    """The kinds node type t is known to be one of, or None (any)."""
+    k = resolve(t["args"][1])
+    if k["k"] == "var" and k["lit"] != None:
+        return k["lit"].split("|")
+    return None
+
 def con(name, args = [], at = None):
     return {"k": "con", "name": name, "args": args, "at": at}
 
@@ -373,6 +397,16 @@ def _show(t, nm, prec):
             return "Data | None" if nm.get("contagious", False) and not t.get("some", False) else "Data"
         if name == "Any" and nm.get("contagious", False) and not t.get("some", False):
             return "Any | None"
+        if name == "fam":
+            # a syntax tree node (fam_type): annotations have no unions, so
+            # in a signature it is Any (a .reyt takes the program's values)
+            if nm["sig"]:
+                return "Any"
+            kk = resolve(args[1])
+            fname = fam_name(t)
+            if kk["k"] == "var" and kk["lit"] != None:
+                return fname + "[kind " + " | ".join([repr(x) for x in kk["lit"].split("|")]) + "]"
+            return fname
         if name == "opt":
             a0 = resolve(args[0])
             if nm["sig"] and a0["k"] == "var" and a0["lit"] == None and not a0["num"] and not _named(nm, a0):
@@ -604,8 +638,8 @@ def show_tparams(nm, start = 0):
         else:
             bounds = []
             for p in v["preds"]:
-                if p["kind"] == "rows" or p["kind"] == "flows":
-                    continue  # (not shown; showing it would name its variables)
+                if p["kind"] == "rows" or p["kind"] == "flows" or p["kind"] == "kindof":
+                    continue  # (not shown; showing it would name its variables; a test of a node's kind: unify.rey, families)
                 b = show_pred(p, nm)
                 if b not in bounds:
                     bounds.append(b)

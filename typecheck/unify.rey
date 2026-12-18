@@ -51,6 +51,12 @@ load(
     "soft_var",
     "is_rdict",
     "rdict_fields",
+    "rdict",
+    "fam_type",
+    "is_fam",
+    "fam_id",
+    "fam_name",
+    "fam_kinds",
 )
 load("../compiler/spell.rey", "nearest")
 load("proto.rey", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
@@ -671,6 +677,8 @@ def _unify(st, a0, b0, ctx):
                 if err != None:
                     return err
             return None
+        if an == "fam" and bn == "dict" or an == "dict" and bn == "fam":
+            return _fam_as_dict(st, a if an == "fam" else b, b if an == "fam" else a, a0, b0, ctx)
         if an == "dict" and bn == "dict":
             # (a dict used as a record, and one that isn't: as dicts)
             for i in range(2):
@@ -1136,6 +1144,15 @@ def flow(st, actual, expected, ctx):
 def _flow(st, actual, expected, ctx):
     a = resolve(actual)
     e = resolve(expected)
+    if is_fam(a) and fam_kinds(a) != None and not (is_fam(e) and fam_kinds(e) == fam_kinds(a)):
+        # a node of a known kind used where a node of other kinds may be
+        # wanted (x = node("call", t) where x elsewhere holds a "name"):
+        # the kind it has stays its own; what is wanted is joined
+        kt = resolve(a["args"][1])
+        kv = new_var(st, "type", kt["level"])
+        kv["lit"] = kt["lit"]
+        a = fam_type(fam_id(a), kv, a["args"][0].get("at"))
+        actual = a
     if maybe_any(st, a) and not is_con(e, "opt") and not is_con(e, "None") and not maybe_any(st, e):
         # with contagious None, an Any may be None: it is used as a T | None
         if e["k"] == "var" and not e["rigid"]:
@@ -1650,6 +1667,187 @@ def dispatch(st, s, p, ctx):
         soften(st, sv, sv, sv, ctx)
         _dispatch(st, resolve(p["subj"]), p, ctx)
 
+# ---------------------------------------------------------------- families
+#
+# A family is the syntax tree's nodes: dicts told apart by a "kind" entry,
+# each kind with entries of its own (a call's fn and args, a name's id).
+# Its nodes are of type fam_type (types.rey): the family, named, and the
+# kind as the type of a string literal, "call" (or kinds joined by "|"),
+# or str when not known. Two nodes of different kinds meet as the
+# family's (two string literals unify to str), so a function that returns
+# a call or a name returns a node. The family is a name: its entries are
+# kept apart, in st["fams"], not in the type, so a node that holds nodes
+# (a call's args) is no infinite type, and unification stops at the name.
+#
+# Its entries, at level 0 (a node made in one def is the same family as
+# one made in another): "shared", those of the dict the family's def
+# makes (kind, pos), which every node has, and those stored into a node
+# whose kind isn't known (x["paren"] = True); and for each kind, the
+# entries stored into nodes of that kind, as a record (rdict). A node's
+# entry is read from shared, or from its kind's when its kind is known (a
+# test of x["kind"] narrows x: infer.rey, _kind_narrow); else it is an
+# error, as a typo of an entry's name is (fam_check).
+#
+# The family is made by convention (infer.rey, _family_of): the dicts
+# made by a def named `node` whose "kind" entry is one of its parameters
+# (compiler/parser.rey's node(kind, t)).
+
+def kinds_on(st):
+    """Are families made (with contagious None, not under --lax_any: that
+    mode passes code as it is, where a node is a dict)?"""
+    return st.get("contagious", False) and not st.get("lax_any", False)
+
+def kinds_known(st):
+    """Is there a family (whose nodes a test of a kind may be about)?"""
+    return len(st.get("fams", {})) > 0
+
+def _fams(st):
+    if "fams" not in st:
+        st["fams"] = {}
+    return st["fams"]
+
+def fam_shared(st, fid):
+    """The entries every node of family fid has, as a record."""
+    fams = _fams(st)
+    if fid not in fams:
+        fams[fid] = {"shared": rdict(st, 0, con("str"), soft_var(st, 0), []), "kinds": {}, "reads": []}
+    return fams[fid]["shared"]
+
+def fam_kind(st, fid, kind):
+    """The entries of family fid's nodes of kind `kind`, as a record."""
+    fam_shared(st, fid)
+    kinds = st["fams"][fid]["kinds"]
+    if kind not in kinds:
+        kinds[kind] = rdict(st, 0, con("str"), soft_var(st, 0), [])
+    return kinds[kind]
+
+def has_entry(d, name):
+    """Does record d (rdict) have an entry name?"""
+    for it in rdict_fields(d):
+        l = resolve_label(it["label"])
+        if l["k"] == "lit" and l["name"] == name:
+            return True
+    return False
+
+def fam_view(st, s):
+    """Node type s as a plain dict, for what isn't an entry written out
+    (its items, `"k" in x`, len): its values are Any."""
+    return con("dict", [con("str"), T_ANY], s["at"])
+
+def fam_entry(st, s, name, ctx, level, value = None):
+    """The type of entry `name` of a node of type s (being stored: of type
+    value), or None if it can't be told which: its kind isn't known and
+    the entry isn't one every node has."""
+    fid = fam_id(s)
+    sh = fam_shared(st, fid)
+    if has_entry(sh, name):
+        return dict_field(st, sh, name, level, ctx, value)[0]
+    kinds = fam_kinds(s)
+    if kinds == None:
+        if value != None:
+            return dict_field(st, sh, name, level, ctx, value)[0]  # (an entry any node may have)
+        return None
+    if value != None:
+        w = st["fams"][fid].setdefault("written", {})
+        for kd in kinds:
+            if kd not in w:
+                w[kd] = {}
+            w[kd][name] = True
+    if len(kinds) == 1:
+        d = fam_kind(st, fid, kinds[0])
+        if value == None and not has_entry(d, name):
+            st["fams"][fid]["reads"].append((kinds[0], name, ctx))
+        return dict_field(st, d, name, level, ctx, value)[0]
+    out = soft_var(st, level)
+    for kd in kinds:
+        d = fam_kind(st, fid, kd)
+        if value == None and not has_entry(d, name):
+            st["fams"][fid]["reads"].append((kd, name, ctx))
+        ft, added = dict_field(st, d, name, level, ctx, value)
+        if value == None:
+            flow_soft(st, ft, out, ctx)
+    return out
+
+def fam_any_entry(st, s, name, ctx, level):
+    """The type of entry `name` of a node of type s whatever its kind (as
+    x.get("name") reads it: None where it has none): of every kind that has
+    it, or None if no kind does."""
+    if fam_kinds(s) != None or has_entry(fam_shared(st, fam_id(s)), name):
+        return fam_entry(st, s, name, ctx, level)
+    out = None
+    for kd, d in _fams(st)[fam_id(s)]["kinds"].items():
+        if has_entry(d, name):
+            if out == None:
+                out = soft_var(st, level)
+            flow_soft(st, dict_field(st, d, name, level, ctx)[0], out, ctx)
+    return out
+
+def _fam_dispatch(st, s, p, ctx):
+    """Solve constraint p on a node of type s (families, above)."""
+    k = p["kind"]
+    if k in ("data", "notnone", "nonefree"):
+        return  # (a node holds data; it isn't None; nor is its kind)
+    key = p.get("key")
+    if k in ("getitem", "setitem") and key != None:
+        _check(st, p, ctx, p["args"][0], con("str"), "dict key", True)
+        level = _level_of(p["args"][1])
+        if k == "setitem":
+            ft = fam_entry(st, s, key, p["ctx"], level, p["args"][1])
+            if ft != None:
+                flow_soft(st, p["args"][1], ft, p["ctx"])
+            return
+        ft = fam_entry(st, s, key, p["ctx"], level)
+        if ft == None:
+            _pred_error(st, p, ctx, "entry '" + key + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first " +
+                                    "(only " + ", ".join(sorted([repr(n) for n in _shared_names(st, s)])) + " are entries every " + fam_name(s) + " has)")
+            unify(st, p["args"][1], ANY_SOME, p["ctx"])
+            return
+        _check(st, p, ctx, ft, p["args"][1], None, True)
+        return
+    _dispatch(st, fam_view(st, s), p, ctx)
+
+def _fam_as_dict(st, s, d, a0, b0, ctx):
+    """A node of type s where a dict d is wanted, or the other way round
+    (a def that reads entries of its parameter, a node, without testing
+    its kind: def _var(s): ... s["value"] ...): each entry d is known to
+    have is the node's (read as x[name] would read it)."""
+    err = unify(st, d["args"][0], con("str"), ctx)
+    if err != None:
+        return err
+    if len(d["args"]) != 3:
+        return None
+    for it in rdict_fields(d):
+        name = resolve_label(it["label"])["name"]
+        ft = fam_entry(st, s, name, ctx, _level_of(it["type"]))
+        if ft == None:
+            return failure(a0, b0, "entry '" + name + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first")
+        err = unify(st, ft, it["type"], ctx)
+        if err != None:
+            return err
+    return None
+
+def _shared_names(st, s):
+    out = []
+    for it in rdict_fields(fam_shared(st, fam_id(s))):
+        l = resolve_label(it["label"])
+        if l["k"] == "lit":
+            out.append(l["name"])
+    return out
+
+def fam_check(st):
+    """At the end: an entry read from nodes of a kind that no node of that
+    kind is ever given (a typo of its name, or a test of the wrong kind)."""
+    for fid, f in _fams(st).items():
+        for kind, name, ctx in f["reads"]:
+            if not _written(st, f, kind, name):
+                d = f["kinds"].get(kind)
+                names = [resolve_label(it["label"])["name"] for it in rdict_fields(d) if _written(st, f, kind, resolve_label(it["label"])["name"])] if d != None else []
+                report(st, ctx, "a " + fid.split(" ")[0] + " of kind " + repr(kind) + " has no entry '" + name + "'" + hint(name, names + _shared_names(st, {"args": [con(fid)]})))
+        f["reads"] = []
+
+def _written(st, f, kind, name):
+    return name in f.get("written", {}).get(kind, {})
+
 def _structured(t):
     return (t["k"] == "con" and t["name"] in ["dict", "list", "tuple", "vtuple", "set"]) or t["k"] == "fn"
 
@@ -1661,6 +1859,19 @@ def _dispatch(st, s, p, ctx):
     if k == "flows":
         # (a value stored in a dict's entry, now known: soft_from)
         flow(st, s, args[0], pctx)
+        return
+    if k == "kindof":
+        # (a variable whose kind was tested, of a type then not known:
+        # infer.rey's _kind_narrow) where it holds, a node of that kind
+        if name == "fam":
+            kv = new_var(st, "type", _level_of(args[0]))
+            kv["lit"] = p["op"]
+            unify(st, args[0], fam_type(fam_id(s), kv, pctx), pctx)
+        else:
+            unify(st, args[0], s, pctx)
+        return
+    if name == "fam":
+        _fam_dispatch(st, s, p, ctx)
         return
     if k == "data":
         _data(st, s, p, ctx)
@@ -2432,6 +2643,10 @@ def attr_type(st, t, name, ctx, level):
             t2 = _pb_attr(st, s, name, ctx, level)
             if t2 != None:
                 return t2
+        if n == "fam" and name in st["methods"]["dict"]:
+            # (a node's methods: a dict's, of Any values; x.get("k") of a
+            # key written out is its entry, infer.rey)
+            return method_type(st, fam_view(st, s), "dict", name, ctx, level)
         if n == "math.Module" and (name == "pi" or name == "e"):
             return con("float", [], ctx)
         ms = st["methods"].get(n)
@@ -2651,6 +2866,14 @@ def _generalize(st, t, level, ctx):
                 _generalize(st, resolve(x), level, ctx)
         t["preds"] = keep
     elif k == "con":
+        if t["name"] == "fam":
+            kk = resolve(t["args"][1])
+            if kk["k"] == "var" and kk["lit"] != None and kk["level"] != GENERIC and kk["level"] > level:
+                # a node's kind: a string literal's type stays one in the
+                # scheme (instantiate copies it), so a def that makes a
+                # call returns a call (other literals' are str here)
+                kk["level"] = GENERIC
+                return
         for a in t["args"]:
             _generalize(st, resolve(a), level, ctx)
     elif k == "fn":
@@ -2714,6 +2937,7 @@ def _inst(st, t, level, memo):
             return v
         v = new_var(st, t["kind"], level)
         v["name"] = t["name"]
+        v["lit"] = t["lit"]  # (a node's kind: _generalize)
         if t.get("soft", False):
             v["soft"] = True
         memo[t["id"]] = v

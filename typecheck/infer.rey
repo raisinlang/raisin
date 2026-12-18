@@ -76,6 +76,10 @@ load(
     "rdict",
     "rdict_fields",
     "is_rdict",
+    "fam_type",
+    "is_fam",
+    "fam_kinds",
+    "fam_id",
 )
 load(
     "unify.rey",
@@ -105,6 +109,11 @@ load(
     "hint",
     "watch",
     "contagious_vars",
+    "kinds_on",
+    "fam_shared",
+    "fam_any_entry",
+    "fam_check",
+    "kinds_known",
     WIDENABLE = "WIDENABLE",
 )
 
@@ -257,6 +266,7 @@ def check_module(st, path, from_ctx = None):
     if st.get("forms") != None:
         _form_outputs(st, scope, stmts, path)
     default_pending(st, -1)
+    fam_check(st)
     if st["contagious"]:
         _check_nonzero_calls(st)
     for v in st.get("optional_fields", []):
@@ -1344,7 +1354,12 @@ def _cond_narrow(st, fc, e):
                 return (known, other) if op == "is not" else (other, known)
             return (known, {}) if op == "is not" else ({}, known)
         if op in ("==", "!=", "in", "not in"):
+            kinds = _kind_narrow(st, fc, e)
             got = _type_test(st, fc, e)
+            if kinds != None and got != None:
+                return _merge(got[0], kinds[0]), _merge(got[1], kinds[1])
+            if kinds != None:
+                return kinds
             if got != None:
                 return got
         if (op == "!=" or op == "==") and not st["contagious"]:
@@ -1380,12 +1395,148 @@ def _cond_narrow(st, fc, e):
             # type(x) == "dict")
             both = {}
             for name in y1:
-                if name in y2 and not (name.startswith("#") or name.startswith("@") or "[" in name):
+                if name in y2 and not (name.startswith("#") or name.startswith("@") or name.startswith("%") or "[" in name):
+                    kt = _kinds_or(st, fc, y1[name], y2[name])
+                    if kt != None:
+                        both[name] = kt  # (x["kind"] == "a" or x["kind"] == "b")
+                        continue
                     _, t = _narrowable(st, fc, {"kind": "name", "id": name, "pos": e["pos"]})
                     if t != None:
                         both[name] = t
             return both, n1
     return {}, {}
+
+def _kind_narrow(st, fc, e):
+    """What a test of a node's kind tells (unify.rey, families):
+    `x["kind"] == "call"` (or x.get("kind"), or a variable assigned
+    x["kind"], _kind_aliases; or !=, in, not in a tuple of kinds) narrows
+    x to a node of that kind; a str variable compared with a string
+    literal is of that literal's type (so node(k, t) under `k == "int" or
+    k == "float"` makes a node of kind int or float). (When it holds,
+    when it doesn't), as cond_narrow, or None if e isn't one."""
+    if not kinds_on(st):
+        return None
+    op = e["op"]
+    x, y = e["x"], e["y"]
+    if op in ("==", "!=") and x["kind"] == "string" and y["kind"] != "string":
+        x, y = y, x
+    names = _type_names(y)
+    if names == None or (op in ("==", "!=") and y["kind"] != "string"):
+        return None
+    holds = {}
+    subject = _kind_subject(fc, x)
+    if subject != None:
+        t = _var_type(fc, subject)
+        target = _kind_target(x)
+        if t == None and "[" in subject and target != None:
+            t = infer_expr(st, fc, target)  # (an entry: v["x"]["kind"])
+        if t != None:
+            r = resolve(t)
+            fid = _param_family(st, fc, subject, r)
+            if fid != None:
+                # a parameter whose kind is tested, in a module that doesn't
+                # make the family's nodes: a node of the one family
+                unify(st, r, fam_type(fid, new_var(st, "type", r["level"])), _ctx(fc, e["pos"], "a test of a node's kind"))
+                r = resolve(r)
+            if r["k"] == "var" and not r["rigid"] and r["lit"] == None and not r["num"] and r["kind"] == "type" and kinds_known(st):
+                # of a type not known yet (a parameter): where the test
+                # holds, of a type that is a node of that kind if it is a
+                # node, else its own (constraint kindof, unify.rey)
+                y = new_var(st, "type", r["level"])
+                ctx = _ctx(fc, e["pos"], "a node whose kind is tested")
+                add_pred(st, pred("kindof", r, [y], ctx, _kind_lit(st, fc, names)["lit"]), ctx)
+                holds[subject] = y
+            elif is_fam(r):
+                holds[subject] = fam_type(r["args"][0]["name"], _kind_lit(st, fc, names), _ctx(fc, e["pos"], "a node whose kind is tested"))
+    if x["kind"] == "name" and x["id"] not in ("None", "True", "False"):
+        t = _var_type(fc, x["id"])
+        if t != None:
+            r = resolve(t)
+            if is_con(r, "str") or (r["k"] == "var" and (r["lit"] != None or (not r["num"] and not r["rigid"] and r["kind"] == "type"))):
+                # (equal to a string literal: of its type, whatever was known
+                # of the variable: str, or not known yet)
+                holds[x["id"]] = _kind_lit(st, fc, names)
+    if not holds:
+        return None
+    return (holds, {}) if op in ("==", "in") else ({}, holds)
+
+def _param_family(st, fc, name, r):
+    """If name, of type r not known yet, is a parameter of the def being
+    checked, and there is one family, made in another module: its id."""
+    if r["k"] != "var" or r["rigid"] or r["lit"] != None or r["num"] or r["kind"] != "type" or fc["def"] == None:
+        return None
+    b = _find(fc["scope"], name)
+    if b == None or not b.get("param", False):
+        return None
+    fids = list(st.get("fams", {}).keys())
+    if len(fids) != 1 or fids[0].endswith(" " + fc["mod"]["path"]):
+        return None
+    return fids[0]
+
+def _kind_lit(st, fc, names):
+    v = new_var(st, "type", fc["scope"]["level"])
+    v["lit"] = "|".join(sorted(names))
+    return v
+
+def _kinds_or(st, fc, a, b):
+    """Where `p or q` holds and p narrows a variable to a (kinds of a
+    node, or string literals: _kind_narrow) and q to b: the kinds of
+    both; else None."""
+    a = resolve(a)
+    b = resolve(b)
+    if is_fam(a) and is_fam(b) and a["args"][0]["name"] == b["args"][0]["name"]:
+        ka = fam_kinds(a)
+        kb = fam_kinds(b)
+        if ka != None and kb != None:
+            return fam_type(a["args"][0]["name"], _kind_lit(st, fc, {k: True for k in ka + kb}.keys()), a["at"])
+        return None
+    if a["k"] == "var" and b["k"] == "var" and a["lit"] != None and b["lit"] != None:
+        return _kind_lit(st, fc, {k: True for k in a["lit"].split("|") + b["lit"].split("|")}.keys())
+    return None
+
+def _kind_subject(fc, x):
+    """If x is v["kind"] or v.get("kind"...) of a variable v, or a
+    variable assigned one (_kind_aliases): v's name, else None."""
+    if x["kind"] == "name" and "%" + x["id"] in fc["narrow"]:
+        return fc["narrow"]["%" + x["id"]]
+    return _kind_of(x)
+
+def _kind_of(x):
+    v = _kind_target(x)
+    if v == None:
+        return None
+    return v["id"] if v["kind"] == "name" else entry_path(v)
+
+def _kind_target(x):
+    """If x is v["kind"] or v.get("kind"...): v, a variable or an entry of
+    one (v["x"], v[0]: entry_path), else None."""
+    v = None
+    if x["kind"] == "index" and x["i"]["kind"] == "string" and x["i"]["val"] == "kind":
+        v = x["x"]
+    elif x["kind"] == "call" and x["fn"]["kind"] == "dot" and x["fn"]["name"] == "get" and \
+         x["args"] and x["args"][0]["value"]["kind"] == "string" and x["args"][0]["value"]["val"] == "kind":
+        v = x["fn"]["x"]
+    if v == None or not (v["kind"] == "name" or entry_path(v) != None):
+        return None
+    return v
+
+def _kind_aliases(fc, lhs, rhs):
+    """After lhs = rhs: a variable assigned v["kind"] is noted, for the
+    tests of it (_kind_narrow)."""
+    if lhs["kind"] != "name":
+        return
+    v = _kind_of(rhs)
+    if v != None and v != lhs["id"]:
+        fc["narrow"]["%" + lhs["id"]] = v
+
+def _var_type(fc, name):
+    """The type of variable name here (narrowed, if it is), or None."""
+    if name in fc["narrow"]:
+        return fc["narrow"][name]
+    b = _find(fc["scope"], name)
+    if b == None or b["kind"] != "var":
+        return None
+    return b["type"]
 
 def _type_names(e):
     """The type names string e, or a tuple or list of strings e, writes
@@ -1445,7 +1596,9 @@ def _type_test(st, fc, e):
         return None
     name, t = _narrowable(st, fc, subject)
     if name == None or t == None:
-        name, t = _any_named(st, fc, subject)
+        name, t = _any_named(st, fc, subject, "NoneType" in names)
+    if (name == None or t == None) and "NoneType" not in names and entry_path(subject) != None and is_con(resolve(infer_expr(st, fc, subject)), "Any"):
+        name, t = entry_path(subject), ANY_SOME  # (an entry of an Any: x["k"], tested as a variable is)
     if (name == None or t == None) and "NoneType" not in names:
         name, t = _known_named(fc, subject)
     if name == None or t == None:
@@ -1476,7 +1629,7 @@ def _known_named(fc, e):
         return None, None
     return e["id"], t
 
-def _any_named(st, fc, e):
+def _any_named(st, fc, e, none_too = False):
     """If e is a variable that is an Any that isn't None (as --lax_any has
     a plain Any): (name, its type), for a type test to say what it is; else
     (None, None)."""
@@ -1489,8 +1642,12 @@ def _any_named(st, fc, e):
         t = b["type"]
     else:
         return None, None
-    if not is_con(resolve(t), "Any") or maybe_none(st, t) != None:
+    if not is_con(resolve(t), "Any"):
         return None, None
+    if maybe_none(st, t) != None:
+        # (with contagious None, an Any that may be None: a test that names
+        # a type other than NoneType says it isn't None, and what it is)
+        return (e["id"], ANY_SOME) if not none_too else (None, None)
     return e["id"], t
 
 # The types that type() names, for _of_type_name, and how many values of
@@ -1537,12 +1694,19 @@ def _join_narrow(a, b):
             j = fact_join(t, b[n])
             if j != None:
                 out[n] = j
-        elif n.startswith("@"):
+        elif n.startswith("@") or n.startswith("%"):
             if t == b[n]:
                 out[n] = t
-        else:
+        elif not (is_fam(resolve(t)) or is_fam(resolve(b[n]))) or _same_kinds(t, b[n]):
             out[n] = t
     return out
+
+def _same_kinds(a, b):
+    """Are a and b nodes of the same kinds (as a variable narrowed to each
+    in two branches is after both)?"""
+    a = resolve(a)
+    b = resolve(b)
+    return is_fam(a) and is_fam(b) and fam_id(a) == fam_id(b) and fam_kinds(a) != None and fam_kinds(a) == fam_kinds(b)
 
 def _assigned(stmts, out):
     for s in stmts:
@@ -1580,6 +1744,8 @@ def _forget_name(fc, n):
         fc["narrow"].pop(n)
     for k in [k for k in fc["narrow"].keys() if k.startswith("@") and (k == "@" + n or fc["narrow"][k] == n)]:
         fc["narrow"].pop(k)  # (t = type(x), of t or x: _type_test)
+    for k in [k for k in fc["narrow"].keys() if k.startswith("%") and (k == "%" + n or fc["narrow"][k] == n or fc["narrow"][k].startswith(n + "["))]:
+        fc["narrow"].pop(k)  # (k = x["kind"], of k or x: _kind_narrow)
     for k in [k for k in fc["narrow"].keys() if k.startswith(n + "[")]:
         fc["narrow"].pop(k)  # (its entries: entry_path)
     for k in [k for k in fc["narrow"].keys() if k.startswith("#") and mentions(k, n)]:
@@ -2423,6 +2589,7 @@ def _infer_assign(st, fc, s):
         f = _fact(st, fc, s["rhs"]) if st["contagious"] and lhs["kind"] == "name" else None
         assign_target(st, fc, lhs, t, "assignment", s["rhs"])
         _type_aliases(fc, lhs, s["rhs"])
+        _kind_aliases(fc, lhs, s["rhs"])
         if f != None:
             fc["narrow"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
@@ -2536,6 +2703,11 @@ def assign_target(st, fc, target, t, what, value = None):
             known = r["k"] != "var" or r["num"] or r["lit"] != None
             if _without_none(st, b["type"]) != None and not is_con(r, "opt") and not is_con(r, "None") and known and not maybe_any(st, r):
                 fc["narrow"][name] = t
+        r = resolve(t)
+        if is_fam(r) and fam_kinds(r) != None:
+            # x = node("call", t): a node of that kind from here on (the
+            # variable may hold nodes of other kinds elsewhere)
+            fc["narrow"][name] = t
         return
     if k == "tuple" or k == "list":
         parts = destructure(st, fc, t, len(target["elems"]), pos)
@@ -3093,8 +3265,11 @@ def infer_expr(st, fc, e):
         ctx = _ctx(fc, pos, "a dict")
         vt = soft_var(st, level)
         items = []
+        fid = _family_of(st, fc, e)
         for key, val in e["entries"]:
             v1 = infer_expr(st, fc, val)
+            if fid != None and key["val"] == "kind":
+                continue  # (the node's kind: _family_node)
             if _widened(st, fc, pos):
                 v1 = mk_opt(v1)
             items.append(field(lit(key["val"]), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'")), _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
@@ -3102,6 +3277,8 @@ def infer_expr(st, fc, e):
         kt = con("str", [], ctx) if e["entries"] else _fresh(st, fc)
         if st["contagious"] and not e["entries"]:
             _hashable(st, fc, kt, pos)
+        if fid != None:
+            return _family_node(st, fc, e, fid, items, ctx)
         return rdict(st, level, kt, vt, items, ctx)
     if k == "dict":
         kt = _fresh(st, fc)
@@ -3196,6 +3373,38 @@ def infer_expr(st, fc, e):
     if k == "lambda":
         return _infer_lambda(st, fc, e)
     return T_ANY
+
+def _family_of(st, fc, e):
+    """If dict literal e makes the nodes of a family (unify.rey,
+    families): it is made by a def named node, with no annotation, and its
+    "kind" entry is one of the def's parameters: the family's id (the
+    def's name and module), else None."""
+    b = fc["def"]
+    if not kinds_on(st) or b == None or b["node"]["name"] != "node" or b["declared"] != None:
+        return None
+    params = [p["name"] for p in b["node"]["params"]]
+    for key, val in e["entries"]:
+        if key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
+            return "node " + fc["mod"]["path"]
+    return None
+
+def _family_node(st, fc, e, fid, items, ctx):
+    """The type of family fid's node that dict literal e makes (items: its
+    entries' types): its entries are every node's (fam_shared), its kind
+    is the type of the parameter it is given."""
+    sh = fam_shared(st, fid)
+    kt = _fresh(st, fc)
+    i = 0
+    for key, val in e["entries"]:
+        if key["val"] == "kind":
+            b = _find(fc["scope"], val["id"])
+            if b != None:
+                kt = b["type"]
+            dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
+        else:
+            dict_field(st, sh, key["val"], 0, ctx, items[i]["type"])
+            i += 1
+    return fam_type(fid, kt, ctx)
 
 def _other_fired(fc, name):
     """In a relation's block with two triggers (exclusive), where trigger
@@ -3894,6 +4103,18 @@ def infer_call(st, fc, e):
                 _by_use(h)
                 unify(st, h, pattern(st, "dict", h["level"]), _ctx(fc, f["pos"], ".get is used here"))
                 h = resolve(h)
+            if is_fam(h):
+                # x.get("k") of a node: its entry, whatever its kind
+                ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
+                name = e["args"][0]["value"]["val"]
+                et = fam_any_entry(st, h, name, ctx, fc["scope"]["level"])
+                if et == None:
+                    report(st, ctx, "no node has an entry '" + name + "'")
+                    et = T_ANY
+                if npos == 1:
+                    return mk_opt(et)
+                dt = infer_expr(st, fc, e["args"][1]["value"])
+                return join(st, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
             if is_rdict(h):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
