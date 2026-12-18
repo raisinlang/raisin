@@ -200,12 +200,26 @@ REACTIVE_WHAT = {"_r_truth": "if-else on", "_r_unop": "unary operation on", "_r_
 COMPARE = {"==": True, "!=": True, "<": True, ">": True, "<=": True, ">=": True, "in": True, "not in": True}
 
 def _active(mc):
-    return mc["ext"].get("none", False) and not mc["mod"].get("prelude", False)
+    return _ext_on(mc, "none") and not mc["mod"].get("prelude", False)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True? (As "gen", which
+    compiler/ext/reactive.rey gives the nodes it makes.)"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _ext_on(mc, name):
+    """Is extension name on (mc["ext"], the extensions' state: a record,
+    each extension's entries of their own types)?"""
+    ext = mc["ext"]
+    return name in ext and ext[name] == True
 
 def _present(mc):
     """Is the runtime needed: the extension is on, or the program has
     reactive variables, whose runtime calls it (to no effect when off)."""
-    return mc["ext"].get("none", False) or mc["ext"].get("reactive", False)
+    return _ext_on(mc, "none") or _ext_on(mc, "reactive")
 
 # ---------------------------------------------------------------- transform
 
@@ -239,9 +253,9 @@ def _mark_stmts(stmts, fname):
             if not s["body"] or s["body"][-1]["kind"] != "return":
                 s["body"].append({"kind": "return", "pos": s["pos"], "value": _site("function", s["name"], s["pos"])})
         elif k == "return":
-            if fname == None:
+            if type(fname) == "NoneType":
                 _mark(s["value"], None)
-            elif s["value"] == None:
+            elif type(s["value"]) == "NoneType":
                 s["value"] = _site("function", fname, s["pos"])
             else:
                 _mark(s["value"], None)
@@ -265,7 +279,9 @@ def _mark_stmts(stmts, fname):
             if s["x"]["kind"] == "call":
                 s["x"]["%discard"] = True
         elif k == "assign":
-            if s["lhs"]["kind"] == "name" and s["lhs"]["id"].startswith("%"):
+            lhs = s["lhs"]
+            lid = lhs["id"] if lhs["kind"] == "name" else ""
+            if type(lid) == "string" and lid.startswith("%"):
                 continue  # generated (the reactive runtime's state)
             _mark(s["lhs"], None)
             _mark(s["rhs"], None)
@@ -286,7 +302,7 @@ def _mark_iter(e, kind):
             v = a["value"]
             if v["kind"] == "unop" and v["op"] == "-":
                 v = v["x"]
-            if v["kind"] != "int" or a["name"] != None or a["star"] != "":
+            if v["kind"] != "int" or type(a["name"]) != "NoneType" or a["star"] != "":
                 lit = False
         if lit:
             return
@@ -306,19 +322,25 @@ def _mark(x, _):
         return
     k = x.get("kind")
     for key in x:
-        if key != "scope" and key != "pos" and not key.startswith("%"):
+        if type(key) == "string" and key != "scope" and key != "pos" and not key.startswith("%"):
             _mark(x[key], None)
-    if k == "lambda":
-        _via(x["body"], ("function", "lambda", x["pos"][0], x["pos"][1]))
-    elif k == "comp":
-        for c in x["clauses"]:
+    if type(k) == "string" and k in ("lambda", "comp"):
+        _mark_fn(x)
+    d = x.get("defines")
+    if type(d) != "NoneType":
+        _via(x, ("reactive", d[0], d[1], d[2]))
+
+def _mark_fn(e):
+    """_mark's part for a lambda or a comprehension e: its body, or its
+    iterables and conditions."""
+    if e["kind"] == "lambda":
+        _via(e["body"], ("function", "lambda", e["pos"][0], e["pos"][1]))
+    elif e["kind"] == "comp":
+        for c in e["clauses"]:
             if c["kind"] == "for":
                 _mark_iter(c["iter"], "comp")
             else:
                 c["test"]["%must"] = "comp"
-    d = x.get("defines")
-    if d != None:
-        _via(x, ("reactive", d[0], d[1], d[2]))
 
 # ---------------------------------------------------------------- code pieces
 
@@ -330,7 +352,7 @@ def _lazy(mc, key, init):
     m = mc["m"]
     st = mc["ext"]["none_lazy"]
     fn = st.get(key)
-    if fn == None:
+    if type(fn) == "NoneType":
         g = "none_g" + str(len(st))
         fn = "none_c" + str(len(st))
         add_global(m, g, V, True, null("eq"))
@@ -342,7 +364,9 @@ def _entry(mc, entry):
     """Code for the tuple (kind, id, file, line, col) of entry (kind, id,
     line, col), a place in the module being compiled."""
     m = mc["m"]
-    kind, name, line, col = entry
+    kind, name, l, c = entry
+    line = cast(l, int)  # (a node's position: ints, from the parser's tokens)
+    col = cast(c, int)
     key = "e:" + kind + ":" + name + ":" + mc["file"] + ":" + str(line) + ":" + str(col)
     return _lazy(mc, key, new("Tuple", arr_fixed("Vals", S(m, kind), S(m, name), S(m, mc["file"]), vi(line), vi(col))))
 
@@ -384,7 +408,7 @@ def _spread(mc, what, posn):
 def _passed(code, spread):
     """code, a None, having passed through spread (an entry's code, or
     None: nothing to add)."""
-    return code if spread == None else call("rt_none_via", code, spread)
+    return code if type(spread) == "NoneType" else call("rt_none_via", code, spread)
 
 def _any_none(temps):
     code = _is_none(temps[0])
@@ -403,7 +427,7 @@ def _guard(cg, mc, fc, e, keys):
     temps = []
     changes = {}
     for key in keys:
-        if e[key] == None:
+        if type(e[key]) == "NoneType":
             continue
         _block(cg, mc, fc, e[key], _what(e))
         t = cg["temp"](fc, V)
@@ -429,7 +453,13 @@ def _op_pos(e):
     """Where operation e is: its operator (for an index or slice, its "[",
     for a field, its "."; the parser puts each there), as tracebacks
     point; for a conditional, its `if`; for a call, its "("."""
-    return e.get("ifpos") or e.get("lparen") or e["pos"]
+    k = e["kind"]
+    p = None
+    if k == "cond":
+        p = e.get("ifpos")
+    elif k == "call":
+        p = e.get("lparen")
+    return e["pos"] if type(p) == "NoneType" else p
 
 def _protect(cg, mc, fc, code, marked = [], result = V, strict = False):
     """code (an operation on values that aren't None), not failing: an
@@ -478,7 +508,7 @@ def _block(cg, mc, fc, x, what, error = False):
     written out: the operation would be None wherever it runs (or, error:
     it is a statement, and would fail). (Not for a None another extension
     generated: a missing slice bound.)"""
-    if x != None and not x.get("gen", False) and _literal_none(cg, mc, fc, x):
+    if type(x) != "NoneType" and not x.get("gen", False) and _literal_none(cg, mc, fc, x):
         why = "it is always an error" if error else "an operation on None is always None"
         hint = "; to test for None, write x is None (or x is not None)" if what in ("==", "!=") else ""
         cg["cerr"](mc, x["pos"], what + " None: " + why + " (contagious None)" + hint)
@@ -529,9 +559,11 @@ def expr(cg, mc, fc, e):
             # x ?? None is x, its None included (where it came from): it
             # says that x may be None (ext/reactive.rey, _marked_none)
             x = e["x"]
-            if e.get("%via"):
+            vias = e.get("%via")
+            if type(vias) != "NoneType" and vias:
                 x = dict(x)
-                x["%via"] = list(x.get("%via") or []) + list(e["%via"])
+                xvias = x.get("%via")
+                x["%via"] = (list(xvias) if type(xvias) != "NoneType" else []) + list(vias)
             return cg["gen"](mc, fc, x)
         t = cg["temp"](fc, V)
         return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), cg["gen"](mc, fc, e["y"]), get(t), result = V))
@@ -539,10 +571,11 @@ def expr(cg, mc, fc, e):
         return None
     if k == "%code":
         return None
-    if e.get("%site") != None:
-        return _origin(mc, e["%site"])
+    site = e.get("%site")
+    if type(site) != "NoneType":
+        return _origin(mc, site)
     vias = e.get("%via")
-    if vias:
+    if type(vias) != "NoneType" and vias:
         e2 = dict(e)
         e2.pop("%via")
         code = cg["gen"](mc, fc, e2)
@@ -550,7 +583,7 @@ def expr(cg, mc, fc, e):
             code = call("rt_none_via", code, _entry(mc, entry))
         return code
     it = e.get("%iter")
-    if it != None:
+    if type(it) != "NoneType":
         e2 = dict(e)
         e2.pop("%iter")
         t = cg["temp"](fc, V)
@@ -579,7 +612,7 @@ def expr(cg, mc, fc, e):
                 if_(call("rt_truth", get(t)), cg["gen"](mc, fc, e["then"]), cg["gen"](mc, fc, e["else_"]), result = V), result = V),
         )
     if k == "name":
-        if e.get("gen", False) or not _literal_none(cg, mc, fc, e):
+        if _flag(e, "gen") or not _literal_none(cg, mc, fc, e):
             return None
         return _origin(mc, ("literal", "None", e["pos"][0], e["pos"][1]))
     if k == "binop":
@@ -595,7 +628,7 @@ def expr(cg, mc, fc, e):
     if k == "dot":
         return _guard(cg, mc, fc, e, ["x"])
     if k == "index":
-        if e.get("gen", False):
+        if _flag(e, "gen"):
             return None  # generated (%reactive["x"])
         return _guard(cg, mc, fc, e, ["x", "i"])
     if k == "slice":
@@ -614,7 +647,7 @@ def cond(cg, mc, fc, e):
         return None
     k = e["kind"]
     must = e.get("%must")
-    if must != None:
+    if type(must) != "NoneType":
         # a statement's condition, or a comprehension's: as a value, which
         # may not be None
         e2 = dict(e)
@@ -728,13 +761,15 @@ def _tolerant(name, a, i):
     mask = TOLERANT.get(name, 0)
     if a["star"] != "":
         return False
-    if a["name"] != None:
+    if type(a["name"]) != "NoneType":
         return (mask & KW) != 0
     return i < 16 and (mask & (1 << i)) != 0
 
 def _args(cg, mc, fc, e):
     """Evaluate e's arguments into locals. Returns (code, the call's
     arguments reading them, [(argument, local)])."""
+    if e["kind"] != "call":
+        fail("none: arguments of a node that isn't a call: " + e["kind"])
     setup = []
     args2 = []
     pairs = []
@@ -755,9 +790,9 @@ def _block_args(cg, mc, fc, e, name):
     for a in e["args"]:
         if a["star"] != "":
             _block(cg, mc, fc, a["value"], "call with " + a["star"])
-        elif name != None and not _tolerant(name, a, i):
+        elif type(name) != "NoneType" and not _tolerant(name, a, i):
             _block(cg, mc, fc, a["value"], name + "() of")
-        if a["name"] == None and a["star"] == "":
+        if type(a["name"]) == "NoneType" and a["star"] == "":
             i += 1
 
 def _builtin_guards(name, pairs):
@@ -767,7 +802,7 @@ def _builtin_guards(name, pairs):
     for a, t in pairs:
         if not _tolerant(name, a, i):
             out.append(t)
-        if a["name"] == None and a["star"] == "":
+        if type(a["name"]) == "NoneType" and a["star"] == "":
             i += 1
     return out
 
@@ -783,12 +818,14 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
     evaluated (_args): None if a *args or **kwargs is, or if f turns out
     to be a builtin and an argument it doesn't just store is None
     (rt_none_skip); else the call."""
+    if e["kind"] != "call":
+        fail("none: a call that isn't a call node: " + e["kind"])
     fn = {"kind": "%code", "code": get(f), "pos": e["fn"]["pos"]}
     code = cg["gen"](mc, fc, _core(e, fn = fn, args = [dict(a) for a in args2]))
     code = _protect(cg, mc, fc, code, [t for _, t in pairs])
     stars = [t for a, t in pairs if a["star"] != ""]
-    pos = [get(t) for a, t in pairs if a["star"] == "" and a["name"] == None]
-    named = [get(t) for a, t in pairs if a["star"] == "" and a["name"] != None]
+    pos = [get(t) for a, t in pairs if a["star"] == "" and type(a["name"]) == "NoneType"]
+    named = [get(t) for a, t in pairs if a["star"] == "" and type(a["name"]) != "NoneType"]
     if pos or named:
         r = cg["temp"](fc, V)
         skip = call("rt_none_skip", get(f), arr_fixed("Vals", *pos), arr_fixed("Vals", *named))
@@ -798,12 +835,14 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
     return code
 
 def _call(cg, mc, fc, e):
+    if e["kind"] != "call":
+        fail("none: a call that isn't a call node: " + e["kind"])
     fn = e["fn"]
     if fn["kind"] == "dot":
         return _method_call(cg, mc, fc, e)
     builtin = None
-    if fn["kind"] == "name":
-        name = fn["id"]
+    name = fn["id"] if fn["kind"] == "name" else None
+    if type(name) == "string":
         if name.startswith("%prelude."):
             return _reactive_op(cg, mc, fc, e, name[len("%prelude."):])
         kind, w = cg["lookup"](mc, fc, name, fn["pos"])
@@ -824,7 +863,7 @@ def _call(cg, mc, fc, e):
                 code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)))
                 stars = [t for a, t in pairs if a["star"] != ""]
                 return seq(setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code)
-    if builtin != None:
+    if type(builtin) != "NoneType":
         _block_args(cg, mc, fc, e, builtin)
         setup, args2, pairs = _args(cg, mc, fc, e)
         code = cg["gen"](mc, fc, _core(e, args = args2))
@@ -845,15 +884,22 @@ def _method_call(cg, mc, fc, e):
     None if an argument it doesn't just store is None; but x may be a
     struct (or a library object) whose field `name` is being called, and
     so, as when name is no method at all, a call through a value."""
+    if e["kind"] != "call":
+        fail("none: a method call that isn't a call node: " + e["kind"])
     fn = e["fn"]
+    if fn["kind"] != "dot":
+        fail("none: a method call that isn't of a dot node: " + fn["kind"])
     x = fn["x"]
     name = fn["name"]
-    if x["kind"] == "name":
-        if x["id"].startswith("%"):
+    if type(name) != "string":
+        fail("none: a dot node without a name")
+    xid = x["id"] if x["kind"] == "name" else None
+    if type(xid) == "string":
+        if xid.startswith("%"):
             return None  # generated (%nodes.append(...))
-        if cg["lookup"](mc, fc, x["id"], x["pos"])[0] == "protomod":
+        if cg["lookup"](mc, fc, xid, x["pos"])[0] == "protomod":
             return None
-    known = METHODS.get(name) != None or mc["prelude"]["funcs"].get("_m_" + name) != None
+    known = type(METHODS.get(name)) != "NoneType" or type(mc["prelude"]["funcs"].get("_m_" + name)) != "NoneType"
     _block(cg, mc, fc, x, "." + name + "() of")
 
     # (an argument: only if `name` is sure to be the builtin's method: x
@@ -881,22 +927,25 @@ def _method_call(cg, mc, fc, e):
         if mc["has_struct"]:
             holder = is_("Struct", get(recv))
         if mc["has_obj"]:
-            holder = is_("Obj", get(recv)) if holder == None else or_(holder, is_("Obj", get(recv)))
-        if holder != None:
+            holder = is_("Obj", get(recv)) if type(holder) == "NoneType" else or_(holder, is_("Obj", get(recv)))
+        if type(holder) != "NoneType":
             code = if_(holder, through_value(), code, result = V)
     return seq(set(recv, cg["gen"](mc, fc, x)), setup, if_(_is_none(recv), _passed(get(recv), _spread(mc, "." + name + "()", _op_pos(fn))), code, result = V))
 
 def _reactive_op(cg, mc, fc, e, name):
     """A call of a prelude function generated by another extension: only
     those that stand for an operation (REACTIVE_OPS) are guarded."""
+    if e["kind"] != "call":
+        fail("none: a call that isn't a call node: " + e["kind"])
     idxs = REACTIVE_OPS.get(name)
-    if idxs == None:
+    if type(idxs) == "NoneType":
         return None
     args = e["args"]
-    if name == "_r_conv" and _tolerant(args[0]["value"].get("val", ""), args[1], 0):
+    op = args[0]["value"].get("val", "")  # (a string node: the builtin's name, or the operator)
+    if name == "_r_conv" and _tolerant(op, args[1], 0):
         idxs = []  # (str(x), repr(x) of a None: "None", as in Starlark)
-    strict = name == "_r_binop" and COMPARE.get(args[0]["value"].get("val", ""), False)
-    what = args[0]["value"]["val"] if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
+    strict = name == "_r_binop" and COMPARE.get(op, False)
+    what = op if name == "_r_binop" else REACTIVE_WHAT.get(name, "operation on")
     setup = []
     temps = []
     args2 = []
@@ -916,7 +965,7 @@ def _reactive_op(cg, mc, fc, e, name):
         args2.append(a2)
     code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)), strict = strict)
     # (_r_truth: the conditional, and, or or around it says it spread)
-    spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), e.get("lparen") or e["pos"])
+    spread = None if name == "_r_truth" else _spread(mc, _reactive_op_name(name, args), _op_pos(e))
     return seq(seq_of(setup), _first_none(temps, code, spread))
 
 def _reactive_op_name(name, args):
@@ -1047,7 +1096,7 @@ def runtime(mc, m):
 def prelude(mc):
     if not _present(mc):
         return [], []
-    on = mc["ext"].get("none", False)
+    on = _ext_on(mc, "none")
     src = RUNTIME + (RUNTIME_ON if on else RUNTIME_OFF)
     return parse_file(src, "compiler/ext/none.rey"), []
 
