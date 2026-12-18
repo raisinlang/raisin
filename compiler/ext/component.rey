@@ -22,6 +22,7 @@
 # is removed: it isn't a function at run time.
 
 load("field_template.rey", "expand_field_templates")
+load("../parser.rey", "node")  # (for the types only: the syntax tree's nodes)
 
 def expand_components(stmts, known = {}):
     """stmts with the components' defs removed and their instances
@@ -30,32 +31,84 @@ def expand_components(stmts, known = {}):
     expand_field_templates.)"""
     errors = []
     comps = {}
-    for s in stmts:
-        if s["kind"] == "def" and _is_component(s):
-            comps[s["name"]] = s
-        elif s["kind"] == "def":
-            _old_form(s, errors)
+    for d in _defs(stmts):
+        if _is_component(d):
+            comps[_str(d["name"])] = d
+        else:
+            _old_form(d, errors)
     for c in comps.values():
         _check_body(c, errors)
     out = []
     for s in stmts:
-        if s["kind"] == "def" and s["name"] in comps:
-            continue
-        if s["kind"] == "reactive" and not s["value"].get("block", False) and _component_of(s["value"], comps) != None:
-            out.append(_instance(s, comps, errors))
-            continue
-        if s["kind"] == "reactive" and s.get("relation", False) and not s["value"].get("block", False):
-            errors.append((s["value"]["pos"], "a relation is defined by a struct block or by an instance of a component " +
-                                              "(a def whose body is `return:` + a struct block)"))
-            continue
-        _no_calls(s, comps, errors)
-        out.append(s)
+        s2 = _expand_stmt(s, comps, errors)
+        if type(s2) != "NoneType":
+            out.append(s2)
     errors.extend(expand_field_templates(out, known))
     return out, errors
 
+def _expand_stmt(s, comps, errors):
+    """Statement s as it is kept: None for a component's def (and a
+    relation that is no block), the expanded definition for an instance."""
+    if s["kind"] == "def":
+        if _str(s["name"]) in comps:
+            return None
+    elif s["kind"] == "reactive":
+        if not _flag(s["value"], "block") and type(_component_of(s["value"], comps)) != "NoneType":
+            return _instance(s, comps, errors)
+        if _flag(s, "relation") and not _flag(s["value"], "block"):
+            errors.append((s["value"]["pos"], "a relation is defined by a struct block or by an instance of a component " +
+                                              "(a def whose body is `return:` + a struct block)"))
+            return None
+    _no_calls(s, comps, errors)
+    return s
+
+def _defs(stmts):
+    """The function definitions among statements stmts, in order."""
+    out = []
+    for s in stmts:
+        d = _def(s)
+        if type(d) != "NoneType":
+            out.append(d)
+    return out
+
+def _def(s):
+    """Statement s if it is a function definition, else None."""
+    if s["kind"] == "def":
+        return s
+    return None
+
+def _str(x):
+    """x, a name the parser gave (an entry of a node): a str."""
+    if type(x) == "string":
+        return x
+    fail("components: not a name: " + repr(x))
+
+def _is(a, want):
+    """Is a, any value (a field of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _called(e):
+    """The name that e calls, if e (any value) is a call of a name, else
+    None."""
+    if type(e) != "dict" or not _is(e.get("kind"), "call"):
+        return None
+    f = e.get("fn")
+    if type(f) != "dict" or not _is(f.get("kind"), "name"):
+        return None
+    n = f.get("id")
+    return n if type(n) == "string" else None
+
 def _is_component(d):
     """A def ending in `return:` + a struct block."""
-    return len(d["body"]) > 0 and d["body"][-1].get("block_return", False)
+    body = d["body"]
+    return len(body) > 0 and _flag(body[-1], "block_return")
 
 def _old_form(d, errors):
     """A def holding reactive definitions and ending in a return: a
@@ -70,8 +123,9 @@ def _old_form(d, errors):
             return
 
 def _component_of(e, comps):
-    if e.get("kind") == "call" and e["fn"].get("kind") == "name" and e["fn"]["id"] in comps:
-        return comps[e["fn"]["id"]]
+    n = _called(e)
+    if type(n) == "string" and n in comps:
+        return comps[n]
     return None
 
 def _check_body(c, errors):
@@ -80,7 +134,7 @@ def _check_body(c, errors):
     body = c["body"]
     for i, s in enumerate(body):
         if i == len(body) - 1:
-            if s.get("on") != None:
+            if type(s.get("on")) != "NoneType":
                 errors.append((s["pos"], "a component's block has no triggers (`return on t:`): its instance has them " +
                                          "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
             _no_field_on(c, s["value"], errors)
@@ -98,7 +152,7 @@ def _check_body(c, errors):
 
 def _no_field_on(c, block, errors):
     for a in block["args"]:
-        if a.get("on") != None:
+        if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
                                      "(`x on t: " + c["name"] + "(...)`, `a x on t: " + c["name"] + "(...)`)"))
         if a["value"].get("block", False):
@@ -108,9 +162,10 @@ def _no_calls(x, comps, errors):
     """Report a call of a component anywhere but as an instance."""
     t = type(x)
     if t == "dict":
-        if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"]["id"] in comps:
-            errors.append((x["pos"], "component " + x["fn"]["id"] + " can only be instantiated by a reactive definition (name : " +
-                                     x["fn"]["id"] + "(...)) or a field of a component"))
+        n = _called(x)
+        if type(n) == "string" and n in comps:
+            errors.append((x["pos"], "component " + n + " can only be instantiated by a reactive definition (name : " +
+                                     n + "(...)) or a field of a component"))
         for v in x.values():
             _no_calls(v, comps, errors)
     elif t == "list" or t == "tuple":
@@ -125,48 +180,52 @@ def _bind(c, call, errors):
     for a in call["args"]:
         if a["star"]:
             errors.append((a["value"]["pos"], "an instance's arguments can't be *args or **kwargs"))
-        elif a["name"] == None:
+        elif type(a["name"]) == "NoneType":
             if i >= len(params):
                 errors.append((a["value"]["pos"], "component " + c["name"] + " takes " + str(len(params)) + " arguments"))
             else:
-                env[params[i]["name"]] = a["value"]
+                env[_str(params[i]["name"])] = a["value"]
             i += 1
         else:
-            if a["name"] not in [p["name"] for p in params]:
-                errors.append((a["value"]["pos"], "component " + c["name"] + " has no parameter " + a["name"]))
-            elif a["name"] in env:
-                errors.append((a["value"]["pos"], "argument " + a["name"] + " given twice"))
+            name = _str(a["name"])
+            if name not in [_str(p["name"]) for p in params]:
+                errors.append((a["value"]["pos"], "component " + c["name"] + " has no parameter " + name))
+            elif name in env:
+                errors.append((a["value"]["pos"], "argument " + name + " given twice"))
             else:
-                env[a["name"]] = a["value"]
+                env[name] = a["value"]
     for p in params:
-        if p["name"] not in env:
-            if p["default"] != None:
-                env[p["name"]] = p["default"]
+        name = _str(p["name"])
+        if name not in env:
+            if type(p["default"]) != "NoneType":
+                env[name] = p["default"]
             else:
-                errors.append((call["pos"], "component " + c["name"] + " needs an argument for " + p["name"]))
-                env[p["name"]] = {"kind": "name", "id": "None", "pos": call["pos"]}
+                errors.append((call["pos"], "component " + c["name"] + " needs an argument for " + name))
+                env[name] = {"kind": "name", "id": "None", "pos": call["pos"]}
     return env
 
 def _instance(s, comps, errors):
     """Reactive definition s, whose value is an instance of a component:
     s with the component's block as its value."""
-    name = s["value"]["fn"]["id"]
-    block = _block(s["value"], comps, [], errors, s["pos"])
-    out = dict(s, value = block)
-    out["implicit_id"] = len([a for a in block["args"] if a["name"] == "id"]) == 0
-    if not s.get("relation", False):
-        for a in block["args"]:
-            if a.get("idfield", False):
-                errors.append((s["pos"], "component " + name + " has id fields (id " + a["name"] + "), so its instances are relations: `a " +
-                                         s["name"] + " on t: " + name + "(...)`"))
-                break
-    return out
+    if s["kind"] == "reactive":
+        name = _str(_called(s["value"]))
+        block = _block(s["value"], comps, [], errors, s["pos"])
+        out = dict(s, value = block)
+        out["implicit_id"] = len([a for a in block["args"] if _is(a["name"], "id")]) == 0
+        if not _flag(s, "relation"):
+            for a in block["args"]:
+                if _flag(a, "idfield"):
+                    errors.append((s["pos"], "component " + name + " has id fields (id " + _str(a["name"]) + "), so its instances are relations: `a " +
+                                             _str(s["name"]) + " on t: " + name + "(...)`"))
+                    break
+        return out
+    fail("components: an instance that isn't a reactive definition: " + s["kind"])
 
 def _block(call, comps, stack, errors, posn):
     """The block of instance call of a component: a copy of its `return:`
     block with the arguments in place of the parameters (a field that is
     itself an instance: a nested block)."""
-    c = comps[call["fn"]["id"]]
+    c = comps[_str(_called(call))]
     if c["name"] in stack:
         errors.append((posn, "component " + c["name"] + " instantiates itself (" + " -> ".join(stack + [c["name"]]) + ")"))
         return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": [], "pos": posn, "lparen": posn, "block": True}
@@ -184,14 +243,14 @@ def _subst_block(block, env, comps, stack, errors):
     args = []
     for a in block["args"]:
         a2 = dict(a)
-        if _component_of(a["value"], comps) != None:
+        if type(_component_of(a["value"], comps)) != "NoneType":
             sub = dict(a["value"])
             sub["args"] = [dict(x, value = _subst(x["value"], env, {})) for x in a["value"]["args"]]
             nested = _block(sub, comps, stack, errors, a["pos"])
             for f in nested["args"]:
-                if f.get("idfield", False) or f["name"] in ("id", "del", "new"):
-                    errors.append((a["pos"], "field " + a["name"] + " is an instance of " + sub["fn"]["id"] + ", a nested block: it can't have " +
-                                             ("id fields" if f.get("idfield", False) else "a field " + f["name"])))
+                if _flag(f, "idfield") or _is(f["name"], "id") or _is(f["name"], "del") or _is(f["name"], "new"):
+                    errors.append((a["pos"], "field " + _str(a["name"]) + " is an instance of " + _str(_called(sub)) + ", a nested block: it can't have " +
+                                             ("id fields" if _flag(f, "idfield") else "a field " + _str(f["name"]))))
                     break
             a2["value"] = nested
         elif a["value"].get("block", False):
@@ -211,9 +270,9 @@ def _names_in(e):
         v = todo.pop()
         t = type(v)
         if t == "dict":
-            if v.get("kind") == "name":
-                out.append(v["id"])
-            todo.extend([w for k, w in v.items() if k != "pos"])
+            if _is(v.get("kind"), "name"):
+                out.append(_str(v["id"]))
+            todo.extend([w for k, w in v.items() if not _is(k, "pos")])
         elif t == "list" or t == "tuple":
             todo.extend(v)
     return out
@@ -228,20 +287,21 @@ def _subst(e, env, bound):
     if t != "dict":
         return e
     k = e.get("kind")
-    if k == "name":
-        if e["id"] in env and not bound.get(e["id"], False):
-            r = _copy(env[e["id"]])
-            if r.get("kind") == "name":
+    if _is(k, "name"):
+        name = _str(e["id"])
+        if name in env and not bound.get(name, False):
+            r = _copy(env[name])
+            if type(r) == "dict" and _is(r.get("kind"), "name"):
                 r["pos"] = e["pos"]  # (a reactive variable, read here: errors here)
             return r
         return dict(e)
-    if k == "comp":
+    if _is(k, "comp"):
         out = dict(e)
         b = dict(bound)
         clauses = []
-        for cl in e["clauses"]:
+        for cl in _list(e["clauses"]):
             c2 = dict(cl)
-            if cl["kind"] == "for":
+            if _is(cl["kind"], "for"):
                 c2["iter"] = _subst(cl["iter"], env, b)
                 for n in _target_names(cl["target"]):
                     b[n] = True
@@ -252,28 +312,37 @@ def _subst(e, env, bound):
         out["clauses"] = clauses
         out["body"] = _subst(e["body"], env, b)
         return out
-    if k == "lambda":
+    if _is(k, "lambda"):
         out = dict(e)
         b = dict(bound)
         params = []
-        for p in e["params"]:
+        for p in _list(e["params"]):
             p2 = dict(p)
-            if p.get("default") != None:
-                p2["default"] = _subst(p["default"], env, bound)
+            if type(p2.get("default")) != "NoneType":
+                p2["default"] = _subst(p2["default"], env, bound)
             params.append(p2)
-            b[p["name"]] = True
+            b[_str(p2["name"])] = True
         out["params"] = params
         out["body"] = _subst(e["body"], env, b)
         return out
     return {key: _subst(v, env, bound) for key, v in e.items()}
 
 def _target_names(t):
-    if t.get("kind") == "name":
-        return [t["id"]]
+    """The names that target t (a name, or a tuple or list of targets) binds."""
+    if type(t) != "dict":
+        fail("components: a target that isn't a node: " + repr(t))
+    if _is(t.get("kind"), "name"):
+        return [_str(t["id"])]
     out = []
-    for x in t.get("elems", []):
+    for x in _list(t.get("elems", [])):
         out.extend(_target_names(x))
     return out
+
+def _list(x):
+    """x, a list of nodes or params that the parser gives: a list."""
+    if type(x) == "list":
+        return x
+    fail("components: not a list: " + repr(x))
 
 def _copy(x):
     t = type(x)
