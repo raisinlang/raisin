@@ -1204,6 +1204,7 @@ tests/types/modules/journal.rey: ok
 tests/types/modules/shapes.rey: ok
 tests/types/mutation.rey: ok
 tests/types/narrow_type.rey: ok
+tests/types/narrow_type_local.rey: ok
 tests/types/numeric_params.rey: ok
 tests/types/optional.rey: ok
 tests/types/passed_on.rey: ok
