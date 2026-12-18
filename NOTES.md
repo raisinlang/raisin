@@ -585,6 +585,24 @@ compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
   loop below it holds a str in (`--lax_any`: "for loop over it:
   expected list[Any], got str"); the AST's `.get("val")` it replaced was
   an Any, which hid such a mix.
+- The same for serve's own table (step 3): what `analyze` says of each
+  reactive variable is a struct, `Reactive` (serve.reytx; made by
+  `_reactive`, whose defaults fill what a kind of variable doesn't have:
+  `key_of` "", `delete` [], `errors_of` "", `default` []), not a dict
+  with optional keys read by `.get(k, default)` and `is None`. And the
+  ways into the program's values (`_id`, `_members`, `_find`,
+  `_public`) are declared, so their callers are checked against one
+  type, not each other's. serve.rey's own lines: 131 -> 123 errors; what
+  goes away is mostly confusion between records of different shapes
+  (`humanize()` "expected str, got int", "loop variable 'f': expected
+  int, got str", `_find()` "expected dict[str, _]" at 12 calls), and
+  what is left of the table's errors is at its edge: the forms'
+  types, which come from template.rey untyped
+  (tests/typecheck_all.expected: serve.rey 476 -> 468, grpc.rey 485 ->
+  477, main.rey 486 -> 478). Writing it, a replacement of
+  `.get("transaction", False)` by `.transaction` also caught
+  `server.get(...)` (server is a dict): the checker said so at once
+  ("dict[...] has no method 'transaction'").
 - Not here: the checker's own walk of programs (typecheck/), which needs
   the whole AST; expressions as values (opaque handles): no client needs
   one yet.

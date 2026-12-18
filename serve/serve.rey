@@ -49,22 +49,40 @@ TEXT = {"Content-Type": "text/plain; charset=utf-8"}
 
 def _kind(default):
     """The type a form field's text is converted to, from the value it has
-    in the definition (default: [value], or None if it isn't a literal)."""
-    kind = type(default[0]) if default is not None else "string"
+    in the definition (default: [value], or [] if it isn't a literal)."""
+    kind = type(default[0]) if default else "string"
     return kind if kind in ("int", "float", "bool") else "string"
 
 _KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
 
+def _reactive(relation = False, source = False, has_fields = False, fields = [], type = "string", form = {}, checks = {},
+              reads = [], doc = "", default = [], field_docs = {}, key_of = "", delete = [], errors_of = "",
+              implicit = False, transaction = False, read = False):
+    """What serve knows of a reactive variable (serve.reytx, Reactive):
+    relation: is it one; source: does its definition read no other
+    reactive variable (then a POST can give it a value); has_fields: a
+    source defined by a struct block (or an implicit relation): fields,
+    each (name, type, [default] or [] if it isn't a literal), nested
+    blocks left out; otherwise the form's field named like the variable is
+    its value, of type; form: what the forms posting to it say of their
+    fields, name -> (type, optional); checks: theirs, by field; for the
+    admin: reads (what it reads), doc and field_docs (the comments above
+    it and after its fields), default (its literal value, [v] or []),
+    key_of (the source whose key it has, or ""), delete (the rule that
+    deletes its members, [(source, field, text)] or []); errors_of: the
+    variable it holds the errors of (x_error), or ""; implicit: an
+    implicit relation; transaction: the implicit `transaction`, and read:
+    does the program read it."""
+    return struct(relation = relation, source = source, has_fields = has_fields, fields = fields, type = type, form = form,
+                  checks = checks, reads = reads, doc = doc, default = default, field_docs = field_docs, key_of = key_of,
+                  delete = delete, errors_of = errors_of, implicit = implicit, transaction = transaction, read = read)
+
+def _errors_of(name):
+    return _reactive(relation = True, source = True, errors_of = name)
+
 def analyze(src, filename, forms = {}):
-    """The reactive variables of a program: name -> {"relation": is it one,
-    "source": does its definition read no other reactive variable (then a
-    POST can give it a value), "fields": for a source defined by a struct
-    block, its fields, each (name, type, [default] or None) (nested blocks
-    left out: they keep the block's values); for another source, None
-    (the form's field named like the variable is its value, of "type"),
-    "form": what the forms posting to it say of their fields: name ->
-    (type, optional), or {}}. A relation x also has its relation of
-    errors, x_error.
+    """The reactive variables of a program: name -> its Reactive record
+    (_reactive). A relation x also has its relation of errors, x_error.
     forms (template.rey's form_types): a field whose value in the block
     isn't a literal has the form's type; and a name the program doesn't
     define but reads fields of in a relation's definition (an implicit
@@ -81,54 +99,42 @@ def analyze(src, filename, forms = {}):
     for name, v in defs.items():
         reads = [r for r in v.names if r in known and r != name]
         form = {f: (_KINDS[k], opt) for f, k, opt in forms.get(name, {"fields": []})["fields"]}
-        default = v.literal if v.literal else None
-        info = {"relation": v.relation, "source": not reads and not v.triggers,
-                "fields": None, "type": _kind(default) if default is not None or name not in form else form[name][0], "form": form,
-                "checks": forms.get(name, {}).get("checks", {})}
-        # for the admin (_admin): what it reads, what the comments above it
-        # and after its fields say, its literal value, and, for a relation,
-        # the source whose key it has and the rule that deletes its members
-        info["reads"] = reads + [t for t in v.triggers if t in known and t not in reads]
-        info["doc"] = v.doc
-        info["default"] = default
-        info["field_docs"] = {}
-        if v.block:
-            fields = []
-            info["fields"] = fields
-            for f in v.fields:
-                if f.comment != "":
-                    info["field_docs"][f.name] = f.comment
-                if f.name == "id" and f.key and f.ref in known:
-                    info["key_of"] = f.ref
-                if f.name == "del":
-                    info["delete"] = (v.delete[0].source, v.delete[0].field, v.delete[0].text) if v.delete else None
-                if f.name == "id" or f.block:
-                    continue
-                d = f.literal if f.literal else None
-                kind = _kind(d) if d is not None or f.name not in form else form[f.name][0]
-                fields.append((f.name, kind, d))
-            rule = info.get("delete")
-            if rule is not None and rule[0] != (info.get("key_of") ?? ""):
-                info["delete"] = None  # (a rule of another relation's member than the one with its key)
-        out[name] = info
-        if info["relation"]:
-            out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+        field_docs = {}
+        fields = []
+        key_of = ""
+        delete = []
+        for f in v.fields if v.block else []:
+            if f.comment != "":
+                field_docs[f.name] = f.comment
+            if f.name == "id" and f.key and f.ref in known:
+                key_of = f.ref
+            if f.name == "id" or f.block:
+                continue
+            fields.append((f.name, _kind(f.literal) if f.literal or f.name not in form else form[f.name][0], f.literal))
+        if v.delete and v.delete[0].source == key_of:  # (not a rule of another relation's member than the one with its key)
+            delete = [(v.delete[0].source, v.delete[0].field, v.delete[0].text)]
+        out[name] = _reactive(
+            relation = v.relation, source = not reads and not v.triggers, has_fields = v.block, fields = fields,
+            type = _kind(v.literal) if v.literal or name not in form else form[name][0], form = form,
+            checks = forms.get(name, {}).get("checks", {}),
+            reads = reads + [t for t in v.triggers if t in known and t not in reads],
+            doc = v.doc, default = v.literal, field_docs = field_docs, key_of = key_of, delete = delete)
+        if v.relation:
+            out[name + "_error"] = _errors_of(name)
     for name in implicit:
         t = forms[name]
-        form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}
-        fields = [(f, _KINDS[k], None) for f, k, _ in t["fields"]]
-        fields += [(f, _KINDS[k], None) for f, k in server_fields(forms)[name]]
-        out[name] = {"relation": True, "source": True, "fields": fields, "type": "string", "form": form, "implicit": True,
-                     "checks": t["checks"], "reads": [], "field_docs": {},
-                     "doc": "What the forms of %s send." % ", ".join(sorted({f: True for f, _ in t["forms"]}.keys()))}
-        out[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+        fields = [(f, _KINDS[k], []) for f, k, _ in t["fields"]]
+        fields += [(f, _KINDS[k], []) for f, k in server_fields(forms)[name]]
+        out[name] = _reactive(relation = True, source = True, has_fields = True, fields = fields,
+                              form = {f: (_KINDS[k], opt) for f, k, opt in t["fields"]}, implicit = True, checks = t["checks"],
+                              doc = "What the forms of %s send." % ", ".join(sorted({f: True for f, _ in t["forms"]}.keys())))
+        out[name + "_error"] = _errors_of(name)
     if TRANSACTION not in defs:
         # (implicit: raisin gives it its value after each event; the
         # program's copy reads it (start). Not posted to, and not what pages see: theirs
         # is their request's, _transaction)
-        out[TRANSACTION] = {"relation": False, "source": False, "fields": None, "type": "string", "form": {}, "transaction": True,
-                            "read": TRANSACTION in prog.names, "reads": [], "field_docs": {}, "doc": "What the last event did."}
-        out[TRANSACTION + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": TRANSACTION}
+        out[TRANSACTION] = _reactive(transaction = True, read = TRANSACTION in prog.names, doc = "What the last event did.")
+        out[TRANSACTION + "_error"] = _errors_of(TRANSACTION)
     return out
 
 def _forms(dir):
@@ -177,8 +183,8 @@ def _list_template_fields(src, path, reactives):
     fields, the forms do (ext/field_template.rey)."""
     known = {}
     for name, r in reactives.items():
-        if r.get("implicit", False):
-            known[name] = ["id"] + [f for f, _, _ in r["fields"]]
+        if r.implicit:
+            known[name] = ["id"] + [f for f, _, _ in r.fields]
     if not known:
         return src
     listed = template_lists(src, path, known)
@@ -202,8 +208,8 @@ def start(config):
     reactives = analyze(src, path, forms)
     for name in config.get("extra", []):
         if name not in reactives:
-            reactives[name] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}}
-            reactives[name + "_error"] = {"relation": True, "source": True, "fields": None, "type": "string", "form": {}, "errors_of": name}
+            reactives[name] = _reactive(relation = True, source = True)
+            reactives[name + "_error"] = _errors_of(name)
     users = USERS in forms
     for name, t in forms.items():
         if name not in reactives and not (users and name in ("login", "logout")):
@@ -215,7 +221,7 @@ def start(config):
         src += "\n"
     if SYNC not in reactives:
         src += "%s : \"\"\n" % SYNC
-    if reactives[TRANSACTION].get("transaction", False):
+    if reactives[TRANSACTION].transaction:
         # (what makes transaction implicit, given its value after each
         # event, when nothing in the program reads it: serve does)
         src += "_serve_transaction : transaction\n"
@@ -224,13 +230,13 @@ def start(config):
     spawn(config["run"] + ["--changes", copy])
     server = {
         "reactives": reactives,
-        "values": {name: [] if r["relation"] else None for name, r in reactives.items()},
+        "values": {name: [] if r.relation else None for name, r in reactives.items()},
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
         # does the program, or a template, read `transaction`: then a POST's
         # is handed to the page it redirects to, and an API answer has it
-        "transaction": reactives.get(TRANSACTION, {}).get("read", False) or _templates_read(config["templates"], TRANSACTION),
+        "transaction": reactives[TRANSACTION].read or _templates_read(config["templates"], TRANSACTION),
         "widgets": _widgets(config["templates"]),
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
@@ -244,7 +250,7 @@ def start(config):
         # time (EXTENSIONS.md, "Time"): a source `time` gets the time, in
         # seconds since 1970 (UTC), on startup and with each update; with a
         # variable `alarm`, tick() sends it when the alarm is due
-        "timed": "time" in reactives and reactives["time"]["source"],
+        "timed": "time" in reactives and reactives["time"].source,
     }
     # startup's output (and a journal's replay), and the time now
     _exchange(server, ["time : %r" % now()] if server["timed"] else [])
@@ -468,7 +474,7 @@ def _vars(server, query, me = None):
     (vars, None), or (None, what is missing)."""
     vars = {k: _mine(server, me, v) for k, v in server["values"].items()}
     vars["messages"] = []  # (what the program said to the last POST: handle)
-    if server["reactives"].get(TRANSACTION, {}).get("transaction", False):
+    if server["reactives"][TRANSACTION].transaction:
         vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
     if server.get("users", False):
         vars[USERS] = [_public(m) for m in vars.get(USERS) ?? []]
@@ -509,7 +515,7 @@ def _page(server, name, vars, status = 200):
     they are, its selects choose them."""
     body = render(server["templates"] + "/" + name, _shown(vars), read_file)
     for target, r in server["reactives"].items():
-        if r["relation"] and r["source"] and r.get("errors_of") is None and ("action=\"/" + target) in body:
+        if r.relation and r.source and r.errors_of == "" and ("action=\"/" + target) in body:
             body = refill(body, target, lambda id: _member_values(server, target, id, (vars.get("me") ?? False) or None))  # (False: no one is logged in)
     return status, HTML, body
 
@@ -622,13 +628,13 @@ def _post(server, req, name, me = None):
     post to /user is signing up (without a user_id: then me is the new user)
     or changing one's own user (_users)."""
     rel = server["reactives"][name]
-    checks = rel.get("checks", {})
+    checks = rel.checks
     form = req["form"]
     problems = []
     invalid = []
     status = 422
     key = "id"
-    id = form.get(key) if rel["relation"] else None
+    id = form.get(key) if rel.relation else None
     if id is not None:
         v, not_int = _convert("int", id)
         id = v if not_int is None else id
@@ -648,7 +654,7 @@ def _post(server, req, name, me = None):
         r, dot, f = k.partition(".")
         if dot == "" or problems:
             continue
-        if r not in server["reactives"] or not server["reactives"][r]["relation"]:
+        if r not in server["reactives"] or not server["reactives"][r].relation:
             problems.append("%s is not a relation" % r)
             continue
         cur = [m for m in server["values"][r] if type(m) == "dict" and same(m.get("id"), id)]
@@ -660,18 +666,18 @@ def _post(server, req, name, me = None):
         problems.append("%s %s" % (field, what))
         invalid.append(field)
     line = None
-    if rel["fields"] is None:
+    if not rel.has_fields:
         if name not in form or _empty(rel, name, form[name]):
             bad(name, "is missing")
         else:
-            v, wrong = _convert(rel["type"], form[name])
+            v, wrong = _convert(rel.type, form[name])
             wrong = wrong ?? _check(checks.get(name), form[name], v)
             if wrong is not None:
                 bad(name, wrong)
             line = "%s : %s" % (name, _source(v))
     else:
         args = [key + " = " + _source(id)] if id is not None else []
-        for fname, kind, _ in rel["fields"]:
+        for fname, kind, _ in rel.fields:
             c = checks.get(fname)
             if fname == "user" and server.get("users", False) and not signup:
                 args.append("user = " + _source(me["name"] if me is not None else ""))  # (whatever the form says; "": no one's)
@@ -696,7 +702,7 @@ def _post(server, req, name, me = None):
                     continue
                 if signup and fname == "password":
                     v = hash_password(v)  # (the program, and its journal, never see a password)
-            elif kind == "bool" and same(rel["form"].get(fname), ("bool", False)):
+            elif kind == "bool" and same(rel.form.get(fname), ("bool", False)):
                 v = False  # (a checkbox not checked)
             elif fname == "time":
                 v = req["time"]
@@ -709,7 +715,7 @@ def _post(server, req, name, me = None):
     if not problems:
         doomed = _doomed(server, name, form, member)
         changed, log = _exchange(server, [line] if line is not None else [])
-        failed = [n for n in changed if server["reactives"][n].get("errors_of") is not None]
+        failed = [n for n in changed if server["reactives"][n].errors_of != ""]
         for n in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
             if n not in failed and n in server["reactives"]:
                 failed.append(n)
@@ -784,7 +790,7 @@ def _transaction(server, me):
     """The value of `transaction` after the update just sent (this request's:
     what it did), as a page sees it (a user's password hash left out), or
     None if raisin doesn't give the program one (it defines its own)."""
-    if not server["reactives"].get(TRANSACTION, {}).get("transaction", False):
+    if not server["reactives"][TRANSACTION].transaction:
         return None
     t = server["values"].get(TRANSACTION)
     if type(t) != "dict":
@@ -813,7 +819,7 @@ def _said(server, changed):
     messages: the new value of its variable `message` (a string, or a list
     of them), if the update changed it."""
     r = server["reactives"].get(MESSAGE)
-    if r is None or r["relation"] or MESSAGE not in changed:
+    if r is None or r.relation or MESSAGE not in changed:
         return []
     v = server["values"].get(MESSAGE)
     lines = v if type(v) == "list" else [v]
@@ -926,7 +932,7 @@ NOT_APPLIED = "the update was not applied"
 def _empty(rel, field, text):
     """Is text, posted for a field, a number left empty that the forms
     allow to be (one not required)?"""
-    kind, optional = rel["form"].get(field, ("string", False))
+    kind, optional = rel.form.get(field, ("string", False))
     return optional and kind in ("int", "float") and text.strip() == ""
 
 def _query(text):
@@ -987,9 +993,9 @@ def _admin_fields(server, name):
     """The fields a form of relation name sends, each (field, kind), or
     None if it isn't a source the server can post to."""
     r = server["reactives"][name]
-    if not r["source"] or r.get("errors_of") is not None or r["fields"] is None:
+    if not r.source or r.errors_of != "" or not r.has_fields:
         return None
-    return [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")]
+    return [(f, k) for f, k, _ in r.fields if f not in ("time", "user")]
 
 def _columns(members, order = None):
     """The fields of members: the key first, then in the order the
@@ -1010,8 +1016,8 @@ def _columns(members, order = None):
 def _order(server, name):
     """The fields of relation name as its definition (or its forms) has
     them, or None."""
-    fields = server["reactives"].get(name, {}).get("fields")
-    return [f for f, _, _ in fields] if type(fields) == "list" else None
+    r = server["reactives"].get(name)
+    return [f for f, _, _ in r.fields] if r is not None and r.has_fields else None
 
 def _sort_key(v):
     """A key that orders values of any type: by type, then value."""
@@ -1027,10 +1033,10 @@ def _names(server):
     errors, nor the implicit `transaction`, whoever's last event's), in
     groups: (sources' relations, computed relations, lone)."""
     rs = server["reactives"]
-    names = sorted([n for n, r in rs.items() if r.get("errors_of") is None and not r.get("transaction", False)])
-    return ([n for n in names if rs[n]["relation"] and rs[n]["source"]],
-            [n for n in names if rs[n]["relation"] and not rs[n]["source"]],
-            [n for n in names if not rs[n]["relation"]])
+    names = sorted([n for n, r in rs.items() if r.errors_of == "" and not r.transaction])
+    return ([n for n in names if rs[n].relation and rs[n].source],
+            [n for n in names if rs[n].relation and not rs[n].source],
+            [n for n in names if not rs[n].relation])
 
 def _nav(server, current):
     data, computed, lone = _names(server)
@@ -1043,14 +1049,15 @@ def _nav(server, current):
 def _made_from(server, name):
     """The source relation whose members name's are made from, key for key
     (`id id: source.id`), or None."""
-    k = server["reactives"][name].get("key_of")
-    return k if k is not None and _admin_fields(server, k) is not None else None
+    k = server["reactives"][name].key_of
+    return k if k != "" and _admin_fields(server, k) is not None else None
 
 def _deleter(server, name):
     """(relation, field, text): a form sending field=text to relation, with
     the key of a member of name, deletes that member (the program's `del`:
     _delete_rule); or None."""
-    return server["reactives"].get(name, {}).get("delete")
+    r = server["reactives"].get(name)
+    return r.delete[0] if r is not None and r.delete else None
 
 def _members(server, name):
     v = server["values"].get(name)
@@ -1071,8 +1078,8 @@ def _render(server, me, title, crumbs, body, current = None, messages = [], erro
 def _deps(server, name):
     """What a variable reads, and what reads it, as links."""
     rs = server["reactives"]
-    reads = [n for n in rs[name].get("reads", []) if n in rs]
-    read_by = sorted([n for n, r in rs.items() if name in r.get("reads", []) and r.get("errors_of") is None])
+    reads = [n for n in rs[name].reads if n in rs]
+    read_by = sorted([n for n, r in rs.items() if name in r.reads and r.errors_of == ""])
     out = []
     if reads or read_by:
         out.append('  <dl class="deps">')
@@ -1085,12 +1092,12 @@ def _deps(server, name):
 
 def _kind_of(server, name):
     r = server["reactives"][name]
-    if r.get("errors_of") is not None:
+    if r.errors_of != "":
         return "errors"
-    return ("source" if r["source"] else "computed") + (" relation" if r["relation"] else "")
+    return ("source" if r.source else "computed") + (" relation" if r.relation else "")
 
 def _doc(server, name):
-    d = server["reactives"][name].get("doc", "")
+    d = server["reactives"][name].doc
     return ['  <p class="doc">%s</p>' % esc(d)] if d else []
 
 def _when(entry):
@@ -1146,7 +1153,7 @@ def _admin_index(server, me, messages):
             link = ('<a class="changelink" href="/admin/%s">Change</a>' % n) if _settable(server, n) else ('<a class="viewlink" href="/admin/%s">View</a>' % n)
             shown = ("%d items" % len(v)) if type(v) == "list" and v and type(v[0]) == "dict" else cell(v, 40)
             body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a></th><td class="value">%s</td><td class="kind">%s</td><td>%s</td></tr>' % (
-                n, n, shown, "source" if rs[n]["source"] else "computed", link))
+                n, n, shown, "source" if rs[n].source else "computed", link))
         body += ["      </tbody>", "    </table>", "  </section>"]
     body.append("  </div>")
     recent = list(reversed(server.get("history", [])))[:RECENT]
@@ -1227,9 +1234,9 @@ def _changelist(server, me, name, members, query, now, messages, error):
     """The table of a relation's members, or of a list a variable computes."""
     rs = server["reactives"]
     r = rs[name]
-    fields = _admin_fields(server, name) if r["relation"] else None
-    deleter = _deleter(server, name) if r["relation"] else None
-    linked = r["relation"]
+    fields = _admin_fields(server, name) if r.relation else None
+    deleter = _deleter(server, name) if r.relation else None
+    linked = r.relation
     total = len(members)
     cols = _columns(members, _order(server, name))
     members, filters = _filters(members, cols, query, now)
@@ -1258,7 +1265,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     actions = []
     if deleter is not None:
         actions.append(("delete_selected", "Delete selected %s" % noun(name, 2)))
-    if r["relation"]:
+    if r.relation:
         actions += [("export_csv", "Export selected as CSV"), ("export_json", "Export selected as JSON")]
     title = ("Select %s to change" % noun(name)) if fields is not None else humanize(noun(name, 2))
     body = ['  <div class="title-row">', '    <h1>%s <code class="varname">%s</code></h1>' % (esc(title), esc(name)), '    <ul class="object-tools">']
@@ -1359,7 +1366,7 @@ def _widget(server, name, f, kind, adding):
     the site's forms ask for it (their checks: required, min, a select's
     options, a date ...), else by its type."""
     r = server["reactives"][name]
-    c = r.get("checks", {}).get(f) ?? {}
+    c = r.checks.get(f) ?? {}
     attrs = ' id="id_%s" name="%s"' % (f, f)
     if (c.get("required") ?? False) and (adding or kind != "string" or f != "password"):
         attrs += " required"
@@ -1413,7 +1420,7 @@ def _guess_widget(server, name, f):
             return None
         values.append(v)
     if not values:
-        doc = server["reactives"][name].get("field_docs", {}).get(f, "").strip()
+        doc = server["reactives"][name].field_docs.get(f, "").strip()
         if doc == "":
             return None
         values = [doc]
@@ -1426,24 +1433,25 @@ def _guess_widget(server, name, f):
     return None
 
 def _type_text(server, name, f, kind):
-    opt = server["reactives"][name].get("form", {}).get(f, (kind, False))[1]
+    opt = server["reactives"][name].form.get(f, (kind, False))[1]
     return {"string": "str"}.get(kind, kind) + (" | None" if opt else "")
 
 def _field_rows(server, name, fields, adding, values = {}):
     """The rows of a form's fields: each a label, its input, and what the
     program's comment says of it, and its type."""
     r = server["reactives"][name]
-    docs = r.get("field_docs", {})
+    docs = r.field_docs
     out = ['  <fieldset class="module aligned">']
     for f, kind in fields:
-        c = r.get("checks", {}).get(f) ?? {}
+        c = r.checks.get(f) ?? {}
         required = (c.get("required") ?? False) and (adding or f != "password")
         help = []
         if docs.get(f) ?? "":
             help.append(esc(docs[f]))
         for n, x in sorted(server["reactives"].items()):
-            d = x.get("delete")
-            if d is not None and d[0] == name and d[1] == f:
+            for d in x.delete:
+                if d[0] != name or d[1] != f:
+                    continue
                 help.append("<code>%s=%s</code> deletes the %s made from it (its <code>del</code>)" % (esc(f), esc(d[2]), esc(noun(n))))
         help.append("<code>%s</code>" % esc(_type_text(server, name, f, kind)))
         if kind == "bool":
@@ -1473,11 +1481,11 @@ def _related(server, name, m):
         if s is not None:
             out.append('<li>Made from <a href="/admin/%s/%s">%s %s</a> <span class="mini quiet">%s</span></li>' % (src, quote(id), esc(src), esc(id), esc(_label(s))))
     for n in sorted(rs):
-        if (rs[n].get("key_of") ?? "") == name and n != name:
+        if rs[n].key_of == name and n != name:
             x = _find(_members(server, n), str(id))
             if x is not None:
                 out.append('<li>Makes <a href="/admin/%s/%s">%s %s</a> <span class="mini quiet">%s</span></li>' % (n, quote(id), esc(n), esc(id), esc(_label(x))))
-        if rs[n]["relation"] and rs[n].get("errors_of") is None:
+        if rs[n].relation and rs[n].errors_of == "":
             for x in _members(server, n):
                 if type(x) == "dict" and same(x.get(name + "_id"), id) and "id" in x:
                     out.append('<li>Referenced by <a href="/admin/%s/%s">%s %s</a></li>' % (n, quote(x["id"]), esc(n), esc(x["id"])))
@@ -1492,7 +1500,7 @@ def _deletable(server, name, m):
     if _deleter(server, name) is not None:
         return "/admin/%s/%s/delete" % (quote(name), quote(m["id"]))
     for n, r in sorted(server["reactives"].items()):
-        if (r.get("key_of") ?? "") == name and r.get("delete") is not None and r["delete"][0] == name and _find(_members(server, n), str(m["id"])) is not None:
+        if r.key_of == name and r.delete and r.delete[0][0] == name and _find(_members(server, n), str(m["id"])) is not None:
             return "/admin/%s/%s/delete" % (quote(n), quote(m["id"]))
     return None
 
@@ -1549,7 +1557,7 @@ def _detail(server, me, name, id, messages, error):
         tools.insert(0, '<li><a class="changelink" href="/admin/%s/%s">Change (%s %s)</a></li>' % (src, quote(id), esc(src), esc(id)))
     body = ['  <div class="title-row">', "    <h1>%s</h1>" % esc(title), '    <ul class="object-tools">%s</ul>' % "".join(tools), "  </div>",
             '  <h2 class="subhead">%s</h2>' % esc(_label(m))] + _doc(server, name)
-    docs = server["reactives"][name].get("field_docs", {})
+    docs = server["reactives"][name].field_docs
     body.append('  <fieldset class="module aligned">')
     for k in _columns([m], _order(server, name)):
         v = m[k]
@@ -1610,7 +1618,7 @@ def _delete_page(server, me, name, ids, error = None, bulk = False, query = ""):
     for m in found:
         cascade = []
         for n in sorted(rs):
-            if rs[n]["relation"] and rs[n].get("errors_of") is None:
+            if rs[n].relation and rs[n].errors_of == "":
                 cascade += ['<li>%s: <a href="/admin/%s/%s">%s</a></li>' % (esc(n), n, quote(x["id"]), esc(_label(x)))
                             for x in _members(server, n) if type(x) == "dict" and same(x.get(name + "_id"), m["id"]) and "id" in x]
         body.append('    <li>%s: <a href="%s/%s">%s</a>%s</li>' % (esc(noun(name)), base, quote(m["id"]), esc(_label(m)),
@@ -1637,15 +1645,15 @@ def _value_page(server, me, name, query, now, messages, error):
         return _changelist(server, me, name, v, query, now, messages, error)
     base = "/admin/" + quote(name)
     body = ['  <div class="title-row">', "    <h1>%s <code class=\"varname\">%s</code></h1>" % (esc(humanize(name)), esc(name)),
-            '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r["source"] else "", "  </div>"]
+            '    <ul class="object-tools"><li><a href="%s/history">History</a></li></ul>' % base if r.source else "", "  </div>"]
     body += _doc(server, name) + _deps(server, name)
     if not _settable(server, name):
-        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % ("computed" if not r["source"] else "the server's"),
+        body += ['  <section class="module"><h2>Value <span class="mini quiet">%s</span></h2>' % ("computed" if not r.source else "the server's"),
                  '    <pre class="value">%s</pre>' % esc(_source(v)), "  </section>"]
         return _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
-    if r["fields"] is not None:  # a lone struct block: its fields' form, posted as the site's
+    if r.has_fields:  # a lone struct block: its fields' form, posted as the site's
         body.append('  <form method="post" action="/%s?next=%s" novalidate>' % (name, quote(base)))
-        body += _field_rows(server, name, [(f, k) for f, k, _ in r["fields"] if f not in ("time", "user")], False)
+        body += _field_rows(server, name, [(f, k) for f, k, _ in r.fields if f not in ("time", "user")], False)
         body += ['    <div class="submit-row"><button type="submit" class="default">Save</button></div>', "  </form>"]
         status, headers, html = _render(server, me, humanize(name), [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
         vals = {}
@@ -1678,14 +1686,14 @@ def _settable(server, name):
     """May the admin give lone variable name a value? A source, but `time`
     when the server moves it (EXTENSIONS.md, "Time")."""
     r = server["reactives"][name]
-    return r["source"] and r.get("errors_of") is None and not (name == "time" and server.get("timed", False))
+    return r.source and r.errors_of == "" and not (name == "time" and server.get("timed", False))
 
 def _value_kind(server, name):
     """The type a lone source's value has: its value's, else its literal's."""
     v = server["values"][name]
     if v is None:
-        d = server["reactives"][name].get("default")
-        v = d[0] if d is not None else ""
+        d = server["reactives"][name].default
+        v = d[0] if d else ""
     return type(v)
 
 def _admin(server, path, query, me, error = None, messages = [], now = ""):
@@ -1697,7 +1705,7 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
     r = server["reactives"].get(name)
     if r is None:
         return _status(404, "no reactive variable " + name)
-    if not r["relation"]:
+    if not r.relation:
         if len(parts) == 2 and parts[1] == "history":
             return _history_page(server, me, name, None)
         if len(parts) > 1:
@@ -1753,7 +1761,7 @@ def _admin_post(server, req, me):
     r = server["reactives"][name]
     base = "/admin/" + quote(name)
     form = req["form"]
-    if len(parts) == 1 and not r["relation"] and _settable(server, name) and r["fields"] is None:
+    if len(parts) == 1 and not r.relation and _settable(server, name) and not r.has_fields:
         kind = _value_kind(server, name)
         text = form.get("value", "")
         wrong = None
@@ -1772,7 +1780,7 @@ def _admin_post(server, req, me):
         if wrong is None:
             before = server["values"][name]
             changed, log = _exchange(server, ["%s : %s" % (name, _source(v))])
-            failed = [n for n in changed if server["reactives"][n].get("errors_of") is not None]
+            failed = [n for n in changed if server["reactives"][n].errors_of != ""]
             if not failed and not [l for l in log if l.startswith("<stdin>:")]:
                 _record(server, {"time": req["time"], "user": me.get("name", "") if me is not None else "", "action": "changed", "name": name, "id": None,
                                  "label": name, "change": "Changed %s." % name if not same(before, server["values"][name]) else "No change.", "via": "admin"})
@@ -1783,7 +1791,7 @@ def _admin_post(server, req, me):
             wrong = "%s %s" % (name, wrong)
         status, headers, body = _value_page(server, me, name, {}, req["time"], [], wrong)
         return 422, headers, body.replace('name="value" value="%s"' % esc(_text(server["values"][name])), 'name="value" value="%s" aria-invalid="true"' % esc(text)) if kind in ("string", "int", "float") else body
-    if not r["relation"]:
+    if not r.relation:
         return _status(405, "method not allowed")
     if len(parts) == 3 and parts[2] == "delete":
         if _deleter(server, name) is None:
@@ -1835,8 +1843,9 @@ def _doomed(server, name, form, member):
     if member is None:
         return out
     for n, r in sorted(server["reactives"].items()):
-        d = r.get("delete")
-        if d is not None and d[0] == name and same(form.get(d[1]), d[2]):
+        for d in r.delete:
+            if d[0] != name or not same(form.get(d[1]), d[2]):
+                continue
             x = _find(_members(server, n), str(member.get("id")))
             if x is not None:
                 out.append((n, x))
@@ -1850,7 +1859,7 @@ def _log_post(server, req, name, before, doomed, me):
     via = req["via"] or ("api" if req["api"] else ("admin" if _back(req).startswith("/admin") else "site"))
     user = me.get("name", "") if me is not None else ""
     v = server["values"][name]
-    if not r["relation"]:
+    if not r.relation:
         _record(server, {"time": req["time"], "user": user, "action": "changed", "name": name, "id": None, "label": name, "change": "Changed %s." % name, "via": via})
         return "The value of %s was changed successfully." % name
     if doomed:
@@ -1909,16 +1918,16 @@ def _api(server, req, me):
     name = req["path"][len("/api"):].strip("/")
     if server.get("users", False) and me is None and not (req["method"] == "POST" and _may_post(server, me, name)):
         return _json(401, {"error": "log in first"})
-    names = sorted([n for n, r in server["reactives"].items() if r.get("errors_of") is None and not r.get("transaction", False)])
+    names = sorted([n for n, r in server["reactives"].items() if r.errors_of == "" and not r.transaction])
     if name == "":
         if req["method"] != "GET":
             return _json(405, {"error": "method not allowed"})
-        return _json(200, {n: {"relation": server["reactives"][n]["relation"], "source": server["reactives"][n]["source"]} for n in names})
+        return _json(200, {n: {"relation": server["reactives"][n].relation, "source": server["reactives"][n].source} for n in names})
     r = server["reactives"].get(name)
-    if r is None or r.get("transaction", False):  # (the last event's is whoever sent it's: an API answer has its own)
+    if r is None or r.transaction:  # (the last event's is whoever sent it's: an API answer has its own)
         return _json(404, {"error": "no reactive variable " + name})
     if req["method"] == "POST":
-        if not r["source"] or r.get("errors_of") is not None:
+        if not r.source or r.errors_of != "":
             return _json(405, {"error": "%s is computed from other reactive variables: it can't be posted to" % name})
         body = json_decode(req["json"] or "{}", default = None)
         if type(body) != "dict":
@@ -1932,7 +1941,7 @@ def _api(server, req, me):
     if req["method"] != "GET":
         return _json(405, {"error": "method not allowed"})
     v = _mine(server, me, server["values"][name])
-    if r["relation"]:
+    if r.relation:
         v = [_public(m) for m in v] if name == USERS else v
         id = req["query"].get("id")
         if id is not None:
@@ -2026,11 +2035,11 @@ def _handle(server, req):
         r = server["reactives"].get(name)
         if r is None:
             return _status(404, "not found: POST to a reactive variable: " +
-                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x["source"] and x.get("errors_of") is None]))
-        if not r["source"] or r.get("errors_of") is not None:
+                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x.source and x.errors_of == ""]))
+        if not r.source or r.errors_of != "":
             allow = "GET, HEAD" if _template(server, path) is not None else ""
-            why = "holds the errors of " + r["errors_of"] if r.get("errors_of") is not None else "is computed from other reactive variables"
-            if r.get("transaction", False):
+            why = "holds the errors of " + r.errors_of if r.errors_of != "" else "is computed from other reactive variables"
+            if r.transaction:
                 why = "is given its value by raisin, after each event"
             return _status(405, "%s %s: it can't be posted to" % (name, why), {"Allow": allow})
         if not _may_post(server, me, name):
