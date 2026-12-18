@@ -11,3 +11,6 @@ def unfilled[**R]() -> dict[value: None, name: str, **R]
 def either[T: NoneFree, U: Iterable[T]](a: list[T] | None, b: U | None) -> list[T] | None
 def both[T: GetItem[Literal["options"], list[U] | None], U: NoneFree, V: GetItem[Literal["options"], W | None], W: Iterable[U]](r: T, s: V) -> dict[str, list[U] | None]
 def uses() -> tuple[dict[str, list[str] | None], dict[str, list[str] | None]]
+PREC: dict[str, int]
+def prec(op: str) -> int
+def binds(op: str) -> bool

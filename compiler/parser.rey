@@ -290,11 +290,12 @@ def parse_struct_def(p, relation, article = None):
         n["relation"] = True
         n["implicit_id"] = True
         return n
-    n["value"] = parse_struct_block(p, t, relation, True)
+    v = parse_struct_block(p, t, relation, True)
+    n["value"] = v
     # without an explicit key field id, the extension adds one: the
     # previous value's + 1, or for relations the triggering change's key
     # (compiler/ext/reactive.rey)
-    n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
+    n["implicit_id"] = _no_id(v)
     if relation:
         n["relation"] = True
     return n
@@ -342,8 +343,9 @@ def parse_on_def(p):
         _parse_header_cond(p, n)
     n["colon"] = pos(peek(p))
     if tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
-        n["value"] = parse_struct_block(p, t, top = True)
-        n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
+        v = parse_struct_block(p, t, top = True)
+        n["value"] = v
+        n["implicit_id"] = _no_id(v)
         return n
     consume(p, ":")
     _parse_spread(p, n)
@@ -400,22 +402,38 @@ def parse_guarded_def(p):
     (extension: reactive variables; see compiler/ext/reactive.rey)."""
     t = advance(p)
     n = node("reactive", t)
-    n["name"] = text(t)
+    name = text(t)
+    n["name"] = name
     _parse_header_cond(p, n)
     n["colon"] = pos(peek(p))
     if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
-        n["value"] = parse_struct_block(p, t, top = True)
-        n["implicit_id"] = len([a for a in n["value"]["args"] if a["name"] == "id"]) == 0
+        v = parse_struct_block(p, t, top = True)
+        n["value"] = v
+        n["implicit_id"] = _no_id(v)
         return n
     consume(p, ":")
     _parse_spread(p, n)
     if type(n.get("spread")) != "NoneType":
-        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
-    p["reactive_value"] = n["name"]
+        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + name + " : *list) has no condition: filter the list instead")
+    p["reactive_value"] = name
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
     return n
+
+def _no_id(block):
+    """Has a struct block (the call parse_struct_block makes) no field id?
+    (Its kind is tested: parse_struct_block is still being inferred where
+    this is called, in the parser's recursion, so its kind isn't known.)"""
+    if block["kind"] == "call":
+        for a in block["args"]:
+            if _named(a["name"], "id"):
+                return False
+    return True
+
+def _named(name, want):
+    """Is an argument's name, None for a positional one, want?"""
+    return type(name) != "NoneType" and name == want
 
 def _parse_spread(p, n):
     """`name : *expr` (or `name on t: *expr`): a split, each element of
