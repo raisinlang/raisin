@@ -9,7 +9,14 @@
 // and prints, for each kind of mutant, how many each check found, and the
 // mutants that none found (some may change nothing: an equivalent mutant).
 //
-//   node tests/mutate_serve.mjs [--n=N] [--seed=S] [--jobs=J] [--kind=K] [-v]
+//   node tests/mutate_serve.mjs [--n=N] [--seed=S] [--jobs=J] [--kind=K] [--file=F] [-v]
+//
+// Kinds: coalesce, get_default, guard, key, field, get_key, return_none
+// (KINDS below).
+//
+// F: the file mutated (default serve/serve.rey), one of the sources serve
+// is made from (serve/*, template/template.rey, compiler/reflect.rey...):
+// the checkers still check serve, which loads it, and the crawl runs it.
 //
 // N mutants of each kind (default 6), chosen with seed S (default 1), J at
 // a time (default 3), each in its own copy of the sources (out/mutate/).
@@ -28,6 +35,7 @@ const arg = (name, dflt) => {
 const N = Number(arg("n", "6"));
 const JOBS = Number(arg("jobs", "3"));
 const ONLY = arg("kind", "");
+const FILE = arg("file", "serve/serve.rey");
 const verbose = process.argv.includes("-v");
 let seed = Number(arg("seed", "1"));
 const random = () => {
@@ -50,6 +58,8 @@ const KINDS = {
   guard: { re: /[\w.\[\]"]+ is (?:not None and|None or) /g, to: () => "" },
   // d["key"] → d["key_"]: an entry it doesn't have (a typo)
   key: { re: /\["([a-z_]+)"\]/g, to: (m, k) => `["${k}_"]` },
+  // r.field → r.field_: a struct field it doesn't have (a typo)
+  field: { re: /(?<![\w"'\/.%])([a-z_]\w*)\.([a-z_]{2,})\b(?![\w(])(?<!\.(?:rey|reytx|html|css|js|mjs|json))/g, to: (m, x, f) => `${x}.${f}_` },
   // d.get("key") → d.get("key_"): always None
   get_key: { re: /\.get\("([a-z_]+)"\)/g, to: (m, k) => `.get("${k}_")` },
   // return x → return None, in a def that returns a value
@@ -122,8 +132,8 @@ function workdir(w) {
 }
 
 async function check(dir, src) {
+  writeFileSync(join(dir, FILE), src);
   const file = join(dir, "serve", "serve.rey");
-  writeFileSync(file, src);
   const r = {};
   const [d, l] = await Promise.all([
     run("node", ["host/typecheck.mjs", "--host=serve", file]),
@@ -141,9 +151,9 @@ async function check(dir, src) {
   return r;
 }
 
-const original = readFileSync(join(ROOT, "serve", "serve.rey"), "utf8");
+const original = readFileSync(join(ROOT, FILE), "utf8");
 const todo = mutants(original);
-console.log(`mutate serve: ${todo.length} mutants, ${JOBS} at a time`);
+console.log(`mutate serve: ${todo.length} mutants of ${FILE}, ${JOBS} at a time`);
 const dirs = Array.from({ length: JOBS }, (_, w) => workdir(w));
 
 const base = await check(dirs[0], original);

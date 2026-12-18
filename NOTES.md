@@ -653,7 +653,7 @@ changes need tests.
   syntax-tree prototype; (4) the rest of raisin, module by module; (5)
   what needs tests written down, and the mutation harness
   (tests/mutate_serve.mjs) to measure what the checker alone catches.
-- Which changes need tests: one to checked code is safe from None
+- Which changes need tests (sharpened in step 5, below): one to checked code is safe from None
   mistakes, mutation and functions in reactive values, typos of fields and
   keys, and values of the wrong type; it needs tests for what it does
   (output, order, policy). One that adds or moves a cast, or changes
@@ -681,7 +681,9 @@ ok everywhere and no new error elsewhere:
 - It found a None bug in template.rey's _form_id (`<input name>` with
   no value: name[0] of None), fixed; and one in parser.rey (`a["name"]
   == "id"` for a positional argument, whose name is None: None == "id"
-  is None in raisin's dialect, an if of it an error), not yet.
+  is None in raisin's dialect, an if of it an error), fixed in step 4
+  (parser.rey's _named; there the names come from a struct block's
+  fields, so it couldn't fire yet).
 
 What is left of the 316, roughly: the syntax tree (about half: the
 nodes are one record merged across kinds, recursive positions Any,
@@ -728,10 +730,117 @@ Progress on step 3 (December 2026): the prototype.
   entry of a node before testing its kind. Resolve.rey's scopes are
   dicts with a "kind" too (not nodes).
 
-Step 4 is not started. Step 5: tests/mutate_serve.mjs, run again
+Progress on step 4 (December 2026), one module and one PR at a time,
+leaves first; counts in raisin's dialect with MAX_SHOWN raised:
+- template/template.rey 71 to 0. Tokens are made by node(kind, line,
+  form); bounds by small top-level helpers (_least, _most, _either),
+  not lambdas over builtins (which lose the types); _read fails at once
+  on a template that isn't a string. The checker: three ways a dict's
+  entry lost its type (an entry passed where None is fine was settled as
+  not None; a def's own result entries were shared between calls of a
+  generic def; a local tested against None and assigned twice lost its
+  None), tests/types/entries_kept.rey. serve 321 to 236.
+- compiler/lexer.rey was at 0. parser.rey 8 to 0: implicit_id through
+  _no_id and _named; parse_guarded_def keeps the name in a local. The
+  checker: d.get(k, default) on a dict of known values is of the values'
+  type (was Any). serve to 228.
+- compiler/resolve.rey 29 to 0 (48 to 0 checked inside codegen). It
+  loads parser.rey's node for the types (a load of the family's module,
+  as above). The checker: a parameter is a node only if tested against
+  kinds its family's module uses, so resolve's scopes (kinds module,
+  function, comp) aren't taken for nodes; tests/types/
+  err_family_params.rey. Its generic walkers compare through _is,
+  _kind_is, _flag; walk_function no longer takes a body that is either
+  statements or an expression; _block_args and _expr fail where the
+  parser can't give anything else. serve to 153, --lax_any ok again.
+- No cast and no declaration so far. The gate: tests/typecheck_all.sh
+  checks each check of raisin's own code is ok, and the modules at 0 in
+  raisin's dialect (DIALECT) so too; it records counts only for test
+  programs.
+- What remains: compiler/ext/* (field_template 25, component 35, dir
+  14, none 222, reactive 405, extensions.rey 6), recursion.rey 23,
+  reflect.rey 1 (field_template's), codegen 551, and lib/runtime.rey
+  2371, lib/builtins.rey 1625, lib/dsl.rey 36, lib/wasm.rey 7 (which
+  codegen and the extensions load, so they need 0 first), and
+  typecheck/* (about 4,500). Of serve's 153, 125 are its own (serve.rey
+  115, grpc.rey 9, main.rey 1), 27 field_template's, 1 reflect's.
+
+Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):
 default 20 of 48 (was 18), `--lax_any` 22 (20), the crawl 12, any of
 them 33 (29). The types still find no key typo (`key`, `get_key`).
+
+Step 5, after step 4's first modules (December 2026): the rule, and a
+third run.
+- The rule, as tests/typecheck_all.sh's top note says it: a change to a
+  gated module (DIALECT there) is safe from None mistakes, mutation in
+  reactive definitions, functions kept in reactive values, typos of
+  struct fields and node entries, and values of the wrong type, for the
+  values the checker has a type for: those that checked code makes. It
+  needs tests for what it does (output, order, policy: a removed None
+  test that changes only what is shown, a wrong value of the right
+  type), for values that come from outside (what the host passes in: a
+  request, the state it keeps between calls; data decoded from JSON or
+  posted by a form: they are Any, so a typo in reading them isn't
+  found), and for keys of plain dicts (`d["k"]` of a dict that isn't a
+  record, and every `d.get("k")`: a typo reads None). A change that adds
+  or moves a cast (`grep -n 'cast(' compiler typecheck template lib
+  serve`), or touches the bucket (lib/prelude.rey's cast and unrepr,
+  host/main.go's cast, serve/host.rey's json and how it calls serve.rey),
+  needs tests of that path.
+- The run: `node tests/mutate_serve.mjs --n=8`, with the `field` kind
+  (a typo in a struct field, `r.f_`) brought in from claude/reflect-4:
+  56 mutants of serve/serve.rey, against serve at 143 errors (default),
+  0 with `--lax_any`, the crawl passing. Per kind, found by the checker
+  only / the crawl only / both / neither:
+
+  | kind        | checker only | crawl only | both | neither |
+  |-------------|--------------|------------|------|---------|
+  | coalesce    | 8            | 0          | 0    | 0       |
+  | get_default | 8            | 0          | 0    | 0       |
+  | guard       | 4            | 2          | 1    | 1       |
+  | key         | 0            | 6          | 0    | 2       |
+  | field       | 0            | 4          | 3    | 1       |
+  | get_key     | 0            | 0          | 0    | 8       |
+  | return_none | 2            | 1          | 2    | 3       |
+  | all         | 22           | 13         | 6    | 15      |
+
+  Default 25 of 56, `--lax_any` 28 (one coalesce, one get_default and
+  one return_none more), the crawl 19, any 41. Without `field`,
+  as the earlier runs: default 22 of 48 (18, then 20), `--lax_any` 25
+  (20, 22), the crawl 12 (15, 12), any 34 (29, 33).
+- What only the crawl found (13), and whether one more rule would do:
+  - 11 by one rule, by my reading of each mutant: serve.rey's
+    `server` is a record it makes itself (start, line 231), but the
+    host keeps it between calls and passes it back to handle and tick,
+    so there it is Any: `server["reactives_"]` (3, and 1 more that
+    neither found), and the reactive variables' structs read out of
+    it, `r.has_fields_`, `x.delete_`, `r.key_of_` (4 field mutants,
+    and r.transaction_, which neither found). The guards dropped before
+    `checks["options"]` and `checks["maxlength"]`, and the key typo
+    `checks["type_"]`, read the forms that template.rey makes (where
+    those entries may be None), through the same state. And a handler's
+    `return None` goes back to the host as its response. The rule:
+    host.rey's entry passes start's result to handle and tick (their
+    state parameter has its type), and takes their result as the
+    response (its type is checked). Not done here: it types serve's
+    whole state, so it belongs with bringing serve to 0.
+  - 2 stay test-only: `req["time_"]` (the request is decoded from what
+    the host sends: the bucket) and `vars["query_"]` (a key written to
+    the variables a template is shown with: what it shows).
+- What neither found (15): the 8 `.get` typos (members, forms, the
+  transaction's value: data, where a missing key is None by design),
+  `x["id_"]` of a member (data), a removed `v is not None` that only
+  changes which message is shown, two handlers' `return None` and one in
+  a function whose result is shown (the rule above would catch the
+  handlers'), and the two the rule above names. So the rule's last
+  clause, keys of plain dicts and data from outside, is what is left
+  to tests; the rest is the checker's once the modules it reads are
+  gated.
+- Not done: the same run on a second module. The harness takes
+  `--file=F` (the mutants planted in F, still checked by checking
+  serve.rey and by the crawl), not yet run on template.rey or
+  reflect.rey.
 
 ## The prelude: builtins written in Starlark
 

@@ -1,17 +1,3 @@
-compiler/codegen.rey: ok
-compiler/ext/component.rey: ok
-compiler/ext/dir.rey: ok
-compiler/ext/field_template.rey: ok
-compiler/ext/none.rey: ok
-compiler/ext/reactive.rey: ok
-compiler/extensions.rey: ok
-compiler/lexer.rey: ok
-compiler/main.rey: ok
-compiler/parser.rey: ok
-compiler/recursion.rey: ok
-compiler/reflect.rey: ok
-compiler/resolve.rey: ok
-compiler/spell.rey: ok
 examples/demo.rey: 68 type errors
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
@@ -23,27 +9,6 @@ examples/spa/calendar.rey: ok
 examples/spa/spa.rey: ok
 examples/tasks/tasks.rey: ok
 examples/total.rey: ok
-lib/builtins.rey: ok
-lib/dsl.rey: ok
-lib/math.rey: ok
-lib/prelude.rey: ok
-lib/proto.rey: ok
-lib/runtime.rey: ok
-lib/time.rey: ok
-lib/unicode_tables.rey: ok
-lib/wasm.rey: ok
-partition/partition.rey: ok
-serve/admin.rey: ok
-serve/admin.rey --lax_any: ok
-serve/grpc.rey: 152 type errors
-serve/grpc.rey --lax_any: ok
-serve/host.rey: ok
-serve/host.rey --lax_any: ok
-serve/main.rey: 153 type errors
-serve/main.rey --lax_any: ok
-serve/serve.rey: 143 type errors
-serve/serve.rey --lax_any: ok
-template/template.rey: ok
 template/template_test.rey: ok
 template/testdata/errors/cycle.rey: ok
 template/testdata/errors/else_alone.rey: ok
@@ -1236,14 +1201,3 @@ tests/types_test.rey: ok
 tests/upstream/assert.star: 13 type errors
 tests/upstream/parse_only.rey: ok
 tests/wasm_test.rey: ok
-typecheck/builtins.rey: ok
-typecheck/facts.rey: ok
-typecheck/infer.rey: ok
-typecheck/main.rey: ok
-typecheck/mutation.rey: ok
-typecheck/nones.rey: ok
-typecheck/precedence.rey: ok
-typecheck/proto.rey: ok
-typecheck/stubs.rey: ok
-typecheck/types.rey: ok
-typecheck/unify.rey: ok
