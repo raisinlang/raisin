@@ -802,14 +802,15 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   of builtins' are runtime's).
 - lib/runtime.rey 11 to 0: four None tests written as type(x) ==
   "NoneType".
+- lib/builtins.rey 2 to 0 (1625 before lib/dsl.rey's fix): one None
+  test written as type(x) == "NoneType", which lets fail_named take
+  None for its extra code.
 - No cast and no declaration so far. The gate: tests/typecheck_all.sh
   checks each check of raisin's own code is ok, and the modules at 0 in
   raisin's dialect (DIALECT) so too; it records counts only for test
   programs.
 - What remains: compiler/ext/* (dir 8, none 99,
-  reactive 354, extensions.rey 6: fewer with lib/dsl.rey at 0), codegen 551 (411 its own now),
-  and lib/builtins.rey 2 (which
-  codegen and the extensions load, so they need 0 first), and
+  reactive 354, extensions.rey 6: fewer with lib/dsl.rey at 0), codegen 551 (406 its own now), and
   typecheck/* (about 4,500). serve's 153 are now 125, all its own
   (serve.rey 115, grpc.rey 9, main.rey 1); the other 28 were
   field_template's and reflect's.
