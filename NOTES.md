@@ -914,9 +914,24 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   tests/typecheck_all.sh checks each check of raisin's own code is
   ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
   records counts only for test programs.
-- What remains: typecheck/* (about 4,500). serve, as last counted (at
-  none.rey's step), 125, all its own (serve.rey 115, grpc.rey 9,
-  main.rey 1).
+- Two checker fixes found on the way to typecheck/*, each in a commit
+  of its own. Checking typecheck/main.rey in raisin's dialect failed
+  with "index 0 out of range": _settle_opt_flows took the T of the
+  T | None a parameter had flowed to, which a soft variable's softening
+  had made Any since (a comprehension's body, in resolve.rey's
+  walk_expr); it flows to the Any now. And without contagious None,
+  `type(x) == "NoneType"` now says what `x == None` says: an x of
+  unknown type (a parameter, an entry of one) may be None, so the test
+  narrows it (tests/types/none_type_test.rey). With it typecheck/'s 862
+  None tests can be written as type() tests and still check with
+  --starlarkcompat; written so, typecheck/main.rey goes from 4,155
+  errors to 2,909 in raisin's dialect, but 26 remain with
+  --starlarkcompat (narrowings that `!= None` gives and the type test
+  doesn't yet: a variable reused as a loop's after a .get, entries of a
+  list's elements), so that rewrite waits for them.
+- What remains: typecheck/* (4,155 in raisin's dialect, once the
+  crash is fixed). serve, as last counted (at none.rey's step), 125,
+  all its own (serve.rey 115, grpc.rey 9, main.rey 1).
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):
