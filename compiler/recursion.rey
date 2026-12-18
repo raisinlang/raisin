@@ -30,9 +30,15 @@ def check_recursion(mods, lookup_def, err):
     nested = [0]  # nested functions so far (their keys: %nested<n>)
     for mod in mods:
         for s in mod["stmts"]:
-            if s["kind"] == "def":
+            if _is_def(s):
                 add_function(graph, nested, mod, lookup_def, s, s["fkey"])
     find_cycle(graph, err)
+
+def _is_def(s):
+    """Is s, a top-level statement (Any where an extension made it), a
+    def?"""
+    k = s.get("kind") if type(s) == "dict" else None
+    return type(k) == "string" and k == "def"
 
 def bound_once_by_def(params, body):
     """Names bound in a function only by one def statement in its body:

@@ -704,10 +704,10 @@ def assign(cg, mc, fc, t, value, posn):
     """x[i] = v and x.name = v do nothing if x is None (or i is, unless x
     is a dict: None is a key like any other); unpacking None gives every
     target that None."""
-    if not _active(mc) or t.get("%core", False):
+    if not _active(mc) or _flag(t, "%core"):
         return None
     k = t["kind"]
-    if k == "index" and not t.get("gen", False):
+    if k == "index" and not _flag(t, "gen"):
         _block(cg, mc, fc, t["x"], "item assignment to")
         tv = cg["temp"](fc, V)
         tx = cg["temp"](fc, V)

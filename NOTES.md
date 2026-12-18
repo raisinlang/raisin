@@ -886,15 +886,37 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   nodes: range's bounds and a prelude call's operator are read through
   _int_arg, _unsigned and _val_of (an argument's value there may be
   Any: component.rey's copies store one).
-- Four casts so far (none.rey's _entry, reactive.rey's _at) and no
-  declaration. The gate:
+- compiler/codegen.rey 393 to 0 (391 its own). Most were None tests
+  (112 written as type(x) == "NoneType"). The rest: gen_call,
+  gen_binop, gen_function, gen_augassign, gen_user_call, prelude_kind,
+  first_pos and gen_dyn_entry test their node's kind first (each is
+  called only for those kinds); a def from mc["allfuncs"] is read
+  through _as_def, a top-level statement's kind through _kind_of, and
+  names, def keys and scope tables' entries through _text and _flag; a
+  def's "display" through _display; a load's rebound names through
+  _rebinds (they were set with setdefault, which the checker doesn't
+  see as a store); range's literal bounds through _int_literal and
+  _small_int; getattr's literal names through _literal_attr; a dict
+  comprehension's key and value through _key_value. compile_program
+  makes the Wasm module up front (it was None until after parsing,
+  which made mc["m"] Any) and takes the prelude module from add_prelude
+  (mc["prelude"], the same dict); mc starts with "prelude_stmts" and
+  "prelude_names" as None, which is_builtin and add_prelude test. One
+  cast, in _byte_values: a bytes literal's value, which the lexer makes
+  a list of ints and the checker types as str, where failing is right.
+  Along with it: the parser gives a bare `*` or `**` parameter its star
+  as "*" or "**" (as it does for arguments), none.rey's assign reads
+  "%core" and "gen" through _flag, recursion.rey tells defs apart
+  through _is_def (an extension's statements may be Any), and dir.rey
+  reads the function scope into a local before its tables.
+- Five casts so far (none.rey's _entry, reactive.rey's _at, codegen's
+  _byte_values) and no declaration. The gate:
   tests/typecheck_all.sh checks each check of raisin's own code is
   ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
   records counts only for test programs.
-- What remains: codegen 393 (391 its own, one dir.rey's from codegen's
-  scope tables, one reported in <builtins>), and typecheck/*
-  (about 4,500). serve, as last counted (at none.rey's step), 125, all
-  its own (serve.rey 115, grpc.rey 9, main.rey 1).
+- What remains: typecheck/* (about 4,500). serve, as last counted (at
+  none.rey's step), 125, all its own (serve.rey 115, grpc.rey 9,
+  main.rey 1).
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):
