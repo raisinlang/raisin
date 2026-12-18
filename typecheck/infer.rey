@@ -1487,6 +1487,8 @@ def _kinds_or(st, fc, a, b):
     """Where `p or q` holds and p narrows a variable to a (kinds of a
     node, or string literals: _kind_narrow) and q to b: the kinds of
     both; else None."""
+    if a == None or b == None:
+        return None  # (not a narrowing: _narrowable found no name)
     a = resolve(a)
     b = resolve(b)
     if is_fam(a) and is_fam(b) and a["args"][0]["name"] == b["args"][0]["name"]:
