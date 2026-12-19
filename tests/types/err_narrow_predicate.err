@@ -1,0 +1,10 @@
+tests/types/err_narrow_predicate.rey:31:17: error: a node of kind "tcon" has no entry 'arsg'
+   31 |         return t["arsg"]
+      |                 ^
+tests/types/err_narrow_predicate.rey:36:27: error: a test of a node's kind: entry 'args' of a node is read before its kind is known: test x["kind"] first (only "kind" are entries every node has)
+   36 |     return n if t["kind"] == "tcon" else 0
+      |                           ^
+tests/types/err_narrow_predicate.rey:35:14: note: required here (indexing)
+   35 |     n = len(t["args"])
+      |              ^
+2 type errors in tests/types/err_narrow_predicate.rey

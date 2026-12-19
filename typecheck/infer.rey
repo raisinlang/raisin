@@ -1370,6 +1370,9 @@ def _test_facts(st, fc, e):
 
 def _cond_narrow(st, fc, e):
     k = e["kind"]
+    if k == "call":
+        got = _call_narrow(st, fc, e)
+        return got if type(got) != "NoneType" else ({}, {})
     if k == "name" or k == "index":
         name, t = _narrowable(st, fc, e)
         return ({name: t}, {}) if type(name) != "NoneType" else ({}, {})
@@ -1440,6 +1443,86 @@ def _cond_narrow(st, fc, e):
                         both[name] = t
             return both, n1
     return {}, {}
+
+def _call_narrow(st, fc, e):
+    """A call of a def whose body is one `return <test>` (a predicate, as
+    types.rey's is_con(t, name) is `t["kind"] == "tcon" and t["name"] ==
+    name`): what the test tells of the arguments, as _cond_narrow does of
+    the test written out, each parameter read as the argument given for
+    it, when that is a variable or an entry of one (else nothing is told of
+    it), to a node of the kinds it names (as is_con's does): not what its
+    type() tests tell. (When it holds, when it doesn't), or None if e isn't
+    such a call."""
+    if e["fn"]["kind"] != "name" or fc.get("pred_depth", 0) >= 3:
+        return None
+    b = _find(fc["scope"], e["fn"]["id"])
+    if type(b) != "NoneType" and b["kind"] == "alias":
+        b = b["to"]
+    if type(b) == "NoneType" or b["kind"] != "def" or type(b.get("node")) == "NoneType":
+        return None
+    d = b["node"]
+    if d["kind"] != "def":
+        return None
+    body = d["body"]
+    if len(body) == 2 and body[0]["kind"] == "expr" and body[0]["x"]["kind"] == "string":
+        body = body[1:]  # (its docstring)
+    if len(body) != 1 or body[0]["kind"] != "return" or type(body[0]["value"]) == "NoneType":
+        return None
+    args = {}
+    names = [p["name"] for p in d["params"]]
+    for i, a in enumerate(e["args"]):
+        if a["star"] != "":
+            return None
+        name = a["name"] if type(a["name"]) != "NoneType" else (names[i] if i < len(names) else None)
+        if type(name) != "NoneType" and _plain_path(a["value"]):
+            args[name] = a["value"]
+    test = _with_args(body[0]["value"], args, names, e["pos"])
+    fc["pred_depth"] = fc.get("pred_depth", 0) + 1
+    yes, no = _cond_narrow(st, fc, test)
+    fc["pred_depth"] = fc["pred_depth"] - 1
+    return _nodes_only(yes), _nodes_only(no)
+
+def _nodes_only(narrow):
+    """Of narrowings, those to a node of a family (what a predicate's call
+    tells: _call_narrow; not what its type() tests do, as written out)."""
+    return {k: v for k, v in narrow.items() if not (k.startswith("#") or k.startswith("@") or k.startswith("%")) and type(v) != "NoneType" and is_fam(resolve(v))}
+
+def _plain_path(x):
+    """Is the AST x a variable, or an entry of one by a string literal
+    (x["k"]["j"]): what a predicate's test may tell of (_call_narrow)?"""
+    for _ in range(1 << 30):
+        if x["kind"] == "name":
+            return True
+        if x["kind"] != "index" or x["i"]["kind"] != "string":
+            return False
+        x = x["x"]
+    return False
+
+def _with_args(x, args, params, pos):
+    """A copy of the AST x, a predicate's test (_call_narrow), at pos: each
+    parameter in args read as its argument, the others (and any other
+    name, but True, False, None and type) as no variable of the caller's."""
+    t = type(x)
+    if t == "list":
+        return [_with_args(v, args, params, pos) for v in x]
+    if t != "dict":
+        return x
+    if x.get("kind") == "name":
+        if x["id"] in args:
+            return _at_pos(args[x["id"]], pos)
+        if x["id"] in ("True", "False", "None", "type"):
+            return {"kind": "name", "id": x["id"], "pos": pos}
+        return {"kind": "name", "id": "%" + x["id"], "pos": pos}
+    out = {}
+    for k, v in x.items():
+        out[k] = pos if k == "pos" else _with_args(v, args, params, pos)
+    return out
+
+def _at_pos(x, pos):
+    """A copy of the AST x (a variable, or an entry of one) at pos."""
+    if x["kind"] == "index":
+        return {"kind": "index", "x": _at_pos(x["x"], pos), "i": {"kind": "string", "val": x["i"]["val"], "pos": pos}, "pos": pos}
+    return {"kind": "name", "id": x["id"], "pos": pos}
 
 def _kind_narrow(st, fc, e):
     """What a test of a node's kind tells (unify.rey, families):
