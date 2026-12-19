@@ -190,11 +190,11 @@ def parameters(st, mod, name):
     starlark-go). Of a proto message's descriptor, its fields (keyword
     parameters), with the types they hold."""
     t = _queried(st, mod, name)
-    if type(t) != "NoneType" and t["k"] == "con" and t["name"] == TYPE and pb_kind(st["pb"], resolve(t["args"][0])) == "msg":
+    if type(t) != "NoneType" and t["kind"] == "tcon" and t["name"] == TYPE and pb_kind(st["pb"], resolve(t["args"][0])) == "msg":
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
         return [f["name"] + "\t" + show(pb_field_type(st["pb"], f), nm) + "\tkw" for f in st["pb"]["msgs"][resolve(t["args"][0])["name"]]["fields"]]
-    if type(t) == "NoneType" or t["k"] != "fn":
+    if type(t) == "NoneType" or t["kind"] != "tfn":
         return []
     role = (t.get("at") or {}).get("role") or ""
     named = role.startswith("definition of") or role == "declared here" or role == "a lambda"
@@ -213,35 +213,35 @@ def attributes(st, mod, name):
     t = _queried(st, mod, name)
     if type(t) == "NoneType":
         return []
-    if t["k"] == "con" and t["name"] == "opt":
+    if t["kind"] == "tcon" and t["name"] == "opt":
         t = resolve(t["args"][0])
     out = []
-    if t["k"] == "rec":
+    if t["kind"] == "trec":
         nm = new_namer(True, st["contagious"])  # (one for all the fields: unknown types get different names)
         nm["all"] = True
         for it in flatten(t["row"]):
-            if it["k"] == "f":
+            if it["kind"] == "tf":
                 l = resolve_label(it["label"])
-                if l["k"] == "lit":
+                if l["kind"] == "tlit":
                     out.append(l["name"] + "\t" + show(it["type"], nm))
         return out
     ms = pb_members(st["pb"], t)
-    if t["k"] == "con" and t["name"] == REPEATED:
+    if t["kind"] == "tcon" and t["name"] == REPEATED:
         ms = [("append", fn([param("x", t["args"][0])], con("None")))]  # (its only method)
     if type(ms) != "NoneType":
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
         return [n + "\t" + show(mt, nm) for n, mt in ms]
     tyname = None
-    if t["k"] == "lab" or (t["k"] == "var" and type(t["lit"]) != "NoneType"):
+    if t["kind"] == "tlab" or (t["kind"] == "tvar" and type(t["lit"]) != "NoneType"):
         tyname = "str"
-    elif t["k"] == "con":
+    elif t["kind"] == "tcon":
         tyname = t["name"]
     if type(tyname) == "NoneType":
         return out
     for m in sorted(st["methods"].get(tyname, {})):
         # the method's type for this receiver (a list[int]'s append takes an int)
-        recv = t if t["k"] == "con" else con("str")
+        recv = t if t["kind"] == "tcon" else con("str")
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
         out.append(m + "\t" + show(method_type(st, recv, tyname, m, {"file": mod["path"], "pos": (0, 0), "role": None}, 0), nm))

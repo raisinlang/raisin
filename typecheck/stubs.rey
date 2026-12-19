@@ -603,7 +603,7 @@ def to_type(cv, a):
             else:
                 label = lit(name)
                 for it in items:
-                    if it["k"] == "f" and it["label"]["k"] == "lit" and it["label"]["name"] == name:
+                    if it["kind"] == "tf" and it["label"]["kind"] == "tlit" and it["label"]["name"] == name:
                         _err(cv, fpos, "field '" + name + "' is repeated")
             items.append(field(label, to_type(cv, ft), _at(cv, fpos)))
         return rec(row(items), _at(cv, pos))
@@ -744,7 +744,7 @@ def _proto_type(cv, name, args, pos):
             return T_ANY
         x = to_type(cv, args[0])
         r = resolve(x)
-        if r["k"] != "var" and not (r["k"] == "con" and r["name"] == "Any") and type(pb.kind(pool, r)) == "NoneType":
+        if r["kind"] != "tvar" and not (r["kind"] == "tcon" and r["name"] == "Any") and type(pb.kind(pool, r)) == "NoneType":
             _err(cv, pos, "type[...] is the type of a message or enum descriptor: type[pkg.Msg]")
             return T_ANY
         return con(pb.TYPE, [x], at)
@@ -810,30 +810,30 @@ def tail_check(cv, tparams, vars, t):
                                     ") nor the last field of a struct type: nothing says which field it is")
 
 def _tails(t, ok, used):
-    k = t["k"]
-    if k == "con":
+    k = t["kind"]
+    if k == "tcon":
         for a in t["args"]:
             _tails(resolve(a), ok, used)
-    elif k == "fn":
+    elif k == "tfn":
         for p in t["params"]:
             _tails(resolve(p["type"]), ok, used)
         _tails(resolve(t["ret"]), ok, used)
-    elif k == "lab":
+    elif k == "tlab":
         l = resolve_label(t["label"])
-        if l["k"] == "var":
+        if l["kind"] == "tvar":
             ok[l["id"]] = True
             used[l["id"]] = True
-    elif k == "rec":
+    elif k == "trec":
         items = flatten(t["row"])
         for i, it in enumerate(items):
             last = i == len(items) - 1
-            if it["k"] == "var":
+            if it["kind"] == "tvar":
                 used[it["id"]] = True
                 if last:
                     ok[it["id"]] = True
             else:
                 l = resolve_label(it["label"])
-                if l["k"] == "var":
+                if l["kind"] == "tvar":
                     used[l["id"]] = True
                     if last:
                         ok[l["id"]] = True

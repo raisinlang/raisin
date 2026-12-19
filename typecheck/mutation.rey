@@ -225,11 +225,11 @@ def _scalar(cx, name):
     if type(b) == "NoneType" or b.get("kind") != "var":
         return False
     t = resolve(b["type"])
-    if t["k"] == "con" and t["name"] == "opt":
+    if t["kind"] == "tcon" and t["name"] == "opt":
         t = resolve(t["args"][0])
-    if t["k"] == "var":
+    if t["kind"] == "tvar":
         return t.get("num", False)
-    return t["k"] == "con" and t["name"] in SCALARS
+    return t["kind"] == "tcon" and t["name"] in SCALARS
 
 def _w(fr, pos, text, nxt = None):
     return {"file": fr["path"], "pos": pos, "text": text, "next": nxt}
@@ -607,9 +607,9 @@ def _getattr(cx, fr, e, args):
 def _known_collection(t):
     """Is t known to be a list, a dict or a set (maybe None)?"""
     t = resolve(t)
-    if t["k"] == "con" and t["name"] == "opt":
+    if t["kind"] == "tcon" and t["name"] == "opt":
         t = resolve(t["args"][0])
-    return t["k"] == "con" and t["name"] in ("list", "dict", "set")
+    return t["kind"] == "tcon" and t["name"] in ("list", "dict", "set")
 
 def _may_have_mutators(t):
     """May a value of type t (None: not known) have a method that
@@ -618,13 +618,13 @@ def _may_have_mutators(t):
         return True
     u = resolve(t)
     for _ in range(100):
-        if u["k"] == "con" and u["name"] == "opt":
+        if u["kind"] == "tcon" and u["name"] == "opt":
             u = resolve(u["args"][0])
         else:
             break
-    if u["k"] == "var":
+    if u["kind"] == "tvar":
         return not u.get("num", False) and type(u.get("lit")) == "NoneType"
-    return u["k"] == "con" and u["name"] in ("list", "dict", "set", "Any")
+    return u["kind"] == "tcon" and u["name"] in ("list", "dict", "set", "Any")
 
 def _bindings(callee, args):
     """param name -> V of what the call passes it."""

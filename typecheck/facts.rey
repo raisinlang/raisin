@@ -234,6 +234,9 @@ PURE = {n: True for n in ["abs", "all", "any", "bool", "bytes", "chr", "dict", "
                            "str", "tuple", "type", "zip", "struct", "fail", "provenance"]}
 MUTATING = {n: True for n in ["append", "clear", "extend", "insert", "pop", "remove", "popitem", "setdefault", "update", "add", "discard"]}
 
+# the kinds of type terms (types.rey's node())
+TYPE_KINDS = ("tvar", "tcon", "tfn", "trec", "trow", "tf", "tlit", "tlab")
+
 def may_mutate(x):
     """Can running x (a node, or a list of them) change a list's or dict's
     length: does it call a method that mutates its receiver, or a function
@@ -259,8 +262,8 @@ def may_mutate(x):
             return True
     for v in x.values():
         # (nodes, and the parts of them that aren't, as a call's arguments;
-        # not types, which have "k")
-        if (type(v) == "dict" and "k" not in v) or type(v) == "list":
+        # not types, whose kinds are TYPE_KINDS)
+        if (type(v) == "dict" and v.get("kind") not in TYPE_KINDS) or type(v) == "list":
             if may_mutate(v):
                 return True
     return False
