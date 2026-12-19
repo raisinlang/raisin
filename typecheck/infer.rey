@@ -3447,7 +3447,7 @@ def infer_expr(st, fc, e):
                 unify_report(st, infer_expr(st, fc, e[part]), con("int"), _ctx(fc, e[part]["pos"], "slice index"))
         res = _fresh(st, fc)
         ctx = _ctx(fc, pos, "slicing")
-        add_pred(st, pred("slice", ct, [res], ctx), ctx)
+        add_pred(st, pred("sliceable", ct, [res], ctx), ctx)
         step = e["step"]
         if _fallible(st) and type(step) != "NoneType" and not _is_none(step):
             # (by a step that may be 0)

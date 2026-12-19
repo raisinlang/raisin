@@ -558,13 +558,13 @@ def show_pred(p, nm):
         return "Updates[" + a[0] + ", " + a[1] + "]"
     if k == "contains":
         return "Container[" + a[0] + "]"
-    if k == "slice":
+    if k == "sliceable":
         return "Sliceable[" + a[0] + "]"
     if k == "ordered":
         return "Ordered"
     if k == "among":
         return "(" + ", ".join(p["names"]) + ")"
-    if k == "binop":
+    if k == "lbinop":
         return BINOP_NAMES[p["op"]] + "[" + a[0] + ", " + a[1] + "]"
     if k == "rbinop":
         return "R" + BINOP_NAMES[p["op"]] + "[" + a[0] + ", " + a[1] + "]"
@@ -599,13 +599,13 @@ def describe_pred(p):
         return "a dict, or pairs (key, value), to update a dict from"
     if k == "contains":
         return "a container"
-    if k == "slice":
+    if k == "sliceable":
         return "sliceable"
     if k == "ordered":
         return "ordered"
     if k == "among":
         return " or ".join(p["names"])
-    if k == "binop" or k == "rbinop":
+    if k == "lbinop" or k == "rbinop":
         return "an operand of " + p["op"]
     if k == "hasattr":
         return "something with ." + p["op"]

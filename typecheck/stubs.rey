@@ -473,7 +473,7 @@ PROTOS = {
     "NoneFree": ("nonefree", 0),
     "Updates": ("updates", 2),
     "Container": ("contains", 1),
-    "Sliceable": ("slice", 1),
+    "Sliceable": ("sliceable", 1),
     "Ordered": ("ordered", 0),
 }
 BINOP_BY_NAME = {name: op for op, name in BINOP_NAMES.items()}
@@ -557,7 +557,7 @@ def declare_tparams(cv, tparams, level):
                     continue
                 a = [to_type(cv, x) for x in args]
                 if name in BINOP_BY_NAME:
-                    v["preds"].append({"kind": "binop", "op": BINOP_BY_NAME[name], "l": v, "r": a[0], "res": a[1], "subj": v, "args": a, "ctx": ctx})
+                    v["preds"].append({"kind": "lbinop", "op": BINOP_BY_NAME[name], "l": v, "r": a[0], "res": a[1], "subj": v, "args": a, "ctx": ctx})
                 else:
                     v["preds"].append({"kind": "rbinop", "op": BINOP_BY_NAME[rname], "l": a[0], "r": v, "res": a[1], "subj": v, "args": a, "ctx": ctx})
             else:
