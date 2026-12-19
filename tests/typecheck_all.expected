@@ -1157,6 +1157,7 @@ tests/types/err_reactive_new.rey: 2 type errors
 tests/types/err_start.rey: 15 type errors
 tests/types/err_struct.rey: 12 type errors
 tests/types/err_syntax.rey: tests/types/err_syntax.reytx:2:7: got identifier after limit, want ':' and its type (`limit: type`)
+tests/types/err_two_families.rey: 2 type errors
 tests/types/err_type_hints.rey: 3 type errors
 tests/types/err_unfired_read.rey: 4 type errors
 tests/types/fallible.rey: ok
@@ -1176,6 +1177,7 @@ tests/types/modules/broken.rey: 1 type error
 tests/types/modules/journal.rey: ok
 tests/types/modules/nodes.rey: ok
 tests/types/modules/shapes.rey: ok
+tests/types/modules/terms.rey: ok
 tests/types/mutation.rey: ok
 tests/types/narrow_none_param.rey: ok
 tests/types/narrow_type.rey: ok

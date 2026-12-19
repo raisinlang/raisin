@@ -1506,14 +1506,18 @@ def _param_family(st, fc, name, r, kinds):
     b = _find(fc["scope"], name)
     if type(b) == "NoneType" or not b.get("param", False):
         return None
-    fids = list(st.get("fams", {}).keys())
-    if len(fids) != 1 or fids[0].endswith(" " + fc["mod"]["path"]):
-        return None
-    used = st["fams"][fids[0]]["kinds"]
-    for k in kinds:
-        if k not in used:
-            return None
-    return fids[0]
+    fids = _fams_with(st, fc, kinds)
+    return fids[0] if len(fids) == 1 else None
+
+def _fams_with(st, fc, kinds):
+    """The families made in other modules whose nodes are of every kind in
+    kinds (a run may have more than one: compiler/parser.rey's syntax
+    trees, typecheck/types.rey's type terms)."""
+    out = []
+    for fid, f in st.get("fams", {}).items():
+        if not fid.endswith(" " + fc["mod"]["path"]) and len([k for k in kinds if k not in f["kinds"]]) == 0:
+            out.append(fid)
+    return out
 
 def _kind_lit(st, fc, names):
     v = new_var(st, "type", fc["scope"]["level"])
@@ -3494,14 +3498,15 @@ def _literal_node(st, fc, e):
     None)."""
     if not kinds_on(st):
         return None, None
-    fids = list(st.get("fams", {}).keys())
-    if len(fids) != 1 or fids[0].endswith(" " + fc["mod"]["path"]):
-        return None, None
     for key, val in e["entries"]:
         if key["val"] == "kind":
-            if val["kind"] == "string" and val["val"] in st["fams"][fids[0]]["kinds"]:
+            if val["kind"] != "string":
+                return None, None
+            fids = _fams_with(st, fc, [val["val"]])
+            if len(fids) == 1:
                 return fids[0], val["val"]
-            if val["kind"] == "string" and val["val"].startswith("%"):
+            fids = _fams_with(st, fc, [])
+            if val["val"].startswith("%") and len(fids) == 1:
                 # (a kind of the module's own, as a stand-in for a node: "%code";
                 # a kind the parser can't make, its name starting with "%")
                 fam_kind(st, fids[0], val["val"])
