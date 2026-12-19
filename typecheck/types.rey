@@ -55,15 +55,9 @@
 # An origin says where a type comes from, for error messages:
 # {file, pos, role} (role: a few words, e.g. "argument 'n' of f()").
 
-GENERIC = 1000000000
+load("terms.rey", "node")
 
-def node(kind, at):
-    """A type term of kind `kind` (tvar, tcon, tfn, trec, trow, tf, tlit,
-    tlab: below), made where at says (None if nowhere in particular). The
-    terms are the family of type terms, dicts told apart by "kind"
-    (unify.rey, families), as compiler/parser.rey's node() makes the
-    syntax trees'."""
-    return {"kind": kind, "at": at}
+GENERIC = 1000000000
 
 def new_var(st, kind, level):
     st["next"] += 1
