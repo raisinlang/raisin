@@ -118,11 +118,11 @@ def _same_type(a, b):
     if k == "tvar":
         return a["id"] == b["id"]
     if k == "tcon":
-        if a["name"] != b["name"] or len(a["args"]) != len(b["args"]):
+        if a["name"] != con_name(b) or len(a["args"]) != len(con_args(b)):
             return False
         if a["name"] == "dict" and len(a["args"]) == 3:
-            return _same_type(a["args"][0], b["args"][0]) and _same_type(a["args"][1], b["args"][1])
-        return len([i for i in range(len(a["args"])) if not _same_type(a["args"][i], b["args"][i])]) == 0
+            return _same_type(a["args"][0], con_args(b)[0]) and _same_type(a["args"][1], con_args(b)[1])
+        return len([i for i in range(len(a["args"])) if not _same_type(a["args"][i], con_args(b)[i])]) == 0
     if k == "tfn":
         return True  # (functions: the values' type, which their copies flow into, stands for them)
     return False  # (records: printed as their own)
@@ -144,7 +144,7 @@ def is_fam(t):
     return t["kind"] == "tcon" and t["name"] == "fam"
 
 def fam_id(t):
-    return t["args"][0]["name"]
+    return con_name(t["args"][0])
 
 def fam_name(t):
     """How family t is shown: the name of the def that makes its nodes."""
@@ -157,9 +157,15 @@ def fam_kinds(t):
         return k["lit"].split("|")
     return None
 
+def _str(x):
+    """x, a string (Any to the checker, as a name read from data)."""
+    if type(x) != "string":
+        fail("typecheck: not a string: " + repr(x))
+    return x
+
 def con(name, args = [], at = None):
     t = node("tcon", at)
-    t["name"] = name
+    t["name"] = _str(name)
     t["args"] = args
     return t
 
@@ -251,14 +257,34 @@ def is_some_any(t):
 def is_con(t, name):
     return t["kind"] == "tcon" and t["name"] == name
 
+def con_name(t):
+    """The name of con t: one that is_con (or is_fam, is_rdict) said is a
+    tcon, which reading it doesn't otherwise show."""
+    if t["kind"] != "tcon":
+        fail("typecheck: name of a " + t["kind"] + ", not a con")
+    return t["name"]
+
+def label_name(l):
+    """The name of label l as resolved: a literal's (tlit), or a label
+    variable's own (tvar, None if it has none)."""
+    l = resolve_label(l)
+    if l["kind"] == "tlit":
+        return l["name"]
+    if l["kind"] != "tvar":
+        fail("typecheck: a " + l["kind"] + " is no label")
+    return l["name"]
+
+def con_args(t):
+    """The arguments of con t: one that is_con (or is_fam, is_rdict) said
+    is a tcon, which reading them doesn't otherwise show."""
+    if t["kind"] != "tcon":
+        fail("typecheck: arguments of a " + t["kind"] + ", not a con")
+    return t["args"]
+
 def resolve(t):
     """t with solved variables followed; T | None is kept normal (never
     around None, Any or another optional)."""
-    for _ in range(1 << 30):
-        if t["kind"] == "tvar" and type(t["ref"]) != "NoneType":
-            t = t["ref"]
-        else:
-            break
+    t = _followed(t)
     if t["kind"] == "tcon" and t["name"] == "opt":
         a = resolve(t["args"][0])
         if a["kind"] == "tcon" and a["name"] == "Any":
@@ -268,12 +294,18 @@ def resolve(t):
     return t
 
 def resolve_label(l):
+    return _followed(l)
+
+def _followed(t):
+    """t, or what the solved variable t stands for, followed to the end."""
     for _ in range(1 << 30):
-        if l["kind"] == "tvar" and type(l["ref"]) != "NoneType":
-            l = l["ref"]
-        else:
+        if t["kind"] != "tvar":
             break
-    return l
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        t = r
+    return t
 
 def mk_opt(t, at = None):
     r = resolve(t)
@@ -363,6 +395,8 @@ def new_namer(sig, contagious = False):
     return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious}
 
 def var_name(nm, v):
+    if v["kind"] != "tvar":
+        fail("typecheck: a " + v["kind"] + " has no variable's name")
     name = nm["names"].get(v["id"])
     if type(name) != "NoneType":
         return name
@@ -468,7 +502,7 @@ def show_label(l, nm):
     l = resolve_label(l)
     if l["kind"] == "tlit":
         return l["name"]
-    if _named(nm, l):
+    if l["kind"] == "tvar" and _named(nm, l):
         return var_name(nm, l)
     return "Any" if nm["sig"] else "_"
 

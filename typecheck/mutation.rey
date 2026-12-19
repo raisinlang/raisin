@@ -31,7 +31,7 @@
 # function (`bump = make_counter()`) is one too.
 
 load("../compiler/resolve.rey", "target_names")
-load("types.rey", "resolve")
+load("types.rey", "con_args", "resolve")
 
 SCALARS = {"int": True, "float": True, "str": True, "bool": True, "bytes": True, "None": True}
 

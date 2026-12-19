@@ -29,7 +29,7 @@
 # infer.rey use it.
 
 load("../compiler/spell.rey", "nearest")
-load("types.rey", "T_ANY", "con", "field", "lit", "rec", "resolve", "row")
+load("types.rey", "T_ANY", "con", "con_args", "con_name", "field", "lit", "rec", "resolve", "row")
 
 MODULE = "proto.Module"
 FILE = "proto.FileDescriptor"
@@ -393,13 +393,13 @@ def member(pool, t, name):
 
 def message_field(pool, t, name):
     """The field `name` of the message type t, or None."""
-    m = pool["msgs"].get(t["name"])
+    m = pool["msgs"].get(con_name(t))
     return m["by_name"].get(name) if type(m) != "NoneType" else None
 
 def show_proto(t):
-    n = t["name"]
+    n = con_name(t)
     if n == TYPE:
-        return "type[" + resolve(t["args"][0])["name"] + "]"
+        return "type[" + con_name(resolve(con_args(t)[0])) + "]"
     return n
 
 def hint(name, cands):
@@ -409,7 +409,7 @@ def hint(name, cands):
 def as_struct(pool, t):
     """The message type t as the struct type of its fields (read-only):
     what a def that reads fields of a struct sees of a message."""
-    m = pool["msgs"][t["name"]]
+    m = pool["msgs"][con_name(t)]
     items = [field(lit("descriptor"), con(TYPE, [t]))]
     items += [field(lit(f["name"]), field_type(pool, f)) for f in m["fields"]]
     return rec(row(items), t.get("at"))

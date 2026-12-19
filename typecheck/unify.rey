@@ -29,6 +29,8 @@ load(
     "T_ANY",
     "any_of",
     "con",
+    "con_args",
+    "label_name",
     "describe_pred",
     "field",
     "flatten",
@@ -1051,7 +1053,7 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
             rest = b if not a else a
             for it in rest:
                 if it["kind"] == "tf" or it["rigid"]:
-                    name = show_label(it["label"], new_namer(False)) if it["kind"] == "tf" else "**" + (it["name"] or "?")
+                    name = show_label(it["label"], new_namer(False)) if it["kind"] == "tf" else "**" + ((it["name"] if it["kind"] == "tvar" else None) or "?")
                     miss = failure(rec(r1), rec(r2))
                     miss["field"] = name
                     miss["missing_in"] = "a" if not a else "b"
@@ -1823,7 +1825,7 @@ def _fam_dispatch(st, s, p, ctx):
         ft = fam_entry(st, s, key, p["ctx"], level)
         if type(ft) == "NoneType":
             _pred_error(st, p, ctx, "entry '" + key + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first " +
-                                    "(only " + ", ".join(sorted([repr(n) for n in _shared_names(st, s)])) + " are entries every " + fam_name(s) + " has)")
+                                    "(only " + ", ".join(sorted([repr(n) for n in _shared_names(st, fam_id(s))])) + " are entries every " + fam_name(s) + " has)")
             unify(st, p["args"][1], ANY_SOME, p["ctx"])
             return
         _check(st, p, ctx, ft, p["args"][1], None, True)
@@ -1841,7 +1843,7 @@ def _fam_as_dict(st, s, d, a0, b0, ctx):
     if len(d["args"]) != 3:
         return None
     for it in rdict_fields(d):
-        name = resolve_label(it["label"])["name"]
+        name = label_name(it["label"])
         ft = fam_entry(st, s, name, ctx, _level_of(it["type"]))
         if type(ft) == "NoneType":
             # (hard: not forgiven where a soft variable is on the way, as
@@ -1854,9 +1856,9 @@ def _fam_as_dict(st, s, d, a0, b0, ctx):
             return err
     return None
 
-def _shared_names(st, s):
+def _shared_names(st, fid):
     out = []
-    for it in rdict_fields(fam_shared(st, fam_id(s))):
+    for it in rdict_fields(fam_shared(st, fid)):
         l = resolve_label(it["label"])
         if l["kind"] == "tlit":
             out.append(l["name"])
@@ -1882,8 +1884,8 @@ def fam_check(st):
                 continue
             if not _written(st, f, kind, name):
                 d = f["kinds"].get(kind)
-                names = [resolve_label(it["label"])["name"] for it in rdict_fields(d) if _written(st, f, kind, resolve_label(it["label"])["name"])] if type(d) != "NoneType" else []
-                report(st, ctx, "a " + fid.split(" ")[0] + " of kind " + repr(kind) + " has no entry '" + name + "'" + hint(name, names + _shared_names(st, {"args": [con(fid)]})))
+                names = [label_name(it["label"]) for it in rdict_fields(d) if _written(st, f, kind, label_name(it["label"]))] if type(d) != "NoneType" else []
+                report(st, ctx, "a " + fid.split(" ")[0] + " of kind " + repr(kind) + " has no entry '" + name + "'" + hint(name, names + _shared_names(st, fid)))
         f["reads"] = []
 
 def _written(st, f, kind, name):
@@ -1943,7 +1945,7 @@ def _dispatch(st, s, p, ctx):
         return
     if name == "opt" and k in ["among", "ordered"] and st.get("contagious"):
         # contagious None: checked on what the value is otherwise
-        inner = head(st, s["args"][0])
+        inner = head(st, con_args(s)[0])
         q = dict(p)
         q["subj"] = inner
         if inner["kind"] == "tvar":
@@ -1955,7 +1957,7 @@ def _dispatch(st, s, p, ctx):
         if st.get("contagious") and k in ["getitem", "sliceable", "sized", "contains", "hasattr", "hashable", "updates"]:
             # contagious None: on None, the operation gives None; else it is
             # checked on what the value is otherwise
-            inner = head(st, s["args"][0])
+            inner = head(st, con_args(s)[0])
             q = dict(p)
             if k == "getitem":
                 res = new_var(st, "type", _level_of(p["args"][1]))
@@ -1976,15 +1978,15 @@ def _dispatch(st, s, p, ctx):
         return
     if k == "iter":
         if name == "list" or name == "set" or name == "vtuple" or name == "dict":
-            _check(st, p, ctx, s["args"][0], args[0], None, True)
+            _check(st, p, ctx, con_args(s)[0], args[0], None, True)
         elif name == "tuple":
-            for x in s["args"]:
+            for x in con_args(s):
                 if type(flow(st, x, args[0], pctx)) != "NoneType":
                     break  # mixed element types: the loop variable is not checked
         elif name == "range":
             _check(st, p, ctx, con("int"), args[0], None, True)
         elif name == REPEATED or name == MAP:
-            _check(st, p, ctx, s["args"][0], args[0], None, True)
+            _check(st, p, ctx, con_args(s)[0], args[0], None, True)
         elif name == "str":
             _pred_error(st, p, ctx, "str is not iterable (use .elems() or .codepoints())")
         elif name == "bytes":
@@ -1994,28 +1996,28 @@ def _dispatch(st, s, p, ctx):
     elif k == "getitem":
         if name == "list" or name == "vtuple":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
-            _check(st, p, ctx, s["args"][0], args[1], None, True)
+            _check(st, p, ctx, con_args(s)[0], args[1], None, True)
         elif name == "tuple":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             i = p["op"]  # the index, if it is an int literal
-            if type(i) != "NoneType" and i < len(s["args"]) and i >= -len(s["args"]):
-                _check(st, p, ctx, s["args"][i], args[1], None, True)
+            if type(i) != "NoneType" and i < len(con_args(s)) and i >= -len(con_args(s)):
+                _check(st, p, ctx, con_args(s)[i], args[1], None, True)
             elif type(i) != "NoneType":
                 _pred_error(st, p, ctx, "index " + str(i) + " is out of range for " + show(s))
             else:
-                for x in s["args"]:
+                for x in con_args(s):
                     if type(flow(st, x, args[1], pctx)) != "NoneType":
                         break
-        elif name == "dict" and type(p.get("key")) != "NoneType" and len(s["args"]) == 3:
+        elif name == "dict" and type(p.get("key")) != "NoneType" and len(con_args(s)) == 3:
             # a dict used as a record, read by a key written out: its entry
-            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
             _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
         elif name == "dict" or name == MAP:
-            _check(st, p, ctx, args[0], s["args"][0], "dict key" if name == "dict" else "map key", True)
-            _check(st, p, ctx, s["args"][1], args[1], None, True)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key" if name == "dict" else "map key", True)
+            _check(st, p, ctx, con_args(s)[1], args[1], None, True)
         elif name == REPEATED:
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
-            _check(st, p, ctx, s["args"][0], args[1], None, True)
+            _check(st, p, ctx, con_args(s)[0], args[1], None, True)
         elif name == "str":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
             _check(st, p, ctx, con("str"), args[1], None, True)
@@ -2029,28 +2031,28 @@ def _dispatch(st, s, p, ctx):
     elif k == "setitem":
         if name == "list":
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
-            _check(st, p, ctx, args[1], s["args"][0], "list element", True)
-        elif name == "dict" and type(p.get("key")) != "NoneType" and len(s["args"]) == 3:
+            _check(st, p, ctx, args[1], con_args(s)[0], "list element", True)
+        elif name == "dict" and type(p.get("key")) != "NoneType" and len(con_args(s)) == 3:
             # a dict used as a record, by a key written out: its entry
-            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
             ft, added = dict_field(st, s, p["key"], _level_of(args[1]), pctx, args[1])
             if not added:
                 flow_soft(st, args[1], ft, pctx)
-            view_add(st, s["args"][1], args[1], pctx)
-        elif name == "dict" and len(s["args"]) == 3:
+            view_add(st, con_args(s)[1], args[1], pctx)
+        elif name == "dict" and len(con_args(s)) == 3:
             # a dict used as a record, by a key not written out: its
             # values are of the type stored if they can be (else Any)
-            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
-            view_add(st, s["args"][1], args[1], pctx)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            view_add(st, con_args(s)[1], args[1], pctx)
         elif name == "dict":
-            _check(st, p, ctx, args[0], s["args"][0], "dict key", True)
-            _check(st, p, ctx, args[1], s["args"][1], "dict value", True)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            _check(st, p, ctx, args[1], con_args(s)[1], "dict value", True)
         elif name == REPEATED:
             _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
-            _check(st, p, ctx, args[1], setter(st, s["args"][0], _level_of(args[1]), pctx), "element of " + show(s), True)
+            _check(st, p, ctx, args[1], setter(st, con_args(s)[0], _level_of(args[1]), pctx), "element of " + show(s), True)
         elif name == MAP:
-            _check(st, p, ctx, args[0], setter(st, s["args"][0], _level_of(args[0]), pctx), "map key", True)
-            _check(st, p, ctx, args[1], setter(st, s["args"][1], _level_of(args[1]), pctx), "map value", True)
+            _check(st, p, ctx, args[0], setter(st, con_args(s)[0], _level_of(args[0]), pctx), "map key", True)
+            _check(st, p, ctx, args[1], setter(st, con_args(s)[1], _level_of(args[1]), pctx), "map value", True)
         else:
             _pred_error(st, p, ctx, show(s) + " does not support item assignment")
     elif k == "sized":
@@ -2061,18 +2063,18 @@ def _dispatch(st, s, p, ctx):
         # values args[1])
         if len(args) >= 3 and (name == "dict" or name == MAP):
             # (dict(d) for a d not known then: args[2] is the copy, a record)
-            _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
+            _check(st, p, ctx, con_args(s)[0], args[0], "key of the dict given", True)
             if is_rdict(s):
                 for f in rdict_fields(s):
                     l = resolve_label(f["label"])
                     if l["kind"] == "tlit":
                         dict_field(st, args[2], l["name"], _level_of(args[1]), pctx, f["type"])
-            view_add(st, args[1], s["args"][1], pctx)
+            view_add(st, args[1], con_args(s)[1], pctx)
         elif name == "dict" or name == MAP:
-            _check(st, p, ctx, s["args"][0], args[0], "key of the dict given", True)
-            _check(st, p, ctx, s["args"][1], args[1], "value of the dict given", True)
+            _check(st, p, ctx, con_args(s)[0], args[0], "key of the dict given", True)
+            _check(st, p, ctx, con_args(s)[1], args[1], "value of the dict given", True)
         elif name in ["list", "set", "vtuple", "tuple"]:
-            elems = s["args"] if name == "tuple" else [s["args"][0]]
+            elems = con_args(s) if name == "tuple" else [con_args(s)[0]]
             for el in elems:
                 kv = new_var(st, "type", _level_of(args[0]))
                 vv = new_var(st, "type", _level_of(args[1]))
@@ -2087,7 +2089,7 @@ def _dispatch(st, s, p, ctx):
         if name in ["list", "dict", "set", REPEATED, MAP]:
             _pred_error(st, p, ctx, show(s) + " is not hashable: it can't be a dict key or a set element")
         elif name in ["tuple", "vtuple"]:
-            for x in s["args"]:
+            for x in con_args(s):
                 add_pred(st, pred("hashable", x, [], pctx), ctx)
         elif name == "trec" or name == "trow":
             # (the fields of a struct, and of what its row variable turns
@@ -2101,13 +2103,13 @@ def _dispatch(st, s, p, ctx):
     elif k == "contains":
         if name == "list" or name == "set" or name == "vtuple" or name == "dict":
             # (an int is looked for among T | None, or floats, as well)
-            _check(st, p, ctx, args[0], s["args"][0], None, True)
+            _check(st, p, ctx, args[0], con_args(s)[0], None, True)
         elif name == "str":
             _check(st, p, ctx, args[0], con("str"), None, False)
         elif name == "range":
             _check(st, p, ctx, args[0], con("int"), None, False)
         elif name == MAP:
-            _check(st, p, ctx, args[0], s["args"][0], "map key", True)
+            _check(st, p, ctx, args[0], con_args(s)[0], "map key", True)
         elif name == REPEATED:
             _pred_error(st, p, ctx, "'in' does not work on " + show(s) + " (use list(...) first)")
         elif name != "tuple" and name != "bytes":
@@ -2390,7 +2392,7 @@ def solve_binop(st, p, ctx):
                 attach(st, r, p)
                 return
             if is_con(r, "tuple"):
-                _result(st, p, con("tuple", l["args"] + r["args"], pctx), ctx)
+                _result(st, p, con("tuple", con_args(l) + r["args"], pctx), ctx)
                 return
             if is_con(r, "vtuple"):
                 _result(st, p, con("vtuple", [T_ANY], pctx), ctx)
@@ -2782,7 +2784,8 @@ def row_get(st, s, name, ctx, level):
         if have:
             msg += "; it has " + ", ".join(["'" + h + "'" for h in have])
         if j >= 0:
-            msg += " and whatever '" + (items[j]["name"] or "?") + "' stands for"
+            rv = items[j]
+            msg += " and whatever '" + ((rv["name"] if rv["kind"] == "tvar" else None) or "?") + "' stands for"
         notes = []
         o = origin_of(s)
         if type(o) != "NoneType" and not _same_place(o, ctx):
