@@ -922,16 +922,22 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   walk_expr); it flows to the Any now. And without contagious None,
   `type(x) == "NoneType"` now says what `x == None` says: an x of
   unknown type (a parameter, an entry of one) may be None, so the test
-  narrows it (tests/types/none_type_test.rey). With it typecheck/'s 862
-  None tests can be written as type() tests and still check with
-  --starlarkcompat; written so, typecheck/main.rey goes from 4,155
-  errors to 2,909 in raisin's dialect, but 26 remain with
-  --starlarkcompat (narrowings that `!= None` gives and the type test
-  doesn't yet: a variable reused as a loop's after a .get, entries of a
-  list's elements), so that rewrite waits for them.
-- What remains: typecheck/* (4,155 in raisin's dialect, once the
-  crash is fixed). serve, as last counted (at none.rey's step), 125,
-  all its own (serve.rey 115, grpc.rey 9, main.rey 1).
+  narrows it (tests/types/none_type_test.rey).
+- Two more, for typecheck/'s own None tests written as type() tests
+  (each still a commit of its own, before that rewrite): a loop's
+  elements are maybe None only when the loop's own body tests the loop
+  variable, not when the variable is tested elsewhere (`m =
+  msgs.get(n)`, then `for m in msgs.values():`,
+  tests/types/narrow_type_loop.rey); and without contagious None, a
+  variable tested only against "NoneType" is as one compared with None,
+  no longer declared T | None from the start (which made a record
+  entry's starting None its type, tests/types/none_type_local.rey).
+  With them typecheck/'s tests for None, on 758 lines, are type()
+  tests: typecheck/main.rey goes from 4,155 errors to 2,899 in raisin's
+  dialect, and stays at 0 with --starlarkcompat.
+- What remains: typecheck/* (2,899 in raisin's dialect). serve, as
+  last counted (at none.rey's step), 125, all its own (serve.rey 115,
+  grpc.rey 9, main.rey 1).
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):

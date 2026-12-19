@@ -22,56 +22,56 @@ NONNEG = fact(lo = 0)
 
 def nonzero(f):
     """Does fact f rule out 0?"""
-    if f == None:
+    if type(f) == "NoneType":
         return False
     if f["nz"]:
         return True
     lo, hi = f["lo"], f["hi"]
-    if lo != None and (lo > 0 or (lo == 0 and f["los"])):
+    if type(lo) != "NoneType" and (lo > 0 or (lo == 0 and f["los"])):
         return True
-    if hi != None and (hi < 0 or (hi == 0 and f["his"])):
+    if type(hi) != "NoneType" and (hi < 0 or (hi == 0 and f["his"])):
         return True
     return False
 
 def _some(f):
     """f, or None if it tells nothing."""
-    if f == None or (f["lo"] == None and f["hi"] == None and not f["nz"]):
+    if type(f) == "NoneType" or (type(f["lo"]) == "NoneType" and type(f["hi"]) == "NoneType" and not f["nz"]):
         return None
     return f
 
 def as_int(f):
     """f for an int: a strict bound is the next int (d > 0 is d >= 1)."""
-    if f == None:
+    if type(f) == "NoneType":
         return None
     f = dict(f)
-    if f["lo"] != None and f["los"] and type(f["lo"]) == "int":
+    if type(f["lo"]) != "NoneType" and f["los"] and type(f["lo"]) == "int":
         f["lo"] = f["lo"] + 1
         f["los"] = False
-    if f["hi"] != None and f["his"] and type(f["hi"]) == "int":
+    if type(f["hi"]) != "NoneType" and f["his"] and type(f["hi"]) == "int":
         f["hi"] = f["hi"] - 1
         f["his"] = False
     return f
 
 def _tighter_lo(x, xs, y, ys):
-    if x == None:
+    if type(x) == "NoneType":
         return y, ys
-    if y == None or x > y:
+    if type(y) == "NoneType" or x > y:
         return x, xs
     if y > x:
         return y, ys
     return x, xs or ys
 
 def _tighter_hi(x, xs, y, ys):
-    if x == None:
+    if type(x) == "NoneType":
         return y, ys
-    if y == None or x < y:
+    if type(y) == "NoneType" or x < y:
         return x, xs
     if y < x:
         return y, ys
     return x, xs or ys
 
 def _looser_lo(x, xs, y, ys):
-    if x == None or y == None:
+    if type(x) == "NoneType" or type(y) == "NoneType":
         return None, False
     if x < y:
         return x, xs
@@ -80,7 +80,7 @@ def _looser_lo(x, xs, y, ys):
     return x, xs and ys
 
 def _looser_hi(x, xs, y, ys):
-    if x == None or y == None:
+    if type(x) == "NoneType" or type(y) == "NoneType":
         return None, False
     if x > y:
         return x, xs
@@ -90,9 +90,9 @@ def _looser_hi(x, xs, y, ys):
 
 def meet(a, b):
     """What holds when both a and b do."""
-    if a == None:
+    if type(a) == "NoneType":
         return b
-    if b == None:
+    if type(b) == "NoneType":
         return a
     lo, los = _tighter_lo(a["lo"], a["los"], b["lo"], b["los"])
     hi, his = _tighter_hi(a["hi"], a["his"], b["hi"], b["his"])
@@ -100,7 +100,7 @@ def meet(a, b):
 
 def join(a, b):
     """What holds when one of a and b does (the end of an if's branches)."""
-    if a == None or b == None:
+    if type(a) == "NoneType" or type(b) == "NoneType":
         return None
     nz = nonzero(a) and nonzero(b)
     lo, los = _looser_lo(a["lo"], a["los"], b["lo"], b["los"])
@@ -108,65 +108,65 @@ def join(a, b):
     return _some(fact(lo, los, hi, his, nz))
 
 def neg(a):
-    if a == None:
+    if type(a) == "NoneType":
         return None
-    return fact(-a["hi"] if a["hi"] != None else None, a["his"], -a["lo"] if a["lo"] != None else None, a["los"], a["nz"])
+    return fact(-a["hi"] if type(a["hi"]) != "NoneType" else None, a["his"], -a["lo"] if type(a["lo"]) != "NoneType" else None, a["los"], a["nz"])
 
 def add(a, b):
-    if a == None or b == None:
+    if type(a) == "NoneType" or type(b) == "NoneType":
         return None
-    lo = a["lo"] + b["lo"] if a["lo"] != None and b["lo"] != None else None
-    hi = a["hi"] + b["hi"] if a["hi"] != None and b["hi"] != None else None
+    lo = a["lo"] + b["lo"] if type(a["lo"]) != "NoneType" and type(b["lo"]) != "NoneType" else None
+    hi = a["hi"] + b["hi"] if type(a["hi"]) != "NoneType" and type(b["hi"]) != "NoneType" else None
     return _some(fact(lo, a["los"] or b["los"], hi, a["his"] or b["his"]))
 
 def sub(a, b):
     return add(a, neg(b))
 
 def _exact(f):
-    return f != None and f["lo"] != None and f["lo"] == f["hi"] and not f["los"] and not f["his"]
+    return type(f) != "NoneType" and type(f["lo"]) != "NoneType" and f["lo"] == f["hi"] and not f["los"] and not f["his"]
 
 def _big(f):
     """Is |x| >= 1 for each x of fact f (a product with it can't underflow
     to 0)?"""
-    return f != None and ((f["lo"] != None and f["lo"] >= 1) or (f["hi"] != None and f["hi"] <= -1))
+    return type(f) != "NoneType" and ((type(f["lo"]) != "NoneType" and f["lo"] >= 1) or (type(f["hi"]) != "NoneType" and f["hi"] <= -1))
 
 def mul(a, b, ints = False):
     """The fact of a * b (ints: both are ints, whose product of nonzero
     factors is nonzero; a float product of tiny factors may be 0)."""
-    if a == None or b == None:
+    if type(a) == "NoneType" or type(b) == "NoneType":
         return None
-    if _exact(a) and _exact(b) and a["lo"] != None and b["lo"] != None:
+    if _exact(a) and _exact(b) and type(a["lo"]) != "NoneType" and type(b["lo"]) != "NoneType":
         return point(a["lo"] * b["lo"])
     nz = (nonzero(a) and nonzero(b)) and (ints or _big(a) or _big(b))
     lo, los = None, False
-    if a["lo"] != None and b["lo"] != None and a["lo"] >= 0 and b["lo"] >= 0:
+    if type(a["lo"]) != "NoneType" and type(b["lo"]) != "NoneType" and a["lo"] >= 0 and b["lo"] >= 0:
         lo, los = a["lo"] * b["lo"], False
-    elif a["hi"] != None and b["hi"] != None and a["hi"] <= 0 and b["hi"] <= 0:
+    elif type(a["hi"]) != "NoneType" and type(b["hi"]) != "NoneType" and a["hi"] <= 0 and b["hi"] <= 0:
         lo, los = a["hi"] * b["hi"], False
     if lo == 0 and nz:
         los = True
     return _some(fact(lo, los, None, False, nz))
 
 def abs_(a):
-    if a == None:
+    if type(a) == "NoneType":
         return fact(lo = 0)
-    if a["lo"] != None and a["lo"] >= 0:
+    if type(a["lo"]) != "NoneType" and a["lo"] >= 0:
         return a
-    if a["hi"] != None and a["hi"] <= 0:
+    if type(a["hi"]) != "NoneType" and a["hi"] <= 0:
         return neg(a)
     return fact(0, nonzero(a))
 
 def max_(a, b):
     """max(a, b) is at least each one's lower bound."""
     nz = nonzero(a) and nonzero(b)
-    lo, los = _tighter_lo(a["lo"] if a != None else None, a["los"] if a != None else False, b["lo"] if b != None else None, b["los"] if b != None else False)
-    hi, his = _looser_hi(a["hi"] if a != None else None, a["his"] if a != None else False, b["hi"] if b != None else None, b["his"] if b != None else False)
+    lo, los = _tighter_lo(a["lo"] if type(a) != "NoneType" else None, a["los"] if type(a) != "NoneType" else False, b["lo"] if type(b) != "NoneType" else None, b["los"] if type(b) != "NoneType" else False)
+    hi, his = _looser_hi(a["hi"] if type(a) != "NoneType" else None, a["his"] if type(a) != "NoneType" else False, b["hi"] if type(b) != "NoneType" else None, b["his"] if type(b) != "NoneType" else False)
     return _some(fact(lo, los, hi, his, nz))
 
 def min_(a, b):
     nz = nonzero(a) and nonzero(b)
-    lo, los = _looser_lo(a["lo"] if a != None else None, a["los"] if a != None else False, b["lo"] if b != None else None, b["los"] if b != None else False)
-    hi, his = _tighter_hi(a["hi"] if a != None else None, a["his"] if a != None else False, b["hi"] if b != None else None, b["his"] if b != None else False)
+    lo, los = _looser_lo(a["lo"] if type(a) != "NoneType" else None, a["los"] if type(a) != "NoneType" else False, b["lo"] if type(b) != "NoneType" else None, b["los"] if type(b) != "NoneType" else False)
+    hi, his = _tighter_hi(a["hi"] if type(a) != "NoneType" else None, a["his"] if type(a) != "NoneType" else False, b["hi"] if type(b) != "NoneType" else None, b["his"] if type(b) != "NoneType" else False)
     return _some(fact(lo, los, hi, his, nz))
 
 FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
@@ -174,17 +174,17 @@ FLIP = {"<": ">", ">": "<", "<=": ">=", ">=": "<=", "==": "==", "!=": "!="}
 def compared(op, c):
     """What `x op y` tells about x, where c is y's fact: (when it holds,
     when it doesn't)."""
-    if c == None:
+    if type(c) == "NoneType":
         return None, None
     lo, los, hi, his = c["lo"], c["los"], c["hi"], c["his"]
     if op == ">":
-        return (fact(lo, True) if lo != None else None), (fact(hi = hi, his = his) if hi != None else None)
+        return (fact(lo, True) if type(lo) != "NoneType" else None), (fact(hi = hi, his = his) if type(hi) != "NoneType" else None)
     if op == ">=":
-        return (fact(lo, los) if lo != None else None), (fact(hi = hi, his = True) if hi != None else None)
+        return (fact(lo, los) if type(lo) != "NoneType" else None), (fact(hi = hi, his = True) if type(hi) != "NoneType" else None)
     if op == "<":
-        return (fact(hi = hi, his = True) if hi != None else None), (fact(lo, los) if lo != None else None)
+        return (fact(hi = hi, his = True) if type(hi) != "NoneType" else None), (fact(lo, los) if type(lo) != "NoneType" else None)
     if op == "<=":
-        return (fact(hi = hi, his = his) if hi != None else None), (fact(lo, True) if lo != None else None)
+        return (fact(hi = hi, his = his) if type(hi) != "NoneType" else None), (fact(lo, True) if type(lo) != "NoneType" else None)
     zero = _exact(c) and c["lo"] == 0
     if op == "==":
         return dict(c), (NONZERO if zero else None)
@@ -203,14 +203,14 @@ def key(e, builtin_len):
         return "#" + e["id"]
     if k == "dot":
         x = key(e["x"], builtin_len)
-        if x == None or x.startswith("#len("):
+        if type(x) == "NoneType" or x.startswith("#len("):
             return None
         return x + "." + e["name"]
     if k == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] == "len" and builtin_len and len(e["args"]) == 1:
         a = e["args"][0]
-        if a["name"] == None and a["star"] == "":
+        if type(a["name"]) == "NoneType" and a["star"] == "":
             x = key(a["value"], builtin_len)
-            if x != None and not x.startswith("#len("):
+            if type(x) != "NoneType" and not x.startswith("#len("):
                 return "#len(" + x[1:] + ")"
     return None
 

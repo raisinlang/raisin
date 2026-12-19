@@ -60,10 +60,10 @@ MAX_SHOWN = 100  # diagnostics printed for one program
 def _excerpt(st, file, pos):
     """The source line at pos with a caret under the column, or []."""
     src = st["sources"].get(file)
-    if src == None:
+    if type(src) == "NoneType":
         return []
     lines = st["lines"].get(file)
-    if lines == None:
+    if type(lines) == "NoneType":
         lines = src.replace("\r\n", "\n").replace("\r", "\n").split("\n")
         st["lines"][file] = lines
     line, col = pos
@@ -81,7 +81,7 @@ def format_errors(st, main, items = None):
     """The diagnostics (items: the errors and warnings), sorted by position
     (those of the main file first)."""
     out = []
-    if items == None:
+    if type(items) == "NoneType":
         items = st["errors"] + st.get("warnings", [])
     errors = sorted(items, key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
     for i, e in enumerate(errors):
@@ -99,8 +99,8 @@ def format_errors(st, main, items = None):
     return out
 
 def _child_namer(nm):
-    c = new_namer(True, nm["contagious"] if nm != None else False)
-    if nm != None:
+    c = new_namer(True, nm["contagious"] if type(nm) != "NoneType" else False)
+    if type(nm) != "NoneType":
         c["names"] = dict(nm["names"])
         c["used"] = dict(nm["used"])
         c["n"] = dict(nm["n"])
@@ -110,7 +110,7 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
     for name in scope["order"]:
         b = scope["vars"][name]
         k = b["kind"]
-        if b.get("loaded", False) or (skip_params and b.get("param", False)) or (only != None and name != only):
+        if b.get("loaded", False) or (skip_params and b.get("param", False)) or (type(only) != "NoneType" and name != only):
             continue
         if k == "var" and b.get("scheme", False):
             # a lambda's generalized type (infer.rey, _assign_lambda)
@@ -134,7 +134,7 @@ def _render_def(b, indent, parent, out):
     line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm, b.get("nz")) + ") -> " + show(t["ret"], nm)
     nm["closed"] = True
     inner = []
-    if b["locals"] != None:
+    if type(b["locals"]) != "NoneType":
         _render_scope(b["locals"], indent + "    ", nm, inner, True)
     out.append(line + (":" if inner else ""))
     out.extend(inner)
@@ -158,7 +158,7 @@ def render_types(mod, warnings = []):
 def render_one(mod, name):
     """The declaration of the top-level name alone ("" if there is none)."""
     b = mod["scope"]["vars"].get(name)
-    if b != None and b["kind"] == "var" and not b.get("loaded", False):
+    if type(b) != "NoneType" and b["kind"] == "var" and not b.get("loaded", False):
         # a variable: what is still unknown in its type is shown as type
         # parameters, as for a def ("[T](x: T) -> T" for an identity lambda)
         nm = new_namer(True, mod.get("contagious", False))
@@ -175,12 +175,12 @@ def render_one(mod, name):
 def _queried(st, mod, name):
     """The type a completion asks about: of the top-level variable `name`,
     or (None) of the argument of the probe call (infer.rey)."""
-    if name == None:
+    if type(name) == "NoneType":
         t = st.get("probe")
     else:
         b = mod["scope"]["vars"].get(name)
-        t = b["type"] if b != None and b["kind"] == "var" else None
-    return resolve(t) if t != None else None
+        t = b["type"] if type(b) != "NoneType" and b["kind"] == "var" else None
+    return resolve(t) if type(t) != "NoneType" else None
 
 def parameters(st, mod, name):
     """The parameters that a call of a value of the queried type can name
@@ -190,11 +190,11 @@ def parameters(st, mod, name):
     starlark-go). Of a proto message's descriptor, its fields (keyword
     parameters), with the types they hold."""
     t = _queried(st, mod, name)
-    if t != None and t["k"] == "con" and t["name"] == TYPE and pb_kind(st["pb"], resolve(t["args"][0])) == "msg":
+    if type(t) != "NoneType" and t["k"] == "con" and t["name"] == TYPE and pb_kind(st["pb"], resolve(t["args"][0])) == "msg":
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
         return [f["name"] + "\t" + show(pb_field_type(st["pb"], f), nm) + "\tkw" for f in st["pb"]["msgs"][resolve(t["args"][0])["name"]]["fields"]]
-    if t == None or t["k"] != "fn":
+    if type(t) == "NoneType" or t["k"] != "fn":
         return []
     role = (t.get("at") or {}).get("role") or ""
     named = role.startswith("definition of") or role == "declared here" or role == "a lambda"
@@ -202,7 +202,7 @@ def parameters(st, mod, name):
     nm["all"] = True
     out = []
     for p in t["params"]:
-        if p["star"] == "" and p["name"] != None and (named or p["kw"]):
+        if p["star"] == "" and type(p["name"]) != "NoneType" and (named or p["kw"]):
             out.append(p["name"] + "\t" + show(p["type"], nm) + ("\tkw" if p["kw"] else ""))
     return out
 
@@ -211,7 +211,7 @@ def attributes(st, mod, name):
     (for completion in the REPL): "field\ttype" for each field of a
     struct, "method\ttype" for each method of a builtin type."""
     t = _queried(st, mod, name)
-    if t == None:
+    if type(t) == "NoneType":
         return []
     if t["k"] == "con" and t["name"] == "opt":
         t = resolve(t["args"][0])
@@ -228,16 +228,16 @@ def attributes(st, mod, name):
     ms = pb_members(st["pb"], t)
     if t["k"] == "con" and t["name"] == REPEATED:
         ms = [("append", fn([param("x", t["args"][0])], con("None")))]  # (its only method)
-    if ms != None:
+    if type(ms) != "NoneType":
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
         return [n + "\t" + show(mt, nm) for n, mt in ms]
     tyname = None
-    if t["k"] == "lab" or (t["k"] == "var" and t["lit"] != None):
+    if t["k"] == "lab" or (t["k"] == "var" and type(t["lit"]) != "NoneType"):
         tyname = "str"
     elif t["k"] == "con":
         tyname = t["name"]
-    if tyname == None:
+    if type(tyname) == "NoneType":
         return out
     for m in sorted(st["methods"].get(tyname, {})):
         # the method's type for this receiver (a list[int]'s append takes an int)
@@ -384,11 +384,11 @@ def main():
     st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any)
     if mod.get("skipped", False):
         return  # (--reactive_only, and the program has no reactive variables: not checked)
-    if attrs != None or params != None or probe != None or listing:
+    if type(attrs) != "NoneType" or type(params) != "NoneType" or type(probe) != "NoneType" or listing:
         # for completion: answered whatever type errors there are
-        if params != None or probe == "--params-probe":
+        if type(params) != "NoneType" or probe == "--params-probe":
             lines = parameters(st, mod, params)
-        elif attrs != None or probe != None:
+        elif type(attrs) != "NoneType" or type(probe) != "NoneType":
             lines = attributes(st, mod, attrs)
         else:
             lines = names(st, mod)
@@ -400,7 +400,7 @@ def main():
             print(render_types(mod, [])[:-1])
         n = len(st["errors"])
         fail("typecheck: " + str(n) + " type error" + ("" if n == 1 else "s") + " in " + path)
-    if only != None:
+    if type(only) != "NoneType":
         print(render_one(mod, only))
         return
     # warnings (no errors): printed; with the types (--print, the .reyt

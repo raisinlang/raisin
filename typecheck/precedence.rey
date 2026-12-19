@@ -151,7 +151,7 @@ def _operand(e, side, x, cx):
         # one way to read it (a ?? not b, not not x, a * -b)
         return
     g = _group(x)
-    if g == None:  # (a prefix - + ~: as tight as can be, but it is spaced)
+    if type(g) == "NoneType":  # (a prefix - + ~: as tight as can be, but it is spaced)
         _spacing(e, side, x, cx)
         return
     pg = GROUP[e["op"]] if e["kind"] == "binop" else NOT_GROUP
@@ -195,7 +195,7 @@ def _what(g):
 def _cps(cx, line):
     """The code points of source line `line` (columns count them)."""
     cps = cx["cps"].get(line)
-    if cps == None:
+    if type(cps) == "NoneType":
         cps = list(cx["lines"][line - 1].codepoints()) if line <= len(cx["lines"]) else []
         cx["cps"][line] = cps
     return cps
