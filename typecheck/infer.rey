@@ -192,7 +192,7 @@ def check_module(st, path, from_ctx = None):
     for at, msg in resolve_fields(stmts, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType"):
         report(st, {"file": path, "pos": at, "role": None}, msg)
     reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
-    if type(from_ctx) == "NoneType" and st.get("reactive_only") and not reactive:
+    if type(from_ctx) == "NoneType" and st["reactive_only"] and not reactive:
         # (main.rey's --reactive_only: a program without reactive
         # variables isn't checked)
         mod = {"path": path, "state": "done", "scope": None, "contagious": False, "skipped": True}
@@ -206,7 +206,7 @@ def check_module(st, path, from_ctx = None):
         # (nones.rey: a def reading a global that may be unassigned fails)
         top, nested = unbound_module(stmts, _node_key(mod))
         mod["unbound"] = top
-        st.setdefault("unbound", {}).update(nested)
+        st["unbound"].update(nested)
     scope = new_scope(st["builtins"], 0, mod)
     mod["scope"] = scope
 
@@ -267,13 +267,13 @@ def check_module(st, path, from_ctx = None):
     finish_scope(st, scope)
     if type(st["pb"]) != "NoneType":
         _grpc_outputs(st, fc, scope)
-    if type(st.get("forms")) != "NoneType":
+    if type(st["forms"]) != "NoneType":
         _form_outputs(st, scope, stmts, path)
     default_pending(st, -1)
     fam_check(st)
     if st["contagious"]:
         _check_nonzero_calls(st)
-    for v in st.get("optional_fields", []):
+    for v in st["optional_fields"]:
         # (a field of an implicit relation read only before ??, of a type
         # nothing told: anything, or None; not "None" alone)
         if resolve(v)["kind"] == "tvar":
@@ -508,7 +508,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if type(info["reactive"]) != "NoneType" and info["reactive"].get("relation", False):
             t = _fresh(st, fc)
             optional = info["reactive"].get("optional", [])
-            if name in (st.get("forms") or {}):
+            if name in (st["forms"] or {}):
                 optional = []  # (the forms say its members' fields: _form_inputs)
             if st["contagious"] and optional:
                 # an implicit relation's members need only have the fields
@@ -516,13 +516,13 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 # _needed): the others are T | None
                 at = _ctx(fc, pos, "a field that a member may lack (read only before ??)")
                 vs = [_fresh(st, fc) for f in optional]
-                st.setdefault("optional_fields", []).extend(vs)
+                st["optional_fields"].extend(vs)
                 t = rec(row([field(lit(f), mk_opt(vs[i]), at) for i, f in enumerate(optional)] + [new_var(st, "row", fc["scope"]["level"])]), at)
             _declare(scope, name, {"kind": "relation", "type": t, "pos": pos})
             _reactive_data(st, fc, t, pos, "a member of " + name)
             if st["contagious"]:
                 # (the fields a member must have aren't None: _pin_committed)
-                st.setdefault("needed_fields", []).append((t, info["reactive"].get("needed", [])))
+                st["needed_fields"].append((t, info["reactive"].get("needed", [])))
             continue
         if len(info["defs"]) == 1 and not info["assigned"] and type(info["reactive"]) == "NoneType":
             b = {
@@ -556,7 +556,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 field(lit("errors"), con("list", [con("str", [], at)], at), at),
             ]), at)
             _declare(scope, name, {"kind": "var", "type": mk_opt(t), "pos": pos, "declared": True})
-            st.setdefault("reactive_vars", {})[name] = True
+            st["reactive_vars"][name] = True
             continue
         d = ann_vars.get(name)
         lam = _let_lambda(info)
@@ -603,7 +603,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             vb["scheme"] = scheme
         _declare(scope, name, vb)
         if type(info["reactive"]) != "NoneType":
-            st.setdefault("reactive_vars", {})[name] = True  # (_check_new)
+            st["reactive_vars"][name] = True  # (_check_new)
             _reactive_data(st, fc, t, pos, name)
     for kind, anns in [("variable", ann_vars), ("function", ann_defs)]:
         for name, d in anns.items():
@@ -618,7 +618,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                             (" (did you mean '" + h + "'?)" if h else ""))
     if where == "" and type(st["pb"]) != "NoneType":
         _grpc_inputs(st, fc, scope)
-    if where == "" and type(st.get("forms")) != "NoneType":
+    if where == "" and type(st["forms"]) != "NoneType":
         _form_inputs(st, scope, stmts, mod["path"])
 
 def _reactive_data(st, fc, t, pos, where):
@@ -915,7 +915,7 @@ def _node_key(mod):
 def _outer_unbound(st, mod, node):
     """The names around def or lambda node that may be unassigned when it
     runs (nones.unbound_module, unbound_def)."""
-    u = st.setdefault("unbound", {})
+    u = st["unbound"]
     got = u.get(_node_key(mod)(node))
     if type(got) != "NoneType":
         return got
@@ -1034,7 +1034,7 @@ def infer_def(st, b):
     b["low"] = b["index"]
     gstart = len(st["group"])
     st["stack"].append(b)
-    outer_passes = st.get("passes", [])
+    outer_passes = st["passes"]
     st["passes"] = []  # (this def's values passed on where None is fine: _settle_opt_flows, with its group)
 
     ann_vars, ann_defs = {}, {}
@@ -1599,7 +1599,7 @@ def _fams_with(st, fc, kinds):
     kinds (a run may have more than one: compiler/parser.rey's syntax
     trees, typecheck/types.rey's type terms)."""
     out = []
-    for fid, f in st.get("fams", {}).items():
+    for fid, f in st["fams"].items():
         if not fid.endswith(" " + fc["mod"]["path"]) and len([k for k in kinds if k not in f["kinds"]]) == 0:
             out.append(fid)
     return out
@@ -2424,7 +2424,7 @@ def _fallible(st):
     updates turn every error into a None (the runtime's catch_all); in any
     other program it fails, as in Starlark: only an error about a None is
     caught, and that None was in the types already."""
-    return st["contagious"] and (st.get("reactive_program", False) or st["repl"])
+    return st["contagious"] and (st["reactive_program"] or st["repl"])
 
 def _fails(st, fc, why = ""):
     """With contagious None: the def (or lambda) being inferred may fail (a
@@ -2736,7 +2736,7 @@ def _infer_assign(st, fc, s):
     if op == "=":
         b = fc["scope"]["vars"].get(lhs["id"]) if lhs["kind"] == "name" else None
         w = _item_want(st, fc, lhs, s["rhs"])
-        if type(b) != "NoneType" and b["kind"] == "var" and b.get("declared", False) and not (b.get("tested", False) and st.get("lax_any", False)):
+        if type(b) != "NoneType" and b["kind"] == "var" and b.get("declared", False) and not (b.get("tested", False) and st["lax_any"]):
             # (--lax_any: a variable whose type is asked is an Any that may
             # be None, as it is told apart from None: what it is assigned
             # isn't checked against an Any that isn't)
@@ -2806,7 +2806,7 @@ def _widened(st, fc, pos):
 def _record_dicts(st):
     """Is a dict indexed by strings written out a record (_as_record)?
     Without contagious None, and with it under --lax_any (experimental)."""
-    return not st["contagious"] or st.get("lax_any", False)
+    return not st["contagious"] or st["lax_any"]
 
 def _as_record(st, fc, ct, ctx):
     """ct, indexed by a string key written out: if its type isn't known
@@ -3127,7 +3127,7 @@ def _infer_on_relation(st, fc, s, b):
     if type(b) == "NoneType" or b["kind"] != "relation":
         return
     if st["contagious"]:
-        st.setdefault("committed", []).append(t)  # (_pin_committed)
+        st["committed"].append(t)  # (_pin_committed)
     flow_report(st, t, full, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
     seen = [it for it in items if resolve_label(it["label"])["kind"] != "tlit" or not label_name(it["label"]).startswith("%")]
     flow_report(st, rec(row(seen), at), b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -3168,7 +3168,7 @@ def _check_new(st, fc, s):
                 heads.append((u["id"], u["pos"]))
     for t, tpos in heads:
         b = _find(fc["scope"], t)
-        if type(b) == "NoneType" or (b["kind"] != "relation" and not (b["kind"] == "var" and st.get("reactive_vars", {}).get(t, False))) or \
+        if type(b) == "NoneType" or (b["kind"] != "relation" and not (b["kind"] == "var" and st["reactive_vars"].get(t, False))) or \
            (t + "_id") in ids:
             continue
         tt = resolve(lookup(st, fc, {"kind": "name", "id": t, "pos": tpos}))
@@ -3277,7 +3277,7 @@ def _infer_reactive(st, fc, s):
         # yet is None: kept)
         if (type(s.get("on")) == "NoneType" or not s["value"].get("block", False)) and type(s.get("spread")) == "NoneType":
             t = _committed(st, s["value"], t)
-        st.setdefault("committed", []).append(t)  # (_pin_committed)
+        st["committed"].append(t)  # (_pin_committed)
     if type(own) != "NoneType":
         # (a None as its value is "no event": it keeps its value)
         flow_report(st, t, mk_opt(own), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -3316,9 +3316,9 @@ def _pin_committed(st, fc):
     input gives: no function in it, any_of). Anything else that nothing
     told the type of is shown as `Any | None` (types.rey)."""
     ctx = _ctx(fc, (0, 0))
-    for t in st.get("committed", []):
+    for t in st["committed"]:
         _pin(st, t, ctx, 0)
-    for t, needed in st.get("needed_fields", []):
+    for t, needed in st["needed_fields"]:
         h = resolve(t)
         if h["kind"] != "trec":
             continue
@@ -3685,7 +3685,7 @@ def _merge_structs(st, fc, a, b, e):
     each that only one has, optional: reading a field that a struct lacks
     is an error, which in a reactive program gives None. None if that
     isn't the case."""
-    if not st.get("reactive_program", False):
+    if not st["reactive_program"]:
         return None
     rb = resolve(b)
     opt = is_con(rb, "opt")  # (b may be None: so may the result)
@@ -4486,7 +4486,7 @@ def infer_call(st, fc, e):
         # turns out to be a string (decided where x's def is generalized:
         # default_pending, which may make it a number first)
         r = _fresh(st, fc)
-        st["nconv"] = st.get("nconv", 0) + 1
+        st["nconv"] = st["nconv"] + 1
         st["later_conv"].append({"x": args[0]["type"], "t": t, "r": r, "ctx": _ctx(fc, pos, "conversion of what may be a string"), "n": st["nconv"]})
         return r
     if maybe or fails or pb_fails:
@@ -5751,8 +5751,8 @@ def _form_fields(st):
     """The fields of the members that bin/raisinserve gives a name the
     forms post to, if it is an implicit relation (for field templates)."""
     out = {}
-    extra = server_fields(st.get("forms") or {})
-    for name, t in (st.get("forms") or {}).items():
+    extra = server_fields(st["forms"] or {})
+    for name, t in (st["forms"] or {}).items():
         out[name] = ["id"] + [f for f, _, _ in t["fields"]] + [f for f, _ in extra[name]]
     return out
 

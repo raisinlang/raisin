@@ -64,6 +64,61 @@ load(
 load("../compiler/spell.rey", "nearest")
 load("proto.rey", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
 
+# ---------------------------------------------------------------- state
+
+def new_state(contagious = False, lax_any = False, host = "", reactive_only = False, pool = None, widen = {}, repl = False, read = None, has_start = None):
+    """The checker's state for one run, with every entry it has
+    (main.rey makes one for each check; tests/types_test.rey one for its
+    unit tests): read(path) gives a file's text, has_start(path) whether a
+    .reytx file is there."""
+    return {
+        "lax_any": lax_any,
+        "host": host,
+        "reactive_only": reactive_only,
+        "pb": pool,
+        "forms": None,
+        "widen": dict(widen),
+        "repl": repl,
+        "contagious": contagious,
+        "next": 0,
+        "errors": [],
+        "warnings": [],
+        "later": [],
+        "seen": {},
+        "pending": [],
+        "later_conv": [],
+        "nz_calls": [],
+        "nz_defs": [],
+        "nz_values": [],
+        "nconv": 0,
+        "methods": {},
+        "owners": {},
+        "modules": {},
+        "sources": {},
+        "lines": {},
+        "stack": [],
+        "group": [],
+        "passes": [],
+        "outer": None,
+        "fams": {},
+        "unbound": {},
+        "committed": [],
+        "optional_fields": [],
+        "needed_fields": [],
+        "reactive_vars": {},
+        "reactive_program": False,
+        "probe": None,
+        "read": read if type(read) != "NoneType" else _no_file,
+        "has_start": has_start if type(has_start) != "NoneType" else _no_start,
+        "builtins": None,
+    }
+
+def _no_file(path):
+    fail("typecheck: no file to read: " + path)
+
+def _no_start(path):
+    return False
+
 # ---------------------------------------------------------------- diagnostics
 
 def report(st, ctx, msg, notes = []):
@@ -80,7 +135,7 @@ def warn(st, ctx, msg, notes = []):
     if key in st["seen"]:
         return
     st["seen"][key] = True
-    st.setdefault("warnings", []).append({"file": ctx["file"], "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": True})
+    st["warnings"].append({"file": ctx["file"], "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": True})
 
 def note_at(origin, msg):
     return {"file": origin["file"], "pos": origin["pos"], "msg": msg}
@@ -116,7 +171,7 @@ def _show_failed(t, nm):
 def describe_failure(st, ctx, actual, expected, err, flowing):
     """The message and notes for a failure to make `actual` and `expected`
     the same type (flowing: to use actual where expected is wanted)."""
-    nm = new_namer(False, st.get("contagious", False))
+    nm = new_namer(False, st["contagious"])
     a = _show_failed(actual, nm)
     e = _show_failed(expected, nm)
     role = ctx.get("role") or "type mismatch"
@@ -439,11 +494,11 @@ def _parts(t, deep, out):
 def maybe_any(st, t):
     """With contagious None: is t (resolved) an Any that may be None (not
     the Any of `x ?? y`: types.rey, ANY_SOME)?"""
-    if not st.get("contagious", False) or not is_con(t, "Any") or is_some_any(t):
+    if not st["contagious"] or not is_con(t, "Any") or is_some_any(t):
         return False
     # (--lax_any: only an Any that a None was lost into may be None; one the
     # checker made where it can't say the type isn't)
-    return not st.get("lax_any", False) or t.get("none", False)
+    return not st["lax_any"] or t.get("none", False)
 
 def _solve_watch(st, p):
     parts = []
@@ -1166,7 +1221,7 @@ def _flow(st, actual, expected, ctx):
             k["lit"] = e["lit"]
             return bind(st, e, con("opt", [k], ctx), ctx)
         return failure(actual, expected, "the value may be None (it is Any: nothing is known about it, None included)")
-    if is_some_any(e) and st.get("contagious", False) and (is_con(a, "opt") or is_con(a, "None")):
+    if is_some_any(e) and st["contagious"] and (is_con(a, "opt") or is_con(a, "None")):
         # (an Any of a .reytx file, with contagious None: not None)
         return failure(actual, expected, "the value may be None")
     if is_con(e, "Any"):
@@ -1187,7 +1242,7 @@ def _flow(st, actual, expected, ctx):
             # not; once known, it must fit. Still not known when its def
             # is generalized, it is a T | None (_settle_opt_flows)
             attach(st, a, {"kind": "flows", "subj": a, "args": [e], "op": None, "ctx": ctx, "pass": True})
-            st.setdefault("passes", []).append(a)
+            st["passes"].append(a)
             return None
         return flow(st, a, e["args"][0], ctx)
     if is_con(a, "opt"):
@@ -1215,7 +1270,7 @@ def _flow(st, actual, expected, ctx):
         return None
     if a["kind"] == "trec" and e["kind"] == "trec":
         return unify_rows(st, a["row"], e["row"], ctx, True)
-    if e["kind"] == "trec" and pb_kind(st.get("pb"), a) == "msg":
+    if e["kind"] == "trec" and pb_kind(st["pb"], a) == "msg":
         # a message is read like a struct of its fields
         return unify_rows(st, pb_rec(st["pb"], a)["row"], e["row"], ctx, True)
     if _literal_widens(st, a, e, ctx):
@@ -1238,7 +1293,7 @@ def _any_inside(st, a, e):
     e's are of a type that isn't optional? Or a, a function, a result that
     may be None where e's isn't, or e a parameter that may be given None
     where a's can't be? (Unification would take an Any for anything.)"""
-    if not st.get("contagious", False):
+    if not st["contagious"]:
         return False
     if a["kind"] == "tfn" and e["kind"] == "tfn":
         ra = resolve(a["ret"])
@@ -1256,7 +1311,7 @@ def _any_inside(st, a, e):
     if a["name"] not in ["list", "dict", "set"] or len(a["args"]) != len(e["args"]):
         return False
     for i in range(len(a["args"])):
-        if i == 1 and len(a["args"]) == 3 and st.get("lax_any", False):
+        if i == 1 and len(a["args"]) == 3 and st["lax_any"]:
             # (--lax_any: dicts used as records: their entries are checked
             # one by one, as their rows unify; the values view, what a
             # record's stores made it, isn't all that a record passed may
@@ -1279,7 +1334,7 @@ def _literal_widens(st, a, e, ctx):
     from the start when the module is checked again (a fresh list may
     hold what it is to hold), and the use is taken to be right until
     then."""
-    if not st.get("contagious") or "widen" not in st:
+    if not st["contagious"]:
         return False
     for name, i in [("list", 0), ("dict", 1)]:
         if is_con(a, name) and is_con(e, name) and len(a["args"]) > i and len(e["args"]) > i:
@@ -1425,7 +1480,7 @@ def add_pred(st, p, ctx):
         else:
             attach(st, s, p)
         return
-    outer = st.get("outer")
+    outer = st["outer"]
     if type(outer) == "NoneType":
         # (the outermost constraint being solved: where a NotNone that it
         # leads to, a bound of a def's type parameter, is reported)
@@ -1464,7 +1519,7 @@ def _not_none(st, s, p, ctx):
     it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
     if p.get("inst"):
         # (a def's bound: reported where the def is used, not inside it)
-        ctx = st.get("outer") or ctx
+        ctx = st["outer"] or ctx
     else:
         ctx = p["ctx"]
     role = p["ctx"].get("role")
@@ -1483,7 +1538,7 @@ def _none_free(st, s, p, ctx):
     if is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s):
         it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
         if p.get("inst"):
-            ctx = st.get("outer") or ctx
+            ctx = st["outer"] or ctx
         else:
             ctx = p["ctx"]
         role = p["ctx"].get("role")
@@ -1561,7 +1616,7 @@ def _data(st, s, p, ctx):
                 msg = (via + " may hold " + where + ", which" if type(via) != "NoneType" and where != "it" else
                        (via if type(via) != "NoneType" else where))
                 errors = st["errors"]
-                st["errors"] = st.setdefault("later", [])
+                st["errors"] = st["later"]
                 _pred_error(st, p, ctx, msg + " is Any, which may be anything, a function too (nothing is known " +
                                         "about it): " + _why_data(p) + "; give it a type (a .reytx annotation: Data, for any data), or make " +
                                         "it from values that are data")
@@ -1704,15 +1759,13 @@ def dispatch(st, s, p, ctx):
 def kinds_on(st):
     """Are families made (with contagious None, not under --lax_any: that
     mode passes code as it is, where a node is a dict)?"""
-    return st.get("contagious", False) and not st.get("lax_any", False)
+    return st["contagious"] and not st["lax_any"]
 
 def kinds_known(st):
     """Is there a family (whose nodes a test of a kind may be about)?"""
-    return len(st.get("fams", {})) > 0
+    return len(st["fams"]) > 0
 
 def _fams(st):
-    if "fams" not in st:
-        st["fams"] = {}
     return st["fams"]
 
 def fam_shared(st, fid):
@@ -1943,7 +1996,7 @@ def _dispatch(st, s, p, ctx):
             else:
                 unify(st, args[out], T_ANY, pctx)
         return
-    if name == "opt" and k in ["among", "ordered"] and st.get("contagious"):
+    if name == "opt" and k in ["among", "ordered"] and st["contagious"]:
         # contagious None: checked on what the value is otherwise
         inner = head(st, con_args(s)[0])
         q = dict(p)
@@ -1954,7 +2007,7 @@ def _dispatch(st, s, p, ctx):
             dispatch(st, inner, q, ctx)
         return
     if name == "opt" and k != "among":
-        if st.get("contagious") and k in ["getitem", "sliceable", "sized", "contains", "hasattr", "hashable", "updates"]:
+        if st["contagious"] and k in ["getitem", "sliceable", "sized", "contains", "hasattr", "hashable", "updates"]:
             # contagious None: on None, the operation gives None; else it is
             # checked on what the value is otherwise
             inner = head(st, con_args(s)[0])
@@ -1973,7 +2026,7 @@ def _dispatch(st, s, p, ctx):
             else:
                 dispatch(st, inner, q, ctx)
             return
-        advice = "give a value that isn't None (x ?? default)" if st.get("contagious") else "test it against None first"
+        advice = "give a value that isn't None (x ?? default)" if st["contagious"] else "test it against None first"
         _pred_error(st, p, ctx, "the value may be None (it is " + show(s) + "): " + advice)
         return
     if k == "iter":
@@ -2132,10 +2185,10 @@ def _dispatch(st, s, p, ctx):
         t = attr_type(st, s, p["op"], pctx, _level_of(args[0]))
         _check(st, p, ctx, args[0], t, None, False)
     elif k == "setattr":
-        f = pb_field(st["pb"], s, p["op"]) if pb_kind(st.get("pb"), s) == "msg" else None
+        f = pb_field(st["pb"], s, p["op"]) if pb_kind(st["pb"], s) == "msg" else None
         if type(f) != "NoneType":
             _check(st, p, ctx, args[0], mk_opt(setter(st, pb_field_type(st["pb"], f), _level_of(args[0]), pctx)), "assignment to ." + p["op"] + " of " + name, True)
-        elif pb_kind(st.get("pb"), s) == "msg":
+        elif pb_kind(st["pb"], s) == "msg":
             _pred_error(st, p, ctx, name + " has no ." + p["op"] + " field" + pb_hint(p["op"], [x["name"] for x in st["pb"]["msgs"][name]["fields"]]))
         elif name == "trec":
             _pred_error(st, p, ctx, "cannot assign to field '" + p["op"] + "' of " + show(s) + ": structs are immutable (make a new one: s + struct(" + p["op"] + " = ...))")
@@ -2283,7 +2336,7 @@ def solve_binop(st, p, ctx):
         if not decided:
             # (with contagious None, a right operand that may be None is
             # checked on what it is otherwise)
-            rr = _without_none(r) if st.get("contagious") else r
+            rr = _without_none(r) if st["contagious"] else r
             if rr["kind"] != "tvar" and op not in FEASIBLE.get(rr["name"] if rr["kind"] == "tcon" else rr["kind"], ["%"]):
                 # nothing has this operator with such a right operand
                 _binop_error(st, p, ctx, l, r)
@@ -2312,7 +2365,7 @@ def solve_binop(st, p, ctx):
         _binop_error(st, p, ctx, l, r)
         return
     ln = l["name"]
-    if (ln == "opt" or is_con(r, "opt")) and st.get("contagious"):
+    if (ln == "opt" or is_con(r, "opt")) and st["contagious"]:
         # contagious None: the result may be None; the operation is checked
         # on what the operands are otherwise
         # (the operands are taken after the result is bound, without their
@@ -2500,7 +2553,7 @@ def _conv_entry(st, t):
     type variable t, or None."""
     if t["kind"] != "tvar":
         return None
-    for e in st.get("later_conv", []):
+    for e in st["later_conv"]:
         r = resolve(e["r"])
         if r["kind"] == "tvar" and r["id"] == t["id"]:
             return e
@@ -2689,12 +2742,12 @@ def attr_type(st, t, name, ctx, level):
             # (a module's member that isn't a function, math.pi: data)
             return any_of([] if name in s.get("plain", []) else s["of"], at = ctx)
         if n == "opt":
-            if st.get("contagious"):
+            if st["contagious"]:
                 # contagious None: None.name is None
                 return mk_opt(attr_type(st, s["args"][0], name, ctx, level))
             report(st, ctx, "the value may be None (it is " + show(s) + "): test it against None before using ." + name)
             return T_ANY
-        if type(st.get("pb")) != "NoneType":
+        if type(st["pb"]) != "NoneType":
             t2 = _pb_attr(st, s, name, ctx, level)
             if type(t2) != "NoneType":
                 return t2
@@ -2758,7 +2811,7 @@ def setter(st, t, level, ctx):
         return v
     if n == MAP:
         return con("dict", [setter(st, r["args"][0], level, ctx), setter(st, r["args"][1], level, ctx)])
-    k = pb_kind(st.get("pb"), r)
+    k = pb_kind(st["pb"], r)
     if k == "enum":
         return _among(st, ["int", "str", n], level, ctx)
     if k == "msg":
@@ -2852,7 +2905,7 @@ def _settle_opt_flows(st, t, level):
     vars = []
     _def_vars(resolve(t), level, {}, vars)
     left = []
-    for v in st.get("passes", []):
+    for v in st["passes"]:
         if type(v["ref"]) != "NoneType":
             continue
         if v["level"] != GENERIC and v["level"] > level:

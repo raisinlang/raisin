@@ -52,7 +52,7 @@ load("../template/template.rey", "form_types")
 load("builtins.rey", "load_builtins")
 load("infer.rey", "check_module", "new_scope")
 load("proto.rey", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
-load("unify.rey", "method_type")
+load("unify.rey", "method_type", "new_state")
 load("types.rey", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
 
 MAX_SHOWN = 100  # diagnostics printed for one program
@@ -81,9 +81,8 @@ def format_errors(st, main, items = None):
     """The diagnostics (items: the errors and warnings), sorted by position
     (those of the main file first)."""
     out = []
-    if type(items) == "NoneType":
-        items = st["errors"] + st.get("warnings", [])
-    errors = sorted(items, key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
+    shown = st["errors"] + st["warnings"] if type(items) == "NoneType" else items
+    errors = sorted(shown, key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
     for i, e in enumerate(errors):
         if i == MAX_SHOWN:
             out.append("(" + str(len(errors) - i) + " more not shown)")
@@ -176,7 +175,7 @@ def _queried(st, mod, name):
     """The type a completion asks about: of the top-level variable `name`,
     or (None) of the argument of the probe call (infer.rey)."""
     if type(name) == "NoneType":
-        t = st.get("probe")
+        t = st["probe"]
     else:
         b = mod["scope"]["vars"].get(name)
         t = b["type"] if type(b) != "NoneType" and b["kind"] == "var" else None
@@ -277,34 +276,7 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     return st, mod
 
 def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", lax_any = False):
-    st = {
-        "lax_any": lax_any,
-        "host": host,
-        "reactive_only": reactive_only,
-        "pb": pool,
-        "forms": None,
-        "widen": dict(widen),
-        "repl": repl,
-        "contagious": contagious,
-        "next": 0,
-        "errors": [],
-        "seen": {},
-        "pending": [],
-        "later_conv": [],
-        "nz_calls": [],
-        "nz_values": [],
-        "nz_defs": [],
-        "methods": {},
-        "owners": {},
-        "modules": {},
-        "sources": {},
-        "lines": {},
-        "stack": [],
-        "group": [],
-        "read": read_file,
-        "has_start": lambda p: all_starts or p in starts,
-        "builtins": None,
-    }
+    st = new_state(contagious, lax_any, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
     builtins = new_scope(None, 0, None)
     for name, (kind, t) in load_builtins(st).items():
         builtins["vars"][name] = {"kind": "builtin" if kind == "def" else "var", "type": t, "name": name, "pos": (0, 0)}
@@ -320,7 +292,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
     if not st["errors"]:
         # (a reactive variable's value that may hold a function, being Any:
         # unify.rey's _data, once there is no other error to blame)
-        st["errors"] = st.get("later", [])
+        st["errors"] = st["later"]
     return st, mod
 
 def main():
@@ -405,7 +377,7 @@ def main():
         return
     # warnings (no errors): printed; with the types (--print, the .reyt
     # file), as comments after their header
-    warnings = format_errors(st, path, st.get("warnings", []))
+    warnings = format_errors(st, path, st["warnings"])
     if warnings and not printing:
         print("\n".join(warnings))
     text = render_types(mod, ["# " + l if l else "#" for l in warnings])

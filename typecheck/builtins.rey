@@ -197,7 +197,7 @@ def load_builtins(st):
         else:
             out[d["name"]] = ("var", to_type(new_scope(st, file, {}, GENERIC), d["type"]))
     modules = dict(MODULES)
-    host = HOSTS.get(st.get("host", ""))
+    host = HOSTS.get(st["host"])
     if type(host) != "NoneType":
         text, mods = host
         file = "<builtins:" + st["host"] + ">"
@@ -223,7 +223,7 @@ def load_builtins(st):
             ms[d["name"]] = _scheme(st, d, "<builtins:" + tyname + ">")
             owners.setdefault(d["name"], []).append(tyname)
         methods[tyname] = ms
-    if type(st.get("pb")) != "NoneType":
+    if type(st["pb"]) != "NoneType":
         # with a descriptor set, the proto module's values are typed
         # (proto.rey); its members are methods of proto.Module, which
         # owns no method names (so x.file is no proto member for an x of
