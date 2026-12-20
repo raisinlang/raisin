@@ -143,18 +143,26 @@ def mul(a, b, ints = False):
         lo, los = a["lo"] * b["lo"], False
     elif type(a["hi"]) != "NoneType" and type(b["hi"]) != "NoneType" and a["hi"] <= 0 and b["hi"] <= 0:
         lo, los = a["hi"] * b["hi"], False
-    if lo == 0 and nz:
+    if type(lo) != "NoneType" and lo == 0 and nz:
         los = True
     return _some(fact(lo, los, None, False, nz))
 
 def abs_(a):
     if type(a) == "NoneType":
         return fact(lo = 0)
-    if type(a["lo"]) != "NoneType" and a["lo"] >= 0:
+    if _at_least(a["lo"], 0):
         return a
-    if type(a["hi"]) != "NoneType" and a["hi"] <= 0:
+    if _at_most(a["hi"], 0):
         return neg(a)
     return fact(0, nonzero(a))
+
+def _at_least(bound, n):
+    """Is bound (a fact's lo, or None) at least n?"""
+    return type(bound) != "NoneType" and bound >= n
+
+def _at_most(bound, n):
+    """Is bound (a fact's hi, or None) at most n?"""
+    return type(bound) != "NoneType" and bound <= n
 
 def max_(a, b):
     """max(a, b) is at least each one's lower bound."""
@@ -237,6 +245,18 @@ MUTATING = {n: True for n in ["append", "clear", "extend", "insert", "pop", "rem
 # the kinds of type terms (types.rey's node())
 TYPE_KINDS = ("tvar", "tcon", "tfn", "trec", "trow", "tf", "tlit", "tlab")
 
+def _is(a, want):
+    """Is a, any value (a part of an AST, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _among(a, names):
+    """Is a, any value, a string among names?"""
+    return type(a) == "string" and a in names
+
+def _kind_is(x, want):
+    """Is x, any value, a node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
 def may_mutate(x):
     """Can running x (a node, or a list of them) change a list's or dict's
     length: does it call a method that mutates its receiver, or a function
@@ -250,20 +270,20 @@ def may_mutate(x):
     if type(x) != "dict":
         return False
     k = x.get("kind")
-    if k == "def" or k == "lambda":
+    if _is(k, "def") or _is(k, "lambda"):
         return False
-    if k == "call":
+    if _is(k, "call"):
         f = x["fn"]
-        if f["kind"] == "dot" and f["name"] in MUTATING:
+        if _kind_is(f, "dot") and _among(f["name"], MUTATING):
             return True
-        if f["kind"] == "name" and f["id"] not in PURE:
+        if _kind_is(f, "name") and not _among(f["id"], PURE):
             return True
-        if f["kind"] != "name" and f["kind"] != "dot":
+        if not _kind_is(f, "name") and not _kind_is(f, "dot"):
             return True
     for v in x.values():
         # (nodes, and the parts of them that aren't, as a call's arguments;
         # not types, whose kinds are TYPE_KINDS)
-        if (type(v) == "dict" and v.get("kind") not in TYPE_KINDS) or type(v) == "list":
+        if (type(v) == "dict" and not _among(v.get("kind"), TYPE_KINDS)) or type(v) == "list":
             if may_mutate(v):
                 return True
     return False
