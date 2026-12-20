@@ -131,20 +131,26 @@ def _group(e):
         return NOT_GROUP
     return None
 
+def _op(e):
+    """The operator of e, a binop or unop node."""
+    if e["kind"] not in ("binop", "unop"):
+        fail("not an operator: " + e["kind"])
+    return e["op"]
+
 def _readings(e, side, x):
     """The expression as it parses, and the other way to read it."""
     if e["kind"] == "unop":  # not (a X b), or (not a) X b
-        return "not (a " + x["op"] + " b)", "(not a) " + x["op"] + " b"
+        return "not (a " + _op(x) + " b)", "(not a) " + _op(x) + " b"
     if x["kind"] == "unop":  # (not a) P b, or not (a P b)
-        return "(not a) " + e["op"] + " b", "not (a " + e["op"] + " b)"
+        return "(not a) " + _op(e) + " b", "not (a " + _op(e) + " b)"
     if side == "left":
-        return "(a " + x["op"] + " b) " + e["op"] + " c", "a " + x["op"] + " (b " + e["op"] + " c)"
-    return "a " + e["op"] + " (b " + x["op"] + " c)", "(a " + e["op"] + " b) " + x["op"] + " c"
+        return "(a " + _op(x) + " b) " + _op(e) + " c", "a " + _op(x) + " (b " + _op(e) + " c)"
+    return "a " + _op(e) + " (b " + _op(x) + " c)", "(a " + _op(e) + " b) " + _op(x) + " c"
 
 def _operand(e, side, x, cx):
     """Is operand x of operator e (on its "left" or "right") allowed
     there? If not, the error goes on cx["out"]."""
-    if x.get("paren", False) or x["kind"] not in ("binop", "unop"):
+    if x["kind"] not in ("binop", "unop") or x.get("paren", False):
         return
     if x["kind"] == "unop" and (side == "right" or e["kind"] == "unop"):
         # a prefix operator right after another operator: there is only
@@ -159,15 +165,15 @@ def _operand(e, side, x, cx):
         _spacing(e, side, x, cx)
         return
     first, second = (x, e) if side == "left" else (e, x)  # (in source order)
-    ops = "`" + first["op"] + "` and `" + second["op"] + "`"
+    ops = "`" + _op(first) + "` and `" + _op(second) + "`"
     if g == pg:
         why = ops + " don't group: " + _what(pg)
     else:
         why = ops + " have no precedence relative to each other"
     parsed, other = _readings(e, side, x)
     better = ""
-    if e["kind"] == "unop" and x["op"] in NEGATED:
-        better = " (or write a " + NEGATED[x["op"]] + " b)"
+    if e["kind"] == "unop" and _op(x) in NEGATED:
+        better = " (or write a " + NEGATED[_op(x)] + " b)"
     cx["out"].append((x["pos"], "operator precedence: " + why + ": add parentheses, as in " +
                                 parsed + " (how it parses) or " + other + better))
 
@@ -227,20 +233,20 @@ def _blanks(cx, e):
     cps = _cps(cx, line)
     i = col - 1
     if e["kind"] == "unop":
-        return 0, _blanks_after(cps, i + len(e["op"]))
-    if e["op"] == "not in":  # (at its "in")
+        return 0, _blanks_after(cps, i + len(_op(e)))
+    if _op(e) == "not in":  # (at its "in")
         j = i
         for _ in range(i):
             if j < 1 or cps[j - 1] not in (" ", "\t"):
                 break
             j -= 1
         return _blanks_before(cps, j - 3), _blanks_after(cps, i + 2)
-    return _blanks_before(cps, i), _blanks_after(cps, i + len(e["op"]))
+    return _blanks_before(cps, i), _blanks_after(cps, i + len(_op(e)))
 
 def _shown(e, sp):
     if e["kind"] == "unop":
-        return e["op"] + " " * sp[1]
-    return " " * sp[0] + e["op"] + " " * sp[1]
+        return _op(e) + " " * sp[1]
+    return " " * sp[0] + _op(e) + " " * sp[1]
 
 def _wider(sp):
     """The more blanks of (before, after) (max, whose type says Any)."""
@@ -257,13 +263,13 @@ def _spacing(e, side, x, cx):
     wx = sx[1] if x["kind"] == "unop" else _wider(sx)
     if wx <= we:
         return
-    if x["kind"] == "binop" and e["kind"] == "binop" and GROUP[x["op"]] == GROUP[e["op"]]:
+    if x["kind"] == "binop" and e["kind"] == "binop" and GROUP[_op(x)] == GROUP[_op(e)]:
         # (x is on the left: a group that chains, chains from the left)
-        why = "`" + x["op"] + "` and `" + e["op"] + "` group from the left"
-        fix = "the first `" + x["op"] + "` no more widely than the `" + e["op"] + "` after it"
+        why = "`" + _op(x) + "` and `" + _op(e) + "` group from the left"
+        fix = "the first `" + _op(x) + "` no more widely than the `" + _op(e) + "` after it"
     else:
-        why = "`" + x["op"] + "` binds more tightly than `" + e["op"] + "`"
-        fix = "`" + x["op"] + "` no more widely than `" + e["op"] + "`"
+        why = "`" + _op(x) + "` binds more tightly than `" + _op(e) + "`"
+        fix = "`" + _op(x) + "` no more widely than `" + _op(e) + "`"
     P = _shown(e, se)
     X = _shown(x, sx)
     if e["kind"] == "unop":  # not (a X b)

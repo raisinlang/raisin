@@ -88,7 +88,7 @@ def format_errors(st, main, items = None):
         if i == MAX_SHOWN:
             out.append("(" + str(len(errors) - i) + " more not shown)")
             break
-        kind = "warning" if e.get("warning", False) else "error"
+        kind = "warning" if e["warning"] else "error"
         out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": " + kind + ": " + e["msg"])
         out += _excerpt(st, e["file"], e["pos"])
         for n in e["notes"]:
@@ -128,6 +128,8 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
 def _render_def(b, indent, parent, out):
     nm = _child_namer(parent)
     t = resolve(b["type"])
+    if t["kind"] != "tfn":
+        fail("typecheck: a def whose type is a " + t["kind"])
     start = len(nm["order"])
     collect_generic(t, nm)
     tparams = show_tparams(nm, start)
@@ -190,13 +192,20 @@ def parameters(st, mod, name):
     starlark-go). Of a proto message's descriptor, its fields (keyword
     parameters), with the types they hold."""
     t = _queried(st, mod, name)
-    if type(t) != "NoneType" and t["kind"] == "tcon" and t["name"] == TYPE and pb_kind(st["pb"], resolve(t["args"][0])) == "msg":
+    pb = st["pb"]
+    if type(t) != "NoneType" and type(pb) != "NoneType" and t["kind"] == "tcon" and t["name"] == TYPE and _is_msg(pb, resolve(t["args"][0])):
+        msg = pb["msgs"].get(con_name(resolve(t["args"][0])))
+        if type(msg) == "NoneType":
+            return []
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
-        return [f["name"] + "\t" + show(pb_field_type(st["pb"], f), nm) + "\tkw" for f in st["pb"]["msgs"][con_name(resolve(t["args"][0]))]["fields"]]
+        return [f["name"] + "\t" + show(pb_field_type(pb, f), nm) + "\tkw" for f in msg["fields"]]
     if type(t) == "NoneType" or t["kind"] != "tfn":
         return []
-    role = (t.get("at") or {}).get("role") or ""
+    at = t["at"]
+    role = at["role"] if type(at) != "NoneType" else ""
+    if type(role) != "string":
+        role = ""
     named = role.startswith("definition of") or role == "declared here" or role == "a lambda"
     nm = new_namer(True, st["contagious"])
     nm["all"] = True
@@ -206,15 +215,19 @@ def parameters(st, mod, name):
             out.append(p["name"] + "\t" + show(p["type"], nm) + ("\tkw" if p["kw"] else ""))
     return out
 
+def _is_msg(pb, t):
+    """Is resolved type t a proto message's type (proto.rey)?"""
+    k = pb_kind(pb, t)
+    return type(k) != "NoneType" and k == "msg"
+
 def attributes(st, mod, name):
     """What can follow "." after a value of the type of the top-level name
     (for completion in the REPL): "field\ttype" for each field of a
     struct, "method\ttype" for each method of a builtin type."""
-    t = _queried(st, mod, name)
-    if type(t) == "NoneType":
+    q = _queried(st, mod, name)
+    if type(q) == "NoneType":
         return []
-    if t["kind"] == "tcon" and t["name"] == "opt":
-        t = resolve(t["args"][0])
+    t = resolve(q["args"][0]) if q["kind"] == "tcon" and q["name"] == "opt" else q
     out = []
     if t["kind"] == "trec":
         nm = new_namer(True, st["contagious"])  # (one for all the fields: unknown types get different names)
@@ -249,9 +262,13 @@ def attributes(st, mod, name):
 
 def names(st, mod):
     """The names an expression at the end of the module can use."""
-    out = list(mod["scope"]["order"])
-    for n in st["builtins"]["vars"]:
-        if n not in mod["scope"]["vars"]:
+    scope = mod["scope"]
+    builtins = st["builtins"]
+    if type(scope) == "NoneType" or type(builtins) == "NoneType":
+        fail("typecheck: names() before the module is checked")
+    out = list(scope["order"])
+    for n in builtins["vars"]:
+        if n not in scope["vars"]:
             out.append(n)
     return out
 
@@ -291,7 +308,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
             st["sources"][f] = src
         st["forms"], errors = form_types(files)
         for file, pos, msg in errors:
-            st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": []})
+            st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": [], "warning": False})
     mod = check_module(st, path)
     if not st["errors"]:
         # (a reactive variable's value that may hold a function, being Any:
@@ -305,7 +322,7 @@ def main():
     only = None
     attrs = None
     params = None
-    probe = None
+    probe = ""
     listing = False
     starts = {}
     all_starts = False
@@ -360,11 +377,11 @@ def main():
     st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any)
     if mod["skipped"]:
         return  # (--reactive_only, and the program has no reactive variables: not checked)
-    if type(attrs) != "NoneType" or type(params) != "NoneType" or type(probe) != "NoneType" or listing:
+    if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing:
         # for completion: answered whatever type errors there are
         if type(params) != "NoneType" or probe == "--params-probe":
             lines = parameters(st, mod, params)
-        elif type(attrs) != "NoneType" or type(probe) != "NoneType":
+        elif type(attrs) != "NoneType" or probe != "":
             lines = attributes(st, mod, attrs)
         else:
             lines = names(st, mod)

@@ -163,6 +163,8 @@ def def_binding(node, scope, cv, pos):
     b["locals"] = None
     b["nz"] = {}
     b["as_value"] = False
+    b["fails"] = False  # (may its call fail, and so give None: _fails)
+    b["fails_why"] = ""  # (why, if a reason is known)
     return b
 
 def _param_binding(t, pos):
@@ -284,6 +286,8 @@ def check_module(st, path, from_ctx = None):
     ann_vars, ann_defs, aliases = split_decls(cv, decls, "")
     cv["aliases"] = aliases
     for name, a in aliases.items():
+        if a["kind"] != "alias":
+            fail("split_decls put a " + a["kind"] + " among the aliases")
         # check each alias once, with its parameters standing for Any
         inner = child_scope(cv)
         for tp in a["tparams"]:
@@ -1103,6 +1107,7 @@ def infer_def(st, b):
     separate = not declared_ret and st["contagious"]
     outer_ret = new_var(st, "type", level) if separate else ret
     b["fails"] = False
+    b["fails_why"] = ""
     b["outer_ret"] = outer_ret if separate else None
     b["ret_none"] = None if declared_ret else False  # (without contagious None: some return gives a T | None)
     b["any_ret"] = "return " + _widen_key(fc, node["namepos"]) if any_ret else None
@@ -1110,7 +1115,8 @@ def infer_def(st, b):
         bad, nested = unbound_def(node, _outer_unbound(st, mod, node), _node_key(mod))
         st["unbound"].update(nested)
         if bad:
-            b["fails"] = "it may read '" + bad[0] + "' before it is assigned"
+            b["fails"] = True
+            b["fails_why"] = "it may read '" + bad[0] + "' before it is assigned"
         fc["setitems"] = safe_setitems(node)
     t = fn(params, outer_ret, at)
     b["type"] = t
@@ -1150,7 +1156,7 @@ def infer_def(st, b):
             # type the caller likes. It is Any
             unify(st, o, resolve(ret), at)
     elif b["fails"] and declared_ret and type(_strip_opt(ret)) == "NoneType" and not is_con(resolve(ret), "None") and not maybe_any(st, resolve(ret)):
-        why = "(" + b["fails"] + ")" if type(b["fails"]) == "string" else "on a None (a test, loop or unpacking of a value that may be None)"
+        why = "(" + b["fails_why"] + ")" if b["fails_why"] != "" else "on a None (a test, loop or unpacking of a value that may be None)"
         report(st, at, name + "() may fail " + why + ", " +
                        "and then gives None, but is declared to return " + show(ret))
     if b["ret_none"] and type(_strip_opt(ret)) == "NoneType" and not maybe_any(st, resolve(ret)):
@@ -1180,8 +1186,9 @@ def _recursive(st, b):
     if not _fallible(st) or b["state"] != "busy" or "index" not in b:
         return
     for d in st["stack"][b["index"]:]:
-        if d.get("fails") == False:
-            d["fails"] = "it is recursive, and a call may go too deep"
+        if not d["fails"]:
+            d["fails"] = True
+            d["fails_why"] = "it is recursive, and a call may go too deep"
             # (optional now: what the cycle computes from its results must
             # know, before they are joined with its other values)
             o = d.get("outer_ret")
@@ -1311,18 +1318,22 @@ def _narrowable_entry(st, fc, e):
     test narrows it as a variable's, until x, or x["kind"], is assigned; not
     until a call that might change x: as TypeScript's.)"""
     key = entry_path(e)
-    if type(key) == "NoneType" or key in fc["narrow"]:
+    if type(key) == "NoneType" or key in fc["narrow"] or e["kind"] != "index":
         return None, None
-    b = _find(fc["scope"], e["x"]["id"])
+    x = e["x"]
+    i = e["i"]
+    if x["kind"] != "name" or i["kind"] not in ("string", "int"):
+        return None, None  # (as entry_path: not reached)
+    b = _find(fc["scope"], x["id"])
     if type(b) == "NoneType" or b["kind"] != "var":
         return None, None
-    h = resolve(fc["narrow"].get(e["x"]["id"]) or b["type"])
-    if e["i"]["kind"] == "int":
+    h = resolve(fc["narrow"].get(x["id"]) or b["type"])
+    if i["kind"] == "int":
         # an element of a list (or tuple) by an index written out, x[0]
         if is_con(h, "list"):
             et = h["args"][0]
-        elif is_con(h, "tuple") and 0 <= e["i"]["val"] and e["i"]["val"] < len(h["args"]):
-            et = h["args"][e["i"]["val"]]
+        elif is_con(h, "tuple") and 0 <= i["val"] and i["val"] < len(h["args"]):
+            et = h["args"][i["val"]]
         else:
             return None, None
         t = _without_none(st, et)
@@ -1331,7 +1342,7 @@ def _narrowable_entry(st, fc, e):
         return None, None
     for it in rdict_fields(h):
         l = resolve_label(it["label"])
-        if l["kind"] == "tlit" and l["name"] == e["i"]["val"]:
+        if l["kind"] == "tlit" and l["name"] == i["val"]:
             t = _without_none(st, it["type"])
             return (key, t) if type(t) != "NoneType" else (None, None)
     return None, None
@@ -1763,7 +1774,7 @@ def _type_names(e):
     if e["kind"] == "string":
         return [e["val"]]
     if e["kind"] in ("tuple", "list") and e["elems"] and not [x for x in e["elems"] if x["kind"] != "string"]:
-        return [x["val"] for x in e["elems"]]
+        return [x["val"] for x in e["elems"] if x["kind"] == "string"]  # (all are)
     return None
 
 def _type_aliases(fc, lhs, rhs):
@@ -2519,8 +2530,10 @@ def _fails(st, fc, why = ""):
     statement fails on a None, ...), and so its call give None (infer_def).
     why: a reason, for the message where the def is declared not to return
     None."""
-    if st["contagious"] and type(fc["def"]) != "NoneType" and not fc["def"].get("fails", False):
-        fc["def"]["fails"] = why or True
+    d = fc["def"]
+    if st["contagious"] and type(d) != "NoneType" and not d["fails"]:
+        d["fails"] = True
+        d["fails_why"] = why
 
 def _maybe_fails(st, fc, t, pos, iterating = False):
     """t, the type of what a for statement iterates over (at pos): if it
@@ -2847,7 +2860,7 @@ def _infer_assign(st, fc, s):
     bop = op[:-1]
     ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
-    if _fallible(st) and _fallible_op(st, {"op": bop, "x": lhs, "y": s["rhs"]}, lt):
+    if _fallible(st) and _fallible_op(st, bop, lhs, s["rhs"], lt):
         res = mk_opt(res)  # (x //= y: as x // y)
     f = None
     if st["contagious"]:
@@ -4039,7 +4052,7 @@ def _infer_binop(st, fc, e):
         _check_divisor(st, fc, e["y"], b, op)
     # (a format written out: checked against the values, _percent_check)
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
-    if maybe or (_fallible(st) and (_fallible_op(st, e, a) or pct)):
+    if maybe or (_fallible(st) and (_fallible_op(st, e["op"], e["x"], e["y"], a) or pct)):
         return mk_opt(t)
     if st["contagious"] and op == "%" and _formats(e["x"]):
         # formatting with values that may have a None inside (in a tuple or
@@ -4211,17 +4224,17 @@ def _formats(x):
 
 COMPARISONS = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": True, "in": True, "not in": True}
 
-def _fallible_op(st, e, a):
-    """Can binary operation e (a: its left operand's type) fail on operands of the right types (and so,
+def _fallible_op(st, op, x, y, a):
+    """Can binary operation x op y (a: x's type) fail on operands of the right types (and so,
     with contagious None, give None)? Only `%` formatting with a format
     not written out (one that is is checked against its values). An
     arithmetic failure isn't a None in the type: / is IEEE 754's (x / 0 is
     an infinity or nan), // and % need a divisor that isn't 0 (nonzero
     facts: _check_divisor), and a shift by a negative or too large count
     fails at run time."""
-    if e["op"] != "%" or e["x"]["kind"] == "string":
+    if op != "%" or x["kind"] == "string":
         return False
-    if e["y"]["kind"] in ["int", "float"]:
+    if y["kind"] in ["int", "float"]:
         return False  # (by a number written out: taken to be a modulo)
     h = resolve(a)
     if is_con(h, "opt"):
@@ -4321,6 +4334,7 @@ def _infer_lambda(st, fc, e):
     lam = binding("anon", e["pos"])
     lam["name"] = "lambda"
     lam["fails"] = False
+    lam["fails_why"] = ""
     lam["nz"] = {}  # (as a def's: _check_nonzero_calls, its calls)
     lam["declared"] = None
     lfc["def"] = lam
@@ -4328,7 +4342,8 @@ def _infer_lambda(st, fc, e):
         bad, nested = unbound_lambda(e, _outer_unbound(st, fc["mod"], e), _node_key(fc["mod"]))
         st["unbound"].update(nested)
         if bad:
-            lam["fails"] = "it may read '" + bad[0] + "' before it is assigned"
+            lam["fails"] = True
+            lam["fails_why"] = "it may read '" + bad[0] + "' before it is assigned"
     params = []
     for name, star, has_default, kw, pnode in _node_params(e):
         t = _fresh(st, fc)
@@ -4574,7 +4589,7 @@ def infer_call(st, fc, e):
             maybe = True
     unknown = []
     callee = f["name"] if f["kind"] == "dot" else f["id"] if f["kind"] == "name" and _special(fc, f["id"]) else ""
-    if st["contagious"] and callee in LOOKS_INSIDE:
+    if st["contagious"] and type(callee) != "NoneType" and callee in LOOKS_INSIDE:
         # a None inside an argument it looks inside makes the result None;
         # the call is checked on what it is otherwise
         inside = LOOKS_INSIDE[callee]
@@ -4965,7 +4980,7 @@ def _widen_shape(st, h, args):
     for it (opt: the earlier calls didn't give it; demand: the function
     must take it all the same). Returns whether h is such a shape (then a
     parameter that a call leaves out becomes opt, in apply)."""
-    if not h.get("shape", False) or [p for p in h["params"] if p["star"] != ""] or [a for a in args if a["star"] != ""]:
+    if h["kind"] != "tfn" or not h.get("shape", False) or [p for p in h["params"] if p["star"] != ""] or [a for a in args if a["star"] != ""]:
         return False
     params = h["params"]
     npos = len([p for p in params if type(p["name"]) == "NoneType"])
@@ -5510,6 +5525,8 @@ def _sp_proto(st, fc, e, name):
     """The type of the call e of proto.<name>, or None to have it checked
     against the member's signature (MEMBERS in proto.rey)."""
     pool = st["pb"]
+    if type(pool) == "NoneType":
+        return None  # (no proto module without a descriptor set)
     args = e["args"]
     if PB_ARITY.get(name) != len(args) or len([a for a in args if type(a["name"]) != "NoneType" or a["star"] != ""]) > 0:
         return None
@@ -5629,17 +5646,18 @@ def _pb_check_value(st, fc, f, x, whole = True):
             for el in x["elems"]:
                 _pb_check_value(st, fc, f, el, False)
         return
-    v = _literal(x)
+    iv = _int_literal(x)
+    sv = _str_literal(x)
     en = pool["enums"].get(f["type_name"])
-    if type(en) != "NoneType" and type(v) != "NoneType":
-        if type(v) == "string" and v not in en["by_name"]:
-            report(st, _ctx(fc, pos), "invalid name " + repr(v) + " for enum " + en["full"] + pb_hint(v, en["values"]))
-        elif type(v) == "int" and v not in en["numbers"]:
-            report(st, _ctx(fc, pos), "invalid number " + str(v) + " for enum " + en["full"])
-    elif f["type"] in PB_RANGES and type(v) == "int":
+    if type(en) != "NoneType" and (type(iv) != "NoneType" or type(sv) != "NoneType"):
+        if type(sv) != "NoneType" and sv not in en["by_name"]:
+            report(st, _ctx(fc, pos), "invalid name " + repr(sv) + " for enum " + en["full"] + pb_hint(sv, en["values"]))
+        elif type(iv) != "NoneType" and iv not in en["numbers"]:
+            report(st, _ctx(fc, pos), "invalid number " + str(iv) + " for enum " + en["full"])
+    elif f["type"] in PB_RANGES and type(iv) != "NoneType":
         tname, lo, hi = PB_RANGES[f["type"]]
-        if v < lo or v > hi:
-            report(st, _ctx(fc, pos), str(v) + " is out of range for field ." + f["name"] + " (" + tname + ")")
+        if iv < lo or iv > hi:
+            report(st, _ctx(fc, pos), str(iv) + " is out of range for field ." + f["name"] + " (" + tname + ")")
     elif type(sub) != "NoneType" and not sub["map_entry"] and x["kind"] == "dict":
         _pb_check_dict(st, fc, sub, x)
 
@@ -5655,15 +5673,22 @@ def _pb_check_dict(st, fc, m, x):
         else:
             _pb_check_value(st, fc, f, val)
 
-def _literal(x):
-    """The int or string written out that expression x is, or None."""
+def _int_literal(x):
+    """The int written out that expression x is (-1 too), or None."""
     if type(x) == "NoneType":
         return None
     if x["kind"] == "unop" and x["op"] == "-" and x["x"]["kind"] == "int":
-        return -int(x["x"]["val"])  # (an AST's val is an int or a string)
-    if x["kind"] == "int" or x["kind"] == "string":
-        return x["val"]
+        return -int(x["x"]["val"])
+    if x["kind"] == "int":
+        return int(x["val"])
     return None
+
+def _str_literal(x):
+    """The string written out that expression x is, or None."""
+    if type(x) == "NoneType" or x["kind"] != "string":
+        return None
+    v = x["val"]
+    return v if type(v) == "string" else None
 
 def _pb_safe(st, g, t, x):
     """With contagious None: can't storing x, a value of type t, where one
@@ -5674,12 +5699,12 @@ def _pb_safe(st, g, t, x):
     r = resolve(g)
     a = resolve(t)
     k = pb_kind(st["pb"], r)
-    v = _literal(x)
+    iv = _int_literal(x)
     if is_con(a, "None") or (type(x) != "NoneType" and x["kind"] == "name" and x["id"] == "None"):
         return True
-    if type(v) != "NoneType":
-        if k == "enum" and type(v) == "int":
-            return v in st["pb"]["enums"][r["name"]]["numbers"]
+    if type(iv) != "NoneType" or type(_str_literal(x)) != "NoneType":
+        if k == "enum" and type(iv) != "NoneType":
+            return iv in st["pb"]["enums"][r["name"]]["numbers"]
         return True
     if a["kind"] != "tcon" or r["kind"] != "tcon":
         return False

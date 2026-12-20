@@ -136,7 +136,7 @@ def report(st, ctx, msg, notes = []):
     if key in st["seen"]:
         return
     st["seen"][key] = True
-    st["errors"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes})
+    st["errors"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": False})
 
 def warn(st, ctx, msg, notes = []):
     """A warning: printed with the errors, or alone (main.rey), but not
@@ -634,6 +634,7 @@ def _watch_fire(st, p, opt):
         if type(d) == "NoneType":
             fail("typecheck: a test's watch without its def")
         d["fails"] = True
+        d["fails_why"] = ""
 
 MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "sliceable": True, "hasattr": True, "hashable": True, "data": True, "notnone": True, "nonefree": True}
 
@@ -714,6 +715,8 @@ def soften(st, v, a, b, ctx):
     holds no record, so that it can't contain itself, _no_record.)"""
     if v["kind"] != "tvar":
         fail("typecheck: not a soft variable: a " + v["kind"])
+    if v.get("fam_entry", False) and resolve(v)["kind"] != "tvar" and not is_con(resolve(v), "Any") and (is_con(resolve(a), "Any") or is_con(resolve(b), "Any")):
+        return  # (an Any met: a node's entry keeps the type its nodes store, _any_to_soft)
     t = _none_or(a, b)
     if type(t) != "NoneType" and (v.get("fam_entry", False) or _no_record(t)):
         if type(v["ref"]) == "NoneType":
@@ -840,12 +843,15 @@ def _to_soft(st, a0, b0, ctx):
 def _any_to_soft(st, a0, b0, ctx):
     """If one of a0, b0 is Any and the other has a soft variable on its
     way (a dict's entry) that is something else, the entry is Any: a value
-    whose type isn't known is stored in it (or read from it as one)."""
+    whose type isn't known is stored in it (or read from it as one). Not
+    a family's entry: it is of the types its nodes store (an Any fits
+    any), since one Any (a walk over any value, a parameter given one)
+    would make it Any for every module of the run."""
     for x, y in [(a0, b0), (b0, a0)]:
         r = resolve(x)
         if is_con(r, "Any") and not made_from_nothing(r) and not is_data_any(r):  # (not Data, which is checked)
             sv = _last_soft(y)
-            if type(sv) != "NoneType" and not is_con(resolve(y), "Any"):
+            if type(sv) != "NoneType" and not is_con(resolve(y), "Any") and not sv.get("fam_entry", False):
                 soften(st, sv, x, y, ctx)
 
 def unify(st, a0, b0, ctx):
