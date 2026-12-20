@@ -33,7 +33,7 @@ load("../compiler/ext/component.rey", "expand_components")
 load("../compiler/resolve.rey", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
 load("../compiler/spell.rey", "nearest")
 load("facts.rey", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
-load("mutation.rey", "analyze_module")
+load("mutation.rey", "analyze_module", "receiver_key")
 load("nones.rey", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.rey", "check_stmts")
 load("proto.rey", "grpc_role", "grpc_struct", "GRPC_ROLES", "FIELD", "FILE", "MAP", "MODULE", "TYPE", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
@@ -286,7 +286,12 @@ def check_module(st, path, from_ctx = None):
         if s["kind"] == "load":
             for local, orig in s["names"]:
                 loaded[local] = (path_join(path, s["module"]), orig)
-    mut, errs = analyze_module(st, path, stmts, loaded, scope)
+    summaries = {}  # (of the modules it loads that have been analyzed)
+    for lpath, _ in loaded.values():
+        m = st["modules"].get(lpath)
+        if type(m) != "NoneType" and type(m.get("mutation")) != "NoneType":
+            summaries[lpath] = m["mutation"]
+    mut, errs = analyze_module(path, stmts, loaded, scope, st["receivers"], summaries)
     mod["mutation"] = mut
     for file, at, msg, notes in errs:
         report(st, {"file": file, "pos": at, "role": None}, msg, notes)
@@ -5075,7 +5080,8 @@ def _sp_getattr(st, fc, e):
     if len(args) < 2 or len(args) > 3 or len([a for a in args if type(a["name"]) != "NoneType" or a["star"] != ""]) > 0:
         return None
     xt = infer_expr(st, fc, args[0]["value"])
-    e["receiver"] = xt  # (what mutation.rey asks: may it be a bound method of a list's?)
+    # (what mutation.rey asks: may it be a bound method of a list's?)
+    st["receivers"][receiver_key(fc["mod"]["path"], e["pos"])] = xt
     nt = infer_expr(st, fc, args[1]["value"])
     npos = args[1]["value"]["pos"]
     rn = resolve(nt)

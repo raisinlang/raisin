@@ -104,6 +104,7 @@ def new_state(contagious = False, lax_any = False, host = "", reactive_only = Fa
         "outer": None,
         "fams": {},
         "unbound": {},
+        "receivers": {},
         "committed": [],
         "optional_fields": [],
         "needed_fields": [],
