@@ -1,0 +1,9 @@
+# option:starlarkcompat
+# A def annotated with a type parameter bounded by the types it names
+# (T: (int, str)), whose body asks of its parameters what each of those
+# types gives (x < y: ordered): the bound's names are what is checked
+# (typecheck/unify.rey, _rigid_pred).
+def less(x, y):
+    return x < y
+
+print(less(1, 2), less("a", "b"))

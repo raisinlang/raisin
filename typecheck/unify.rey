@@ -1713,7 +1713,7 @@ def _rigid_pred(st, v, p, ctx):
         if q["kind"] != p["kind"]:
             if not (q["kind"] == "among" and p["kind"] == "ordered"):
                 continue
-            if len([n for n in q["op"] if n not in ORDERED]) == 0:
+            if len([n for n in q["names"] if n not in ORDERED]) == 0:
                 return
             continue
         if p["kind"] == "among":

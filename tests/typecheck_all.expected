@@ -1098,6 +1098,7 @@ tests/serve/admin/shop.rey: ok
 tests/serve/forms/forms.rey: ok
 tests/serve/host_json.rey: ok
 tests/serve/txn/shop.rey: ok
+tests/types/among_bound.rey: ok
 tests/types/annotated.rey: ok
 tests/types/call_shapes.rey: ok
 tests/types/cast.rey: ok
