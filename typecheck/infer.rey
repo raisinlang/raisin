@@ -62,6 +62,7 @@ load(
     "any_of",
     "con",
     "con_args",
+    "con_name",
     "label_name",
     "field",
     "flatten",
@@ -165,6 +166,7 @@ def def_binding(node, scope, cv, pos):
     b["as_value"] = False
     b["fails"] = False  # (may its call fail, and so give None: _fails)
     b["fails_why"] = ""  # (why, if a reason is known)
+    b["assigned"] = None  # (the names its body assigns, once _own_param asks)
     return b
 
 def _param_binding(t, pos):
@@ -455,13 +457,12 @@ def _implicit_relations(stmts, scope, bound, order):
         if s["kind"] != "reactive" or not s.get("relation", False):
             continue
         uses = []
-        free_names(s.get("when"), {}, uses)
         free_names(s["value"], {}, uses)
         # only a name whose fields are read, and that isn't called
         called = {}
-        called_names([s.get("when"), s["value"]], called)
+        called_names([s["value"]], called)
         dotted = {}
-        dotted_names([s.get("when"), s["value"]], dotted)
+        dotted_names([s["value"]], dotted)
         for u in uses:
             n = u["id"]
             if called.get(n, False) or not dotted.get(n, False) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
@@ -469,7 +470,7 @@ def _implicit_relations(stmts, scope, bound, order):
             fields = {}
             for r in stmts:
                 if r["kind"] == "reactive" and r.get("relation", False):
-                    read_fields([r.get("when"), r["value"]], n, fields)
+                    read_fields([r["value"]], n, fields)
             members = implicit("members", u["pos"])
             members["optional"] = sorted([f for f, g in fields.items() if g])
             members["needed"] = sorted([f for f, g in fields.items() if not g])
@@ -488,7 +489,7 @@ def _implicit_transaction(stmts, scope, bound, order):
         if s["kind"] not in ("reactive", "expr", "assign"):
             continue
         uses = []
-        for part in [s.get("when"), s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+        for part in [s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
             free_names(part, {}, uses)
         uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
         if uses:
@@ -906,7 +907,13 @@ def _tuple_ret(st, rs, level):
 def _is_fail(s):
     """Is s a statement that never ends: a call of fail(), or of a def that
     never returns (_mark_noreturn)?"""
-    return s["kind"] == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name" and (s["x"]["fn"]["id"] == "fail" or s["x"].get("noreturn", False))
+    if s["kind"] != "expr":
+        return False
+    x = s["x"]
+    if x["kind"] != "call":
+        return False
+    f = x["fn"]
+    return f["kind"] == "name" and (f["id"] == "fail" or x.get("noreturn", False))
 
 def _mark_noreturn(st, mod, stmts):
     """The module's defs that never return, as fail() doesn't (an error
@@ -952,10 +959,12 @@ def _mark_calls(stmts, names, shadow):
     that call a def of names (not shadowed) noreturn."""
     for s in stmts:
         k = s["kind"]
-        if k == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name":
-            n = s["x"]["fn"]["id"]
-            if n in names and n not in shadow:
-                s["x"]["noreturn"] = True
+        if k == "expr":
+            x = s["x"]
+            if x["kind"] == "call":
+                f = x["fn"]
+                if f["kind"] == "name" and f["id"] in names and f["id"] not in shadow:
+                    x["noreturn"] = True
         elif k == "assign" and s["lhs"]["kind"] == "name":
             shadow[s["lhs"]["id"]] = True
         elif k == "if":
@@ -2189,20 +2198,27 @@ def _own_param(fc, name):
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
     d = fc["def"]
-    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"] or type(d["node"]) == "NoneType" or d["node"]["kind"] != "def" or type(d["locals"]) == "NoneType":
+    if type(d) == "NoneType":
+        return None
+    if d["kind"] != "def" or d["as_value"]:
+        return None
+    node = d["node"]
+    locs = d["locals"]
+    if type(node) == "NoneType" or node["kind"] != "def" or type(locs) == "NoneType":
         return None
     b = _find(fc["scope"], name)
-    own = d["locals"]["vars"].get(name)
+    own = locs["vars"].get(name)
     if type(b) == "NoneType" or type(own) == "NoneType" or not b["param"] or b["pos"] != own["pos"]:
         return None
-    for p in d["node"]["params"]:
+    for p in node["params"]:
         if p["name"] == name and p["star"] != "":
             return None
-    if "assigned" not in d:
-        names = {}
-        _assigned(d["node"]["body"], names)
-        d["assigned"] = names
-    if name in d["assigned"]:
+    assigned = d["assigned"]
+    if type(assigned) == "NoneType":
+        assigned = {}
+        _assigned(node["body"], assigned)
+        d["assigned"] = assigned
+    if name in assigned:
         return None
     return b
 
@@ -2248,20 +2264,25 @@ def _check_divisor(st, fc, y, yt, op):
 def _dotted(e):
     if e["kind"] == "name":
         return e["id"]
-    return _dotted(e["x"]) + "." + e["name"]
+    if e["kind"] == "dot":
+        return _dotted(e["x"]) + "." + e["name"]
+    return ""  # (it is given names and entries of them only)
 
 def _record_call(st, fc, e):
     """A call of a def by name (e): what is known of each argument it gets
     a value for, to check against the def's NonZero parameters once all
     are known (_check_nonzero_calls)."""
-    b = _find(fc["scope"], e["fn"]["id"])
+    f = e["fn"]
+    if f["kind"] != "name":
+        return  # (its caller tests that it is)
+    b = _find(fc["scope"], f["id"])
     if type(b) != "NoneType" and b["kind"] == "alias":
         b = b["to"]
     if type(b) == "NoneType" or b["kind"] != "def" or b["as_value"]:
         return
     params = _node_params(b["node"])
     positional = [p for p in params if p[1] == "" and not p[3]]
-    name = e["fn"]["id"]
+    name = f["id"]
     given = {}
     out = []
     i = 0
@@ -2685,28 +2706,32 @@ def _infer_stmt(st, fc, s):
         else:
             fc["narrow"] = _join_narrow(after_body, after_else)
     elif k == "for":
-        it = _not_none(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], "what for iterates over")
+        target = s["target"]
+        over = s["iter"]
+        body = s["body"]
+        it = _not_none(st, fc, infer_expr(st, fc, over), over["pos"], "what for iterates over")
         if _fallible(st) and is_con(resolve(it), "Any"):
             _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
-        tb = fc["scope"]["vars"].get(s["target"]["id"]) if s["target"]["kind"] == "name" else None
-        tested = {}
+        tb = fc["scope"]["vars"].get(target["id"]) if target["kind"] == "name" else None
         if type(tb) != "NoneType" and tb["kind"] == "var" and tb["tested"] and is_con(resolve(tb["type"]), "opt"):
-            _type_tested(s["body"], tested)
-        if s["target"]["kind"] == "name" and s["target"]["id"] in tested:
-            # (a loop variable told apart from None only, `for p in parts:
-            # if type(p) != "NoneType": ...`: the elements may be None, as
-            # with `p != None`; not only the variable. Not when it is the
-            # variable that is tested, elsewhere: `m = d.get(k)`, `if
-            # type(m) != "NoneType": ...`, then `for m in d.values():`)
-            elem = tb["type"]
-        add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
+            tested = {}
+            _type_tested(body, tested)
+            if target["kind"] == "name" and target["id"] in tested:
+                # (a loop variable told apart from None only, `for p in
+                # parts: if type(p) != "NoneType": ...`: the elements may
+                # be None, as with `p != None`; not only the variable. Not
+                # when it is the variable that is tested, elsewhere: `m =
+                # d.get(k)`, `if type(m) != "NoneType": ...`, then `for m
+                # in d.values():`)
+                elem = tb["type"]
+        add_pred(st, pred("iter", it, [elem], _ctx(fc, over["pos"], "for loop over it")), _ctx(fc, over["pos"]))
         saved = fc["narrow"]
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
-        assign_target(st, fc, s["target"], elem, "loop variable")
-        _range_fact(st, fc, s["target"], s["iter"])
-        infer_block(st, fc, s["body"])
+        assign_target(st, fc, target, elem, "loop variable")
+        _range_fact(st, fc, target, over)
+        infer_block(st, fc, body)
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
     elif k == "while":
@@ -3272,10 +3297,6 @@ def _infer_on_relation(st, fc, s, b):
         if type(ftypes.get(a["name"])) != "NoneType":
             flow_report(st, t, ftypes[a["name"]], fctx)  # (so the fields after it read its type)
         items.append(field(lit(a["name"]), t, fctx))
-    if type(s.get("when")) != "NoneType":
-        cfc = dict(rfc)
-        cfc["narrow"] = dict(fc["narrow"])
-        infer_expr(st, cfc, s["when"])
     t = rec(row(items), at)
     if type(b) == "NoneType" or b["kind"] != "relation":
         return
@@ -3347,25 +3368,28 @@ def _check_new(st, fc, s):
 
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
+    if s["kind"] != "reactive":
+        return  # (it is given reactive definitions only)
     b = fc["scope"]["vars"].get(s["name"])
-    if s.get("relation", False) and type(s.get("value")) == "dict" and s["value"].get("block", False):
+    value = s["value"]
+    if s.get("relation", False) and value.get("block", False):
         _check_new(st, fc, s)
     if s.get("relation", False) and type(s.get("on")) != "NoneType":
         _infer_on_relation(st, fc, s, b)
         return
-    if s.get("relation", False) and s["value"].get("block", False) and (type(s.get("cond")) != "NoneType" or
-                                                                       [a for a in s["value"]["args"] if a["name"] in ("del", "new")]):
+    if s.get("relation", False) and value["kind"] == "call" and value.get("block", False) and (type(s.get("cond")) != "NoneType" or
+                                                                                            [a for a in value["args"] if a["name"] in ("del", "new")]):
         # del and new aren't fields of the members: checked, then left out;
-        # the condition only checked
+        # the condition only checked (a struct block is a call)
         dfc = dict(fc)
         dfc["reactive"] = True
-        for a in s["value"]["args"]:
+        for a in value["args"]:
             if a["name"] in ("del", "new"):
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
         if type(s.get("cond")) != "NoneType":
             _not_none(st, dfc, infer_expr(st, dfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
         s = dict(s)
-        s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] not in ("del", "new")])
+        s["value"] = dict(value, args = [a for a in value["args"] if a["name"] not in ("del", "new")])
     rfc = dict(fc)
     rfc["reactive"] = True
     own = None
@@ -3398,8 +3422,6 @@ def _infer_reactive(st, fc, s):
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
         rfc["narrow"] = _with(rfc, yes)
-    if type(s.get("when")) != "NoneType":
-        infer_expr(st, rfc, s["when"])
     if not s.get("relation", False) and s["value"].get("block", False) and type(b) != "NoneType" and b["kind"] == "var":
         # a lone struct block: what it reads of itself (`x.count`, or
         # `count` by name) is its fields, before a field's use could say
@@ -4003,7 +4025,7 @@ def _quiet_join(st, fc, a, b, op):
         return mk_opt(_quiet_join(st, fc, x, y, op))
     if maybe_any(st, ra) or maybe_any(st, rb):
         return any_of([a, b])
-    if ra["kind"] != rb["kind"] or (ra["kind"] == "tcon" and (ra["name"] != rb["name"] or len(ra["args"]) != len(con_args(rb)))):
+    if ra["kind"] != rb["kind"] or (ra["kind"] == "tcon" and rb["kind"] == "tcon" and (ra["name"] != rb["name"] or len(ra["args"]) != len(con_args(rb)))):
         return any_of([a, b], some = True)  # (neither may be None: shown as Any)
     if type(unify(st, a, b, _ctx(fc, (0, 0)))) != "NoneType":
         return any_of([a, b], some = True)
@@ -4892,7 +4914,10 @@ def _format_check(e):
     """For a call x.format(...): (an error it will meet whatever the values,
     or None; whether it may fail on others: x not written out, *args or
     **kwargs)."""
-    x = e["fn"]["x"]
+    callee = e["fn"]
+    if callee["kind"] != "dot":
+        return None, True  # (called for .format only)
+    x = callee["x"]
     if x["kind"] != "string":
         return None, True
     err, fields = _format_fields(x["val"])
@@ -5198,10 +5223,14 @@ def apply(st, fc, ft, args, pos, fname):
             # of its name; what other entries it may get isn't checked)
             for it in rdict_fields(r):
                 l = resolve_label(it["label"])
-                p = named.get(l["name"]) if l["kind"] == "tlit" else None
-                if type(p) != "NoneType" and not used.get(l["name"], False):
-                    used[l["name"]] = True
-                    _flow_arg(st, it["type"], h, p, _ctx(fc, a["pos"], "argument '" + l["name"] + "' of " + fname + " (an entry of **kwargs)"), fname)
+                p = None
+                lname = ""
+                if l["kind"] == "tlit":
+                    lname = l["name"]
+                    p = named.get(lname)
+                if type(p) != "NoneType" and not used.get(lname, False):
+                    used[lname] = True
+                    _flow_arg(st, it["type"], h, p, _ctx(fc, a["pos"], "argument '" + lname + "' of " + fname + " (an entry of **kwargs)"), fname)
                 elif kwstar:
                     flow(st, it["type"], kwstar[0]["type"], actx)
             continue
@@ -5325,7 +5354,10 @@ def _fields(h):
     return out
 
 def _sp_minmax(st, fc, e):
-    name = e["fn"]["id"]
+    f = e["fn"]
+    if f["kind"] != "name":
+        return None  # (called for min and max only)
+    name = f["id"]
     stars = [a for a in e["args"] if a["star"] == "*"]
     if len(stars) == 1 and len([a for a in e["args"] if a["name"] != "key"]) == 1:
         # min(*xs): of xs's elements, as min(xs) is of xs (which may be
@@ -5464,7 +5496,7 @@ def _sp_dict(st, fc, e):
             return _named_entries(st, fc, r, named)
         else:
             m_e = maybe_none(st, h["args"][0]) if h["kind"] == "tcon" and h["name"] in ["list", "vtuple", "set"] else None
-            if st["contagious"] and type(m_e) != "NoneType":
+            if st["contagious"] and type(m_e) != "NoneType" and h["kind"] == "tcon":
                 # a pair that may be None: dict() gives None then
                 t = con(h["name"], [m_e], h["at"])
                 none_pair = True
@@ -5565,8 +5597,8 @@ def _pb_message(st, t, ctx, fname):
     """The message type of t, a proto.<member>'s message argument; None if
     it isn't known (an error if it is known not to be a message)."""
     h = head(st, t)
-    if pb_kind(st["pb"], h) == "msg":
-        return h
+    if h["kind"] == "tcon" and pb_kind(st["pb"], h) == "msg":
+        return h  # (a type constant: pb_kind tests that too)
     if h["kind"] != "tvar" and not is_con(h, "Any"):
         report(st, ctx, "argument 'msg' of " + fname + ": expected a proto message, got " + show(h))
     return None
@@ -5645,7 +5677,7 @@ def _sp_proto(st, fc, e, name):
     elif name == "marshal" or name == "marshal_text":
         m = _pb_message(st, ts[0], ctxs[0], fname)
         # (it fails on a message without its required fields)
-        fallible = type(m) == "NoneType" or pool["msgs"][m["name"]]["required"]
+        fallible = type(m) == "NoneType" or pool["msgs"][con_name(m)]["required"]
         t = con("bytes" if name == "marshal" else "str", [], at)
     else:  # unmarshal, unmarshal_text
         h = head(st, ts[0])
@@ -5756,7 +5788,7 @@ def _pb_safe(st, g, t, x):
         return True
     if type(iv) != "NoneType" or type(_str_literal(x)) != "NoneType":
         if k == "enum" and type(iv) != "NoneType":
-            return iv in st["pb"]["enums"][r["name"]]["numbers"]
+            return iv in st["pb"]["enums"][con_name(r)]["numbers"]
         return True
     if a["kind"] != "tcon" or r["kind"] != "tcon":
         return False
@@ -5773,6 +5805,8 @@ def _pb_callable(st, fc, h, args, ctx):
     if type(pool) == "NoneType":
         fail("typecheck: no proto schema")  # (called only with one)
     t = resolve(h["args"][0])
+    if t["kind"] != "tcon":
+        return T_ANY  # (as for a type that is neither: pb_kind says so too)
     k = pb_kind(pool, t)
     level = fc["scope"]["level"]
     if k == "msg":
@@ -5811,7 +5845,7 @@ def _pb_fallible_call(st, ft, args):
         if k == "enum":
             return not _pb_safe(st, t, a["type"], a["x"])
         if type(a["name"]) == "NoneType":
-            if not is_con(resolve(a["type"]), t["name"]):
+            if not is_con(resolve(a["type"]), con_name(t)):
                 return True  # (from a dict)
             continue
         f = message_field(pool, t, a["name"])
@@ -5826,11 +5860,11 @@ def _pb_assign(st, fc, m, target, t, value):
     pos = target["pos"]
     f = message_field(pool, m, name)
     if type(f) == "NoneType":
-        fields = [x["name"] for x in pool["msgs"][m["name"]]["fields"]]
-        report(st, _ctx(fc, pos), m["name"] + " has no ." + name + " field" + pb_hint(name, fields))
+        fields = [x["name"] for x in pool["msgs"][con_name(m)]["fields"]]
+        report(st, _ctx(fc, pos), con_name(m) + " has no ." + name + " field" + pb_hint(name, fields))
         return
     g = pb_field_type(pool, f)
-    ctx = _ctx(fc, pos, "assignment to ." + name + " of " + m["name"])
+    ctx = _ctx(fc, pos, "assignment to ." + name + " of " + con_name(m))
     _pb_check_value(st, fc, f, value)
     if _fallible(st) and not _pb_safe(st, g, t, value):
         _fails(st, fc)
@@ -6042,7 +6076,7 @@ def _form_inputs(st, scope, stmts, path):
             for r in stmts:
                 if r["kind"] != "reactive" or not r.get("relation", False):
                     continue
-                pos = _unguarded_read([r.get("when"), r["value"]], name, f)
+                pos = _unguarded_read([r["value"]], name, f)
                 if type(pos) != "NoneType":
                     file, fpos = t["at"][f]
                     report(st, {"file": path, "pos": pos, "role": ""},
