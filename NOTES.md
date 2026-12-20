@@ -1036,10 +1036,47 @@ third run.
   clause, keys of plain dicts and data from outside, is what is left
   to tests; the rest is the checker's once the modules it reads are
   gated.
-- Not done: the same run on a second module. The harness takes
-  `--file=F` (the mutants planted in F, still checked by checking
-  serve.rey and by the crawl), not yet run on template.rey or
-  reflect.rey.
+- The same run on two gated modules (December 2026, at the tree of
+  #76: both modules at 0 in raisin's dialect), `node
+  tests/mutate_serve.mjs --n=8 --file=F`: the mutants are planted in F,
+  and the checks are still serve.rey's (which loads F) and the crawl.
+  Kinds with no place to plant in F are left out (no `??` and no `is
+  None` in either: both are Starlark, run by starlark-go).
+
+  | F, kind                    | n  | default | lax | crawl | any |
+  |----------------------------|----|---------|-----|-------|-----|
+  | template.rey, get_default  | 2  | 2       | 2   | 0     | 2   |
+  | template.rey, key          | 8  | 4       | 0   | 4     | 6   |
+  | template.rey, return_none  | 8  | 5       | 5   | 5     | 5   |
+  | template.rey, all          | 18 | 11      | 7   | 9     | 13  |
+  | reflect.rey, get_default   | 2  | 2       | 2   | 2     | 2   |
+  | reflect.rey, key           | 8  | 7       | 0   | 8     | 8   |
+  | reflect.rey, get_key       | 5  | 0       | 0   | 2     | 2   |
+  | reflect.rey, return_none   | 8  | 8       | 5   | 3     | 8   |
+  | reflect.rey, all           | 23 | 17      | 7   | 15    | 20  |
+
+  - Key typos: the default checker finds 11 of 16, `--lax_any` none.
+    They are a node's entry (reflect.rey's `n["fn"]["kind_"]`,
+    `e["x_"]`) or a record's that the module makes (template.rey's
+    `tok["nl_"]`, `cur["fields_"]`): the families and records at work.
+    Of the 5 it misses, 3 the crawl finds: they read what a module's
+    entry point is given (template.rey's form_types and server_fields
+    take what serve passes, typed by how they read it: `f["fields_"]`,
+    `t["at_"]`) or what a `.get` returns (reflect.rey's `o["id_"]` of
+    `s.get("on", [])`). The 2 that nothing finds are plain dicts' keys,
+    `x["kind_"]` of a form field and `tag["name_"]` of a tag that a
+    scanner returns; checking template.rey alone in raisin's dialect
+    doesn't find them either.
+  - get_key (`x.get("kind_")`): none found by the checker, as the rule
+    says (every `.get` key is for tests: a typo reads None).
+  - return_none: 13 of 16 by the checker. The 3 it misses in
+    template.rey return None where the caller formats or passes the
+    value on, which contagious None allows (`return files[0]`, `return
+    f`, a line count).
+  - So on gated modules the checker alone finds 28 of 41 mutants, and
+    every one it misses is of a kind the rule leaves to tests: a value
+    from outside, a plain dict's key, a `.get` key, a None that is passed
+    on as a value. The crawl finds 24, all of them 33.
 
 ## The prelude: builtins written in Starlark
 
