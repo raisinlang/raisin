@@ -907,7 +907,13 @@ def _tuple_ret(st, rs, level):
 def _is_fail(s):
     """Is s a statement that never ends: a call of fail(), or of a def that
     never returns (_mark_noreturn)?"""
-    return s["kind"] == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name" and (s["x"]["fn"]["id"] == "fail" or s["x"].get("noreturn", False))
+    if s["kind"] != "expr":
+        return False
+    x = s["x"]
+    if x["kind"] != "call":
+        return False
+    f = x["fn"]
+    return f["kind"] == "name" and (f["id"] == "fail" or x.get("noreturn", False))
 
 def _mark_noreturn(st, mod, stmts):
     """The module's defs that never return, as fail() doesn't (an error
@@ -953,10 +959,12 @@ def _mark_calls(stmts, names, shadow):
     that call a def of names (not shadowed) noreturn."""
     for s in stmts:
         k = s["kind"]
-        if k == "expr" and s["x"]["kind"] == "call" and s["x"]["fn"]["kind"] == "name":
-            n = s["x"]["fn"]["id"]
-            if n in names and n not in shadow:
-                s["x"]["noreturn"] = True
+        if k == "expr":
+            x = s["x"]
+            if x["kind"] == "call":
+                f = x["fn"]
+                if f["kind"] == "name" and f["id"] in names and f["id"] not in shadow:
+                    x["noreturn"] = True
         elif k == "assign" and s["lhs"]["kind"] == "name":
             shadow[s["lhs"]["id"]] = True
         elif k == "if":
@@ -2256,20 +2264,25 @@ def _check_divisor(st, fc, y, yt, op):
 def _dotted(e):
     if e["kind"] == "name":
         return e["id"]
-    return _dotted(e["x"]) + "." + e["name"]
+    if e["kind"] == "dot":
+        return _dotted(e["x"]) + "." + e["name"]
+    return ""  # (it is given names and entries of them only)
 
 def _record_call(st, fc, e):
     """A call of a def by name (e): what is known of each argument it gets
     a value for, to check against the def's NonZero parameters once all
     are known (_check_nonzero_calls)."""
-    b = _find(fc["scope"], e["fn"]["id"])
+    f = e["fn"]
+    if f["kind"] != "name":
+        return  # (its caller tests that it is)
+    b = _find(fc["scope"], f["id"])
     if type(b) != "NoneType" and b["kind"] == "alias":
         b = b["to"]
     if type(b) == "NoneType" or b["kind"] != "def" or b["as_value"]:
         return
     params = _node_params(b["node"])
     positional = [p for p in params if p[1] == "" and not p[3]]
-    name = e["fn"]["id"]
+    name = f["id"]
     given = {}
     out = []
     i = 0
@@ -4894,7 +4907,10 @@ def _format_check(e):
     """For a call x.format(...): (an error it will meet whatever the values,
     or None; whether it may fail on others: x not written out, *args or
     **kwargs)."""
-    x = e["fn"]["x"]
+    callee = e["fn"]
+    if callee["kind"] != "dot":
+        return None, True  # (called for .format only)
+    x = callee["x"]
     if x["kind"] != "string":
         return None, True
     err, fields = _format_fields(x["val"])
@@ -5331,7 +5347,10 @@ def _fields(h):
     return out
 
 def _sp_minmax(st, fc, e):
-    name = e["fn"]["id"]
+    f = e["fn"]
+    if f["kind"] != "name":
+        return None  # (called for min and max only)
+    name = f["id"]
     stars = [a for a in e["args"] if a["star"] == "*"]
     if len(stars) == 1 and len([a for a in e["args"] if a["name"] != "key"]) == 1:
         # min(*xs): of xs's elements, as min(xs) is of xs (which may be
