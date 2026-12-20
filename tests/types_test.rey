@@ -7,7 +7,7 @@
 
 load("../typecheck/stubs.rey", "declare_tparams", "new_scope", "parse_stubs", "to_params")
 load("../typecheck/types.rey", "lit", "new_namer", "show")
-load("../typecheck/unify.rey", "describe_failure", "flow", "unify", "unify_label")
+load("../typecheck/unify.rey", "describe_failure", "flow", "new_state", "unify", "unify_label")
 
 failures = []
 
@@ -18,7 +18,7 @@ def check_eq(what, got, want):
 def _setup(tparams, types):
     """The types (written in the type language, over the unification
     variables tparams, e.g. "T, **R, L: str") and their variables by name."""
-    st = {"next": 0, "errors": [], "seen": {}, "pending": [], "methods": {}, "owners": {}}
+    st = new_state()
     src = "def f[" + tparams + "](" + ", ".join(["p%d: %s" % (i, t) for i, t in enumerate(types)]) + ")\n"
     d = parse_stubs(src if tparams else src.replace("[]", ""), "<test>")[0]
     cv = new_scope(st, "<test>", {}, 1)

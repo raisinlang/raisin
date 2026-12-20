@@ -1,0 +1,13 @@
+# preds.rey — what makes a constraint (unify.rey): node(), on its own.
+#
+# The constraints are a family of nodes, dicts told apart by "kind"
+# (unify.rey, families), as the type terms are (terms.rey). node() is in a
+# module of its own, apart from the functions that take constraints and
+# test their kinds, which a family's own module wouldn't see as nodes.
+
+def node(kind, subj, args, op, ctx, names):
+    """A constraint of kind `kind` on subj (a type variable, the one it
+    waits on, or None) with arguments args (types), op and names (an
+    "among"'s types' names, else None), from where ctx says (unify.rey has
+    the kinds and what each holds)."""
+    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx, "names": names}

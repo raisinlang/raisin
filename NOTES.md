@@ -935,7 +935,32 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   With them typecheck/'s tests for None, on 758 lines, are type()
   tests: typecheck/main.rey goes from 4,155 errors to 2,899 in raisin's
   dialect, and stays at 0 with --starlarkcompat.
-- What remains: typecheck/* (2,899 in raisin's dialect). serve, as
+- typecheck/'s own type terms were dicts told apart by "k", which the
+  checker can't follow (about 1,300 of the 2,899). Josh chose to rename
+  them into the family: they are now made by node(kind, at) in
+  typecheck/terms.rey (kinds tvar, tcon, tfn, trec, trow, tf, tlit,
+  tlab; a variable's own kind is its "sort"), and the constraints by
+  node() in typecheck/preds.rey (two constraint kinds that a syntax
+  tree's shared became lbinop and sliceable). Each node() is in a module
+  of its own: a family's own module sees its nodes only as they are
+  made, and types.rey's functions take terms. Two checker changes came
+  with it, each in a commit of its own with its test: a run may have
+  more than one family, and a tested kind picks the one whose kinds it
+  names (tests/types/err_two_families.rey); and a call of a one-line
+  predicate narrows its arguments to the kinds its test names, so
+  `if is_con(t, "opt"): t["args"][0]` reads a tcon's entry
+  (tests/types/err_narrow_predicate.rey; only narrowings to nodes, not
+  a predicate's type() tests). The checker's state (st) is made in one
+  place, unify.rey's new_state, with every entry (no .get or
+  setdefault, which ran its entries' types together). Behaviour doesn't
+  change. typecheck/main.rey in raisin's dialect: 2,899 errors to
+  2,193. Found on the way, not fixed yet: a record made by one def from
+  its parameters, given a parameter with a None default by another,
+  ties the parameters' types together (def mk(kind, names): return
+  {"kind": kind, "names": names}; def pred(kind, names = None): return
+  mk(kind, names); pred("y", names = ["int"]) is an error, names being
+  taken for str); pred() defaults names to [] to get around it.
+- What remains: typecheck/* (2,193 in raisin's dialect). serve, as
   last counted (at none.rey's step), 125, all its own (serve.rey 115,
   grpc.rey 9, main.rey 1).
 
