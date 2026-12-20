@@ -86,6 +86,8 @@ load(
 load(
     "unify.rey",
     "add_pred",
+    "getitem_pred",
+    "mark_param",
     "view_add",
     "soft_from",
     "dict_field",
@@ -979,8 +981,7 @@ def infer_def(st, b):
                     several[np[0]] = "opt"
         params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if several.get(p[0]) == "opt" else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
-            if p["type"]["kind"] == "tvar":
-                p["type"]["param"] = True  # (passed on where None is fine: it may be None, unify.rey's _flow)
+            mark_param(p["type"])
     for i, p in enumerate(params):
         pnode = nps[i][4]
         if type(pnode["default"]) != "NoneType":
@@ -2454,7 +2455,7 @@ def _maybe_fails(st, fc, t, pos, iterating = False):
             return s if type(s) != "NoneType" else t
         if type(fc["def"]) != "NoneType":
             # (a type not known yet may turn out to be optional)
-            watch(st, [t], ("fails", fc["def"]), _ctx(fc, pos, "a test of it"))
+            watch(st, [t], "fails", _ctx(fc, pos, "a test of it"), d = fc["def"])
     return t
 
 def _not_none(st, fc, t, pos, what):
@@ -3523,7 +3524,7 @@ def infer_expr(st, fc, e):
             return h["args"][i]
         res = _fresh(st, fc)
         ctx = _ctx(fc, pos, "indexing")
-        p = pred("getitem", ct, [it, res], ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
+        p = getitem_pred(ct, it, res, ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
         if e["i"]["kind"] == "string":
             p["key"] = e["i"]["val"]  # (a dict used as a record: its entry)
             res["read"] = True  # (read, not stored to: it may be None where None is fine, unify.rey's _settle_opt_flows)
@@ -3978,7 +3979,7 @@ def _infer_binop(st, fc, e):
             # (k in d: None only if k is, or holds one; a None among d's
             # keys, or its values, doesn't make it None)
             looked = [a]
-        watch(st, looked, ("res", res), _ctx(fc, pos, "a comparison"), True)
+        watch(st, looked, "res", _ctx(fc, pos, "a comparison"), True, res = res)
         return res
     return t
 
@@ -4346,7 +4347,7 @@ def _lift_later(st, fc, unknown, t, pos):
     if not unknown:
         return t
     r = _fresh(st, fc)
-    watch(st, unknown, ("lift", r, t), _ctx(fc, pos, "a None met inside"), True)
+    watch(st, unknown, "lift", _ctx(fc, pos, "a None met inside"), True, res = r, lift = t)
     return r
 
 def infer_call(st, fc, e):
@@ -5599,6 +5600,8 @@ def _pb_callable(st, fc, h, args, ctx):
     a dict, or by field), an enum's makes an enum value (from its number,
     name or value)."""
     pool = st["pb"]
+    if type(pool) == "NoneType":
+        fail("typecheck: no proto schema")  # (called only with one)
     t = resolve(h["args"][0])
     k = pb_kind(pool, t)
     level = fc["scope"]["level"]
@@ -5699,6 +5702,8 @@ def _grpc_fits(st, t, f, ctx, what):
     struct for a message, a list for a repeated field, a list of
     struct(key, value) or a dict for a map)? Reports where it can't."""
     pool = st["pb"]
+    if type(pool) == "NoneType":
+        fail("typecheck: no proto schema")  # (called only with one)
     r = head(st, t)
     if is_con(r, "opt"):
         r = head(st, r["args"][0])  # (None leaves the field out)
@@ -5763,6 +5768,8 @@ def _grpc_outputs(st, fc, scope):
     """The relations a program gives bin/raisinserve: their members fit the
     messages."""
     pool = st["pb"]
+    if type(pool) == "NoneType":
+        fail("typecheck: no proto schema")  # (called only with one)
     for name in scope["order"]:
         b = scope["vars"][name]
         r = grpc_role(pool, name)

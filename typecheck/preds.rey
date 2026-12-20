@@ -5,9 +5,16 @@
 # module of its own, apart from the functions that take constraints and
 # test their kinds, which a family's own module wouldn't see as nodes.
 
-def node(kind, subj, args, op, ctx, names):
+def node(kind, subj, args, op, ctx, names, index = None):
     """A constraint of kind `kind` on subj (a type variable, the one it
     waits on, or None) with arguments args (types), op and names (an
     "among"'s types' names, else None), from where ctx says (unify.rey has
-    the kinds and what each holds)."""
-    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx, "names": names}
+    the kinds and what each holds). inst: whether it is a def's bound,
+    copied where the def is used (unify.rey's _inst). id: its number once
+    it waits on a variable (unify.rey's attach), else 0. key: for getitem
+    and setitem, the key written out (a dict used as a record: its entry),
+    else None; index: for getitem, an int literal index, else None.
+    inside: for nonefree, whether its subject is inside the value tested
+    (unify.rey's _none_free)."""
+    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx, "names": names, "inst": False, "id": 0,
+            "key": None, "index": index, "inside": False}
