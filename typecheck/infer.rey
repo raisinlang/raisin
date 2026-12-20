@@ -3368,25 +3368,28 @@ def _check_new(st, fc, s):
 
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
+    if s["kind"] != "reactive":
+        return  # (it is given reactive definitions only)
     b = fc["scope"]["vars"].get(s["name"])
-    if s.get("relation", False) and type(s.get("value")) == "dict" and s["value"].get("block", False):
+    value = s["value"]
+    if s.get("relation", False) and value.get("block", False):
         _check_new(st, fc, s)
     if s.get("relation", False) and type(s.get("on")) != "NoneType":
         _infer_on_relation(st, fc, s, b)
         return
-    if s.get("relation", False) and s["value"].get("block", False) and (type(s.get("cond")) != "NoneType" or
-                                                                       [a for a in s["value"]["args"] if a["name"] in ("del", "new")]):
+    if s.get("relation", False) and value["kind"] == "call" and value.get("block", False) and (type(s.get("cond")) != "NoneType" or
+                                                                                            [a for a in value["args"] if a["name"] in ("del", "new")]):
         # del and new aren't fields of the members: checked, then left out;
-        # the condition only checked
+        # the condition only checked (a struct block is a call)
         dfc = dict(fc)
         dfc["reactive"] = True
-        for a in s["value"]["args"]:
+        for a in value["args"]:
             if a["name"] in ("del", "new"):
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
         if type(s.get("cond")) != "NoneType":
             _not_none(st, dfc, infer_expr(st, dfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
         s = dict(s)
-        s["value"] = dict(s["value"], args = [a for a in s["value"]["args"] if a["name"] not in ("del", "new")])
+        s["value"] = dict(value, args = [a for a in value["args"] if a["name"] not in ("del", "new")])
     rfc = dict(fc)
     rfc["reactive"] = True
     own = None
