@@ -69,6 +69,11 @@ def main():
             args.append(a)
     if len(args) != 2:
         fail("usage: raisinhost compiler/main.rey [--test] [--globalreassign] [--globalredefine] [--recursion] [--repl] [--starlarkcompat] [--descriptor_set=FILE] <input.rey> <output.wasm>")
-    write_file(args[1], compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, redefine, starlarkcompat))
+    wasm = compile(read_file(args[0]), args[0], test, fds, reassign, repl, recursion, redefine, starlarkcompat)
+    if type(wasm) == "NoneType":
+        # (with contagious None, a compile that failed gives None; Starlark,
+        # which runs the compiler, stops at the failure itself)
+        fail("compiling " + args[0] + " failed")
+    write_file(args[1], wasm)
 
 main()
