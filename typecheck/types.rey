@@ -59,25 +59,35 @@ load("terms.rey", "node")
 
 GENERIC = 1000000000
 
-def new_var(st, kind, level):
+def next_id(st):
+    """A new number, for a variable or a constraint (st["next"]: the last
+    one given)."""
     st["next"] += 1
+    return _int(st["next"])
+
+def _int(x):
+    """x, an int (a level, as the checker's callers give it)."""
+    if type(x) != "int":
+        fail("typecheck: not an int: " + repr(x))
+    return x
+
+def new_var(st, kind, level):
     v = node("tvar", None)
-    v["id"] = st["next"]
+    v["id"] = next_id(st)
     v["sort"] = kind
     v["ref"] = None
-    v["level"] = level
+    v["level"] = _int(level)
     v["preds"] = []
     v["lit"] = None
     v["num"] = False
     v["rigid"] = False
-    v["name"] = None
+    v["name"] = ""  # (an annotation's type parameter's name, else "")
     return v
 
-def soft_var(st, level, t = None):
-    """A soft variable (above), standing for t if given."""
+def soft_var(st, level):
+    """A soft variable (above)."""
     v = new_var(st, "type", level)
     v["soft"] = True
-    v["ref"] = t
     return v
 
 def rdict(st, level, kt, vt, items, at = None):
@@ -190,7 +200,9 @@ def fn(params, ret, at = None):
     return t
 
 def param(name, type, opt = False, star = "", kw = False):
-    return {"name": name, "type": type, "opt": opt, "star": star, "kw": kw}
+    """A parameter of a function type. demand: a function the def is given
+    must take it (infer.rey, what a def's calls of a parameter say)."""
+    return {"name": name, "type": type, "opt": opt, "star": star, "kw": kw, "demand": False}
 
 def rec(row, at = None):
     t = node("trec", at)
@@ -210,7 +222,7 @@ def field(label, type, at = None):
 
 def lit(name):
     t = node("tlit", None)
-    t["name"] = name
+    t["name"] = _str(name)
     return t
 
 def lab(label, at = None):
@@ -267,6 +279,32 @@ def _any_none(a):
 
 def is_some_any(t):
     return t["kind"] == "tcon" and t["name"] == "Any" and t.get("some", False)
+
+# What an Any holds besides its name: the types it is made from ("of",
+# any_of), whether it is a .reytx file's ("some"), marked as data ("data",
+# mark_data) or an annotation's Data ("demand", stubs.rey), and a module's
+# names that aren't functions ("plain", builtins.rey). They are set only
+# where they apply, so they are read here, where an Any is a dict.
+
+def made_from_nothing(t):
+    """Is Any t made from nothing (any_of([]): data, as what unrepr gives
+    is)?"""
+    of = t.get("of")
+    return type(of) == "list" and len(of) == 0
+
+def is_data_any(t):
+    """Is Any t marked as data (mark_data)?"""
+    return t["kind"] == "tcon" and t["name"] == "Any" and t.get("data", False)
+
+def demands_data(t):
+    """Is t an annotation's Data, which what flows into it must be?"""
+    v = t.get("demand", False)  # (set by stubs.rey, on a tcon)
+    return type(v) == "bool" and v
+
+def plain_names(t):
+    """The names of a module's (an Any's, builtins.rey) that are not
+    functions."""
+    return t.get("plain", [])
 
 def is_con(t, name):
     return t["kind"] == "tcon" and t["name"] == name
@@ -352,8 +390,9 @@ def flatten(r):
 
 def _flatten(r, out):
     if r["kind"] == "tvar":
-        if type(r["ref"]) != "NoneType":
-            _flatten(r["ref"], out)
+        to = r["ref"]
+        if type(to) != "NoneType":
+            _flatten(to, out)
         else:
             out.append(r)
     elif r["kind"] == "trow":
@@ -369,18 +408,28 @@ def origin_of(t):
     """Where t's shape was decided: where the last variable on the way to
     it was solved, else where the type itself was made."""
     at = None
+    vs, end = way(t)
+    for v in vs:
+        a = v["at"]
+        if type(a) != "NoneType":
+            at = a
+    if type(at) != "NoneType":
+        return at
+    return end["at"]
+
+def way(t):
+    """The solved variables on t's way to what it stands for, in order,
+    and what it stands for (_followed)."""
+    out = []
     for _ in range(1 << 30):
         if t["kind"] != "tvar":
             break
         r = t["ref"]
         if type(r) == "NoneType":
             break
-        if type(t["at"]) != "NoneType":
-            at = t["at"]
+        out.append(t)
         t = r
-    if type(at) != "NoneType":
-        return at
-    return t["at"]
+    return out, t
 
 # ---------------------------------------------------------------- printing
 
@@ -426,8 +475,8 @@ def _new_name(nm, v):
     """A name for variable v that nm hasn't used: its own (an annotation's
     type parameter), else the next one of its sort's."""
     for _ in range(1 << 30):
-        if type(v["name"]) != "NoneType" and not nm["used"].get(v["name"], False):
-            return _str(v["name"])
+        if v["name"] != "" and not nm["used"].get(v["name"], False):
+            return v["name"]
         n = nm["n"][v["sort"]]
         nm["n"][v["sort"]] = n + 1
         if v["sort"] == "type":
@@ -588,11 +637,11 @@ def show_pred(p, nm):
     if k == "iter":
         return "Iterable[" + a[0] + "]"
     if k == "getitem":
-        if type(p.get("key")) != "NoneType":
+        if type(p["key"]) != "NoneType":
             return "GetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "GetItem[" + a[0] + ", " + a[1] + "]"
     if k == "setitem":
-        if type(p.get("key")) != "NoneType":
+        if type(p["key"]) != "NoneType":
             return "SetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
         return "SetItem[" + a[0] + ", " + a[1] + "]"
     if k == "sized":
@@ -689,8 +738,8 @@ def _collect(t0, nm, seen):
         for a in shown_args(t):
             _collect(resolve(a), nm, seen)
     elif k == "tfn":
-        for p in t["params"]:
-            _collect(resolve(p["type"]), nm, seen)
+        for pm in t["params"]:
+            _collect(resolve(pm["type"]), nm, seen)
         _collect(resolve(t["ret"]), nm, seen)
     elif k == "trec":
         for it in flatten(t["row"]):

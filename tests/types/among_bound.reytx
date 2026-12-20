@@ -1,0 +1,1 @@
+def less[T: (int, str)](x: T, y: T) -> bool

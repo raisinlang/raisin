@@ -1,0 +1,4 @@
+# Types inferred from among_bound.rey by raisin's type checker (typecheck/main.rey).
+# Rewritten by every check: put annotations in among_bound.reytx instead.
+
+def less[T: (int, str)](x: T, y: T) -> bool

@@ -1,0 +1,4 @@
+tests/types/err_node_is_dict.rey:13:25: error: a node of kind "tone" has no entry 'picth' (did you mean 'pitch'?)
+   13 |             out.append(s["picth"])
+      |                         ^
+1 type error in tests/types/err_node_is_dict.rey

@@ -72,7 +72,7 @@ load(
     "row",
     "soft_var",
 )
-load("unify.rey", "report")
+load("unify.rey", "binop_pred", "rbinop_pred", "report")
 load("proto.rey", pb = "PB")
 load("preds.rey", "node")
 
@@ -558,17 +558,9 @@ def declare_tparams(cv, tparams, level):
                     continue
                 a = [to_type(cv, x) for x in args]
                 if name in BINOP_BY_NAME:
-                    q = node("lbinop", v, a, BINOP_BY_NAME[name], ctx, None)
-                    q["l"] = v
-                    q["r"] = a[0]
-                    q["res"] = a[1]
-                    v["preds"].append(q)
+                    v["preds"].append(binop_pred(BINOP_BY_NAME[name], v, a[0], a[1], ctx))
                 else:
-                    q = node("rbinop", v, a, BINOP_BY_NAME[rname], ctx, None)
-                    q["l"] = a[0]
-                    q["r"] = v
-                    q["res"] = a[1]
-                    v["preds"].append(q)
+                    v["preds"].append(rbinop_pred(BINOP_BY_NAME[rname], a[0], v, a[1], ctx))
             else:
                 cands = list(PROTOS.keys()) + list(BINOP_BY_NAME.keys()) + ["R" + n for n in BINOP_BY_NAME.keys()] + ["HasAttr", "SetAttr"]
                 n = nearest(name, cands)
