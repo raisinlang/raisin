@@ -691,8 +691,9 @@ def encode(m, names = True):
         ]))
     if m["funcs"]:
         out += section(_SEC_FUNCTION, vec([uleb(f["type"]) for f in m["funcs"]]))
-    if m["memory"]:
-        out += section(_SEC_MEMORY, vec([[0x00] + uleb(m["memory"][0])]))
+    memory = m["memory"]
+    if type(memory) != "NoneType":
+        out += section(_SEC_MEMORY, vec([[0x00] + uleb(memory[0])]))
     if m["tags"]:
         out += section(_SEC_TAG, vec([[0x00] + uleb(t) for t in m["tags"]]))
     if m["globals"]:

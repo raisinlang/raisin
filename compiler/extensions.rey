@@ -38,7 +38,7 @@
 # operands evaluated beforehand) calls cg["gen"] and so on with a copy of
 # the node, marked so that it passes it the second time; an operand already
 # evaluated is a node {"kind": "%code", "code": ..., "pos": ..., "orig": the
-# node it stands for}. A node with "hooked": True is one a hook means to
+# node it stands for, or None}. A node with "hooked": True is one a hook means to
 # compile: codegen takes no shortcut past gen for it (a for loop over a
 # range(...) call doesn't become a counted loop).
 #
