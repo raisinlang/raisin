@@ -182,7 +182,7 @@ def node(kind, t):
 # ---------------------------------------------------------------- statements
 
 def parse_file(src, filename):
-    p = {"toks": lex(src, filename), "i": 0, "file": filename}
+    p = {"toks": lex(src, filename), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False}
     stmts = []
     for _ in range(len(p["toks"]) + 1):
         if tok(p) == "eof":
@@ -351,7 +351,7 @@ def parse_on_def(p):
     _parse_spread(p, n)
     if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
         fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
-    p["reactive_value"] = n["name"]
+    p["reactive_def"] = n["name"]
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -415,7 +415,7 @@ def parse_guarded_def(p):
     _parse_spread(p, n)
     if type(n.get("spread")) != "NoneType":
         fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + name + " : *list) has no condition: filter the list instead")
-    p["reactive_value"] = name
+    p["reactive_def"] = name
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -514,7 +514,7 @@ def parse_struct_block(p, t, relation = False, top = False):
                         break
                     advance(p)
             consume(p, ":")
-            p["reactive_value"] = True
+            p["reactive_field"] = True
             value = parse_expr(p, False)
             if tok(p) != "eof":
                 consume(p, "newline")
@@ -557,7 +557,7 @@ def _parse_field_template(p):
     if tok(p) != ":":
         error_here(p, "got " + token_name(tok(p)) + ", want ':' (a field template is `*f: value` or `*f in a, b: value`)")
     consume(p, ":")
-    p["reactive_value"] = True
+    p["reactive_field"] = True
     value = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -698,7 +698,7 @@ def parse_small_stmt(p):
         n["name"] = x["id"]
         n["colon"] = pos(colon)
         _parse_spread(p, n)
-        p["reactive_value"] = n["name"]
+        p["reactive_def"] = n["name"]
         n["value"] = parse_expr(p, False)
         return n
     n = node("expr", t)
@@ -784,20 +784,23 @@ def parse_test(p):
     # (the whole value of a reactive definition, or of a struct block's
     # field: its error says where a condition goes, extension: reactive
     # variables; only this call, not the expressions inside it.
-    # reactive_value: the variable's name, in a definition; True, in a
-    # field)
-    reactive_value = p.pop("reactive_value", None)
+    # reactive_def: the variable's name, in a definition; reactive_field:
+    # True, in a field)
+    reactive_def = p["reactive_def"]
+    reactive_field = p["reactive_field"]
+    p["reactive_def"] = ""
+    p["reactive_field"] = False
     if t["kind"] == "lambda":
         return parse_lambda(p, True)
     x = parse_test_prec(p, 0)
     if tok(p) == "if":
         iftok = advance(p)
         test = parse_test_prec(p, 0)
-        if tok(p) != "else" and type(reactive_value) == "string":
-            nm = reactive_value
+        if tok(p) != "else" and reactive_def != "":
+            nm = reactive_def
             error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its header: `" +
                                nm + " if cond: value`, or `" + nm + " on t if cond: value`; or write the else)")
-        if tok(p) != "else" and reactive_value == True:
+        if tok(p) != "else" and reactive_field:
             error_at(p, iftok, "conditional expression without else clause (in a struct block's field too: `else None` is no event, " +
                                "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)")
         if tok(p) != "else":

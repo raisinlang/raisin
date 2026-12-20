@@ -2,7 +2,7 @@
 #
 # Annotates every def, lambda and comprehension node with node["scope"]:
 #
-#   {"kind": "function" | "comp" | "module",
+#   {"kind": "function" | "comprehension" | "module",  (scopes.rey)
 #    "parent": enclosing scope,
 #    "bindings": {name: {"cell": bool, "param": bool}},
 #    "free": [names used here but bound in an enclosing function],
@@ -19,6 +19,7 @@
 # Module-level names (globals, top-level defs, builtins) are never captured.
 
 load("parser.rey", "node")  # (for the types only: the syntax tree's nodes)
+load("scopes.rey", scope = "node")
 
 def target_names(t, out):
     """Names bound by assignment target t, appended to out."""
@@ -284,7 +285,7 @@ def read_fields(x, name, out, guarded = False):
             read_fields(v, name, out, guarded)
 
 def new_scope(kind, parent):
-    return {"kind": kind, "parent": parent, "bindings": {}, "free": [], "free_index": {}, "wasm": {}}
+    return scope(kind, parent)
 
 def bind(sc, name, is_param):
     if type(sc["bindings"].get(name)) == "NoneType":
@@ -343,7 +344,10 @@ def resolve_module(stmts, filename, reassign = False, repl = False):
 def bind_top(sc, name, posn, kind):
     """A top-level binding of name at posn (kind "global", or "local" for a
     load): without GlobalReassign, an error if it is already bound (as
-    starlark-go's resolver: bind, and bindLocal for loads)."""
+    starlark-go's resolver: bind, and bindLocal for loads). sc: the
+    module's scope."""
+    if sc["kind"] != "module":
+        fail("resolve: a top-level binding in a " + sc["kind"] + " scope")
     if sc["reassign"] or (sc["repl"] and name == "_"):
         return
     prev = sc["first"].get(name)
@@ -365,10 +369,14 @@ def check_control(sc, s, what):
         rerr(sc, s["pos"], what + " not within a function")
 
 def module_of(sc):
+    """The module's scope, which scope sc is in."""
     for _ in range(100000):
-        if type(sc["parent"]) == "NoneType":
+        p = sc["parent"]
+        if type(p) == "NoneType":
             break
-        sc = sc["parent"]
+        sc = p
+    if sc["kind"] != "module":
+        fail("resolve: a scope with no module around it: " + sc["kind"])
     return sc
 
 def runs_at_top(sc):
@@ -377,9 +385,10 @@ def runs_at_top(sc):
     for _ in range(100000):
         if sc["kind"] == "function":
             return False
-        if type(sc["parent"]) == "NoneType":
+        p = sc["parent"]
+        if type(p) == "NoneType":
             return True
-        sc = sc["parent"]
+        sc = p
     return True
 
 def see(sc, name):
@@ -389,11 +398,7 @@ def see(sc, name):
 
 def rerr(sc, posn, msg):
     """A static error at posn, as the compiler reports them."""
-    for _ in range(100000):
-        if type(sc["parent"]) == "NoneType":
-            break
-        sc = sc["parent"]
-    fail(sc["file"] + ":" + str(posn[0]) + ":" + str(posn[1]) + ": " + msg)
+    fail(module_of(sc)["file"] + ":" + str(posn[0]) + ":" + str(posn[1]) + ": " + msg)
 
 def check_call_args(sc, e):
     """The order of a call's arguments, as starlark-go's resolver: positional,
@@ -663,7 +668,7 @@ def walk_expr(e, sc):
         walk_expr(e["body"], fs)
         e["scope"] = fs
     elif k == "comp":
-        cs = new_scope("comp", sc)
+        cs = new_scope("comprehension", sc)
         for c in e["clauses"]:
             if c["kind"] == "for":
                 names = []
