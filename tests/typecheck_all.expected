@@ -1147,6 +1147,7 @@ tests/types/err_mismatch.rey: 13 type errors
 tests/types/err_mutation.rey: 11 type errors
 tests/types/err_mutation_hints.rey: 3 type errors
 tests/types/err_narrow_predicate.rey: 2 type errors
+tests/types/err_node_is_dict.rey: 1 type error
 tests/types/err_none.rey: 6 type errors
 tests/types/err_none_entry.rey: 1 type error
 tests/types/err_percent_kinds.rey: 1 type error

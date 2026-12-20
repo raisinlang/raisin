@@ -1821,6 +1821,8 @@ def _of_type_name(t, names):
     r = resolve(t)
     if r["kind"] == "tcon" and r["name"] != "Any" and _CON_NAMED.get(r["name"], r["name"]) == name:
         return t
+    if name == "dict" and is_fam(r):
+        return t  # (a node is a dict)
     if r["kind"] == "tcon" or r["kind"] == "trec" or (r["kind"] == "trec" and name != "struct"):
         # an Any whose type is named; a value whose type is known to be
         # another (inferred from how it is used, as a dict's value that
