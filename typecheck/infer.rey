@@ -62,6 +62,7 @@ load(
     "any_of",
     "con",
     "con_args",
+    "con_name",
     "label_name",
     "field",
     "flatten",
@@ -4004,7 +4005,7 @@ def _quiet_join(st, fc, a, b, op):
         return mk_opt(_quiet_join(st, fc, x, y, op))
     if maybe_any(st, ra) or maybe_any(st, rb):
         return any_of([a, b])
-    if ra["kind"] != rb["kind"] or (ra["kind"] == "tcon" and (ra["name"] != rb["name"] or len(ra["args"]) != len(con_args(rb)))):
+    if ra["kind"] != rb["kind"] or (ra["kind"] == "tcon" and rb["kind"] == "tcon" and (ra["name"] != rb["name"] or len(ra["args"]) != len(con_args(rb)))):
         return any_of([a, b], some = True)  # (neither may be None: shown as Any)
     if type(unify(st, a, b, _ctx(fc, (0, 0)))) != "NoneType":
         return any_of([a, b], some = True)
@@ -5199,10 +5200,14 @@ def apply(st, fc, ft, args, pos, fname):
             # of its name; what other entries it may get isn't checked)
             for it in rdict_fields(r):
                 l = resolve_label(it["label"])
-                p = named.get(l["name"]) if l["kind"] == "tlit" else None
-                if type(p) != "NoneType" and not used.get(l["name"], False):
-                    used[l["name"]] = True
-                    _flow_arg(st, it["type"], h, p, _ctx(fc, a["pos"], "argument '" + l["name"] + "' of " + fname + " (an entry of **kwargs)"), fname)
+                p = None
+                lname = ""
+                if l["kind"] == "tlit":
+                    lname = l["name"]
+                    p = named.get(lname)
+                if type(p) != "NoneType" and not used.get(lname, False):
+                    used[lname] = True
+                    _flow_arg(st, it["type"], h, p, _ctx(fc, a["pos"], "argument '" + lname + "' of " + fname + " (an entry of **kwargs)"), fname)
                 elif kwstar:
                     flow(st, it["type"], kwstar[0]["type"], actx)
             continue
@@ -5465,7 +5470,7 @@ def _sp_dict(st, fc, e):
             return _named_entries(st, fc, r, named)
         else:
             m_e = maybe_none(st, h["args"][0]) if h["kind"] == "tcon" and h["name"] in ["list", "vtuple", "set"] else None
-            if st["contagious"] and type(m_e) != "NoneType":
+            if st["contagious"] and type(m_e) != "NoneType" and h["kind"] == "tcon":
                 # a pair that may be None: dict() gives None then
                 t = con(h["name"], [m_e], h["at"])
                 none_pair = True
@@ -5646,7 +5651,7 @@ def _sp_proto(st, fc, e, name):
     elif name == "marshal" or name == "marshal_text":
         m = _pb_message(st, ts[0], ctxs[0], fname)
         # (it fails on a message without its required fields)
-        fallible = type(m) == "NoneType" or pool["msgs"][m["name"]]["required"]
+        fallible = type(m) == "NoneType" or pool["msgs"][con_name(m)]["required"]
         t = con("bytes" if name == "marshal" else "str", [], at)
     else:  # unmarshal, unmarshal_text
         h = head(st, ts[0])
@@ -5757,7 +5762,7 @@ def _pb_safe(st, g, t, x):
         return True
     if type(iv) != "NoneType" or type(_str_literal(x)) != "NoneType":
         if k == "enum" and type(iv) != "NoneType":
-            return iv in st["pb"]["enums"][r["name"]]["numbers"]
+            return iv in st["pb"]["enums"][con_name(r)]["numbers"]
         return True
     if a["kind"] != "tcon" or r["kind"] != "tcon":
         return False
@@ -5814,7 +5819,7 @@ def _pb_fallible_call(st, ft, args):
         if k == "enum":
             return not _pb_safe(st, t, a["type"], a["x"])
         if type(a["name"]) == "NoneType":
-            if not is_con(resolve(a["type"]), t["name"]):
+            if not is_con(resolve(a["type"]), con_name(t)):
                 return True  # (from a dict)
             continue
         f = message_field(pool, t, a["name"])
@@ -5829,11 +5834,11 @@ def _pb_assign(st, fc, m, target, t, value):
     pos = target["pos"]
     f = message_field(pool, m, name)
     if type(f) == "NoneType":
-        fields = [x["name"] for x in pool["msgs"][m["name"]]["fields"]]
-        report(st, _ctx(fc, pos), m["name"] + " has no ." + name + " field" + pb_hint(name, fields))
+        fields = [x["name"] for x in pool["msgs"][con_name(m)]["fields"]]
+        report(st, _ctx(fc, pos), con_name(m) + " has no ." + name + " field" + pb_hint(name, fields))
         return
     g = pb_field_type(pool, f)
-    ctx = _ctx(fc, pos, "assignment to ." + name + " of " + m["name"])
+    ctx = _ctx(fc, pos, "assignment to ." + name + " of " + con_name(m))
     _pb_check_value(st, fc, f, value)
     if _fallible(st) and not _pb_safe(st, g, t, value):
         _fails(st, fc)
