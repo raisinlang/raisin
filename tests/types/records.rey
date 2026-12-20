@@ -16,7 +16,7 @@ def node(kind, tok):
 
 def lit(tok):
     n = node("lit", tok)
-    n["value"] = int(tok["val"])       # entries are soft: None, then an int
+    n["value"] = int(tok["val"])       # entries are soft: None, then an int (int | None)
     return n
 
 def first_line(nodes):
