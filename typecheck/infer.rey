@@ -5566,8 +5566,8 @@ def _pb_message(st, t, ctx, fname):
     """The message type of t, a proto.<member>'s message argument; None if
     it isn't known (an error if it is known not to be a message)."""
     h = head(st, t)
-    if pb_kind(st["pb"], h) == "msg":
-        return h
+    if h["kind"] == "tcon" and pb_kind(st["pb"], h) == "msg":
+        return h  # (a type constant: pb_kind tests that too)
     if h["kind"] != "tvar" and not is_con(h, "Any"):
         report(st, ctx, "argument 'msg' of " + fname + ": expected a proto message, got " + show(h))
     return None
@@ -5774,6 +5774,8 @@ def _pb_callable(st, fc, h, args, ctx):
     if type(pool) == "NoneType":
         fail("typecheck: no proto schema")  # (called only with one)
     t = resolve(h["args"][0])
+    if t["kind"] != "tcon":
+        return T_ANY  # (as for a type that is neither: pb_kind says so too)
     k = pb_kind(pool, t)
     level = fc["scope"]["level"]
     if k == "msg":
