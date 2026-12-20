@@ -312,6 +312,11 @@ def _exchange(server, lines):
     server["changed"].update(changed)
     return changed, log
 
+def _reactives(server):
+    """server["reactives"], of its type (serve.reytx): what start's analyze
+    made."""
+    return server["reactives"]
+
 def _id(m):
     """A member's id (a struct is a dict here), or None."""
     return m.get("id") if type(m) == "dict" else None
@@ -456,11 +461,15 @@ def _mine(server, me, v):
     a list a variable computes) that have a field owner, or user (who
     posted it), are only their owner's (none for no one logged in); the
     users in admins see all. Anything else is as it is."""
+    return _members_seen(server, me, v) if type(v) == "list" else v
+
+def _members_seen(server, me, members):
+    """The members of a list that me may see (_mine)."""
     name = me.get("name") if me is not None else None
-    if not server["users"] or type(v) != "list" or _admin_allowed(server, me):
-        return v
+    if not server["users"] or _admin_allowed(server, me):
+        return members
     out = []
-    for m in v:
+    for m in members:
         if type(m) == "dict":
             whose = [m[f] for f in OWNERS if f in m]
             if whose and not same(whose[0], name):
@@ -530,14 +539,14 @@ def _member_values(server, name, id, me = None):
     None if there is no such member."""
     if id is None:
         return None
-    found = [m for m in _mine(server, me, server["values"][name]) if type(m) == "dict" and str(m.get("id")) == id]
+    found = [m for m in _members_seen(server, me, _members(server, name)) if type(m) == "dict" and str(m.get("id")) == id]
     if not found:
         return None
     out = {}
     for k, v in found[-1].items():
         if type(v) == "bool" and v:
             out[k] = "on"
-        elif v is not None and type(v) != "bool" and k != "password":
+        elif v is not None and type(v) != "bool" and not (type(k) == "string" and k == "password"):
             out[k] = str(v)
     return out
 
@@ -600,7 +609,7 @@ def _next(req, server, name):
     nxt = req["query"].get("next", "")
     if nxt == "":  # (a login page's, as /login?next=/x was asked for)
         nxt = _unquote(_query(_back(req).partition("?")[2]).get("next", ""))
-    if not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:
+    if type(nxt) != "string" or not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:  # (a query's text: always a str)
         return _back(req)
     if "{id}" in nxt:
         members = server["values"].get(name)
@@ -651,8 +660,7 @@ def _post(server, req, name, me = None):
         for m in server["values"][name]:
             if type(m) == "dict" and same(m.get(key), id):
                 member = m
-    mine = _mine(server, me, [member]) if member is not None else None
-    if type(mine) == "list" and not mine:  # (someone else's: as if there were none)
+    if member is not None and not _members_seen(server, me, [member]):  # (someone else's: as if there were none)
         return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
     signup = server["users"] and name == USERS
     if signup:
@@ -884,7 +892,8 @@ def _login(server, req, me):
     form = req["form"]
     name = form.get("name", "").strip()
     found = [m for m in server["values"].get(USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name)]
-    if not found or type(found[-1].get("password")) != "string" or not check_password(form.get("password", ""), found[-1]["password"]):
+    hashed = found[-1].get("password") if found else None
+    if type(hashed) != "string" or not check_password(form.get("password", ""), hashed):
         return _failed(server, req, "login", me, ["wrong name or password"], ["name", "password"], 422)
     nxt = _next(req, server, "login")
     if nxt.partition("?")[0] == "/login":  # (no next: not the login page again)
@@ -978,7 +987,7 @@ def _admin_allowed(server, me):
         return True
     admins = server["values"].get("admins")
     name = me.get("name") if me is not None else None
-    return name is not None and type(admins) == "list" and name in admins
+    return type(name) == "string" and type(admins) == "list" and len([a for a in admins if same(a, name)]) > 0
 
 def _site(server):
     """The program's name: examples/tasks/tasks.rey is tasks."""
@@ -1031,10 +1040,9 @@ def _order(server, name):
 
 def _sort_key(v):
     """A key that orders values of any type: by type, then value."""
-    t = type(v)
-    if t in ("int", "float", "bool"):
+    if type(v) in ("int", "float", "bool"):
         return (0, float(v), "")
-    if t == "string":
+    if type(v) == "string":
         return (1, 0.0, v.lower())
     return (2, 0.0, repr(v))
 
@@ -1185,6 +1193,15 @@ def _params(query, keep):
     says (a function of the name)."""
     return [(k, query[k]) for k in sorted(query) if keep(k)]
 
+# (defs, not type() tests in place: what the filters keep, and sort, are
+# the members as they are, of the members' type, not narrowed to dicts:
+# _filters, _changelist)
+def _is_member(m):
+    return type(m) == "dict"
+
+def _field_of(m, c):
+    return m.get(c) if type(m) == "dict" else None
+
 def _filters(members, cols, query, now):
     """The filters of a changelist (Django's list_filter): for a field
     that is a bool, a time, or has few values, a filter by each (f.<field>
@@ -1219,7 +1236,7 @@ def _filters(members, cols, query, now):
                 return v[:4] == now[:4]
             out.append((c, "d.", [(t, w, len([v for v in values if keep(v, w)]), want == w) for t, w in dates]))
             if want != "":
-                chosen = [m for m in chosen if type(m) == "dict" and keep(m.get(c), want)]
+                chosen = [m for m in chosen if _is_member(m) and keep(_field_of(m, c), want)]
             continue
         distinct = []
         for v in scalar:
@@ -1237,7 +1254,7 @@ def _filters(members, cols, query, now):
             opts.append((shown(v), text(v), len([x for x in values if same(x, v)]), same(want, text(v))))
         out.append((c, "f.", opts))
         if want is not None:
-            chosen = [m for m in chosen if type(m) == "dict" and text(m.get(c)) == want]
+            chosen = [m for m in chosen if _is_member(m) and text(_field_of(m, c)) == want]
     return chosen, out
 
 def _changelist(server, me, name, members, query, now, messages, error):
@@ -1249,24 +1266,24 @@ def _changelist(server, me, name, members, query, now, messages, error):
     linked = r.relation
     total = len(members)
     cols = _columns(members, _order(server, name))
-    members, filters = _filters(members, cols, query, now)
+    rows, filters = _filters(members, cols, query, now)
     q = query.get("q", "").strip()
     if q:
         words = q.lower().split()
         def found(m):
-            text = " ".join([_text(v) for k, v in m.items() if k != "password"]).lower() if type(m) == "dict" else _text(m).lower()
+            text = " ".join([_text(v) for k, v in m.items() if not (type(k) == "string" and k == "password")]).lower() if type(m) == "dict" else _text(m).lower()
             return len([w for w in words if w not in text]) == 0
-        members = [m for m in members if found(m)]
+        rows = [m for m in rows if found(m)]
     sort = query.get("sort", "")
     field, desc = (sort[1:], True) if sort.startswith("-") else (sort, False)
     if field in cols:
-        members = sorted(members, key = lambda m: _sort_key(m.get(field) if type(m) == "dict" else None), reverse = desc)
+        rows = sorted(rows, key = lambda m: _sort_key(_field_of(m, field)), reverse = desc)
     v, bad = _convert("int", query.get("page", "1"))
     show_all = query.get("all", "") != ""
-    count = len(members)
+    count = len(rows)
     npages = 1 if show_all else max(1, (count + PER_PAGE - 1) // PER_PAGE)
     page = min(max(v if bad is None else 1, 1), npages)
-    shown = members if show_all else members[(page - 1) * PER_PAGE:page * PER_PAGE]
+    shown = rows if show_all else rows[(page - 1) * PER_PAGE:page * PER_PAGE]
     base = "/admin/" + quote(name)
     def url_with(k, x):
         ps = {kk: query[kk] for kk in query if kk in ("q", "sort", "all") or kk.startswith("f.") or kk.startswith("d.")}
@@ -1289,7 +1306,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     body.append('  <form class="toolbar" method="get" action="%s" role="search">' % base)
     body.append('    <label for="searchbar" class="visually-hidden">Search %s</label><input type="search" id="searchbar" name="q" value="%s" placeholder="Search…">' % (esc(noun(name, 2)), esc(query.get("q", ""))))
     for k in sorted(query):
-        if k == "sort" or k.startswith("f.") or k.startswith("d."):
+        if type(k) == "string" and (k == "sort" or k.startswith("f.") or k.startswith("d.")):
             body.append('    <input type="hidden" name="%s" value="%s">' % (esc(k), esc(query[k])))
     body.append('    <button type="submit">Search</button>')
     if count != total:
@@ -1362,7 +1379,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     body.append("  </div>")
     fmt = query.get("format", "")
     if fmt in ("csv", "json"):
-        return _export(server, name, members, fmt)
+        return _export(server, name, rows, fmt)
     return _render(server, me, title, [("Home", "/admin"), (name, None)], body, current = name, messages = messages, error = error)
 
 def _export(server, name, members, fmt):
@@ -1752,7 +1769,9 @@ def _admin_delete(server, req, me, name, ids):
         if status == 200:
             done += 1
         else:
-            problems.append(json_decode(body, default = {}).get("error", "the update was not applied"))
+            why = json_decode(body, default = {})
+            why = why.get("error") if type(why) == "dict" else None
+            problems.append(why if type(why) == "string" else "the update was not applied")
     return done, problems
 
 def _flash(headers, lines):
@@ -1823,7 +1842,7 @@ def _admin_post(server, req, me):
         members = _members(server, name)
         chosen = [m for m in [_find(members, i) for i in ids] if m is not None]
         if action in ("export_csv", "export_json"):
-            return _export(server, name, chosen, action[len("export_"):])
+            return _export(server, name, chosen, "csv" if action == "export_csv" else "json")
         if action == "delete_selected" and _deleter(server, name) is not None:
             if (form.get("post") ?? "") != "yes":
                 return _delete_page(server, me, name, ids, bulk = True, query = qs(_params(req["query"], lambda k: True)))
@@ -1885,8 +1904,8 @@ def _log_post(server, req, name, before, doomed, me):
     if before is None:
         change = "Added."
     else:
-        fields = [k for k in after ?? {} if k not in ("id", "time") and not same((after ?? {}).get(k), before.get(k))]
-        fields += [k for k in before if k not in ("id", "time") and k not in (after ?? {})]
+        fields = [k for k in after ?? {} if type(k) == "string" and k not in ("id", "time") and not same((after ?? {}).get(k), before.get(k))]
+        fields += [k for k in before if type(k) == "string" and k not in ("id", "time") and k not in (after ?? {})]
         change = ("Changed %s." % _and([humanize(f).lower() for f in fields])) if fields else "No fields changed."
     _record(server, {"time": req["time"], "user": user, "action": "added" if before is None else "changed", "name": name,
                      "id": m.get("id"), "label": _label(_public(m) if name == USERS else m), "change": change, "via": via})
@@ -1950,16 +1969,16 @@ def _api(server, req, me):
         return _post(server, dict(req, form = form, api = True), name, me)
     if req["method"] != "GET":
         return _json(405, {"error": "method not allowed"})
-    v = _mine(server, me, server["values"][name])
-    if r.relation:
-        v = [_public(m) for m in v] if name == USERS else v
-        id = req["query"].get("id")
-        if id is not None:
-            found = [m for m in v if type(m) == "dict" and str(m.get("id")) == id]
-            if not found:
-                return _json(404, {"error": "no %s %s" % (name, id)})
-            v = found[-1]
-    return _json(200, _jsonable(v))
+    if not r.relation:
+        return _json(200, _jsonable(_mine(server, me, server["values"][name])))
+    members = _members_seen(server, me, _members(server, name))  # (users without their passwords' hashes)
+    id = req["query"].get("id")
+    if id is None:
+        return _json(200, _jsonable(members))
+    found = [m for m in members if type(m) == "dict" and str(m.get("id")) == id]
+    if not found:
+        return _json(404, {"error": "no %s %s" % (name, id)})
+    return _json(200, _jsonable(found[-1]))
 
 def _text_of(v):
     """v, a string the host gave (or nothing): "" for anything else."""
@@ -2008,8 +2027,9 @@ def handle(server, raw):
     over plain HTTP."""
     req = _request(raw)
     status, headers, body = _handle(server, req)
-    if req["scheme"] == "https" and "Set-Cookie" in headers:
-        headers = dict(headers, **{"Set-Cookie": "\n".join([c + "; Secure" for c in headers["Set-Cookie"].split("\n")])})
+    cookies = headers.get("Set-Cookie") if req["scheme"] == "https" else None
+    if type(cookies) == "string":
+        headers = dict(headers, **{"Set-Cookie": "\n".join([c + "; Secure" for c in cookies.split("\n")])})
     return status, headers, body
 
 def _handle(server, req):
@@ -2042,10 +2062,11 @@ def _handle(server, req):
             return _login(server, req, me)
         if server["users"] and name == "logout":
             return _logout(server, req)
-        r = server["reactives"].get(name)
+        reactives = _reactives(server)
+        r = reactives.get(name)
         if r is None:
             return _status(404, "not found: POST to a reactive variable: " +
-                           ", ".join(["/" + n for n, x in sorted(server["reactives"].items()) if x.source and x.errors_of == ""]))
+                           ", ".join(["/" + n for n, x in sorted(reactives.items()) if x.source and x.errors_of == ""]))
         if not r.source or r.errors_of != "":
             allow = "GET, HEAD" if _template(server, path) is not None else ""
             why = "holds the errors of " + r.errors_of if r.errors_of != "" else "is computed from other reactive variables"
