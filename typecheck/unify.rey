@@ -602,7 +602,17 @@ def _soft_any(st, a, b, ctx):
     return dict(ANY_SOME, at = ctx)
 
 def soften(st, v, a, b, ctx):
-    """Make soft variable v, which can't be both a and b, Any."""
+    """Make soft variable v, which can't be both a and b, Any. (Or, for
+    an entry of a family's nodes that is None in one place and something
+    else in another, a `T | None`: _none_or.)"""
+    if v.get("fam_entry", False):
+        t = _none_or(a, b)
+        if type(t) != "NoneType":
+            if type(v["ref"]) == "NoneType":
+                bind(st, v, t, ctx)
+            else:
+                v["ref"] = t
+            return
     t = _soft_any(st, a, b, ctx)
     if type(v["ref"]) == "NoneType":
         bind(st, v, t, ctx)
@@ -652,6 +662,31 @@ def flow_soft(st, t, entry, ctx):
         attach(st, r, node("flows", r, [entry], None, ctx, None))
         return
     flow(st, t, entry, ctx)
+
+def _none_or(a, b):
+    """If one of a and b is None (or a `T | None`) and the other is
+    neither None nor Any nor unknown (nor a `T | None` of another T):
+    their `T | None`, else None."""
+    a = resolve(a)
+    b = resolve(b)
+    if is_con(b, "None") or is_con(b, "opt"):
+        a, b = b, a
+    if not (is_con(a, "None") or is_con(a, "opt")):
+        return None
+    if is_con(b, "None") or is_con(b, "opt") or is_con(b, "Any") or b["kind"] == "tvar":
+        return None
+    if is_con(a, "opt") and not _same_head(resolve(a["args"][0]), b):
+        return None
+    return mk_opt(b)
+
+def _same_head(a, b):
+    """Are a and b the same kind of type, as far as their heads go (two
+    nodes of one family, two records)?"""
+    if a["kind"] != b["kind"]:
+        return False
+    if a["kind"] == "tcon":
+        return a["name"] == b["name"] and (a["name"] != "fam" or fam_id(a) == fam_id(b))
+    return True
 
 def _plain_unknown(t):
     """Is t (resolved) an unsolved variable of a type, not a literal's nor
