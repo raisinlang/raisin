@@ -1,0 +1,11 @@
+# Signals, as nodes (node(), a family of their own): this module makes
+# tones; a module that loads node() makes pulses too
+# (tests/types/later_kind.rey).
+
+def node(kind, level):
+    return {"kind": kind, "level": level, "muted": False}
+
+def tone(level, pitch):
+    n = node("tone", level)
+    n["pitch"] = pitch
+    return n

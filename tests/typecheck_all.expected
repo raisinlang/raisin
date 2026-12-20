@@ -1171,6 +1171,7 @@ tests/types/infer.rey: ok
 tests/types/is_none.rey: ok
 tests/types/lambdas.rey: ok
 tests/types/language.rey: ok
+tests/types/later_kind.rey: 1 type error
 tests/types/later_none.rey: ok
 tests/types/lax_any.rey: ok
 tests/types/loads.rey: ok
@@ -1180,6 +1181,7 @@ tests/types/modules/chain.rey: ok
 tests/types/modules/journal.rey: ok
 tests/types/modules/nodes.rey: ok
 tests/types/modules/shapes.rey: ok
+tests/types/modules/signals.rey: ok
 tests/types/modules/terms.rey: ok
 tests/types/mutation.rey: ok
 tests/types/narrow_none_param.rey: ok
