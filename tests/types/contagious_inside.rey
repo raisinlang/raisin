@@ -13,6 +13,12 @@ def srt_tuples(d, k):
     return sorted([(1, d.get(k))])
 def srt_key(xs, d):
     return sorted(xs, key = lambda x: d.get(x))
+def srt_key_elems(d, k):
+    # (with a key, what is compared is what the key gives: a None among
+    # the elements is sorted as the key says)
+    return sorted([1, d.get(k)], key = lambda x: str(x))
+def srt_key_inside(d, k):
+    return sorted([1, 2], key = lambda x: (x, d.get(k)))
 def mx(d, k):
     return max([1, d.get(k)])
 def mx_one(xs):

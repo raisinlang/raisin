@@ -4361,12 +4361,25 @@ def _infer_comp(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
     cfc = dict(fc)
     cfc["narrow"] = dict(fc["narrow"])
+    # a loop variable that the comprehension tells apart by type (but None)
+    # is Any, as a for loop's is (declare_bound): `[m["id"] for m in ms if
+    # type(m) == "dict"]` takes values of several types, and doesn't make
+    # ms a list of dicts
+    tested = {}
+    several = {}
+    _type_tested([e["clauses"], e["body"]], tested)
+    _type_dispatched([e["clauses"], e["body"]], several)
     for c in e["clauses"]:
         if c["kind"] == "for":
             names = []
             _targets(c["target"], names)
             for n in names:
-                _declare(inner, n["id"], var_binding(_fresh(st, fc), n["pos"]))
+                vb = var_binding(_fresh(st, fc), n["pos"])
+                if n["id"] in tested and several.get(n["id"], "*") != "":
+                    vb = var_binding(T_ANY, n["pos"])
+                    vb["declared"] = True
+                    vb["tested"] = True
+                _declare(inner, n["id"], vb)
                 _forget_name(cfc, n["id"])
     first = True
     for c in e["clauses"]:
@@ -4667,10 +4680,14 @@ def infer_call(st, fc, e):
         # a None inside an argument it looks inside makes the result None;
         # the call is checked on what it is otherwise
         inside = LOOKS_INSIDE[callee]
+        # (with a key, what is compared is what the key returns, not the
+        # elements: sorted(xs, key = f) with a None among xs is a list if
+        # f gives a value for it that compares)
+        keyed = len([a for a in args if type(a["name"]) == "string" and a["name"] == "key"]) > 0
         i = 0
         for a in args:
             positional = type(a["name"]) == "NoneType" and a["star"] == ""
-            if positional and i in inside:
+            if positional and i in inside and not keyed:
                 found, unk = _inner_nones(st, a["type"])
                 if found:
                     a["type"] = _without_nones(a["type"])
@@ -4683,6 +4700,11 @@ def infer_call(st, fc, e):
                     maybe = True
                 elif ret["kind"] == "tvar":
                     unknown.append(ret)
+                else:
+                    found, unk = _inner_nones(st, ret)
+                    if found:
+                        maybe = True
+                    unknown += unk
             if positional:
                 i += 1
     # a def's type parameters marked Contagious (unify.rey): if what one
