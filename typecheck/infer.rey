@@ -2706,28 +2706,32 @@ def _infer_stmt(st, fc, s):
         else:
             fc["narrow"] = _join_narrow(after_body, after_else)
     elif k == "for":
-        it = _not_none(st, fc, infer_expr(st, fc, s["iter"]), s["iter"]["pos"], "what for iterates over")
+        target = s["target"]
+        over = s["iter"]
+        body = s["body"]
+        it = _not_none(st, fc, infer_expr(st, fc, over), over["pos"], "what for iterates over")
         if _fallible(st) and is_con(resolve(it), "Any"):
             _fails(st, fc)  # (an Any may not be iterable)
         elem = _fresh(st, fc)
-        tb = fc["scope"]["vars"].get(s["target"]["id"]) if s["target"]["kind"] == "name" else None
-        tested = {}
+        tb = fc["scope"]["vars"].get(target["id"]) if target["kind"] == "name" else None
         if type(tb) != "NoneType" and tb["kind"] == "var" and tb["tested"] and is_con(resolve(tb["type"]), "opt"):
-            _type_tested(s["body"], tested)
-        if s["target"]["kind"] == "name" and s["target"]["id"] in tested:
-            # (a loop variable told apart from None only, `for p in parts:
-            # if type(p) != "NoneType": ...`: the elements may be None, as
-            # with `p != None`; not only the variable. Not when it is the
-            # variable that is tested, elsewhere: `m = d.get(k)`, `if
-            # type(m) != "NoneType": ...`, then `for m in d.values():`)
-            elem = tb["type"]
-        add_pred(st, pred("iter", it, [elem], _ctx(fc, s["iter"]["pos"], "for loop over it")), _ctx(fc, s["iter"]["pos"]))
+            tested = {}
+            _type_tested(body, tested)
+            if target["kind"] == "name" and target["id"] in tested:
+                # (a loop variable told apart from None only, `for p in
+                # parts: if type(p) != "NoneType": ...`: the elements may
+                # be None, as with `p != None`; not only the variable. Not
+                # when it is the variable that is tested, elsewhere: `m =
+                # d.get(k)`, `if type(m) != "NoneType": ...`, then `for m
+                # in d.values():`)
+                elem = tb["type"]
+        add_pred(st, pred("iter", it, [elem], _ctx(fc, over["pos"], "for loop over it")), _ctx(fc, over["pos"]))
         saved = fc["narrow"]
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
-        assign_target(st, fc, s["target"], elem, "loop variable")
-        _range_fact(st, fc, s["target"], s["iter"])
-        infer_block(st, fc, s["body"])
+        assign_target(st, fc, target, elem, "loop variable")
+        _range_fact(st, fc, target, over)
+        infer_block(st, fc, body)
         fc["narrow"] = dict(saved)
         _forget(fc, [s])
     elif k == "while":
