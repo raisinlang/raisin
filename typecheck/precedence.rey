@@ -242,13 +242,19 @@ def _shown(e, sp):
         return e["op"] + " " * sp[1]
     return " " * sp[0] + e["op"] + " " * sp[1]
 
+def _wider(sp):
+    """The more blanks of (before, after) (max, whose type says Any)."""
+    return sp[0] if sp[0] > sp[1] else sp[1]
+
 def _spacing(e, side, x, cx):
-    se = _blanks(cx, e)
-    sx = _blanks(cx, x)
-    if None in se or None in sx:
+    be = _blanks(cx, e)
+    bx = _blanks(cx, x)
+    if type(be[0]) == "NoneType" or type(be[1]) == "NoneType" or type(bx[0]) == "NoneType" or type(bx[1]) == "NoneType":
         return
-    we = se[1] if e["kind"] == "unop" else max(se)
-    wx = sx[1] if x["kind"] == "unop" else max(sx)
+    se = (be[0], be[1])
+    sx = (bx[0], bx[1])
+    we = se[1] if e["kind"] == "unop" else _wider(se)
+    wx = sx[1] if x["kind"] == "unop" else _wider(sx)
     if wx <= we:
         return
     if x["kind"] == "binop" and e["kind"] == "binop" and GROUP[x["op"]] == GROUP[e["op"]]:
@@ -294,7 +300,7 @@ def check_expr(e, cx):
 def check_node(n, cx):
     """check_expr on every expression in AST node n (statements too)."""
     for key, v in n.items():
-        if key == "pos" or key == "kind":
+        if type(key) == "string" and (key == "pos" or key == "kind"):
             continue
         _check_value(v, cx)
 
