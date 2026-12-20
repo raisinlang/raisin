@@ -858,8 +858,10 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   read through _text, _trigger_ids and _flag (a struct block's
   arguments hold the parser's Any | None names, which reflect.reytx's
   str would not take). An Any stored into an entry still makes it Any
-  (_any_to_soft), as does a None then a node (the parser's return
-  value, a slice's parts): those are left as they are.
+  (_any_to_soft; but not a node's entry, since step 4's infer.rey
+  work: it is of the types its nodes store, an Any fitting any), as did
+  a None then a node (the parser's return value, a slice's parts):
+  those were left as they were.
 - compiler/ext/reactive.rey 475 to 0, and compiler/extensions.rey with
   it (checked with every extension it loads), after the checker fix
   above (before it, a def's body was Any here, from component.rey).
