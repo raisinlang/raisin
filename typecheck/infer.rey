@@ -549,7 +549,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         # (without contagious None, a variable asked only whether it is
         # None, type(x) == "NoneType", is as one compared with None, x ==
         # None: of the type of its values, None among them if assigned it)
-        for name in [n for n in tested if several.get(n) == []]:
+        for name in [n for n in tested if several.get(n, "*") == ""]:
             tested.pop(name)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
@@ -665,12 +665,12 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 t = T_ANY
         elif type(d) != "NoneType":
             t = to_type(cv, d["type"])
-        elif name in tested and (info["binds"] != 1 or info["plain"] != 1) and several.get(name) == []:
+        elif name in tested and (info["binds"] != 1 or info["plain"] != 1) and several.get(name, "*") == "":
             # told apart from None only (`cur = None` ... `cur = {...}`,
             # then `type(cur) == "NoneType"`), assigned more than once: of
             # the type its values have, or None, as a parameter (_def_type)
             t = mk_opt(_fresh(st, fc))
-        elif name in tested and (info["binds"] != 1 or info["plain"] != 1 or several.get(name) == True):
+        elif name in tested and (info["binds"] != 1 or info["plain"] != 1 or several.get(name, "") == "*"):
             t = T_ANY  # (asked its type: values of several types, _type_tested)
         elif name in tested:
             # asked its type (_type_tested), and assigned once (`x =
@@ -816,28 +816,29 @@ def _loop_vars(x, name, out):
 
 def _type_dispatched(x, out):
     """The names that the AST x tells apart by type, as values of several
-    types: out[name] is True for one whose type() is kept (`t = type(v)`,
+    types: out[name] is "*" for one whose type() is kept (`t = type(v)`,
     tested against several types), or tested against two types or more
-    but None (`type(v) == "dict"`, `type(v) == "list"`); else the types it
-    is tested against."""
+    but None (`type(v) == "dict"`, `type(v) == "list"`); else the one type
+    it is tested against but None, or "" for none (only `type(v) ==
+    "NoneType"`)."""
     t = type(x)
     if t == "dict":
         if x.get("kind") == "assign" and x["lhs"]["kind"] == "name":
             a = _type_arg(x["rhs"])
             if type(a) != "NoneType":
-                out[a] = True
+                out[a] = "*"
         if x.get("op") in ("==", "!=", "in", "not in") and "x" in x and "y" in x:
             l, r = x["x"], x["y"]
             if type(_type_arg(l)) == "NoneType":
                 l, r = r, l
             a = _type_arg(l)
             names = _type_names(r) if type(a) != "NoneType" else None
-            if type(a) != "NoneType" and type(names) != "NoneType" and out.get(a) != True:
-                seen = out.get(a) or []
+            if type(a) != "NoneType" and type(names) != "NoneType" and out.get(a, "") != "*":
+                seen = [out[a]] if out.get(a, "") != "" else []
                 for n in names:
                     if n != "NoneType" and n not in seen:
                         seen = seen + [n]
-                out[a] = True if len(seen) > 1 else seen
+                out[a] = "*" if len(seen) > 1 else seen[0] if seen else ""
         for k, v in x.items():
             if k != "pos":
                 _type_dispatched(v, out)
@@ -987,6 +988,8 @@ def _exits(stmts):
 def _fill_missing(st, t, level):
     """t (an instantiated annotation) with fresh variables for the
     placeholders of its unannotated parameters and result."""
+    if t["kind"] != "tfn":
+        fail("a def's annotation is a function's type, not a " + t["kind"])
     ps = []
     for p in t["params"]:
         ty = p["type"]
@@ -1027,7 +1030,7 @@ def infer_def(st, b):
 
     # the signature
     nps = _node_params(node)
-    ret = None
+    declared = None  # (the declared result, if annotated)
     tested = {}
     cv = b["cv"]
     if type(b["declared"]) != "NoneType":
@@ -1035,7 +1038,7 @@ def infer_def(st, b):
         sig = instantiate(st, b["declared"], level, memo)
         for v in memo.values():
             v["rigid"] = True
-        params, ret = _fill_missing(st, sig, level)
+        params, declared = _fill_missing(st, sig, level)
         cv = child_scope(b["cv"])
         cv["level"] = level
         for tname, tv in b["cv"]["tvars"].items():
@@ -1047,22 +1050,23 @@ def infer_def(st, b):
         _type_tested(node["body"], tested)
         several = {}
         _type_dispatched(node["body"], several)
+        opt = {}  # (parameters that may be None, told apart from it only)
         for np in nps:
-            if np[0] in tested and several.get(np[0]) == []:
+            if np[0] in tested and several.get(np[0], "*") == "":
                 # (asked only whether it is None: of the type it is given,
                 # or None, which the test narrows; a parameter told apart
                 # from one type takes values of others too)
                 tested.pop(np[0])
-                several[np[0]] = "opt"
+                opt[np[0]] = True
             elif np[1] == "*" and np[0] not in tested:
                 # *parts, whose elements a loop asks only whether they are
                 # None (`for p in parts: if type(p) != "NoneType": p(out)`):
                 # each of them may be None
                 vs = []
                 _loop_vars(node["body"], np[0], vs)
-                if vs and len([v for v in vs if v in tested and several.get(v) == []]) == len(vs):
-                    several[np[0]] = "opt"
-        params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if several.get(p[0]) == "opt" else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
+                if vs and len([v for v in vs if v in tested and several.get(v, "*") == ""]) == len(vs):
+                    opt[np[0]] = True
+        params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if p[0] in opt else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             mark_param(p["type"])
     for i, p in enumerate(params):
@@ -1090,17 +1094,21 @@ def infer_def(st, b):
     rs = {"value": False, "none": False, "tuples": [], "other": False}
     _returns(node["body"], rs)
     falls = not terminates(node["body"])
-    declared_ret = type(ret) != "NoneType"
-    any_ret = st["contagious"] and type(ret) == "NoneType" and len(tested) > 0
-    if any_ret and st["widen"].get("return " + _widen_key(fc, node["namepos"]), False):
+    declared_ret = type(declared) != "NoneType"
+    any_ret = st["contagious"] and not declared_ret and len(tested) > 0
+    widened = any_ret and st["widen"].get("return " + _widen_key(fc, node["namepos"]), False)
+    tuple_ret = None if declared_ret or widened else _tuple_ret(st, rs, level)
+    if type(declared) != "NoneType":
+        ret = declared
+    elif widened:
         # (a walk over any value, whose returns are of several types: Any)
         ret = mk_opt(T_ANY) if rs["none"] or falls else T_ANY
-    if type(ret) == "NoneType":
-        ret = _tuple_ret(st, rs, level)
-        if type(ret) == "NoneType":
-            ret = new_var(st, "type", level)
-            if rs["value"] and (rs["none"] or falls):
-                ret = mk_opt(ret)
+    elif type(tuple_ret) != "NoneType":
+        ret = tuple_ret
+    elif rs["value"] and (rs["none"] or falls):
+        ret = mk_opt(new_var(st, "type", level))
+    else:
+        ret = new_var(st, "type", level)
     fc["ret"] = ret
     # with contagious None, a def that may fail (_fails) gives None: its
     # type's return is then the returned values' or None
