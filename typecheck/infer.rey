@@ -286,6 +286,8 @@ def check_module(st, path, from_ctx = None):
     ann_vars, ann_defs, aliases = split_decls(cv, decls, "")
     cv["aliases"] = aliases
     for name, a in aliases.items():
+        if a["kind"] != "alias":
+            fail("split_decls put a " + a["kind"] + " among the aliases")
         # check each alias once, with its parameters standing for Any
         inner = child_scope(cv)
         for tp in a["tparams"]:
@@ -1316,18 +1318,22 @@ def _narrowable_entry(st, fc, e):
     test narrows it as a variable's, until x, or x["kind"], is assigned; not
     until a call that might change x: as TypeScript's.)"""
     key = entry_path(e)
-    if type(key) == "NoneType" or key in fc["narrow"]:
+    if type(key) == "NoneType" or key in fc["narrow"] or e["kind"] != "index":
         return None, None
-    b = _find(fc["scope"], e["x"]["id"])
+    x = e["x"]
+    i = e["i"]
+    if x["kind"] != "name" or i["kind"] not in ("string", "int"):
+        return None, None  # (as entry_path: not reached)
+    b = _find(fc["scope"], x["id"])
     if type(b) == "NoneType" or b["kind"] != "var":
         return None, None
-    h = resolve(fc["narrow"].get(e["x"]["id"]) or b["type"])
-    if e["i"]["kind"] == "int":
+    h = resolve(fc["narrow"].get(x["id"]) or b["type"])
+    if i["kind"] == "int":
         # an element of a list (or tuple) by an index written out, x[0]
         if is_con(h, "list"):
             et = h["args"][0]
-        elif is_con(h, "tuple") and 0 <= e["i"]["val"] and e["i"]["val"] < len(h["args"]):
-            et = h["args"][e["i"]["val"]]
+        elif is_con(h, "tuple") and 0 <= i["val"] and i["val"] < len(h["args"]):
+            et = h["args"][i["val"]]
         else:
             return None, None
         t = _without_none(st, et)
@@ -1336,7 +1342,7 @@ def _narrowable_entry(st, fc, e):
         return None, None
     for it in rdict_fields(h):
         l = resolve_label(it["label"])
-        if l["kind"] == "tlit" and l["name"] == e["i"]["val"]:
+        if l["kind"] == "tlit" and l["name"] == i["val"]:
             t = _without_none(st, it["type"])
             return (key, t) if type(t) != "NoneType" else (None, None)
     return None, None
@@ -2854,7 +2860,7 @@ def _infer_assign(st, fc, s):
     bop = op[:-1]
     ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
-    if _fallible(st) and _fallible_op(st, {"op": bop, "x": lhs, "y": s["rhs"]}, lt):
+    if _fallible(st) and _fallible_op(st, bop, lhs, s["rhs"], lt):
         res = mk_opt(res)  # (x //= y: as x // y)
     f = None
     if st["contagious"]:
@@ -4046,7 +4052,7 @@ def _infer_binop(st, fc, e):
         _check_divisor(st, fc, e["y"], b, op)
     # (a format written out: checked against the values, _percent_check)
     pct = op == "%" and e["x"]["kind"] == "string" and _percent_check(st, fc, e, b)
-    if maybe or (_fallible(st) and (_fallible_op(st, e, a) or pct)):
+    if maybe or (_fallible(st) and (_fallible_op(st, e["op"], e["x"], e["y"], a) or pct)):
         return mk_opt(t)
     if st["contagious"] and op == "%" and _formats(e["x"]):
         # formatting with values that may have a None inside (in a tuple or
@@ -4218,17 +4224,17 @@ def _formats(x):
 
 COMPARISONS = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": True, "in": True, "not in": True}
 
-def _fallible_op(st, e, a):
-    """Can binary operation e (a: its left operand's type) fail on operands of the right types (and so,
+def _fallible_op(st, op, x, y, a):
+    """Can binary operation x op y (a: x's type) fail on operands of the right types (and so,
     with contagious None, give None)? Only `%` formatting with a format
     not written out (one that is is checked against its values). An
     arithmetic failure isn't a None in the type: / is IEEE 754's (x / 0 is
     an infinity or nan), // and % need a divisor that isn't 0 (nonzero
     facts: _check_divisor), and a shift by a negative or too large count
     fails at run time."""
-    if e["op"] != "%" or e["x"]["kind"] == "string":
+    if op != "%" or x["kind"] == "string":
         return False
-    if e["y"]["kind"] in ["int", "float"]:
+    if y["kind"] in ["int", "float"]:
         return False  # (by a number written out: taken to be a modulo)
     h = resolve(a)
     if is_con(h, "opt"):
