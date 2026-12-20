@@ -1,0 +1,16 @@
+# envs.rey — what makes a scope of names that infer.rey checks code in:
+# node(), on its own.
+#
+# A scope ("env") is a node (unify.rey, families) of the one kind "env".
+# It holds the scope it is nested in, so as a plain dict its type would
+# contain itself, and the checker would make it Any. node() is here, apart
+# from infer.rey, which uses scopes. (stubs.rey's scopes, of type names,
+# are scopes.rey's.)
+
+def node(kind, parent, level, mod):
+    """A scope of kind `kind` ("env"), nested in parent (None for the
+    builtins'), at level, of module mod (None for the builtins'): vars,
+    name -> binding; order, the names in the order they were declared;
+    records, the variables that are mutable records (infer.rey,
+    _records)."""
+    return {"kind": kind, "parent": parent, "level": level, "mod": mod, "vars": {}, "order": [], "records": {}}
