@@ -21,7 +21,7 @@ def _setup(tparams, types):
     st = new_state()
     src = "def f[" + tparams + "](" + ", ".join(["p%d: %s" % (i, t) for i, t in enumerate(types)]) + ")\n"
     d = parse_stubs(src if tparams else src.replace("[]", ""), "<test>")[0]
-    cv = new_scope(st, "<test>", {}, 1)
+    cv = new_scope(st, "<test>", 1)
     declare_tparams(cv, d["tparams"], 1)
     params = to_params(cv, d["params"], None)
     return st, cv, [p["type"] for p in params]
