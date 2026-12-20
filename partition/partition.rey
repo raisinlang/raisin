@@ -57,6 +57,14 @@ UNIVERSE = {n: True for n in [
     "unrepr", "read_file", "write_file", "proto",
 ]}
 
+def _kind(x):
+    """x's kind if x, any value, is an AST node, else "" (as
+    compiler/ext/reactive.rey's)."""
+    if type(x) != "dict":
+        return ""
+    k = x.get("kind")
+    return k if type(k) == "string" else ""
+
 def _names(x, out):
     """Every name AST x reads, as an expression reads it (not the variables of
     its comprehensions and lambdas), and every trigger it names: out[name] =
@@ -64,9 +72,9 @@ def _names(x, out):
     name (more than it reads, which is safe here)."""
     t = type(x)
     if t == "dict":
-        k = x.get("kind")
+        k = _kind(x)
         if k == "reactive":
-            _names([x.get("on"), x.get("cond"), x.get("when"), x["value"]], out)
+            _names([x.get("on"), x.get("cond"), x["value"]], out)
             return
         if k == "expr":
             _names(x["x"], out)
@@ -78,20 +86,25 @@ def _names(x, out):
             found = []
             free_names(x, {}, found)
             for n in found:
-                out[n["id"]] = True
+                if n["kind"] == "name":  # (each is)
+                    out[n["id"]] = True
             return
-        if k == None and "id" in x and "pos" in x and type(x["id"]) == "string":
+        if type(x.get("kind")) == "NoneType" and "id" in x and "pos" in x and type(x["id"]) == "string":
             out[x["id"]] = True  # (a trigger: `on t`)
             return
         for key, v in x.items():
-            if key != "pos":
+            if not (type(key) == "string" and key == "pos"):
                 _names(v, out)
     elif t == "list" or t == "tuple":
         for v in x:
             _names(v, out)
 
 def _is_block(v):
-    return type(v) == "dict" and v.get("kind") == "call" and v["fn"].get("kind") == "name" and v["fn"]["id"] == "struct" and v.get("block", False)
+    """Is v, an expression node, a struct block?"""
+    if v["kind"] != "call":
+        return False
+    f = v["fn"]
+    return f["kind"] == "name" and f["id"] == "struct" and v.get("block", False)
 
 def plan(src, path):
     """The partitions of the program src: (lines of the plan, as above)."""
@@ -114,17 +127,20 @@ def plan(src, path):
     for s in reactive.values():
         if s.get("relation", False):
             uses = []
-            free_names(s.get("when"), {}, uses)
             free_names(s["value"], {}, uses)
             called = {}
-            called_names([s.get("when"), s["value"]], called)
+            called_names([s["value"]], called)
             dotted = {}
-            dotted_names([s.get("when"), s["value"]], dotted)
+            dotted_names([s["value"]], dotted)
             for u in uses:
+                if u["kind"] != "name":
+                    continue  # (none is not)
                 n = u["id"]
                 if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
                     implicit[n] = True
-    known = dict(implicit, **{n: True for n in reactive})
+    known = dict(implicit)
+    for n in reactive:
+        known[n] = True
     # transaction (raisin's, if the program doesn't define it): each event
     # gives it a value, which run.mjs gives in the global copy, as each
     # shard says it, in the order of the lines
@@ -185,23 +201,25 @@ def plan(src, path):
     for n, s in reactive.items():
         if not s.get("relation", False):
             continue
-        if not _is_block(s["value"]):
+        block = s["value"]
+        if block["kind"] != "call" or not _is_block(block):
             excluded[n] = "its value isn't a struct block"
             continue
-        if [a for a in s["value"]["args"] if a.get("star", "") != ""]:
+        if [a for a in block["args"] if a["star"] != ""]:
             excluded[n] = "it has a field template"
             continue
-        r = closure([s.get("on"), s.get("cond"), s.get("when"), s["value"]])
+        on = s.get("on")
+        r = closure([on, s.get("cond"), block])
         r.pop(n, None)
-        ids = [a for a in s["value"]["args"] if a.get("idfield", False)]
-        if not r and not s.get("on") and s.get("cond") == None and s.get("when") == None:
+        ids = [a for a in block["args"] if a.get("idfield", False)]
+        if not r and (type(on) == "NoneType" or len(on) == 0) and type(s.get("cond")) == "NoneType":
             roots[n] = True  # (a source relation)
             continue
         if len(ids) != 1:
             excluded[n] = "it hasn't one id field (`id k: source.field`)"
             continue
         v = ids[0]["value"]
-        if v.get("kind") != "dot" or v["x"].get("kind") != "name":
+        if v["kind"] != "dot" or v["x"]["kind"] != "name":
             excluded[n] = "its id field isn't `source.field`"
             continue
         src = v["x"]["id"]
@@ -209,7 +227,10 @@ def plan(src, path):
         if others:
             excluded[n] = "it reads " + ", ".join(others) + " (besides " + src + ")"
             continue
-        src_of[n] = (src, v["name"], ids[0]["name"])
+        kname = ids[0]["name"]
+        if type(kname) == "NoneType":
+            fail("an id field without a name")  # (the parser makes none)
+        src_of[n] = (src, v["name"], kname)
     # readers outside: every statement but the candidates' own definitions
     def outside_readers(cand):
         out = {}
@@ -224,7 +245,9 @@ def plan(src, path):
                 if base in cand:
                     out.setdefault(base, what + " reads " + k)
         return out
-    cand = dict(roots, **{n: True for n in src_of})
+    cand = dict(roots)
+    for n in src_of:
+        cand[n] = True
     for n in list(cand):
         if n in excluded:
             cand.pop(n)
