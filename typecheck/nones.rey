@@ -8,6 +8,8 @@
 #
 # All of them look only at the syntax; names are resolved by the caller.
 
+load("../compiler/parser.rey", "node")  # (for the types only: the syntax tree's nodes)
+
 # ---------------------------------------------------------------- bindings
 
 def targets(e, out):
@@ -124,8 +126,6 @@ def _ua_stmt(s, d, cx):
         d[s["name"]] = True
         return d
     if k == "reactive":
-        if type(s.get("when")) != "NoneType":
-            _ua_expr(s["when"], d, cx, {})
         if type(s.get("cond")) != "NoneType":
             _ua_expr(s["cond"], d, cx, {})
         _ua_expr(s["value"], d, cx, {})
@@ -327,10 +327,10 @@ def _reads(e, name):
         return False
     if t != "dict":
         return False
-    if e.get("kind") == "name" and e.get("id") == name:
+    if _kind_is(e, "name") and _is(e.get("id"), name):
         return True
     for key, v in e.items():
-        if key != "pos" and _reads(v, name):
+        if not _is(key, "pos") and _reads(v, name):
             return True
     return False
 
@@ -358,16 +358,23 @@ def _si_target(e, fresh, loops, out):
     elif k == "index" and e["x"]["kind"] == "name":
         name = e["x"]["id"]
         kind = fresh.get(name)
-        if kind and len([it for it in loops if _reads(it, name)]) == 0:
-            out.append((e, kind))
+        if type(kind) != "NoneType" and kind != "" and len([it for it in loops if _reads(it, name)]) == 0:
+            out.append((e, name, kind))
 
 def _index_written(i):
     """The int that index expression i writes out, or None."""
     if i["kind"] == "int":
-        return i["val"]
+        return _int(i["val"])
     if i["kind"] == "unop" and i["op"] == "-" and i["x"]["kind"] == "int":
-        return -i["x"]["val"]
+        return -_int(i["x"]["val"])
     return None
+
+def _int(v):
+    """v, an int literal's value (the checker reads it as the token's, a
+    str or an int)."""
+    if type(v) != "int":
+        fail("typecheck: not an int: " + repr(v))
+    return v
 
 def _list_lengths(stmts, name, out):
     """out gets the number of elements of each list literal bound to name
@@ -393,24 +400,44 @@ def _shrinkable(x, name):
     if t != "dict":
         return False
     k = x.get("kind")
-    if k == "name":
-        return x["id"] == name
-    if k == "return" and type(x["value"]) != "NoneType" and x["value"]["kind"] == "name":
+    if _is(k, "name"):
+        return _is(x["id"], name)
+    if _is(k, "return") and _kind_is(x["value"], "name"):
         return False
-    if k == "call" and x["fn"]["kind"] == "dot" and x["fn"]["x"]["kind"] == "name" and x["fn"]["x"]["id"] == name:
-        if x["fn"]["name"] in ["pop", "remove", "clear"]:
+    if _is(k, "call") and _kind_is(x["fn"], "dot") and _names(x["fn"]["x"], name):
+        if _among(x["fn"]["name"], ["pop", "remove", "clear"]):
             return True
-        return _shrinkable([a["value"] for a in x["args"]], name)
-    if (k == "index" or k == "dot") and x["x"]["kind"] == "name" and x["x"]["id"] == name:
+        return _shrinkable([a["value"] for a in _list(x["args"])], name)
+    if (_is(k, "index") or _is(k, "dot")) and _names(x["x"], name):
         return _shrinkable(x.get("i"), name)
     for key, v in x.items():
-        if key == "pos":
+        if _is(key, "pos"):
             continue
-        if (key == "lhs" or key == "target") and type(v) == "dict" and v.get("kind") == "name":
+        if (_is(key, "lhs") or _is(key, "target")) and _kind_is(v, "name"):
             continue
         if _shrinkable(v, name):
             return True
     return False
+
+def _is(a, want):
+    """Is a, any value (a part of an AST, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _among(a, names):
+    """Is a, any value, a string among names?"""
+    return type(a) == "string" and a in names
+
+def _kind_is(x, want):
+    """Is x, any value, a node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _names(x, name):
+    """Is x, any value, the name node of name?"""
+    return _kind_is(x, "name") and _is(x["id"], name)
+
+def _list(x):
+    """x, any value, if it is a list, else []."""
+    return x if type(x) == "list" else []
 
 def safe_setitems(node):
     """{position of an item assignment target in def node's body: True}:
@@ -420,13 +447,13 @@ def safe_setitems(node):
     found = []
     _si_stmts(node["body"], fresh, [], found)
     out = {}
-    for e, kind in found:
+    for e, name, kind in found:
         if kind == "list":
-            name = e["x"]["id"]
             i = _index_written(e["i"])
             lengths = []
             _list_lengths(node["body"], name, lengths)
-            if type(i) == "NoneType" or None in lengths or len([n for n in lengths if i >= n or i < -n]) > 0:
+            known = [n for n in lengths if type(n) != "NoneType"]
+            if type(i) == "NoneType" or len(known) < len(lengths) or len([n for n in known if i >= n or i < -n]) > 0:
                 continue
             if _shrinkable(node["body"], name):
                 continue
