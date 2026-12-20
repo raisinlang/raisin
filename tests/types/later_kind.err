@@ -1,0 +1,4 @@
+tests/types/later_kind.rey:12:17: error: a node of kind "pulse" has no entry 'widht' (did you mean 'width'?)
+   12 |         return s["widht"]
+      |                 ^
+1 type error in tests/types/later_kind.rey

@@ -263,6 +263,7 @@ def check_module(st, path, from_ctx = None):
             b = scope["vars"].get(s["name"])
             if type(b) != "NoneType" and b["kind"] == "var":
                 unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+    _register_kinds(st, path, stmts)
     infer_block(st, fc, _forward_order(stmts))
     finish_scope(st, scope)
     if type(st["pb"]) != "NoneType":
@@ -3571,6 +3572,51 @@ def _family_of(st, fc, e):
         if key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
             return "node " + fc["mod"]["path"]
     return None
+
+def _register_kinds(st, path, stmts):
+    """The kinds of the nodes that module path makes of a family it loads
+    node() from, registered before its defs are checked: node("k", ...)
+    with a string literal, or a call of a def of its own that passes its
+    first parameter on as node()'s kind (def pred(kind, ...): return
+    node(kind, ...)). A parameter whose kind is tested is a node of the
+    family whose nodes may be of those kinds (_param_family), and its def
+    may be checked before the call that makes a node of that kind."""
+    if not kinds_on(st):
+        return
+    makers = {}  # local name -> family id
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, orig in s["names"]:
+                fid = orig + " " + path_join(path, s["module"])
+                if orig == "node" and fid in st["fams"]:
+                    makers[local] = fid
+    if not makers:
+        return
+    for s in stmts:
+        if s["kind"] == "def" and len(s["params"]) > 0 and len(s["body"]) == 1 and s["body"][0]["kind"] == "return":
+            v = s["body"][0]["value"]
+            if type(v) != "NoneType" and v["kind"] == "call" and v["fn"]["kind"] == "name" and v["fn"]["id"] in makers and \
+               len(v["args"]) > 0 and v["args"][0]["value"]["kind"] == "name" and v["args"][0]["value"]["id"] == s["params"][0]["name"]:
+                makers[s["name"]] = makers[v["fn"]["id"]]
+    calls = []
+    _calls_in(stmts, calls)
+    for c in calls:
+        fn = c["fn"]
+        if fn["kind"] == "name" and fn["id"] in makers and len(c["args"]) > 0:
+            a = c["args"][0]
+            if type(a["name"]) == "NoneType" and a["star"] == "" and a["value"]["kind"] == "string":
+                fam_kind(st, makers[fn["id"]], a["value"]["val"])
+
+def _calls_in(x, out):
+    """The calls in x (a part of a syntax tree), into out."""
+    if type(x) == "list":
+        for y in x:
+            _calls_in(y, out)
+    elif type(x) == "dict":
+        if x.get("kind") == "call":
+            out.append(x)
+        for y in x.values():
+            _calls_in(y, out)
 
 def _is_param(fc, x):
     """Is expression x a parameter of the def being checked?"""
