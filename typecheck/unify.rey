@@ -60,6 +60,7 @@ load(
     "fam_id",
     "fam_name",
     "fam_kinds",
+    "mark_data",
 )
 load("../compiler/spell.rey", "nearest")
 load("preds.rey", "node")
@@ -1637,7 +1638,7 @@ def _data(st, s, p, ctx):
             inner = [(t, where) for t in s["of"]]
             if attrs:
                 inner = [(con(ATTRS, [t]), where) for t in s["of"]]
-            s["data"] = True  # (shown as Data: if one of them isn't, that is an error)
+            mark_data(s)  # (shown as Data: if one of them isn't, that is an error)
         elif n == "opt":
             inner = [(con(ATTRS, [s["args"][0]]) if attrs else s["args"][0], where)]
         elif n == ATTRS:
