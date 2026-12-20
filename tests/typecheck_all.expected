@@ -1,4 +1,4 @@
-examples/demo.rey: 2 type errors
+examples/demo.rey: 1 type error
 examples/grpc/client.rey: ok
 examples/grpc/prices.rey: ok
 examples/grpc/shop.rey: ok

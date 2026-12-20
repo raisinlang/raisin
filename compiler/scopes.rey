@@ -1,0 +1,15 @@
+# scopes.rey — what makes a scope (resolve.rey): node(), on its own.
+#
+# resolve.rey gives every def, lambda and comprehension node a scope, and
+# a scope points to the one around it. Scopes are nodes (the checker's
+# families, typecheck/unify.rey), so that a scope's parent is a scope or
+# None, not a value of unknown type; node() is here, apart from
+# resolve.rey, which uses them.
+
+def node(kind, parent):
+    """A scope of kind `kind` ("module", "function" or "comprehension")
+    inside scope parent (None for a module's): its bindings, name ->
+    {cell, param}; free, the names used here but bound in an enclosing
+    function; free_index, name -> its position in free; wasm, filled in by
+    codegen for comprehensions."""
+    return {"kind": kind, "parent": parent, "bindings": {}, "free": [], "free_index": {}, "wasm": {}}

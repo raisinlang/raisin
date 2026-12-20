@@ -961,7 +961,7 @@ def gen_call(mc, fc, e, no_obj = False):
             t = temp(fc, V)
             obj_call = gen_dynamic_call(mc, fc, callmeth(mc, fn["pos"], fn["pos"], "", "f_" + mc["prelude"]["funcs"]["_attr"], get(t), S(m, name)), e)
             fn2 = dict(fn)
-            fn2["x"] = {"kind": "%code", "code": get(t), "pos": x["pos"]}
+            fn2["x"] = {"kind": "%code", "code": get(t), "pos": x["pos"], "orig": None}
             e2 = dict(e)
             e2["fn"] = fn2
             return seq(
@@ -1017,7 +1017,7 @@ def gen_method_call(mc, fc, e, recv):
         # A method written in Starlark: call _m_<name>(receiver, args...).
         key = mc["prelude"]["funcs"]["_m_" + name]
         if not has_star_args(e):
-            rx = {"name": None, "star": "", "value": {"kind": "%code", "code": recv, "pos": fn["x"]["pos"]}, "pos": fn["x"]["pos"]}
+            rx = {"name": None, "star": "", "value": {"kind": "%code", "code": recv, "pos": fn["x"]["pos"], "orig": None}, "pos": fn["x"]["pos"]}
             mcall = {"kind": "call", "fn": fn, "args": [rx] + args, "pos": e["pos"], "lparen": e["lparen"], "dot": fn["pos"]}
             code = gen_user_call(mc, fc, _as_def(mc["allfuncs"][key]), mcall, name)
             if type(code) != "NoneType":
@@ -1429,7 +1429,8 @@ def first_stmt_leaf(mc, fc, stmts):
 def first_leaf(mc, fc, e):
     k = e["kind"]
     if k == "%code":  # an operand evaluated beforehand (by an extension's hook)
-        return first_leaf(mc, fc, e["orig"]) if type(e.get("orig")) != "NoneType" else None
+        orig = e["orig"]
+        return first_leaf(mc, fc, orig) if type(orig) != "NoneType" else None
     if k == "name":
         kind = lookup(mc, fc, e["id"], e["pos"])[0]
         if kind == "const" or kind == "builtin" or kind == "protomod":
@@ -1454,7 +1455,8 @@ def last_leaf(mc, fc, e):
     starlark-go runs to evaluate e, or None."""
     k = e["kind"]
     if k == "%code":
-        return last_leaf(mc, fc, e["orig"]) if type(e.get("orig")) != "NoneType" else None
+        orig = e["orig"]
+        return last_leaf(mc, fc, orig) if type(orig) != "NoneType" else None
     if k == "name":
         kind = lookup(mc, fc, e["id"], e["pos"])[0]
         return None if kind == "const" or kind == "builtin" or kind == "protomod" else e["pos"]
@@ -1655,7 +1657,11 @@ def loop_code(info, assign_code, body_code):
     )
 
 def gen_comp(mc, fc, e):
+    if e["kind"] != "comp":
+        fail("codegen: gen_comp of a " + e["kind"])
     cs = e["scope"]
+    if type(cs) == "NoneType":
+        fail("codegen: a comprehension without its scope (resolve.rey gives each one)")
     res = temp(fc, V)
     init = call("rt_list_new", i32(0)) if e["comp"] == "list" else call("rt_dict_new")
     # Wasm locals for the comprehension's variables; captured ones get a

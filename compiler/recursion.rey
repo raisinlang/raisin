@@ -160,8 +160,11 @@ def walk_function(ctx, node):
         for d in defs.values():
             if type(d.get("rkey")) == "NoneType":
                 d["rkey"] = new_key(ctx)
-        node["scope"]["rdefs"] = defs
-        walk_stmts(sub, node["body"], node["scope"])
+        fs = node["scope"]
+        if type(fs) == "NoneType":
+            fail("recursion: a def without its scope (resolve.rey gives each one)")
+        fs["rdefs"] = defs
+        walk_stmts(sub, node["body"], fs)
         return
     fail("recursion: a function that is neither a def nor a lambda: " + node["kind"])
 

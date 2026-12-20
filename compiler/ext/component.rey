@@ -218,6 +218,10 @@ def _args(v):
     return v["args"]
 
 def _no_field_on(c, block, errors):
+    """Report a field of struct block `block` (a call), or of a block
+    nested in it, that has triggers."""
+    if block["kind"] != "call":
+        fail("components: a struct block that isn't a call: " + block["kind"])
     for a in block["args"]:
         if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +

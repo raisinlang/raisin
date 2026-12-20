@@ -1,0 +1,17 @@
+# bindings.rey — what makes a binding of a name (infer.rey's scopes):
+# node(), on its own.
+#
+# What a name is bound to is a node (unify.rey, families), told apart by
+# "kind": var, def, alias (a loaded name: the binding in the module it
+# comes from), relation, builtin (a builtin function), or anon (a lambda,
+# as the def that the code in it is in). An alias holds
+# another binding, so as a plain dict its type would contain itself, and
+# the checker would make it Any. node() is here, apart from infer.rey,
+# which makes bindings of each kind (var_binding, def_binding) and tests
+# their kinds.
+
+def node(kind, pos):
+    """A binding of kind `kind` declared at pos: name (set as it is
+    declared), loaded (an alias of a loaded name) and param (a def's
+    parameter) for every kind."""
+    return {"kind": kind, "pos": pos, "name": "", "loaded": False, "param": False}

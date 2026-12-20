@@ -842,7 +842,7 @@ def _dynamic(cg, mc, fc, e, f, args2, pairs):
     (rt_none_skip); else the call."""
     if e["kind"] != "call":
         fail("none: a call that isn't a call node: " + e["kind"])
-    fn = {"kind": "%code", "code": get(f), "pos": e["fn"]["pos"]}
+    fn = {"kind": "%code", "code": get(f), "pos": e["fn"]["pos"], "orig": None}
     code = cg["gen"](mc, fc, _core(e, fn = fn, args = [dict(a) for a in args2]))
     code = _protect(cg, mc, fc, code, [t for _, t in pairs])
     stars = [t for a, t in pairs if a["star"] != ""]

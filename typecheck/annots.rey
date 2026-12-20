@@ -8,7 +8,7 @@
 # which parses the types and tests their kinds.
 
 def node(kind, pos):
-    """A parsed type of kind `kind` (name, struct, rdict, literal, string,
+    """A parsed type of kind `kind` (named, struct, rdict, literal, quoted,
     fn, opt, ellipsis, unit, group, and a type parameter
     bound's among and proto: stubs.rey), at pos (line, column)."""
     return {"kind": kind, "pos": pos}

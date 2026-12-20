@@ -709,23 +709,38 @@ def _soft_any(st, a, b, ctx):
 
 def soften(st, v, a, b, ctx):
     """Make soft variable v, which can't be both a and b, Any. (Or, for
-    an entry of a family's nodes that is None in one place and something
-    else in another, a `T | None`: _none_or.)"""
+    an entry that is None in one place and something else in another, a
+    `T | None` (_none_or): an entry of a family's nodes, or one whose T
+    holds no record, so that it can't contain itself, _no_record.)"""
     if v["kind"] != "tvar":
         fail("typecheck: not a soft variable: a " + v["kind"])
-    if v.get("fam_entry", False):
-        t = _none_or(a, b)
-        if type(t) != "NoneType":
-            if type(v["ref"]) == "NoneType":
-                bind(st, v, t, ctx)
-            else:
-                v["ref"] = t
-            return
+    t = _none_or(a, b)
+    if type(t) != "NoneType" and (v.get("fam_entry", False) or _no_record(t)):
+        if type(v["ref"]) == "NoneType":
+            bind(st, v, t, ctx)
+        else:
+            v["ref"] = t
+        return
     t = _soft_any(st, a, b, ctx)
     if type(v["ref"]) == "NoneType":
         bind(st, v, t, ctx)
     else:
         v["ref"] = t
+
+def _no_record(t):
+    """Does type t hold no record (a dict used as one) and nothing not
+    known yet? (A node is no record: its entries are its family's.)"""
+    r = resolve(t)
+    if r["kind"] != "tcon":
+        return False
+    if is_fam(r):
+        return True
+    if r["name"] == "dict" and len(r["args"]) == 3:
+        return False
+    for x in r["args"]:
+        if not _no_record(x):
+            return False
+    return True
 
 def _last_soft(t):
     """The last soft variable on t's way to what it stands for, or None:

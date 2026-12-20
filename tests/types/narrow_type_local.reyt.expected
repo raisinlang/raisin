@@ -5,17 +5,17 @@ NAMES: dict[str, str]
 def name_of(kind: str) -> str:
     n: str | None
 def label(kind: str) -> str
-ATTRS: list[dict[name: str, value: Any | None]]
-def attr[T: NoneFree](name: T) -> list[Any | None] | None:
-    a: dict[name: str, value: Any | None]
-def field() -> Any | None:
-    f: list[Any | None] | None
+ATTRS: list[dict[name: str, value: str | None]]
+def attr[T: NoneFree](name: T) -> list[str | None] | None:
+    a: dict[name: str, value: str | None]
+def field() -> str:
+    f: list[str | None] | None
 def is_id() -> bool:
-    f: list[Any | None] | None
+    f: list[str | None] | None
 def reused[T: NotNone](flag: T) -> bool:
     x: Any | None
 VALUES: dict[str, list[int]]
 def entries(name: str) -> int:
     v: list[int]
-widget: Any | None
+widget: str
 counted: int
