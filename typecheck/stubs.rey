@@ -36,7 +36,7 @@
 # (fail), as a syntax error in the program does.
 #
 # Parsed types ("type ASTs") are nodes (annots.rey) with "kind" and "pos":
-#   name {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields:
+#   named {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields:
 #   {kind: "f", name, type, pos, quoted} | {kind: "row", name, pos}}
 #   literal {val}   fn {params, ret}   opt {arg}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
@@ -45,7 +45,10 @@
 #   {kind: "alias", name, tparams, type, pos}
 #   tparam: {name, sort: "type" | "row" | "label", bounds: [...], pos}
 #   bound, a node too: among {names} | proto {name, args: [type ASTs, or a
-#     string {val}]}
+#     quoted {val}]}
+# (A kind names one family: named and quoted, not compiler/parser.rey's
+# name and string, so that a test of a syntax tree's kind isn't one of an
+# annotation's too.)
 #   param: {name (or None), type (or None), opt, star, kw, pos}
 
 load("../compiler/lexer.rey", "lex")
@@ -269,7 +272,7 @@ def _parse_tparams(p):
                                     _want(p, ",")
                                 if _tok(p) == "string":
                                     st = _advance(p)
-                                    a = ann("string", _pos(st))
+                                    a = ann("quoted", _pos(st))
                                     a["val"] = st["val"]
                                     args.append(a)
                                 else:
@@ -348,8 +351,8 @@ def _parse_type(p):
             break
         bar = _advance(p)
         y = _parse_prim(p)
-        xn = x["kind"] == "name" and x["name"] == "None" and type(x["args"]) == "NoneType"
-        yn = y["kind"] == "name" and y["name"] == "None" and type(y["args"]) == "NoneType"
+        xn = x["kind"] == "named" and x["name"] == "None" and type(x["args"]) == "NoneType"
+        yn = y["kind"] == "named" and y["name"] == "None" and type(y["args"]) == "NoneType"
         if not xn and not yn:
             _error(p, bar, "the only union types are `T | None`: a value that may be None")
         o = ann("opt", _pos(t))
@@ -472,7 +475,7 @@ def _parse_prim(p):
                 continue
             args.append(_parse_type(p))
         _want(p, "]")
-    n = ann("name", _pos(t))
+    n = ann("named", _pos(t))
     n["name"] = name
     n["args"] = args
     return n
@@ -569,12 +572,12 @@ def declare_tparams(cv, tparams, level):
                 v["preds"].append(node("contagious", v, [], None, ctx, None))
                 continue
             if name == "HasAttr" or name == "SetAttr":
-                if len(args) != 2 or args[0]["kind"] != "string" or args[1]["kind"] == "string":
+                if len(args) != 2 or args[0]["kind"] != "quoted" or args[1]["kind"] == "quoted":
                     _err(cv, pos, name + " takes a field name and a type: " + name + "[\"name\", T]")
                     continue
                 v["preds"].append(node(name.lower(), v, [to_type(cv, args[1])], args[0]["val"], ctx, None))
                 continue
-            if len([a for a in args if a["kind"] == "string"]) > 0:
+            if len([a for a in args if a["kind"] == "quoted"]) > 0:
                 _err(cv, pos, "unexpected string in the bound " + name)
                 continue
             proto = PROTOS.get(name)
@@ -656,7 +659,7 @@ def to_type(cv, a):
     if a["kind"] == "group":
         _err(cv, pos, "a bracketed list of types is only for Callable[[A, B], R]")
         return T_ANY
-    if a["kind"] != "name":
+    if a["kind"] != "named":
         fail("typecheck: a parsed type of kind " + a["kind"])
     name = SYNONYMS.get(a["name"], a["name"])
     args = a["args"]
@@ -822,7 +825,7 @@ def to_params(cv, params, missing):
         nonzero = False
         qt = q["type"]
         nz_args = []
-        if type(qt) != "NoneType" and qt["kind"] == "name" and qt["name"] == "NonZero":
+        if type(qt) != "NoneType" and qt["kind"] == "named" and qt["name"] == "NonZero":
             given = qt["args"]
             if type(given) != "NoneType":
                 nz_args = given
