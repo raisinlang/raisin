@@ -9,5 +9,6 @@
 
 def node(kind, pos):
     """A parsed type of kind `kind` (name, struct, rdict, literal, string,
-    fn, opt, ellipsis, unit, group: stubs.rey), at pos (line, column)."""
+    fn, opt, ellipsis, unit, group, and a type parameter
+    bound's among and proto: stubs.rey), at pos (line, column)."""
     return {"kind": kind, "pos": pos}

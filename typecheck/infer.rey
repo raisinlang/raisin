@@ -219,14 +219,14 @@ def check_module(st, path, from_ctx = None):
         text = st["read"](spath)
         st["sources"][spath] = text
         decls = parse_stubs(text, spath)
-    cv = new_conv(st, spath, {}, 0)
+    cv = new_conv(st, spath, 0)
     ann_vars, ann_defs, aliases = split_decls(cv, decls, "")
     cv["aliases"] = aliases
     for name, a in aliases.items():
         # check each alias once, with its parameters standing for Any
         inner = child_scope(cv)
         for tp in a["tparams"]:
-            inner["tvars"][tp["name"]] = {"kind": "type", "val": T_ANY}
+            inner["tvars"][tp["name"]] = {"sort": "type", "val": T_ANY}
         inner["expanding"] = {name: True}
         to_type(inner, a["type"])
 
@@ -958,7 +958,7 @@ def infer_def(st, b):
         for tname, tv in b["cv"]["tvars"].items():
             v = tv["val"]
             if v["kind"] == "tvar" and v["id"] in memo:
-                cv["tvars"][tname] = {"kind": tv["kind"], "val": memo[v["id"]]}
+                cv["tvars"][tname] = {"sort": tv["sort"], "val": memo[v["id"]]}
     else:
         tested = {}
         _type_tested(node["body"], tested)
@@ -2609,7 +2609,7 @@ def _infer_as_value(st, fc, b):
     b["state"] = "done"
     b["as_value"] = True  # (its callers aren't followed: no NonZero parameters)
     b["locals"] = inner
-    declare_scope(st, ifc, node["body"], new_conv(st, "", {}, 0), {}, {}, node["name"])
+    declare_scope(st, ifc, node["body"], new_conv(st, "", 0), {}, {}, node["name"])
     infer_block(st, ifc, node["body"])
     finish_scope(st, inner)
     if not terminates(node["body"]):

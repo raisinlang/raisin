@@ -1,0 +1,14 @@
+# scopes.rey — what makes a scope of type names (stubs.rey): node(), on its
+# own.
+#
+# While stubs.rey converts parsed types, a scope says what their names
+# mean. Scopes are nodes (unify.rey, families) of the one kind "scope", so
+# that a copy of one (dict(cv), child_scope) is a scope of the same type,
+# entry by entry; node() is here, apart from stubs.rey, which uses them.
+
+def node(kind, st, file, level):
+    """A scope of kind `kind` ("scope"): st, the checker's state; file, the
+    file whose types these are; aliases, name -> alias declaration (none
+    yet); tvars, name -> {sort, val}; level; expanding, the aliases being
+    expanded."""
+    return {"kind": kind, "st": st, "file": file, "aliases": {}, "tvars": {}, "level": level, "expanding": {}}

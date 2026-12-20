@@ -169,7 +169,10 @@ def tanh[X: (int, float)](self: math.Module, x: X) -> float
 """
 
 def _scheme(st, d, file):
-    cv = new_scope(st, file, {}, GENERIC)
+    """The type of builtin d, a def."""
+    if d["kind"] != "def":
+        fail("typecheck: " + file + ": " + d["name"] + " is declared as a value, not a def")
+    cv = new_scope(st, file, GENERIC)
     declare_tparams(cv, d["tparams"], GENERIC)
     return fn(to_params(cv, d["params"], None), to_type(cv, d["ret"]), {"file": file, "pos": d["pos"], "role": "builtin " + d["name"]})
 
@@ -192,10 +195,12 @@ def load_builtins(st):
     out = {}
     file = "<builtins>"
     for d in parse_stubs(FUNCTIONS, file):
-        if d["d"] == "def":
+        if d["kind"] == "def":
             out[d["name"]] = ("def", _scheme(st, d, file))
+        elif d["kind"] == "var":
+            out[d["name"]] = ("var", to_type(new_scope(st, file, GENERIC), d["type"]))
         else:
-            out[d["name"]] = ("var", to_type(new_scope(st, file, {}, GENERIC), d["type"]))
+            fail("typecheck: a type alias among the builtins: " + d["name"])
     modules = dict(MODULES)
     host = HOSTS.get(st["host"])
     if type(host) != "NoneType":
