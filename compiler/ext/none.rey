@@ -530,7 +530,7 @@ def _block(cg, mc, fc, x, what, error = False):
     written out: the operation would be None wherever it runs (or, error:
     it is a statement, and would fail). (Not for a None another extension
     generated: a missing slice bound.)"""
-    if type(x) != "NoneType" and not x.get("gen", False) and _literal_none(cg, mc, fc, x):
+    if type(x) != "NoneType" and not _flag(x, "gen") and _literal_none(cg, mc, fc, x):
         why = "it is always an error" if error else "an operation on None is always None"
         hint = "; to test for None, write x is None (or x is not None)" if what in ("==", "!=") else ""
         cg["cerr"](mc, x["pos"], what + " None: " + why + " (contagious None)" + hint)
@@ -585,7 +585,7 @@ def expr(cg, mc, fc, e):
             if type(vias) != "NoneType" and vias:
                 x = dict(x)
                 xvias = x.get("%via")
-                x["%via"] = (list(xvias) if type(xvias) != "NoneType" else []) + list(vias)
+                x["%via"] = (xvias if type(xvias) != "NoneType" else ()) + vias  # (a tuple, as _via makes it)
             return cg["gen"](mc, fc, x)
         t = cg["temp"](fc, V)
         return seq(set(t, cg["gen"](mc, fc, e["x"])), if_(_is_none(t), cg["gen"](mc, fc, e["y"]), get(t), result = V))

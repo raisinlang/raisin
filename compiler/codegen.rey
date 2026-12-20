@@ -2044,7 +2044,9 @@ def check_loads(mc, stmts, within):
                     cerr(mc, s["namepos"][i], "load: names with leading underscores are not exported: " + remote)
         elif k == "def":
             check_loads(mc, s["body"], "function")
-        elif k == "for" or k == "while":
+        elif k == "for":
+            check_loads(mc, s["body"], within or "loop")
+        elif k == "while":
             check_loads(mc, s["body"], within or "loop")
         elif k == "if":
             check_loads(mc, s["body"], within or "conditional")
