@@ -1,0 +1,48 @@
+# The frames of mutation.rey's analysis (one per def, lambda, reactive
+# definition, and the top level), as nodes of one family (a def named node
+# whose "kind" entry is its parameter: infer.rey's families). A frame holds
+# its parent and its nested defs' frames: as plain dicts, a frame's type
+# would contain itself, and the checker would make it Any. Every frame is
+# of kind "frame"; what it is the frame of is its "sort": "def",
+# "lambda", "reactive" or "module" (not a kind, so that it isn't taken
+# for a syntax tree's def or lambda). A witness, of kind "witness", says
+# where something is mutated, and holds the next one of its chain.
+
+def node(kind):
+    return {"kind": kind}
+
+def new_frame(fid, sort, name, body, expr, outer, anc, params, pnames, ret, path):
+    """A frame with nothing found yet (mutation.rey's _frame)."""
+    fr = node("frame")
+    fr["id"] = fid
+    fr["sort"] = sort
+    fr["name"] = name
+    fr["body"] = body  # (a def's statements; [] for the others)
+    fr["expr"] = expr  # (a lambda's expression; None for the others)
+    fr["outer"] = outer  # (the enclosing frames, the innermost first)
+    fr["anc"] = anc
+    fr["params"] = params
+    fr["pnames"] = pnames  # named parameter -> has a default (in order)
+    fr["locals"] = {}  # name -> True (bound in the body)
+    fr["binds"] = {}  # local name -> {position of a statement binding it: True}
+    fr["defs"] = {}  # nested def name -> frame
+    fr["env"] = {}  # local name -> V
+    fr["ret"] = ret
+    # the summary: param name -> witness, and witnesses (or None)
+    fr["mut_params"] = {}
+    fr["nonlocal"] = None
+    fr["escape"] = None  # (a witness of a mutating function value let out)
+    fr["captured"] = {}  # source -> witness: enclosing frames' objects it mutates
+    fr["path"] = path
+    return fr
+
+def witness(path, pos, text, nxt):
+    """Where, and why, something is mutated: text at pos in file path;
+    nxt: the witness this one leads to (a call to a def: where that def
+    mutates it), or None."""
+    w = node("witness")
+    w["file"] = path
+    w["pos"] = pos
+    w["text"] = text
+    w["next"] = nxt
+    return w
