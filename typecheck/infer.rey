@@ -165,6 +165,7 @@ def def_binding(node, scope, cv, pos):
     b["as_value"] = False
     b["fails"] = False  # (may its call fail, and so give None: _fails)
     b["fails_why"] = ""  # (why, if a reason is known)
+    b["assigned"] = None  # (the names its body assigns, once _own_param asks)
     return b
 
 def _param_binding(t, pos):
@@ -2188,20 +2189,27 @@ def _own_param(fc, name):
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
     d = fc["def"]
-    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"] or type(d["node"]) == "NoneType" or d["node"]["kind"] != "def" or type(d["locals"]) == "NoneType":
+    if type(d) == "NoneType":
+        return None
+    if d["kind"] != "def" or d["as_value"]:
+        return None
+    node = d["node"]
+    locs = d["locals"]
+    if type(node) == "NoneType" or node["kind"] != "def" or type(locs) == "NoneType":
         return None
     b = _find(fc["scope"], name)
-    own = d["locals"]["vars"].get(name)
+    own = locs["vars"].get(name)
     if type(b) == "NoneType" or type(own) == "NoneType" or not b["param"] or b["pos"] != own["pos"]:
         return None
-    for p in d["node"]["params"]:
+    for p in node["params"]:
         if p["name"] == name and p["star"] != "":
             return None
-    if "assigned" not in d:
-        names = {}
-        _assigned(d["node"]["body"], names)
-        d["assigned"] = names
-    if name in d["assigned"]:
+    assigned = d["assigned"]
+    if type(assigned) == "NoneType":
+        assigned = {}
+        _assigned(node["body"], assigned)
+        d["assigned"] = assigned
+    if name in assigned:
         return None
     return b
 
