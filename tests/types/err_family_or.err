@@ -1,0 +1,7 @@
+tests/types/err_family_or.rey:24:25: error: a node of kind "attr" has no entry 'idd' (did you mean 'id'?)
+   24 |             out.append(e["idd"])
+      |                         ^
+tests/types/err_family_or.rey:24:25: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
+   24 |             out.append(e["idd"])
+      |                         ^
+2 type errors in tests/types/err_family_or.rey

@@ -1515,6 +1515,10 @@ def _cond_narrow(st, fc, e):
             if type(name) == "NoneType":
                 return {}, {}
             return ({}, {name: t}) if op == "in" else ({name: t}, {})
+        if op == "or" and kinds_on(st):
+            alt = _kinds_in(fc, e)
+            if type(alt) != "NoneType":
+                return _cond_narrow(st, fc, alt)
         if op == "and" or op == "or":
             y1, n1 = _cond_narrow(st, fc, e["x"])
             # (the right operand is tested only when the left one holds, or
@@ -1542,6 +1546,46 @@ def _cond_narrow(st, fc, e):
                         both[name] = t
             return both, n1
     return {}, {}
+
+def _kinds_in(fc, e):
+    """If e is `k == "a" or k == "b" ...`, a test of one node's kind (or of
+    one str variable) against string literals: the same test written `k in
+    ("a", "b", ...)`, which _kind_narrow reads as one (a node of one kind
+    or another: of a parameter's or a loop variable's type not known yet,
+    a constraint for each side couldn't be joined). Else None."""
+    pos = e["pos"]
+    tests = []
+    for _ in range(1 << 30):
+        if e["kind"] == "binop" and e["op"] == "or":
+            tests.insert(0, e["y"])  # (a or b or c is (a or b) or c)
+            e = e["x"]
+        else:
+            tests.insert(0, e)
+            break
+    subject = ""
+    tested = tests[0]  # (the operand whose kind is tested, below)
+    elems = []
+    for t in tests:
+        if t["kind"] != "binop" or t["op"] != "==":
+            return None
+        x, y = t["x"], t["y"]
+        if x["kind"] == "string":
+            x, y = y, x
+        if y["kind"] != "string":
+            return None
+        sub = _kind_subject(fc, x)
+        if type(sub) == "NoneType":
+            if x["kind"] != "name":
+                return None
+            sub = "=" + x["id"]  # (a str variable compared with literals)
+        if subject != "" and sub != subject:
+            return None
+        subject = sub
+        tested = x
+        elems.append(y)
+    if len(elems) < 2:
+        return None
+    return {"kind": "binop", "op": "in", "x": tested, "y": {"kind": "tuple", "elems": elems, "pos": pos}, "pos": pos}
 
 def _call_narrow(st, fc, e):
     """A call of a def whose body is one `return <test>` (a predicate, as
