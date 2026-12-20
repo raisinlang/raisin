@@ -438,6 +438,18 @@ def attach(st, v, p):
                 for i in range(len(p["args"])):
                     unify_report(st, p["args"][i], q["args"][i], p["ctx"])
                 return
+    if p["kind"] == "among":
+        for q in v["preds"]:
+            if q["kind"] == "among" and sorted(q["names"]) == sorted(p["names"]):
+                return  # (said already)
+    if p["kind"] == "setitem" and type(p["key"]) == "NoneType" and type(p["index"]) == "NoneType":
+        # (stored in twice by keys not written out, as a dict is: of one
+        # key type and one value type, as when indexed twice, below)
+        for q in list(v["preds"]):
+            if q["kind"] == "setitem" and type(q["key"]) == "NoneType" and type(q["index"]) == "NoneType":
+                unify(st, p["args"][0], q["args"][0], p["ctx"])
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                return
     if p["kind"] == "getitem" and type(p["key"]) == "NoneType" and type(p["index"]) == "NoneType":
         # (indexed twice by keys not written out: a list's, a dict's or a
         # string's elements are of one type)
