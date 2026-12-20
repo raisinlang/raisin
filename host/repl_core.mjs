@@ -38,7 +38,7 @@ export function helpText({ web = false } = {}) {
   .check on|off   types on each line (defs: of functions)
   .snapshot       keep the state, not the updates, and show it
   .reset          start over
-${web ? "  .edit N         change input N (or click it)\n  .serve NAME     open examples/NAME/ (spa ...) as a site, served by this browser\n" : "  .quit           exit (or end of input)\n"}  x : 5           new value for reactive x (or a struct block)
+${web ? "  .edit N         change input N (or click it)\n  .serve NAME     open examples/NAME/ (spa ...) as a site, served by this browser\n" : "  .quit           exit (or end of input)\n"}  x: 5            new value for reactive x (or a struct block)
 
 ` + prose('Blocks, open brackets and triple-quoted strings continue on "..." lines, ' +
     "which start indented as the block is (backspace to dedent); end a block with an empty line. " +
@@ -130,7 +130,7 @@ export function pastedInput(text) {
 }
 
 // The input as the type checker sees it: an expression (assigned to `_`,
-// as it is when run), or else statements (a reactive definition, `x : 5`,
+// as it is when run), or else statements (a reactive definition, `x: 5`,
 // included).
 function checkedCode(src, num) {
   return looksLikeStatement(src) || reactiveDefs(src).length
@@ -1449,10 +1449,10 @@ export class Session {
     for (let i = 0; i < candidates.length; i++) {
       const c = candidates[i];
       result = await this.run([...before, c, ...after], split);
-      // `x : 5` with x reactive but not known as such here (an implicit
+      // `x: 5` with x reactive but not known as such here (an implicit
       // relation, which the compiler knows): send it to the program as
       // standard input (only when that error is in this input: one about an
-      // earlier input means this input is wrong some other way, e.g. `a : 2`
+      // earlier input means this input is wrong some other way, e.g. `a: 2`
       // after `a = 1`)
       if (!result.ok && result.compile && i === candidates.length - 1 && line !== null && !c.update &&
           result.error.includes(`<input ${num}>:`) && result.error.includes("cannot assign to reactive variable " + nameOf(line) + " ")) {

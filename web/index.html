@@ -121,23 +121,23 @@
   <h1>raisin <span>Starlark REPL</span></h1>
   <div class="opts">
     <label class="more" title="--globalreassign and --globalredefine: top-level names, functions too, may be bound again; while loops; if, for and while at top level"><input type="checkbox" data-flag="--globalreassign --globalredefine"> allow redefining globals</label>
-    <label class="more" title="--starlarkcompat: plain Starlark's None (operations on None are errors, no provenance), and expressions with no effect are allowed; no reactive variables. Off, None is contagious: operations on None give None, and provenance(x) says where a None comes from"><input type="checkbox" data-flag="--starlarkcompat"> Starlark compatibility</label>
+    <label class="more" title="--starlarkcompat: plain Starlark's None (operations on None are errors, no provenance), and expressions with no effect are allowed; no reactive variables. Off, None is contagious: operations on None give None, and provenance(x) says where a None comes from"><input type="checkbox" data-flag="--starlarkcompat"> starlark compatibility</label>
     <span class="more schema">
-      <button id="schema" title="Load a protobuf schema for the proto module: a binary FileDescriptorSet, as written by protoc --include_imports --descriptor_set_out=set.binpb, or buf build -o set.binpb. proto.file(&quot;name.proto&quot;) then opens its files, and the type checker types messages from it.">Schema…</button>
+      <button id="schema" title="Load a protobuf schema for the proto module: a binary FileDescriptorSet, as written by protoc --include_imports --descriptor_set_out=set.binpb, or buf build -o set.binpb. proto.file(&quot;name.proto&quot;) then opens its files, and the type checker types messages from it.">schema…</button>
       <input type="file" id="schema-file" hidden>
       <span id="schema-name"></span><button id="schema-clear" title="Remove the schema" aria-label="Remove the schema" hidden>✕</button>
     </span>
     <button id="stop" class="more" title="Stop the running input (the rest of the session is kept)">Stop</button>
-    <button id="tab" title="Complete the name, field or method being typed (the Tab key)">Tab ⇥</button>
-    <button id="clear" title="Clear the screen (Ctrl-L); the session is kept">Clear</button>
+    <button id="tab" title="Complete the name, field or method being typed (the Tab key)">tab ⇥</button>
+    <button id="clear" title="Clear the screen (Ctrl-L); the session is kept">clear</button>
     <span id="status" class="more"></span>
   </div>
   <div class="opts more">
-    Try:
+    try:
     <button data-example="def fib(n):&#10;    a, b = 0, 1&#10;    for _ in range(n):&#10;        a, b = b, a + b&#10;    return a&#10;&#10;[fib(i) for i in range(12)]">a function</button>
     <button data-example="price: 10&#10;qty: 3&#10;total: price * qty&#10;total&#10;qty: 5&#10;price: 7">reactive variables</button>
     <button data-example=".serve spa">a web site</button>
-    <button data-example=".help">.help</button>
+    <button data-example="help">.help</button>
   </div>
 </header>
 <div id="term">
