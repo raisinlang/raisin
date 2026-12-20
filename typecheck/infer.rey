@@ -455,13 +455,12 @@ def _implicit_relations(stmts, scope, bound, order):
         if s["kind"] != "reactive" or not s.get("relation", False):
             continue
         uses = []
-        free_names(s.get("when"), {}, uses)
         free_names(s["value"], {}, uses)
         # only a name whose fields are read, and that isn't called
         called = {}
-        called_names([s.get("when"), s["value"]], called)
+        called_names([s["value"]], called)
         dotted = {}
-        dotted_names([s.get("when"), s["value"]], dotted)
+        dotted_names([s["value"]], dotted)
         for u in uses:
             n = u["id"]
             if called.get(n, False) or not dotted.get(n, False) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
@@ -469,7 +468,7 @@ def _implicit_relations(stmts, scope, bound, order):
             fields = {}
             for r in stmts:
                 if r["kind"] == "reactive" and r.get("relation", False):
-                    read_fields([r.get("when"), r["value"]], n, fields)
+                    read_fields([r["value"]], n, fields)
             members = implicit("members", u["pos"])
             members["optional"] = sorted([f for f, g in fields.items() if g])
             members["needed"] = sorted([f for f, g in fields.items() if not g])
@@ -488,7 +487,7 @@ def _implicit_transaction(stmts, scope, bound, order):
         if s["kind"] not in ("reactive", "expr", "assign"):
             continue
         uses = []
-        for part in [s.get("when"), s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+        for part in [s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
             free_names(part, {}, uses)
         uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
         if uses:
@@ -3272,10 +3271,6 @@ def _infer_on_relation(st, fc, s, b):
         if type(ftypes.get(a["name"])) != "NoneType":
             flow_report(st, t, ftypes[a["name"]], fctx)  # (so the fields after it read its type)
         items.append(field(lit(a["name"]), t, fctx))
-    if type(s.get("when")) != "NoneType":
-        cfc = dict(rfc)
-        cfc["narrow"] = dict(fc["narrow"])
-        infer_expr(st, cfc, s["when"])
     t = rec(row(items), at)
     if type(b) == "NoneType" or b["kind"] != "relation":
         return
@@ -3398,8 +3393,6 @@ def _infer_reactive(st, fc, s):
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
         rfc["narrow"] = _with(rfc, yes)
-    if type(s.get("when")) != "NoneType":
-        infer_expr(st, rfc, s["when"])
     if not s.get("relation", False) and s["value"].get("block", False) and type(b) != "NoneType" and b["kind"] == "var":
         # a lone struct block: what it reads of itself (`x.count`, or
         # `count` by name) is its fields, before a field's use could say
@@ -6042,7 +6035,7 @@ def _form_inputs(st, scope, stmts, path):
             for r in stmts:
                 if r["kind"] != "reactive" or not r.get("relation", False):
                     continue
-                pos = _unguarded_read([r.get("when"), r["value"]], name, f)
+                pos = _unguarded_read([r["value"]], name, f)
                 if type(pos) != "NoneType":
                     file, fpos = t["at"][f]
                     report(st, {"file": path, "pos": pos, "role": ""},
