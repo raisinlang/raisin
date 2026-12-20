@@ -114,10 +114,11 @@ def decode_pool(data):
       msg    {full, name, fields: [field], by_name, members, map_entry, required}
       enum   {full, name, values: [name], by_name: name -> number, numbers}
       field  {name, label, type, type_name, containing, required}
-    members: name -> ("msg" | "enum", full name) | ("ext", field), the
-    nested types and extensions (a file's top-level ones)."""
+    members: name -> ("msg" | "enum" | "ext", full name), the nested
+    types and extensions (a file's top-level ones); ext_fields: full name
+    -> the field of each extension."""
     o = list(data.elem_ords())
-    pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "methods": {}}
+    pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "ext_fields": {}, "methods": {}}
     for num, wt, n, v in _fields(data, o, 0, len(o)):
         if num == 1 and wt == 2:
             _file(pool, data, o, v)
@@ -169,11 +170,18 @@ def _file(pool, data, o, span):
             fd["members"].setdefault(e["name"], ("enum", e["full"]))
         elif num == 7 and wt == 2:
             f = _field(data, o, v, None)
-            pool["exts"].append(f)
-            fd["members"].setdefault(f["name"], ("ext", f))
+            fd["members"].setdefault(f["name"], ("ext", _ext(pool, fd["package"], f)))
         elif num == 6 and wt == 2:
             _service(pool, data, o, v, fd["package"])
     pool["files"].setdefault(fd["name"], fd)
+
+def _ext(pool, prefix, f):
+    """Extension f, declared in prefix (a package or a message's full
+    name): its full name, by which pool["ext_fields"] has it."""
+    full = _join(prefix, f["name"])
+    pool["exts"].append(f)
+    pool["ext_fields"].setdefault(full, f)
+    return full
 
 def _service(pool, data, o, span, prefix):
     """A service's methods go in pool["methods"]: name -> [{service, name,
@@ -227,8 +235,7 @@ def _message(pool, data, o, span, prefix):
             m["members"].setdefault(e["name"], ("enum", e["full"]))
         elif num == 6:
             f = _field(data, o, v, None)
-            pool["exts"].append(f)
-            m["members"].setdefault(f["name"], ("ext", f))
+            m["members"].setdefault(f["name"], ("ext", _ext(pool, m["full"], f)))
     pool["msgs"].setdefault(m["full"], m)
     return m
 
@@ -290,18 +297,20 @@ def file_type(name):
 
 def file_of(t):
     """The file name of a proto.FileDescriptor["name"] type, or None."""
-    n = t["name"]
+    n = con_name(t)
     if n.startswith(FILE + "[\"") and n.endswith("\"]"):
         return n[len(FILE) + 2:-2]
     return None
 
 def kind(pool, t):
     """What the resolved type t is in the schema: "msg", "enum", or None."""
-    if type(pool) == "NoneType" or t["kind"] != "tcon" or t["args"]:
+    if type(pool) == "NoneType":
         return None
-    if t["name"] in pool["msgs"]:
+    if t["kind"] != "tcon" or t["args"]:
+        return None
+    if con_name(t) in pool["msgs"]:
         return "msg"
-    if t["name"] in pool["enums"]:
+    if con_name(t) in pool["enums"]:
         return "enum"
     return None
 
@@ -323,33 +332,43 @@ def _scalar(pool, f):
         return con(f["type_name"])
     return T_ANY
 
+def _field_named(m, name):
+    """Message m's field `name`, or None (by_name is keyed by any name: a
+    plain dict, not a record of entries "key" and "value")."""
+    return m["by_name"].get(name)
+
 def field_type(pool, f):
     """The type of the value read from field f."""
     if f["label"] == 3:
-        m = pool["msgs"].get(f["type_name"])
-        if type(m) != "NoneType" and m["map_entry"]:
-            k = m["by_name"].get("key")
-            v = m["by_name"].get("value")
-            return con(MAP, [_scalar(pool, k) if k else T_ANY, _scalar(pool, v) if v else T_ANY])
+        tn = f["type_name"]
+        if tn in pool["msgs"] and pool["msgs"][tn]["map_entry"]:
+            m = pool["msgs"][tn]
+            k = _field_named(m, "key")
+            v = _field_named(m, "value")
+            return con(MAP, [_scalar(pool, k) if type(k) != "NoneType" else T_ANY, _scalar(pool, v) if type(v) != "NoneType" else T_ANY])
         return con(REPEATED, [_scalar(pool, f)])
     return _scalar(pool, f)
 
 def descriptor_type(pool, f):
     """The type of a field's descriptor (p.Msg.f)."""
-    return con(FIELD, [con(f["containing"]) if f["containing"] else T_ANY, field_type(pool, f)])
+    c = f["containing"]  # (None for an extension whose extendee isn't given)
+    return con(FIELD, [con(c) if type(c) == "string" and c != "" else T_ANY, field_type(pool, f)])
 
 def _member_type(pool, m):
-    if m[0] == "ext":
-        return descriptor_type(pool, m[1])
-    return con(TYPE, [con(m[1])])
+    what, full = m
+    if what == "ext":
+        return descriptor_type(pool, pool["ext_fields"][full])
+    return con(TYPE, [con(full)])
 
 def members(pool, t):
     """[(name, type)] of what can follow "." after a value of the resolved
     type t (in dir() order), or None if t is not a proto type with known
     members."""
-    if type(pool) == "NoneType" or t["kind"] != "tcon":
+    if type(pool) == "NoneType":
         return None
-    n = t["name"]
+    if t["kind"] != "tcon":
+        return None
+    n = con_name(t)
     if n == MODULE:
         return None  # (infer.rey: from MEMBERS)
     fname = file_of(t)
@@ -357,19 +376,23 @@ def members(pool, t):
         fd = pool["files"].get(fname)
         if type(fd) == "NoneType":
             return None
-        return sorted([(name, _member_type(pool, m)) for name, m in fd["members"].items()])
+        return sorted([(name, _member_type(pool, x)) for name, x in fd["members"].items()])
     if n == TYPE and len(t["args"]) == 1:
         a = resolve(t["args"][0])
         k = kind(pool, a)
+        if type(k) == "NoneType":
+            return None
         if k == "msg":
-            m = pool["msgs"][a["name"]]
+            m = pool["msgs"][con_name(a)]
             out = [(name, _member_type(pool, x)) for name, x in m["members"].items()]
             out += [(f["name"], descriptor_type(pool, f)) for f in m["fields"] if f["name"] not in m["members"]]
             return sorted(out)
         if k == "enum":
-            return sorted([(v, a) for v in pool["enums"][a["name"]]["values"]])
+            return sorted([(v, a) for v in pool["enums"][con_name(a)]["values"]])
         return None
     k = kind(pool, t)
+    if type(k) == "NoneType":
+        return None
     if k == "msg":
         m = pool["msgs"][n]
         return sorted([("descriptor", con(TYPE, [t]))] + [(f["name"], field_type(pool, f)) for f in m["fields"]])
@@ -387,7 +410,8 @@ def member(pool, t, name):
         if n == name:
             return mt, None
     from_ = show_proto(t)
-    what = " field" if kind(pool, t) == "msg" else " member"
+    k = kind(pool, t)
+    what = " field" if type(k) != "NoneType" and k == "msg" else " member"
     h = nearest(name, [n for n, _ in ms])
     return None, from_ + " has no " + ("." + name + what) + (" (did you mean '" + h + "'?)" if h else "")
 
@@ -451,7 +475,7 @@ def grpc_role(pool, name):
             if type(ms) == "NoneType" or len(ms) != 1 or ms[0]["streaming"]:
                 return None
             which = GRPC_ROLES[suffix][0]
-            return (ms[0], suffix, ms[0][which] if which else None)
+            return (ms[0], suffix, ms[0][which] if type(which) == "string" else None)
     return None
 
 def _grpc_scalar(pool, f, depth):
@@ -474,10 +498,10 @@ def grpc_field_type(pool, f, depth = 0):
     """The type of field f's value in the struct of a message."""
     m = pool["msgs"].get(f["type_name"])
     if f["label"] == 3 and type(m) != "NoneType" and m["map_entry"]:
-        k = m["by_name"].get("key")
-        v = m["by_name"].get("value")
-        entry = rec(row([field(lit("key"), _grpc_scalar(pool, k, depth) if k else T_ANY),
-                         field(lit("value"), _grpc_scalar(pool, v, depth) if v else T_ANY)]))
+        k = _field_named(m, "key")
+        v = _field_named(m, "value")
+        entry = rec(row([field(lit("key"), _grpc_scalar(pool, k, depth) if type(k) != "NoneType" else T_ANY),
+                         field(lit("value"), _grpc_scalar(pool, v, depth) if type(v) != "NoneType" else T_ANY)]))
         return con("list", [entry])
     if f["label"] == 3:
         return con("list", [_grpc_scalar(pool, f, depth)])
