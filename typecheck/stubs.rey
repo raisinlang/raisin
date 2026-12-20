@@ -74,6 +74,7 @@ load(
 )
 load("unify.rey", "report")
 load("proto.rey", pb = "PB")
+load("preds.rey", "node")
 
 # ---------------------------------------------------------------- parsing
 
@@ -519,7 +520,7 @@ def declare_tparams(cv, tparams, level):
                 for n in b["names"]:
                     if n not in SIMPLE and n not in ARITY and n != "tuple" and not (type(pool) != "NoneType" and (n in pool["msgs"] or n in pool["enums"])):
                         _err(cv, b["pos"], "unknown type '" + n + "' in the bound of " + tp["name"])
-                v["preds"].append({"kind": "among", "subj": v, "args": [], "op": None, "ctx": _at(cv, b["pos"]), "names": b["names"]})
+                v["preds"].append(node("among", v, [], None, _at(cv, b["pos"]), b["names"]))
                 continue
             name, args, pos = b["name"], b["args"], b["pos"]
             ctx = _at(cv, pos, "bound of " + tp["name"])
@@ -527,13 +528,13 @@ def declare_tparams(cv, tparams, level):
                 # (typecheck/unify.rey, mark_contagious)
                 if args:
                     _err(cv, pos, "Contagious takes no type arguments")
-                v["preds"].append({"kind": "contagious", "subj": v, "args": [], "op": None, "ctx": ctx})
+                v["preds"].append(node("contagious", v, [], None, ctx, None))
                 continue
             if name == "HasAttr" or name == "SetAttr":
                 if len(args) != 2 or args[0]["t"] != "string" or args[1]["t"] == "string":
                     _err(cv, pos, name + " takes a field name and a type: " + name + "[\"name\", T]")
                     continue
-                v["preds"].append({"kind": name.lower(), "subj": v, "args": [to_type(cv, args[1])], "op": args[0]["val"], "ctx": ctx})
+                v["preds"].append(node(name.lower(), v, [to_type(cv, args[1])], args[0]["val"], ctx, None))
                 continue
             if len([a for a in args if a["t"] == "string"]) > 0:
                 _err(cv, pos, "unexpected string in the bound " + name)
@@ -544,7 +545,7 @@ def declare_tparams(cv, tparams, level):
                 if len(args) != proto[1]:
                     _err(cv, pos, name + " takes " + str(proto[1]) + " type argument" + ("" if proto[1] == 1 else "s"))
                     continue
-                q = {"kind": proto[0], "subj": v, "args": [to_type(cv, a) for a in args], "op": None, "ctx": ctx}
+                q = node(proto[0], v, [to_type(cv, a) for a in args], None, ctx, None)
                 if proto[0] in ("getitem", "setitem") and args[0]["t"] == "literal":
                     # GetItem[Literal["name"], T]: entry "name" of a dict
                     # used as a record (types.rey, rdict)
@@ -557,9 +558,17 @@ def declare_tparams(cv, tparams, level):
                     continue
                 a = [to_type(cv, x) for x in args]
                 if name in BINOP_BY_NAME:
-                    v["preds"].append({"kind": "lbinop", "op": BINOP_BY_NAME[name], "l": v, "r": a[0], "res": a[1], "subj": v, "args": a, "ctx": ctx})
+                    q = node("lbinop", v, a, BINOP_BY_NAME[name], ctx, None)
+                    q["l"] = v
+                    q["r"] = a[0]
+                    q["res"] = a[1]
+                    v["preds"].append(q)
                 else:
-                    v["preds"].append({"kind": "rbinop", "op": BINOP_BY_NAME[rname], "l": a[0], "r": v, "res": a[1], "subj": v, "args": a, "ctx": ctx})
+                    q = node("rbinop", v, a, BINOP_BY_NAME[rname], ctx, None)
+                    q["l"] = a[0]
+                    q["r"] = v
+                    q["res"] = a[1]
+                    v["preds"].append(q)
             else:
                 cands = list(PROTOS.keys()) + list(BINOP_BY_NAME.keys()) + ["R" + n for n in BINOP_BY_NAME.keys()] + ["HasAttr", "SetAttr"]
                 n = nearest(name, cands)

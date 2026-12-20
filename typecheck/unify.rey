@@ -62,6 +62,7 @@ load(
     "fam_kinds",
 )
 load("../compiler/spell.rey", "nearest")
+load("preds.rey", "node")
 load("proto.rey", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
 
 # ---------------------------------------------------------------- state
@@ -428,7 +429,9 @@ def watch(st, ts, then, ctx, deep = False):
     """Watch types ts (see above): then is ("res", v) or ("fails", def).
     deep: the types they contain too (a comparison looks inside lists,
     tuples, dicts and structs: [x] == [1] is None if x is)."""
-    _solve_watch(st, {"kind": "watch", "subj": None, "args": ts, "op": then, "ctx": ctx, "deep": deep})
+    p = node("watch", None, ts, then, ctx, None)
+    p["deep"] = deep
+    _solve_watch(st, p)
 
 # ---- Contagious: a type parameter of a def whose None (in it, or inside it)
 # would make what the def does None, as a watch the def couldn't decide
@@ -445,7 +448,7 @@ def _has_mark(v):
 def mark_contagious(st, v, ctx):
     """Mark variable v Contagious (see above)."""
     if not _has_mark(v):
-        attach(st, v, {"kind": "contagious", "subj": v, "args": [], "op": None, "ctx": ctx})
+        attach(st, v, node("contagious", v, [], None, ctx, None))
 
 def contagious_vars(t):
     """The variables of t (a def's type, instantiated where it is called)
@@ -519,7 +522,7 @@ def _solve_watch(st, p):
             # the caller's, which the bound says
             report(st, p["ctx"], "type parameter '" + (r["name"] or "?") + "' may stand for a type with a None in it, " +
                                  "which would make this None: give it the bound Contagious")
-            r["preds"].append({"kind": "contagious", "subj": r, "args": [], "op": None, "ctx": p["ctx"]})
+            r["preds"].append(node("contagious", r, [], None, p["ctx"], None))
     _watch_fire(st, p, False)
 
 def _none_free_bound(v):
@@ -645,7 +648,7 @@ def flow_soft(st, t, entry, ctx):
     """A value of type t is stored in a dict's entry (a soft type)."""
     r = resolve(t)
     if r["kind"] == "tvar" and not r["rigid"] and type(r["lit"]) == "NoneType" and not r["num"] and r["sort"] == "type":
-        attach(st, r, {"kind": "flows", "subj": r, "args": [entry], "op": None, "ctx": ctx})
+        attach(st, r, node("flows", r, [entry], None, ctx, None))
         return
     flow(st, t, entry, ctx)
 
@@ -1180,7 +1183,7 @@ def unify_rows(st, r1, r2, ctx, flowing = False):
                         break
         if type(blocker) == "NoneType" or blocker["rigid"]:
             return failure(rec(r1), rec(r2), "it is not known whether their fields line up (they depend on type parameters)")
-        attach(st, blocker, {"kind": "rows", "subj": blocker, "args": [rec(row(a)), rec(row(b))], "op": flowing, "ctx": ctx})
+        attach(st, blocker, node("rows", blocker, [rec(row(a)), rec(row(b))], flowing, ctx, None))
         return None
     return None
 
@@ -1241,7 +1244,9 @@ def _flow(st, actual, expected, ctx):
             # passed on to a def that takes None too): it may be None, or
             # not; once known, it must fit. Still not known when its def
             # is generalized, it is a T | None (_settle_opt_flows)
-            attach(st, a, {"kind": "flows", "subj": a, "args": [e], "op": None, "ctx": ctx, "pass": True})
+            q = node("flows", a, [e], None, ctx, None)
+            q["pass"] = True
+            attach(st, a, q)
             st["passes"].append(a)
             return None
         return flow(st, a, e["args"][0], ctx)
@@ -1416,12 +1421,16 @@ def join(st, a, b, ctx):
 # they are the variables' bounds ("X: Iterable[T]"), checked where the def
 # is used.
 
-def pred(kind, subj, args, ctx, op = None, names = None):
-    """A constraint; names: an "among"'s types' names."""
-    return {"kind": kind, "subj": subj, "args": args, "op": op, "ctx": ctx, "names": names}
+def pred(kind, subj, args, ctx, op = None, names = []):
+    """A constraint; names: an "among"'s types' names (none for the others)."""
+    return node(kind, subj, args, op, ctx, names)
 
 def binop_pred(op, l, r, res, ctx):
-    return {"kind": "lbinop", "op": op, "l": l, "r": r, "res": res, "subj": l, "args": [r, res], "ctx": ctx}
+    p = node("lbinop", l, [r, res], op, ctx, None)
+    p["l"] = l
+    p["r"] = r
+    p["res"] = res
+    return p
 
 def add_pred(st, p, ctx):
     """Solve constraint p now if its subject is known, else make it wait.
