@@ -136,7 +136,7 @@ def report(st, ctx, msg, notes = []):
     if key in st["seen"]:
         return
     st["seen"][key] = True
-    st["errors"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes})
+    st["errors"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": False})
 
 def warn(st, ctx, msg, notes = []):
     """A warning: printed with the errors, or alone (main.rey), but not
@@ -634,6 +634,7 @@ def _watch_fire(st, p, opt):
         if type(d) == "NoneType":
             fail("typecheck: a test's watch without its def")
         d["fails"] = True
+        d["fails_why"] = ""
 
 MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "sliceable": True, "hasattr": True, "hashable": True, "data": True, "notnone": True, "nonefree": True}
 
