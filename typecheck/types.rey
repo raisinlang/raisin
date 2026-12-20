@@ -116,7 +116,7 @@ def _same_type(a, b):
         return False
     k = a["kind"]
     if k == "tvar":
-        return a["id"] == b["id"]
+        return b["kind"] == "tvar" and a["id"] == b["id"]
     if k == "tcon":
         if a["name"] != con_name(b) or len(a["args"]) != len(con_args(b)):
             return False
@@ -126,6 +126,20 @@ def _same_type(a, b):
     if k == "tfn":
         return True  # (functions: the values' type, which their copies flow into, stands for them)
     return False  # (records: printed as their own)
+
+def _row_of(t):
+    """The row of record type t (a dict's third argument)."""
+    r = resolve(t)
+    if r["kind"] != "trec":
+        fail("typecheck: not a record type: a " + r["kind"])
+    return r["row"]
+
+def mark_data(t):
+    """Mark Any t as Data: what it stands for was found to be data (no
+    function in it: unify.rey's _data), and it is shown so."""
+    if t["kind"] != "tcon":
+        fail("typecheck: only an Any is marked as data, not a " + t["kind"])
+    t["data"] = True
 
 def shown_args(t):
     """The arguments of con t that are printed."""
@@ -154,7 +168,7 @@ def fam_kinds(t):
     """The kinds node type t is known to be one of, or None (any)."""
     k = resolve(t["args"][1])
     if k["kind"] == "tvar" and type(k["lit"]) != "NoneType":
-        return k["lit"].split("|")
+        return _str(k["lit"]).split("|")
     return None
 
 def _str(x):
@@ -356,15 +370,17 @@ def origin_of(t):
     it was solved, else where the type itself was made."""
     at = None
     for _ in range(1 << 30):
-        if t["kind"] == "tvar" and type(t["ref"]) != "NoneType":
-            if type(t["at"]) != "NoneType":
-                at = t["at"]
-            t = t["ref"]
-        else:
+        if t["kind"] != "tvar":
             break
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        if type(t["at"]) != "NoneType":
+            at = t["at"]
+        t = r
     if type(at) != "NoneType":
         return at
-    return t.get("at")
+    return t["at"]
 
 # ---------------------------------------------------------------- printing
 
@@ -392,18 +408,26 @@ def new_namer(sig, contagious = False):
     an open row ends in "...". contagious: with contagious None, an Any
     that may be None (not ANY_SOME) is shown as `Any | None`, as what
     nothing is known about is in a signature."""
-    return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious}
+    return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious, "closed": False, "all": False}
 
 def var_name(nm, v):
     if v["kind"] != "tvar":
         fail("typecheck: a " + v["kind"] + " has no variable's name")
-    name = nm["names"].get(v["id"])
-    if type(name) != "NoneType":
-        return name
+    got = nm["names"].get(v["id"])
+    if type(got) != "NoneType":
+        return got
+    name = _new_name(nm, v)
+    nm["used"][name] = True
+    nm["names"][v["id"]] = name
+    nm["order"].append(v)
+    return name
+
+def _new_name(nm, v):
+    """A name for variable v that nm hasn't used: its own (an annotation's
+    type parameter), else the next one of its sort's."""
     for _ in range(1 << 30):
         if type(v["name"]) != "NoneType" and not nm["used"].get(v["name"], False):
-            name = v["name"]
-            break
+            return _str(v["name"])
         n = nm["n"][v["sort"]]
         nm["n"][v["sort"]] = n + 1
         if v["sort"] == "type":
@@ -413,19 +437,18 @@ def var_name(nm, v):
         else:
             name = "L" if n == 0 else "L" + str(n + 1)
         if not nm["used"].get(name, False):
-            break
-    nm["used"][name] = True
-    nm["names"][v["id"]] = name
-    nm["order"].append(v)
-    return name
+            return name
+    fail("typecheck: no name left")
 
 def _named(nm, v):
     """Does v print as a named variable (rather than as unknown)? Once
     the namer is closed (a signature's parameter list has been printed),
     only the variables named so far do."""
-    if nm.get("closed", False):
+    if v["kind"] != "tvar":
+        return False
+    if nm["closed"]:
         return v["id"] in nm["names"]
-    if nm.get("all", False):
+    if nm["all"]:
         return type(v["lit"]) == "NoneType" and not v["num"]  # every unknown gets a name
     return v["rigid"] or v["level"] == GENERIC or v["id"] in nm["names"]
 
@@ -444,17 +467,17 @@ def _show(t, nm, prec):
             return "int"
         if _named(nm, t):
             return var_name(nm, t)
-        if nm["sig"] and nm.get("contagious", False):
+        if nm["sig"] and nm["contagious"]:
             return "Any | None"  # (nothing told its type: with contagious None, it may be None)
         return "Any" if nm["sig"] else "_"
     if k == "tcon":
         name = t["name"]
         args = t["args"]
-        if name == "Any" and (t.get("of") == [] or t.get("data", False)):
+        if name == "Any" and (("of" in t and len(t["of"]) == 0) or t.get("data", False)):
             # (data: an Any with no function in it, any_of; or one made from
             # values found to be data, unify.rey's _data)
-            return "Data | None" if nm.get("contagious", False) and not t.get("some", False) else "Data"
-        if name == "Any" and nm.get("contagious", False) and not t.get("some", False):
+            return "Data | None" if nm["contagious"] and not t.get("some", False) else "Data"
+        if name == "Any" and nm["contagious"] and not t.get("some", False):
             return "Any | None"
         if name == "fam":
             # a syntax tree node (fam_type): annotations have no unions, so
@@ -464,7 +487,7 @@ def _show(t, nm, prec):
             kk = resolve(args[1])
             fname = fam_name(t)
             if kk["kind"] == "tvar" and type(kk["lit"]) != "NoneType":
-                return fname + "[kind " + " | ".join([repr(x) for x in kk["lit"].split("|")]) + "]"
+                return fname + "[kind " + " | ".join([repr(x) for x in _str(kk["lit"]).split("|")]) + "]"
             return fname
         if name == "opt":
             a0 = resolve(args[0])
@@ -479,7 +502,7 @@ def _show(t, nm, prec):
             return "tuple[" + _show(resolve(args[0]), nm, 0) + ", ...]"
         if name == "dict" and len(args) == 3:
             if shown_as_record(t):
-                return "dict[" + show_row(resolve(args[2])["row"], nm, True) + "]"
+                return "dict[" + show_row(_row_of(args[2]), nm, True) + "]"
             args = args[:2]
         if not args:
             return name
@@ -493,7 +516,7 @@ def _show(t, nm, prec):
         l = resolve_label(t["label"])
         if l["kind"] == "tlit":
             return "Literal[" + repr(l["name"]) + "]"
-        if _named(nm, l):
+        if l["kind"] == "tvar" and _named(nm, l):
             return var_name(nm, l)
         return "str"
     return "?" + k
@@ -513,11 +536,11 @@ def show_row(r, nm, quiet = False):
     for it in flatten(r):
         if it["kind"] == "tf":
             l = resolve_label(it["label"])
-            name = show_label(l, nm)
+            name = _str(show_label(l, nm))
             if l["kind"] == "tlit" and (nm["used"].get(name, False) or not _is_ident(name)):
                 name = repr(name)  # not the type parameter of that name, or not a name
             parts.append(name + ": " + _show(resolve(it["type"]), nm, 0))
-        elif _named(nm, it):
+        elif it["kind"] == "tvar" and _named(nm, it):
             parts.append("**" + var_name(nm, it))
         elif quiet:
             pass
@@ -652,7 +675,7 @@ def _collect(t0, nm, seen):
     t = resolve(t0)
     k = t["kind"]
     if k == "tvar":
-        if t["level"] == GENERIC or t["rigid"] or (nm.get("all", False) and type(t["lit"]) == "NoneType" and not t["num"]):
+        if t["level"] == GENERIC or t["rigid"] or (nm["all"] and type(t["lit"]) == "NoneType" and not t["num"]):
             if t["id"] in seen:
                 return
             seen[t["id"]] = True
