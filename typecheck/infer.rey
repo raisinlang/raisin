@@ -3208,10 +3208,10 @@ def _alone_trigger(s, a, lone):
 def _writes_none(v):
     """Is value v None written in the program, or a conditional with such a
     branch (`v if cond else None`: "no event")?"""
-    if v.get("kind") == "name" and v["id"] == "None":
+    if _name_of(v) == "None":
         return True
-    if v.get("kind") == "cond":
-        return _writes_none(v["then"]) or _writes_none(v["else_"])
+    if _kind_is(v, "cond") and type(v) == "dict":
+        return _writes_none(v.get("then")) or _writes_none(v.get("else_"))
     return False
 
 def _id_type(st, fc, s, at):
@@ -3231,10 +3231,11 @@ def _copies_unfired(s, v):
     that has triggers and may not have fired (s.f)? Then it may be None:
     an unfired value passes through (a returned field of a component's
     `return:` block, say)."""
-    if v.get("kind") != "dot" or v["x"].get("kind") != "name" or v["x"]["id"] != s["name"]:
+    if not _kind_is(v, "dot") or type(v) != "dict" or not _is(s["name"], _name_of(v.get("x"))):
         return False
+    f = v.get("name")
     for a in s["value"]["args"]:
-        if a["name"] == v["name"]:
+        if type(f) == "string" and _is(a["name"], f):
             return _on_optional(s, a)
     return False
 
