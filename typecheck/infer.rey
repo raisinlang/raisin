@@ -400,7 +400,7 @@ def collect_bound(stmts, bound, order, top = True):
     for s in stmts:
         k = s["kind"]
         if k == "def":
-            _bound(bound, order, s["name"], s["namepos"])["defs"].append(s)
+            _bound(bound, order, _str(s["name"]), s["namepos"])["defs"].append(s)
         elif k == "assign":
             names = []
             _targets(s["lhs"], names)
@@ -437,7 +437,7 @@ def collect_bound(stmts, bound, order, top = True):
                 info = _bound(bound, order, local, s["localpos"][i])
                 info["load"] = (s, orig, s["namepos"][i])
         elif k == "reactive":
-            info = _bound(bound, order, s["name"], s["pos"])
+            info = _bound(bound, order, _str(s["name"]), s["pos"])
             was = info["reactive"]
             if type(was) != "NoneType":
                 # redefined (--globalreassign): the last definition replaces
@@ -447,7 +447,7 @@ def collect_bound(stmts, bound, order, top = True):
             info["implicit"] = None
             if s.get("relation", False):
                 # its implicit relation of errors (EXTENSIONS.md)
-                _errors_of(bound, order, s["name"], s["pos"])
+                _errors_of(bound, order, _str(s["name"]), s["pos"])
 
 def _implicit_relations(stmts, scope, bound, order):
     """Implicit relations (EXTENSIONS.md): a name that a relation's
@@ -464,6 +464,8 @@ def _implicit_relations(stmts, scope, bound, order):
         dotted = {}
         dotted_names([s["value"]], dotted)
         for u in uses:
+            if u["kind"] != "name":
+                continue  # (free_names gives name nodes)
             n = u["id"]
             if called.get(n, False) or not dotted.get(n, False) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: _implicit_transaction)
@@ -856,6 +858,12 @@ def _type_arg(e):
 
 # (for the walkers over any value above: an AST is dicts, lists and
 # tuples, told apart by type)
+def _str(x):
+    """x, a name the parser gave (an entry of a node): a str."""
+    if type(x) == "string":
+        return x
+    fail("typecheck: not a name: " + repr(x))
+
 def _is(a, want):
     """Is a, any value, the string want?"""
     return type(a) == "string" and a == want
