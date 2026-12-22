@@ -18,7 +18,8 @@
 // Session.diagnose finds them, or null if it can't tell) before running it; {type: "check", id,
 // text} asks for those of the line being typed, answered with
 // {type: "checked", id, marks};
-// {type: "clear"} instead for .reset (the screen is cleared too),
+// {type: "reset"} after the echo of a .reset (the inputs on the screen are
+// no longer the session's),
 // {type: "out" | "err", text}, {type: "prompt", more, accepted, src,
 // refused} after each line (accepted: the number of the input it completed,
 // if the session kept it, else null; src: that input as the session holds
@@ -213,16 +214,14 @@ onmessage = ({ data: m }) => {
       }
       const lastNum = session?.inputNum ?? 0;
       // echoed here, in order with the output of the lines before it
-      if (session && session.buffer.length === 0 && m.line.trim() === ".reset") post({ type: "clear" });
-      else {
-        // with the type errors of the input so far (Session.diagnose),
-        // for the page to mark in the lines echoed
-        let marks = null;
-        try {
-          if (session) marks = await session.diagnose(m.line);
-        } catch {}
-        post({ type: "echo", text: (session?.buffer.length ? "... " : ">>> ") + m.line + "\n", marks });
-      }
+      // with the type errors of the input so far (Session.diagnose),
+      // for the page to mark in the lines echoed
+      let marks = null;
+      try {
+        if (session) marks = await session.diagnose(m.line);
+      } catch {}
+      post({ type: "echo", text: (session?.buffer.length ? "... " : ">>> ") + m.line + "\n", marks });
+      if (session && session.buffer.length === 0 && m.line.trim() === ".reset") post({ type: "reset" });
       try {
         r = session ? await session.feed(m.line) : null;
       } catch (e) {

@@ -385,8 +385,9 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   replay's write_file() runs), the dialect, the screen and the ↑/↓ lines.
   Opening the page again restores it with one replay (Session.restore());
   a journal that no longer runs (say, after a compiler change) is dropped,
-  with its error. .reset clears it and the screen; tabs share it (the
-  last save wins).
+  with its error. .reset clears it but not the screen, where the inputs
+  before it stay as text that can't be edited (the new session gives out
+  their numbers again); tabs share it (the last save wins).
   tests/repl/browser_mode.mjs checks that a restored session.in is the same.
   After .snapshot, the journal holds the snapshot in place of the updates
   it replaced (a nested worker, web/snapshot_worker.js, takes it, so the
