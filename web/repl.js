@@ -3,8 +3,8 @@
 // The session is saved in localStorage as a journal of the inputs accepted
 // (host/repl_core.mjs's Session.journal()), with the dialect, the screen
 // and the ↑/↓ history: reloading the page (or Stop) restores it, by
-// replaying the journal. .reset clears it and the screen (not the ↑/↓
-// history), as does a change of dialect (the session only).
+// replaying the journal. .reset clears it (not the screen, nor the ↑/↓
+// history), as does a change of dialect.
 // (Several tabs share it: the last input saved wins.)
 // A protobuf schema (a FileDescriptorSet, "Schema…") is saved apart from
 // the session: .reset keeps it; loading or removing one replays the
@@ -50,7 +50,7 @@ function saveScreen() {
   save("screen", screen);
   save("lines", history.slice(-500));
 }
-// Ctrl-L, .reset: also the screen saved
+// Ctrl-L: also the screen saved
 function clearScreen() {
   editor = null;
   out.textContent = "";
@@ -306,7 +306,7 @@ function start(note) {
       }
     } else if (m.type === "journal") {
       save("journal", m.journal.history.length ? { flags: flags(), journal: m.journal } : null);
-    } else if (m.type === "clear") clearScreen();
+    } else if (m.type === "reset") forgetInputs();
     else if (m.type === "completions") completed(m);
     else if (m.type === "checked") {
       // (not if the line changed since, or was entered)
@@ -684,6 +684,18 @@ function setRefused(span, entry, key) {
   entry[2] ??= null;
   entry[3] ??= null;
   entry[4] = key;
+}
+// .reset: the inputs on the screen stay there as text, but can't be edited
+// any more (the new session gives out their numbers again).
+function forgetInputs() {
+  closeEditor();
+  for (const el of out.querySelectorAll(".typed")) {
+    delete el.dataset.num;
+    delete el.dataset.refused;
+    el.classList.remove("typed", "hover");
+  }
+  for (const entry of screen) entry.length = Math.min(entry.length, 3);
+  saveScreenSoon();
 }
 // Whether the lines echoed of an input that wasn't kept are one to edit:
 // not a command (".type x"), nor nothing.
