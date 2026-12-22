@@ -1089,9 +1089,9 @@ def infer_def(st, b):
         cv = child_scope(b["cv"])
         cv["level"] = level
         for tname, tv in b["cv"]["tvars"].items():
-            v = tv["val"]
-            if v["kind"] == "tvar" and v["id"] in memo:
-                cv["tvars"][tname] = {"sort": tv["sort"], "val": memo[v["id"]]}
+            tval = tv["val"]
+            if tval["kind"] == "tvar" and tval["id"] in memo:
+                cv["tvars"][tname] = {"sort": tv["sort"], "val": memo[tval["id"]]}
     else:
         tested = {}
         _type_tested(node["body"], tested)
@@ -2975,7 +2975,7 @@ def _infer_assign(st, fc, s):
         assign_target(st, fc, lhs, t, "assignment", s["rhs"])
         _type_aliases(fc, lhs, s["rhs"])
         _kind_aliases(fc, lhs, s["rhs"])
-        if type(f) != "NoneType":
+        if type(f) != "NoneType" and lhs["kind"] == "name":
             fc["narrow"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
     # augmented: x op= y is x = x op y
@@ -2995,7 +2995,7 @@ def _infer_assign(st, fc, s):
             f = _fact(st, fc, {"kind": "binop", "op": bop, "x": lhs, "y": s["rhs"], "pos": s["pos"]})
     if lhs["kind"] in ["name", "index", "dot"]:
         assign_target(st, fc, lhs, res, "result of " + op)
-    if type(f) != "NoneType":
+    if type(f) != "NoneType" and lhs["kind"] == "name":
         fc["narrow"]["#" + lhs["id"]] = f
 
 def _widen_elements(st, ct, t):
