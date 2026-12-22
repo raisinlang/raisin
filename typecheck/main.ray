@@ -121,7 +121,7 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
             out.append(indent + name + ": " + show(b["type"], nm))
         elif k == "relation":
             out.append(indent + name + ": list[" + show(b["type"], nm) + "]")
-        elif k == "def":
+        elif k == "fn":
             _render_def(b, indent, nm, out)
 
 def _render_def(b, indent, parent, out):

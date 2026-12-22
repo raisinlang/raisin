@@ -2,7 +2,7 @@
 # node(), on its own.
 #
 # What a name is bound to is a node (unify.ray, families), told apart by
-# "kind": var, def, alias (a loaded name: the binding in the module it
+# "kind": var, fn (a def), alias (a loaded name: the binding in the module it
 # comes from), relation, builtin (a builtin function), or anon (a lambda,
 # as the def that the code in it is in). An alias holds
 # another binding, so as a plain dict its type would contain itself, and

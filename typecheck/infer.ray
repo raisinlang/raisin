@@ -159,7 +159,7 @@ def builtin_binding(t, pos):
 def def_binding(node, scope, cv, pos):
     """The def `node`, of scope, whose annotations cv converts, declared at
     pos, not inferred yet (state "todo"; "busy" while it is, then "done")."""
-    b = binding("def", pos)
+    b = binding("fn", pos)
     b["node"] = node
     b["state"] = "todo"
     b["type"] = T_ANY  # (a stand-in till it is inferred: its state says when)
@@ -724,12 +724,12 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         for name, d in anns.items():
             if name in bound:
                 continue
-            ctx = {"file": cv["file"], "pos": d["pos"], "role": ""}
+            actx = {"file": cv["file"], "pos": d["pos"], "role": ""}
             if name in scope["vars"]:
-                report(st, ctx, "'" + name + "' is a parameter of " + where + ": its type goes in the def line, `def " + where + "(" + name + ": type, ...)`")
+                report(st, actx, "'" + name + "' is a parameter of " + where + ": its type goes in the def line, `def " + where + "(" + name + ": type, ...)`")
                 continue
             h = nearest(name, order)
-            report(st, ctx, mod["path"] + " has no " + kind + " '" + name + "'" + (" in " + where if where else "") +
+            report(st, actx, mod["path"] + " has no " + kind + " '" + name + "'" + (" in " + where if where else "") +
                             (" (did you mean '" + h + "'?)" if h else ""))
     if where == "" and type(st["pb"]) != "NoneType":
         _grpc_inputs(st, fc, scope)
@@ -797,7 +797,7 @@ def finish_scope(st, scope):
     """Infer the defs of the scope that nothing has referred to yet."""
     for name in scope["order"]:
         b = scope["vars"][name]
-        if b["kind"] == "def" and b["state"] == "todo":
+        if b["kind"] == "fn" and b["state"] == "todo":
             infer_def(st, b)
 
 # ---------------------------------------------------------------- defs
@@ -1133,7 +1133,8 @@ def infer_def(st, b):
             else:
                 flow_report(st, dt, p["type"], _ctx(outer_fc, pnode["default"]["pos"], "default value of parameter '" + (p["name"] or "") + "'"))
         local = p["type"]
-        ppos = pnode.get("namepos") or pnode["pos"]
+        npos = pnode.get("namepos")
+        ppos = npos if type(npos) != "NoneType" else pnode["pos"]
         if p["star"] == "*":
             local = con("vtuple", [p["type"]])
         elif p["star"] == "**":
@@ -1321,7 +1322,7 @@ def _found_def(fc, name):
     if type(b) == "NoneType":
         return None
     d = b["to"] if b["kind"] == "alias" else b
-    return d if d["kind"] == "def" else None
+    return d if d["kind"] == "fn" else None
 
 def _binding_type(st, fc, e, b, name, pos):
     """The type of variable name (expression e, at pos), bound by b (a
@@ -1333,7 +1334,7 @@ def _binding_type(st, fc, e, b, name, pos):
         if type(b["lambda"]) != "NoneType":
             b["used"] = True  # (before its lambda is assigned: not generalized)
         return b["type"]
-    if k == "def":
+    if k == "fn":
         if st["contagious"] and not e.get("callee", False):
             st["nz_values"].append((b, _ctx(fc, pos, "'" + name + "' used as a value")))
         return _def_type(st, fc, b, pos)
@@ -1399,7 +1400,8 @@ def _narrowable_entry(st, fc, e):
     b = _find(fc["scope"], x["id"])
     if type(b) == "NoneType" or b["kind"] != "var":
         return None, None
-    h = resolve(fc["narrow"].get(x["id"]) or b["type"])
+    nt = fc["narrow"].get(x["id"])
+    h = resolve(nt if type(nt) != "NoneType" else b["type"])
     if i["kind"] == "int":
         # an element of a list (or tuple) by an index written out, x[0]
         if is_con(h, "list"):
@@ -2294,8 +2296,8 @@ def _own_param(fc, name):
     """The binding of name if it is a parameter of the def fc is in (not a
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
-    d = fc["def"]
-    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"]:
+    d = _def_of(fc)
+    if type(d) == "NoneType" or d["kind"] != "fn" or d["as_value"]:
         return None
     node = d["node"]
     locs = d["locals"]
@@ -2320,8 +2322,8 @@ def _own_param(fc, name):
 def _nonzero_param(fc, name):
     """Is name a parameter of the def fc is in that its callers must give a
     nonzero value (NonZero)?"""
-    d = fc["def"]
-    return type(d) != "NoneType" and d["kind"] == "def" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
+    d = _def_of(fc)
+    return type(d) != "NoneType" and d["kind"] == "fn" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
 
 def _check_divisor(st, fc, y, yt, op):
     """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
@@ -2335,7 +2337,7 @@ def _check_divisor(st, fc, y, yt, op):
     if h["kind"] == "tcon" and h["name"] not in ["int", "float", "bool"]:
         return  # (no number: the operator's own error, if any)
     ctx = _ctx(fc, y["pos"], "divisor of " + op)
-    d = fc["def"]
+    d = _def_of(fc)
     if y["kind"] == "name" and type(d) != "NoneType" and type(_own_param(fc, y["id"])) != "NoneType":
         if type(d["declared"]) != "NoneType":
             report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +
@@ -2692,12 +2694,20 @@ def _fallible(st):
     caught, and that None was in the types already."""
     return st["contagious"] and (st["reactive_program"] or st["repl"])
 
+def _def_of(fc):
+    """The binding of the def (or lambda) that fc is in, or None at the top
+    level."""
+    d = fc["def"]
+    if type(d) != "NoneType" and (d["kind"] == "fn" or d["kind"] == "anon"):
+        return d
+    return None
+
 def _fails(st, fc, why = ""):
     """With contagious None: the def (or lambda) being inferred may fail (a
     statement fails on a None, ...), and so its call give None (infer_def).
     why: a reason, for the message where the def is declared not to return
     None."""
-    d = fc["def"]
+    d = _def_of(fc)
     if st["contagious"] and type(d) != "NoneType" and not d["fails"]:
         d["fails"] = True
         d["fails_why"] = why
@@ -2745,9 +2755,9 @@ def _infer_stmt(st, fc, s):
     elif k == "assign":
         _infer_assign(st, fc, s)
     elif k == "return":
-        d = fc["def"]  # (the def returned from, or None)
-        if type(fc["ret"]) == "NoneType":
-            return  # at top level: the compiler's error
+        d = _def_of(fc)  # (the def returned from)
+        if type(d) == "NoneType" or type(fc["ret"]) == "NoneType":
+            return  # at top level: the compiler's error (a def's context has both)
         if type(s["value"]) == "NoneType":
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
@@ -2960,14 +2970,15 @@ def infer_want(st, fc, e, want):
             for x in e["elems"]:
                 infer_want(st, fc, x, w)
             return con("list", [w], _ctx(fc, e["pos"], "a list"))
-        kt = _fresh(st, fc)
-        first = True
-        for key, val in e["entries"]:
-            k1 = infer_expr(st, fc, key)
-            kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
-            first = False
-            infer_want(st, fc, val, w)
-        return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
+        if k == "dict":
+            kt = _fresh(st, fc)
+            first = True
+            for key, val in e["entries"]:
+                k1 = infer_expr(st, fc, key)
+                kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
+                first = False
+                infer_want(st, fc, val, w)
+            return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
     if k == "list" and is_con(w, "list") and _has_any(w["args"][0]):
         for x in e["elems"]:
             flow_report(st, infer_want(st, fc, x, w["args"][0]), w["args"][0], _ctx(fc, x["pos"], "list element"))
@@ -3030,7 +3041,8 @@ def _infer_assign(st, fc, s):
     rt = infer_expr(st, fc, s["rhs"])
     res = _fresh(st, fc)
     bop = op[:-1]
-    ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
+    opos = s.get("oppos")
+    ctx = _ctx(fc, opos if type(opos) != "NoneType" else s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
     if _fallible(st) and _fallible_op(st, bop, lhs, s["rhs"], lt):
         res = mk_opt(res)  # (x //= y: as x // y)
@@ -3827,8 +3839,8 @@ def _family_of(st, fc, e):
     families): it is made by a def named node, with no annotation, and its
     "kind" entry is one of the def's parameters: the family's id (the
     def's name and module), else None."""
-    b = fc["def"]
-    if not kinds_on(st) or type(b) == "NoneType" or b["kind"] != "def" or type(b["node"]) == "NoneType" or type(b["declared"]) != "NoneType":
+    b = _def_of(fc)
+    if not kinds_on(st) or type(b) == "NoneType" or b["kind"] != "fn" or type(b["node"]) == "NoneType" or type(b["declared"]) != "NoneType":
         return None
     d = b["node"]
     if d["kind"] != "def" or d["name"] != "node":
@@ -5299,9 +5311,9 @@ def apply(st, fc, ft, args, pos, fname):
     any_kw = False
     defined = []
     o = h.get("at")
-    if type(o) != "NoneType" and (o.get("role") or "").startswith("definition"):
+    if type(o) != "NoneType" and o["role"].startswith("definition"):
         defined = [note_at(o, fname + " is defined here")]
-    elif type(o) != "NoneType" and o.get("role") == "declared here":
+    elif type(o) != "NoneType" and o["role"] == "declared here":
         defined = [note_at(o, fname + " is declared here")]
     too_many = False
     kwstar_args = []
@@ -5401,7 +5413,7 @@ def apply(st, fc, ft, args, pos, fname):
             if shape:
                 p["opt"] = True
                 continue
-            missing.append("'" + p["name"] + "'")
+            missing.append("'" + _str(p["name"]) + "'")  # (a keyword parameter: named)
     if missing:
         report(st, ctx, fname + " is missing argument" + ("s " if len(missing) > 1 else " ") + ", ".join(missing), defined)
     return h["ret"]
