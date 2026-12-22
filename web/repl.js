@@ -300,7 +300,7 @@ function start(note) {
     } else if (m.type === "restored") {
       if (m.error) {
         write(`(the saved session no longer runs, so it was dropped:)\n${m.error}`, "err");
-        save("journal", null);
+        startOver();
       } else if (m.count) {
         write(`(restored ${m.count} input${m.count === 1 ? "" : "s"}; .history lists them, .reset starts over)\n`, "note");
       }
@@ -594,13 +594,13 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "Mac
 // the restore drops the saved session
 $("stop").addEventListener("click", () => {
   if (loading && load("journal")) {
-    save("journal", null);
+    startOver();
     start("\n(stopped restoring; the session starts over)\n");
   } else start("\n(stopped)\n");
 });
 for (const c of document.querySelectorAll("input[data-flag]")) {
   c.addEventListener("change", () => {
-    save("journal", null);
+    startOver();
     start(`\n(dialect: ${flags().join(" ") || "default"}; the session starts over)\n`);
   });
 }
@@ -685,7 +685,8 @@ function setRefused(span, entry, key) {
   entry[3] ??= null;
   entry[4] = key;
 }
-// .reset: the inputs on the screen stay there as text, but can't be edited
+// The session starts over (.reset, a change of dialect, a saved session
+// dropped): the inputs on the screen stay there as text, but can't be edited
 // any more (the new session gives out their numbers again).
 function forgetInputs() {
   closeEditor();
@@ -696,6 +697,11 @@ function forgetInputs() {
   }
   for (const entry of screen) entry.length = Math.min(entry.length, 3);
   saveScreenSoon();
+}
+// Drop the saved session, so that the next one starts over.
+function startOver() {
+  save("journal", null);
+  forgetInputs();
 }
 // Whether the lines echoed of an input that wasn't kept are one to edit:
 // not a command (".type x"), nor nothing.
@@ -878,4 +884,5 @@ if (Array.isArray(shown)) {
     if (typeof refused === "string" && /^r\w+$/.test(refused)) setRefused(w.span, w.entry, refused);
   }
 }
+if (dropped.length) forgetInputs();
 start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);
