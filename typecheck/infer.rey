@@ -2700,41 +2700,42 @@ def _infer_stmt(st, fc, s):
     elif k == "assign":
         _infer_assign(st, fc, s)
     elif k == "return":
+        d = fc["def"]  # (the def returned from, or None)
         if type(fc["ret"]) == "NoneType":
             return  # at top level: the compiler's error
         if type(s["value"]) == "NoneType":
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
-            any_ret = type(fc["def"]) != "NoneType" and type(fc["def"].get("any_ret")) != "NoneType" and is_con(resolve(fc["ret"]), "Any")
+            any_ret = type(d) != "NoneType" and type(d.get("any_ret")) != "NoneType" and is_con(resolve(fc["ret"]), "Any")
             # (a def found to return Any, _type_tested: what it returns is
             # what it is given, not checked against that Any)
             t = infer_expr(st, fc, s["value"]) if any_ret else infer_want(st, fc, s["value"], fc["ret"])
         pos = s["value"]["pos"] if type(s["value"]) != "NoneType" else s["pos"]
-        if st["contagious"] and type(fc["def"]) != "NoneType" and type(fc["def"].get("outer_ret")) != "NoneType" and is_con(resolve(t), "opt"):
+        if st["contagious"] and type(d) != "NoneType" and type(d.get("outer_ret")) != "NoneType" and is_con(resolve(t), "opt"):
             # a T | None returned by a def whose return type isn't declared:
             # as a def that may fail, it gives T or None (infer_def), so
             # what its other returns give needn't be optional (return 1.0,
             # then return 2.0 / a: a float, or None)
             _fails(st, fc)
             t = con_args(resolve(t))[0]
-        elif not st["contagious"] and type(fc["def"]) != "NoneType" and type(fc["def"].get("ret_none")) != "NoneType" and is_con(resolve(t), "opt"):
+        elif not st["contagious"] and type(d) != "NoneType" and type(d.get("ret_none")) != "NoneType" and is_con(resolve(t), "opt"):
             # (return a, then return b, b a T | None: it returns T | None,
             # whichever return comes first)
-            fc["def"]["ret_none"] = True
+            d["ret_none"] = True
             t = con_args(resolve(t))[0]
-        widen = fc["def"].get("any_ret") if type(fc["def"]) != "NoneType" else None
+        widen = d.get("any_ret") if type(d) != "NoneType" else None
         if type(widen) != "NoneType" and not is_con(resolve(fc["ret"]), "Any"):
             # a def that takes values of several types and tells them apart
             # (_type_tested): returning one of them (an Any), or returns of
             # different types, make it return Any when the module is
             # checked again (check in main.rey)
-            ctx = _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()")
+            ctx = _ctx(fc, pos, "return value of " + d["name"] + "()")
             if is_con(resolve(t), "Any") or type(flow(st, t, fc["ret"], ctx)) != "NoneType":
                 st["widen"][widen] = True
         elif type(widen) != "NoneType":
             pass  # (it returns Any, as it was found to: what it is given)
         else:
-            flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + fc["def"]["name"] + "()"))
+            flow_report(st, t, fc["ret"], _ctx(fc, pos, "return value of " + d["name"] + "()"))
     elif k == "if":
         _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
         yes, no = cond_narrow(st, fc, s["test"])
@@ -5549,10 +5550,10 @@ def _sp_dict(st, fc, e):
             # a copy of a node (dict(n), dict(n, k = v)): a node of its
             # family and kind, each named entry stored in it as by
             # n["kind"] = v
-            for a in named:
-                actx = _ctx(fc, a["value"]["pos"], "argument '" + a["name"] + "' of dict()")
-                p = pred("setitem", h, [con("str", [], actx), infer_expr(st, fc, a["value"])], actx)
-                p["key"] = a["name"]
+            for na in named:
+                actx = _ctx(fc, na["value"]["pos"], "argument '" + na["name"] + "' of dict()")
+                p = pred("setitem", h, [con("str", [], actx), infer_expr(st, fc, na["value"])], actx)
+                p["key"] = na["name"]
                 add_pred(st, p, actx)
             return h
         if is_con(h, "dict") or is_con(h, MAP):
