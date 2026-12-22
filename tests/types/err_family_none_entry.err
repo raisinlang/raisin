@@ -1,0 +1,4 @@
+tests/types/err_family_none_entry.rey:24:17: error: argument 1 of len() may be None (it is str | None): give a value that isn't None (x ?? default)
+   24 |     return len(n["last"])
+      |                 ^
+1 type error in tests/types/err_family_none_entry.rey
