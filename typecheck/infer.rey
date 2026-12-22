@@ -2204,7 +2204,7 @@ def _int_expr(st, fc, e):
 
 def _length_at_least(st, fc, x, n):
     """Is len(x) known to be at least n (facts.rey)?"""
-    f = _fact(st, fc, {"kind": "call", "fn": {"kind": "name", "id": "len", "pos": x["pos"]}, "args": [{"name": None, "star": "", "value": x}], "pos": x["pos"]})
+    f = _fact(st, fc, {"kind": "call", "fn": {"kind": "name", "id": "len", "pos": x["pos"]}, "args": [{"name": None, "star": "", "value": x, "pos": x["pos"]}], "pos": x["pos"]})
     return type(f) != "NoneType" and type(f["lo"]) != "NoneType" and (f["lo"] > n - 1 if f["los"] else f["lo"] >= n)
 
 def _in_range(st, fc, e, ct):
@@ -5453,12 +5453,10 @@ def _sp_minmax(st, fc, e):
         return None  # (called for min and max only)
     name = f["id"]
     stars = [a for a in e["args"] if a["star"] == "*"]
-    if len(stars) == 1 and len([a for a in e["args"] if a["name"] != "key"]) == 1:
-        # min(*xs): of xs's elements, as min(xs) is of xs (which may be
-        # empty, or hold a single value: an error, so None)
-        e = dict(e)
-        e["args"] = [dict(a, star = "") if a["star"] == "*" else a for a in e["args"]]
-    pos_args = [a for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""]
+    # min(*xs): of xs's elements, as min(xs) is of xs (which may be empty,
+    # or hold a single value: an error, so None)
+    star1 = len(stars) == 1 and len([a for a in e["args"] if a["name"] != "key"]) == 1
+    pos_args = [a for a in e["args"] if type(a["name"]) == "NoneType" and (a["star"] == "" or (star1 and a["star"] == "*"))]
     if len(pos_args) != len([a for a in e["args"] if a["name"] != "key"]) or not pos_args:
         return None
     has_key = False
