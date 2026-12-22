@@ -68,7 +68,7 @@ function newSession(live) {
   const files = new Map();
   const s = new Session({
     compiler,
-    sessionPath: "snapshot_session.rey",
+    sessionPath: "snapshot_session.ray",
     wasmPath: "snapshot_session.wasm",
     dialectFlags: [],
     checker, // (a session with reactive variables is always type checked)
@@ -82,7 +82,7 @@ function newSession(live) {
   return s;
 }
 
-// The state of a session's program: its dump (compiler/ext/reactive.rey,
+// The state of a session's program: its dump (compiler/ext/reactive.ray,
 // "snapshots"), from a replay of the session.
 function state(s) {
   const queue = [];

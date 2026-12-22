@@ -1,0 +1,267 @@
+# reflect.ray — what a raisin program says, as plain records (structs), for
+# the tools that read programs: the server (serve/serve.ray, its admin),
+# its gRPC planner (serve/grpc.ray).
+#
+# The tools used to walk the parser's ASTs themselves: dicts of mixed
+# shapes, which the type checker can only see as Any (and, in raisin's
+# dialect, as maybe-None everywhere). Here the walking is done once, and
+# what comes out is one shape per query, declared in reflect.ray_t: a
+# client of this module is checked against those types, field by field,
+# and doesn't change when the AST does. NOTES.md, "A reflective API".
+#
+# Portable (both dialects): no `??`, no `is`.
+#
+#   program(src, path)              -> Program: the reactive variables, and
+#                                      every name the program reads
+#   parse_value(text)               -> [value] if text is a literal
+#                                      (struct(...) gives a dict), else []
+#   template_lists(src, path, known) -> what each field template without a
+#                                      list of fields was expanded to,
+#                                      given the fields of names the
+#                                      program doesn't define
+
+load("parser.ray", "parse_file")
+load("ext/field_template.ray", "expand_field_templates")
+
+def _none(x):
+    return type(x) == "NoneType"
+
+def _text(x):
+    """x, a value in a syntax tree walked without knowing its shape (a
+    name), as a str: "" if it isn't one."""
+    return x if type(x) == "string" else ""
+
+def _has(x, key):
+    """Is x, any value, a dict with an entry key?"""
+    return type(x) == "dict" and key in x
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _trigger_ids(a):
+    """The ids of the triggers of field a (`f on t1, t2: value`), [] if it
+    has none."""
+    on = a.get("on") if type(a) == "dict" else None
+    if type(on) != "list":
+        return []
+    return [_text(o["id"]) for o in on]
+
+def _pos(n):
+    p = n["pos"]
+    return (p[0], p[1])
+
+def _literal(n):
+    """The value of expression n if it is a literal, as [value], else []."""
+    k = n["kind"]
+    if k == "string" or k == "int":
+        return [n["val"]]
+    if k == "float":
+        return [float(n["val"])]
+    if k == "name":
+        if n["id"] in ("True", "False", "None"):
+            return [{"True": True, "False": False, "None": None}[n["id"]]]
+        return []
+    if k == "unop" and n["op"] in ("-", "+"):
+        x = _literal(n["x"])
+        if not x or type(x[0]) not in ("int", "float"):
+            return []
+        return [-x[0] if n["op"] == "-" else x[0]]
+    if k == "list" or k == "tuple":
+        out = []
+        for e in n["elems"]:
+            x = _literal(e)
+            if not x:
+                return []
+            out.append(x[0])
+        return [tuple(out) if k == "tuple" else out]
+    if k == "dict":
+        d = {}
+        for key, v in n["entries"]:
+            kx = _literal(key)
+            vx = _literal(v)
+            if not kx or not vx:
+                return []
+            d[kx[0]] = vx[0]
+        return [d]
+    if k == "call" and _is_struct(n):
+        d = {}
+        for a in n["args"]:
+            x = _literal(a["value"])
+            if _none(a["name"]) or a["star"] != "" or not x:
+                return []
+            d[a["name"]] = x[0]
+        return [d]
+    return []
+
+def _is_struct(n):
+    return n["kind"] == "call" and n["fn"]["kind"] == "name" and n["fn"]["id"] == "struct"
+
+def _names(x, out, seen):
+    """Appends to out the names that AST x reads, each once, in the order of
+    a walk of the AST."""
+    t = type(x)
+    if t == "dict":
+        if _text(x.get("kind")) == "name":
+            i = _text(x["id"])
+            if i not in seen:
+                seen[i] = True
+                out.append(i)
+            return
+        for v in x.values():
+            _names(v, out, seen)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _names(v, out, seen)
+
+def _dotted(x, out, seen):
+    """Appends to out the names whose fields AST x reads (name.f), each
+    once."""
+    t = type(x)
+    if t == "dict":
+        if _text(x.get("kind")) == "dot" and type(x["x"]) == "dict" and _text(x["x"].get("kind")) == "name":
+            i = _text(x["x"]["id"])
+            if i not in seen:
+                seen[i] = True
+                out.append(i)
+        for k, v in x.items():
+            if _text(k) != "pos":
+                _dotted(v, out, seen)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _dotted(v, out, seen)
+
+def _comment(line):
+    """The text of the comment at the end of a line (after a # that isn't
+    in a string), or ""."""
+    quote = ""
+    i = 0
+    for c in line.elems():
+        if quote != "":
+            if c == quote:
+                quote = ""
+        elif c == "'" or c == '"':
+            quote = c
+        elif c == "#":
+            return line[i + 1:].strip()
+        i += 1
+    return ""
+
+def _doc_above(lines, line):
+    """The comment lines just above line (counted from 1), as one
+    paragraph (without a rule's ---- or ====)."""
+    out = []
+    i = line - 2
+    for _ in range(len(lines)):
+        if i < 0 or not lines[i].strip().startswith("#"):
+            break
+        out.insert(0, lines[i].strip()[1:].strip().strip("-=*~").strip())
+        i -= 1
+    return " ".join([l for l in out if l != ""])
+
+def _delete_rule(x):
+    """What a `del` (AST x) says deletes a member, if it is one a form can
+    send: [source, field, text] for `(source.field ?? ...) == "text"`, or
+    `source.field ?? False` (a checkbox: field=on); else []."""
+    def field(e):  # source.field, maybe as (source.field ?? default)
+        if e["kind"] == "binop" and e["op"] == "??":
+            e = e["x"]
+        if e["kind"] == "dot" and e["x"]["kind"] == "name":
+            return [e["x"]["id"], e["name"]]
+        return []
+    if x["kind"] == "binop" and x["op"] == "==":
+        for a, b in ((x["x"], x["y"]), (x["y"], x["x"])):
+            f = field(a)
+            if f and b["kind"] == "string":
+                return [struct(source = f[0], field = f[1], text = b["val"])]
+        return []
+    if x["kind"] == "binop" and x["op"] == "??" and x["y"]["kind"] == "name" and x["y"]["id"] == "False":
+        f = field(x)
+        if f:
+            return [struct(source = f[0], field = f[1], text = "on")]
+    return []
+
+def _field(a, lines):
+    v = a["value"]
+    comment = ""
+    if type(v) == "dict" and "pos" in v and v["pos"][0] <= len(lines):
+        comment = _comment(lines[v["pos"][0] - 1])
+    ref = ""
+    if v["kind"] == "dot" and v["name"] == "id" and v["x"]["kind"] == "name":
+        ref = v["x"]["id"]
+    return struct(
+        name = _text(a["name"]),
+        pos = _pos(a) if _has(a, "pos") else _pos(v),
+        comment = comment,
+        key = _flag(a, "idfield"),
+        ref = ref,
+        literal = _literal(v),
+        block = _is_struct(v),
+        triggers = _trigger_ids(a),
+    )
+
+def _var(s, lines):
+    v = s["value"]
+    names = []
+    _names(v, names, {})
+    dotted = []
+    _dotted(v, dotted, {})
+    cond = []
+    if not _none(s.get("cond")):
+        _names(s["cond"], cond, {})
+    fields = []
+    delete = []
+    if v["kind"] == "call" and _is_struct(v):
+        for a in v["args"]:
+            if _none(a["name"]):
+                continue
+            fields.append(_field(a, lines))
+            if _text(a["name"]) == "del":
+                delete = _delete_rule(a["value"])
+    return struct(
+        name = s["name"],
+        pos = _pos(s),
+        doc = _doc_above(lines, s["pos"][0]),
+        relation = bool(s.get("relation", False)),
+        triggers = [o["id"] for o in s.get("on", [])],
+        cond = cond,
+        names = names,
+        dotted = dotted,
+        literal = _literal(v),
+        block = _is_struct(v),
+        fields = fields,
+        delete = delete,
+    )
+
+def program(src, path):
+    """The reactive variables of the program src (from file path), in
+    order, and the names it reads anywhere (in defs too), in order."""
+    lines = src.split("\n")
+    stmts = parse_file(src, path)
+    names = []
+    _names(stmts, names, {})
+    return struct(
+        path = path,
+        vars = [_var(s, lines) for s in stmts if s["kind"] == "reactive"],
+        names = names,
+    )
+
+def parse_value(text):
+    """[value] if text is a literal (as repr writes one; a struct(...) is a
+    dict), else []."""
+    stmts = parse_file(text + "\n", "<value>")
+    if len(stmts) != 1 or stmts[0]["kind"] != "expr":
+        return []
+    return _literal(stmts[0]["x"])
+
+def template_lists(src, path, known):
+    """For each field template (`*f: card.f ?? bank.f`) of program src
+    without a list of fields that reads a name in known (name -> its
+    fields: names the program doesn't define), (position of its variable,
+    the variable, the fields it was expanded to)."""
+    listed = []
+    expand_field_templates(parse_file(src, path), known, listed)
+    return [((p[0], p[1]), var, list(fields)) for p, var, fields in listed]

@@ -1,0 +1,2 @@
+load("modules/proto_mod.ray", "M")
+proto.set_field(M, proto.file("p3.proto").Scalars.i32, 1)

@@ -1,6 +1,6 @@
 # Protocol buffer schemas for the proto tests
 
-The proto module (lib/proto.rey; starlark-go's lib/proto in bin/raisinhost)
+The proto module (lib/proto.ray; starlark-go's lib/proto in bin/raisinhost)
 finds .proto files in a descriptor pool: a binary FileDescriptorSet, given
 to bin/raisinhost and to the compiler as `--descriptor_set=FILE`.
 tests/compile_one.sh passes `tests/proto/test.binpb` to both, for every

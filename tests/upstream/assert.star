@@ -1,9 +1,9 @@
 # The assert module for starlark-go's test files: a copy of
 # go.starlark.net/starlarktest/assert.star on the test-only builtins that
-# `compiler/main.rey --test` and bin/upstreamhost provide (test_error,
+# `compiler/main.ray --test` and bin/upstreamhost provide (test_error,
 # test_catch, test_matches, test_freeze, test_floateq), with struct in place
 # of starlarkstruct's module. tests/upstream/run.mjs puts a copy next to each
-# chunk it runs, so `load("assert.rey", "assert", "freeze")` finds it.
+# chunk it runs, so `load("assert.ray", "assert", "freeze")` finds it.
 
 _num = ("float", "int")
 

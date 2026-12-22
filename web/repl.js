@@ -17,7 +17,7 @@
 // say) opens the same way; fixed, it is added in its place, and the session
 // replayed the same way (Session.insert).
 // .serve NAME opens an example site (examples/NAME/) in a new tab, served
-// by this browser: bin/raisinserve's serve/serve.rey and the program, run
+// by this browser: bin/raisinserve's serve/serve.ray and the program, run
 // by a service worker (web/serve_sw.js; NOTES.md, "Serving in a browser"),
 // with the site's data kept in the browser (IndexedDB).
 import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
@@ -387,7 +387,7 @@ function openSite(line, name) {
   write(">>> " + line.trim() + "\n", "echo");
   if (!name || !siteNames.includes(name)) {
     write(`${name ? `there is no site ${name}. ` : ""}usage: .serve NAME, one of ${siteNames.join(", ")}: examples/NAME/ as a web site, ` +
-      "served by this browser (bin/raisinserve's serve.rey and the program, in a service worker), in a new tab; " +
+      "served by this browser (bin/raisinserve's serve.ray and the program, in a service worker), in a new tab; " +
       "its data is kept in this browser (serve/NAME/.reset forgets it)\n", name ? "err" : "note");
     return;
   }

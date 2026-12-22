@@ -1,2 +1,0 @@
-# error: cycle in load graph
-load("modules/cyc.rey", "x")

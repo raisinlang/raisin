@@ -1,0 +1,4 @@
+# error: 4:1: cannot reassign global f declared at tests/compile_errors/reassign_def.ray:2:5
+def f():
+    pass
+f = 1

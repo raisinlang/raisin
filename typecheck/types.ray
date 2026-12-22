@@ -1,0 +1,778 @@
+# types.ray — the type checker's types, and how they are printed.
+#
+# The type system is Hindley-Milner with the record calculus of
+# "Infix-Extensible Record Types for Tabular Data" (Paszke & Xie, TyDe '23):
+# struct types are records over rows with scoped labels, rows can be
+# concatenated anywhere (struct + struct), and field names are first-class
+# (getattr). EXTENSIONS.md ("Static types") describes it from the outside;
+# typecheck/unify.ray has the unification algorithm (the paper's Fig. 10).
+#
+# Types are dicts told apart by a "kind", the family of type terms that
+# node() makes (never compare two with ==: that is structural; variables
+# are compared by "id"):
+#
+#   tcon  {name, args, at}     int float str bytes bool None Any range,
+#                              list[T] dict[K, V] set[T], tuple (args: the
+#                              elements), vtuple (tuple[T, ...]) and
+#                              opt (T | None). A dict may have a third
+#                              argument, a rec: its entries of string keys
+#                              written out, as a record's fields (a dict
+#                              used as a record: rdict, below)
+#   tfn   {params, ret, at}    params: {name (or None), type, opt (has a
+#                              default), star ("", "*", "**"), kw
+#                              (keyword-only)}
+#   trec  {row, at}            a struct: the record {row}
+#   tlab  {label, at}          the type of a field name (the paper's
+#                              singleton label type): Literal["x"], or L
+#                              for a label variable
+#   tvar  a unification variable of sort "type", "row" or "label" (below)
+#
+# Rows and labels are not types (they have their own sorts):
+#   trow  {items}              a concatenation: each item is a field
+#                              {kind: "tf", label, type, at} or a row (variable)
+#   tlit  {name}               a label literal; the other labels are
+#                              variables of sort "label"
+#
+# A variable is {kind: "tvar", id, sort, ref, level, preds, lit, rigid, name, at}:
+#   ref     what it was solved to (None: unsolved)
+#   level   the nesting depth of the def it belongs to: a def generalizes
+#           the variables deeper than itself. GENERIC marks a quantified
+#           variable of a type scheme (instantiate copies those).
+#   preds   constraints waiting for it to be solved (unify.ray)
+#   lit     for the type of a string literal "x": the text. It becomes
+#           Literal["x"] where a field name is wanted and str otherwise.
+#   num     the type of an int literal: it becomes float where a float is
+#           wanted (so `total = 0` can go on as `total += 1.5`), else int.
+#   rigid   a type parameter of an annotation while the annotated def is
+#           being checked: it unifies only with itself.
+#   soft    the type of a dict's entry (a record's field) or of its values:
+#           where it would have to be two types that don't unify, it is Any
+#           instead of an error (unify.ray, soften), so that a dict may hold
+#           values of different types under different keys. Bound or not,
+#           it stays in the chain of what it stands for.
+#   at      where it was solved: an origin
+#
+# An origin says where a type comes from, for error messages:
+# {file, pos, role} (role: a few words, e.g. "argument 'n' of f()").
+
+load("terms.ray", "node")
+
+GENERIC = 1000000000
+
+def next_id(st):
+    """A new number, for a variable or a constraint (st["next"]: the last
+    one given)."""
+    st["next"] += 1
+    return _int(st["next"])
+
+def _int(x):
+    """x, an int (a level, as the checker's callers give it)."""
+    if type(x) != "int":
+        fail("typecheck: not an int: " + repr(x))
+    return x
+
+def new_var(st, kind, level):
+    v = node("tvar", None)
+    v["id"] = next_id(st)
+    v["sort"] = kind
+    v["ref"] = None
+    v["level"] = _int(level)
+    v["preds"] = []
+    v["lit"] = None
+    v["num"] = False
+    v["rigid"] = False
+    v["name"] = ""  # (an annotation's type parameter's name, else "")
+    return v
+
+def soft_var(st, level):
+    """A soft variable (above)."""
+    v = new_var(st, "type", level)
+    v["soft"] = True
+    return v
+
+def rdict(st, level, kt, vt, items, at = None):
+    """A dict used as a record: keys kt, values vt, and the row of its
+    entries with string keys written out (items: fields), open: an entry
+    may be added to it."""
+    return con("dict", [kt, vt, rec(row(items + [new_var(st, "row", level)]), at)], at)
+
+def is_rdict(t):
+    return t["kind"] == "tcon" and t["name"] == "dict" and len(t["args"]) == 3
+
+def rdict_fields(t):
+    """The entries a dict used as a record is known to have: fields."""
+    r = resolve(t["args"][2])
+    if r["kind"] != "trec":
+        return []
+    return [it for it in flatten(r["row"]) if it["kind"] == "tf"]
+
+def shown_as_record(t):
+    """Is dict t printed as its entries (dict[name: T, ...])? If it is used
+    as a record whose entries are known and differ (its values together
+    are Any, or not known); else it is printed as dict[K, V]."""
+    if len(t["args"]) != 3 or not rdict_fields(t):
+        return False
+    v = resolve(t["args"][1])
+    if (v["kind"] == "tvar" and type(v["lit"]) == "NoneType" and not v["num"]) or (v["kind"] == "tcon" and v["name"] == "Any"):
+        return True
+    # (an entry of a type of its own, not the values': dict(d, id = name))
+    return len([f for f in rdict_fields(t) if not _same_type(f["type"], v)]) > 0
+
+def _same_type(a, b):
+    """Are a and b the same type (so far: as printed)?"""
+    a = resolve(a)
+    b = resolve(b)
+    if a["kind"] != b["kind"]:
+        return False
+    k = a["kind"]
+    if k == "tvar":
+        return b["kind"] == "tvar" and a["id"] == b["id"]
+    if k == "tcon":
+        if a["name"] != con_name(b) or len(a["args"]) != len(con_args(b)):
+            return False
+        if a["name"] == "dict" and len(a["args"]) == 3:
+            return _same_type(a["args"][0], con_args(b)[0]) and _same_type(a["args"][1], con_args(b)[1])
+        return len([i for i in range(len(a["args"])) if not _same_type(a["args"][i], con_args(b)[i])]) == 0
+    if k == "tfn":
+        return True  # (functions: the values' type, which their copies flow into, stands for them)
+    return False  # (records: printed as their own)
+
+def _row_of(t):
+    """The row of record type t (a dict's third argument)."""
+    r = resolve(t)
+    if r["kind"] != "trec":
+        fail("typecheck: not a record type: a " + r["kind"])
+    return r["row"]
+
+def mark_data(t):
+    """Mark Any t as Data: what it stands for was found to be data (no
+    function in it: unify.ray's _data), and it is shown so."""
+    if t["kind"] != "tcon":
+        fail("typecheck: only an Any is marked as data, not a " + t["kind"])
+    t["data"] = True
+
+def shown_args(t):
+    """The arguments of con t that are printed."""
+    if t["name"] == "dict" and len(t["args"]) == 3:
+        return [t["args"][2]] if shown_as_record(t) else t["args"][:2]
+    return t["args"]
+
+def fam_type(fid, kt, at = None):
+    """A node of the family of record dicts fid (a syntax tree's: dicts
+    told apart by a "kind" entry, unify.ray's families), of kind kt: the
+    type of a string literal (a variable whose lit is the kind, or the
+    kinds joined by "|") when known, else str (any of the family's)."""
+    return con("fam", [con(fid, [], at), kt], at)
+
+def is_fam(t):
+    return t["kind"] == "tcon" and t["name"] == "fam"
+
+def fam_id(t):
+    return con_name(t["args"][0])
+
+def fam_name(t):
+    """How family t is shown: the name of the def that makes its nodes."""
+    return fam_id(t).split(" ")[0]
+
+def fam_kinds(t):
+    """The kinds node type t is known to be one of, or None (any)."""
+    k = resolve(t["args"][1])
+    if k["kind"] == "tvar" and type(k["lit"]) != "NoneType":
+        return _str(k["lit"]).split("|")
+    return None
+
+def _str(x):
+    """x, a string (Any to the checker, as a name read from data)."""
+    if type(x) != "string":
+        fail("typecheck: not a string: " + repr(x))
+    return x
+
+def con(name, args = [], at = None):
+    t = node("tcon", at)
+    t["name"] = _str(name)
+    t["args"] = args
+    return t
+
+def fn(params, ret, at = None):
+    t = node("tfn", at)
+    t["params"] = params
+    t["ret"] = ret
+    return t
+
+def param(name, type, opt = False, star = "", kw = False):
+    """A parameter of a function type. demand: a function the def is given
+    must take it (infer.ray, what a def's calls of a parameter say)."""
+    return {"name": name, "type": type, "opt": opt, "star": star, "kw": kw, "demand": False}
+
+def rec(row, at = None):
+    t = node("trec", at)
+    t["row"] = row
+    return t
+
+def row(items):
+    t = node("trow", None)
+    t["items"] = items
+    return t
+
+def field(label, type, at = None):
+    t = node("tf", at)
+    t["label"] = label
+    t["type"] = type
+    return t
+
+def lit(name):
+    t = node("tlit", None)
+    t["name"] = _str(name)
+    return t
+
+def lab(label, at = None):
+    t = node("tlab", at)
+    t["label"] = label
+    return t
+
+T_ANY = con("Any")
+
+# With contagious None, Any is any value, None included: what nothing is
+# known about may be None. ANY_SOME is any value but None: what `x ?? y`
+# gives for an x of type Any (and what stripping the None from an Any
+# leaves). It is shown, and unifies, as Any; only the checks for None
+# (infer.ray, maybe_none) tell them apart. Without contagious None there is
+# no difference.
+def some_any(at = None):
+    """An Any that isn't None (ANY_SOME, below)."""
+    t = con("Any", [], at)
+    t["some"] = True
+    return t
+
+ANY_SOME = some_any()
+
+# In an any_of's `of`, con(ATTRS, [t]): a field or a method of a value of
+# type t (getattr with a computed name). Data if t is a struct whose
+# fields are, or a type without methods; a list's, a string's, ... may be
+# a bound method (unify.ray, _data).
+ATTRS = "attrs"
+
+def any_of(of, some = False, at = None):
+    """An Any made from values of types `of` (getattr of a struct with a
+    computed name, struct(**kw), a or b of different types, a module of
+    functions), and nothing else: unified as Any, but a function in those
+    types may be in it, which the constraint data (a reactive variable's
+    value) looks for (unify.ray, _data). Made from nothing (of == []), it
+    is data: what unrepr gives, what standard input gives (shown, and
+    annotated, as Data). An Any without `of` (T_ANY) may be anything, a
+    function too."""
+    out = con("Any", [], at)
+    out["of"] = of
+    if some:
+        out["some"] = True
+    return out
+
+def _any_none(a):
+    """Any a, or None: an Any that may be None, made from what a is."""
+    if "of" not in a:
+        return T_ANY
+    if not a.get("some", False):
+        return a
+    out = dict(a)
+    out.pop("some")
+    return out
+
+def is_some_any(t):
+    return t["kind"] == "tcon" and t["name"] == "Any" and t.get("some", False)
+
+# What an Any holds besides its name: the types it is made from ("of",
+# any_of), whether it is a .ray_t file's ("some"), marked as data ("data",
+# mark_data) or an annotation's Data ("demand", stubs.ray), and a module's
+# names that aren't functions ("plain", builtins.ray). They are set only
+# where they apply, so they are read here, where an Any is a dict.
+
+def made_from_nothing(t):
+    """Is Any t made from nothing (any_of([]): data, as what unrepr gives
+    is)?"""
+    of = t.get("of")
+    return type(of) == "list" and len(of) == 0
+
+def is_data_any(t):
+    """Is Any t marked as data (mark_data)?"""
+    return t["kind"] == "tcon" and t["name"] == "Any" and t.get("data", False)
+
+def demands_data(t):
+    """Is t an annotation's Data, which what flows into it must be?"""
+    v = t.get("demand", False)  # (set by stubs.ray, on a tcon)
+    return type(v) == "bool" and v
+
+def plain_names(t):
+    """The names of a module's (an Any's, builtins.ray) that are not
+    functions."""
+    return t.get("plain", [])
+
+def is_con(t, name):
+    return t["kind"] == "tcon" and t["name"] == name
+
+def con_name(t):
+    """The name of con t: one that is_con (or is_fam, is_rdict) said is a
+    tcon, which reading it doesn't otherwise show."""
+    if t["kind"] != "tcon":
+        fail("typecheck: name of a " + t["kind"] + ", not a con")
+    return t["name"]
+
+def label_name(l):
+    """The name of label l as resolved: a literal's (tlit), or a label
+    variable's own (tvar, None if it has none)."""
+    l = resolve_label(l)
+    if l["kind"] == "tlit":
+        return l["name"]
+    if l["kind"] != "tvar":
+        fail("typecheck: a " + l["kind"] + " is no label")
+    return l["name"]
+
+def con_args(t):
+    """The arguments of con t: one that is_con (or is_fam, is_rdict) said
+    is a tcon, which reading them doesn't otherwise show."""
+    if t["kind"] != "tcon":
+        fail("typecheck: arguments of a " + t["kind"] + ", not a con")
+    return t["args"]
+
+def resolve(t):
+    """t with solved variables followed; T | None is kept normal (never
+    around None, Any or another optional)."""
+    t = _followed(t)
+    if t["kind"] == "tcon" and t["name"] == "opt":
+        a = resolve(t["args"][0])
+        if a["kind"] == "tcon" and a["name"] == "Any":
+            return _any_none(a)  # (Any | None: Any, which may be None)
+        if a["kind"] == "tcon" and (a["name"] == "opt" or a["name"] == "None"):
+            return a
+    return t
+
+def resolve_label(l):
+    return _followed(l)
+
+def _followed(t):
+    """t, or what the solved variable t stands for, followed to the end."""
+    for _ in range(1 << 30):
+        if t["kind"] != "tvar":
+            break
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        t = r
+    return t
+
+def mk_opt(t, at = None):
+    r = resolve(t)
+    if r["kind"] == "tcon" and r["name"] == "Any":
+        return _any_none(r)
+    if r["kind"] == "tcon" and (r["name"] == "opt" or r["name"] == "None"):
+        return r
+    return con("opt", [t], at)
+
+def flatten(r):
+    """The items of row r, in order, with solved row variables expanded:
+    fields and unsolved row variables. Labels are scoped: the first field
+    of a name is the one a struct has, and since Starlark has no way to
+    remove a field, a later field of that name can never be seen: it is
+    dropped here. (The paper keeps such fields, for its restriction
+    operator.)"""
+    items = []
+    _flatten(r, items)
+    seen = {}
+    out = []
+    for it in items:
+        if it["kind"] == "tf":
+            l = resolve_label(it["label"])
+            if l["kind"] == "tlit":
+                if l["name"] in seen:
+                    continue
+                seen[l["name"]] = True
+        out.append(it)
+    return out
+
+def _flatten(r, out):
+    if r["kind"] == "tvar":
+        to = r["ref"]
+        if type(to) != "NoneType":
+            _flatten(to, out)
+        else:
+            out.append(r)
+    elif r["kind"] == "trow":
+        for it in r["items"]:
+            if it["kind"] == "tf":
+                out.append(it)
+            else:
+                _flatten(it, out)
+    else:
+        out.append(r)
+
+def origin_of(t):
+    """Where t's shape was decided: where the last variable on the way to
+    it was solved, else where the type itself was made."""
+    at = None
+    vs, end = way(t)
+    for v in vs:
+        a = v["at"]
+        if type(a) != "NoneType":
+            at = a
+    if type(at) != "NoneType":
+        return at
+    return end["at"]
+
+def way(t):
+    """The solved variables on t's way to what it stands for, in order,
+    and what it stands for (_followed)."""
+    out = []
+    for _ in range(1 << 30):
+        if t["kind"] != "tvar":
+            break
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        out.append(t)
+        t = r
+    return out, t
+
+# ---------------------------------------------------------------- printing
+
+BINOP_NAMES = {
+    "+": "Add",
+    "-": "Sub",
+    "*": "Mul",
+    "/": "Div",
+    "//": "FloorDiv",
+    "%": "Mod",
+    "|": "Or",
+    "&": "And",
+    "^": "Xor",
+    "<<": "LShift",
+    ">>": "RShift",
+}
+
+TYPE_NAMES = ["T", "U", "V", "W", "X", "Y", "Z"]
+
+def new_namer(sig, contagious = False):
+    """Names for the variables of the types printed together. sig: a
+    signature is being printed (a .ray_it file): quantified variables get
+    names (T, U, ...; rows R, R2, ...; labels L, L2, ...) and anything else
+    unsolved is Any. Otherwise (an error message) unknown types are "_" and
+    an open row ends in "...". contagious: with contagious None, an Any
+    that may be None (not ANY_SOME) is shown as `Any | None`, as what
+    nothing is known about is in a signature."""
+    return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious, "closed": False, "all": False}
+
+def var_name(nm, v):
+    if v["kind"] != "tvar":
+        fail("typecheck: a " + v["kind"] + " has no variable's name")
+    got = nm["names"].get(v["id"])
+    if type(got) != "NoneType":
+        return got
+    name = _new_name(nm, v)
+    nm["used"][name] = True
+    nm["names"][v["id"]] = name
+    nm["order"].append(v)
+    return name
+
+def _new_name(nm, v):
+    """A name for variable v that nm hasn't used: its own (an annotation's
+    type parameter), else the next one of its sort's."""
+    for _ in range(1 << 30):
+        if v["name"] != "" and not nm["used"].get(v["name"], False):
+            return v["name"]
+        n = nm["n"][v["sort"]]
+        nm["n"][v["sort"]] = n + 1
+        if v["sort"] == "type":
+            name = TYPE_NAMES[n] if n < len(TYPE_NAMES) else "T" + str(n - len(TYPE_NAMES) + 1)
+        elif v["sort"] == "row":
+            name = "R" if n == 0 else "R" + str(n + 1)
+        else:
+            name = "L" if n == 0 else "L" + str(n + 1)
+        if not nm["used"].get(name, False):
+            return name
+    fail("typecheck: no name left")
+
+def _named(nm, v):
+    """Does v print as a named variable (rather than as unknown)? Once
+    the namer is closed (a signature's parameter list has been printed),
+    only the variables named so far do."""
+    if v["kind"] != "tvar":
+        return False
+    if nm["closed"]:
+        return v["id"] in nm["names"]
+    if nm["all"]:
+        return type(v["lit"]) == "NoneType" and not v["num"]  # every unknown gets a name
+    return v["rigid"] or v["level"] == GENERIC or v["id"] in nm["names"]
+
+def show(t, nm = None):
+    if type(nm) == "NoneType":
+        nm = new_namer(False)
+    return _show(resolve(t), nm, 0)
+
+def _show(t, nm, prec):
+    # prec 1: inside a union (function types need parentheses)
+    k = t["kind"]
+    if k == "tvar":
+        if type(t["lit"]) != "NoneType":
+            return "str"
+        if t["num"]:
+            return "int"
+        if _named(nm, t):
+            return var_name(nm, t)
+        if nm["sig"] and nm["contagious"]:
+            return "Any | None"  # (nothing told its type: with contagious None, it may be None)
+        return "Any" if nm["sig"] else "_"
+    if k == "tcon":
+        name = t["name"]
+        args = t["args"]
+        if name == "Any" and (("of" in t and len(t["of"]) == 0) or t.get("data", False)):
+            # (data: an Any with no function in it, any_of; or one made from
+            # values found to be data, unify.ray's _data)
+            return "Data | None" if nm["contagious"] and not t.get("some", False) else "Data"
+        if name == "Any" and nm["contagious"] and not t.get("some", False):
+            return "Any | None"
+        if name == "fam":
+            # a syntax tree node (fam_type): annotations have no unions, so
+            # in a signature it is Any (a .ray_it takes the program's values)
+            if nm["sig"]:
+                return "Any"
+            kk = resolve(args[1])
+            fname = fam_name(t)
+            if kk["kind"] == "tvar" and type(kk["lit"]) != "NoneType":
+                return fname + "[kind " + " | ".join([repr(x) for x in _str(kk["lit"]).split("|")]) + "]"
+            return fname
+        if name == "opt":
+            a0 = resolve(args[0])
+            if nm["sig"] and a0["kind"] == "tvar" and type(a0["lit"]) == "NoneType" and not a0["num"] and not _named(nm, a0):
+                return "None"  # nothing but None was ever seen
+            return _show(a0, nm, 1) + " | None"
+        if name == "tuple":
+            if not args:
+                return "tuple[()]"
+            return "tuple[" + ", ".join([_show(resolve(a), nm, 0) for a in args]) + "]"
+        if name == "vtuple":
+            return "tuple[" + _show(resolve(args[0]), nm, 0) + ", ...]"
+        if name == "dict" and len(args) == 3:
+            if shown_as_record(t):
+                return "dict[" + show_row(_row_of(args[2]), nm, True) + "]"
+            args = args[:2]
+        if not args:
+            return name
+        return name + "[" + ", ".join([_show(resolve(a), nm, 0) for a in args]) + "]"
+    if k == "tfn":
+        s = "(" + show_params(t["params"], nm) + ") -> " + _show(resolve(t["ret"]), nm, 0)
+        return "(" + s + ")" if prec > 0 else s
+    if k == "trec":
+        return "struct[" + show_row(t["row"], nm) + "]"
+    if k == "tlab":
+        l = resolve_label(t["label"])
+        if l["kind"] == "tlit":
+            return "Literal[" + repr(l["name"]) + "]"
+        if l["kind"] == "tvar" and _named(nm, l):
+            return var_name(nm, l)
+        return "str"
+    return "?" + k
+
+def show_label(l, nm):
+    l = resolve_label(l)
+    if l["kind"] == "tlit":
+        return l["name"]
+    if l["kind"] == "tvar" and _named(nm, l):
+        return var_name(nm, l)
+    return "Any" if nm["sig"] else "_"
+
+def show_row(r, nm, quiet = False):
+    """quiet: a row variable that isn't named is left out (a dict's
+    entries: the row is open, an entry may always be added)."""
+    parts = []
+    for it in flatten(r):
+        if it["kind"] == "tf":
+            l = resolve_label(it["label"])
+            name = _str(show_label(l, nm))
+            if l["kind"] == "tlit" and (nm["used"].get(name, False) or not _is_ident(name)):
+                name = repr(name)  # not the type parameter of that name, or not a name
+            parts.append(name + ": " + _show(resolve(it["type"]), nm, 0))
+        elif it["kind"] == "tvar" and _named(nm, it):
+            parts.append("**" + var_name(nm, it))
+        elif quiet:
+            pass
+        elif nm["sig"]:
+            parts.append("**Any")
+        else:
+            parts.append("...")
+    return ", ".join(parts)
+
+def _is_ident(s):
+    if s == "" or s[0].isdigit():
+        return False
+    for c in s.elems():
+        if not (c.isalnum() or c == "_"):
+            return False
+    return True
+
+def show_params(params, nm, nonzero = None):
+    """nonzero: the names of the parameters whose values may not be 0
+    (NonZero[T])."""
+    parts = []
+    star_seen = False
+    for p in params:
+        t = _show(resolve(p["type"]), nm, 0)
+        if type(nonzero) != "NoneType" and p["name"] in nonzero:
+            t = "NonZero[" + t + "]"
+        if p["star"] != "":
+            if p["star"] == "*":
+                star_seen = True
+            parts.append(p["star"] + (p["name"] or ("args" if p["star"] == "*" else "kwargs")) + ": " + t)
+            continue
+        if p["kw"] and not star_seen:
+            parts.append("*")
+            star_seen = True
+        s = t if type(p["name"]) == "NoneType" else p["name"] + ": " + t
+        if p["opt"]:
+            s += " = ..."
+        parts.append(s)
+    return ", ".join(parts)
+
+def show_pred(p, nm):
+    """A pending constraint, as the bound of its subject."""
+    k = p["kind"]
+    a = [_show(resolve(x), nm, 0) for x in p["args"]]
+    if k == "iter":
+        return "Iterable[" + a[0] + "]"
+    if k == "getitem":
+        if type(p["key"]) != "NoneType":
+            return "GetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
+        return "GetItem[" + a[0] + ", " + a[1] + "]"
+    if k == "setitem":
+        if type(p["key"]) != "NoneType":
+            return "SetItem[Literal[" + repr(p["key"]) + "], " + a[1] + "]"
+        return "SetItem[" + a[0] + ", " + a[1] + "]"
+    if k == "sized":
+        return "Sized"
+    if k == "hashable":
+        return "Hashable"
+    if k == "data":
+        return "Data"
+    if k == "notnone":
+        return "NotNone"
+    if k == "nonefree":
+        return "NoneFree"
+    if k == "updates":
+        return "Updates[" + a[0] + ", " + a[1] + "]"
+    if k == "contains":
+        return "Container[" + a[0] + "]"
+    if k == "sliceable":
+        return "Sliceable[" + a[0] + "]"
+    if k == "ordered":
+        return "Ordered"
+    if k == "among":
+        return "(" + ", ".join(p["names"]) + ")"
+    if k == "lbinop":
+        return BINOP_NAMES[p["op"]] + "[" + a[0] + ", " + a[1] + "]"
+    if k == "rbinop":
+        return "R" + BINOP_NAMES[p["op"]] + "[" + a[0] + ", " + a[1] + "]"
+    if k == "hasattr":
+        return "HasAttr[" + repr(p["op"]) + ", " + a[0] + "]"
+    if k == "setattr":
+        return "SetAttr[" + repr(p["op"]) + ", " + a[0] + "]"
+    if k == "contagious":
+        return "Contagious"
+    return "?" + k
+
+def describe_pred(p):
+    """What a constraint asks of a type, for error messages."""
+    k = p["kind"]
+    if k == "iter":
+        return "iterable"
+    if k == "getitem":
+        return "indexable"
+    if k == "setitem":
+        return "assignable by index"
+    if k == "sized":
+        return "something with a length"
+    if k == "hashable":
+        return "hashable (a dict key, a set element)"
+    if k == "data":
+        return "data (no function in it)"
+    if k == "notnone":
+        return "a type without None"
+    if k == "nonefree":
+        return "a type with no None anywhere in it"
+    if k == "updates":
+        return "a dict, or pairs (key, value), to update a dict from"
+    if k == "contains":
+        return "a container"
+    if k == "sliceable":
+        return "sliceable"
+    if k == "ordered":
+        return "ordered"
+    if k == "among":
+        return " or ".join(p["names"])
+    if k == "lbinop" or k == "rbinop":
+        return "an operand of " + p["op"]
+    if k == "hasattr":
+        return "something with ." + p["op"]
+    if k == "setattr":
+        return "a proto message with a field ." + p["op"]
+    if k == "contagious":
+        return "Contagious (a None in it makes the call None)"
+    return k
+
+def collect_generic(t, nm):
+    """Name the quantified variables of t in order of appearance (those of
+    the bounds of each included)."""
+    _collect(resolve(t), nm, {})
+
+def _collect(t0, nm, seen):
+    t = resolve(t0)
+    k = t["kind"]
+    if k == "tvar":
+        if t["level"] == GENERIC or t["rigid"] or (nm["all"] and type(t["lit"]) == "NoneType" and not t["num"]):
+            if t["id"] in seen:
+                return
+            seen[t["id"]] = True
+            var_name(nm, t)
+            for p in t["preds"]:
+                if p["kind"] == "flows":
+                    continue  # (not shown: a dict's entry it is stored in)
+                for a in p["args"]:
+                    _collect(a, nm, seen)
+    elif k == "tcon":
+        for a in shown_args(t):
+            _collect(resolve(a), nm, seen)
+    elif k == "tfn":
+        for pm in t["params"]:
+            _collect(resolve(pm["type"]), nm, seen)
+        _collect(resolve(t["ret"]), nm, seen)
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _collect(resolve_label(it["label"]), nm, seen)
+                _collect(resolve(it["type"]), nm, seen)
+            else:
+                _collect(it, nm, seen)
+    elif k == "tlab":
+        _collect(resolve_label(t["label"]), nm, seen)
+
+def show_tparams(nm, start = 0):
+    """The type parameter list "[T, U: Iterable[T], **R, L: str]" for the
+    variables named from index start on (after collect_generic), or ""."""
+    parts = []
+    for _ in range(1 << 30):
+        # printing a bound can name more variables: go on until none is new
+        if start >= len(nm["order"]):
+            break
+        v = nm["order"][start]
+        start += 1
+        name = nm["names"][v["id"]]
+        if v["sort"] == "row":
+            parts.append("**" + name)
+        elif v["sort"] == "label":
+            parts.append(name + ": str")
+        else:
+            bounds = []
+            for p in v["preds"]:
+                if p["kind"] == "rows" or p["kind"] == "flows" or p["kind"] == "kindof":
+                    continue  # (not shown; showing it would name its variables; a test of a node's kind: unify.ray, families)
+                b = show_pred(p, nm)
+                if b not in bounds:
+                    bounds.append(b)
+            parts.append(name + (": " + " & ".join(bounds) if bounds else ""))
+    return "[" + ", ".join(parts) + "]" if parts else ""

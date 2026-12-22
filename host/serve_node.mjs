@@ -1,11 +1,11 @@
-// serve_node.mjs — runs serve/main.rey (serve/serve.rey and serve/grpc.rey,
+// serve_node.mjs — runs serve/main.ray (serve/serve.ray and serve/grpc.ray,
 // compiled to Wasm: host/wasmcache.mjs's compileServe) for bin/raisinserve
 // (host/serve/main.go), which starts it with two pipes, fd 3 (from Go) and
-// fd 4 (to Go), and calls serve.rey's functions through them, a JSON value
+// fd 4 (to Go), and calls serve.ray's functions through them, a JSON value
 // a line:
 //
-//   Go:   {"fn": name, "args": [...]}      a call (serve/main.rey's FUNCTIONS)
-//   node: {"ask": question, "arg": text}  a question of serve/host.rey's
+//   Go:   {"fn": name, "args": [...]}      a call (serve/main.ray's FUNCTIONS)
+//   node: {"ask": question, "arg": text}  a question of serve/host.ray's
 //                                           that Go answers (now, spawn,
 //                                           send, recv, and the keys':
 //                                           hash_password, check_password,
@@ -18,11 +18,11 @@
 //   node: {"error": text}                  or its failure (a traceback)
 //
 // and once, when the module's top level has run, {"ready": true} (or
-// {"error": text}). Files (read_file, write_file, and host.rey's is_file,
+// {"error": text}). Files (read_file, write_file, and host.ray's is_file,
 // list_dir, append_file) are this process's: Node's own file access.
 //
 // The module runs in a worker thread with a 256 MB stack, as host/run.mjs's
-// (the compiler's parser, which serve.rey loads, is recursive).
+// (the compiler's parser, which serve.ray loads, is recursive).
 
 import { appendFileSync, readdirSync, readFileSync, readSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { Worker, isMainThread } from "node:worker_threads";
@@ -68,7 +68,7 @@ function receive() {
 }
 
 function serve() {
-  let call = null; // host.rey's entry, once the top level has run
+  let call = null; // host.ray's entry, once the top level has run
   let request = null;
   let response = null;
   let body = null;
@@ -108,7 +108,7 @@ function serve() {
   try {
     module = loadModule(compileServe());
   } catch (e) {
-    send({ error: `serve.rey: ${e.message}` });
+    send({ error: `serve.ray: ${e.message}` });
     return;
   }
   const status = runModule(module, {
@@ -136,7 +136,7 @@ function serve() {
     entry: (c) => (call = c),
   });
   if (status !== 0 || !call) {
-    send({ error: err || `serve.rey's top level failed (exit status ${status})` });
+    send({ error: err || `serve.ray's top level failed (exit status ${status})` });
     return;
   }
   send({ ready: true });
@@ -151,7 +151,7 @@ function serve() {
       err += `${e.stack || e}\n`;
       st = 3;
     }
-    if (st !== 0 || response === null) send({ error: err.trim() || `serve.rey failed (exit status ${st})` });
+    if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
     else send({ value: JSON.parse(text(response)), body: Buffer.from(body ?? []).toString("base64") });
   }
 }

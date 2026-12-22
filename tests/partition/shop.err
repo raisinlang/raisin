@@ -2,7 +2,7 @@ run.mjs: line 11: can't read it: a root's line is read by the router, and this o
 <stdin>:12:9: price should be an int, not a string like "x"
 <stdin>:13:1: nosuch is not a reactive variable
 Traceback (most recent call last):
-  tests/partition/shop.rey:16:18: in <toplevel>
+  tests/partition/shop.ray:16:18: in <toplevel>
 Error: key "huge" not in dict
 <stdin>:18:29: order_request.id should be an int, not a string like "x"
 run.mjs: line 19: it gives values to variables that run apart (a line can give one shard's, or the rest of the program's): not applied

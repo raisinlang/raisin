@@ -18,7 +18,7 @@ fi
 
 # Tools (unit tests, the interpreted compiler, generators) are recursive:
 # bin/raisinhost --recursion. Test programs get only the options they name.
-for t in tests/*_test.rey; do
+for t in tests/*_test.ray; do
   bin/raisinhost --recursion "$t"
 done
 
@@ -36,15 +36,15 @@ run() { # run <name> <export> [args...]
   fi
 }
 
-bin/raisinhost --recursion examples/demo.rey out/demo.wasm
+bin/raisinhost --recursion examples/demo.ray out/demo.wasm
 run demo answer
 run demo fact 20
 run demo main
 
 # Runtime: the same program as plain Starlark (run by starlark-go) and as
 # Wasm built on the generated runtime (run by Node) must print the same.
-bin/raisinhost tests/runtime/expect.rey > out/runtime_expect.txt
-bin/raisinhost --recursion tests/runtime/build.rey out/runtime_test.wasm
+bin/raisinhost tests/runtime/expect.ray > out/runtime_expect.txt
+bin/raisinhost --recursion tests/runtime/build.ray out/runtime_test.wasm
 node host/run.mjs out/runtime_test.wasm main > out/runtime_got.txt || true
 if diff -u out/runtime_expect.txt out/runtime_got.txt; then
   echo "runtime differential: ok ($(wc -l < out/runtime_expect.txt | tr -d ' ') lines)"
@@ -72,9 +72,9 @@ else
 fi
 
 # Compiler: differential tests of compiled programs vs starlark-go.
-# .rey programs are run by node host/run.mjs, which compiles them when
+# .ray programs are run by node host/run.mjs, which compiles them when
 # needed (see host/wasmcache.mjs), with the compiler built from
-# compiler/main.rey (by bin/raisinhost, whenever compiler/ or lib/ changes).
+# compiler/main.ray (by bin/raisinhost, whenever compiler/ or lib/ changes).
 # (The interpreted compiler is checked against the self-compiled one below.)
 tests/compile.sh || fail=1
 tests/compile_errors.sh || fail=1
@@ -116,13 +116,13 @@ grep '^upstream: [0-9]' out/upstream.txt
 # Self-hosting preview: compile the compiler's own front end (lexer +
 # parser), run it on every source file in the project, and compare its
 # token/AST dump with the interpreted front end's.
-bin/raisinhost --recursion tests/selfhost/gen_frontend_test.rey out/frontend.rey
+bin/raisinhost --recursion tests/selfhost/gen_frontend_test.ray out/frontend.ray
 n=0
 # (The bootstrap below checks the whole compiler; this covers the sources.)
-for f in lib/*.rey compiler/*.rey compiler/ext/*.rey typecheck/*.rey tests/*.rey tests/runtime/*.rey tests/selfhost/*.rey examples/*.rey; do
+for f in lib/*.ray compiler/*.ray compiler/ext/*.ray typecheck/*.ray tests/*.ray tests/runtime/*.ray tests/selfhost/*.ray examples/*.ray; do
   # Files in tests/compile_errors fail to lex/parse: both must fail alike.
-  s1=0; bin/raisinhost --recursion out/frontend.rey "$f" > out/fe.expect 2> out/fe.experr || s1=1
-  s2=0; node host/run.mjs --recursion --starlarkcompat out/frontend.rey -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
+  s1=0; bin/raisinhost --recursion out/frontend.ray "$f" > out/fe.expect 2> out/fe.experr || s1=1
+  s2=0; node host/run.mjs --recursion --starlarkcompat out/frontend.ray -- "$f" > out/fe.got 2> out/fe.goterr || s2=1
   if cmp -s out/fe.expect out/fe.got && [ $s1 = $s2 ]; then
     n=$((n+1))
   else
@@ -140,9 +140,9 @@ echo "frontend self-test: $n files parsed identically by interpreted and compile
 # compiler host/run.mjs builds, i.e. stage1, hold for both compilers.)
 # (the compiler is recursive, and plain Starlark that compares with None:
 # it is compiled with --recursion --starlarkcompat)
-bin/raisinhost --recursion compiler/main.rey --recursion --starlarkcompat compiler/main.rey out/stage1.wasm
-node host/run.mjs out/stage1.wasm -- --recursion --starlarkcompat compiler/main.rey out/stage2.wasm
-node host/run.mjs out/stage2.wasm -- --recursion --starlarkcompat compiler/main.rey out/stage3.wasm
+bin/raisinhost --recursion compiler/main.ray --recursion --starlarkcompat compiler/main.ray out/stage1.wasm
+node host/run.mjs out/stage1.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage2.wasm
+node host/run.mjs out/stage2.wasm -- --recursion --starlarkcompat compiler/main.ray out/stage3.wasm
 if cmp -s out/stage1.wasm out/stage2.wasm && cmp -s out/stage2.wasm out/stage3.wasm; then
   echo "bootstrap: fixpoint reached, stage1 == stage2 == stage3 ($(wc -c < out/stage1.wasm | tr -d ' ') bytes)"
 else
@@ -150,10 +150,10 @@ else
 fi
 n=0
 nerr=0
-for src in tests/compile/*.rey tests/compile_errors/*.rey tests/extensions/*.rey; do
+for src in tests/compile/*.ray tests/compile_errors/*.ray tests/extensions/*.ray; do
   gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
   case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
-  s1=0; bin/raisinhost --recursion compiler/main.rey $gr "$src" out/bs_interp.wasm 2> out/bs_interp.err || s1=1
+  s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" out/bs_interp.wasm 2> out/bs_interp.err || s1=1
   s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" out/bs_self.wasm 2> out/bs_self.err || s2=1
   if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s out/bs_interp.wasm out/bs_self.wasm; then
     n=$((n+1))

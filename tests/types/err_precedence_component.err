@@ -1,4 +1,4 @@
-tests/types/err_precedence_component.rey:20:19: error: operator precedence: `??` and `==` have no precedence relative to each other: add parentheses, as in a ?? (b == c) (how it parses) or (a ?? b) == c
+tests/types/err_precedence_component.ray:20:19: error: operator precedence: `??` and `==` have no precedence relative to each other: add parentheses, as in a ?? (b == c) (how it parses) or (a ?? b) == c
    20 |         v: n ?? 0 == 1
       |                   ^
-1 type error in tests/types/err_precedence_component.rey
+1 type error in tests/types/err_precedence_component.ray

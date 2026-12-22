@@ -2,7 +2,7 @@
 // files, and starlark-go-style tracebacks. Used by run.mjs (command line)
 // and repl.mjs.
 //
-// Host imports provided under "host" (see lib/runtime.rey):
+// Host imports provided under "host" (see lib/runtime.ray):
 //   write(fd, ptr, len)        fd 1/2: stdout/stderr; fd 3: file being written;
 //                              fd 4: the host's channel (a reactive program's
 //                              changes and answers to commands: opts.host)
@@ -21,13 +21,13 @@
 //   time_query(ptr, len)       the time module's questions (timeQuery below):
 //                              the answer at memory 0; its length, or -1
 //   print_i32 / print_i64      (milestone 1 demo)
-// and, for programs with reactive variables (compiler/ext/reactive.rey):
+// and, for programs with reactive variables (compiler/ext/reactive.ray):
 //   read_line(before)          next line of standard input (opts.readLine;
 //                              without one, there is none): its length,
 //                              fetched with file_chunk; -1 if there is none
 //                              (before 0: at the end of the program's top
 //                              level; else at a sync point before source
-//                              line `before`, see compiler/ext/reactive.rey)
+//                              line `before`, see compiler/ext/reactive.ray)
 //   caught(ptr, len, plain, report) / caught_file() / caught_col()
 //                              an error the program catches (contagious
 //                              None): its line, file and column; if
@@ -48,7 +48,7 @@
 //   catch(f)                   call f() via the test_call0 export; -1, or
 //                              the length of its error message (at 0);
 //                              with opts.entry, f is kept, not called
-//                              (serve.rey in a browser: serve_web.mjs)
+//                              (serve.ray in a browser: serve_web.mjs)
 //   test_error(ptr, len)       report a test failure (see testErrorLine)
 //   matches(plen, slen)        regexp at 0 matches the string after it
 //   floateq(x, y)              equal within 1 ULP
@@ -60,7 +60,7 @@ const noFs = () => {
 };
 const encode = (s) => new TextEncoder().encode(s);
 
-// ---- Time zones (the time module's time_query import; lib/time.rey)
+// ---- Time zones (the time module's time_query import; lib/time.ray)
 //
 // A zone is what Go's time.LoadLocation reads: a TZif file of the system's
 // time zone database, when there is a file system with one (so names,
@@ -306,7 +306,7 @@ function loadZone(name) {
   return zone;
 }
 
-// The answer to a question of lib/time.rey's (_time_host), or null:
+// The answer to a question of lib/time.ray's (_time_host), or null:
 //   "now"                 "<seconds> <nanoseconds>" since 1970-01-01 UTC
 //   "zone <name> <sec>"   "<offset> <abbreviation>" of the zone at that
 //                         instant; null if there is no such zone
@@ -556,7 +556,7 @@ function starlarkFrames(dbg, stack, plain, callnames = []) {
     if (!fn) continue;
     if (fn.kind === "hidden") { // prelude code and wrappers act like builtins
       // (private prelude functions, "_..." , only called by generated code
-      // such as compiler/ext/reactive.rey's, are not named as builtins)
+      // such as compiler/ext/reactive.ray's, are not named as builtins)
       const name = fn.name === "%dyn" ? callnames[dyn++] ?? "?" : fn.name;
       if (!name.startsWith("_")) hidden = name;
       continue;
@@ -652,7 +652,7 @@ export function loadModule(bytes) {
  *   opts.stdout(bytes: Uint8Array), opts.stderr(text: string)
  *   opts.host(text: string)  what a reactive program tells its host: lines
  *                    (each with its "\n") of what changed, and answers to
- *                    the host's commands (compiler/ext/reactive.rey); default:
+ *                    the host's commands (compiler/ext/reactive.ray); default:
  *                    dropped
  *   opts.readLine(before) -> Uint8Array (a line of standard input, without
  *                    its line end) or null if none is due (see read_line
@@ -661,7 +661,7 @@ export function loadModule(bytes) {
  *                    doesn't call f, but returns None and hands the host
  *                    call, which calls f (any number of times, after the
  *                    run too: the instance lives on) and returns an exit
- *                    status as below (bin/raisinserve's serve.rey, run in a
+ *                    status as below (bin/raisinserve's serve.ray, run in a
  *                    browser: web/serve_host.js)
  *   opts.readFile(path) -> Uint8Array, opts.writeFile(path, bytes): the
  *                    program's file access (read_file and the compiler's

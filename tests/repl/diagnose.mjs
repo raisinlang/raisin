@@ -33,13 +33,13 @@ const files = new Map();
 const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
-  sessionPath: "session.rey",
+  sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),
   writeFile: (p, data) => files.set(p, data),
   out: () => {},
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS, compilerBytes)),
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS, compilerBytes)),
 });
 // the marks of a line typed now: [line of the input, text marked, message]
 // (null: it can't tell, the input doesn't parse yet)

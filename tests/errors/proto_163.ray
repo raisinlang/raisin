@@ -1,0 +1,2 @@
+load("modules/proto_mod.ray", "R")
+R.i32s.append(1)

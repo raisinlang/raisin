@@ -1,0 +1,2 @@
+load("modules/structmod.ray", "S")
+S.d["x"] = 1

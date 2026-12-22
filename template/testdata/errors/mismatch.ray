@@ -1,0 +1,3 @@
+# error: $for at line 1 is closed by $endif
+load("../../template.ray", "render_string")
+render_string("$for x\n$endif\n", {}, {"a.html": "$include b.html", "b.html": "$include a.html", "bad.html": "x\n$nope"})

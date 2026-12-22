@@ -13,13 +13,13 @@ const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
   descriptorSet: "tests/proto/test.binpb",
-  sessionPath: "session.rey",
+  sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),
   writeFile: (p, data) => files.set(p, data),
   out: () => {},
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS, compilerBytes)),
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS, compilerBytes)),
 });
 await session.feed('p3 = proto.file("p3.proto")');
 await session.feed('n = p3.Node(name = "x")');

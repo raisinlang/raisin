@@ -1,0 +1,55 @@
+# With contagious None (on here: the program has a reactive variable),
+# None is never taken for False: what `if`, `while`, `or`, `and`, `not`, a
+# conditional expression or a comprehension's `if` tests may not be None
+# (err_contagious_notnone.ray), and a comparison on a value that may be
+# None is None too. Only ?? replaces a None.
+def with_or(d):
+    return (d["a"] ?? 0) or 1        # what or tests can't be None
+
+def with_coalesce(d):
+    return d["a"] ?? 0
+
+def negated(d):
+    return not (d["a"] ?? 0)
+
+def chosen(d):
+    return 1 if d["a"] ?? False else 2
+
+def tested(x):
+    return 1 if x else 2             # x: NotNone, checked where it is called
+
+def compared(d):
+    return d["a"] == 1
+
+def known(x):
+    return x == 1                    # nothing may be None: a bool
+
+# A comparison of a value whose type is only found out later
+def compared_early(x, d):
+    b = x == 1
+    x = d["k"]
+    return b
+
+# A variable assigned a value that may be None after its type was settled
+# otherwise is optional throughout (read before that assignment, it is
+# what it was assigned)
+def reassigned(d):
+    n = "a"
+    m = n + "b"
+    n = d["k"]
+    return n
+
+def in_loop(d, ks):
+    n = 0
+    for k in ks:
+        if (n > 3) ?? False:         # n may be None: so may n > 3
+            return 1
+        n = d[k]
+    return 2
+
+def param_reassigned(x, d):
+    y = x + "s"                      # x is what the caller passed
+    x = d["k"]
+    return x
+
+tick : 1

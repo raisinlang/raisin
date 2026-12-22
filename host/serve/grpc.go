@@ -1,7 +1,7 @@
 // gRPC for raisinserve (EXTENSIONS.md, "gRPC"): the transport, with grpc-go,
 // and the conversion of messages to the program's values and back. What
 // the program serves and calls, and how requests and answers become its
-// input and output, is serve/grpc.rey's.
+// input and output, is serve/grpc.ray's.
 //
 // Messages are not compiled in: they are dynamic (dynamicpb), from the
 // descriptor set, and travel as bytes (rawCodec).
@@ -180,11 +180,11 @@ func source1(fd protoreflect.FieldDescriptor, v protoreflect.Value) string {
 	return "None"
 }
 
-// message is a value of the program (as serve.rey reads one: a struct is
+// message is a value of the program (as serve.ray reads one: a struct is
 // a dict) as a message of type desc: the struct's fields named like the
 // message's; others (its key, references) are left out, and so are None.
 //
-// Values are as JSON gives them (serve/host.rey's json_encode): a dict is
+// Values are as JSON gives them (serve/host.ray's json_encode): a dict is
 // a map, a list or tuple a slice, a number a json.Number (an int's
 // without "." or exponent).
 func toMessage(desc protoreflect.MessageDescriptor, v any) (*dynamicpb.Message, error) {
@@ -401,10 +401,10 @@ type answer struct {
 	err  error
 }
 
-// grpcHost runs serve/grpc.rey's side: it is called under the lock
+// grpcHost runs serve/grpc.ray's side: it is called under the lock
 // (*mu) that serves the program one update at a time.
 type grpcHost struct {
-	sv      *serveRey  // serve.rey (and grpc.rey), whose state is the server's
+	sv      *serveRay  // serve.ray (and grpc.ray), whose state is the server's
 	mu      *sync.Mutex
 	byName  map[string]*method // the methods served and called, by name
 	served  map[string]*method // the methods served, by path
@@ -414,7 +414,7 @@ type grpcHost struct {
 	timeout time.Duration
 }
 
-// call calls grpc.rey's function fn (serve/main.rey's "grpc." + fn), which
+// call calls grpc.ray's function fn (serve/main.ray's "grpc." + fn), which
 // is given the server's state first.
 func (g *grpcHost) call(fn string, args ...any) (any, error) {
 	v, _, err := g.sv.call("grpc."+fn, args...)
@@ -450,7 +450,7 @@ func codeOf(name string) codes.Code {
 	return codes.Unknown
 }
 
-// after delivers what the updates since the last look did (serve/grpc.rey's
+// after delivers what the updates since the last look did (serve/grpc.ray's
 // after): answers to the requests waiting, and new calls, which it starts.
 // Under the lock.
 func (g *grpcHost) after() {

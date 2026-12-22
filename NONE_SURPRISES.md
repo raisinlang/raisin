@@ -22,7 +22,7 @@ typed. The cases below are about the defs, locals and parameters that
 run along the way.
 
 Every case was seen in a run: the types are the checker's output
-(`bin/raisinhost --recursion typecheck/main.rey --print`), and the None is
+(`bin/raisinhost --recursion typecheck/main.ray --print`), and the None is
 what `node host/run.mjs` printed, with an update on stdin where the case
 says "update".
 
@@ -35,13 +35,13 @@ says "update".
 A struct used as a dict key or set element must be hashable, and so must
 the fields its row variable (`**R`) turns out to stand for. The checker
 keeps that requirement on the row variable, but the annotation language
-has no way to write it (`**R` takes no bound), so the `.reyt` file
-doesn't show it. A def whose signature is declared in a `.reytx` file
-(the `.reyt` used as one, too) has a rigid `**R` without it, and a list
+has no way to write it (`**R` takes no bound), so the `.ray_it` file
+doesn't show it. A def whose signature is declared in a `.ray_t` file
+(the `.ray_it` used as one, too) has a rigid `**R` without it, and a list
 in one of those fields isn't seen:
 
 ```python
-# keyed.reytx:  def keyed[T: Hashable, **R](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
+# keyed.ray_t:  def keyed[T: Hashable, **R](s: struct[a: T, **R]) -> dict[struct[a: T, **R], T]
 def keyed(s):
     return {s: s.a}
 
@@ -129,17 +129,17 @@ it infers one:
 
 | where | code |
 | --- | --- |
-| `x or y`, `x and y` of different types | `_quiet_join`, typecheck/infer.rey |
+| `x or y`, `x and y` of different types | `_quiet_join`, typecheck/infer.ray |
 | `getattr(x, name)` with a name not written out; `getattr(x, name, default)` unless the name is written out and `x` a known struct | `_sp_getattr` |
 | `struct(**d)`: its fields aren't known | `_sp_struct` |
-| a type that would contain itself (trees: `kids: list[Any]`) | `bind`, typecheck/unify.rey |
-| builtins used as values (`f = max`), and `min`, `max`, `dict`, `zip` called in other ways than their typed forms | typecheck/builtins.rey |
-| `proto` without `--descriptor_set`; the `time` module, always | typecheck/builtins.rey |
-| gRPC messages nested more than 6 levels; map entries without key or value types | typecheck/proto.rey |
+| a type that would contain itself (trees: `kids: list[Any]`) | `bind`, typecheck/unify.ray |
+| builtins used as values (`f = max`), and `min`, `max`, `dict`, `zip` called in other ways than their typed forms | typecheck/builtins.ray |
+| `proto` without `--descriptor_set`; the `time` module, always | typecheck/builtins.ray |
+| gRPC messages nested more than 6 levels; map entries without key or value types | typecheck/proto.ray |
 | the rest of an implicit relation's fields (`**Any`) | `_implicit_relations` |
-| after a reported error (a missing loaded name, a tuple index out of range, a bad unpacking, a call of a non-function), so that checking goes on | typecheck/infer.rey |
+| after a reported error (a missing loaded name, a tuple index out of range, a bad unpacking, a call of a non-function), so that checking goes on | typecheck/infer.ray |
 
-An `Any` written in a `.reytx` file (`dict[str, Any]`, and a bare `list`,
+An `Any` written in a `.ray_t` file (`dict[str, Any]`, and a bare `list`,
 `dict` or `tuple`) means a value that isn't None; `Any | None` one that
 may be. Either opts the value out of checking: it may be of any type at
 run time, and an operation it doesn't support fails, which in an update

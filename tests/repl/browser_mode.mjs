@@ -17,13 +17,13 @@ const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : de
 const session = new Session({
   compiler,
   checking: true, // (as web/repl_worker.js starts it)
-  sessionPath: "session.rey",
+  sessionPath: "session.ray",
   wasmPath: "session.wasm",
   readFile: (p) => files.get(p) ?? readFileSync(p),
   writeFile: (p, data) => files.set(p, data),
   out: (t) => process.stdout.write(t),
   err: (t) => process.stdout.write(t),
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.rey", import.meta.url)), TOOL_FLAGS,
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../../typecheck/main.ray", import.meta.url)), TOOL_FLAGS,
     process.argv[2] ? readFileSync(process.argv[2]) : null)),
 });
 const lines = readFileSync(0, "utf8").replace(/\n$/, "").split("\n");

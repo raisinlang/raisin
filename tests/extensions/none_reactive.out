@@ -27,7 +27,7 @@
 %shown6_error = []
 %shown6 = (struct(cost = 12, id = 1, item = "apple", note = "apple", sub = struct(price = 3)), "int")
 %shown7_error = []
-%shown7 = "sale None [\"builtin get tests/extensions/none_reactive.rey:18:8\", \"reactive sale tests/extensions/none_reactive.rey:18:8\"]"
+%shown7 = "sale None [\"builtin get tests/extensions/none_reactive.ray:18:8\", \"reactive sale tests/extensions/none_reactive.ray:18:8\"]"
 %shown8_error = []
 %shown8 = ("price_error", [])
 %shown9_error = []

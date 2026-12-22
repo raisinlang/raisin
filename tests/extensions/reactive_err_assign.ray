@@ -1,0 +1,5 @@
+# error: reactive_err_assign.ray:5:5: reactive variable x can only be read in a reactive definition (name : expr)
+# A plain variable computed from a reactive one would not be updated; use
+# `w : x + 1` instead.
+x : 1
+w = x + 1

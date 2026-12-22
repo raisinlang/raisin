@@ -2,11 +2,11 @@
 
 A port of spa, a spa's booking site, to bin/raisinserve (without its text messages):
 
-    bin/raisinserve --journal=spa.journal examples/spa/spa.rey
+    bin/raisinserve --journal=spa.journal examples/spa/spa.ray
 
-- calendar.rey: dates, New York local time (with DST) and the NOAA
+- calendar.ray: dates, New York local time (with DST) and the NOAA
   sunset calculation the zmanim library does, in plain Raisin.
-- spa.rey: the opening time of each day (from that day's zman, as
+- spa.ray: the opening time of each day (from that day's zman, as
   spa computes it, or what an admin sets in `day_config` at
   /admin/day_config), the times
   offered (`slots`), and the appointments: one per contact number, a new

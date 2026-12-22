@@ -1,20 +1,20 @@
 #!/bin/bash
 # Test of partitions (EXTENSIONS.md, "Partitions"): host/partition.mjs's
 # plans of the examples against tests/partition/plans/; a run of
-# tests/partition/shop.rey with --shards=3 against its expected output
+# tests/partition/shop.ray with --shards=3 against its expected output
 # (tests/partition/shop.out, .err: as a run as one, but for the
 # differences the section lists); a sharded run equal to a run as one on
 # input those differences don't touch; the same for a program with time
-# and a reader of transaction (tests/partition/timed.rey); and a sharded run interrupted and
+# and a reader of transaction (tests/partition/timed.ray); and a sharded run interrupted and
 # restarted on its journal, equal to one run on all the input.
 cd "$(dirname "$0")/.."
 mkdir -p out
 fail=0
 n=0
-for f in examples/order/order.rey examples/tasks/tasks.rey examples/grpc/shop.rey examples/grpc/prices.rey \
-    examples/spa/spa.rey examples/payment/payment.rey tests/serve/txn/shop.rey \
-    tests/extensions/reactive_transaction.rey tests/extensions/reactive_time.rey tests/partition/shop.rey tests/partition/edge.rey tests/partition/timed.rey; do
-  name=$(echo "$f" | sed 's#^[a-z]*/##; s#/#_#g; s#\.rey$##')
+for f in examples/order/order.ray examples/tasks/tasks.ray examples/grpc/shop.ray examples/grpc/prices.ray \
+    examples/spa/spa.ray examples/payment/payment.ray tests/serve/txn/shop.ray \
+    tests/extensions/reactive_transaction.ray tests/extensions/reactive_time.ray tests/partition/shop.ray tests/partition/edge.ray tests/partition/timed.ray; do
+  name=$(echo "$f" | sed 's#^[a-z]*/##; s#/#_#g; s#\.ray$##')
   if node host/partition.mjs "$f" > out/partition.plan 2>&1 &&
      diff -u "tests/partition/plans/$name.plan" out/partition.plan; then
     n=$((n+1))
@@ -24,7 +24,7 @@ for f in examples/order/order.rey examples/tasks/tasks.rey examples/grpc/shop.re
 done
 echo "partition plans: $n ok"
 
-src=tests/partition/shop.rey
+src=tests/partition/shop.ray
 in=tests/partition/shop.in
 node host/run.mjs --changes --shards=3 $src < $in > out/partition_shop.out 2> out/partition_shop.err
 if cmp -s out/partition_shop.out tests/partition/shop.out && cmp -s out/partition_shop.err tests/partition/shop.err; then
@@ -49,9 +49,9 @@ fi
 # first 6 lines (after them: a line the router refuses, and keys that one
 # program gives again).
 t=tests/partition/timed
-node host/run.mjs --changes --shards=3 $t.rey < $t.in > out/partition_timed.out 2> out/partition_timed.err
-head -6 $t.in | node host/run.mjs --changes $t.rey > out/partition_timed_one.out 2>&1
-head -6 $t.in | node host/run.mjs --changes --shards=3 $t.rey > out/partition_timed_sharded.out 2>&1
+node host/run.mjs --changes --shards=3 $t.ray < $t.in > out/partition_timed.out 2> out/partition_timed.err
+head -6 $t.in | node host/run.mjs --changes $t.ray > out/partition_timed_one.out 2>&1
+head -6 $t.in | node host/run.mjs --changes --shards=3 $t.ray > out/partition_timed_sharded.out 2>&1
 if cmp -s out/partition_timed.out $t.out && cmp -s out/partition_timed.err $t.err &&
    cmp -s out/partition_timed_one.out out/partition_timed_sharded.out; then
   echo "partition time and transaction: ok"
@@ -81,12 +81,12 @@ fi
 # its startup prints, then the values restored, then what one run prints
 # for the lines after it.
 # Then a crash's leftovers: a segment the snapshot holds is removed, one
-# it doesn't is replayed. For shop.rey, and timed.rey (transaction, time).
+# it doesn't is replayed. For shop.ray, and timed.ray (transaction, time).
 d=out/partition_snap
 rm -rf $d; mkdir -p $d
 n=0
 for name in shop timed; do
-  src=tests/partition/$name.rey
+  src=tests/partition/$name.ray
   grep -v '^\.echo' tests/partition/$name.in > $d/$name.in
   in=$d/$name.in
   run() { node host/run.mjs --changes --shards=3 --journal=$d/$name.$1 $src; }

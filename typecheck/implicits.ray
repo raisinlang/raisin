@@ -1,0 +1,16 @@
+# implicits.ray — what makes an implicit reactive name (infer.ray,
+# declare_scope): node(), on its own.
+#
+# A module binds some reactive names that no statement defines
+# (EXTENSIONS.md): a relation's relation of errors, a relation that is
+# only read, and transaction. What infer.ray knows of each is a node
+# (typecheck/unify.ray, families) of kind "errors", "members" or
+# "transaction", apart from the syntax tree's reactive definitions;
+# node() is here, apart from infer.ray, which uses them.
+
+def node(kind, pos):
+    """An implicit name of kind `kind`, at pos (where it is first used,
+    or the relation's definition): errors_of, the relation whose errors
+    it is ("errors"); optional and needed, the fields that the members
+    of a relation only read are read before a ?? and not ("members")."""
+    return {"kind": kind, "pos": pos, "errors_of": "", "optional": [], "needed": []}

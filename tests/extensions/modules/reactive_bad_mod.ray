@@ -1,0 +1,3 @@
+# Loaded by tests/extensions/reactive_err_loaded.ray: reactive variables
+# can't be defined in a loaded module.
+v : 1

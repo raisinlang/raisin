@@ -1,0 +1,35 @@
+# Types inferred from contagious_stores.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in contagious_stores.ray_t instead.
+
+def shifted(k: int) -> int
+def code[T: NotNone](s: T) -> int | None
+def parts(s: str, sep: str | None) -> list[str] | None
+def steps(n: int, k: int) -> range | None
+def rounded(x: float) -> int
+def first_two[X: Iterable[T], T](xs: X) -> T | None:
+    a: T
+    b: T
+def halved[T: FloorDiv[U, T], U](n: T, k: NonZero[U]) -> T
+def counter() -> () -> int | None:
+    state: dict[str, int]
+    def inc() -> int | None
+def aliased() -> int | None:
+    state: dict[str, int]
+    other: dict[str, int]
+def listed[T, U](d: dict[T, U], k: T) -> bool | None
+def paired[T, U](d: dict[T, U], k: T) -> bool | None
+def among[T](d: dict[T, int], k: T) -> bool | None
+def stored[T](d: dict[T, str], k: T) -> list[str | None]:
+    xs: list[str | None]
+def recorded[T](d: dict[T, int], k: T) -> int | None:
+    state: dict[str, int | None]
+def filled[T, X: Iterable[T]](d: dict[T, int], ks: X) -> int | None:
+    out: list[int | None]
+    i: int
+    k: T
+    total: int | None
+    v: int | None
+def cleared() -> list[int | None]:
+    xs: list[int | None]
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,9 @@
+# Types inferred from contagious_told_apart.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in contagious_told_apart.ray_t instead.
+
+def entries[T: Iterable[U], U](xs: T) -> list[Any | None]
+def lengths[T: Iterable[U], U](xs: T) -> list[int]
+def use(s: str) -> tuple[list[Any | None], list[int]]:
+    data: list[Data | None]
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

@@ -1,2 +1,0 @@
-load("modules/structmod.rey", "S")
-S.d["x"] = 1

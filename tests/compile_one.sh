@@ -4,7 +4,7 @@
 # The program is compiled (if needed) and run by node host/run.mjs, with
 # RUNFLAGS (e.g. --compiler=out/stage2.wasm) as its options.
 src=$1
-name=$(basename "$src" .rey)
+name=$(basename "$src" .ray)
 case "$src" in tests/errors/*) name="errors_$name" ;; esac
 res="out/c_$name.result"
 # the proto module's descriptor pool (tests/proto/README.md), for both

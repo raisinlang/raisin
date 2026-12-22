@@ -1,0 +1,6 @@
+# Types inferred from narrow_none_param.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in narrow_none_param.ray_t instead.
+
+def first_word(s: str | None) -> str
+def size[X: Sized & NotNone](xs: X | None) -> int
+def shown(v: Any | None) -> str

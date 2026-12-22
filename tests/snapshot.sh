@@ -20,7 +20,7 @@ bad() { echo "snapshot: $*"; fail=1; }
 state() { tail -n +2 "$1.snapshot"; } # (the first line says which segments it holds)
 
 check() { # check <program> <input> <restart after line N>
-  src=$1 in=$2 n=$3 name=$(basename "$1" .rey)
+  src=$1 in=$2 n=$3 name=$(basename "$1" .ray)
   flags="$(grep -q '^# option:starlarkcompat' "$src" && printf -- ' --starlarkcompat')"
   rm -f $d/$name.*
   prog=$src popts="$RUNFLAGS $flags"
@@ -48,29 +48,29 @@ check() { # check <program> <input> <restart after line N>
   # what 3's restart printed: the startup's output, then the values
   # restored (the change feed: as many lines as startup's gives values),
   # then what the lines after the restart print in 1
-  node host/run.mjs --changes $popts "$prog" < /dev/null > $d/$name.reytx.out 2> $d/$name.reytx.err
-  start=$(wc -l < $d/$name.reytx.out) vars=$(grep -c '^%[A-Za-z_][A-Za-z0-9_]* = ' $d/$name.reytx.out)
+  node host/run.mjs --changes $popts "$prog" < /dev/null > $d/$name.ray_t.out 2> $d/$name.ray_t.err
+  start=$(wc -l < $d/$name.ray_t.out) vars=$(grep -c '^%[A-Za-z_][A-Za-z0-9_]* = ' $d/$name.ray_t.out)
   awk -v a=$start -v b=$((start + vars)) 'NR <= a || NR > b' $d/$name.snap.out > $d/$name.snap.rest
   for o in out err; do
     got=$d/$name.snap.$o; [ $o = out ] && got=$d/$name.snap.rest
-    { cat $d/$name.reytx.$o; tail -c +$(($(wc -c < $d/$name.part.$o) + 1)) $d/$name.all.$o; } |
+    { cat $d/$name.ray_t.$o; tail -c +$(($(wc -c < $d/$name.part.$o) + 1)) $d/$name.all.$o; } |
       cmp -s - $got || bad "$name: the restart from the snapshot printed something else on std$o"
   done
   echo "snapshot: $name: ok"
 }
 
-check tests/extensions/reactive_basic.rey tests/extensions/reactive_basic.in 15
-check tests/extensions/reactive_merge.rey tests/extensions/reactive_merge.in 12
-check tests/extensions/none_reactive_relation.rey tests/extensions/none_reactive_relation.in 8
-check tests/extensions/reactive_relation_instances.rey tests/extensions/reactive_relation_instances.in 9
-check tests/extensions/reactive_relation_instances_drag.rey tests/extensions/reactive_relation_instances_drag.in 4
-check tests/extensions/reactive_snapshot_shared.rey tests/extensions/reactive_snapshot_shared.in 6
-check tests/extensions/reactive_transaction.rey tests/extensions/reactive_transaction.in 3
+check tests/extensions/reactive_basic.ray tests/extensions/reactive_basic.in 15
+check tests/extensions/reactive_merge.ray tests/extensions/reactive_merge.in 12
+check tests/extensions/none_reactive_relation.ray tests/extensions/none_reactive_relation.in 8
+check tests/extensions/reactive_relation_instances.ray tests/extensions/reactive_relation_instances.in 9
+check tests/extensions/reactive_relation_instances_drag.ray tests/extensions/reactive_relation_instances_drag.in 4
+check tests/extensions/reactive_snapshot_shared.ray tests/extensions/reactive_snapshot_shared.in 6
+check tests/extensions/reactive_transaction.ray tests/extensions/reactive_transaction.in 3
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become
 # segment <n>, which is replayed on restart; after the new snapshot was
 # written, a segment it holds may be left: ignored, and removed.
-src=tests/extensions/reactive_basic.rey in=tests/extensions/reactive_basic.in j=$d/crash
+src=tests/extensions/reactive_basic.ray in=tests/extensions/reactive_basic.in j=$d/crash
 rm -f $j $j.*
 (head -10 $in; echo .snapshot) | node host/run.mjs $RUNFLAGS --journal=$j $src > /dev/null 2>&1
 sed -n 11,20p $in > $j.2             # renamed, but no snapshot of it yet

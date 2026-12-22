@@ -1,0 +1,34 @@
+# Two families in one run (each module's node()): a parameter whose kind
+# is tested is a node of the family whose kinds the test names
+# (typecheck/infer.ray, _param_family), here the syntax trees' or the
+# type terms'.
+load("modules/nodes.ray", "expr")
+load("modules/terms.ray", "term")
+
+def names(e, out):
+    if e["kind"] == "call":
+        names(e["fn"], out)
+    elif e["kind"] == "name":
+        out.append(e["id"])
+    return out
+
+def show(t):
+    if t["kind"] == "tcon":
+        return t["name"] + "[" + ", ".join([show(a) for a in t["args"]]) + "]"
+    if t["kind"] == "tvar":
+        return "t" + str(t["id"])
+    return "?"
+
+def run():
+    return names(expr(4), []), show(term(4))
+
+# the two errors: a typo of an entry, in each family's nodes
+def typo(e):
+    if e["kind"] == "name":
+        return e["idd"]
+    return ""
+
+def typo2(t):
+    if t["kind"] == "tcon":
+        return t["nme"]
+    return ""

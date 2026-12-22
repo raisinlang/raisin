@@ -1,6 +1,6 @@
 // serve_crawl.mjs — every page the server makes for each example program,
 // and every form on them, as a visitor (and an admin) would reach them:
-// serve.rey's code paths that tests/serve.sh's requests don't take, run
+// serve.ray's code paths that tests/serve.sh's requests don't take, run
 // to see that none fails. Each program is served as a browser serves it
 // (host/serve_web.mjs, as tests/serve_web.mjs does), from / and /admin:
 // each link of a page is followed (once for each path and set of query
@@ -9,12 +9,12 @@
 // visible fields empty, then once for each other named submit button and
 // each other option of a select. All this twice: the second time, the
 // pages have the members the first time's posts made.
-// A failure is an exception out of serve.rey (it failed: its message and
+// A failure is an exception out of serve.ray (it failed: its message and
 // traceback), a 5xx answer, or a page that shows a traceback.
 //
 //   node tests/serve_crawl.mjs [-v]   (prints "serve crawl: ok (N requests)";
 //                                      -v: each request)
-//   --serve=FILE  serve the Wasm of FILE (a copy of serve/main.rey) instead
+//   --serve=FILE  serve the Wasm of FILE (a copy of serve/main.ray) instead
 //   --stop        stop at the first failure (tests/mutate_serve.mjs)
 import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -28,13 +28,13 @@ const stop = process.argv.includes("--stop");
 const serveArg = process.argv.find((a) => a.startsWith("--serve="));
 // the programs, and who to sign up as first, where /admin is for admins
 const PROGRAMS = [
-  { dir: "examples/order", program: "order.rey" },
-  { dir: "examples/payment", program: "payment.rey" },
-  { dir: "examples/tasks", program: "tasks.rey", admin: "alice" },
-  { dir: "examples/spa", program: "spa.rey", admin: "admin" },
-  { dir: "tests/serve/admin", program: "shop.rey" },
-  { dir: "tests/serve/forms", program: "forms.rey" },
-  { dir: "tests/serve/txn", program: "shop.rey" },
+  { dir: "examples/order", program: "order.ray" },
+  { dir: "examples/payment", program: "payment.ray" },
+  { dir: "examples/tasks", program: "tasks.ray", admin: "alice" },
+  { dir: "examples/spa", program: "spa.ray", admin: "admin" },
+  { dir: "tests/serve/admin", program: "shop.ray" },
+  { dir: "tests/serve/forms", program: "forms.ray" },
+  { dir: "tests/serve/txn", program: "shop.ray" },
 ];
 const MAX = 600; // requests for one program
 const HOST = "localhost:8080";
@@ -42,7 +42,7 @@ const U = `http://${HOST}`;
 
 const serve = new WebAssembly.Module(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SERVE_FLAGS) : compileServe());
 const compiler = new WebAssembly.Module(defaultCompiler());
-const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.rey"), TOOL_FLAGS));
+const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 
 function filesOf(dir, at) {
   const files = new Map();
@@ -51,7 +51,7 @@ function filesOf(dir, at) {
       const p = join(d, n);
       if (statSync(p).isDirectory()) {
         if (n !== "__wasmcache__") add(p, `${a}/${n}`);
-      } else if (!n.endsWith(".serve.rey") && !n.endsWith(".reyt")) files.set(`${a}/${n}`, readFileSync(p));
+      } else if (!n.endsWith(".serve.ray") && !n.endsWith(".ray_it")) files.set(`${a}/${n}`, readFileSync(p));
     }
   };
   add(join(ROOT, dir), at);
@@ -149,7 +149,7 @@ function crawl({ dir, program, admin }) {
     try {
       res = s.handle({ method, path: u.pathname, query: Object.fromEntries(u.searchParams), referer, origin: U, host: HOST, form: body });
     } catch (e) {
-      failures.push(`${what}: serve.rey failed: ${e.message}`);
+      failures.push(`${what}: serve.ray failed: ${e.message}`);
       return null;
     }
     const html = new TextDecoder().decode(res.body);

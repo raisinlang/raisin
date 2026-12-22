@@ -1,0 +1,408 @@
+# main.ray — the type checker's command line.
+#
+#   bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] prog.ray
+#   ... --repl [--only=NAME]: for the REPL (host/repl_core.mjs): `_` may be
+#       assigned values of different types at top level, source lines are
+#       shown without their numbers, and --only prints just NAME's type;
+#       --attrs=NAME prints what can follow "." after a value of NAME's
+#       type (--attrs-probe: of the type of x in the program's call
+#       _complete_probe_(x), which may be inside a def), --params=NAME
+#       and --params-probe likewise the parameters a call can name, and
+#       --names the
+#       names in scope (for completion)
+#   node host/typecheck.mjs [--print] prog.ray...        (the usual way)
+#
+# Infers the types of prog.ray (and of the modules it loads), checking
+# them against the annotations in prog.ray_t, if there is one. Type errors
+# are printed, each with the source line; the program then fails (exit
+# status 1). Without errors, the inferred types are written to
+# prog.ray_it, in the language of prog.ray_t (--print: printed instead).
+# EXTENSIONS.md ("Static types") documents the type system and the
+# language of the two files.
+#
+# --reactive_only: a program without reactive variables isn't checked
+# (host/run.mjs checks the ones with: their values must be data).
+#
+# --starlarkcompat: check the program as the compiler's --starlarkcompat
+# compiles it, without contagious None (EXTENSIONS.md, "Fallible
+# operations"), which is otherwise on.
+#
+# --host=serve: the program is serve/main.ray (bin/raisinserve's, compiled
+# with --test), which hands its host its entry with test_catch
+# (builtins.ray, HOSTS).
+#
+# --types-too: with type errors, the types inferred are printed too
+# (after the errors), as --print prints them.
+#
+# --descriptor_set=FILE: the binary FileDescriptorSet the program is
+# compiled and run with (as bin/raisinhost's and the compiler's): the
+# proto module's values are then typed from its schema (proto.ray).
+#
+# Starlark can't ask whether a file exists, so which annotation files
+# there are is said on the command line: --start=FILE for each one (for
+# prog.ray and the modules it loads), or --start=* to read the .ray_t
+# file of every module, when the host gives an empty one for those that
+# don't exist (host/typecheck.mjs does).
+#
+# The checker is plain Starlark: it runs in starlark-go (bin/raisinhost) and
+# compiled by raisin (node host/run.mjs --recursion --starlarkcompat
+# typecheck/main.ray -- ...).
+
+load("../template/template.ray", "form_types")
+load("builtins.ray", "load_builtins")
+load("infer.ray", "builtin_binding", "check_module", "new_module", "new_scope", "var_binding")
+load("proto.ray", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
+load("unify.ray", "method_type", "new_state")
+load("types.ray", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
+
+MAX_SHOWN = 100  # diagnostics printed for one program
+
+def _excerpt(st, file, pos):
+    """The source line at pos with a caret under the column, or []."""
+    src = st["sources"].get(file)
+    if type(src) == "NoneType":
+        return []
+    lines = st["lines"].get(file)
+    if type(lines) == "NoneType":
+        lines = src.replace("\r\n", "\n").replace("\r", "\n").split("\n")
+        st["lines"][file] = lines
+    line, col = pos
+    if line < 1 or line > len(lines):
+        return []
+    text = lines[line - 1]
+    num = str(line)
+    if st["repl"]:
+        num = ""  # (line numbers of the session file mean nothing to the user)
+    gutter = " " * (5 - len(num)) + num + " | "
+    pad = "".join(["\t" if c == "\t" else " " for c in text.codepoints()][:col - 1])
+    return [gutter + text, " " * 5 + " | " + pad + "^"]
+
+def format_errors(st, main, items = None):
+    """The diagnostics (items: the errors and warnings), sorted by position
+    (those of the main file first)."""
+    out = []
+    shown = st["errors"] + st["warnings"] if type(items) == "NoneType" else items
+    errors = sorted(shown, key = lambda e: (e["file"] != main, e["file"], e["pos"][0], e["pos"][1]))
+    for i, e in enumerate(errors):
+        if i == MAX_SHOWN:
+            out.append("(" + str(len(errors) - i) + " more not shown)")
+            break
+        kind = "warning" if e["warning"] else "error"
+        out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": " + kind + ": " + e["msg"])
+        out += _excerpt(st, e["file"], e["pos"])
+        for n in e["notes"]:
+            if n["file"].startswith("<"):
+                continue
+            out.append(n["file"] + ":" + str(n["pos"][0]) + ":" + str(n["pos"][1]) + ": note: " + n["msg"])
+            out += _excerpt(st, n["file"], n["pos"])
+    return out
+
+def _child_namer(nm):
+    c = new_namer(True, nm["contagious"] if type(nm) != "NoneType" else False)
+    if type(nm) != "NoneType":
+        c["names"] = dict(nm["names"])
+        c["used"] = dict(nm["used"])
+        c["n"] = dict(nm["n"])
+    return c
+
+def _render_scope(scope, indent, nm, out, skip_params, only = None):
+    for name in scope["order"]:
+        b = scope["vars"][name]
+        k = b["kind"]
+        if b["loaded"] or (skip_params and b["param"]) or (type(only) != "NoneType" and name != only):
+            continue
+        if k == "var" and b["scheme"]:
+            # a lambda's generalized type (infer.ray, _assign_lambda)
+            cn = _child_namer(nm)
+            start = len(cn["order"])
+            collect_generic(b["type"], cn)
+            out.append(indent + name + ": " + show_tparams(cn, start) + show(b["type"], cn))
+        elif k == "var":
+            out.append(indent + name + ": " + show(b["type"], nm))
+        elif k == "relation":
+            out.append(indent + name + ": list[" + show(b["type"], nm) + "]")
+        elif k == "def":
+            _render_def(b, indent, nm, out)
+
+def _render_def(b, indent, parent, out):
+    nm = _child_namer(parent)
+    t = resolve(b["type"])
+    if t["kind"] != "tfn":
+        fail("typecheck: a def whose type is a " + t["kind"])
+    start = len(nm["order"])
+    collect_generic(t, nm)
+    tparams = show_tparams(nm, start)
+    line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm, b["nz"]) + ") -> " + show(t["ret"], nm)
+    nm["closed"] = True
+    inner = []
+    if type(b["locals"]) != "NoneType":
+        _render_scope(b["locals"], indent + "    ", nm, inner, True)
+    out.append(line + (":" if inner else ""))
+    out.extend(inner)
+
+def render_types(mod, warnings = []):
+    """The contents of the .ray_it file of a checked module (warnings: lines
+    of comment after its header)."""
+    path = mod["path"]
+    base = path.split("/")[-1]
+    out = [
+        "# Types inferred from " + base + " by raisin's type checker (typecheck/main.ray).",
+        "# Rewritten by every check: put annotations in " + base + "_t instead.",
+    ] + warnings + [
+        "",
+    ]
+    nm = new_namer(True, mod["contagious"])
+    nm["closed"] = True
+    _render_scope(mod["scope"], "", nm, out, False)
+    return "\n".join(out) + "\n"
+
+def render_one(mod, name):
+    """The declaration of the top-level name alone ("" if there is none)."""
+    b = mod["scope"]["vars"].get(name)
+    if type(b) != "NoneType" and b["kind"] == "var" and not b["loaded"]:
+        # a variable: what is still unknown in its type is shown as type
+        # parameters, as for a def ("[T](x: T) -> T" for an identity lambda)
+        nm = new_namer(True, mod["contagious"])
+        nm["all"] = True
+        collect_generic(b["type"], nm)
+        tparams = show_tparams(nm)
+        return name + ": " + tparams + show(b["type"], nm)
+    nm = new_namer(True, mod["contagious"])
+    nm["closed"] = True
+    out = []
+    _render_scope(mod["scope"], "", nm, out, False, name)
+    return "\n".join(out)
+
+def _queried(st, mod, name):
+    """The type a completion asks about: of the top-level variable `name`,
+    or (None) of the argument of the probe call (infer.ray)."""
+    if type(name) == "NoneType":
+        t = st["probe"]
+    else:
+        b = mod["scope"]["vars"].get(name)
+        t = b["type"] if type(b) != "NoneType" and b["kind"] == "var" else None
+    return resolve(t) if type(t) != "NoneType" else None
+
+def parameters(st, mod, name):
+    """The parameters that a call of a value of the queried type can name
+    (for completion of keyword arguments): "name\ttype" for each, in order
+    (and "\tkw" if it is keyword-only). Of a
+    builtin, only the keyword-only ones (the others are positional in
+    starlark-go). Of a proto message's descriptor, its fields (keyword
+    parameters), with the types they hold."""
+    t = _queried(st, mod, name)
+    pb = st["pb"]
+    if type(t) != "NoneType" and type(pb) != "NoneType" and t["kind"] == "tcon" and t["name"] == TYPE and _is_msg(pb, resolve(t["args"][0])):
+        msg = pb["msgs"].get(con_name(resolve(t["args"][0])))
+        if type(msg) == "NoneType":
+            return []
+        nm = new_namer(True, st["contagious"])
+        nm["all"] = True
+        return [f["name"] + "\t" + show(pb_field_type(pb, f), nm) + "\tkw" for f in msg["fields"]]
+    if type(t) == "NoneType" or t["kind"] != "tfn":
+        return []
+    at = t["at"]
+    role = at["role"] if type(at) != "NoneType" else ""
+    if type(role) != "string":
+        role = ""
+    named = role.startswith("definition of") or role == "declared here" or role == "a lambda"
+    nm = new_namer(True, st["contagious"])
+    nm["all"] = True
+    out = []
+    for p in t["params"]:
+        if p["star"] == "" and type(p["name"]) != "NoneType" and (named or p["kw"]):
+            out.append(p["name"] + "\t" + show(p["type"], nm) + ("\tkw" if p["kw"] else ""))
+    return out
+
+def _is_msg(pb, t):
+    """Is resolved type t a proto message's type (proto.ray)?"""
+    k = pb_kind(pb, t)
+    return type(k) != "NoneType" and k == "msg"
+
+def attributes(st, mod, name):
+    """What can follow "." after a value of the type of the top-level name
+    (for completion in the REPL): "field\ttype" for each field of a
+    struct, "method\ttype" for each method of a builtin type."""
+    q = _queried(st, mod, name)
+    if type(q) == "NoneType":
+        return []
+    t = resolve(q["args"][0]) if q["kind"] == "tcon" and q["name"] == "opt" else q
+    out = []
+    if t["kind"] == "trec":
+        nm = new_namer(True, st["contagious"])  # (one for all the fields: unknown types get different names)
+        nm["all"] = True
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                l = resolve_label(it["label"])
+                if l["kind"] == "tlit":
+                    out.append(l["name"] + "\t" + show(it["type"], nm))
+        return out
+    ms = pb_members(st["pb"], t)
+    if t["kind"] == "tcon" and t["name"] == REPEATED:
+        ms = [("append", fn([param("x", con_args(t)[0])], con("None")))]  # (its only method)
+    if type(ms) != "NoneType":
+        nm = new_namer(True, st["contagious"])
+        nm["all"] = True
+        return [n + "\t" + show(mt, nm) for n, mt in ms]
+    tyname = None
+    if t["kind"] == "tlab" or (t["kind"] == "tvar" and type(t["lit"]) != "NoneType"):
+        tyname = "str"
+    elif t["kind"] == "tcon":
+        tyname = t["name"]
+    if type(tyname) == "NoneType":
+        return out
+    for m in sorted(st["methods"].get(tyname, {})):
+        # the method's type for this receiver (a list[int]'s append takes an int)
+        recv = t if t["kind"] == "tcon" else con("str")
+        nm = new_namer(True, st["contagious"])
+        nm["all"] = True
+        out.append(m + "\t" + show(method_type(st, recv, tyname, m, {"file": mod["path"], "pos": (0, 0), "role": ""}, 0), nm))
+    return out
+
+def names(st, mod):
+    """The names an expression at the end of the module can use."""
+    scope = mod["scope"]
+    builtins = st["builtins"]
+    if type(scope) == "NoneType" or type(builtins) == "NoneType":
+        fail("typecheck: names() before the module is checked")
+    out = list(scope["order"])
+    for n in builtins["vars"]:
+        if n not in scope["vars"]:
+            out.append(n)
+    return out
+
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", lax_any = False):
+    """Check the program at path. Returns (st, module record). contagious:
+    check for contagious None (EXTENSIONS.md, "Fallible operations"), as
+    the compiler has it unless --starlarkcompat.
+    With contagious None, a variable found to be assigned a value that may
+    be None only after its type was decided otherwise (infer.ray,
+    assign_target) makes the module be checked again, with it optional
+    from the start.
+    forms: the HTML templates whose forms post to the program's reactive
+    variables (bin/raisinserve's), as file names: they type those variables
+    (infer.ray, _form_inputs). host: the host whose builtins the program
+    has too (builtins.ray, HOSTS), or "". lax_any (experimental): an Any
+    may be None only if a None was lost into it (unify.maybe_any)."""
+    widen = {}
+    for _ in range(8):
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, lax_any)
+        if len(st["widen"]) == len(widen):
+            break
+        widen = st["widen"]
+    return st, mod
+
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", lax_any = False):
+    st = new_state(contagious, lax_any, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
+    builtins = new_scope(None, 0, new_module("<builtins>", contagious))
+    for name, (kind, t) in load_builtins(st).items():
+        b = builtin_binding(t, (0, 0)) if kind == "def" else var_binding(t, (0, 0))
+        b["name"] = name
+        builtins["vars"][name] = b
+    st["builtins"] = builtins
+    if forms:
+        files = [(f, read_file(f)) for f in forms]
+        for f, src in files:
+            st["sources"][f] = src
+        st["forms"], errors = form_types(files)
+        for file, pos, msg in errors:
+            st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": [], "warning": False})
+    mod = check_module(st, path)
+    if not st["errors"]:
+        # (a reactive variable's value that may hold a function, being Any:
+        # unify.ray's _data, once there is no other error to blame)
+        st["errors"] = st["later"]
+    return st, mod
+
+def main():
+    printing = False
+    repl = False
+    only = None
+    attrs = None
+    params = None
+    probe = ""
+    listing = False
+    starts = {}
+    all_starts = False
+    contagious = True
+    pool = None
+    forms = []
+    files = []
+    reactive_only = False
+    types_too = False
+    host = ""
+    lax_any = False
+    for a in argv:
+        if a == "--print":
+            printing = True
+        elif a == "--types-too":
+            types_too = True
+        elif a == "--start=*":
+            all_starts = True
+        elif a.startswith("--start="):
+            starts[a[len("--start="):]] = True
+        elif a == "--repl":
+            repl = True
+        elif a.startswith("--only="):
+            only = a[len("--only="):]
+        elif a.startswith("--attrs="):
+            attrs = a[len("--attrs="):]
+        elif a == "--attrs-probe" or a == "--params-probe":
+            probe = a
+        elif a.startswith("--params="):
+            params = a[len("--params="):]
+        elif a == "--names":
+            listing = True
+        elif a.startswith("--descriptor_set="):
+            pool = decode_pool(read_file(a[len("--descriptor_set="):]))
+        elif a.startswith("--form="):
+            forms.append(a[len("--form="):])
+        elif a == "--reactive_only":
+            reactive_only = True
+        elif a == "--starlarkcompat":
+            contagious = False
+        elif a.startswith("--host="):
+            host = a[len("--host="):]
+        elif a == "--lax_any":
+            lax_any = True
+        elif a.startswith("--"):
+            fail("typecheck: unknown option " + a)
+        else:
+            files.append(a)
+    if len(files) != 1:
+        fail("usage: typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.ray>")
+    path = files[0]
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any)
+    if mod["skipped"]:
+        return  # (--reactive_only, and the program has no reactive variables: not checked)
+    if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing:
+        # for completion: answered whatever type errors there are
+        if type(params) != "NoneType" or probe == "--params-probe":
+            lines = parameters(st, mod, params)
+        elif type(attrs) != "NoneType" or probe != "":
+            lines = attributes(st, mod, attrs)
+        else:
+            lines = names(st, mod)
+        print("\n".join(lines))
+        return
+    if st["errors"]:
+        print("\n".join(format_errors(st, path)))
+        if types_too:
+            print(render_types(mod, [])[:-1])
+        n = len(st["errors"])
+        fail("typecheck: " + str(n) + " type error" + ("" if n == 1 else "s") + " in " + path)
+    if type(only) != "NoneType":
+        print(render_one(mod, only))
+        return
+    # warnings (no errors): printed; with the types (--print, the .ray_it
+    # file), as comments after their header
+    warnings = format_errors(st, path, st["warnings"])
+    if warnings and not printing:
+        print("\n".join(warnings))
+    text = render_types(mod, ["# " + l if l else "#" for l in warnings])
+    if printing:
+        print(text[:-1])
+    else:
+        write_file(path + "_it", text)
+
+main()

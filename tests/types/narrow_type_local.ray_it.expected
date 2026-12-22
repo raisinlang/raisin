@@ -1,0 +1,21 @@
+# Types inferred from narrow_type_local.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in narrow_type_local.ray_t instead.
+
+NAMES: dict[str, str]
+def name_of(kind: str) -> str:
+    n: str | None
+def label(kind: str) -> str
+ATTRS: list[dict[name: str, value: str | None]]
+def attr[T: NoneFree](name: T) -> list[str | None] | None:
+    a: dict[name: str, value: str | None]
+def field() -> str:
+    f: list[str | None] | None
+def is_id() -> bool:
+    f: list[str | None] | None
+def reused[T: NotNone](flag: T) -> bool:
+    x: Any | None
+VALUES: dict[str, list[int]]
+def entries(name: str) -> int:
+    v: list[int]
+widget: str
+counted: int

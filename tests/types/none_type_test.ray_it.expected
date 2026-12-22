@@ -1,0 +1,7 @@
+# Types inferred from none_type_test.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in none_type_test.ray_t instead.
+
+def fact[T, U, **R](lo: T | None = ..., hi: U | None = ...) -> dict[lo: T | None, hi: U | None, **R]
+def neg[T: (int, float), U: (int, float), **R, **R2](a: dict[hi: T | None, lo: U | None, **R] | None) -> dict[lo: T | None, hi: U | None, **R2] | None
+def abs_[**R](a: dict[lo: int | None, hi: int | None, **R] | None) -> dict[lo: int | None, hi: int | None, **R] | None
+def run[**R]() -> list[dict[lo: int | None, hi: int | None, **R] | None]

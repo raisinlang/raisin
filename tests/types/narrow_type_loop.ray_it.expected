@@ -1,0 +1,9 @@
+# Types inferred from narrow_type_loop.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in narrow_type_loop.ray_t instead.
+
+def required[T: Iterable[str]](names: T) -> int:
+    msgs: dict[str, dict[required: bool, subs: list[str]]]
+    n: str
+    m: dict[required: bool, subs: list[str]] | None
+    count: int
+def run() -> int

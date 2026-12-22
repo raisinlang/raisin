@@ -1,0 +1,26 @@
+# Types inferred from reactive_data.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in reactive_data.ray_t instead.
+
+def double[T: (int, float)](x: T) -> T
+def halve[T: (int, float)](x: T) -> T
+OPS: dict[str, (x: int) -> int]
+CFG: struct[width: int, name: str]
+def wrap[T](x: T) -> list[T]
+n: int
+op: str
+result: int
+named: struct[op: str, n: int]
+width: Data
+parsed: Data
+pi: float
+wrapped: list[int]
+maybe: Data
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+op_error: list[struct[id: int, op_id: int | None, trigger: str, field: str, value: None]]
+result_error: list[struct[id: int, result_id: int | None, trigger: str, field: str, value: None]]
+named_error: list[struct[id: int, named_id: int | None, trigger: str, field: str, value: None]]
+width_error: list[struct[id: int, width_id: int | None, trigger: str, field: str, value: None]]
+parsed_error: list[struct[id: int, parsed_id: int | None, trigger: str, field: str, value: None]]
+pi_error: list[struct[id: int, pi_id: int | None, trigger: str, field: str, value: None]]
+wrapped_error: list[struct[id: int, wrapped_id: int | None, trigger: str, field: str, value: None]]
+maybe_error: list[struct[id: int, maybe_id: int | None, trigger: str, field: str, value: None]]

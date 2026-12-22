@@ -1,3 +1,0 @@
-# error: 3:1: cannot reassign global x declared at tests/compile_errors/reassign_aug.rey:2:1
-x = 1
-x += 2

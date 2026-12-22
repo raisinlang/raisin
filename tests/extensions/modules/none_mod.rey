@@ -1,8 +1,0 @@
-# loaded by none_provenance.rey
-
-def lookup(table, key):
-    return table.get(key)
-
-def first(xs):
-    for x in xs:
-        return x

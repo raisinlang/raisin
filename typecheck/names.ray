@@ -1,0 +1,19 @@
+# names.ray — what makes the notes infer.ray keeps of a name that a scope
+# binds (collect_bound): node(), on its own.
+#
+# A name's notes are a node (unify.ray, families) of the one kind
+# "bound", so that each entry has a type of its own (as a plain dict, with
+# entries of several types, they would be a dict[str, Any]). node() is
+# here, apart from infer.ray, which fills them in.
+
+def node(kind, pos):
+    """Of kind `kind` ("bound"): what a scope's statements tell of a name
+    first bound at pos: none
+    (assigned None somewhere), defs (the defs that bind it), assigned,
+    load ((module, its pos, original name, its pos) if it is loaded),
+    reactive (its reactive definition), superseded (the positions of the
+    earlier ones, which it replaces), implicit (an implicit reactive
+    name, implicits.ray), binds and plain (how many times it is bound, and
+    assigned plainly), lambda (the assignment of a lambda to it)."""
+    return {"kind": kind, "pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None, "superseded": [],
+            "implicit": None, "binds": 0, "lambda": None, "plain": 0}

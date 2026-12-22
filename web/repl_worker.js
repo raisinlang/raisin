@@ -47,7 +47,7 @@
 // ({type: "out" | "err"}) comes whenever it is done.
 //
 // Files live in memory: read_file/write_file and load() see the files
-// written in this session (the session file itself is session.rey).
+// written in this session (the session file itself is session.ray).
 // A session with reactive variables is replayed on each update (no
 // program is kept alive waiting for input, which would need
 // SharedArrayBuffer and so cross-origin isolation).
@@ -57,7 +57,7 @@ let session = null;
 const files = new Map();
 // (the schema is the page's, saved apart from the session's files)
 const SCHEMA = "descriptor_set.binpb";
-const SESSION_FILES = new Set(["session.rey", "session.wasm", SCHEMA]);
+const SESSION_FILES = new Set(["session.ray", "session.wasm", SCHEMA]);
 
 function toBase64(bytes) {
   let s = "";
@@ -92,7 +92,7 @@ async function init(flags, journal, schema) {
     checking: true,
     descriptorSet: schema ? SCHEMA : undefined,
     help: helpText({ web: true }),
-    sessionPath: "session.rey",
+    sessionPath: "session.ray",
     wasmPath: "session.wasm",
     readFile(p) {
       const f = files.get(p.replace(/^\.\//, ""));
@@ -124,7 +124,7 @@ async function init(flags, journal, schema) {
     },
     out: (text) => text && post({ type: "out", text }),
     err: (text) => text && post({ type: "err", text }),
-    // the type checker (typecheck/main.rey compiled), when first needed
+    // the type checker (typecheck/main.ray compiled), when first needed
     async checker() {
       const res = await fetch("typecheck.wasm");
       if (!res.ok) throw new Error(`typecheck.wasm: HTTP ${res.status}`);

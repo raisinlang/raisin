@@ -1,4 +1,4 @@
-// mutate_serve.mjs — how well do the checks find bugs in serve/serve.rey?
+// mutate_serve.mjs — how well do the checks find bugs in serve/serve.ray?
 // Plants one bug at a time (a mutant: a small change of a line, of a kind
 // that a person makes), and runs each check on it:
 //   default  the type checker, as tests/typecheck_all.sh runs it: more
@@ -14,14 +14,14 @@
 // Kinds: coalesce, get_default, guard, key, field, get_key, return_none
 // (KINDS below).
 //
-// F: the file mutated (default serve/serve.rey), one of the sources serve
-// is made from (serve/*, template/template.rey, compiler/reflect.rey...):
+// F: the file mutated (default serve/serve.ray), one of the sources serve
+// is made from (serve/*, template/template.ray, compiler/reflect.ray...):
 // the checkers still check serve, which loads it, and the crawl runs it.
 //
 // N mutants of each kind (default 6), chosen with seed S (default 1), J at
 // a time (default 3), each in its own copy of the sources (out/mutate/).
 // Slow: a mutant takes a minute or two (the crawl most of it). Not run by
-// test.sh: it measures the checks, it doesn't check serve.rey.
+// test.sh: it measures the checks, it doesn't check serve.ray.
 import { spawn } from "node:child_process";
 import { cpSync, mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
@@ -35,7 +35,7 @@ const arg = (name, dflt) => {
 const N = Number(arg("n", "6"));
 const JOBS = Number(arg("jobs", "3"));
 const ONLY = arg("kind", "");
-const FILE = arg("file", "serve/serve.rey");
+const FILE = arg("file", "serve/serve.ray");
 const verbose = process.argv.includes("-v");
 let seed = Number(arg("seed", "1"));
 const random = () => {
@@ -59,7 +59,7 @@ const KINDS = {
   // d["key"] → d["key_"]: an entry it doesn't have (a typo)
   key: { re: /\["([a-z_]+)"\]/g, to: (m, k) => `["${k}_"]` },
   // r.field → r.field_: a struct field it doesn't have (a typo)
-  field: { re: /(?<![\w"'\/.%])([a-z_]\w*)\.([a-z_]{2,})\b(?![\w(])(?<!\.(?:rey|reytx|html|css|js|mjs|json))/g, to: (m, x, f) => `${x}.${f}_` },
+  field: { re: /(?<![\w"'\/.%])([a-z_]\w*)\.([a-z_]{2,})\b(?![\w(])(?<!\.(?:ray|ray_t|html|css|js|mjs|json))/g, to: (m, x, f) => `${x}.${f}_` },
   // d.get("key") → d.get("key_"): always None
   get_key: { re: /\.get\("([a-z_]+)"\)/g, to: (m, k) => `.get("${k}_")` },
   // return x → return None, in a def that returns a value
@@ -133,7 +133,7 @@ function workdir(w) {
 
 async function check(dir, src) {
   writeFileSync(join(dir, FILE), src);
-  const file = join(dir, "serve", "serve.rey");
+  const file = join(dir, "serve", "serve.ray");
   const r = {};
   const [d, l] = await Promise.all([
     run("node", ["host/typecheck.mjs", "--host=serve", file]),
@@ -144,9 +144,9 @@ async function check(dir, src) {
   // (a syntax error, or one the compiler finds: the checker says so, not "N type errors")
   r.rejected = (d.status !== 0 && r.default === 0) ? d.out.trim().split("\n").slice(-1)[0] : "";
   if (r.rejected) return r;
-  const c = await run("node", ["tests/serve_crawl.mjs", "--stop", `--serve=${join(dir, "serve", "main.rey")}`]);
+  const c = await run("node", ["tests/serve_crawl.mjs", "--stop", `--serve=${join(dir, "serve", "main.ray")}`]);
   r.crawl = c.status !== 0;
-  r.compile = /CompileError|compiler exited|Error: .*\.rey:\d+:\d+/.test(c.out) && !/serve crawl: FAILED/.test(c.out);
+  r.compile = /CompileError|compiler exited|Error: .*\.ray:\d+:\d+/.test(c.out) && !/serve crawl: FAILED/.test(c.out);
   r.crawlOut = c.out.trim().split("\n").slice(0, 3).join(" | ").slice(0, 300);
   return r;
 }

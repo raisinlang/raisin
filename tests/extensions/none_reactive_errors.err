@@ -1,16 +1,16 @@
 Traceback (most recent call last):
-  tests/extensions/none_reactive_errors.rey:36:13: in <toplevel>
-  tests/extensions/none_reactive_errors.rey:14:38: in ratio
+  tests/extensions/none_reactive_errors.ray:36:13: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:14:38: in ratio
 Error in fail: fail: division by zero
 Traceback (most recent call last):
-  tests/extensions/none_reactive_errors.rey:37:14: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:37:14: in <toplevel>
 Error: key "zz" not in dict
-  via + at tests/extensions/none_reactive_errors.rey:37:20
+  via + at tests/extensions/none_reactive_errors.ray:37:20
 Traceback (most recent call last):
-  tests/extensions/none_reactive_errors.rey:38:12: in <toplevel>
-  tests/extensions/none_reactive_errors.rey:17:14: in pick
+  tests/extensions/none_reactive_errors.ray:38:12: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:17:14: in pick
 Error: list index 496 out of range [-3:2]
-  via + at tests/extensions/none_reactive_errors.rey:18:14
-  via function pick at tests/extensions/none_reactive_errors.rey:18:5
+  via + at tests/extensions/none_reactive_errors.ray:18:14
+  via function pick at tests/extensions/none_reactive_errors.ray:18:5
 <stdin>:5:7: want ; or the end of the line after a value (a value is a literal: no expressions)
 <stdin>:6:15: want ; or the end of the line after a value (a value is a literal: no expressions)

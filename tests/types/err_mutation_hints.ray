@@ -1,0 +1,26 @@
+# Correct programs that the mutation analysis can't tell apart from
+# wrong ones: each error says how to write it so that it can.
+def make():
+    return []
+
+def from_unknown(f, n):
+    xs = f()                   # copy it: xs = list(f())
+    xs.append(n)
+    return xs
+
+log = [1]
+
+def rebound(n):
+    xs = log
+    xs = []                    # a name of its own: ys = []
+    xs.append(n)
+    return xs
+
+def get(r, m):
+    return getattr(r, m)       # r: Any (err_mutation_hints.ray_t); a struct would do
+
+pt = struct(x = 1, y = 2)
+n : 1
+a : from_unknown(make, n)
+b : rebound(n)
+c : get(pt, "x" if n else "y")

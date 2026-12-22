@@ -1,0 +1,694 @@
+# resolve.ray — scope analysis before codegen.
+#
+# Annotates every def, lambda and comprehension node with node["scope"]:
+#
+#   {"kind": "function" | "comprehension" | "module",  (scopes.ray)
+#    "parent": enclosing scope,
+#    "bindings": {name: {"cell": bool, "param": bool}},
+#    "free": [names used here but bound in an enclosing function],
+#    "free_index": {name: position in free},
+#    "wasm": {}}   (filled in by codegen for comprehensions)
+#
+# A binding is a "cell" when some inner function (def or lambda) refers to
+# it: the variable then lives in a heap cell shared with the closure, which
+# gives Starlark's late binding. Every function between the use and the
+# binding gets the name in its free list, so cells are handed down through
+# intermediate closures. Comprehension scopes are compiled into the same
+# Wasm function as their parent, so crossing them needs no capture.
+#
+# Module-level names (globals, top-level defs, builtins) are never captured.
+
+load("parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("scopes.ray", scope = "node")
+
+def target_names(t, out):
+    """Names bound by assignment target t, appended to out."""
+    k = t["kind"]
+    if k == "name":
+        out.append(t["id"])
+    elif k == "tuple" or k == "list":
+        for e in t["elems"]:
+            target_names(e, out)
+
+def collect_bindings(stmts, out):
+    """Names bound anywhere in stmts (not inside nested defs, lambdas or
+    comprehensions): out[name] = position of first binding."""
+    for s in stmts:
+        k = s["kind"]
+        names = []
+        if k == "assign":
+            target_names(s["lhs"], names)
+        elif k == "for":
+            target_names(s["target"], names)
+            collect_bindings(s["body"], out)
+        elif k == "if":
+            collect_bindings(s["body"], out)
+            collect_bindings(s["else_"], out)
+        elif k == "while":
+            collect_bindings(s["body"], out)
+        elif k == "def":
+            names.append(s["name"])
+        for n in names:
+            if n not in out:
+                out[n] = s["pos"]
+
+def free_names(e, bound, out):
+    """Append to out the name nodes of expression e that it doesn't bind
+    itself (as a comprehension variable or a lambda's parameter) and that
+    aren't in bound (name -> True), in source order."""
+    if type(e) == "NoneType":
+        return
+    k = e["kind"]
+    if k == "name":
+        if not bound.get(e["id"], False):
+            out.append(e)
+    elif k == "list" or k == "tuple":
+        for x in e["elems"]:
+            free_names(x, bound, out)
+    elif k == "dict":
+        for key, val in e["entries"]:
+            free_names(key, bound, out)
+            free_names(val, bound, out)
+    elif k == "binop":
+        free_names(e["x"], bound, out)
+        free_names(e["y"], bound, out)
+    elif k == "unop" or k == "dot":
+        free_names(e["x"], bound, out)
+    elif k == "cond":
+        free_names(e["test"], bound, out)
+        free_names(e["then"], bound, out)
+        free_names(e["else_"], bound, out)
+    elif k == "call":
+        free_names(e["fn"], bound, out)
+        for a in e["args"]:
+            free_names(a["value"], bound, out)
+    elif k == "index":
+        free_names(e["x"], bound, out)
+        free_names(e["i"], bound, out)
+    elif k == "slice":
+        for part in [e["x"], e["lo"], e["hi"], e["step"]]:
+            free_names(part, bound, out)
+    elif k == "lambda":
+        inner = dict(bound)
+        for p in e["params"]:
+            free_names(p["default"], bound, out)  # evaluated where the lambda is
+            if type(p["name"]) != "NoneType":
+                inner[p["name"]] = True
+        free_names(e["body"], inner, out)
+    elif k == "comp":
+        inner = dict(bound)
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                names = []
+                target_names(c["target"], names)
+                for n in names:
+                    inner[n] = True
+        first = True
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                # the first iterable is evaluated in the enclosing scope
+                free_names(c["iter"], bound if first else inner, out)
+                first = False
+            else:
+                free_names(c["test"], inner, out)
+        for x in (e["body"] if e["comp"] == "dict" else [e["body"]]):
+            free_names(x, inner, out)
+
+def _is(a, want):
+    """Is a, any value (a field of an AST node, None included), the
+    string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    """Is x, any value, an AST node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def called_names(x, out):
+    """out[name] = True for every name that AST x calls (`name(...)`)."""
+    t = type(x)
+    if t == "dict":
+        if _kind_is(x, "call") and _kind_is(x["fn"], "name"):
+            out[x["fn"]["id"]] = True
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                called_names(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            called_names(v, out)
+
+def dotted_names(x, out):
+    """out[name] = True for every name that AST x reads a field of
+    (`name.field`)."""
+    t = type(x)
+    if t == "dict":
+        if _kind_is(x, "dot") and _kind_is(x["x"], "name"):
+            out[x["x"]["id"]] = True
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                dotted_names(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            dotted_names(v, out)
+
+def resolve_fields(stmts, is_builtin):
+    """In the struct blocks of reactive definitions (`x:` and indented
+    `field: value` lines, nested ones too), a name that is a field of an
+    enclosing block, the innermost first, is that field: it is rewritten
+    in place to `x.field` (`x.size.w` in a nested block), the
+    self-reference, so `total: total + item.qty` reads x.total as before
+    the update (or as computed so far in it). Only a name that means
+    nothing else, so every program means what it did without this: not a
+    name the expression binds itself (a comprehension's variable, a
+    lambda's parameter), nor a top-level name of the module (a global, a
+    def, a load, a reactive variable or its x_error: `item: item` copies
+    reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
+    nor `del` or `new`. So too in a relation's condition (`a x on t if f ==
+    t.f:`), with the fields of its block. And for `f.attr` in a relation's block, where f could be an
+    implicit relation (one standard input fills), only a nested block f.
+    Returns the errors: [(pos, message)], none so far. (compiler/ext/
+    reactive.ray and typecheck/infer.ray both run it first, so they see
+    the same program.)"""
+    outer = {}
+    collect_bindings([s for s in stmts if s["kind"] != "reactive"], outer)
+    what = {}
+    for n in outer:
+        what[n] = "a global"
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                what[local] = "a name loaded"
+        elif s["kind"] == "reactive":
+            what[s["name"]] = "a reactive variable"
+            what[s["name"] + "_error"] = "a reactive variable (" + s["name"] + "'s errors)"
+    errors = []
+    for s in stmts:
+        if s["kind"] == "reactive" and _flag(s["value"], "block"):
+            _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
+            # (and in a relation's condition, `a x on t if f == t.f:`, a
+            # name that is a field of its block is x.f, the member's)
+            if type(s.get("cond")) != "NoneType":
+                top = {}
+                for a in _block_args(s["value"]):
+                    name = a["name"]
+                    if type(name) == "string" and name not in ("del", "new"):
+                        top[name] = ([s["name"], name], _flag(a["value"], "block"))
+                _fields_expr(s["cond"], [top], what, is_builtin, True, errors)
+    return errors
+
+def _block_args(v):
+    """The arguments of a struct block (a call node: parse_struct_block)."""
+    if v["kind"] != "call":
+        fail("resolve: a struct block that isn't a call: " + v["kind"])
+    return v["args"]
+
+def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
+    here = {}
+    args = _block_args(v)
+    for a in args:
+        if type(a["name"]) != "NoneType" and a["name"] != "del" and not (relation and a["name"] == "new" and len(path) == 1):
+            here[a["name"]] = (path + [a["name"]], _flag(a["value"], "block"))
+    scopes = [here] + scopes
+    for a in args:
+        if _flag(a["value"], "block"):
+            _fields_block(a["value"], path + [a["name"]], scopes, what, is_builtin, relation, errors)
+        else:
+            _fields_expr(a["value"], scopes, what, is_builtin, relation, errors)
+
+def _mark_dot_bases(x, on):
+    """Mark (on) or unmark the name nodes in AST x whose attribute is read
+    (the x of `x.attr`) with "%dotbase"."""
+    t = type(x)
+    if t == "dict":
+        b = x.get("x")
+        if _kind_is(x, "dot") and type(b) == "dict" and _kind_is(b, "name"):
+            if on:
+                b["%dotbase"] = True
+            elif "%dotbase" in b:
+                b.pop("%dotbase")
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _mark_dot_bases(v, on)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _mark_dot_bases(v, on)
+
+def _fields_expr(e, scopes, what, is_builtin, relation, errors):
+    uses = []
+    free_names(e, {}, uses)
+    _mark_dot_bases(e, True)
+    for u in uses:
+        n = u["id"]
+        found = None
+        for sc in scopes:
+            if n in sc:
+                found = sc[n]
+                break
+        if type(found) == "NoneType":
+            continue
+        target, is_block = found
+        if type(what.get(n)) != "NoneType" or is_builtin(n):
+            continue  # (it means that)
+        if _flag(u, "%dotbase") and relation and not is_block:
+            continue  # (f.attr: may be an implicit relation f)
+        x = {"kind": "name", "id": target[0], "pos": u["pos"]}
+        for f in target[1:]:
+            x = {"kind": "dot", "x": x, "name": f, "pos": u["pos"]}
+        u.clear()
+        u.update(x)
+    _mark_dot_bases(e, False)
+
+def read_fields(x, name, out, guarded = False):
+    """out[field] = True if every read of name.field in AST x is in the
+    left operand of a `??` (where a missing field just gives the default,
+    with contagious None), False if one isn't. (For an implicit relation:
+    the fields its members must have, and those they may lack.)"""
+    t = type(x)
+    if t == "dict":
+        if _kind_is(x, "dot") and _kind_is(x["x"], "name") and _is(x["x"]["id"], name):
+            out[x["name"]] = out.get(x["name"], True) and guarded
+        if _kind_is(x, "binop") and _is(x.get("op"), "??"):
+            read_fields(x["x"], name, out, True)
+            read_fields(x["y"], name, out, guarded)
+            return
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                read_fields(v, name, out, guarded)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            read_fields(v, name, out, guarded)
+
+def new_scope(kind, parent):
+    return scope(kind, parent)
+
+def bind(sc, name, is_param):
+    if type(sc["bindings"].get(name)) == "NoneType":
+        sc["bindings"][name] = {"cell": False, "param": is_param}
+
+def resolve_ref(sc, name):
+    crossed = []  # function scopes between the use and the binding
+    s = sc
+    for _ in range(100000):
+        if type(s) == "NoneType" or s["kind"] == "module":
+            break
+        b = s["bindings"].get(name)
+        if type(b) != "NoneType":
+            if crossed:
+                b["cell"] = True
+                for f in crossed:
+                    if type(f["free_index"].get(name)) == "NoneType":
+                        f["free_index"][name] = len(f["free"])
+                        f["free"].append(name)
+            return
+        if s["kind"] == "function":
+            crossed.append(s)
+        s = s["parent"]
+
+def resolve_module(stmts, filename, reassign = False, repl = False):
+    """reassign: the compiler's --globalreassign, starlark-go's
+    AllowGlobalReassign: the options GlobalReassign, While and
+    TopLevelControl. Without it (the default, as in starlark-go) a
+    top-level name may be bound only once, a top-level use of it refers to
+    the module's variable even before its binding (a run-time error if not
+    yet assigned), and there are no while loops and no if/for at top level. repl (the compiler's --repl, which
+    host/repl.mjs passes): `_`, the REPL's last value, may be rebound even
+    so."""
+    sc = new_scope("module", None)
+    sc["file"] = filename  # for errors (rerr)
+    sc["reassign"] = reassign
+    sc["repl"] = repl
+    # first binding of each top-level name: (kind, pos), kind "global" or
+    # "local" (a load), for "cannot reassign" (without reassign only)
+    sc["first"] = {}
+    # names bound by load statements (without reassign: a top-level use
+    # before the load fails, see walk_expr)
+    sc["loaded"] = {}
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                sc["loaded"][local] = True
+    # Top-level names bound so far, in source order. With GlobalReassign:
+    # a top-level use (outside functions and comprehensions) of a name not
+    # bound yet refers to the builtin of that name, or is "undefined"
+    # (codegen sees e["early"]).
+    sc["seen"] = {}
+    sc["order"] = []  # the same names, in order (for spelling hints)
+    walk_stmts(stmts, sc)
+
+def bind_top(sc, name, posn, kind):
+    """A top-level binding of name at posn (kind "global", or "local" for a
+    load): without GlobalReassign, an error if it is already bound (as
+    starlark-go's resolver: bind, and bindLocal for loads). sc: the
+    module's scope."""
+    if sc["kind"] != "module":
+        fail("resolve: a top-level binding in a " + sc["kind"] + " scope")
+    if sc["reassign"] or (sc["repl"] and name == "_"):
+        return
+    prev = sc["first"].get(name)
+    if kind == "local":
+        if type(prev) != "NoneType" and prev[0] == "local":
+            rerr(sc, posn, "cannot reassign top-level " + name)
+        if type(prev) == "NoneType":
+            sc["first"][name] = (kind, posn)
+        return
+    if type(prev) != "NoneType":
+        rerr(sc, posn, "cannot reassign " + prev[0] + " " + name + " declared at " +
+             sc["file"] + ":" + str(prev[1][0]) + ":" + str(prev[1][1]))
+    sc["first"][name] = (kind, posn)
+
+def check_control(sc, s, what):
+    """starlark-go's TopLevelControl (on with --globalreassign): if, for
+    and while only in functions."""
+    if not module_of(sc)["reassign"] and runs_at_top(sc):
+        rerr(sc, s["pos"], what + " not within a function")
+
+def module_of(sc):
+    """The module's scope, which scope sc is in."""
+    for _ in range(100000):
+        p = sc["parent"]
+        if type(p) == "NoneType":
+            break
+        sc = p
+    if sc["kind"] != "module":
+        fail("resolve: a scope with no module around it: " + sc["kind"])
+    return sc
+
+def runs_at_top(sc):
+    """Whether code in scope sc runs as part of the top level (the module
+    or a comprehension in it), not in a function."""
+    for _ in range(100000):
+        if sc["kind"] == "function":
+            return False
+        p = sc["parent"]
+        if type(p) == "NoneType":
+            return True
+        sc = p
+    return True
+
+def see(sc, name):
+    if not sc["seen"].get(name, False):
+        sc["seen"][name] = True
+        sc["order"].append(name)
+
+def rerr(sc, posn, msg):
+    """A static error at posn, as the compiler reports them."""
+    fail(module_of(sc)["file"] + ":" + str(posn[0]) + ":" + str(posn[1]) + ": " + msg)
+
+def check_call_args(sc, e):
+    """The order of a call's arguments, as starlark-go's resolver: positional,
+    then named (each name once), then *args, then **kwargs."""
+    seen_varargs = False
+    seen_kwargs = False
+    seen = {}
+    for a in e["args"]:
+        if a["star"] == "**":
+            if seen_kwargs:
+                rerr(sc, a["pos"], "multiple **kwargs not allowed")
+            seen_kwargs = True
+        elif a["star"] == "*":
+            if seen_kwargs:
+                rerr(sc, a["pos"], "*args may not follow **kwargs")
+            elif seen_varargs:
+                rerr(sc, a["pos"], "multiple *args not allowed")
+            seen_varargs = True
+        elif type(a["name"]) != "NoneType":
+            if seen_kwargs:
+                rerr(sc, a["pos"], "keyword argument may not follow **kwargs")
+            elif seen_varargs:
+                rerr(sc, a["pos"], "keyword argument may not follow *args")
+            if seen.get(a["name"], False):
+                rerr(sc, a["pos"], "keyword argument \"" + a["name"] + "\" is repeated")
+            seen[a["name"]] = True
+        elif seen_varargs:
+            rerr(sc, a["pos"], "positional argument may not follow *args")
+        elif seen_kwargs:
+            rerr(sc, a["pos"], "positional argument may not follow **kwargs")
+        elif seen:
+            rerr(sc, a["pos"], "positional argument may not follow named")
+
+def walk_stmts(stmts, sc):
+    for s in stmts:
+        walk_stmt(s, sc)
+
+def walk_stmt(s, sc):
+    k = s["kind"]
+    if k == "def":
+        if sc["kind"] == "module":
+            bind_top(sc, s["name"], s.get("namepos", s["pos"]), "global")
+            see(sc, s["name"])
+        fs = walk_function(sc, s["params"])
+        bound = {}
+        collect_bindings(s["body"], bound)
+        for name in bound:
+            bind(fs, name, False)
+        walk_stmts(s["body"], fs)
+        s["scope"] = fs
+    elif k == "load":
+        if sc["kind"] == "module":
+            for i, (local, _) in enumerate(s["names"]):
+                bind_top(sc, local, s["localpos"][i], "local")
+                see(sc, local)
+    elif k == "assign":
+        walk_expr(s["rhs"], sc)
+        check_target(sc, s["lhs"], s["op"] != "=")
+        walk_target(s["lhs"], sc)
+    elif k == "expr":
+        walk_expr(s["x"], sc)
+    elif k == "if":
+        check_control(sc, s, "if statement")
+        walk_expr(s["test"], sc)
+        walk_stmts(s["body"], sc)
+        walk_stmts(s["else_"], sc)
+    elif k == "for":
+        check_control(sc, s, "for loop")
+        walk_expr(s["iter"], sc)
+        check_target(sc, s["target"], False)
+        walk_target(s["target"], sc)
+        walk_stmts(s["body"], sc)
+    elif k == "while":
+        if not module_of(sc)["reassign"]:
+            rerr(sc, s["pos"], "this Starlark dialect does not support while loops")
+        check_control(sc, s, "while loop")
+        walk_expr(s["test"], sc)
+        walk_stmts(s["body"], sc)
+    elif k == "return":
+        if type(s["value"]) != "NoneType":
+            walk_expr(s["value"], sc)
+
+# starlark-go's names for expressions that can't be assigned to
+# ("can't assign to callexpr"): its syntax node types, lowercased.
+NODE_TYPES = {
+    "int": "literal",
+    "float": "literal",
+    "string": "literal",
+    "bytes": "literal",
+    "binop": "binaryexpr",
+    "unop": "unaryexpr",
+    "call": "callexpr",
+    "cond": "condexpr",
+    "dict": "dictexpr",
+    "comp": "comprehension",
+    "lambda": "lambdaexpr",
+    "slice": "sliceexpr",
+}
+
+def start_of(e):
+    """Where an expression starts (syntax.Start): its leftmost token."""
+    for _ in range(100000):
+        k = e["kind"]
+        if k == "binop" or k == "index" or k == "slice" or k == "dot":
+            e = e["x"]
+        elif k == "call":
+            e = e["fn"]
+        elif k == "cond":
+            e = e["then"]
+        elif k == "tuple" and e["elems"] and not e.get("paren", False):
+            e = e["elems"][0]
+        else:
+            return e["pos"]
+    return e["pos"]
+
+def check_target(sc, t, augmented):
+    """An assignment target, as starlark-go's resolver checks it."""
+    k = t["kind"]
+    if k == "name" or k == "index" or k == "dot":
+        return
+    if k == "tuple" or k == "list":
+        if augmented:
+            # a parenthesized tuple starts at its first element (the
+            # parentheses are a separate node in starlark-go)
+            p = start_of(t["elems"][0]) if k == "tuple" and t["elems"] else t["pos"]
+            rerr(sc, p, "can't use " + k + " expression in augmented assignment")
+        for e in t["elems"]:
+            check_target(sc, e, augmented)
+        return
+    rerr(sc, start_of(t), "can't assign to " + NODE_TYPES.get(k, k))
+
+def check_params(sc, params):
+    """A parameter list, as starlark-go's resolver checks it (messages and
+    positions: a name, a default's "=", a "*")."""
+    seen = {}
+    seen_optional = False
+    star = None  # the * or *args parameter
+    starstar = None  # the name of **kwargs
+    kwonly = 0
+    for p in params:
+        if p["star"] == "*":
+            if type(starstar) != "NoneType":
+                rerr(sc, p["pos"], "* parameter may not follow **" + starstar)
+            elif type(star) != "NoneType":
+                rerr(sc, p["pos"], "multiple * parameters not allowed")
+            else:
+                star = p
+        elif p["star"] == "**":
+            if type(starstar) != "NoneType":
+                rerr(sc, p["pos"], "multiple ** parameters not allowed")
+            starstar = p["name"]
+        elif type(p["default"]) != "NoneType":
+            if type(starstar) != "NoneType":
+                rerr(sc, p["eqpos"], "optional parameter may not follow **" + starstar)
+            elif type(star) != "NoneType":
+                kwonly += 1
+            if seen.get(p["name"], False):
+                rerr(sc, p["eqpos"], "duplicate parameter: " + p["name"])
+            seen[p["name"]] = True
+            seen_optional = True
+        else:
+            if type(starstar) != "NoneType":
+                rerr(sc, p["pos"], "required parameter may not follow **" + starstar)
+            elif type(star) != "NoneType":
+                kwonly += 1
+            elif seen_optional:
+                rerr(sc, p["pos"], "required parameter may not follow optional")
+            if seen.get(p["name"], False):
+                rerr(sc, p["pos"], "duplicate parameter: " + p["name"])
+            seen[p["name"]] = True
+    # *args and **kwargs are bound last (starlark-go's order of checks)
+    if type(star) != "NoneType":
+        if type(star["name"]) != "NoneType":
+            if seen.get(star["name"], False):
+                rerr(sc, star["namepos"], "duplicate parameter: " + star["name"])
+            seen[star["name"]] = True
+        elif kwonly == 0:
+            rerr(sc, star["pos"], "bare * must be followed by keyword-only parameters")
+    if type(starstar) != "NoneType":
+        for p in params:
+            if p["star"] == "**":
+                if seen.get(starstar, False):
+                    rerr(sc, p["namepos"], "duplicate parameter: " + starstar)
+                seen[starstar] = True
+
+def walk_target(t, sc):
+    k = t["kind"]
+    if k == "name":
+        if sc["kind"] == "module":
+            bind_top(sc, t["id"], t["pos"], "global")
+            see(sc, t["id"])
+        resolve_ref(sc, t["id"])
+    elif k == "tuple" or k == "list":
+        for e in t["elems"]:
+            walk_target(e, sc)
+    elif k == "index":
+        walk_expr(t["x"], sc)
+        walk_expr(t["i"], sc)
+    elif k == "dot":
+        walk_expr(t["x"], sc)
+
+def walk_function(sc, params):
+    """The scope of a def or a lambda with these params, in scope sc, with
+    the params bound (the caller binds and walks the body)."""
+    for p in params:
+        if type(p["default"]) != "NoneType":
+            walk_expr(p["default"], sc)  # defaults evaluate in the enclosing scope
+    fs = new_scope("function", sc)
+    check_params(fs, params)
+    for p in params:
+        if type(p["name"]) != "NoneType":
+            bind(fs, p["name"], True)
+    return fs
+
+def _expr(x):
+    """x, an expression (a dict comprehension's key or value), never None
+    (parse_dict: the parser fails first)."""
+    if type(x) == "NoneType":
+        fail("resolve: a missing expression")
+    return x
+
+def walk_expr(e, sc):
+    k = e["kind"]
+    if k == "name":
+        if sc["kind"] == "module" and sc["reassign"] and not sc["seen"].get(e["id"], False):
+            e["early"] = sc["order"][:]  # the names a hint may suggest
+        elif not module_of(sc)["reassign"] and runs_at_top(sc) and module_of(sc)["loaded"].get(e["id"], False) and \
+             type(module_of(sc)["first"].get(e["id"])) == "NoneType":
+            # a top-level use of a loaded name before its load statement: as
+            # starlark-go, "local variable x referenced before assignment"
+            # (a load binds in the file block); codegen sees e["preload"]
+            e["preload"] = True
+        resolve_ref(sc, e["id"])
+    elif k == "list" or k == "tuple":
+        for x in e["elems"]:
+            walk_expr(x, sc)
+    elif k == "dict":
+        for key, val in e["entries"]:
+            walk_expr(key, sc)
+            walk_expr(val, sc)
+    elif k == "binop":
+        walk_expr(e["x"], sc)
+        walk_expr(e["y"], sc)
+    elif k == "unop":
+        walk_expr(e["x"], sc)
+    elif k == "cond":
+        walk_expr(e["test"], sc)
+        walk_expr(e["then"], sc)
+        walk_expr(e["else_"], sc)
+    elif k == "call":
+        walk_expr(e["fn"], sc)
+        check_call_args(sc, e)
+        for a in e["args"]:
+            walk_expr(a["value"], sc)
+    elif k == "index":
+        walk_expr(e["x"], sc)
+        walk_expr(e["i"], sc)
+    elif k == "slice":
+        walk_expr(e["x"], sc)
+        for part in [e["lo"], e["hi"], e["step"]]:
+            if type(part) != "NoneType":
+                walk_expr(part, sc)
+    elif k == "dot":
+        walk_expr(e["x"], sc)
+    elif k == "lambda":
+        fs = walk_function(sc, e["params"])
+        walk_expr(e["body"], fs)
+        e["scope"] = fs
+    elif k == "comp":
+        cs = new_scope("comprehension", sc)
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                names = []
+                target_names(c["target"], names)
+                for n in names:
+                    bind(cs, n, False)
+        first = True
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                # the first iterable is evaluated in the enclosing scope
+                walk_expr(c["iter"], sc if first else cs)
+                check_target(cs, c["target"], False)
+                walk_target(c["target"], cs)
+                first = False
+            else:
+                walk_expr(c["test"], cs)
+        if e["comp"] == "dict":
+            key, value = e["body"]
+            walk_expr(_expr(key), cs)
+            walk_expr(_expr(value), cs)
+        else:
+            walk_expr(e["body"], cs)
+        e["scope"] = cs

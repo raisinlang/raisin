@@ -1,0 +1,56 @@
+# With contagious None, in a program without reactive variables: a test
+# of a value's type (type(x) == "string", in a tuple of names, by way of
+# a variable assigned type(x)) tells that it isn't None, and which type
+# it is; an assignment of a value that isn't None makes a variable of
+# unknown type not None; `k in d` looks at k, not at d's values; and an
+# operation that fails on values of the right types fails, as in
+# Starlark, rather than give None (that is a reactive program's:
+# fallible.ray).
+def esc(v):
+    s = str(v) if type(v) != "string" else v
+    return s.replace("&", "&amp;")
+
+def size(v):
+    if type(v) == "list" or type(v) == "dict":
+        return len(v)
+    return 0
+
+def number(v):
+    if type(v) in ("int", "float"):
+        return v + 1
+    return 0
+
+def kind(v):
+    t = type(v)
+    if t == "NoneType":
+        return "none"
+    if t == "string":
+        return v.upper()
+    return t
+
+def pair(a, b):
+    ta, tb = type(a), type(b)
+    if ta == "list" and tb == "list":
+        return len(a) + len(b)
+    return 0
+
+def quote(s):
+    s = str(s) if type(s) != "string" else s
+    return [b for b in s.elem_ords()]
+
+def has(d, k):
+    return k in d
+
+cells = {"a": None, "b": 1}
+found = "a" in cells
+
+def first(xs):
+    return xs[0]
+
+def code(n):
+    return chr(n)
+
+def depth(t):
+    return 1 + depth(t[1:]) if t else 0
+
+head = first([1, 2])

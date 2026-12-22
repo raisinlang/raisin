@@ -1,0 +1,2 @@
+load("modules/proto_mod.ray", "M")
+M.i32 = 2

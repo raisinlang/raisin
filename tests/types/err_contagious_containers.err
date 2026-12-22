@@ -1,13 +1,13 @@
-tests/types/err_contagious_containers.rey:6:10: error: type mismatch: expected int, got int | None: the value may be None
+tests/types/err_contagious_containers.ray:6:10: error: type mismatch: expected int, got int | None: the value may be None
     6 | s.update([e.get(1)])
       |          ^
-tests/types/err_contagious_containers.rey:6:2: note: int is expected because of this (.update is used here)
+tests/types/err_contagious_containers.ray:6:2: note: int is expected because of this (.update is used here)
     6 | s.update([e.get(1)])
       |  ^
-tests/types/err_contagious_containers.rey:7:13: error: type mismatch: expected int, got str
+tests/types/err_contagious_containers.ray:7:13: error: type mismatch: expected int, got str
     7 | t = s.union(["a"])
       |             ^
-tests/types/err_contagious_containers.rey:7:6: note: int is expected because of this (.union is used here)
+tests/types/err_contagious_containers.ray:7:6: note: int is expected because of this (.union is used here)
     7 | t = s.union(["a"])
       |      ^
-2 type errors in tests/types/err_contagious_containers.rey
+2 type errors in tests/types/err_contagious_containers.ray

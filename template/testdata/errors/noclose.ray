@@ -1,0 +1,3 @@
+# error: needs a closing </div>
+load("../../template.ray", "render_string")
+render_string("<div $if=\"x\"/>", {}, {"a.html": "$include b.html", "b.html": "$include a.html", "bad.html": "x\n$nope"})

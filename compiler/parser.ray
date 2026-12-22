@@ -1,0 +1,1099 @@
+# parser.ray — tokens to AST.
+#
+# AST nodes are dicts with "kind" and "pos" (line, col).
+#
+# Expressions:
+#   name {id}  int {val}  string {val}
+#   list {elems}  tuple {elems}  dict {entries: [(k, v)]}
+#   paren: True on any parenthesized expression (as `(x)`)
+#   binop {op, x, y}        op: "??" "or" "and" "==" "!=" "<" ">" "<=" ">=" "in" "is" "is not" (y: None)
+#                               "not in" "|" "^" "&" "<<" ">>" "+" "-" "*"
+#                               "/" "//" "%"
+#   unop {op, x}            op: "-" "+" "~" "not"
+#   cond {test, then, else_}
+#   call {fn, args}         args: list of {name (or None), star ("", "*", "**"), value}
+#   index {x, i}   slice {x, lo, hi, step}  (missing parts are None)
+#   dot {x, name}
+#   comp {comp: "list"|"dict", body (expr, or (k, v) for dicts), clauses}
+#                           clauses: {kind: "for", target, iter} | {kind: "if", test}
+#   lambda {params, body}
+#
+# Statements:
+#   def {name, namepos, params, body}   params: list of {name, default (or None), star,
+#                              pos, eqpos (a default's "=")}
+#   if {test, body, else_}     (elif becomes a nested if in else_)
+#   for {target, iter, body}   while {test, body}
+#   return {value}  break  continue  pass
+#   assign {op, lhs, rhs}      op: "=" "+=" "-=" ...
+#   expr {x}   load {module, names, namepos, localpos}
+#   reactive {name, colon, value}   `name : value` (extension: reactive
+#                              variables, compiler/ext/reactive.ray); a
+#                              struct block (`name :` then indented
+#                              `field : value` lines) gives a value
+#                              struct(field = value, ...), and
+#                              implicit_id: True if no field is id
+#                              (the key);
+#                              relation: True for `a name:` / `an name:`;
+#                              on: the triggers ({id, pos}) of
+#                              `name on t1, t2: ...` or `a name on t1, t2:`;
+#                              cond (and ifpos): the condition of
+#                              `a name if cond:` / `a name on t if cond:`;
+#                              a field written `id f: value` has
+#                              idfield: True (an id field);
+#                              A struct block's field may be named `del`
+#                              (a reserved word elsewhere), and so may a
+#                              keyword argument (`struct(del = ...)`). A
+#                              relation with triggers may be defined by a
+#                              call, `a name on t: component(args)` (value:
+#                              the call), and cond: the expression of
+#                              `a name [on t] if cond:` (ifpos: the if's
+#                              position).
+#                              In a struct block, a field `f on t1, t2: v`
+#                              has on: its triggers (as {id, pos});
+#                              a field template `*f: v` (or `*f in a, b: v`)
+#                              is an arg named "*f" with template: {var,
+#                              varpos, fields, fieldpos} (expanded by
+#                              compiler/ext/field_template.ray);
+#                              spread: the position of the "*" of
+#                              `name : *expr` (a split)
+
+# A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
+# grammar, error messages and positions. Assignment targets and parameter
+# lists are checked by resolve.ray, as starlark-go's resolver does.
+
+load("lexer.ray", "lex")
+
+# Binary operator precedence levels, as starlark-go's preclevels, each one
+# higher to make room for "??" (3 is unary "not").
+PREC = {
+    "??": 0,  # an extension (EXTENSIONS.md): below every other operator
+    "or": 1,
+    "and": 2,
+    "==": 4,
+    "!=": 4,
+    "<": 4,
+    ">": 4,
+    "<=": 4,
+    ">=": 4,
+    "in": 4,
+    "not in": 4,
+    "is": 4,  # an extension: x is None, x is not None (EXTENSIONS.md)
+    "is not": 4,  # (the operator `is not` becomes, after the is: parse_binop_expr)
+    "|": 5,
+    "^": 6,
+    "&": 7,
+    "<<": 8,
+    ">>": 8,
+    "-": 9,
+    "+": 9,
+    "*": 10,
+    "%": 10,
+    "/": 10,
+    "//": 10,
+}
+NUM_PREC = 11
+
+AUG_OPS = {
+    "=": True,
+    "+=": True,
+    "-=": True,
+    "*=": True,
+    "//=": True,
+    "/=": True,
+    "%=": True,
+    "&=": True,
+    "|=": True,
+    "^=": True,
+    "<<=": True,
+    ">>=": True,
+}
+
+# How starlark-go's errors name a token (Token.GoString): punctuation is
+# quoted, keywords are bare, and a bytes literal has no name at all.
+TOKEN_NAMES = {
+    "name": "identifier",
+    "int": "int literal",
+    "float": "float literal",
+    "string": "string literal",
+    "bytes": "",
+    "newline": "newline",
+    "indent": "indent",
+    "dedent": "outdent",
+    "eof": "end of file",
+}
+
+def token_name(kind):
+    n = TOKEN_NAMES.get(kind)
+    if type(n) != "NoneType":
+        return n
+    if kind[0] >= "a" and kind[0] <= "z":
+        return kind  # a keyword (or "not in")
+    return "'" + kind + "'"
+
+# Tokens that end a comma-separated list of expressions (terminatesExprList).
+EXPR_LIST_END = {"eof": True, "newline": True, "=": True, "}": True, "]": True, ")": True, ";": True}
+
+# ---------------------------------------------------------------- token stream
+
+def peek(p):
+    return p["toks"][p["i"]]
+
+def tok(p):
+    return p["toks"][p["i"]]["kind"]
+
+def advance(p):
+    """Consume the lookahead token; returns it."""
+    t = p["toks"][p["i"]]
+    if t["kind"] != "eof":
+        p["i"] += 1
+    return t
+
+def fail_at(p, line, col, msg):
+    fail(p["file"] + ":" + str(line) + ":" + str(col) + ": " + msg)
+
+def error_here(p, msg):
+    """An error where starlark-go's scanner stands: just after the
+    lookahead token (p.in.pos)."""
+    t = peek(p)
+    fail_at(p, t["eline"], t["ecol"], msg)
+
+def error_at(p, t, msg):
+    """An error at the start of token t."""
+    fail_at(p, t["line"], t["col"], msg)
+
+def consume(p, kind):
+    if tok(p) != kind:
+        error_here(p, "got " + token_name(tok(p)) + ", want " + token_name(kind))
+    return advance(p)
+
+def text(t):
+    """The text of token t, a name's or a string's: a str (the checker
+    can't tell it from what other kinds of token hold: an int's value, a
+    None)."""
+    v = t["val"]
+    return v if type(v) == "string" else ""
+
+def pos(t):
+    return (t["line"], t["col"])
+
+def node(kind, t):
+    return {"kind": kind, "pos": pos(t)}
+
+# ---------------------------------------------------------------- statements
+
+def parse_file(src, filename):
+    p = {"toks": lex(src, filename), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False}
+    stmts = []
+    for _ in range(len(p["toks"]) + 1):
+        if tok(p) == "eof":
+            break
+        if tok(p) == "newline":
+            advance(p)
+            continue
+        parse_stmt(p, stmts)
+    return stmts
+
+def parse_stmt(p, out):
+    k = tok(p)
+    if k == "def":
+        out.append(parse_def(p))
+    elif k == "return" and starts_struct_block(p):
+        # `return:` + a struct block, in a component: its fields are the
+        # component's definitions, and what it returns (extension:
+        # reactive variables; compiler/ext/component.ray)
+        t = advance(p)
+        n = node("return", t)
+        n["value"] = parse_struct_block(p, t, relation = True)
+        n["block_return"] = True
+        out.append(n)
+    elif k == "return" and _starts_return_on(p):
+        # `return on t1, t2:` + a struct block: the same, each field
+        # computed when the instance is made, then when a trigger fires
+        t = advance(p)
+        advance(p)  # on
+        n = node("return", t)
+        n["on"] = _parse_triggers(p)
+        if not (tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline"):
+            error_here(p, "`return on t:` is followed by a struct block: one `field: value` per line")
+        n["value"] = parse_struct_block(p, t)
+        n["block_return"] = True
+        out.append(n)
+    elif k == "if":
+        out.append(parse_if(p))
+    elif k == "for":
+        t = advance(p)
+        n = node("for", t)
+        n["target"] = parse_for_loop_vars(p)
+        consume(p, "in")
+        n["iter"] = parse_expr(p, False)
+        consume(p, ":")
+        n["body"] = parse_suite(p)
+        out.append(n)
+    elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
+        # `a name :` / `an name :` + a struct block: a relation, a reactive
+        # list of structs (extension: reactive variables); or
+        # `a name on t1, t2 :`, its triggers (`a name if cond:`, `a name on
+        # t if cond:`, which events update it)
+        if p["toks"][p["i"] + 2]["kind"] not in ("name", "if") and not starts_struct_block(p, 1):
+            error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
+                          ") must be defined by a struct block")
+        article = text(advance(p))
+        out.append(parse_struct_def(p, True, article))
+    elif k == "name" and starts_on_def(p):
+        out.append(parse_on_def(p))
+    elif k == "name" and starts_guarded_def(p):
+        out.append(parse_guarded_def(p))
+    elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
+        error_at(p, p["toks"][p["i"] + 1], "an instance that exists for a while is a member of a relation of instances: " +
+                     "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
+    elif k == "name" and starts_struct_block(p):
+        out.append(parse_struct_def(p, False))
+    elif k == "while":
+        t = advance(p)
+        n = node("while", t)
+        n["test"] = parse_test(p)
+        consume(p, ":")
+        n["body"] = parse_suite(p)
+        out.append(n)
+    else:
+        parse_simple_stmt(p, out, True)
+
+def parse_struct_def(p, relation, article = None):
+    """`name :` + newline + indented `field : value` lines: sugar for
+    `name : struct(field = value, ...)` (extension: reactive variables).
+    relation: it was preceded by `a` or `an` (article), and may have
+    triggers, `a name on t1, t2 :`, and a condition, `a name if cond:` or
+    `a name on t1 if cond:` (which events update it)."""
+    t = advance(p)
+    n = node("reactive", t)
+    n["name"] = text(t)
+    if relation and tok(p) == "name" and peek(p)["val"] == "on":
+        advance(p)
+        n["on"] = _parse_triggers(p)
+    if relation and tok(p) == "if":
+        n["ifpos"] = pos(advance(p))
+        n["cond"] = parse_test(p)
+        if tok(p) == ",":
+            error_here(p, "a relation's condition (if) is a single expression: join conditions with `and`")
+        if tok(p) == "name" and peek(p)["val"] == "on":
+            error_here(p, "a relation's triggers (on) come before its condition: `a name on t if cond:`")
+    if relation and tok(p) == "name" and peek(p)["val"] == "when":
+        error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
+    n["colon"] = pos(peek(p))
+    if relation and not starts_struct_block(p, -1):
+        # `a name [on t] [if c]: component(args)`: a relation of instances
+        # (compiler/ext/component.ray)
+        consume(p, ":")
+        n["value"] = parse_expr(p, False)
+        if tok(p) != "eof":
+            consume(p, "newline")
+        n["relation"] = True
+        n["implicit_id"] = True
+        return n
+    v = parse_struct_block(p, t, relation, True)
+    n["value"] = v
+    # without an explicit key field id, the extension adds one: the
+    # previous value's + 1, or for relations the triggering change's key
+    # (compiler/ext/reactive.ray)
+    n["implicit_id"] = _no_id(v)
+    if relation:
+        n["relation"] = True
+    return n
+
+def starts_relation(p):
+    """At `a name :`, `an name :`, `a name on`, `a name when` (or with
+    `an`; the article already checked)?"""
+    i = p["i"]
+    toks = p["toks"]
+    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
+            (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
+
+def _starts_return_on(p):
+    """At `return on name` (a component's block of definitions with
+    triggers)?"""
+    i = p["i"]
+    toks = p["toks"]
+    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
+            toks[i + 2]["kind"] == "name")
+
+def starts_on_def(p):
+    """At `name on name` (a reactive definition with triggers)?"""
+    i = p["i"]
+    toks = p["toks"]
+    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
+            toks[i + 2]["kind"] == "name")
+
+def parse_on_def(p):
+    """`name on t1, t2, ... : expr`, or `name on t1, ... :` + a struct
+    block: a reactive definition recomputed only when a trigger changes
+    (extension: reactive variables; see compiler/ext/reactive.ray)."""
+    t = advance(p)
+    advance(p)  # on
+    triggers = []
+    for _ in range(len(p["toks"])):
+        nt = parse_ident(p)
+        triggers.append({"id": text(nt), "pos": pos(nt)})
+        if tok(p) != ",":
+            break
+        advance(p)
+    n = node("reactive", t)
+    n["name"] = text(t)
+    n["on"] = triggers
+    if tok(p) == "if":
+        _parse_header_cond(p, n)
+    n["colon"] = pos(peek(p))
+    if tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
+        v = parse_struct_block(p, t, top = True)
+        n["value"] = v
+        n["implicit_id"] = _no_id(v)
+        return n
+    consume(p, ":")
+    _parse_spread(p, n)
+    if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
+        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
+    p["reactive_def"] = n["name"]
+    n["value"] = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return n
+
+def _parse_header_cond(p, n):
+    """`if cond` in the header of reactive definition n, after its name or
+    its triggers: an update in which cond doesn't hold leaves it as it is
+    (extension: reactive variables). Sets n["cond"] and n["ifpos"]."""
+    n["ifpos"] = pos(advance(p))
+    n["cond"] = parse_test(p)
+    if tok(p) == ",":
+        error_here(p, "a reactive definition's condition (if) is a single expression: join conditions with `and`")
+    if tok(p) == "name" and peek(p)["val"] == "on":
+        error_here(p, "a reactive definition's triggers (on) come before its condition: `" + n["name"] + " on t if cond:`")
+    if tok(p) != ":":
+        error_here(p, "got " + token_name(tok(p)) + ", want ':' after the condition of " + n["name"])
+
+def starts_guarded_def(p):
+    """At `name if cond:` (a lone reactive definition with a condition): a
+    `:` at the top level of the line, after the `if` (one that isn't a
+    lambda's)?"""
+    i = p["i"]
+    toks = p["toks"]
+    if i + 2 >= len(toks) or toks[i + 1]["kind"] != "if":
+        return False
+    depth = 0
+    lambdas = 0
+    for j in range(i + 2, len(toks)):
+        k = toks[j]["kind"]
+        if k in ("(", "[", "{"):
+            depth += 1
+        elif k in (")", "]", "}"):
+            depth -= 1
+        elif depth == 0 and k in ("newline", "eof", ";"):
+            return False
+        elif depth == 0 and k == "lambda":
+            lambdas += 1
+        elif depth == 0 and k == ":":
+            if lambdas == 0:
+                return True
+            lambdas -= 1
+    return False
+
+def parse_guarded_def(p):
+    """`name if cond: expr`, or `name if cond:` + a struct block: a lone
+    reactive definition that an update changes only where cond holds
+    (extension: reactive variables; see compiler/ext/reactive.ray)."""
+    t = advance(p)
+    n = node("reactive", t)
+    name = text(t)
+    n["name"] = name
+    _parse_header_cond(p, n)
+    n["colon"] = pos(peek(p))
+    if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
+        v = parse_struct_block(p, t, top = True)
+        n["value"] = v
+        n["implicit_id"] = _no_id(v)
+        return n
+    consume(p, ":")
+    _parse_spread(p, n)
+    if type(n.get("spread")) != "NoneType":
+        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + name + " : *list) has no condition: filter the list instead")
+    p["reactive_def"] = name
+    n["value"] = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return n
+
+def _no_id(block):
+    """Has a struct block (the call parse_struct_block makes) no field id?
+    (Its kind is tested: parse_struct_block is still being inferred where
+    this is called, in the parser's recursion, so its kind isn't known.)"""
+    if block["kind"] == "call":
+        for a in block["args"]:
+            if _named(a["name"], "id"):
+                return False
+    return True
+
+def _named(name, want):
+    """Is an argument's name, None for a positional one, want?"""
+    return type(name) != "NoneType" and name == want
+
+def _parse_spread(p, n):
+    """`name : *expr` (or `name on t: *expr`): a split, each element of
+    the list expr an event of name in an update of its own (extension:
+    reactive variables). Sets n["spread"], the "*"'s position."""
+    if tok(p) == "*":
+        n["spread"] = pos(advance(p))
+
+def _parse_triggers(p):
+    """`t1, t2, ...` after `on`: [{id, pos}]."""
+    triggers = []
+    for _ in range(len(p["toks"])):
+        nt = parse_ident(p)
+        triggers.append({"id": text(nt), "pos": pos(nt)})
+        if tok(p) != ",":
+            break
+        advance(p)
+    return triggers
+
+def starts_struct_block(p, k = 0):
+    """At `name : NEWLINE INDENT` (k tokens ahead)?"""
+    i = p["i"] + k
+    toks = p["toks"]
+    return (i + 3 < len(toks) and toks[i + 1]["kind"] == ":" and
+            toks[i + 2]["kind"] == "newline" and toks[i + 3]["kind"] == "indent")
+
+def parse_struct_block(p, t, relation = False, top = False):
+    """The block after `name` (t) in a struct block, from its ":": one
+    `field : value` per line (a value may itself be a struct block), up
+    to the dedent. Returns the call struct(field = value, ...).
+    relation: a relation's block, whose fields may be id fields,
+    `id f: value` (each member's value of f differs from the others')."""
+    colon = consume(p, ":")
+    consume(p, "newline")
+    consume(p, "indent")
+    args = []
+    for _ in range(len(p["toks"])):
+        if tok(p) == "dedent" or tok(p) == "eof":
+            break
+        if tok(p) == "*":
+            args.append(_parse_field_template(p))
+            continue
+        ft = peek(p)
+        if ft["kind"] == "del":
+            # `del: cond`: in a relation's block, whether to delete the
+            # member (extension: reactive variables)
+            ft = dict(ft, kind = "name", val = "del")
+            p["toks"][p["i"]] = ft
+        if ft["kind"] != "name":
+            error_here(p, "got " + token_name(ft["kind"]) + ", want field name")
+        idfield = False
+        if ft["val"] == "id" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] in ("name", "del") and p["toks"][p["i"] + 2]["kind"] == ":":
+            # `id f: value`: an id field (extension: reactive variables)
+            if not relation and not (top and p["toks"][p["i"] + 1]["val"] == "id"):
+                error_here(p, "only a relation's block has id fields (id f: value): each member's value of f differs from the others'")
+            advance(p)
+            ft = peek(p)
+            if ft["kind"] != "name" or ft["val"] in ("del", "new"):
+                error_here(p, "got " + (token_name(ft["kind"]) if ft["kind"] != "name" else ft["val"]) + ", want the name of an id field (id f: value)")
+            if starts_struct_block(p):
+                error_here(p, "an id field (id " + ft["val"] + ": value) can't be a nested block")
+            idfield = True
+        triggers = None
+        if starts_struct_block(p):
+            advance(p)
+            value = parse_struct_block(p, ft)
+        else:
+            advance(p)
+            if tok(p) == "name" and peek(p)["val"] == "on":
+                # `field on t1, t2: value`: recomputed only when a trigger
+                # changes (a relation per a source's field)
+                advance(p)
+                triggers = []
+                for _ in range(len(p["toks"])):
+                    nt = parse_ident(p)
+                    triggers.append({"id": text(nt), "pos": pos(nt)})
+                    if tok(p) != ",":
+                        break
+                    advance(p)
+            consume(p, ":")
+            p["reactive_field"] = True
+            value = parse_expr(p, False)
+            if tok(p) != "eof":
+                consume(p, "newline")
+        arg = {"name": text(ft), "star": "", "value": value, "pos": pos(ft)}
+        if type(triggers) != "NoneType":
+            arg["on"] = triggers
+        if idfield:
+            arg["idfield"] = True
+        args.append(arg)
+    consume(p, "dedent")
+    fn = node("name", t)
+    fn["id"] = "struct"
+    n = node("call", t)
+    n["lparen"] = pos(colon)
+    n["fn"] = fn
+    n["args"] = args
+    n["block"] = True  # written as a struct block
+    return n
+
+def _parse_field_template(p):
+    """`*f: value` or `*f in a, b: value` in a struct block: a field
+    template, one field per name, f standing for it (expanded by
+    compiler/ext/field_template.ray). Its arg has name "*f" and
+    template: {var, varpos, fields (the names listed, or None),
+    fieldpos}."""
+    star = advance(p)
+    vt = parse_ident(p)
+    fields = None
+    fieldpos = []
+    if tok(p) == "in":
+        advance(p)
+        fields = []
+        for _ in range(len(p["toks"])):
+            nt = parse_ident(p)
+            fields.append(text(nt))
+            fieldpos.append(pos(nt))
+            if tok(p) != ",":
+                break
+            advance(p)
+    if tok(p) != ":":
+        error_here(p, "got " + token_name(tok(p)) + ", want ':' (a field template is `*f: value` or `*f in a, b: value`)")
+    consume(p, ":")
+    p["reactive_field"] = True
+    value = parse_expr(p, False)
+    if tok(p) != "eof":
+        consume(p, "newline")
+    return {"name": "*" + text(vt), "star": "", "value": value, "pos": pos(star),
+            "template": {"var": text(vt), "varpos": pos(vt), "fields": fields, "fieldpos": fieldpos}}
+
+def parse_def(p):
+    t = advance(p)
+    n = node("def", t)
+    nt = parse_ident(p)
+    n["name"] = text(nt)
+    n["namepos"] = pos(nt)
+    consume(p, "(")
+    n["params"] = parse_params(p)
+    consume(p, ")")
+    consume(p, ":")
+    n["body"] = parse_suite(p)
+    return n
+
+def parse_params(p):
+    params = []
+    for _ in range(len(p["toks"])):
+        k = tok(p)
+        if k == ")" or k == ":" or k == "eof":
+            break
+        if params:
+            consume(p, ",")
+        if tok(p) == ")":
+            break
+        t = peek(p)
+        if t["kind"] == "*" or t["kind"] == "**":
+            advance(p)
+            name = None
+            namepos = None
+            if t["kind"] == "**" or tok(p) == "name":
+                nt = parse_ident(p)
+                name = text(nt)
+                namepos = pos(nt)
+            star = "*" if t["kind"] == "*" else "**"  # (the token's kind, a str)
+            params.append({"name": name, "default": None, "star": star, "pos": pos(t), "namepos": namepos})
+            continue
+        name = text(parse_ident(p))
+        if tok(p) == "=":
+            eq = advance(p)
+            params.append({"name": name, "default": parse_test(p), "star": "", "pos": pos(t), "eqpos": pos(eq)})
+            continue
+        params.append({"name": name, "default": None, "star": "", "pos": pos(t)})
+    return params
+
+def parse_if(p):
+    t = advance(p)  # "if" or "elif"
+    n = node("if", t)
+    n["test"] = parse_test(p)
+    consume(p, ":")
+    n["body"] = parse_suite(p)
+    n["else_"] = []
+    if tok(p) == "elif":
+        n["else_"] = [parse_if(p)]
+    elif tok(p) == "else":
+        advance(p)
+        consume(p, ":")
+        n["else_"] = parse_suite(p)
+    return n
+
+def parse_suite(p):
+    body = []
+    if tok(p) == "newline":
+        advance(p)
+        consume(p, "indent")
+        for _ in range(len(p["toks"])):
+            if tok(p) == "dedent" or tok(p) == "eof":
+                break
+            parse_stmt(p, body)
+        consume(p, "dedent")
+        return body
+    parse_simple_stmt(p, body, True)
+    return body
+
+def parse_for_loop_vars(p):
+    """for x, y in ...: primary expressions separated by commas."""
+    t = peek(p)
+    first = parse_primary_with_suffix(p)
+    if tok(p) != ",":
+        return first
+    elems = [first]
+    for _ in range(len(p["toks"])):
+        if tok(p) != ",":
+            break
+        advance(p)
+        if EXPR_LIST_END.get(tok(p), False):
+            break
+        elems.append(parse_primary_with_suffix(p))
+    n = node("tuple", t)
+    n["elems"] = elems
+    return n
+
+def parse_simple_stmt(p, out, consume_nl):
+    for _ in range(len(p["toks"])):
+        out.append(parse_small_stmt(p))
+        if tok(p) != ";":
+            break
+        advance(p)
+        if tok(p) == "newline" or tok(p) == "eof":
+            break
+    if tok(p) != "eof" and consume_nl:
+        consume(p, "newline")
+
+def parse_small_stmt(p):
+    t = peek(p)
+    k = t["kind"]
+    if k == "return":
+        advance(p)
+        n = node("return", t)
+        n["value"] = None
+        if tok(p) != "eof" and tok(p) != "newline" and tok(p) != ";":
+            n["value"] = parse_expr(p, False)
+        return n
+    if k == "break" or k == "continue" or k == "pass":
+        advance(p)
+        return node(k, t)
+    if k == "load":
+        return parse_load(p)
+    x = parse_expr(p, False)
+    op = tok(p)
+    if AUG_OPS.get(op, False):
+        optok = advance(p)
+        n = node("assign", t)
+        n["op"] = op
+        n["oppos"] = pos(optok)
+        n["lhs"] = x
+        n["rhs"] = parse_expr(p, False)
+        return n
+    if op == ":" and x["kind"] == "name":
+        # `name : expr` defines a reactive variable (an extension; see
+        # compiler/ext/reactive.ray, which also checks where it may appear)
+        colon = advance(p)
+        n = node("reactive", t)
+        n["name"] = x["id"]
+        n["colon"] = pos(colon)
+        _parse_spread(p, n)
+        p["reactive_def"] = n["name"]
+        n["value"] = parse_expr(p, False)
+        return n
+    n = node("expr", t)
+    n["x"] = x
+    return n
+
+def parse_load(p):
+    t = advance(p)
+    n = node("load", t)
+    lparen = consume(p, "(")
+    if tok(p) != "string":
+        error_here(p, "first operand of load statement must be a string literal")
+    n["module"] = text(advance(p))
+    names = []
+    namepos = []  # of each original name, just inside its quote (as starlark-go)
+    localpos = []  # of each local name (the same for "name")
+    for _ in range(len(p["toks"])):
+        if tok(p) == ")" or tok(p) == "eof":
+            break
+        consume(p, ",")
+        if tok(p) == ")":
+            break  # trailing comma
+        k = tok(p)
+        if k == "string":
+            st = advance(p)
+            names.append((text(st), text(st)))
+            namepos.append((st["line"], st["col"] + 1))
+            localpos.append((st["line"], st["col"] + 1))
+        elif k == "name":
+            lt = parse_ident(p)
+            local = text(lt)
+            if tok(p) != "=":
+                error_here(p, "load operand must be \"" + local + "\" or " + local + "=\"originalname\" (want '=' after " + local + ")")
+            consume(p, "=")
+            if tok(p) != "string":
+                error_here(p, "original name of loaded symbol must be quoted: " + local + "=\"originalname\"")
+            st = advance(p)
+            names.append((local, text(st)))
+            namepos.append((st["line"], st["col"] + 1))
+            localpos.append(pos(lt))
+        else:
+            error_here(p, "load operand must be \"name\" or localname=\"name\" (got " + token_name(k) + ")")
+    consume(p, ")")
+    if not names:
+        error_at(p, lparen, "load statement must import at least 1 symbol")
+    n["names"] = names
+    n["namepos"] = namepos
+    n["localpos"] = localpos
+    return n
+
+def parse_ident(p):
+    if tok(p) != "name":
+        error_here(p, "not an identifier")
+    return advance(p)
+
+# ---------------------------------------------------------------- expressions
+
+def parse_expr(p, in_parens):
+    """Test {',' Test}: a tuple if there are commas; a trailing comma only
+    in parentheses."""
+    t = peek(p)
+    x = parse_test(p)
+    if tok(p) != ",":
+        return x
+    n = node("tuple", t)
+    n["elems"] = parse_exprs(p, [x], in_parens)
+    return n
+
+def parse_exprs(p, elems, allow_trailing_comma):
+    for _ in range(len(p["toks"])):
+        if tok(p) != ",":
+            break
+        comma = advance(p)
+        if EXPR_LIST_END.get(tok(p), False):
+            if not allow_trailing_comma:
+                error_at(p, comma, "unparenthesized tuple with trailing comma")
+            break
+        elems.append(parse_test(p))
+    return elems
+
+def parse_test(p):
+    t = peek(p)
+    # (the whole value of a reactive definition, or of a struct block's
+    # field: its error says where a condition goes, extension: reactive
+    # variables; only this call, not the expressions inside it.
+    # reactive_def: the variable's name, in a definition; reactive_field:
+    # True, in a field)
+    reactive_def = p["reactive_def"]
+    reactive_field = p["reactive_field"]
+    p["reactive_def"] = ""
+    p["reactive_field"] = False
+    if t["kind"] == "lambda":
+        return parse_lambda(p, True)
+    x = parse_test_prec(p, 0)
+    if tok(p) == "if":
+        iftok = advance(p)
+        test = parse_test_prec(p, 0)
+        if tok(p) != "else" and reactive_def != "":
+            nm = reactive_def
+            error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its header: `" +
+                               nm + " if cond: value`, or `" + nm + " on t if cond: value`; or write the else)")
+        if tok(p) != "else" and reactive_field:
+            error_at(p, iftok, "conditional expression without else clause (in a struct block's field too: `else None` is no event, " +
+                               "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)")
+        if tok(p) != "else":
+            error_at(p, iftok, "conditional expression without else clause")
+        advance(p)
+        n = node("cond", t)
+        n["ifpos"] = pos(iftok)  # (ext/none.ray: where a None test spreads)
+        n["then"] = x
+        n["test"] = test
+        n["else_"] = parse_test(p)
+        return n
+    return x
+
+def parse_test_nocond(p):
+    """A test without an unparenthesized conditional (parseTestNoCond), as
+    after a comprehension's "if"."""
+    if tok(p) == "lambda":
+        return parse_lambda(p, False)
+    return parse_test_prec(p, 0)
+
+def parse_lambda(p, allow_cond):
+    """lambda params: body; without allow_cond the body may not be an
+    unparenthesized conditional."""
+    t = advance(p)
+    n = node("lambda", t)
+    n["params"] = [] if tok(p) == ":" else parse_params(p)
+    consume(p, ":")
+    n["body"] = parse_test(p) if allow_cond else parse_test_nocond(p)
+    return n
+
+def parse_test_prec(p, prec):
+    if prec >= NUM_PREC:
+        return parse_primary_with_suffix(p)
+    t = peek(p)
+    if t["kind"] == "not" and prec == 3:
+        advance(p)
+        n = node("unop", t)
+        n["op"] = "not"
+        n["x"] = parse_test_prec(p, prec)
+        return n
+    return parse_binop_expr(p, prec)
+
+def parse_binop_expr(p, prec):
+    x = parse_test_prec(p, prec + 1)
+    first = True
+    for _ in range(len(p["toks"])):
+        if tok(p) == "not":
+            advance(p)
+            if tok(p) != "in":
+                error_here(p, "got " + token_name(tok(p)) + ", want in")
+            peek(p)["kind"] = "not in"  # the "in" is the operator "not in" now
+        op = tok(p)
+        opprec = PREC.get(op, -1)
+        if opprec < prec:
+            return x
+        if not first and opprec == 4:
+            error_here(p, x["op"] + " does not associate with " + op + " (use parens)")
+        optok = advance(p)
+        n = node("binop", optok)  # at the operator ("in" of "not in"), as starlark-go
+        if op == "is" and tok(p) == "not":
+            advance(p)
+            op = "is not"
+        n["op"] = op
+        n["x"] = x
+        ytok = peek(p)
+        n["y"] = parse_test_prec(p, opprec + 1)
+        if op in ("is", "is not") and (n["y"]["kind"] != "name" or n["y"]["id"] != "None" or n["y"].get("paren", False)):
+            # (only a test for None: `is` compares nothing else)
+            error_at(p, ytok, "is must be followed by None or not None: x is None, x is not None")
+        x = n
+        first = False
+    return x
+
+def parse_primary_with_suffix(p):
+    x = parse_primary(p)
+    for _ in range(len(p["toks"])):
+        t = peek(p)
+        k = t["kind"]
+        if k == ".":
+            advance(p)
+            n = node("dot", t)
+            n["x"] = x
+            n["name"] = text(parse_ident(p))
+            x = n
+        elif k == "[":
+            x = parse_slice_suffix(p, x)
+        elif k == "(":
+            advance(p)
+            n = node("call", t)
+            n["pos"] = x["pos"]  # compile errors point at the callee...
+            n["lparen"] = pos(t)  # ...runtime errors at the "(" (as starlark-go)
+            n["fn"] = x
+            n["args"] = []
+            if tok(p) == ")":
+                advance(p)
+            else:
+                n["args"] = parse_args(p)
+                consume(p, ")")
+                if x["kind"] == "name" and ITERATING.get(x["id"], False):
+                    for a in n["args"]:
+                        if type(a["name"]) == "NoneType" and a["star"] == "":
+                            _iterated(a["value"])
+            x = n
+        else:
+            return x
+    return x
+
+def parse_slice_suffix(p, x):
+    t = advance(p)  # "["
+    lo = None
+    if tok(p) != ":":
+        y = parse_expr(p, False)  # x[a, b] indexes with a tuple; x[a, b:] slices from one
+        if tok(p) == "]":
+            advance(p)
+            n = node("index", t)
+            n["x"] = x
+            n["i"] = y
+            return n
+        lo = y
+    n = node("slice", t)
+    n["x"] = x
+    n["lo"] = lo
+    n["hi"] = None
+    n["step"] = None
+    if tok(p) == ":":
+        advance(p)
+        if tok(p) != ":" and tok(p) != "]":
+            n["hi"] = parse_test(p)
+    if tok(p) == ":":
+        advance(p)
+        if tok(p) != "]":
+            n["step"] = parse_test(p)
+    consume(p, "]")
+    return n
+
+def parse_args(p):
+    args = []
+    for _ in range(len(p["toks"])):
+        if tok(p) == ")" or tok(p) == "eof":
+            break
+        if args:
+            consume(p, ",")
+        if tok(p) == ")":
+            break
+        t = peek(p)
+        if t["kind"] == "*" or t["kind"] == "**":
+            advance(p)
+            args.append({"name": None, "star": "*" if t["kind"] == "*" else "**", "value": parse_test(p), "pos": pos(t)})
+            continue
+        if t["kind"] == "del" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "=":
+            # `del = cond` (a reserved word): in the struct a component
+            # returns per member of a relation, whether to delete the member
+            # (extension: reactive variables)
+            advance(p)
+            advance(p)
+            args.append({"name": "del", "star": "", "value": parse_test(p), "pos": pos(t)})
+            continue
+        x = parse_test(p)
+        if tok(p) == "=":
+            if x["kind"] != "name":
+                error_here(p, "keyword argument must have form name=expr")
+            advance(p)
+            args.append({"name": x["id"], "star": "", "value": parse_test(p), "pos": pos(t)})
+            continue
+        args.append({"name": None, "star": "", "value": x, "pos": pos(t)})
+    return args
+
+def parse_primary(p):
+    t = peek(p)
+    k = t["kind"]
+    if k == "name":
+        advance(p)
+        n = node("name", t)
+        n["id"] = text(t)
+        return n
+    if k == "int" or k == "float" or k == "string" or k == "bytes":
+        advance(p)
+        n = node(k, t)
+        n["val"] = t["val"]
+        return n
+    if k == "[":
+        return parse_list(p)
+    if k == "{":
+        return parse_dict(p)
+    if k == "(":
+        advance(p)
+        if tok(p) == ")":
+            advance(p)
+            n = node("tuple", t)
+            n["elems"] = []
+            return n
+        x = parse_expr(p, True)
+        if x["kind"] == "tuple":
+            x["pos"] = pos(t)  # a parenthesized tuple is at its "("
+        x["paren"] = True  # (the type checker's precedence rules: typecheck/precedence.ray)
+        consume(p, ")")
+        return x
+    if k == "-" or k == "+" or k == "~":
+        advance(p)
+        n = node("unop", t)
+        n["op"] = k
+        n["x"] = parse_primary_with_suffix(p)
+        return n
+    error_at(p, t, "got " + token_name(k) + ", want primary expression")
+
+def parse_list(p):
+    t = advance(p)
+    if tok(p) == "]":
+        advance(p)
+        n = node("list", t)
+        n["elems"] = []
+        return n
+    x = parse_test(p)
+    if tok(p) == "for":
+        n = node("comp", t)
+        n["comp"] = "list"
+        n["body"] = x
+        n["clauses"] = parse_comp_clauses(p, "]")
+        return n
+    elems = [x]
+    if tok(p) == ",":
+        parse_exprs(p, elems, True)
+    consume(p, "]")
+    n = node("list", t)
+    n["elems"] = elems
+    return n
+
+def parse_dict(p):
+    t = advance(p)
+    if tok(p) == "}":
+        advance(p)
+        n = node("dict", t)
+        n["entries"] = []
+        n["colons"] = []
+        return n
+    key = parse_test(p)
+    colon = consume(p, ":")
+    val = parse_test(p)
+    if tok(p) == "for":
+        n = node("comp", t)
+        n["comp"] = "dict"
+        n["body"] = (key, val)
+        n["colon"] = pos(colon)  # where errors setting an entry point
+        n["clauses"] = parse_comp_clauses(p, "}")
+        return n
+    entries = [(key, val)]
+    colons = [pos(colon)]  # runtime errors for an entry point at its ":"
+    for _ in range(len(p["toks"])):
+        if tok(p) != ",":
+            break
+        advance(p)
+        if tok(p) == "}":
+            break
+        k2 = parse_test(p)
+        colons.append(pos(consume(p, ":")))
+        entries.append((k2, parse_test(p)))
+    consume(p, "}")
+    n = node("dict", t)
+    n["entries"] = entries
+    n["colons"] = colons
+    return n
+
+# builtins that iterate over their (positional) arguments
+ITERATING = {"list": True, "tuple": True, "sorted": True, "reversed": True, "len": True, "enumerate": True,
+             "any": True, "all": True, "sum": True, "min": True, "max": True, "set": True, "zip": True}
+
+def _iterated(e):
+    """Mark a bare name iterated over (a comprehension's iterable, or the
+    argument of a builtin that iterates over it): a relation read there, in
+    a reactive definition, is the list of its members (extension: reactive
+    variables)."""
+    if e["kind"] == "name":
+        e["iter"] = True
+
+def parse_comp_clauses(p, end):
+    """The for/if clauses of a comprehension, and its closing bracket."""
+    clauses = []
+    for _ in range(len(p["toks"])):
+        t = peek(p)
+        k = t["kind"]
+        if k == end:
+            break
+        if k == "for":
+            advance(p)
+            target = parse_for_loop_vars(p)
+            consume(p, "in")
+            it = parse_test_prec(p, 0)
+            _iterated(it)
+            clauses.append({"kind": "for", "target": target, "iter": it, "pos": pos(t)})
+        elif k == "if":
+            advance(p)
+            clauses.append({"kind": "if", "test": parse_test_nocond(p), "pos": pos(t)})
+        else:
+            error_here(p, "got " + token_name(k) + ", want '" + end + "', for, or if")
+    advance(p)
+    return clauses

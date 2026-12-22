@@ -1,0 +1,45 @@
+# Nodes a module makes of its own kinds, and marks stored on nodes of any
+# kind (typecheck/infer.ray, _literal_node; unify.ray, fam_check): as
+# compiler/ext/none.ray's "%code" stand-ins and its "%via" and "%core"
+# marks. (An error test: a node's type isn't one an annotation can write.)
+load("modules/nodes.ray", "expr")
+
+# a dict literal whose kind starts with "%" is a node of a kind of its own
+def code(t, e):
+    return {"kind": "%code", "code": t, "pos": e["pos"], "orig": e}
+
+# a mark read (here, before the store below) from a node whose kind isn't
+# known: one every node may have
+def seen(e):
+    return e.get("%seen", False)
+
+def mark(e):
+    if e["kind"] == "call":
+        mark(e["fn"])
+    e["%seen"] = True
+
+# a copy of a value whose type isn't known yet is a node once it is one
+def core(e, **changes):
+    e2 = dict(e)
+    e2.update(changes)
+    e2["%core"] = True
+    return e2
+
+def ident(e):
+    if e["kind"] == "name":
+        return e["id"]
+    if e["kind"] == "%code":
+        return str(e["code"])
+    return ""
+
+def run():
+    e = expr(5)
+    mark(e)
+    c = core(expr(1))
+    return (ident(code(7, e)), ident(c), seen(e), c["%core"])
+
+# the one error: an entry no node of the kind has
+def typo(e):
+    if e["kind"] == "%code":
+        return e["cod"]
+    return None

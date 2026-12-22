@@ -1,0 +1,15 @@
+# decls.ray — what makes a parsed declaration (stubs.ray): node(), on its
+# own.
+#
+# The declarations of a .ray_t file, and of the builtins' signatures,
+# parsed, are a family of nodes, dicts told apart by "kind" (unify.ray,
+# families), as annots.ray's types are. A family's own module sees its nodes
+# only as they are made, so node() is here, apart from stubs.ray, which
+# parses the declarations and tests their kinds.
+
+def node(kind, name, pos, tparams):
+    """A declaration of kind `kind` named `name`, at pos (line, column),
+    with its type parameters: alias (`type Name = type`, adding type),
+    var (`name: type`, adding type) or def (`def name(...) -> type`,
+    adding params, ret and body: stubs.ray)."""
+    return {"kind": kind, "name": name, "pos": pos, "tparams": tparams}

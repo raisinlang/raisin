@@ -1,11 +1,11 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--lax_any] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...
+//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--lax_any] [--descriptor_set=FILE] [--forms=DIR] <file.ray>...
 //
 // For each program: infers its types, checking them against the
-// annotations in <file>.reytx if that file exists, and writes the
-// inferred types to <file>.reyt (--print: to standard output instead).
+// annotations in <file>.ray_t if that file exists, and writes the
+// inferred types to <file>.ray_it (--print: to standard output instead).
 // Type errors go to standard error, as "file:line:col: error: message"
 // with the source line; nothing is written then. Warnings ("file:line:col:
 // warning: message") go with them, or, without errors, to standard
@@ -15,7 +15,7 @@
 // after the errors (to standard error).
 // --starlarkcompat: check the programs as the compiler's --starlarkcompat
 // compiles them, without contagious None (otherwise on).
-// --host=serve: the programs are serve/main.rey's (bin/raisinserve's,
+// --host=serve: the programs are serve/main.ray's (bin/raisinserve's,
 // compiled with --test), which has test_catch.
 // --descriptor_set=FILE: the binary FileDescriptorSet the programs are
 // run with (as for host/run.mjs): the proto module's values are then
@@ -26,10 +26,10 @@
 // fields (EXTENSIONS.md, "Serving reactive programs"). Given to the
 // checker as --form=FILE, one for each .html file of DIR.
 //
-// The checker itself is a Starlark program, typecheck/main.rey: this
-// runs it compiled to Wasm (cached, as host/run.mjs does for any .rey
+// The checker itself is a Starlark program, typecheck/main.ray: this
+// runs it compiled to Wasm (cached, as host/run.mjs does for any .ray
 // program; see wasmcache.mjs). All this file adds is what Starlark can't
-// do: a missing .reytx file reads as an empty one, and the checker's
+// do: a missing .ray_t file reads as an empty one, and the checker's
 // final fail() becomes the exit status.
 import { existsSync, writeSync } from "node:fs";
 import { Worker, isMainThread, parentPort } from "node:worker_threads";
@@ -56,7 +56,7 @@ function write(fd, data) {
 // indexed by strings written out is a record. Far fewer errors in code full
 // of syntax trees and JSON (serve/*: about 500 each -> none), but a None
 // inside an Any made from values of other types is missed.
-const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.rey>...\n";
+const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.ray>...\n";
 
 function main() {
   const args = process.argv.slice(2);

@@ -1,13 +1,13 @@
-// partition.mjs — the partitions of a reactive program (partition/partition.rey,
-// compiled to Wasm and cached as any .rey program: wasmcache.mjs), for
+// partition.mjs — the partitions of a reactive program (partition/partition.ray,
+// compiled to Wasm and cached as any .ray program: wasmcache.mjs), for
 // host/run.mjs's --shards=N (EXTENSIONS.md, "Partitions").
 //
-//   node host/partition.mjs prog.rey     prints the plan
+//   node host/partition.mjs prog.ray     prints the plan
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { compileStar, TOOL_FLAGS } from "./wasmcache.mjs";
 
-export const PARTITIONER = fileURLToPath(new URL("../partition/partition.rey", import.meta.url));
+export const PARTITIONER = fileURLToPath(new URL("../partition/partition.ray", import.meta.url));
 
 /**
  * The plan for the program at file: {text (the plan's lines), partitions:
@@ -41,7 +41,7 @@ export function partitionPlan(file) {
 if (process.argv[1] === fileURLToPath(import.meta.url)) {
   const file = process.argv[2];
   if (!file || process.argv.length > 3) {
-    process.stderr.write("usage: node host/partition.mjs <program.rey>\n");
+    process.stderr.write("usage: node host/partition.mjs <program.ray>\n");
     process.exit(2);
   }
   try {

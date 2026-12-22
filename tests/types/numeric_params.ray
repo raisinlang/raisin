@@ -1,0 +1,29 @@
+# Number type parameters, (int, float): what their operations give must
+# read back from the .ray_it as annotations (tests/types.sh checks that).
+
+# x next to an operation whose type isn't known yet (9 % 7 waits for its
+# operands): x's type
+def shifted(x):
+    return x + 9 % 7
+
+def nested(x):
+    return x - (2 + 1) % 5
+
+# x with x: x's type, a float for /
+def triple(x):
+    return x + x * 2
+
+def twice_then(x):
+    return x * 2 + x
+
+def around(x):
+    return (x + 1) * (x - 1)
+
+def halfway(x):
+    return x / 2 + x
+
+# two parameters: one bound on the other
+def mix(a, b):
+    return a * 2 + b * 3
+
+print(shifted(1), shifted(1.5), nested(4), triple(2), twice_then(1.5), around(3), halfway(4), mix(1, 2.0))

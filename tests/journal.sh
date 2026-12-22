@@ -7,7 +7,7 @@
 # cut line dropped. A restart with no input then reproduces it again.
 cd "$(dirname "$0")/.."
 mkdir -p out
-src=tests/extensions/reactive_basic.rey
+src=tests/extensions/reactive_basic.ray
 in=tests/extensions/reactive_basic.in
 j=out/journal.log
 rm -f $j

@@ -12,12 +12,12 @@
 # for the keys of a plain dict (d["key_"] of a dict that isn't a record,
 # and any d.get("key_"), still check). A change that adds or moves a cast
 # (grep -n 'cast(' in the module), or that touches the bucket, needs
-# tests of that path. The bucket: lib/prelude.rey's cast and unrepr,
-# host/main.go's cast, and serve/host.rey's json decoding and how it
-# calls serve.rey (what makes data of unknown shape).
+# tests of that path. The bucket: lib/prelude.ray's cast and unrepr,
+# host/main.go's cast, and serve/host.ray's json decoding and how it
+# calls serve.ray (what makes data of unknown shape).
 #
 # The type checker (node host/typecheck.mjs --print) on every Starlark and
-# raisin source file in the repository (git ls-files '*.rey' '*.star'), each
+# raisin source file in the repository (git ls-files '*.ray' '*.star'), each
 # checked as it is run:
 #   --starlarkcompat  for the tools run by starlark-go (the compiler, the
 #                     libraries, the checker, the template language, the
@@ -28,16 +28,16 @@
 #                     "# option:starlarkcompat"
 #   --lax_any         for a file with a line "# option:lax_any"
 #                     (Not for the server, serve/* and
-#                     tests/serve/host_json.rey: it is compiled in raisin's
-#                     own dialect, and checked so. serve.rey, grpc.rey and
-#                     main.rey walk dicts of
+#                     tests/serve/host_json.ray: it is compiled in raisin's
+#                     own dialect, and checked so. serve.ray, grpc.ray and
+#                     main.ray walk dicts of
 #                     anything, whose every value the checker takes for one
 #                     that may be None: their counts of errors, hundreds,
 #                     are a tripwire, which a new None problem trips. They
 #                     count the errors of the modules they load, which serve
-#                     runs in raisin's dialect too (compiler/reflect.rey,
-#                     parser.rey, resolve.rey, ext/field_template.rey,
-#                     template/template.rey), so a change there moves them
+#                     runs in raisin's dialect too (compiler/reflect.ray,
+#                     parser.ray, resolve.ray, ext/field_template.ray,
+#                     template/template.ray), so a change there moves them
 #                     too. Look at what changed in out/typecheck_all/
 #                     before --update.) The server is also checked with
 #                     --lax_any (experimental: an Any is None only if a None
@@ -45,7 +45,7 @@
 #                     so that any error there is a new one to read.
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
-#   --host=serve      for the server (serve/*: serve/main.rey's test_catch)
+#   --host=serve      for the server (serve/*: serve/main.ray's test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
 #                     bin/raisinserve's default --templates)
@@ -55,7 +55,7 @@
 # fewer errors, is reported too (update the file: --update).
 #   tests/typecheck_all.sh --update    rewrites the expected file
 # The gate (step 4 of the plan): implementation code (all but tests/,
-# examples/, testdata/ and *_test.rey) is either checked, with 0 errors,
+# examples/, testdata/ and *_test.ray) is either checked, with 0 errors,
 # or not checked yet; no count of errors is recorded for it. Each of its
 # lines must be "ok" (out/typecheck_all.gate), else this fails, whatever
 # tests/typecheck_all.expected says. DIALECT: the modules also checked
@@ -70,13 +70,13 @@
 cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
-DIALECT="template/template.rey compiler/lexer.rey compiler/parser.rey compiler/resolve.rey compiler/ext/field_template.rey compiler/reflect.rey compiler/recursion.rey compiler/ext/component.rey compiler/ext/dir.rey compiler/ext/none.rey lib/wasm.rey lib/dsl.rey lib/runtime.rey lib/builtins.rey compiler/ext/reactive.rey compiler/extensions.rey compiler/codegen.rey typecheck/terms.rey typecheck/preds.rey typecheck/facts.rey typecheck/precedence.rey typecheck/types.rey typecheck/nones.rey typecheck/frames.rey typecheck/mutation.rey typecheck/proto.rey typecheck/unify.rey typecheck/annots.rey typecheck/stubs.rey typecheck/decls.rey typecheck/scopes.rey typecheck/builtins.rey typecheck/bindings.rey typecheck/contexts.rey typecheck/envs.rey typecheck/implicits.rey compiler/scopes.rey compiler/spell.rey lib/math.rey lib/prelude.rey lib/proto.rey lib/time.rey lib/unicode_tables.rey compiler/main.rey partition/partition.rey serve/admin.rey serve/host.rey serve/serve.rey serve/grpc.rey serve/main.rey"
+DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/none.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/builtins.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/serve.ray serve/grpc.ray serve/main.ray"
 NOT_YET=""
 
 # implementation <file>: is it raisin's code, not a test program?
 implementation() {
   case "$1" in
-    tests/*|examples/*|*/testdata/*|*_test.rey) return 1 ;;
+    tests/*|examples/*|*/testdata/*|*_test.ray) return 1 ;;
   esac
   return 0
 }
@@ -85,7 +85,7 @@ implementation() {
 one() {
   src=$1
   case "$src" in
-    compiler/*|lib/*|typecheck/*|template/*.rey|partition/*|tests/*_test.rey|\
+    compiler/*|lib/*|typecheck/*|template/*.ray|partition/*|tests/*_test.ray|\
     tests/selfhost/*|tests/runtime/*|tests/upstream/*|\
     tests/compile/*|tests/compile_errors/*|tests/errors/*) sc=--starlarkcompat ;;
     *) sc="" ;;
@@ -132,10 +132,10 @@ result() {
 
 if [ "${1:-}" = "--one" ]; then one "$2"; exit 0; fi
 rm -rf out/typecheck_all; mkdir -p out/typecheck_all
-git ls-files '*.rey' '*.star' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
+git ls-files '*.ray' '*.star' | xargs -P "$(nproc 2>/dev/null || echo 4)" -n 1 sh tests/typecheck_all.sh --one
 : > out/typecheck_all.txt
 : > out/typecheck_all.gate
-git ls-files '*.rey' '*.star' | while read -r f; do
+git ls-files '*.ray' '*.star' | while read -r f; do
   l="out/typecheck_all/$(printf '%s' "$f" | tr / %).line"
   if implementation "$f"; then cat "$l" >> out/typecheck_all.gate; else cat "$l" >> out/typecheck_all.txt; fi
 done

@@ -2,7 +2,7 @@
 // I/O. It is the stage-0 bootstrap interpreter, and the reference the
 // differential tests compare compiled programs with.
 //
-// Usage: raisinhost [--globalreassign] [--globalredefine] [--recursion] [--descriptor_set=FILE] <file.rey> [args...]
+// Usage: raisinhost [--globalreassign] [--globalredefine] [--recursion] [--descriptor_set=FILE] <file.ray> [args...]
 //
 // The dialect is starlark-go's default, as the compiler's: no reassigning
 // top-level names, no while loops, no if/for at top level, unless
@@ -71,7 +71,7 @@ func readFile(_ *starlark.Thread, b *starlark.Builtin, args starlark.Tuple, kwar
 
 // cast(x, t): x, if it is of type t (str, bytes, int, float, bool, list,
 // tuple, dict, set or struct; an int is a float too), else an error, as
-// lib/prelude.rey's cast in compiled programs (EXTENSIONS.md, "cast()").
+// lib/prelude.ray's cast in compiled programs (EXTENSIONS.md, "cast()").
 var castTypes = map[string]string{"str": "string", "bytes": "bytes", "int": "int", "float": "float", "bool": "bool",
 	"list": "list", "tuple": "tuple", "dict": "dict", "set": "set", "struct": "struct"}
 
@@ -141,7 +141,7 @@ func main() {
 		args = args[1:]
 	}
 	if len(args) < 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinhost [--globalreassign] [--globalredefine] [--recursion] [--descriptor_set=FILE] <file.rey> [args...]")
+		fmt.Fprintln(os.Stderr, "usage: raisinhost [--globalreassign] [--globalredefine] [--recursion] [--descriptor_set=FILE] <file.ray> [args...]")
 		os.Exit(2)
 	}
 	pool, err := descriptorPool(fds)
@@ -176,7 +176,7 @@ func main() {
 		Recursion:       recursion,
 		Set:             true,
 	}
-	// load("x.rey", ...) resolves relative to the directory of the file
+	// load("x.ray", ...) resolves relative to the directory of the file
 	// doing the loading (thread.Name holds that file's path). Each module
 	// is executed once and cached.
 	type entry struct {

@@ -1,4 +1,4 @@
-// starlark-go's own starlark/testdata/proto/test.proto (for proto.rey).
+// starlark-go's own starlark/testdata/proto/test.proto (for proto.ray).
 edition = "2023";
 
 package go.starlark.net.testdata;

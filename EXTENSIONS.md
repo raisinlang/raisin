@@ -7,11 +7,11 @@ see and to check.
 
 ## Where things go
 
-- **Code:** one file per extension, `compiler/ext/<name>.rey`, registered
-  in `compiler/extensions.rey` (the type checker, which is a program of
+- **Code:** one file per extension, `compiler/ext/<name>.ray`, registered
+  in `compiler/extensions.ray` (the type checker, which is a program of
   its own rather than part of the compiler, is in `typecheck/`, and so is
-  the web server, in `serve/`). `codegen.rey` names no extension: it
-  calls the hooks in `extensions.rey` at fixed points (a call of a name, a
+  the web server, in `serve/`). `codegen.ray` names no extension: it
+  calls the hooks in `extensions.ray` at fixed points (a call of a name, a
   call through a value; every expression, condition, assignment and
   statement), and an extension either returns the code to emit
   or None to leave it to the core. Whole-program hooks run once per
@@ -20,15 +20,15 @@ see and to check.
   that only the prelude can call, and generated code may call any prelude
   function, private ones too, as `%prelude.<name>`. A new
   extension that needs another point adds a hook there; helpers it needs
-  from codegen are passed in the `cg` dict (`CG` in codegen.rey).
+  from codegen are passed in the `cg` dict (`CG` in codegen.ray).
   Runtime support, if any, goes in the extension file or in the prelude
   next to the builtin.
 - **Docs:** a section in this file per extension: what it does, how it is
   compiled, what it doesn't cover, how it differs from Python where
   Python is the model.
-- **Tests:** `tests/extensions/<name>_*.rey`, each with the exact
+- **Tests:** `tests/extensions/<name>_*.ray`, each with the exact
   expected output in a `.out` file next to it (modules they load go in
-  `tests/extensions/modules/<name>_*.rey`). There is nothing to compare
+  `tests/extensions/modules/<name>_*.ray`). There is nothing to compare
   against in starlark-go, so the expected output is written by hand and
   checked against Python where the feature comes from Python.
   `tests/extensions.sh` runs them; test.sh runs it with both the
@@ -53,7 +53,7 @@ as in Python.
   `_shown<n>_<x>_set`, which echo a reactive variable's new values. Inside a
   comprehension, its variables too (after the first iterable, as Python
   >= 3.12); they don't outlive it. Builtins are never listed.
-- Code: compiler/ext/dir.rey (hooks direct_call and dynamic_call).
+- Code: compiler/ext/dir.ray (hooks direct_call and dynamic_call).
 - Compiled statically: a direct call `dir()` where `dir` is the builtin
   becomes one boundness test per name the scope can hold, appending its
   string constant. No frames or name tables at run time.
@@ -73,9 +73,9 @@ as in Python.
   so no list method applies. Only a direct call naming the relation (not
   `m = x` then `dir(m)`); inside a definition, where x stands for its
   current member, `dir(x)` lists that member's fields, as for any struct.
-  Code: ext/reactive.rey (`_dir_of_relations`, `_r_dir`).
-- Tests: tests/extensions/dir_scope.rey (+ modules/dir_mod.rey),
-  dir_reactive.rey (reactive variables and relations), and dir() in
+  Code: ext/reactive.ray (`_dir_of_relations`, `_r_dir`).
+- Tests: tests/extensions/dir_scope.ray (+ modules/dir_mod.ray),
+  dir_reactive.ray (reactive variables and relations), and dir() in
   tests/repl/session.in.
   dir_scope.out agrees with CPython 3.13 except that CPython also lists
   `__builtins__` at top level, and a top-level comprehension there sees
@@ -100,10 +100,10 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   literal form: an error, as is anything else that isn't such a value
   ("Error in unrepr: unrepr: ... (at offset N)").
 - What it makes is new and not frozen, whatever the value repr was of.
-- Code: `unrepr` in lib/prelude.rey (Starlark). Type: `(str) -> Any`
-  (typecheck/builtins.rey). The snapshots of reactive programs are read
-  back with it (below). Tests: tests/extensions/unrepr.rey,
-  unrepr_err.rey.
+- Code: `unrepr` in lib/prelude.ray (Starlark). Type: `(str) -> Any`
+  (typecheck/builtins.ray). The snapshots of reactive programs are read
+  back with it (below). Tests: tests/extensions/unrepr.ray,
+  unrepr_err.ray.
 
 ## cast()
 
@@ -121,17 +121,17 @@ checker what a value is when it can't know, as a cast does in Java.
   of their own. A struct's fields are likewise what x's are. So a cast
   can't make a function look like data: `ops : cast([double], list)` is
   still "an element of ops may hold a function"
-  (tests/types/err_cast.rey).
+  (tests/types/err_cast.ray).
 - With contagious None, a None is a value like any other: `cast(None,
   t)` is None, as is any builtin of None, and the checker takes the
   result to be `t | None` if x may be None (`cast(v, list) ?? []`).
   Without it (`--starlarkcompat`), None is not of type t, and fails.
 - A `type(x) == "list"` test narrows x the same way without failing
   (below, "Static types"); a cast says the other branch can't happen.
-- Code: `cast` in lib/prelude.rey (compiled programs) and host/main.go
-  (bin/raisinhost, starlark-go); `_sp_cast` in typecheck/infer.rey.
-  Tests: tests/extensions/cast.rey, cast_starlarkcompat.rey, cast_err.rey,
-  tests/cast_test.rey (starlark-go), tests/types/cast.rey, err_cast.rey.
+- Code: `cast` in lib/prelude.ray (compiled programs) and host/main.go
+  (bin/raisinhost, starlark-go); `_sp_cast` in typecheck/infer.ray.
+  Tests: tests/extensions/cast.ray, cast_starlarkcompat.ray, cast_err.ray,
+  tests/cast_test.ray (starlark-go), tests/types/cast.ray, err_cast.ray.
 
 ## Expression statements with no effect
 
@@ -156,7 +156,7 @@ error, "this expression has no effect: use its value, or print it
   The compiler sees print, write_file and fail by name, unless the module
   defines or binds the name itself.
 - A docstring is allowed: a string literal first in a module or a def.
-- `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
+- `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
   bin/raisinserve; the "Starlark compatibility" checkbox in the browser
   REPL) allows them, as starlark-go does; it also turns
   contagious None off (below). tests/upstream/ runs starlark-go's tests
@@ -174,13 +174,13 @@ error, "this expression has no effect: use its value, or print it
   (`x.append(3)`, `d.pop(k)`) is not printed but echoed as in Python (its
   repr, unless None, saved in `_`), and held as typed. host/repl_core.mjs
   tells these apart by its own look at the text (isEffect, isMutation).
-- Code: check_effects and _top_effect in compiler/codegen.rey, on each
+- Code: check_effects and _top_effect in compiler/codegen.ray, on each
   module as it is parsed (discover), before any extension rewrites it.
-- Tests: tests/extensions/noeffect_*.rey, tests/repl/session.in.
+- Tests: tests/extensions/noeffect_*.ray, tests/repl/session.in.
 
 ## Reactive variables
 
-    load("shapes.rey", "area")
+    load("shapes.ray", "area")
 
     width : 3                 # reactive variables: `name : expr`
     height : 4
@@ -288,8 +288,8 @@ diagnostics.
   a new member or one missing from the previous value. The fields of a
   nested block follow the same rule each on its own. (Startup, a
   redefinition and an assignment on standard input compute every field.)
-  Code: reactive.rey (`_field_deps`, `_partial`; at run time `_r_fresh`,
-  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.rey.
+  Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_fresh`,
+  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.ray.
   The block so far: a block's fields are computed in dependency order:
   each after the fields of the block it reads (`x.f`, or f by name),
   wherever they are written, and otherwise in source order. In it the
@@ -304,10 +304,10 @@ diagnostics.
   reactive variables would be. Only a block's own fields are ordered:
   a nested block's are computed in order, and it comes after every
   field of the enclosing block that any of its fields read. (For a
-  relation, the member so far, the same way.) Code: reactive.rey
+  relation, the member so far, the same way.) Code: reactive.ray
   (`_field_order`, `_so_far`; at run time `_r_begin`, `_r_put`,
-  `_r_lone_self`); tests: tests/extensions/reactive_fields_sofar.rey,
-  reactive_fields_order.rey, reactive_fields_order_err_cycle.rey.
+  `_r_lone_self`); tests: tests/extensions/reactive_fields_sofar.ray,
+  reactive_fields_order.ray, reactive_fields_order_err_cycle.ray.
   Fields by name: in a block, a field of the block can be read without
   the variable's name: `bar: bar + other.bar` in `a foo:` is
   `bar: foo.bar + other.bar`, the self-reference (so the field computed
@@ -324,9 +324,9 @@ diagnostics.
   nested block still reads relation f (an implicit one, which standard
   input fills: `item: item.name` in `an order on item:`); a nested
   block's (`size.w`) is the field. The type checker reads them the same
-  way. Code: resolve.rey (`resolve_fields`, run by reactive.rey's
-  `transform` and typecheck/infer.rey); test:
-  tests/extensions/reactive_fields.rey.
+  way. Code: resolve.ray (`resolve_fields`, run by reactive.ray's
+  `transform` and typecheck/infer.ray); test:
+  tests/extensions/reactive_fields.ray.
   Field templates: a line `*f: value` in a block is a field per name,
   `f` standing for the name: in value, `x.f` is x's field of that name
   (whatever x is: `m.f` with m a comprehension's variable too), and a
@@ -370,15 +370,15 @@ diagnostics.
   `a:`), templates whose fields depend on each other (a cycle), and a
   template in a function's `return:` block. (A component's block may
   have templates: they are expanded in its instances, as in any block.)
-  Code: ext/field_template.rey (`expand_field_templates`, run by
-  ext/component.rey's `expand_components` once instances are expanded)
-  and parser.rey
-  (`_parse_field_template`); tests: tests/extensions/reactive_template.rey,
-  reactive_template_err_*.rey.
-  Code: parser.rey (`parse_struct_block`; it sets `implicit_id`) and
-  reactive.rey (`_next_id` adds the field). Tests:
-  tests/extensions/reactive_struct.rey, reactive_struct_id.rey,
-  reactive_struct_err_*.rey.
+  Code: ext/field_template.ray (`expand_field_templates`, run by
+  ext/component.ray's `expand_components` once instances are expanded)
+  and parser.ray
+  (`_parse_field_template`); tests: tests/extensions/reactive_template.ray,
+  reactive_template_err_*.ray.
+  Code: parser.ray (`parse_struct_block`; it sets `implicit_id`) and
+  reactive.ray (`_next_id` adds the field). Tests:
+  tests/extensions/reactive_struct.ray, reactive_struct_id.ray,
+  reactive_struct_err_*.ray.
 - Relations: a struct block preceded by `a` or `an` (and whitespace)
   defines a *relation*, a reactive list of structs; the other reactive
   variables are *lone* ones.
@@ -404,7 +404,7 @@ diagnostics.
   `[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]`
   and `response` is `struct(id = 1, name = "foo", qty = 4)`: each order
   takes its request's key (`id id: request.id`), so request 1 again
-  updates order 1 (tests/extensions/reactive_relation.rey).
+  updates order 1 (tests/extensions/reactive_relation.ray).
   - A relation starts empty, and its definition isn't evaluated on
     startup: only an update evaluates it. So a relation whose definition
     reads no reactive variable (`a fill:` with `qty: 0`) is never
@@ -450,7 +450,7 @@ diagnostics.
     by the first item with that name and updated by the next ones). E.g.
     with `an account:` reading `deposit` (`struct(id = 3, account_id = 7,
     amount = 4)`), the deposit updates account 7
-    (tests/extensions/reactive_relation_ref.rey). Nothing else matches:
+    (tests/extensions/reactive_relation_ref.ray). Nothing else matches:
     not the event's own key, nor another trigger's current member. A
     member that comes from a relation t, as a cascade or a chain of
     relations needs, says so with an id field: `id zombie_id: zombie.id`
@@ -471,9 +471,9 @@ diagnostics.
     Only a relation's block has id fields, but for `id id:`, which any
     struct block may write (others in a lone block, or in a nested block,
     are an error; `id del` and `id new` too). Tests:
-    tests/extensions/reactive_relation_idfields.rey,
-    reactive_relation_idfields_disagree.rey, reactive_relation_unique.rey,
-    reactive_relation_err_idfield_*.rey.
+    tests/extensions/reactive_relation_idfields.ray,
+    reactive_relation_idfields_disagree.ray, reactive_relation_unique.ray,
+    reactive_relation_err_idfield_*.ray.
   - New members: a field named `new` (like `del`, not a field of the
     member) says what an event that finds no member does. It is computed
     for the event, and must be a bool (or unfired: False). True makes a
@@ -501,7 +501,7 @@ diagnostics.
             del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES
 
     makes a character per arrival, and steps every character on each tick
-    (tests/frp/c07_zombies.rey). The type checker requires a field `new`
+    (tests/frp/c07_zombies.ray). The type checker requires a field `new`
     when an event of a trigger can find no member: x has no id field
     but its implicit key, and the trigger's values have no field `x_id`
     (`an order:` reading `request`, a lone variable or a relation of
@@ -509,8 +509,8 @@ diagnostics.
     `new: True` makes a member each time. Only a relation's block has
     `new`, at the top; in a relation of instances, the component's block
     writes it. Tests:
-    tests/extensions/reactive_relation_new.rey,
-    tests/types/err_reactive_new.rey.
+    tests/extensions/reactive_relation_new.ray,
+    tests/types/err_reactive_new.ray.
   - Condition: `a name if cond:`, or `a name on t1, t2 if cond:` (after
     the triggers), is one expression (join conditions with `and`; a
     comma is an error) that narrows the events that update the relation:
@@ -528,8 +528,8 @@ diagnostics.
 
     An item makes or updates the stock with its name, a sale updates it
     if the price is high enough. Tests:
-    tests/extensions/reactive_relation_if.rey, reactive_relation_if_fields.rey,
-    reactive_relation_if_alone.rey, reactive_relation_if_err_*.rey.
+    tests/extensions/reactive_relation_if.ray, reactive_relation_if_fields.ray,
+    reactive_relation_if_alone.ray, reactive_relation_if_err_*.ray.
   - Members are computed field by field, in dependency order, as a lone
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
@@ -561,8 +561,8 @@ diagnostics.
     is deleted before its None fields count, so `del` can say "no member
     while there is nothing to make it from" (`del: (fill.qty ?? 0) <=
     0`). The type checker requires a bool. Tests:
-    tests/extensions/reactive_relation_del*.rey,
-    reactive_relation_err_del_lone.rey.
+    tests/extensions/reactive_relation_del*.ray,
+    reactive_relation_err_del_lone.ray.
   - A field can't have triggers of its own (`f on t:` in a block is an
     error: "a field of a struct block can't have triggers (on)"). State
     that each member keeps and steps on its own events is the member's
@@ -570,7 +570,7 @@ diagnostics.
     False ("New members"): `a char on arrival, tick:` steps every
     character on each tick, each from what it was (so does a relation of
     instances, `a zombie on spawn, tick: new_zombie(spawn, tick, ...)`:
-    tests/extensions/reactive_relation_instances.rey). In a member,
+    tests/extensions/reactive_relation_instances.ray). In a member,
     the relation's own triggers read as None unless they fired for it:
     an existing member never takes the value of an event that made
     another.
@@ -582,13 +582,13 @@ diagnostics.
   - Rules: standard input can't assign a relation that reads reactive
     variables (it is computed). The type checker types the members field
     by field.
-  - Code: parser.rey (`parse_struct_def`, `parse_struct_block`,
-    `_iterated`), reactive.rey (`_rel_def`, `_no_field_on`; at run time
-    `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.rey
+  - Code: parser.ray (`parse_struct_def`, `parse_struct_block`,
+    `_iterated`), reactive.ray (`_rel_def`, `_no_field_on`; at run time
+    `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.ray
     (`_infer_on_relation`, `_on_shape`). Tests:
-    tests/extensions/reactive_relation*.rey
-    (reactive_relation_on_relation.rey: a relation triggered by a
-    relation, its state in a component), reactive_relation_err_*.rey.
+    tests/extensions/reactive_relation*.ray
+    (reactive_relation_on_relation.ray: a relation triggered by a
+    relation, its state in a component), reactive_relation_err_*.ray.
   - Read in a definition, a relation is its *current member*, the one
     last added; iterated over (a comprehension's `for m in x`, or the
     argument of a builtin that iterates, `len(x)`, `sorted(x)`, ...), it is
@@ -629,7 +629,7 @@ diagnostics.
     A lone variable (or a field of its block) that is None because it
     reads an empty relation holds an explicit None (see "Contagious
     None"): `last : order.item` is None, on startup and after, until
-    order has a member, and what reads it is computed with that None. Test: tests/extensions/reactive_relation_keyed.rey.
+    order has a member, and what reads it is computed with that None. Test: tests/extensions/reactive_relation_keyed.ray.
   - A lone struct block that reads a relation is always "updated" by the
     relation's member: its implicit key is the current member's key of the
     first relation it reads that changed (else of the first one it reads),
@@ -686,11 +686,11 @@ diagnostics.
     defining a lone variable that the relation would read before its
     definition (the compiler's `--repl`), with or without
     `--globalreassign`.
-    Code: reactive.rey (`transform`, with `free_names` of resolve.rey
-    and codegen's `is_builtin`), typecheck/infer.rey
+    Code: reactive.ray (`transform`, with `free_names` of resolve.ray
+    and codegen's `is_builtin`), typecheck/infer.ray
     (`_implicit_relations`), host/repl_core.mjs (`reactiveNames`). Tests:
-    tests/extensions/reactive_relation_implicit.rey,
-    reactive_relation_err_implicit*.rey, the end of tests/types/reactive.rey
+    tests/extensions/reactive_relation_implicit.ray,
+    reactive_relation_err_implicit*.ray, the end of tests/types/reactive.ray
     and of tests/repl/session.in.
   - No None fields: a member that would have None in one of its block's
     fields (a nested block's fields too), where the field doesn't end in
@@ -720,9 +720,9 @@ diagnostics.
     in the REPL, where it is in what was typed, a struct block's line
     and column too: `Session.mapPositions`). So the
     types the checker gives reactive variables hold for what standard
-    input gives them. Code: reactive.rey (`_r_input_bad`,
+    input gives them. Code: reactive.ray (`_r_input_bad`,
     `_r_inner_nones`, `_r_mismatch`, `_needed`, `_none_inside`); test:
-    tests/extensions/none_reactive_input.rey.
+    tests/extensions/none_reactive_input.ray.
   - Errors: each reactive variable `x` (with contagious None; else each
     relation) implicitly defines a relation, `x_error` (`order` gives
     `order_error`), right after it. Whenever an update fails because of
@@ -765,49 +765,49 @@ diagnostics.
     unnoticed: `<stdin>:3: update not applied: sale would be None
     (after a change of phase): it reads its own previous value, and has
     none yet`, or, for a None that started elsewhere, where it did
-    (`builtin get at prog.rey:18:8`, `relation bite at
-    prog.rey:16:32`). A None that came from an error is reported with
+    (`builtin get at prog.ray:18:8`, `relation bite at
+    prog.ray:16:32`). A None that came from an error is reported with
     the error's traceback instead, whether or not the program reads
     x_error (the traceback is printed only now: an error whose None isn't
     rejected isn't reported at all). Either is followed by the way the
     None went, a line per place:
 
-        prog.rey:14: startup failed: total would be None: builtin get at prog.rey:13:9
-          via reactive price at prog.rey:13:9
-          via * at prog.rey:6:14
-          via function double at prog.rey:6:5
-          via * at prog.rey:14:23
+        prog.ray:14: startup failed: total would be None: builtin get at prog.ray:13:9
+          via reactive price at prog.ray:13:9
+          via * at prog.ray:6:14
+          via function double at prog.ray:6:5
+          via * at prog.ray:14:23
 
     The way a None went: its trace (`provenance`, below) after the first
     entry, the place it started, which the report names; an operation
     shows as itself (`*`, `.qty`, `len()`, `if-else`), anything else as
     its kind and name; the last entry is left out when it is the
-    variable the report names (`reactive total`). Code: reactive.rey
+    variable the report names (`reactive total`). Code: reactive.ray
     (`_r_trail`, `_r_place`). Not for an input that doesn't fit
     (reported as such, see above). In the REPL the positions are `<input N>`'s; there, a
     relation's errors are echoed instead (the echo reads them).
-    Code: reactive.rey (`_r_report`, called by `_r_transact`;
-    none.rey's `_n_origin`). Test:
-    tests/extensions/reactive_rejected.rey.
-    Code: reactive.rey (`transform` registers x_error; `_shape` records
+    Code: reactive.ray (`_r_report`, called by `_r_transact`;
+    none.ray's `_n_origin`). Test:
+    tests/extensions/reactive_rejected.ray.
+    Code: reactive.ray (`transform` registers x_error; `_shape` records
     each block's fields in `%rstate["relations"]`; at run time `_r_nones`,
-    `_r_reject`). Test: tests/extensions/none_reactive_relation.rey,
-    reactive_relation_err_errors.rey.
+    `_r_reject`). Test: tests/extensions/none_reactive_relation.ray,
+    reactive_relation_err_errors.ray.
   - In the REPL, the echo of a relation computed from others prints the
     member just added (`order = struct(id = 1, ...)`), on every update that
     adds one.
-  - Code: parser.rey (`starts_relation`, `parse_struct_def`; it sets
-    `relation`), reactive.rey (`transform`; at run time `_r_relation`,
+  - Code: parser.ray (`starts_relation`, `parse_struct_def`; it sets
+    `relation`), reactive.ray (`transform`; at run time `_r_relation`,
     `_r_upsert`, `_r_tid`, `_r_rel_id`, `_r_lone_id`, `_r_rel_self`,
     `_r_apply`; matching: `_r_rel`, `_r_key`, `_r_idval`, `_r_alone`;
     keyed reads: `_r_read`, `_r_member`; the type checker's rule on
-    `new`: typecheck/infer.rey, `_check_new`). In a
+    `new`: typecheck/infer.ray, `_check_new`). In a
     self-referencing definition the `_r_*` operations pass a None
     through, as any operation does. Values: `%reactive["x"]` is the
     current member (the prelude's `_unset` while there is none, which a
     read turns into a None), `%reactive["x[]"]` the list; each update
     builds a new list, so a failed update restores the old one.
-    Tests: tests/extensions/reactive_relation*.rey, the end of
+    Tests: tests/extensions/reactive_relation*.ray, the end of
     tests/repl/session.in.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
@@ -841,12 +841,12 @@ diagnostics.
     lines update), and without, standard input's error. A redefined variable is echoed once, as before.
   - Without `--globalreassign`, a second definition is still "reactive
     variable x defined twice".
-  - Code: reactive.rey (`transform`, `_cycle`; at run time `_r_add_node`,
+  - Code: reactive.ray (`transform`, `_cycle`; at run time `_r_add_node`,
     which replaces the node and reorders `%nodes`, `_r_redefine`,
-    `_r_meta`), typecheck/infer.rey (`collect_bound`, `_infer_reactive`),
+    `_r_meta`), typecheck/infer.ray (`collect_bound`, `_infer_reactive`),
     host/repl_core.mjs (`isUpdate`, `echoedNames`). Tests:
-    tests/extensions/reactive_redefine.rey, reactive_err_redefine_*.rey,
-    tests/types/redefine.rey, tests/repl/redefine.in (run with
+    tests/extensions/reactive_redefine.ray, reactive_err_redefine_*.ray,
+    tests/types/redefine.ray, tests/repl/redefine.in (run with
     `--globalreassign`).
 - Startup: the program runs top to bottom as written; `x : e` just sets
   x there. Errors and tracebacks are those of the same program with `=`.
@@ -863,10 +863,10 @@ diagnostics.
   there). Reactive values aren't frozen unless they are (or hold)
   non-reactive values, and new values made in an update are mutable.
   Code: transform adds `%prelude._r_freeze()` before the final
-  `_reactive_input(..., 0)`; reactive.rey's `direct_call` hook compiles
+  `_reactive_input(..., 0)`; reactive.ray's `direct_call` hook compiles
   it to `rt_freeze` of each of the main module's globals and function
   values, except the runtime's `%` variables. Test:
-  tests/extensions/reactive_frozen.rey.
+  tests/extensions/reactive_frozen.ray.
 - Mutation: the type checker (`node host/typecheck.mjs`) requires that a
   reactive definition (its value) never mutate
   a collection that existed before it was computed. That covers:
@@ -919,15 +919,15 @@ diagnostics.
   and may mutate globals. Builtins whose result is a number, string or bool (`len`,
   `str`, ...) give no collection.
 
-  Code: typecheck/mutation.rey (run by `check_module` in
-  typecheck/infer.rey). Tests: tests/types/mutation.rey,
-  err_mutation.rey, modules/journal.rey.
+  Code: typecheck/mutation.ray (run by `check_module` in
+  typecheck/infer.ray). Tests: tests/types/mutation.ray,
+  err_mutation.ray, modules/journal.ray.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one
   value (`x : 1; x : 2` is refused: "x is given a value twice on this
   line"); a relation may be given several members (`fill : ...; fill :
-  ...`). Test: tests/extensions/reactive_input_twice.rey. A value is a literal, nothing else: an int or float (with an
+  ...`). Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
@@ -946,7 +946,7 @@ diagnostics.
   `order_id`), but a list no more values than the block has fields
   ("request takes at most 2 values (item, qty), got 3"). Other reactive
   variables take the value as given. Test:
-  tests/extensions/reactive_input_ctor.rey.
+  tests/extensions/reactive_input_ctor.ray.
 - A struct assigned
   without its key gets one as a struct block would: for a relation x
   the next free `id` (a new member), for a lone variable whose value has
@@ -983,8 +983,8 @@ diagnostics.
     only one has (reading a field the value lacks is an error, which
     gives None): with a field `note` in baz only, `bar ?? baz` is
     `struct[id: int, x: int, note: str | None]`, so `foo.x` is an int. Code:
-    typecheck/infer.rey (`_merge_structs`); test:
-    tests/types/reactive_merge_structs.rey.
+    typecheck/infer.ray (`_merge_structs`); test:
+    tests/types/reactive_merge_structs.ray.
   - If each operand that changed is None (no event), x keeps its value
     and doesn't count as changed: what reads it isn't recomputed.
   - On startup nothing has changed yet: it is plain `??`.
@@ -998,8 +998,8 @@ diagnostics.
     real_name`, is a merge: a change of real_name shows it even while
     nickname is set. For the fallback, write one operand as something
     other than a bare name, e.g. `nickname ?? (real_name + "")`.
-  - Code: reactive.rey (`_merge_operands`; at run time `_r_merge`).
-    Test: tests/extensions/reactive_merge.rey.
+  - Code: reactive.ray (`_merge_operands`; at run time `_r_merge`).
+    Test: tests/extensions/reactive_merge.ray.
 - Triggers: `x on t1, t2: expr` (or `x on t1, t2:` and a struct block)
   defines x as an event: it is recomputed only in an update in which one
   of its triggers changed, and its other reads are snapshots (their
@@ -1017,7 +1017,7 @@ diagnostics.
     (and in the block's id fields, which find the member), rather than
     its member for this one: `a payment on card, bank:` with `*field:
     card.field if card is not None else bank.field` takes the fields of
-    whichever fired (test: tests/extensions/reactive_on_relations.rey). If expr is None only
+    whichever fired (test: tests/extensions/reactive_on_relations.ray). If expr is None only
     because of that, x keeps its value and doesn't count as changed; in a
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
@@ -1033,13 +1033,13 @@ diagnostics.
     // n`). That is a filter: `big on reading if reading.v > 100:
     reading.v`. Code: the parser's `_parse_header_cond` (and
     `parse_guarded_def`, `starts_guarded_def` for `x if cond:`),
-    ext/reactive.rey's `_guard`, which makes the value `v if cond else
+    ext/reactive.ray's `_guard`, which makes the value `v if cond else
     _r_skip(...)`: a None that says no event, which `_r_on` keeps x's
     value for. A conditional expression needs its else everywhere, as in
     Starlark: as the whole value of a definition its message says to put
     the condition in the header, and in a struct block's field what to
-    write (`else None`, `else x.f`). Tests: tests/extensions/reactive_guard*.rey,
-    tests/types/reactive_guard.rey, err_reactive_guard.rey.
+    write (`else None`, `else x.f`). Tests: tests/extensions/reactive_guard*.ray,
+    tests/types/reactive_guard.ray, err_reactive_guard.ray.
   - Without triggers, `x if cond: ...` (or `x if cond:` and a struct
     block) is recomputed as any definition is, when what it or cond reads
     changes; an update in which cond isn't True leaves x as it is: it
@@ -1071,7 +1071,7 @@ diagnostics.
     with triggers isn't computed on startup, so the later variable
     always has a value by then.) A plain definition can't read a later
     variable: "used before its definition". Test:
-    tests/extensions/reactive_on_forward.rey.
+    tests/extensions/reactive_on_forward.ray.
   - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
     several triggers, each is `T | None` too (a lone trigger has always
     fired), and x itself, read as its previous value, is `T`.
@@ -1082,13 +1082,13 @@ diagnostics.
     (`a name on t:`) make members: see "Relations". `on` is a keyword
     only in a definition's head: a relation named `on` (`a on:`)
     is as before.
-  - Code: parser.rey (`parse_on_def`), reactive.rey (`transform`: the
+  - Code: parser.ray (`parse_on_def`), reactive.ray (`transform`: the
     `on` checks, `_top_uses` wraps the triggers' reads in `_r_fired`; at
     run time `_r_on_def`, `_r_unfired`, `_r_fired`, `_r_on`, the
-    triggers in `_reactive_update`), typecheck/infer.rey
+    triggers in `_reactive_update`), typecheck/infer.ray
     (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`),
-    serve/serve.rey (`analyze`). Tests: tests/extensions/reactive_on.rey,
-    reactive_on_err_*.rey.
+    serve/serve.ray (`analyze`). Tests: tests/extensions/reactive_on.ray,
+    reactive_on_err_*.ray.
 - Splits: `name : *list` (or `name on t: *list`) makes each element of
   the list an event of name, in an update of its own (Sodium's `split`):
 
@@ -1121,11 +1121,11 @@ diagnostics.
     tuple is an error. Its type is the list's element type, `T | None`.
   - Rules: the `*` is the whole value of a lone definition; it must read
     a reactive variable (it splits what an update brings); it isn't
-    redefined; it needs contagious None. Code: parser.rey
-    (`_parse_spread`), reactive.rey (`transform`; at run time
+    redefined; it needs contagious None. Code: parser.ray
+    (`_parse_spread`), reactive.ray (`transform`; at run time
     `_r_spread`, `_r_splits`, called by `_r_transact`),
-    typecheck/infer.rey (`_infer_reactive`). Tests:
-    tests/extensions/reactive_split.rey, reactive_split_err_*.rey.
+    typecheck/infer.ray (`_infer_reactive`). Tests:
+    tests/extensions/reactive_split.ray, reactive_split_err_*.ray.
 - Time: a program that declares a source named `time` (a number: the
   time, in whatever unit the program and its host agree on; bin/raisinserve
   uses seconds) and defines a variable named `alarm` (the time it next
@@ -1152,10 +1152,10 @@ diagnostics.
     real time.
   - The names are the protocol, as `M_call` is for gRPC: `time` must be a
     source (nothing else sets it), and `alarm` may be any definition.
-  - Code: reactive.rey (`_r_alarms`, called by `_reactive_input`),
-    serve/serve.rey (`tick`, the time sent with each update),
+  - Code: reactive.ray (`_r_alarms`, called by `_reactive_input`),
+    serve/serve.ray (`tick`, the time sent with each update),
     host/serve/main.go (`now()`, the ticker). Test:
-    tests/extensions/reactive_time.rey.
+    tests/extensions/reactive_time.ray.
 - Components: a component is a struct block with parameters, a piece of
   reactive logic that the program instantiates as many times as it
   likes:
@@ -1239,8 +1239,8 @@ diagnostics.
   - A field reads the trigger, not the value it had: to read a trigger's
     current value in an event it didn't fire for, give the component a
     plain copy of it (`feeds : struct(one = one, two = two)` in
-    tests/frp/c07_tv_remote.rey, `current : remote` in
-    c12_writable_remote.rey). A field that reads no trigger that fired
+    tests/frp/c07_tv_remote.ray, `current : remote` in
+    c12_writable_remote.ray). A field that reads no trigger that fired
     isn't recomputed (partial updates), so a counter on ticks reads the
     tick (`left - 1 if tick is not None else left`).
   - Logic that exists only for a while, one of a known set, is a relation
@@ -1249,12 +1249,12 @@ diagnostics.
     for `a tuned on pick, button, one, two:`), and `del` ends it
     (`del: button is not None and button.channel != ch`).
   - For now components are defined in the main file only.
-  - Code: compiler/ext/component.rey (`expand_components`, run first by
-    reactive.rey's `transform`, and by the type checker's
+  - Code: compiler/ext/component.ray (`expand_components`, run first by
+    reactive.ray's `transform`, and by the type checker's
     `check_module`; field templates are expanded after it, so a
     component's block may have them). Tests:
-    tests/extensions/reactive_component*.rey,
-    reactive_relation_instances*.rey, tests/frp/c07_*.rey.
+    tests/extensions/reactive_component*.ray,
+    reactive_relation_instances*.ray, tests/frp/c07_*.ray.
 - Errors during an update: by default (contagious None, below, is on in a
   program with reactive variables) an error doesn't stop the program: it
   is printed with its traceback on stderr, and what failed gives a None
@@ -1267,7 +1267,7 @@ diagnostics.
   from before the line, and the program carries on with the next line;
   output already printed during that update (`print` in a definition)
   stays printed.
-- Journal: `node host/run.mjs --journal=FILE prog.rey` (or `prog.wasm`)
+- Journal: `node host/run.mjs --journal=FILE prog.ray` (or `prog.wasm`)
   appends every line of standard input to FILE (each with `\n`, synced
   to disk before the line is applied, so nothing applied is missing from
   it), and at the start replays FILE's lines before reading standard
@@ -1288,7 +1288,7 @@ diagnostics.
   `echoing` in host/run.mjs.
 - The change feed: what each update changed, which the program tells its
   host on a channel of its own (Wasm fd 4: `_hprint` in
-  compiler/ext/reactive.rey, the `host` option of host/wasmhost.mjs's
+  compiler/ext/reactive.ray, the `host` option of host/wasmhost.mjs's
   runModule), once the host asks for it (the command `\0changes`).
   `node host/run.mjs --changes` prints it on standard output, among the
   program's own lines (host/changes.mjs):
@@ -1302,7 +1302,7 @@ diagnostics.
   update that stands (startup's too, and transaction's own: "Transactions"),
   every variable it changed, in that order: a lone variable whose repr
   differs from before (one recomputed to the same value isn't there: the
-  feed is calm: tests/frp/c12_calm.rey), and each member of a
+  feed is calm: tests/frp/c12_calm.ray), and each member of a
   relation that the update added, changed (its repr differs) or removed.
   A failed update changes nothing; its relations of errors' members are
   an update of their own, which the feed has. After a restore from a
@@ -1311,7 +1311,7 @@ diagnostics.
   the feed's lines are told apart. A host can keep every value up to
   date from it: bin/raisinserve does ("Serving reactive programs"), and
   so does the REPL (its echoes), and `--shards` merges its copies' feeds
-  ("Partitions"). Tests: tests/extensions/*.rey with `# option:changes`,
+  ("Partitions"). Tests: tests/extensions/*.ray with `# option:changes`,
   tests/frp/ (run with --changes), tests/journal.sh, tests/snapshot.sh.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
@@ -1341,7 +1341,7 @@ diagnostics.
     the host, lines that start with a NUL byte (the host never passes on
     such a line of standard input: it is dropped, with a message):
     `\0dump` tells the host (on the change feed's channel) `snapshot `
-    and the state, `\0restore <state>` puts it back (`_r_command` in compiler/ext/reactive.rey, "snapshots"). The
+    and the state, `\0restore <state>` puts it back (`_r_command` in compiler/ext/reactive.ray, "snapshots"). The
     state is `repr` of a dict: the reactive values (every variable, each
     relation's members and their hidden fields), the number of input lines
     read so far (positions count them), and what repr doesn't write: the
@@ -1351,7 +1351,7 @@ diagnostics.
     set reached in more than one place (two variables, or two members,
     holding one list; a list that holds itself) is written once, and the
     other places link to it, so it comes back as one, shared as before
-    (a cycle too: tests/extensions/reactive_snapshot_shared.rey). A
+    (a cycle too: tests/extensions/reactive_snapshot_shared.ray). A
     frozen one is written at each place, linked only inside itself: it
     can't change, so sharing it makes no difference. It is read back with
     `unrepr` (above). The rest of the runtime's state is the top level's,
@@ -1418,8 +1418,8 @@ diagnostics.
   host/repl_core.mjs; test: tests/repl/snapshot.mjs (the state, and what
   later inputs print, the same with or without snapshots, before and
   after a restore from the journal; with a live program and replayed).
-- Code: compiler/ext/reactive.rey (hooks transform, imports, runtime,
-  prelude; parser.rey parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
+- Code: compiler/ext/reactive.ray (hooks transform, imports, runtime,
+  prelude; parser.ray parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
   - At compile time, on the AST: the checks above, then a rewrite of the
     main module. The values live in a dict (module variable `%reactive`;
     `%` names can't be written in source); reads of x become
@@ -1469,10 +1469,10 @@ diagnostics.
   comprehension cut short by an error in an update leaves its list or
   dict marked as being iterated (as test_catch does), so later mutations
   of it fail.
-- Tests: tests/extensions/reactive_basic.rey (with .in input and .err
-  expected stderr; modules/reactive_mod.rey), reactive_self.rey
-  (self-reference), reactive_eof.rey, and
-  reactive_err_*.rey (compile errors). tests/extensions.sh now feeds
+- Tests: tests/extensions/reactive_basic.ray (with .in input and .err
+  expected stderr; modules/reactive_mod.ray), reactive_self.ray
+  (self-reference), reactive_eof.ray, and
+  reactive_err_*.ray (compile errors). tests/extensions.sh now feeds
   `<name>.in` as standard input, compares stderr with `<name>.err`, and
   treats a test starting with `# error: <text>` as a compile-error test.
   REPL updates: the end of tests/repl/session.in.
@@ -1494,7 +1494,7 @@ diagnostics.
     x == None      # compile error: an operation on None is always None
     x is 1         # compile error: only None may follow is
     None + 1       # compile error, likewise
-    provenance(x)  # [("literal", "None", "prog.rey", 1, 5)]
+    provenance(x)  # [("literal", "None", "prog.ray", 1, 5)]
 
 Four things about None: an operation on it gives None instead of an
 error; it is never coerced, to False or to an empty sequence (in an
@@ -1564,10 +1564,10 @@ Sending `n : 9` on standard input (to `node host/run.mjs --changes`)
 prints, on stderr,
 
     Traceback (most recent call last):
-      prog.rey:6:11: in <toplevel>
-      prog.rey:2:14: in nth
+      prog.ray:6:11: in <toplevel>
+      prog.ray:2:14: in nth
     Error: list index 9 out of range [-5:4]
-      via function nth at prog.rey:2:5
+      via function nth at prog.ray:2:5
 
 and no change: `item` gets the error's None, which its definition
 doesn't make explicit, so the update fails as a whole: every reactive
@@ -1617,14 +1617,14 @@ would be reported.
   assigns or changes it, `g = ...`, `g[k] = ...`, `g.append(...)`, is
   explicit, as in a definition), or given to `write_file` makes startup
   fail: each is
-  reported (`prog.rey:8: startup failed: sale would be None: it reads
+  reported (`prog.ray:8: startup failed: sale would be None: it reads
   its own previous value, and there is none on startup`; an error's
   traceback), with the way its None went (see "The way a None went"
   below), what was printed stays printed, the files written are
   dropped, and the program ends with exit status 1. In the REPL, the
-  input is refused. Code: reactive.rey (`_r_start`, `_r_init`,
+  input is refused. Code: reactive.ray (`_r_start`, `_r_init`,
   `_r_globals`, `_r_startup`); tests:
-  tests/extensions/reactive_startup_fail.rey, reactive_explicit.rey.
+  tests/extensions/reactive_startup_fail.ray, reactive_explicit.ray.
 - Atomic updates: an update (a line of standard input, or a
   redefinition with `--globalreassign`) applies as a whole or not at all.
   If a variable gets an unhandled None, or a field of its struct block
@@ -1650,20 +1650,20 @@ would be reported.
     0) <= 0`), which adds no member, rather than with a None, which
     would reject what triggers it.
 
-  Code: ext/reactive.rey (`_r_transact`, `_r_bad`, `_r_reject`,
-  `_r_explicit`, `_r_init`, `_nullable`), ext/none.rey (`??`). Tests:
-  tests/extensions/none_reactive.rey, none_reactive_errors.rey,
-  none_reactive_relation.rey, reactive_relation_keyed.rey,
-  reactive_explicit.rey.
+  Code: ext/reactive.ray (`_r_transact`, `_r_bad`, `_r_reject`,
+  `_r_explicit`, `_r_init`, `_nullable`), ext/none.ray (`??`). Tests:
+  tests/extensions/none_reactive.ray, none_reactive_errors.ray,
+  none_reactive_relation.ray, reactive_relation_keyed.ray,
+  reactive_explicit.ray.
 - The original error, for the programmer, in two places:
   - on stderr, when its None is rejected (above);
   - in the None: its trace starts with the entry
     `("error", message, file, line, col)`: the error's message, and the
     file, line and column of the innermost frame of that traceback, i.e.
     where it happened. So the provenance of the None `item` got above is
-    `[("error", "list index 9 out of range [-5:4]", "prog.rey", 2, 14),
-    ("function", "nth", "prog.rey", 2, 5), ("reactive", "item",
-    "prog.rey", 6, 8)]`: what went wrong and where, then how the None got
+    `[("error", "list index 9 out of range [-5:4]", "prog.ray", 2, 14),
+    ("function", "nth", "prog.ray", 2, 5), ("reactive", "item",
+    "prog.ray", 6, 8)]`: what went wrong and where, then how the None got
     here. A program can act on it, where the None is allowed:
 
         got : nth(items, n) ?? None
@@ -1739,17 +1739,17 @@ bin/raisinserve gives each page the transaction of the POST it answers
 ("Serving reactive programs"), and gRPC can answer a request whose update
 failed with a response made from `transaction` ("gRPC").
 
-Code: ext/reactive.rey (`_r_event`, `_r_transaction`, `_r_transact`,
-`_reactive_update`), typecheck/infer.rey (`_implicit_transaction`). Tests:
-tests/extensions/reactive_transaction.rey,
-tests/types/reactive_transaction.rey, reactive_transaction_errors.rey.
+Code: ext/reactive.ray (`_r_event`, `_r_transaction`, `_r_transact`,
+`_reactive_update`), typecheck/infer.ray (`_implicit_transaction`). Tests:
+tests/extensions/reactive_transaction.ray,
+tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
 
 ### Partitions
 
-`node host/run.mjs --shards=N prog.rey` (and `bin/raisinserve
+`node host/run.mjs --shards=N prog.ray` (and `bin/raisinserve
 --shards=N`) runs the relations that can run apart in N shards, each a
 copy of the program in a thread of its own, on as many cores. No
-annotation says which: partition/partition.rey finds them, as sets of
+annotation says which: partition/partition.ray finds them, as sets of
 relations that
 
 - are made from one input relation (a *root*: an implicit relation, or a
@@ -1777,7 +1777,7 @@ are the global copy's (below).
     price : 10                        # global
     said : "price is %d" % price
 
-`node host/partition.mjs prog.rey` prints the plan: `partition <n>
+`node host/partition.mjs prog.ray` prints the plan: `partition <n>
 <relations>`, `root <relation> <field>` (the field its members are
 routed by: `id`, or the `g` of `id k: root.g`), and `excluded
 <relation> <why>` for each relation left out (`board reads task`),
@@ -1797,7 +1797,7 @@ its copy's; startup's, copy 0's).
 - `transaction`: each event gives it a value, which the rest of the
   program may read (`a refused on transaction ...`, raisinserve's
   pages). A shard doesn't give it: it says what it would give (the
-  host's command `\0report`: ext/reactive.rey, "snapshots"), and copy 0
+  host's command `\0report`: ext/reactive.ray, "snapshots"), and copy 0
   gives it (`\0transaction <value>`) in the order of the lines. So copy
   0 takes a line that a shard applies only once the shard is done with
   it; the shards don't wait (the benchmark below takes the same time
@@ -1870,17 +1870,17 @@ ids being the server's.)
 `--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included),
 and the same with a variable that reads `transaction`.
 
-Code: partition/partition.rey (`plan`), host/partition.mjs
+Code: partition/partition.ray (`plan`), host/partition.mjs
 (`partitionPlan`), host/shards.mjs (`runSharded`), host/run.mjs
 (`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
-tests/partition/shop.rey with its output, a run as one, and a journal's
-restart; tests/partition/timed.rey, with time, alarms and a reader of
+tests/partition/shop.ray with its output, a run as one, and a journal's
+restart; tests/partition/timed.ray, with time, alarms and a reader of
 `transaction`).
 
 ### The rest
 
 - Activation: on in every program, but one compiled with
-  `--starlarkcompat` (compiler/main.rey, host/run.mjs, host/repl.mjs,
+  `--starlarkcompat` (compiler/main.ray, host/run.mjs, host/repl.mjs,
   bin/raisinserve, host/typecheck.mjs; the "Starlark compatibility"
   checkbox in the browser REPL), which also allows expression statements
   with no effect (above) and can't have reactive variables. There is no
@@ -1904,7 +1904,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
   - None written out as an operand is a compile error. Such an operation
     would be None wherever it runs, whatever the program does, so it is a
     mistake, most often a test for None that can't work: `print(x ==
-    None)` on line 3 fails with `prog.rey:3:12: == None: an operation on
+    None)` on line 3 fails with `prog.ray:3:12: == None: an operation on
     None is always None (contagious None)` (the position is the
     `None`'s). All of the
     operations above are checked: `None + 1`, `x != None`, `x in None`,
@@ -1965,14 +1965,14 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     True` is an error). An unfired trigger, a relation with no member for
     the update, and in a self-referencing definition the variable with no
     previous value (the identity) are None to it, as to `??`: `new:
-    arrival is not None` (tests/frp/c07_zombies.rey), `log: [] if log is
+    arrival is not None` (tests/frp/c07_zombies.ray), `log: [] if log is
     None else log + [x]`. The type checker narrows on it, as on `x ==
     None` without contagious None: `if v is not None: return v + 1` takes
     v as an int there (and an unannotated v as `int | None`). Code:
-    parser.rey (`parse_binop_expr`), ext/none.rey (`_is_test`),
-    ext/reactive.rey (`_r_is_none`), typecheck/infer.rey; tests:
-    tests/extensions/none_is*.rey, none_err_is_*.rey,
-    reactive_is_none.rey, tests/types/is_none.rey.
+    parser.ray (`parse_binop_expr`), ext/none.ray (`_is_test`),
+    ext/reactive.ray (`_r_is_none`), typecheck/infer.ray; tests:
+    tests/extensions/none_is*.ray, none_err_is_*.ray,
+    reactive_is_none.ray, tests/types/is_none.ray.
   - Storing, printing or passing a None is no operation: `[x]`, `{k: x}`,
     `y = x`, and calling a def (or lambda) with it: the function runs,
     and what its body does with the None follows these rules. The same
@@ -1981,7 +1981,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     `d.get(k, x)`, `d.setdefault(k, x)`, `d.pop(k, x)`,
     `getattr(o, name, x)`, `struct(a = x)`, `dict(a = x)`,
     `d.update(a = x)`, `fail(x)` (which fails, as asked) and
-    `provenance(x)` (`TOLERANT` in none.rey). So do those that Starlark
+    `provenance(x)` (`TOLERANT` in none.ray). So do those that Starlark
     takes a None for: the builtin is called with it, and does what
     Starlark does: `str(x)` and `repr(x)` are `"None"`, `type(x)`
     `"NoneType"`, `dir(x)` `[]`, `hasattr(x, n)` False, `getattr(x, n,
@@ -2045,7 +2045,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     not called because an argument is None (`"len()"`), a method of
     None (`".upper()"`) and a call of None (`"call"`), at the `(`; an
     augmented assignment (`"+="`). Added only where a None comes out, so
-    other values pay nothing (ext/none.rey: `_spread`, `_passed`);
+    other values pay nothing (ext/none.ray: `_spread`, `_passed`);
   - `"relation"`, id a relation: read in a definition while it had no
     member for the update (it was empty, or no member matched the key;
     see "No member" under relations), where the read is (`replace` in
@@ -2058,10 +2058,10 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
 
   For example, with `return x * 2` in `double` on line 6, `price :
   prices.get(item)` on line 13 and `total : double(price) * qty` on line
-  14, `provenance(total)` is `[("builtin", "get", "prog.rey", 13, 9),
-  ("reactive", "price", "prog.rey", 13, 9), ("op", "*", "prog.rey", 6,
-  14), ("function", "double", "prog.rey", 6, 5), ("op", "*",
-  "prog.rey", 14, 23), ("reactive", "total", "prog.rey", 14, 9)]`.
+  14, `provenance(total)` is `[("builtin", "get", "prog.ray", 13, 9),
+  ("reactive", "price", "prog.ray", 13, 9), ("op", "*", "prog.ray", 6,
+  14), ("function", "double", "prog.ray", 6, 5), ("op", "*",
+  "prog.ray", 14, 23), ("reactive", "total", "prog.ray", 14, 9)]`.
   Each entry is listed once, where the None first passed:
   a None going round a loop, or a reactive variable recomputed from
   itself, doesn't grow. A None from elsewhere (inside the prelude, say a
@@ -2078,11 +2078,11 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
   held counts as changed, so what reads it is recomputed and holds the
   current trace. In a self-referencing definition (`total : total + n`)
   None wins over the identity.
-- Code: compiler/ext/none.rey.
+- Code: compiler/ext/none.ray.
   - transform decides whether it is on, then marks the ASTs of the
     user's modules: return values and lambda bodies (they pass through
     the function), an added `return` at the end of each def, the values
-    reactive.rey notes as a variable's (`defines`), loops' iterables
+    reactive.ray notes as a variable's (`defines`), loops' iterables
     and the conditions of `if`, `while` and comprehensions (`%iter`,
     `%must`).
   - The hooks expr, cond, assign and stmt (new hook points, called for
@@ -2106,7 +2106,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     `NoneType`, so outside updates they aren't caught (below).
   - The same hooks report None written out as an operand (`_block`, at
     each place a test would go in front of the operand), so the check is
-    exactly as wide as the contagion; `_r_none_ops` in reactive.rey does
+    exactly as wide as the contagion; `_r_none_ops` in reactive.ray does
     it for a line of standard input, when the line is parsed.
   - A None is a `$NoneType {via, prev}` struct: `via` the entry it last
     passed through, `prev` the None it was before. The plain None, the
@@ -2122,7 +2122,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     up, doesn't end the program if the message mentions `NoneType` (as
     every error about a None does; but not the program's own `fail()`,
     whatever it says: `rt_fail_args` passes bit 2 of `plain`;
-    tests/extensions/none_fail_message.rey) or if the global `catch_all`
+    tests/extensions/none_fail_message.ray) or if the global `catch_all`
     is set:
     it asks the host for the place (host import `caught`, which maps the
     stack to source positions as for a traceback, and prints the
@@ -2136,7 +2136,7 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     outermost `try`: what no inner one caught makes that whole
     evaluation None. Outside a `try`, and for other messages when
     `catch_all` isn't set, errors and their tracebacks are as ever. The
-    encoder (lib/wasm.rey) gained tags and `try`/`catch`/`throw` (the
+    encoder (lib/wasm.ray) gained tags and `try`/`catch`/`throw` (the
     legacy exception-handling opcodes, which Node 22 and current
     browsers run).
   - Calls through values ask `rt_none_skip` whether the callee is a
@@ -2174,14 +2174,14 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
     With it, each operation tests its operands, and a function's None
     result allocates a small struct the first time it leaves by a given
     `return`.
-- Tests: tests/extensions/none_basic.rey (contagion),
-  none_provenance.rey (+ modules/none_mod.rey), none_reactive.rey
+- Tests: tests/extensions/none_basic.ray (contagion),
+  none_provenance.ray (+ modules/none_mod.ray), none_reactive.ray
   (the default, with reactive variables and standard input),
-  none_nested.rey (None inside containers), none_reactive_errors.rey
+  none_nested.ray (None inside containers), none_reactive_errors.ray
   (errors during updates, with their tracebacks in the .err file),
-  none_reactive_off.rey (`--starlarkcompat`), none_err_provenance.rey,
-  none_err_literal_*.rey (None written out as an operand: the compile
-  errors), coalesce.rey (`??` without contagious None);
+  none_reactive_off.ray (`--starlarkcompat`), none_err_provenance.ray,
+  none_err_literal_*.ray (None written out as an operand: the compile
+  errors), coalesce.ray (`??` without contagious None);
   a test with a line `# option:starlarkcompat` is compiled with it.
 
 ## The coalescing operator `??`
@@ -2213,25 +2213,25 @@ restart; tests/partition/timed.rey, with time, alarms and a reader of
   `x ?? 0 + 1`; write `(x ?? 0) + 1` or `x ?? (0 + 1)`): see
   [PRECEDENCE.md](PRECEDENCE.md).
 - Code: the lexer's token `??`, the parser's lowest precedence level
-  (`PREC` in parser.rey: a `binop` node with op `"??"`), and the expr
-  hook of compiler/ext/none.rey, which compiles it in every module,
+  (`PREC` in parser.ray: a `binop` node with op `"??"`), and the expr
+  hook of compiler/ext/none.ray, which compiles it in every module,
   whether or not contagious None is on: the left operand into a local, a
   type test, and the right operand in the branch. `_r_pcoal` and
-  `"coal"` nodes in reactive.rey's input expressions; `_infer_binop` in
-  typecheck/infer.rey.
-- Tests: tests/extensions/coalesce.rey, none_basic.rey,
-  tests/parser_test.rey.
+  `"coal"` nodes in reactive.ray's input expressions; `_infer_binop` in
+  typecheck/infer.ray.
+- Tests: tests/extensions/coalesce.ray, none_basic.ray,
+  tests/parser_test.ray.
 
 ## Static types
 
-    node host/typecheck.mjs prog.rey          # check; writes prog.reyt
-    node host/typecheck.mjs --print prog.rey  # ... or prints the types
+    node host/typecheck.mjs prog.ray          # check; writes prog.ray_it
+    node host/typecheck.mjs --print prog.ray  # ... or prints the types
 
 A type checker for Starlark programs: it infers the type of every
-variable and function of `prog.rey` without any annotation, reports the
+variable and function of `prog.ray` without any annotation, reports the
 places where the types don't fit, and writes what it inferred to
-`prog.reyt`. The programmer may state types in a third file,
-`prog.reytx`: the program is then checked against them. The program
+`prog.ray_it`. The programmer may state types in a third file,
+`prog.ray_t`: the program is then checked against them. The program
 itself is never touched (it stays plain Starlark that starlark-go runs),
 and the compiler doesn't use the types. Checking is a separate step,
 optional but for a program with reactive variables, for which it is
@@ -2250,10 +2250,10 @@ checks every input of a session with reactive variables (whatever
 `.check` says). A `.wasm` file is run as it is: tests of what the run
 time does with a program that has type errors (its backstops: freezing,
 the snapshot's own check) run its compiled Wasm
-(tests/extensions/*.rey with a line `# option:unchecked`;
+(tests/extensions/*.ray with a line `# option:unchecked`;
 tests/wasm_of.mjs).
 
-    # inventory.rey
+    # inventory.ray
     def restock(item, n):
         return item + struct(qty = item.qty + n)
 
@@ -2274,7 +2274,7 @@ tests/wasm_of.mjs).
     names = column(stock, "name")
     more = restock(stock[0], 50)
 
-    # inventory.reyt, as inferred
+    # inventory.ray_it, as inferred
     def restock[T: Add[U, V], U, V, **R](item: struct[qty: T, **R], n: U) -> struct[qty: V, **R]
     def value[T: Iterable[struct[qty: U, price: V, **R]], U: Mul[V, float], V, **R](items: T) -> float:
         total: float
@@ -2285,23 +2285,23 @@ tests/wasm_of.mjs).
     names: list[str]
     more: struct[qty: int, name: str, price: float]
 
-    # inventory.reytx, optional: what the programmer wants them to be
+    # inventory.ray_t, optional: what the programmer wants them to be
     type Item = struct[name: str, qty: int, price: float]
     def value(items: list[Item]) -> float
     stock: list[Item]
 
-With that `.reytx` file, `value` is `(items: list[struct[name: str, qty:
-int, price: float]]) -> float` in the `.reyt` file, and its body and
+With that `.ray_t` file, `value` is `(items: list[struct[name: str, qty:
+int, price: float]]) -> float` in the `.ray_it` file, and its body and
 every call are checked against that. A mistake such as `column(stock,
 "prise")` is reported as
 
-    inventory.rey:20:24: error: argument 'field' of column(): expected struct[prise: _, ...], got struct[name: str, qty: int, price: float]: no field 'prise' (did you mean 'price'?)
+    inventory.ray:20:24: error: argument 'field' of column(): expected struct[prise: _, ...], got struct[name: str, qty: int, price: float]: no field 'prise' (did you mean 'price'?)
        20 | prices = column(stock, "prise")
           |                        ^
-    inventory.rey:11:44: note: required here (comprehension over it)
+    inventory.ray:11:44: note: required here (comprehension over it)
        11 |     return [getattr(row, field) for row in table]
           |                                            ^
-    inventory.rey:11:26: note: field 'prise' comes from here (field name of getattr())
+    inventory.ray:11:26: note: field 'prise' comes from here (field name of getattr())
        11 |     return [getattr(row, field) for row in table]
           |                          ^
 
@@ -2421,7 +2421,7 @@ types (but see None below) and no classes; types are structural.
   values of any type there (`Any`), and if it returns that parameter, or
   values of different types (a walk over any value: `return {k:
   copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
-  Tests: tests/types/narrow_type.rey, walk_any.rey.
+  Tests: tests/types/narrow_type.ray, walk_any.ray.
 - **`--lax_any`** (experimental; with contagious None): an `Any` is
   taken not to be None, unless a None went into it (a dict's entry that
   holds a None and values of other types, the parameter of a walk over
@@ -2439,8 +2439,8 @@ types (but see None below) and no classes; types are structural.
   a variable whose type is asked takes what may be None.
   tests/mutate_serve.mjs measures what it finds (NOTES.md), with the
   crawler, tests/serve_crawl.mjs. Tests:
-  tests/types/lax_any.rey, err_lax_any.rey. Code: typecheck/unify.rey
-  (`maybe_any`, `_soft_any`), infer.rey (`_record_dicts`, `_any_named`).
+  tests/types/lax_any.ray, err_lax_any.ray. Code: typecheck/unify.ray
+  (`maybe_any`, `_soft_any`), infer.ray (`_record_dicts`, `_any_named`).
 - **Triggers that didn't fire**: in a definition with several triggers
   (`x on t1, t2:`, and a relation's block), a trigger that may not have
   fired in the update is a `T | None`, and `t is not None` (or `t is
@@ -2463,16 +2463,16 @@ types (but see None below) and no classes; types are structural.
   any other None, so a mistake goes unnoticed. In the right operand,
   read only when the left is None, it is neither (`card.amount ??
   bank.amount`), and so is `self ?? init`, which reads no trigger. Tests:
-  tests/types/reactive_unfired.rey, err_unfired_read.rey.
+  tests/types/reactive_unfired.ray, err_unfired_read.ray.
   Code:
-  typecheck/infer.rey (`_unfired`, `_unfired_read`, `_other_fired`,
+  typecheck/infer.ray (`_unfired`, `_unfired_read`, `_other_fired`,
   `_alone_trigger`; `_cond_narrow`, `_narrowable`).
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
   dialect; and only in a reactive program, or the REPL, whose updates
   turn every error into a None: in any other program such an operation
   fails, as in Starlark, since only an error about a None is caught, and
-  that None was in the types already; tests/types/narrow_type.rey): an
+  that None was in the types already; tests/types/narrow_type.ray): an
   operation that can fail
   on values of the right types, depending on the data, gives None
   there, so its type is `T | None`: `%` formatting (but of a format
@@ -2531,7 +2531,7 @@ types (but see None below) and no classes; types are structural.
   `repr`, `type`, `dir`, `hasattr`, `getattr` with a default, a string
   method's start and end, `.split`'s separator, `.format`'s arguments,
   `.get`'s and `.setdefault`'s key), which take it as Starlark does
-  (`TOLERANT` in compiler/ext/none.rey): `str(d.get(k))` is a `str`; what a `for` statement
+  (`TOLERANT` in compiler/ext/none.ray): `str(d.get(k))` is a `str`; what a `for` statement
   or a comprehension iterates over (`for x in d.get(k):`); and the value
   whose method is called (`d.get(k).upper()`). A comparison of values
   that may be None is `bool | None`, so a test of one needs `??`: `if (x
@@ -2553,14 +2553,14 @@ types (but see None below) and no classes; types are structural.
   None among the dict's values (or keys) doesn't make it None. A
   comparison whose result is only kept, not tested, gives
   `Contagious` instead (below). A
-  `.reytx` annotation must give the bound where the def needs it ("type
+  `.ray_t` annotation must give the bound where the def needs it ("type
   parameter 'T' may stand for a type with None, which the condition of
   if can't be: give it the bound NotNone"). (Code: `_not_none`,
-  `NONE_OK` in typecheck/infer.rey; the `notnone` constraint,
-  `_not_none`, `EXCLUDE_NONE` in typecheck/unify.rey; tests:
-  tests/types/contagious_notnone.rey, err_contagious_notnone.rey,
-  compare_inside.rey, err_compare_inside.rey; NoneFree: the `nonefree`
-  constraint, `_none_free` in typecheck/unify.rey.) Comparing with None written out (`x == None`, `x !=
+  `NONE_OK` in typecheck/infer.ray; the `notnone` constraint,
+  `_not_none`, `EXCLUDE_NONE` in typecheck/unify.ray; tests:
+  tests/types/contagious_notnone.ray, err_contagious_notnone.ray,
+  compare_inside.ray, err_compare_inside.ray; NoneFree: the `nonefree`
+  constraint, `_none_free` in typecheck/unify.ray.) Comparing with None written out (`x == None`, `x !=
   None`) is an error, as the compiler has it. A comparison of a value
   whose type is only found out later to be optional is `bool | None` all
   the same, and so is one that meets a None inside its operands, as
@@ -2574,7 +2574,7 @@ types (but see None below) and no classes; types are structural.
   call is checked on the argument without its Nones (`sorted([1, x])` is
   `list[int] | None`). Builtins that only copy, count or show elements
   (`list`, `len`, `str`, `zip`, ...) don't. (Code: `LOOKS_INSIDE`,
-  `_inner_nones`, `_formats` in typecheck/infer.rey.) A def that does
+  `_inner_nones`, `_formats` in typecheck/infer.ray.) A def that does
   any of this to values of one of its type parameters (compares, sorts
   them...) can't tell where it is defined whether
   they will be None: the type parameter gets the bound `Contagious`
@@ -2582,12 +2582,12 @@ types (but see None below) and no classes; types are structural.
   that compares each element with 1), and a call where it stands for a
   type that may have a None in it (`n_ones([d.get(k)])`) is `int |
   None`. The bound looks inside: a call with a None anywhere in what it
-  stands for is lifted. A `.reytx` annotation must give the bound
+  stands for is lifted. A `.ray_t` annotation must give the bound
   where the def needs it ("give it the bound Contagious"). (Code:
-  `mark_contagious`, `contagious_vars` in typecheck/unify.rey.) An
+  `mark_contagious`, `contagious_vars` in typecheck/unify.ray.) An
   unpacking of a value that may be None fails at run time, so a def that
   does gives None: its result is `T | None` (and one declared `-> T` in a
-  `.reytx` file is an error); this too holds for a value found out to be
+  `.ray_t` file is an error); this too holds for a value found out to be
   optional later. (So does a `for` loop over an Any, which may not be
   iterable.) A variable that
   is assigned a value that may be None is optional, even where an earlier
@@ -2609,7 +2609,7 @@ types (but see None below) and no classes; types are structural.
   fails as a whole ("Atomic updates"). A field that allows None is
   `T | None` where the block reads it too, its own previous value
   included (`price: (new.price ?? price) ?? None`;
-  tests/types/reactive_self_none.rey). With contagious None every
+  tests/types/reactive_self_none.ray). With contagious None every
   reactive variable `x` has a relation of errors, `x_error`.
   A builtin can't be given an argument that may be None (NotNone, above),
   but where it only stores it, or Starlark takes a None. A def (or lambda, or any other
@@ -2648,14 +2648,14 @@ types (but see None below) and no classes; types are structural.
   have a method called on it (NotNone), a variable assigned one is
   optional, and it can't be used where a type that isn't optional is
   wanted, as an element or value too, nor as a function's result); `x ?? y` gives an `Any` that isn't
-  None, shown as `Any`, which is also what `Any` means in a `.reytx` file.
-  Code: typecheck/infer.rey (`_fallible_op`, `_fallible_call`, `STORES`,
+  None, shown as `Any`, which is also what `Any` means in a `.ray_t` file.
+  Code: typecheck/infer.ray (`_fallible_op`, `_fallible_call`, `STORES`,
   `_maybe_fails`, `_records`, `_record_entry`, `assign_target`,
   `_committed`, `maybe_none`, `_calls_builtin`, `_recursive`,
-  `_hashable`), typecheck/nones.rey (unassigned reads, item
-  assignments), typecheck/unify.rey (the `contagious` cases in
+  `_hashable`), typecheck/nones.ray (unassigned reads, item
+  assignments), typecheck/unify.ray (the `contagious` cases in
   `dispatch`, `solve_binop`, `attr_type`, `flow`; `watch`;
-  `maybe_any`), typecheck/types.rey (`ANY_SOME`), typecheck/main.rey
+  `maybe_any`), typecheck/types.ray (`ANY_SOME`), typecheck/main.ray
   (`check`).
 - **Nonzero divisors** (with contagious None, as "Fallible operations"):
   arithmetic doesn't fail on data, as a None in the type would say, but
@@ -2698,7 +2698,7 @@ types (but see None below) and no classes; types are structural.
     nonzero too. A `def` with a `NonZero` parameter can only be called
     by name, not used as a value (passed, stored, returned), as its
     callers couldn't be checked; a lambda's parameter can't be
-    `NonZero`, nor a declared `def`'s (in a `.reytx` file) unless the
+    `NonZero`, nor a declared `def`'s (in a `.ray_t` file) unless the
     declaration says so: `NonZero[T]` is written only as a parameter's
     type.
   The same facts make an index known to be in range, so not fallible:
@@ -2709,11 +2709,11 @@ types (but see None below) and no classes; types are structural.
   a sequence known not to be empty. `int(x)` of an `x` whose type isn't
   known yet is decided once it is, at the end of the module at the
   latest: fallible of a string, not of a number (and fallible where it
-  stays unknown, in a generic `def`). Code: typecheck/facts.rey (the facts:
+  stays unknown, in a generic `def`). Code: typecheck/facts.ray (the facts:
   `meet`, `join`, `add`, `mul`, `compared`, `may_mutate`),
-  typecheck/infer.rey (`_fact`, `_test_facts`, `_check_divisor`,
+  typecheck/infer.ray (`_fact`, `_test_facts`, `_check_divisor`,
   `_in_range`, `_check_nonzero_calls`, `_module_consts`). Tests:
-  tests/types/contagious_nonzero.rey, err_contagious_nonzero.rey.
+  tests/types/contagious_nonzero.ray, err_contagious_nonzero.ray.
 - **A reactive variable's value is data**: it (a relation's member, too)
   may not hold a function (a def, a lambda, a builtin, a bound method such
   as `"x".upper`, a member of the `math`, `time` or `proto` module), nor
@@ -2725,7 +2725,7 @@ types (but see None below) and no classes; types are structural.
   call `OPS[op](n)`. An `Any` the checker knows nothing about may be
   anything, a function too, so it can't be there either ("u is Any,
   which may be anything, a function too (nothing is known about it):
-  ... give it a type (a .reytx annotation: Data, for any data), or make
+  ... give it a type (a .ray_t annotation: Data, for any data), or make
   it from values that are data"; reported only if there is no other
   error, as a type error leaves an Any behind). Where the checker knows
   what an Any is made from, it follows that: `getattr(x, name)` with a
@@ -2744,16 +2744,16 @@ types (but see None below) and no classes; types are structural.
   program constrains in a reactive value: `xs : []` is `list[Data]`), a
   module's value that isn't a function; so is one made only from data
   (`getattr` of a struct of data). A call's result is data. The bound is
-  `Data` too. A .reytx annotation `Data` is checked, not taken on trust:
+  `Data` too. A .ray_t annotation `Data` is checked, not taken on trust:
   what is given as one must be data (`table = [double]` with `table:
   Data`: "an element of the value annotated as Data would hold a
   function"), or a module that loads it could put a function in a
-  reactive value through it (tests/types/err_data_annotation.rey). Tests: tests/types/reactive_data.rey,
-  err_reactive_data.rey, err_reactive_any.rey. Code:
-  typecheck/unify.rey (`data_pred`, `_data`, `_any_with`), types.rey
-  (`any_of`, `_any_none`), infer.rey (`_reactive_data`, `_some_any`,
-  `_sp_unrepr`, `_pin`), stubs.rey (`Data`), builtins.rey (`MODULES`),
-  main.rey (`_check`: `st["later"]`).
+  reactive value through it (tests/types/err_data_annotation.ray). Tests: tests/types/reactive_data.ray,
+  err_reactive_data.ray, err_reactive_any.ray. Code:
+  typecheck/unify.ray (`data_pred`, `_data`, `_any_with`), types.ray
+  (`any_of`, `_any_none`), infer.ray (`_reactive_data`, `_some_any`,
+  `_sp_unrepr`, `_pin`), stubs.ray (`Data`), builtins.ray (`MODULES`),
+  main.ray (`_check`: `st["later"]`).
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
@@ -2799,7 +2799,7 @@ types (but see None below) and no classes; types are structural.
   make `x` a float, which an int may be passed as). Passing such a def
   something else says how to write it for other types too: "expected int
   or float, got str; the def takes it to be a number, as an operand of
-  *: ... annotate the def in a .reytx with a type parameter bounded by
+  *: ... annotate the def in a .ray_t with a type parameter bounded by
   the operator" (`def double[T: Mul[int, T]](x: T) -> T`).
 - **Workarounds, in the messages**: where the checker rejects a program
   that is correct, because of how it infers, the error says what to
@@ -2809,10 +2809,10 @@ types (but see None below) and no classes; types are structural.
   its parameter 'f', a function, ...: give values of one type, or pass a
   separate function for each". A field name that a def's caller
   computes: "expected a field name, got str: ... to take a name computed,
-  annotate the parameter as str in a .reytx, and the struct too, with
+  annotate the parameter as str in a .ray_t, and the struct too, with
   its type". The mutation analysis's (under "Reactive variables",
-  "Mutation") are in its notes. Tests: tests/types/err_type_hints.rey,
-  err_mutation_hints.rey.
+  "Mutation") are in its notes. Tests: tests/types/err_type_hints.ray,
+  err_mutation_hints.ray.
 - **Calls of an unknown function**: a value of unknown type that is
   called (a parameter `f`, say) gets the type of what it is called with.
   Later calls may give more arguments or fewer: `f(3)` then `f(3, 4)`
@@ -2837,10 +2837,10 @@ types (but see None below) and no classes; types are structural.
   list[Any]` at the point where it would recur). So is a function that
   is given itself (`again(x, k, again)`, recursion without
   `--recursion`; or in a struct or list it is given), and so is what its
-  calls give (tests/types/self_apply.rey); and a def that returns such
+  calls give (tests/types/self_apply.ray); and a def that returns such
   an Any returns Any (`def wrap(x, k)` returning `x` or `wrap([x], k -
   1)` is `-> Any | None`, not a result of whatever type the caller
-  likes: tests/types/recursion.rey). Annotate with `Any` (e.g.
+  likes: tests/types/recursion.ray). Annotate with `Any` (e.g.
   `dict[str, Any]`) to opt a value out of checking. Where the type wanted
   is known and has an `Any` in it (a declared variable or result, a
   parameter, `x[k] = ...` into a dict or list of `Any`, `d.update({...})`),
@@ -2850,26 +2850,26 @@ types (but see None below) and no classes; types are structural.
   else None` for a `dict[str, Any]` result, though `[1, "a"]` alone is an
   error. An element of an `Any` (iterated, indexed, sliced, a field) is
   `Any`. (With contagious None,
-  an inferred Any may be None, `Any | None`, and one in a `.reytx` file
+  an inferred Any may be None, `Any | None`, and one in a `.ray_t` file
   isn't: see "Fallible operations". So is what nothing tells the type
-  of, shown as `Any | None` in a `.reyt` file, but in a reactive
+  of, shown as `Any | None` in a `.ray_it` file, but in a reactive
   variable's value and in the fields an implicit relation's members must
   have, which can't be None: shown as `Any`.)
 - **Reactive variables** (above) have the type of their definition; a
   struct block is a struct with the key (`id`) it gets, and a relation is a
   table, `list[struct[...]]` (its member type where a definition reads
   it).
-- `load()`ed modules are inferred too, each with its own `.reytx` file if
+- `load()`ed modules are inferred too, each with its own `.ray_t` file if
   it has one; a loaded def is as polymorphic as where it is defined.
 - **Defs that never return**: a top-level def bound once, with no
   `return`, whose body always ends in `fail()` (or a call of another such
   def, loaded ones included) counts as `fail()` where it is called as a
   statement: `def error_at(tok, msg): fail(...)` ends a branch as `fail`
   does, for narrowing and for what a def returns
-  (tests/types/records_any.rey). Code: `_mark_noreturn` in
-  typecheck/infer.rey.
+  (tests/types/records_any.ray). Code: `_mark_noreturn` in
+  typecheck/infer.ray.
 - **Protocol buffers**: given the descriptor set the program runs with
-  (`node host/typecheck.mjs --descriptor_set=set.binpb prog.rey`, as for
+  (`node host/typecheck.mjs --descriptor_set=set.binpb prog.ray`, as for
   `host/run.mjs`), the values of the `proto` module have types from the
   schema (without one, `proto` is `Any`, as before):
 
@@ -2913,17 +2913,17 @@ types (but see None below) and no classes; types are structural.
   an assignment to a field that can fail makes the def fail. (Not
   checked: `.append` and `x[i] = v` out of range; mixing positional and
   named arguments; a heterogeneous literal such as `[1, "GREEN"]` for a
-  repeated enum is an error, as any list's.) Code: typecheck/proto.rey
+  repeated enum is an error, as any list's.) Code: typecheck/proto.ray
   (the descriptor set decoded, the members of each type), `setter` and
-  the `setattr` bound in typecheck/unify.rey, `_sp_proto`,
-  `_pb_callable`, `_pb_assign` in typecheck/infer.rey; tests:
-  tests/types/proto*.rey, err_proto.rey.
+  the `setattr` bound in typecheck/unify.ray, `_sp_proto`,
+  `_pb_callable`, `_pb_assign` in typecheck/infer.ray; tests:
+  tests/types/proto*.ray, err_proto.ray.
 
-### The language of `.reytx` and `.reyt` files
+### The language of `.ray_t` and `.ray_it` files
 
 One language for both, modelled on Python's type hints (PEP 484, and PEP
 695 for type parameters), as they are written in a stub file: the
-checker's output can be pasted into (or used as) a `.reytx` file.
+checker's output can be pasted into (or used as) a `.ray_t` file.
 Comments, strings and indentation are Starlark's.
 
     name: type                                  # a variable
@@ -2959,7 +2959,7 @@ Comments, strings and indentation are Starlark's.
   the lambda is checked against them, as a def's body is.
 - `= ...` marks a parameter that has a default; `: ...` or `: pass` may
   end a def line, as in a stub.
-- In a `.reytx` file everything is optional: declare only some names,
+- In a `.ray_t` file everything is optional: declare only some names,
   leave out some parameters' types or the result (they are inferred, as
   without the file), but the parameters must be the def's own, in order.
   A def whose parameters and result are all declared is checked against
@@ -2982,16 +2982,16 @@ Comments, strings and indentation are Starlark's.
 (`file:line:col: note: ...`) follow with the other places involved: where
 the expected type and the offending value come from (the literal, the
 assignment, the annotation, the operation in a called def that needs it).
-Positions in `.reytx` files are reported the same way: unknown names
+Positions in `.ray_t` files are reported the same way: unknown names
 (with spelling hints), wrong parameter lists, unknown types and bounds. At
 most 100 are printed per program. The exit status is 1 if there are any;
-`prog.reyt` is then not written. A syntax error (in the program or the
-`.reytx` file) is reported alone, as the compiler does.
+`prog.ray_it` is then not written. A syntax error (in the program or the
+`.ray_t` file) is reported alone, as the compiler does.
 
 Warnings (`file:line:col: warning: message`, with the source line, and
 notes) are not errors: the program is still checked, run and served. With
 errors they are listed among them; without, they are printed (on standard
-output) and kept as comments after the header of `prog.reyt` (and of the
+output) and kept as comments after the header of `prog.ray_it` (and of the
 types `--print` prints). The browser REPL marks them in what is typed as
 it marks type errors, in a softer color (amber, a dotted line). There is
 one so far: a `??` whose left operand reads through a trigger that may not
@@ -3032,7 +3032,7 @@ of different types from one input to the next.
 - `.type expr` prints the type of an expression without evaluating it
   (what is still unknown in it is shown as type parameters, as for a
   def); `.type name` prints the declaration of a name of the session.
-- `.types` prints the types of everything defined so far, as a `.reyt`
+- `.types` prints the types of everything defined so far, as a `.ray_it`
   file would have them.
 - `.check on` checks each input before it runs: one with type errors is
   reported and not run (so not kept). `.check defs` checks only the
@@ -3046,7 +3046,7 @@ of different types from one input to the next.
   (`--checkdefs`: defs, `--nocheck`: off) and in the browser.
   Updates of reactive variables (`x : 5`) are not checked: they are
   literals, which the program checks.
-- Modules that the session `load()`s are checked with their `.reytx`
+- Modules that the session `load()`s are checked with their `.ray_t`
   files, if they have any; the session itself has none.
 - Protocol buffers: `node host/repl.mjs --descriptor_set=set.binpb` gives
   the session the descriptor set, for the compiler (proto.file() opens
@@ -3101,12 +3101,12 @@ of different types from one input to the next.
 
 All of it is Starlark, in `typecheck/`, run by starlark-go or compiled by
 raisin (`node host/typecheck.mjs` runs it compiled and cached, like any
-program; it adds only what Starlark can't do: a missing `.reytx` file
+program; it adds only what Starlark can't do: a missing `.ray_t` file
 reads as empty, and the exit status).
 
-- `types.rey`: types, rows and labels as dicts with mutable unification
+- `types.ray`: types, rows and labels as dicts with mutable unification
   variables (levels for generalization); printing.
-- `unify.rey`: unification. Rows follow the paper's Fig. 10: a field with
+- `unify.ray`: unification. Rows follow the paper's Fig. 10: a field with
   a literal label at the head of one row is looked up in the other
   (`_lookup`: the lookup judgment, with LUtail extending a row variable at
   the tail), with the side condition that stops `(a: int | R) ~ (b: int |
@@ -3121,20 +3121,20 @@ reads as empty, and the exit status).
   `T | None`, `int` into `float`, tuples and structs (immutable) field by
   field. Constraints that wait on a variable (bounds) are solved when it
   is; a def generalizes the ones left on its type parameters.
-- `stubs.rey`: the parser of the type language (on the compiler's
+- `stubs.ray`: the parser of the type language (on the compiler's
   lexer), and its conversion to types; the tail check.
-- `builtins.rey`: the types of the builtins and methods, in that
+- `builtins.ray`: the types of the builtins and methods, in that
   language.
-- `proto.rey`: the descriptor set (`--descriptor_set=FILE`) decoded, and
+- `proto.ray`: the descriptor set (`--descriptor_set=FILE`) decoded, and
   the types of the proto module's values from it.
-- `infer.rey`: inference over the compiler's AST: scopes, defs on demand
+- `infer.ray`: inference over the compiler's AST: scopes, defs on demand
   (cycles of defs by Tarjan's algorithm), narrowing, calls.
-- `nones.rey`: with contagious None, what the AST alone tells: reads of
+- `nones.ray`: with contagious None, what the AST alone tells: reads of
   variables that may be unassigned, and item assignments that can't
   fail.
-- `main.rey`: the command line, diagnostics, the `.reyt` writer.
-  `bin/raisinhost --recursion typecheck/main.rey [--print] [--start=FILE]...
-  [--descriptor_set=FILE] prog.rey` runs it interpreted (`--start=` names each `.reytx` file that
+- `main.ray`: the command line, diagnostics, the `.ray_it` writer.
+  `bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]...
+  [--descriptor_set=FILE] prog.ray` runs it interpreted (`--start=` names each `.ray_t` file that
   exists, since Starlark can't ask).
 
 ### Not covered
@@ -3143,7 +3143,7 @@ reads as empty, and the exit status).
   would contain itself (a tree of dicts, a node whose `body` holds nodes)
   is `Any` where it would. A value that is one of several types (an
   instruction that is a str or a tuple) needs to be one type, or `Any`;
-  lib/dsl.rey's code fragments are closures for that reason (a fragment
+  lib/dsl.ray's code fragments are closures for that reason (a fragment
   is a function that appends its instructions to a list, and an
   instruction is one tuple of six elements, whatever its kind).
 - Flow typing other than for None and for `type(x)` tests of an `Any`:
@@ -3165,13 +3165,13 @@ reads as empty, and the exit status).
   separate commands.
 
 Tests: `tests/types/` (`tests/types.sh`): programs with their expected
-types (`.reyt.expected`: a `.reyt` is the checker's output, which
-.gitignore leaves out), or their expected diagnostics (`err_*.rey`,
+types (`.ray_it.expected`: a `.ray_it` is the checker's output, which
+.gitignore leaves out), or their expected diagnostics (`err_*.ray`,
 `.err`), checked by the interpreted and by the self-compiled checker,
-and round trip (each `.reyt.expected` used as the `.reytx` must
+and round trip (each `.ray_it.expected` used as the `.ray_t` must
 reproduce itself);
-`tests/types_test.rey`: unification, case by case;
-`tests/typecheck_all.sh`: every `.rey` and `.star` file in the repository,
+`tests/types_test.ray`: unification, case by case;
+`tests/typecheck_all.sh`: every `.ray` and `.star` file in the repository,
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs). raisin's own code is a gate: each of its
 checks must be ok (0 errors), and the modules that have reached 0 in
@@ -3185,9 +3185,9 @@ which changes need tests.
 ## Serving reactive programs
 
     (cd host && go build -o ../bin/raisinserve ./serve)
-    bin/raisinserve examples/order/order.rey      # http://localhost:8080/
+    bin/raisinserve examples/order/order.ray      # http://localhost:8080/
 
-`bin/raisinserve prog.rey` runs a reactive program and serves pages made
+`bin/raisinserve prog.ray` runs a reactive program and serves pages made
 from HTML templates (the language of `template/`, see
 template/README.md) next to the program. Every page sees every reactive
 variable of the program, and a form posted to a reactive variable that
@@ -3261,7 +3261,7 @@ reads no other becomes a line of the program's standard input.
   too (a form with one edits a member, which keeps the fields the form
   hasn't); forms that disagree on a field's type stop raisinserve at the
   start. So the program needn't define what a form sends: in
-  examples/order/order.rey, `order_request` is an implicit relation
+  examples/order/order.ray, `order_request` is an implicit relation
   (see "Relations" above), and its members have exactly the forms'
   fields, `id`, and `time` (the request's, unless a form has a field
   `time`): `struct[id: int, symbol: str, qty: int, price: float, time:
@@ -3273,7 +3273,7 @@ reads no other becomes a line of the program's standard input.
   literal, to the forms'; one left empty keeps the block's value. A form
   posting to a name the program neither defines nor reads fields of is
   a warning, at the start.
-- Checking the types: `node host/typecheck.mjs --forms=DIR prog.rey`
+- Checking the types: `node host/typecheck.mjs --forms=DIR prog.ray`
   (DIR: the templates; raisinserve's default is the program's directory;
   raisinserve does this before it starts, and doesn't serve a program with
   type errors; there is no way around it)
@@ -3286,10 +3286,10 @@ reads no other becomes a line of the program's standard input.
   checks what a form sends to a source the program
   defines against it ("what form field qty sends to fill.qty: expected
   int, got float", at the input, with a note at the block's value; an
-  int fits a float). (typecheck/main.rey takes the files instead:
-  `--form=FILE`, one for each.) Code: template.rey's `form_fields` and
-  `form_types` (the HTML), serve.rey's `analyze` and `_post`,
-  typecheck/infer.rey's `_form_inputs` and `_form_outputs`.
+  int fits a float). (typecheck/main.ray takes the files instead:
+  `--form=FILE`, one for each.) Code: template.ray's `form_fields` and
+  `form_types` (the HTML), serve.ray's `analyze` and `_post`,
+  typecheck/infer.ray's `_form_inputs` and `_form_outputs`.
 - Field templates over forms: the fields of an implicit relation that
   forms post to are known (the forms', its key and `time`), so a field
   template can read it without listing them (see "Field templates"):
@@ -3306,11 +3306,11 @@ reads no other becomes a line of the program's standard input.
   key from the trigger would make bank 1 replace card 1). Example:
   examples/payment/, whose page shows one form or the other by a
   reactive variable, `<div $if="method" $else="card.html bank.html"/>`.
-  Code: ext/field_template.rey (`known`, `listed`), serve.rey
-  (`_list_template_fields`), typecheck/infer.rey (`_form_fields`).
-  Tests: tests/types/forms_template.rey,
-  tests/serve/forms/ (in tests/serve.sh), tests/types/forms.rey,
-  err_forms.rey.
+  Code: ext/field_template.ray (`known`, `listed`), serve.ray
+  (`_list_template_fields`), typecheck/infer.ray (`_form_fields`).
+  Tests: tests/types/forms_template.ray,
+  tests/serve/forms/ (in tests/serve.sh), tests/types/forms.ray,
+  err_forms.ray.
 - Checks: what an input says of its value (`required`, `min` and `max`
   of a number, `minlength` and `maxlength`, `type="email"` and
   `type="url"`, a `select`'s options and a radio group's values) the
@@ -3330,7 +3330,7 @@ reads no other becomes a line of the program's standard input.
   posted showing what was typed (inputs' values, textareas, selects,
   checkboxes and radio buttons; hidden inputs keep the page's), and the
   fields that are wrong marked `aria-invalid="true"` (style.css outlines
-  them). Code: template.rey's `refill`.
+  them). Code: template.ray's `refill`.
 - Where a POST goes next: `<form method="post"
   action="/order_request?next=/">` redirects to `/` when it works; in
   `next`, `{id}` is the key of the member the update made or changed
@@ -3347,8 +3347,8 @@ reads no other becomes a line of the program's standard input.
   the form would send them: text inputs their value, checkboxes checked
   if True, a select's option chosen. So an edit page needn't write
   `value="$order.symbol"` (it may: the member's value wins), and can show
-  what a template can't say, a checkbox's state. Code: serve.rey
-  `_page`, template.rey `refill` (with a function of the form's id).
+  what a template can't say, a checkbox's state. Code: serve.ray
+  `_page`, template.ray `refill` (with a function of the form's id).
 - Lost updates: a form field `<relation>.<field>` (say a hidden `<input
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted key must still have that value (as
@@ -3357,25 +3357,25 @@ reads no other becomes a line of the program's standard input.
   (its Referer, if on this server; else `/`). One that fails renders that
   page again with the variable `error` (422, or 409): the field that
   didn't convert, the conflict, or the program's error for the line.
-- How it is made. serve/serve.rey is all of it but the HTTP: bin/raisinserve
+- How it is made. serve/serve.ray is all of it but the HTTP: bin/raisinserve
   (host/serve/main.go) is Go's net/http server, which calls its
-  `handle(server, request)` for every request, one at a time. serve.rey
+  `handle(server, request)` for every request, one at a time. serve.ray
   is written in raisin's own dialect (contagious None: `x is None`, `x ??
-  default`, and serve/host.rey's `same(a, b)` for an == of values that
-  may hold None), compiled to Wasm by raisin (serve/main.rey, the
+  default`, and serve/host.ray's `same(a, b)` for an == of values that
+  may hold None), compiled to Wasm by raisin (serve/main.ray, the
   functions a host calls by name, with `--test --recursion`:
   host/wasmcache.mjs's compileServe), and run by Node
   (host/serve_node.mjs, a child process of raisinserve's), which main.go
-  calls through two pipes, a JSON value a line (host/serve/rey.go). What
-  serve.rey has of its host is serve/host.rey's: JSON in raisin, files
+  calls through two pipes, a JSON value a line (host/serve/ray.go). What
+  serve.ray has of its host is serve/host.ray's: JSON in raisin, files
   from Node, and the questions Node passes on to raisinserve (the time,
   the keys that hash passwords and sign cookies, the program's input and
   output). A browser runs the same Wasm (NOTES.md, "Serving in a
-  browser"). serve.rey reads the program through compiler/reflect.rey,
+  browser"). serve.ray reads the program through compiler/reflect.ray,
   which parses it with the compiler's parser (NOTES.md, "A reflective
   API"; to find the reactive variables, which read others, and the fields'
   types; and the templates, for their forms), and runs it with `node
-  host/run.mjs --changes` (on a copy, `<name>.serve.rey` next to it, with
+  host/run.mjs --changes` (on a copy, `<name>.serve.ray` next to it, with
   the fields of field templates listed, and a definition that reads
   `transaction`, so that the program has it), which prints the change
   feed ("The change feed") among the program's lines:
@@ -3392,7 +3392,7 @@ reads no other becomes a line of the program's standard input.
 
   (The program's own lines can't pass for the feed's, nor for the end
   of an update: run.mjs puts another `%` before one that starts with
-  `%`, which serve.rey takes off for its log.) The feed's values are
+  `%`, which serve.ray takes off for its log.) The feed's values are
   read back with the compiler's parser (one that
   isn't made of literals and structs is kept as its text), and kept as
   the program has them (a relation's members by id, in the order they
@@ -3468,9 +3468,9 @@ reads no other becomes a line of the program's standard input.
     cookie is good until it expires, or the key changes); pages only some
     users may see (a page shows what its template does: `$if="me"`);
     sharing a member with some users but not all.
-  Code: serve.rey (`_me`, `_users`, `_login`, `_logout`,
+  Code: serve.ray (`_me`, `_users`, `_login`, `_logout`,
   `_same_origin`), host/serve/auth.go (hashes, signatures),
-  template.rey (`server_fields`, also the type checker's). Tests:
+  template.ray (`server_fields`, also the type checker's). Tests:
   tests/serve.sh, tests/serve/tasks.out.
 - Admin: `/admin` is made by the server for every program, as
   Django's admin site is, from what the program and its forms already
@@ -3566,10 +3566,10 @@ reads no other becomes a line of the program's standard input.
     deleting where the program has no `del` a form can say, permissions
     per variable (an admin may do all), a history of what came before the
     server kept one (the journal has the lines, not who sent them).
-  Code: serve.rey (`_admin`, `_admin_post`, `_changelist`, `_filters`,
+  Code: serve.ray (`_admin`, `_admin_post`, `_changelist`, `_filters`,
   `_change_form`, `_detail`, `_delete_page`, `_value_page`, `_log_post`;
-  `analyze` finds the comments, `key_of` and the `del` rule), serve/admin.rey
-  (the HTML), template.rey (`_checks`' `widget`, `input_widgets`). Tests: tests/serve.sh
+  `analyze` finds the comments, `key_of` and the `del` rule), serve/admin.ray
+  (the HTML), template.ray (`_checks`' `widget`, `input_widgets`). Tests: tests/serve.sh
   (tests/serve/admin/, tests/serve/admin.out; tests/serve/tasks.out).
 - JSON: `/api/<name>` is every reactive variable as JSON, for clients
   other than browsers' pages (a script, a page's own JavaScript, an
@@ -3584,7 +3584,7 @@ reads no other becomes a line of the program's standard input.
   with the status a form would get (422, 409, 403). With users, only for
   a user logged in (log in with `POST /login` and keep the cookie; else
   401), the field `user` given as for a form; users without their
-  passwords. Code: serve.rey (`_api`).
+  passwords. Code: serve.ray (`_api`).
 - Messages: what the program says to a POST that works, the new value of
   its variable `message` (a string, or a list of them) if the POST
   changed it, is shown on the page the POST goes to next, and only
@@ -3619,7 +3619,7 @@ reads no other becomes a line of the program's standard input.
   static files itself if you like, and passes the rest on.
 
       bin/raisinserve --addr=unix:/run/tasks/tasks.sock --proxy \
-          --journal=/var/lib/tasks/tasks.journal /srv/tasks/tasks.rey
+          --journal=/var/lib/tasks/tasks.journal /srv/tasks/tasks.ray
 
   - `--addr=unix:PATH` listens on a Unix socket (mode 0660) instead of a
     port; `--addr=127.0.0.1:8080` works as well.
@@ -3662,7 +3662,7 @@ reads no other becomes a line of the program's standard input.
     must be at the root of its host (templates' links are `/...`).
   Test: tests/serve.sh (a Unix socket, `--proxy`), tests/serve/proxy.out.
 - In a browser: the browser REPL's `.serve spa` serves examples/spa/
-  (and order, payment, tasks) with no server, serve.rey and the program
+  (and order, payment, tasks) with no server, serve.ray and the program
   both compiled to Wasm and run by a service worker, the data kept in the
   browser (NOTES.md, "Serving in a browser"; tests/serve_web.mjs).
 - Not covered: choosing a member by anything but its key; nested
@@ -3678,7 +3678,7 @@ reads no other becomes a line of the program's standard input.
 
     bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
         --grpc=localhost:50062 --grpc_target=shop.Prices=localhost:50061 \
-        examples/grpc/shop.rey
+        examples/grpc/shop.ray
 
 `bin/raisinserve` also serves a reactive program over gRPC and makes gRPC
 calls for it, from the services of a descriptor set (`protoc
@@ -3695,13 +3695,13 @@ reading these relations:
 | `M_reply` | the reply to a call | raisinserve, if the program reads it |
 | `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it |
 
-    # prices.rey: a server
+    # prices.ray: a server
     a Quote_response:
         id Quote_request_id: Quote_request.id   # the request it answers
         sku: Quote_request.sku
         price: PRICES.get(Quote_request.sku, 1.0)
 
-    # shop.rey: a server that calls another before it answers
+    # shop.ray: a server that calls another before it answers
     a Quote_call:
         id id: Place_request.id                 # the call's key is the request's
         sku: Place_request.items[0].sku
@@ -3724,14 +3724,14 @@ reading these relations:
   (an enum by name or number; a map from a list of `struct(key, value)`
   or a dict; None leaves a field out); its other fields (its key,
   references, context) are not sent, but for a message with a field
-  `id`, which is the member's key: shop.rey's `Place_response`
+  `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:
   Quote_reply.Quote_call_id`.
 - Serving (`--grpc=HOST:PORT`): a request is sent to the program as `M_request
   : struct(...)`. The answer is the member of `M_response` that names
   the request, in that update or a later one: `M_response` must say how,
-  with an id field, either `id M_request_id: M_request.id` (prices.rey)
-  or its own key, `id id: ...`, equal to the request's (shop.rey, whose
+  with an id field, either `id M_request_id: M_request.id` (prices.ray)
+  or its own key, `id id: ...`, equal to the request's (shop.ray, whose
   call takes the request's key and whose answer the call's), else
   raisinserve stops at the start ("Quote_response must name the request it
   answers"). In the request's own update, a member of `M_response` added
@@ -3744,7 +3744,7 @@ reading these relations:
   program answers it all the same: a request whose update fails is
   still the event of a `transaction` ("Transactions"), whose `event` has
   the request's key; a member of `M_response` that names it, made in
-  the update `transaction` gets, is the answer (tests/grpc/quotes.rey,
+  the update `transaction` gets, is the answer (tests/grpc/quotes.ray,
   which has no price for every sku):
 
       a Quote_response on Quote_request, transaction if Quote_request is not None or (
@@ -3791,12 +3791,12 @@ reading these relations:
   server are plaintext); metadata and deadlines set by the program; a
   program choosing a status code for its answer; several services with a
   method of the same name.
-- Code: serve/grpc.rey (which methods, the requests, the answers, the
+- Code: serve/grpc.ray (which methods, the requests, the answers, the
   calls), host/serve/grpc.go (grpc-go, with dynamic messages from the
-  descriptor set; the conversion of messages), typecheck/infer.rey
-  (`_grpc_inputs`, `_grpc_outputs`) and proto.rey (`grpc_struct`).
+  descriptor set; the conversion of messages), typecheck/infer.ray
+  (`_grpc_inputs`, `_grpc_outputs`) and proto.ray (`grpc_struct`).
   Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
   -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
   shop.proto`). Tests: tests/grpc.sh (three servers: prices, shop and
-  tests/grpc/caller.rey, driven by forms), tests/types/grpc.rey,
-  err_grpc.rey.
+  tests/grpc/caller.ray, driven by forms), tests/types/grpc.ray,
+  err_grpc.ray.

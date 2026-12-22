@@ -1,0 +1,13 @@
+# Types inferred from star_none.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in star_none.ray_t instead.
+
+def seq[T, U](*parts: ((T) -> U) | None) -> (out: T) -> None:
+    def emit(out: T) -> None:
+        p: ((T) -> U) | None
+def seq_of[T: Iterable[((U) -> V) | None], U, V](parts: T) -> (out: U) -> None:
+    def emit(out: U) -> None:
+        p: ((U) -> V) | None
+def code[T: (int, float)](n: T) -> (out: list[T]) -> None
+def code_of[T: (int, float)](n: T) -> (out: list[T]) -> None
+def run() -> list[int]:
+    out: list[int]

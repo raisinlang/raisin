@@ -1,0 +1,11 @@
+# Types inferred from forms.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in forms.ray_t instead.
+
+order: list[struct[id: int, symbol: str, qty: int, price: float, urgent: bool, lastupdate: str]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+fill: list[struct[id: int, qty: float, side: str]]
+fill_error: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+limit: float
+order_request: list[struct[id: int, qty: int, urgent: bool | None, symbol: str, price: float | None, time: str]]
+order_request_error: list[struct[id: int, order_request_id: int | None, trigger: str, field: str, value: None]]
+limit_error: list[struct[id: int, limit_id: int | None, trigger: str, field: str, value: None]]

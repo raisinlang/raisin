@@ -1,13 +1,13 @@
 // serve_web.mjs — test of bin/raisinserve's web platform as a browser runs
 // it (host/serve_web.mjs, NOTES.md "Serving in a browser"), in Node: the
-// requests tests/serve.sh makes of examples/spa/, answered by serve.rey
+// requests tests/serve.sh makes of examples/spa/, answered by serve.ray
 // compiled to Wasm, with the program compiled and run by the compiler's
 // Wasm, and printed as tests/serve.sh prints curl's answers, which must be
 // tests/serve/spa.out exactly (but the Set-Cookie values; a restart is a
 // new WebServer on the same store).
 //
-// Also serve/host.rey's json, which must print as starlark-go's does
-// (tests/serve/host_json.rey and .out).
+// Also serve/host.ray's json, which must print as starlark-go's does
+// (tests/serve/host_json.ray and .out).
 //
 //   node tests/serve_web.mjs        (prints "serve web: ok (N requests)")
 import { readdirSync, readFileSync, statSync, writeFileSync, mkdirSync } from "node:fs";
@@ -26,7 +26,7 @@ function add(dir, at) {
     const p = join(dir, n);
     if (statSync(p).isDirectory()) {
       if (n !== "__wasmcache__") add(p, `${at}/${n}`);
-    } else if (!n.endsWith(".serve.rey") && !n.endsWith(".reyt")) files.set(`${at}/${n}`, readFileSync(p));
+    } else if (!n.endsWith(".serve.ray") && !n.endsWith(".ray_it")) files.set(`${at}/${n}`, readFileSync(p));
   }
 }
 add(join(ROOT, "examples/spa"), "/app/spa");
@@ -34,13 +34,13 @@ for (const f of ["admin.css", "admin.js"]) files.set(`/raisin/serve/${f}`, readF
 
 const serve = new WebAssembly.Module(compileServe());
 const compiler = new WebAssembly.Module(defaultCompiler());
-const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.rey"), TOOL_FLAGS));
+const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 const store = new Map();
 const now = () => Date.parse("2026-12-10T20:00:00Z");
 let log = "";
 const server = () => {
   const s = new WebServer({ serve, compiler, checker, files, store, now, log: (t) => (log += t) });
-  s.start({ program: "/app/spa/spa.rey", journal: "/data/spa.journal" });
+  s.start({ program: "/app/spa/spa.ray", journal: "/data/spa.journal" });
   return s;
 };
 let s = server();
@@ -104,14 +104,14 @@ const r = req(`${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0
 out.length = before;
 out.push(`== ${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000 -o /dev/null -w %{http_code}`, "", `${r.status}`, "", "");
 
-// serve/host.rey's json, as starlark-go's
+// serve/host.ray's json, as starlark-go's
 let json = "";
-const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/host_json.rey"), ["--recursion"])), {
+const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/host_json.ray"), ["--recursion"])), {
   stdout: (b) => (json += new TextDecoder().decode(b)),
   stderr: (t) => (json += t),
 });
 if (jstatus !== 0 || json !== readFileSync(join(ROOT, "tests/serve/host_json.out"), "utf8")) {
-  console.log(`serve web: serve/host.rey's json: MISMATCH (tests/serve/host_json.out vs):\n${json}`);
+  console.log(`serve web: serve/host.ray's json: MISMATCH (tests/serve/host_json.out vs):\n${json}`);
   process.exitCode = 1;
 }
 

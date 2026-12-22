@@ -1,0 +1,46 @@
+# Dicts used as records, as the compiler's tokens and AST nodes are, with
+# annotations (records_any.ray_t) that say their values are Any: a list,
+# dict or tuple literal, or a conditional expression, that goes where a
+# type with an Any in it is wanted (an annotated variable, an annotated
+# def's result or parameter, a list of them, an item of an Any) is checked
+# against that type, not its elements against each other.
+# option:starlarkcompat (written for the checker without contagious None)
+def error_at(tok, msg):
+    fail(str(tok["line"]) + ": " + msg)
+
+def node(kind, tok):
+    return {"kind": kind, "line": tok["line"], "gen": False}
+
+def parse(toks):
+    out = []
+    for t in toks:
+        if t["kind"] == "name":
+            n = node("name", t)
+            n["id"] = t["val"]
+            out.append(n)
+        elif t["kind"] == "int":
+            out.append({"kind": "int", "val": t["val"], "line": t["line"]})
+        else:
+            error_at(t, "unexpected " + t["kind"])
+    return out
+
+def first(toks):
+    for t in toks:
+        if t["kind"] != "newline":
+            return t
+    error_at(toks[-1], "no token")  # (it never returns: as fail())
+
+def emit(code, x, wide):
+    code.append(("i64.const", x) if wide else ("i32.const", x, "small"))
+
+def walk(e, out):
+    for i, part in enumerate(e["parts"]):
+        out.append((i, part["kind"]))
+
+state = {"toks": [], "i": 0, "file": "t.ray"}
+state["mods"] = [{"path": "m.ray", "stmts": []}] + state["toks"]
+toks = [{"kind": "name", "val": "x", "line": 1}, {"kind": "int", "val": 2, "line": 1}]
+tree = parse(toks)
+start = first(toks)
+code = []
+emit(code, 1, True)

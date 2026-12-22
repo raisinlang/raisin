@@ -1,13 +1,13 @@
-tests/types/err_load.rey:2:37: error: module modules/broken.rey has no 'thrd' (did you mean 'third'?)
-    2 | load("modules/broken.rey", "half", "thrd")
+tests/types/err_load.ray:2:37: error: module modules/broken.ray has no 'thrd' (did you mean 'third'?)
+    2 | load("modules/broken.ray", "half", "thrd")
       |                                     ^
-tests/types/err_load.rey:5:10: error: argument 'n' of half(): expected int or float, got str; the def takes it to be a number, as an operand of //: if it is meant for other types too, annotate the def in a .reytx with a type parameter bounded by the operator, FloorDiv[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)
+tests/types/err_load.ray:5:10: error: argument 'n' of half(): expected int or float, got str; the def takes it to be a number, as an operand of //: if it is meant for other types too, annotate the def in a .ray_t with a type parameter bounded by the operator, FloorDiv[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)
     5 | y = half("four")
       |          ^
-tests/types/modules/broken.rey:2:14: note: required here (operand of //)
+tests/types/modules/broken.ray:2:14: note: required here (operand of //)
     2 |     return n // 2
       |              ^
-tests/types/modules/broken.rey:5:14: error: cannot apply // to _ and str
+tests/types/modules/broken.ray:5:14: error: cannot apply // to _ and str
     5 |     return n // "3"
       |              ^
-3 type errors in tests/types/err_load.rey
+3 type errors in tests/types/err_load.ray

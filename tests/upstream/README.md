@@ -29,14 +29,14 @@ As starlark-go's TestExecFile, TestResolve and TestParseErrors:
   a copy without the Go test's `load("proto.star", "proto")` (proto is
   predeclared).
 - starlark/testdata/time.star: likewise a copy without its
-  `load('time.star', 'time')` (time is predeclared too; lib/time.rey).
+  `load('time.star', 'time')` (time is predeclared too; lib/time.ray).
 - starlark/testdata/math.star: likewise, without its
-  `load('math.star', 'math')` (lib/math.rey).
+  `load('math.star', 'math')` (lib/math.ray).
 - starlarkstruct/testdata/struct.star: its first 19 lines (the rest needs
   the Go test's `gensym`).
 - resolve/testdata/resolve.star: compiled only; static errors.
 - syntax/testdata/errors.star and scan.star: parsed only
-  (tests/upstream/parse_only.rey, on raisin's front end).
+  (tests/upstream/parse_only.ray, on raisin's front end).
 
 Not run: json (a Go library module), module.star (tests
 starlarkstruct's module type, which assert.star replaces with struct),
@@ -61,13 +61,13 @@ go.starlark.net/internal/chunkedfile). Every chunk runs three ways:
   the chunk names any of them, and Recursion if it names recursion;
   raisin then gets `--globalreassign` / `--recursion` too) and
   raisin's predeclared names.
-- **raisin**: the chunk compiled with `compiler/main.rey --test` and run
-  by Node; for syntax/testdata, parsed by parse_only.rey.
+- **raisin**: the chunk compiled with `compiler/main.ray --test` and run
+  by Node; for syntax/testdata, parsed by parse_only.ray.
 
 `load("assert.star", "assert", "freeze")` finds `tests/upstream/assert.star`,
 copied next to each chunk: starlark-go's starlarktest/assert.star on five
 test-only builtins that only `--test` programs see (TEST_BUILTINS in
-compiler/codegen.rey; add_test_builtins in lib/builtins.rey;
+compiler/codegen.ray; add_test_builtins in lib/builtins.ray;
 bin/upstreamhost has the same):
 
     test_catch(f)          f()'s error message, or None

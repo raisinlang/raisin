@@ -1,0 +1,8 @@
+# Types inferred from walk_any.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in walk_any.ray_t instead.
+
+def jsonable(v: Any | None) -> Any | None:
+    t: str
+def count(x: Any | None) -> int:
+    n: int
+    _: Any | None

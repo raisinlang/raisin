@@ -1,0 +1,12 @@
+# Types inferred from passed_on.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in passed_on.ray_t instead.
+
+def allowed[T, **R](me: dict[name: T, **R] | None) -> bool
+def page[T, **R](me: dict[name: T, **R] | None) -> str
+def top[T, **R](me: dict[name: T, **R] | None, path: str) -> str
+LINKS: dict[str, str]
+def link[**R](entry: dict[action: str, **R]) -> str
+def results[T: Iterable[U | None], U, V: Iterable[W], W](answers: T, failures: V) -> list[tuple[U | None, tuple[str, W] | None]]:
+    ready: list[tuple[U | None, tuple[str, W] | None]]
+    a: U | None
+    f: W

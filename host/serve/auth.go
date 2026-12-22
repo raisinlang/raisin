@@ -1,6 +1,6 @@
-// The cryptography serve/serve.rey needs for users (EXTENSIONS.md,
+// The cryptography serve/serve.ray needs for users (EXTENSIONS.md,
 // "Users"): password hashes, and signed session cookies. Everything else
-// about users (who may do what, the forms, the pages) is serve.rey's.
+// about users (who may do what, the forms, the pages) is serve.ray's.
 package main
 
 import (

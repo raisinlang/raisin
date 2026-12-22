@@ -3,13 +3,13 @@
 //
 // Usage: raisinserve [--addr=HOST:PORT] [--templates=DIR] [--journal=FILE]
 //
-//	[compiler options] <program.rey>
+//	[compiler options] <program.ray>
 //
 // It is net/http and little else: every request is answered by handle() in
-// serve/serve.rey, which is where the routes, the forms and the templates
-// are. serve.rey is compiled to Wasm (serve/main.rey is the program) and
-// run by Node (host/serve_node.mjs, a child process, rey.go), which asks
-// this process what serve/host.rey can't do itself: the time, the keys
+// serve/serve.ray, which is where the routes, the forms and the templates
+// are. serve.ray is compiled to Wasm (serve/main.ray is the program) and
+// run by Node (host/serve_node.mjs, a child process, ray.go), which asks
+// this process what serve/host.ray can't do itself: the time, the keys
 // (auth.go), and the reactive program, another child process (node
 // host/run.mjs), whose standard input it writes and whose output it reads.
 //
@@ -34,7 +34,7 @@
 //	--descriptor_set=FILE  a binary FileDescriptorSet: the program's proto
 //	                   module's (as host/run.mjs's), and the services for gRPC
 //	--grpc=HOST:PORT   serve the methods the program answers over gRPC
-//	                   (serve/grpc.rey; EXTENSIONS.md, "gRPC")
+//	                   (serve/grpc.ray; EXTENSIONS.md, "gRPC")
 //	--grpc_target=[SERVICE=]HOST:PORT  where to call SERVICE's methods
 //	                   (without SERVICE: any service's); repeatable
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
@@ -121,7 +121,7 @@ func main() {
 		}
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.rey>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.ray>")
 		os.Exit(2)
 	}
 	program := args[0]
@@ -140,7 +140,7 @@ func main() {
 	// the templates' forms and the descriptor set), and not served if it
 	// has type errors; there is no way around it, as in host/run.mjs.
 	// This checks it as written, for the errors to name it; run.mjs then
-	// checks the program derived from it (serve.rey's start), which it
+	// checks the program derived from it (serve.ray's start), which it
 	// runs, with the same forms (cached: a second check is quick).
 	run = append(run, "--forms="+templates)
 	{
@@ -162,7 +162,7 @@ func main() {
 
 	prog := &child{}
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
-	// serve.rey's tick and EXTENSIONS.md, "Time")
+	// serve.ray's tick and EXTENSIONS.md, "Time")
 	fixed, fixedErr := time.Parse(time.RFC3339, now) // (--now: the clock stands still, for tests)
 	nowFn := func() float64 {
 		if now != "" && fixedErr == nil {
@@ -181,7 +181,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(1)
 	}
-	sv, err := startServeRey(root, answers(prog, nowFn, sig))
+	sv, err := startServeRay(root, answers(prog, nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		prog.stop()
@@ -195,7 +195,7 @@ func main() {
 	}
 
 	// gRPC: the methods of the descriptor set's services that the program
-	// serves and calls (serve/grpc.rey's plan)
+	// serves and calls (serve/grpc.ray's plan)
 	var g *grpcHost
 	extra := []any{}
 	var grpcPlan any

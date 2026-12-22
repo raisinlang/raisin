@@ -1,85 +1,85 @@
-tests/types/err_precedence.rey:7:15: error: operator precedence: `&` and `==` have no precedence relative to each other: add parentheses, as in (a & b) == c (how it parses) or a & (b == c)
+tests/types/err_precedence.ray:7:15: error: operator precedence: `&` and `==` have no precedence relative to each other: add parentheses, as in (a & b) == c (how it parses) or a & (b == c)
     7 |         flags & mask == 0,         # C reads flags & (mask == 0)
       |               ^
-tests/types/err_precedence.rey:8:16: error: operator precedence: `<<` and `-` have no precedence relative to each other: add parentheses, as in a << (b - c) (how it parses) or (a << b) - c
+tests/types/err_precedence.ray:8:16: error: operator precedence: `<<` and `-` have no precedence relative to each other: add parentheses, as in a << (b - c) (how it parses) or (a << b) - c
     8 |         1 << n - 1,
       |                ^
-tests/types/err_precedence.rey:9:22: error: operator precedence: `|` and `^` have no precedence relative to each other: add parentheses, as in a | (b ^ c) (how it parses) or (a | b) ^ c
+tests/types/err_precedence.ray:9:22: error: operator precedence: `|` and `^` have no precedence relative to each other: add parentheses, as in a | (b ^ c) (how it parses) or (a | b) ^ c
     9 |         flags | mask ^ 1,
       |                      ^
-tests/types/err_precedence.rey:10:19: error: operator precedence: `&` and `<<` have no precedence relative to each other: add parentheses, as in a & (b << c) (how it parses) or (a & b) << c
+tests/types/err_precedence.ray:10:19: error: operator precedence: `&` and `<<` have no precedence relative to each other: add parentheses, as in a & (b << c) (how it parses) or (a & b) << c
    10 |         flags & n << 2,            # Go reads (flags & n) << 2
       |                   ^
-tests/types/err_precedence.rey:11:16: error: operator precedence: `??` and `==` have no precedence relative to each other: add parentheses, as in a ?? (b == c) (how it parses) or (a ?? b) == c
+tests/types/err_precedence.ray:11:16: error: operator precedence: `??` and `==` have no precedence relative to each other: add parentheses, as in a ?? (b == c) (how it parses) or (a ?? b) == c
    11 |         k ?? 0 == 1,
       |                ^
-tests/types/err_precedence.rey:12:16: error: operator precedence: `??` and `+` have no precedence relative to each other: add parentheses, as in a ?? (b + c) (how it parses) or (a ?? b) + c
+tests/types/err_precedence.ray:12:16: error: operator precedence: `??` and `+` have no precedence relative to each other: add parentheses, as in a ?? (b + c) (how it parses) or (a ?? b) + c
    12 |         k ?? 0 + 1,
       |                ^
-tests/types/err_precedence.rey:13:11: error: operator precedence: `+` and `??` have no precedence relative to each other: add parentheses, as in (a + b) ?? c (how it parses) or a + (b ?? c)
+tests/types/err_precedence.ray:13:11: error: operator precedence: `+` and `??` have no precedence relative to each other: add parentheses, as in (a + b) ?? c (how it parses) or a + (b ?? c)
    13 |         n + 1 ?? 0,
       |           ^
-tests/types/err_precedence.rey:14:16: error: operator precedence: `??` and `|` have no precedence relative to each other: add parentheses, as in a ?? (b | c) (how it parses) or (a ?? b) | c
+tests/types/err_precedence.ray:14:16: error: operator precedence: `??` and `|` have no precedence relative to each other: add parentheses, as in a ?? (b | c) (how it parses) or (a ?? b) | c
    14 |         k ?? 0 | 1,
       |                ^
-tests/types/err_precedence.rey:15:16: error: operator precedence: `??` and `or` have no precedence relative to each other: add parentheses, as in a ?? (b or c) (how it parses) or (a ?? b) or c
+tests/types/err_precedence.ray:15:16: error: operator precedence: `??` and `or` have no precedence relative to each other: add parentheses, as in a ?? (b or c) (how it parses) or (a ?? b) or c
    15 |         j ?? a or b,
       |                ^
-tests/types/err_precedence.rey:16:9: error: operator precedence: `not` and `??` have no precedence relative to each other: add parentheses, as in (not a) ?? b (how it parses) or not (a ?? b)
+tests/types/err_precedence.ray:16:9: error: operator precedence: `not` and `??` have no precedence relative to each other: add parentheses, as in (not a) ?? b (how it parses) or not (a ?? b)
    16 |         not a ?? b,
       |         ^
-tests/types/err_precedence.rey:17:17: error: operator precedence: `and` and `+` have no precedence relative to each other: add parentheses, as in a and (b + c) (how it parses) or (a and b) + c
+tests/types/err_precedence.ray:17:17: error: operator precedence: `and` and `+` have no precedence relative to each other: add parentheses, as in a and (b + c) (how it parses) or (a and b) + c
    17 |         a and x + y,
       |                 ^
-tests/types/err_precedence.rey:18:15: error: operator precedence: `not` and `+` have no precedence relative to each other: add parentheses, as in not (a + b) (how it parses) or (not a) + b
+tests/types/err_precedence.ray:18:15: error: operator precedence: `not` and `+` have no precedence relative to each other: add parentheses, as in not (a + b) (how it parses) or (not a) + b
    18 |         not x + y,
       |               ^
-tests/types/err_precedence.rey:19:15: error: operator precedence: `not` and `==` have no precedence relative to each other: add parentheses, as in not (a == b) (how it parses) or (not a) == b (or write a != b)
+tests/types/err_precedence.ray:19:15: error: operator precedence: `not` and `==` have no precedence relative to each other: add parentheses, as in not (a == b) (how it parses) or (not a) == b (or write a != b)
    19 |         not x == y,
       |               ^
-tests/types/err_precedence.rey:20:15: error: operator precedence: `not` and `in` have no precedence relative to each other: add parentheses, as in not (a in b) (how it parses) or (not a) in b (or write a not in b)
+tests/types/err_precedence.ray:20:15: error: operator precedence: `not` and `in` have no precedence relative to each other: add parentheses, as in not (a in b) (how it parses) or (not a) in b (or write a not in b)
    20 |         not x in [1],
       |               ^
-tests/types/err_precedence.rey:21:11: error: operator precedence: `/` and `*` have no precedence relative to each other: add parentheses, as in (a / b) * c (how it parses) or a / (b * c)
+tests/types/err_precedence.ray:21:11: error: operator precedence: `/` and `*` have no precedence relative to each other: add parentheses, as in (a / b) * c (how it parses) or a / (b * c)
    21 |         x / y * z,
       |           ^
-tests/types/err_precedence.rey:22:11: error: operator precedence: `*` and `%` have no precedence relative to each other: add parentheses, as in (a * b) % c (how it parses) or a * (b % c)
+tests/types/err_precedence.ray:22:11: error: operator precedence: `*` and `%` have no precedence relative to each other: add parentheses, as in (a * b) % c (how it parses) or a * (b % c)
    22 |         x * y % z,
       |           ^
-tests/types/err_precedence.rey:23:11: error: operator precedence: `*` and `//` have no precedence relative to each other: add parentheses, as in (a * b) // c (how it parses) or a * (b // c)
+tests/types/err_precedence.ray:23:11: error: operator precedence: `*` and `//` have no precedence relative to each other: add parentheses, as in (a * b) // c (how it parses) or a * (b // c)
    23 |         x * y // z,
       |           ^
-tests/types/err_precedence.rey:24:11: error: operator precedence: `/` and `/` don't group: divisions don't chain: add parentheses, as in (a / b) / c (how it parses) or a / (b / c)
+tests/types/err_precedence.ray:24:11: error: operator precedence: `/` and `/` don't group: divisions don't chain: add parentheses, as in (a / b) / c (how it parses) or a / (b / c)
    24 |         x / y / z,
       |           ^
-tests/types/err_precedence.rey:25:11: error: operator precedence: `//` and `//` don't group: divisions don't chain: add parentheses, as in (a // b) // c (how it parses) or a // (b // c)
+tests/types/err_precedence.ray:25:11: error: operator precedence: `//` and `//` don't group: divisions don't chain: add parentheses, as in (a // b) // c (how it parses) or a // (b // c)
    25 |         x // y // z,
       |           ^
-tests/types/err_precedence.rey:26:11: error: operator precedence: `<<` and `>>` don't group: shifts don't chain: add parentheses, as in (a << b) >> c (how it parses) or a << (b >> c)
+tests/types/err_precedence.ray:26:11: error: operator precedence: `<<` and `>>` don't group: shifts don't chain: add parentheses, as in (a << b) >> c (how it parses) or a << (b >> c)
    26 |         x << 1 >> 2,
       |           ^
-tests/types/err_precedence.rey:27:11: error: operator precedence: `%` and `%` don't group: % doesn't chain: add parentheses, as in (a % b) % c (how it parses) or a % (b % c)
+tests/types/err_precedence.ray:27:11: error: operator precedence: `%` and `%` don't group: % doesn't chain: add parentheses, as in (a % b) % c (how it parses) or a % (b % c)
    27 |         x % y % z,
       |           ^
-tests/types/err_precedence.rey:32:13: error: operator precedence: the spacing says otherwise: `a+b * c` is `a+(b * c)`, as `*` binds more tightly than `+`: space `*` no more widely than `+`, or add parentheses
+tests/types/err_precedence.ray:32:13: error: operator precedence: the spacing says otherwise: `a+b * c` is `a+(b * c)`, as `*` binds more tightly than `+`: space `*` no more widely than `+`, or add parentheses
    32 |         x+y * z,                   # spacing that says otherwise
       |             ^
-tests/types/err_precedence.rey:33:11: error: operator precedence: the spacing says otherwise: `a * b+c` is `(a * b)+c`, as `*` binds more tightly than `+`: space `*` no more widely than `+`, or add parentheses
+tests/types/err_precedence.ray:33:11: error: operator precedence: the spacing says otherwise: `a * b+c` is `(a * b)+c`, as `*` binds more tightly than `+`: space `*` no more widely than `+`, or add parentheses
    33 |         x * y+z,
       |           ^
-tests/types/err_precedence.rey:34:11: error: operator precedence: the spacing says otherwise: `a - b-c` is `(a - b)-c`, as `-` and `-` group from the left: space the first `-` no more widely than the `-` after it, or add parentheses
+tests/types/err_precedence.ray:34:11: error: operator precedence: the spacing says otherwise: `a - b-c` is `(a - b)-c`, as `-` and `-` group from the left: space the first `-` no more widely than the `-` after it, or add parentheses
    34 |         x - y-z,
       |           ^
-tests/types/err_precedence.rey:35:11: error: operator precedence: the spacing says otherwise: `a + b==c` is `(a + b)==c`, as `+` binds more tightly than `==`: space `+` no more widely than `==`, or add parentheses
+tests/types/err_precedence.ray:35:11: error: operator precedence: the spacing says otherwise: `a + b==c` is `(a + b)==c`, as `+` binds more tightly than `==`: space `+` no more widely than `==`, or add parentheses
    35 |         x + 1==y,
       |           ^
-tests/types/err_precedence.rey:36:9: error: operator precedence: the spacing says otherwise: `not  a or b` is `(not  a) or b`, as `not` binds more tightly than `or`: space `not` no more widely than `or`, or add parentheses
+tests/types/err_precedence.ray:36:9: error: operator precedence: the spacing says otherwise: `not  a or b` is `(not  a) or b`, as `not` binds more tightly than `or`: space `not` no more widely than `or`, or add parentheses
    36 |         not  a or b,
       |         ^
-tests/types/err_precedence.rey:37:17: error: operator precedence: the spacing says otherwise: `a or b  and  c` is `a or (b  and  c)`, as `and` binds more tightly than `or`: space `and` no more widely than `or`, or add parentheses
+tests/types/err_precedence.ray:37:17: error: operator precedence: the spacing says otherwise: `a or b  and  c` is `a or (b  and  c)`, as `and` binds more tightly than `or`: space `and` no more widely than `or`, or add parentheses
    37 |         a or b  and  a,
       |                 ^
-tests/types/err_precedence.rey:38:9: error: operator precedence: the spacing says otherwise: `- a+b` is `(- a)+b`, as `-` binds more tightly than `+`: space `-` no more widely than `+`, or add parentheses
+tests/types/err_precedence.ray:38:9: error: operator precedence: the spacing says otherwise: `- a+b` is `(- a)+b`, as `-` binds more tightly than `+`: space `-` no more widely than `+`, or add parentheses
    38 |         - x+y,
       |         ^
-28 type errors in tests/types/err_precedence.rey
+28 type errors in tests/types/err_precedence.ray

@@ -1,4 +1,4 @@
-// Editions features (tests/compile/proto_*.rey).
+// Editions features (tests/compile/proto_*.ray).
 edition = "2023";
 
 package sw.ed;

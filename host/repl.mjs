@@ -3,7 +3,7 @@
 //   node host/repl.mjs [--check | --checkdefs | --nocheck] [--starlarkcompat]
 //                       [--globalreassign] [--globalredefine] [--recursion]
 //                       [--descriptor_set=FILE] [compiler.wasm]
-//                       (default: compiler/main.rey, compiled when needed
+//                       (default: compiler/main.ray, compiled when needed
 //                        by host/wasmcache.mjs, as host/run.mjs does)
 //
 // --check (the default): each input is type checked before it runs, and
@@ -17,7 +17,7 @@
 // --starlarkcompat: the "contagious None" extension (EXTENSIONS.md), on
 // otherwise, is off in the whole session (which then can't have reactive
 // variables), and expression statements with no effect are allowed
-// (compiler/main.rey).
+// (compiler/main.ray).
 // Otherwise the session is compiled in starlark-go's default dialect, as
 // files are: no rebinding a top-level name in a later input (but `_`), no
 // while loops, no if/for at top level, no recursion; the other flags turn
@@ -53,7 +53,7 @@
 // - Text pasted from a REPL session (lines starting with the ">>> " prompt;
 //   in a terminal with bracketed paste) enters the lines typed there,
 //   without their ">>> " and "... " prompts, and not what the REPL printed.
-// - Reactive variables (compiler/ext/reactive.rey): an input that assigns
+// - Reactive variables (compiler/ext/reactive.ray): an input that assigns
 //   new values to them (`x : 5`, `x : f(2); y : 2`) is sent to the program
 //   as a line of standard input, as host/run.mjs would. It joins the session as
 //   an update, which replay delivers at the sync point right after the
@@ -70,7 +70,7 @@
 //   the type of an expression or name without evaluating it, `.types` the
 //   types of everything defined, and while checking is on (--check, the
 //   default, or `.check on`) an input with type errors is reported and not
-//   run. The checker (typecheck/main.rey) is compiled when first needed,
+//   run. The checker (typecheck/main.ray) is compiled when first needed,
 //   and cached like any program.
 // - .snapshot replaces the updates at the end of the session (back to the
 //   last input of code) with the state they leave, so that replays no
@@ -113,7 +113,7 @@ if (descriptorSet !== undefined && !existsSync(descriptorSet)) {
   console.error(`repl: ${descriptorSet} not found`);
   process.exit(2);
 }
-const compilerPath = otherArgs[0] ?? "compiler/main.rey";
+const compilerPath = otherArgs[0] ?? "compiler/main.ray";
 if (otherArgs[0] !== undefined && !existsSync(compilerPath)) {
   console.error(`repl: ${compilerPath} not found`);
   process.exit(2);
@@ -125,10 +125,10 @@ try {
   console.error(`repl: ${e.message}`);
   process.exit(2);
 }
-// The session file lives in the current directory, so load("x.rey", ...)
+// The session file lives in the current directory, so load("x.ray", ...)
 // resolves the way you'd expect; it is removed on exit.
 const dir = mkdtempSync(join(tmpdir(), "raisin-repl-"));
-const sessionPath = `.raisin-repl-${process.pid}.rey`;
+const sessionPath = `.raisin-repl-${process.pid}.ray`;
 process.on("exit", () => {
   rmSync(dir, { recursive: true, force: true });
   rmSync(sessionPath, { force: true });
@@ -217,7 +217,7 @@ const session = new Session({
     process.stdout.write(`\x1b[${rows}A\r\x1b[J` + held.split("\n").map((l, i) => (i ? "... " : ">>> ") + l + "\n").join(""));
   },
   // the type checker, compiled by the compiler the REPL uses
-  checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.rey", import.meta.url)), TOOL_FLAGS,
+  checker: () => loadModule(compileStar(fileURLToPath(new URL("../typecheck/main.ray", import.meta.url)), TOOL_FLAGS,
     otherArgs[0] !== undefined ? readFileSync(compilerPath) : null)),
 });
 session.checking = checking; // --check (the default), --checkdefs or --nocheck
