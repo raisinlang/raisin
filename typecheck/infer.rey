@@ -1828,8 +1828,10 @@ def _kinds_or(st, fc, a, b):
         if type(ka) != "NoneType" and type(kb) != "NoneType":
             return fam_type(fam_id(a), _kind_lit(st, fc, {k: True for k in ka + kb}.keys()), a["at"])
         return None
-    if a["kind"] == "tvar" and b["kind"] == "tvar" and type(a["lit"]) != "NoneType" and type(b["lit"]) != "NoneType":
-        return _kind_lit(st, fc, {k: True for k in a["lit"].split("|") + b["lit"].split("|")}.keys())
+    la = a["lit"] if a["kind"] == "tvar" else None
+    lb = b["lit"] if b["kind"] == "tvar" else None
+    if type(la) == "string" and type(lb) == "string":
+        return _kind_lit(st, fc, {k: True for k in la.split("|") + lb.split("|")}.keys())
     return None
 
 def _kind_subject(fc, x):
@@ -2599,14 +2601,17 @@ def _count_binds(stmts, binds, lits):
 def _removals(x, out):
     """out[name] = True for each `name.pop(...)`, `.remove` or `.clear` in
     AST x."""
-    t = type(x)
-    if t == "dict":
-        if x.get("kind") == "call" and x["fn"]["kind"] == "dot" and x["fn"]["name"] in ["pop", "popitem", "remove", "clear"] and x["fn"]["x"]["kind"] == "name":
-            out[x["fn"]["x"]["id"]] = True
+    if type(x) == "dict":
+        f = x.get("fn") if _kind_is(x, "call") else None
+        if _kind_is(f, "dot") and type(f) == "dict":
+            method = f.get("name")
+            target = _name_of(f.get("x"))
+            if type(method) == "string" and method in ["pop", "popitem", "remove", "clear"] and target != "":
+                out[target] = True
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _removals(v, out)
-    elif t == "list" or t == "tuple":
+    elif type(x) == "list" or type(x) == "tuple":
         for v in x:
             _removals(v, out)
 
