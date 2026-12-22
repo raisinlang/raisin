@@ -32,7 +32,11 @@ def _reactive(relation: bool = ..., source: bool = ..., has_fields: bool = ..., 
               doc: str = ..., default: list[Any] = ..., field_docs: dict[str, str] = ..., key_of: str = ...,
               delete: list[tuple[str, str, str]] = ..., errors_of: str = ..., implicit: bool = ..., transaction: bool = ...,
               read: bool = ...) -> Reactive
-def analyze(src: str, filename: str, forms: dict[str, Any] = ...) -> dict[str, Reactive]
+# template.rey's form_types: by target, what its forms post
+type Targets = dict[str, dict[fields: list[tuple[str, str, bool]], at: dict[str, tuple[str, Any]], forms: list[tuple[str, Any]], checks: dict[str, Any]]]
+def analyze(src: str, filename: str, forms: Targets = ...) -> dict[str, Reactive]
+
+def _reactives(server) -> dict[str, Reactive]          # server["reactives"]
 
 # the program's values (server["values"]) are data of any shape: these
 # are the ways in, each with a type that doesn't depend on the value's

@@ -5,6 +5,10 @@ def srt[T](d: dict[T, int], k: T) -> list[int] | None
 def srt_ok[X: Iterable[T] & Contagious, T](xs: X) -> list[T]
 def srt_tuples[T, U](d: dict[T, U], k: T) -> list[tuple[int, U]] | None
 def srt_key[X: Iterable[T], T, U](xs: X, d: dict[T, U]) -> list[T] | None
+def by_text(x: Any | None) -> str
+def srt_key_elems[T](d: dict[T, int], k: T) -> list[int | None]
+def srt_key_strict[T](d: dict[T, int], k: T) -> list[int] | None
+def srt_key_inside[T, U](d: dict[T, U], k: T) -> list[int] | None
 def mx[T](d: dict[T, int], k: T) -> int | None
 def mx_one[T: Iterable[U], U: Ordered](xs: T) -> U | None
 def mx_two[T: Ordered & Contagious](a: T, b: T) -> T
