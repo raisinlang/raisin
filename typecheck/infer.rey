@@ -3932,7 +3932,12 @@ def _family_node(st, fc, e, fid, items, ctx):
                 kt = b["type"]
             dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
         else:
-            dict_field(st, sh, key["val"], 0, ctx, items[i]["type"])
+            t = items[i]["type"]
+            if val["kind"] == "name" and val["id"] == "None":
+                # (an entry the maker leaves None: of the type the nodes'
+                # writes of it give, or None)
+                t = mk_opt(new_var(st, "type", 0))  # (level 0: the family's, as its entries are)
+            dict_field(st, sh, key["val"], 0, ctx, t)
             i += 1
     return fam_type(fid, kt, ctx)
 
