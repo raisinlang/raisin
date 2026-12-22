@@ -5451,13 +5451,13 @@ def _sp_struct(st, fc, e):
             report(st, _ctx(fc, a["value"]["pos"]), "struct() takes only named arguments: struct(name = value, ...)")
         else:
             if a["name"] in seen:
-                report(st, _ctx(fc, a.get("pos") or a["value"]["pos"]), "field '" + a["name"] + "' is given twice")
+                report(st, _ctx(fc, a["pos"]), "field '" + a["name"] + "' is given twice")
                 continue
             seen[a["name"]] = True
             # (a field may hold a None: storing one is no operation; a
             # reactive definition's are taken out where it is committed,
             # _committed)
-            items.append(field(lit(a["name"]), t, _ctx(fc, a.get("pos") or a["value"]["pos"], "field '" + a["name"] + "' of the struct")))
+            items.append(field(lit(a["name"]), t, _ctx(fc, a["pos"], "field '" + a["name"] + "' of the struct")))
     return rec(row(items), _ctx(fc, e["pos"], "a struct made here"))
 
 def _sp_getattr(st, fc, e):
