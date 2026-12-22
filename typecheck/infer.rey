@@ -1465,26 +1465,58 @@ def _none_free(st, fc, e):
     return e["id"], con(t["name"], [args[i] if type(args[i]) != "NoneType" else t["args"][i] for i in range(len(args))], t["at"])
 
 def cond_narrow(st, fc, e):
-    """What test e tells about optional variables: (names -> types when it
-    holds, names -> types when it doesn't); and, with contagious None, about
-    numbers (keys -> facts: _test_facts)."""
+    """What test e tells, when it holds and when it doesn't: each a dict of
+    narrow (names -> types, of optional variables: _cond_narrow) and, with
+    contagious None, facts (keys -> facts, of numbers: _test_facts). What
+    is told goes into a context with _enter."""
     yes, no = _cond_narrow(st, fc, e)
+    fy, fn_ = {}, {}
     if st["contagious"]:
         fy, fn_ = _test_facts(st, fc, e)
-        yes = _merge(yes, fy)
-        no = _merge(no, fn_)
-    return yes, no
+    return {"narrow": yes, "facts": fy}, {"narrow": no, "facts": fn_}
 
 def _merge(a, b):
-    """Narrowings a and b, both holding: a fact (a "#" key) is met with
-    the other's."""
+    """Narrowings a and b, both holding (b's types over a's), as a new dict."""
+    out = dict(a)
+    out.update(b)
+    return out
+
+def _meet_facts(a, b):
+    """Facts a and b, both holding (one key's two facts met), as a new
+    dict."""
     out = dict(a)
     for k, v in b.items():
-        if k.startswith("#") and k in out:
-            out[k] = meet(out[k], v)
-        else:
-            out[k] = v
+        out[k] = meet(out[k], v) if k in out else v
     return out
+
+# What tests and assignments have told so far, in a context: its narrow
+# (names -> types: a variable, or an entry of one, narrowed), facts ("#"
+# keys -> facts: facts.rey) and aliases ("@" + a variable assigned type(x)
+# -> x's name: _type_aliases; "%" + one assigned x["kind"] -> x's path:
+# _kind_aliases). A flow is the three dicts, to set back (_set_flow), copy
+# (_copy_flow) or join with another branch's (_join_flow).
+
+def _flow(fc):
+    """fc's narrow, facts and aliases: the dicts themselves."""
+    return {"narrow": fc["narrow"], "facts": fc["facts"], "aliases": fc["aliases"]}
+
+def _set_flow(fc, f):
+    fc["narrow"] = f["narrow"]
+    fc["facts"] = f["facts"]
+    fc["aliases"] = f["aliases"]
+
+def _copy_flow(fc, f):
+    """fc's narrow, facts and aliases: copies of flow f's."""
+    fc["narrow"] = dict(f["narrow"])
+    fc["facts"] = dict(f["facts"])
+    fc["aliases"] = dict(f["aliases"])
+
+def _enter(fc, f, told):
+    """fc's flow: flow f and what a test told (one side of cond_narrow),
+    both holding, as new dicts."""
+    fc["narrow"] = _merge(f["narrow"], told["narrow"])
+    fc["facts"] = _meet_facts(f["facts"], told["facts"])
+    fc["aliases"] = dict(f["aliases"])
 
 def _test_facts(st, fc, e):
     """What test e tells about numbers (facts.rey): (keys -> facts when it
@@ -1521,16 +1553,16 @@ def _test_facts(st, fc, e):
                 if _int_expr(st, fc, x):
                     fy, fn_ = as_int(fy), as_int(fn_)
                 if type(fy) != "NoneType":
-                    yes = _merge(yes, {kx: fy})
+                    yes = _meet_facts(yes, {kx: fy})
                 if type(fn_) != "NoneType":
-                    no = _merge(no, {kx: fn_})
+                    no = _meet_facts(no, {kx: fn_})
             return yes, no
         if op == "and" or op == "or":
             y1, n1 = _test_facts(st, fc, e["x"])
             y2, n2 = _test_facts(st, fc, e["y"])
             if op == "and":
-                return _merge(y1, y2), {}
-            return {}, _merge(n1, n2)
+                return _meet_facts(y1, y2), {}
+            return {}, _meet_facts(n1, n2)
     return {}, {}
 
 def _cond_narrow(st, fc, e):
@@ -1590,7 +1622,7 @@ def _cond_narrow(st, fc, e):
             # (the right operand is tested only when the left one holds, or
             # doesn't: `type(x) == "NoneType" or type(x[0]) == ...`)
             saved = fc["narrow"]
-            fc["narrow"] = _with(fc, y1 if op == "and" else n1)
+            fc["narrow"] = _merge(saved, y1 if op == "and" else n1)
             y2, n2 = _cond_narrow(st, fc, e["y"])
             fc["narrow"] = saved
             if op == "and":
@@ -1602,7 +1634,7 @@ def _cond_narrow(st, fc, e):
             # type(x) == "dict")
             both = {}
             for name in y1:
-                if name in y2 and not (name.startswith("#") or name.startswith("@") or name.startswith("%") or "[" in name):
+                if name in y2 and "[" not in name:
                     kt = _kinds_or(st, fc, y1[name], y2[name])
                     if type(kt) != "NoneType":
                         both[name] = kt  # (x["kind"] == "a" or x["kind"] == "b")
@@ -1692,7 +1724,7 @@ def _call_narrow(st, fc, e):
 def _nodes_only(narrow):
     """Of narrowings, those to a node of a family (what a predicate's call
     tells: _call_narrow; not what its type() tests do, as written out)."""
-    return {k: v for k, v in narrow.items() if not (k.startswith("#") or k.startswith("@") or k.startswith("%")) and type(v) != "NoneType" and is_fam(resolve(v))}
+    return {k: v for k, v in narrow.items() if type(v) != "NoneType" and is_fam(resolve(v))}
 
 def _plain_path(x):
     """Is the AST x a variable, or an entry of one by a string literal
@@ -1842,8 +1874,8 @@ def _kinds_or(st, fc, a, b):
 def _kind_subject(fc, x):
     """If x is v["kind"] or v.get("kind"...) of a variable v, or a
     variable assigned one (_kind_aliases): v's name, else None."""
-    if x["kind"] == "name" and "%" + x["id"] in fc["narrow"]:
-        return fc["narrow"]["%" + x["id"]]
+    if x["kind"] == "name" and "%" + x["id"] in fc["aliases"]:
+        return fc["aliases"]["%" + x["id"]]
     return _kind_of(x)
 
 def _kind_of(x):
@@ -1872,7 +1904,7 @@ def _kind_aliases(fc, lhs, rhs):
         return
     v = _kind_of(rhs)
     if type(v) != "NoneType" and v != lhs["id"]:
-        fc["narrow"]["%" + lhs["id"]] = v
+        fc["aliases"]["%" + lhs["id"]] = v
 
 def _var_type(fc, name):
     """The type of variable name here (narrowed, if it is), or None."""
@@ -1906,17 +1938,17 @@ def _type_aliases(fc, lhs, rhs):
         for i, x in enumerate(lhs["elems"]):
             of = _type_of(fc, rhs["elems"][i])
             if x["kind"] == "name" and type(of) != "NoneType" and of["kind"] == "name" and of["id"] not in names:
-                fc["narrow"]["@" + x["id"]] = of["id"]
+                fc["aliases"]["@" + x["id"]] = of["id"]
         return
     of = _type_of(fc, rhs)
     if lhs["kind"] == "name" and type(of) != "NoneType" and of["kind"] == "name" and of["id"] != lhs["id"]:
-        fc["narrow"]["@" + lhs["id"]] = of["id"]
+        fc["aliases"]["@" + lhs["id"]] = of["id"]
 
 def _type_subject(fc, e):
     """If e is type(x), or a variable assigned type(x) (_type_aliases): x,
     else None."""
-    if e["kind"] == "name" and "@" + e["id"] in fc["narrow"]:
-        return {"kind": "name", "id": fc["narrow"]["@" + e["id"]], "pos": e["pos"]}
+    if e["kind"] == "name" and "@" + e["id"] in fc["aliases"]:
+        return {"kind": "name", "id": fc["aliases"]["@" + e["id"]], "pos": e["pos"]}
     return _type_of(fc, e)
 
 def _type_of(fc, e):
@@ -2046,28 +2078,22 @@ def _of_type_name(t, names):
 # (a type's name as _TYPE_NAMED's types have it)
 _CON_NAMED = {"tuple": "vtuple"}
 
-def _with(fc, more):
-    """fc's narrowings plus `more`, as a new dict (a fact met with what was
-    known)."""
-    return _merge(fc["narrow"], more)
-
-def _join_narrow(a, b):
-    """What holds after two branches: what holds at the end of both (a fact
-    joined with the other's)."""
-    out = {}
-    for n, t in a.items():
-        if n not in b:
-            continue
-        if n.startswith("#"):
-            j = fact_join(t, b[n])
+def _join_flow(a, b):
+    """What holds after two branches, of flows a and b at their ends: what
+    holds at the end of both (a fact joined with the other's)."""
+    narrow = {}
+    for n, t in a["narrow"].items():
+        u = b["narrow"].get(n)
+        if type(u) != "NoneType" and (not (is_fam(resolve(t)) or is_fam(resolve(u))) or _same_kinds(t, u)):
+            narrow[n] = t
+    facts = {}
+    for n, f in a["facts"].items():
+        if n in b["facts"]:
+            j = fact_join(f, b["facts"][n])
             if type(j) != "NoneType":
-                out[n] = j
-        elif n.startswith("@") or n.startswith("%"):
-            if t == b[n]:
-                out[n] = t
-        elif not (is_fam(resolve(t)) or is_fam(resolve(b[n]))) or _same_kinds(t, b[n]):
-            out[n] = t
-    return out
+                facts[n] = j
+    aliases = {n: v for n, v in a["aliases"].items() if n in b["aliases"] and b["aliases"][n] == v}
+    return {"narrow": narrow, "facts": facts, "aliases": aliases}
 
 def _same_kinds(a, b):
     """Are a and b nodes of the same kinds (as a variable narrowed to each
@@ -2110,18 +2136,19 @@ def _forget(fc, stmts):
 def _forget_name(fc, n):
     if n in fc["narrow"]:
         fc["narrow"].pop(n)
-    for k in [k for k in fc["narrow"].keys() if k.startswith("@") and (k == "@" + n or fc["narrow"][k] == n)]:
-        fc["narrow"].pop(k)  # (t = type(x), of t or x: _type_test)
-    for k in [k for k in fc["narrow"].keys() if k.startswith("%") and (k == "%" + n or fc["narrow"][k] == n or fc["narrow"][k].startswith(n + "["))]:
-        fc["narrow"].pop(k)  # (k = x["kind"], of k or x: _kind_narrow)
+    al = fc["aliases"]
+    for k in [k for k in al.keys() if k.startswith("@") and (k == "@" + n or al[k] == n)]:
+        al.pop(k)  # (t = type(x), of t or x: _type_test)
+    for k in [k for k in al.keys() if k.startswith("%") and (k == "%" + n or al[k] == n or al[k].startswith(n + "["))]:
+        al.pop(k)  # (k = x["kind"], of k or x: _kind_narrow)
     for k in [k for k in fc["narrow"].keys() if k.startswith(n + "[")]:
         fc["narrow"].pop(k)  # (its entries: entry_path)
-    for k in [k for k in fc["narrow"].keys() if k.startswith("#") and mentions(k, n)]:
-        fc["narrow"].pop(k)
+    for k in [k for k in fc["facts"].keys() if mentions(k, n)]:
+        fc["facts"].pop(k)
 
 def _forget_lengths(fc):
-    for k in [k for k in fc["narrow"].keys() if k.startswith("#len(")]:
-        fc["narrow"].pop(k)
+    for k in [k for k in fc["facts"].keys() if k.startswith("#len(")]:
+        fc["facts"].pop(k)
 
 # ---------------------------------------------------------------- facts
 # With contagious None, x // d and x % d need a d that can't be 0: a
@@ -2168,7 +2195,7 @@ def _fact(st, fc, e):
     kk = fact_key(e, _special(fc, "len"))
     if type(kk) == "NoneType":
         return None
-    f = fc["narrow"].get(kk)
+    f = fc["facts"].get(kk)
     base = None
     if kk.startswith("#len("):
         base = NONNEG
@@ -2255,7 +2282,7 @@ def _range_fact(st, fc, target, it):
     else:
         return
     if type(f) != "NoneType":
-        fc["narrow"]["#" + target["id"]] = f
+        fc["facts"]["#" + target["id"]] = f
 
 def _own_param(fc, name):
     """The binding of name if it is a parameter of the def fc is in (not a
@@ -2751,22 +2778,22 @@ def _infer_stmt(st, fc, s):
     elif k == "if":
         _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of if")
         yes, no = cond_narrow(st, fc, s["test"])
-        saved = fc["narrow"]
-        fc["narrow"] = _with(fc, yes)
+        saved = _flow(fc)
+        _enter(fc, saved, yes)
         infer_block(st, fc, s["body"])
-        after_body = fc["narrow"]
-        fc["narrow"] = _merge(saved, no)
+        after_body = _flow(fc)
+        _enter(fc, saved, no)
         infer_block(st, fc, s["else_"])
-        after_else = fc["narrow"]
+        after_else = _flow(fc)
         # what holds after the if: what holds at the end of the branch
         # that gets there, or of both (so after `if x == None: return`,
         # or `if x == None: x = 0`, x is not None)
         if _exits(s["body"]) and not _exits(s["else_"]):
-            fc["narrow"] = after_else
+            _set_flow(fc, after_else)
         elif _exits(s["else_"]) and not _exits(s["body"]):
-            fc["narrow"] = after_body
+            _set_flow(fc, after_body)
         else:
-            fc["narrow"] = _join_narrow(after_body, after_else)
+            _set_flow(fc, _join_flow(after_body, after_else))
     elif k == "for":
         target = s["target"]
         over = s["iter"]
@@ -2788,23 +2815,23 @@ def _infer_stmt(st, fc, s):
                 # in d.values():`)
                 elem = tb["type"]
         add_pred(st, pred("iter", it, [elem], _ctx(fc, over["pos"], "for loop over it")), _ctx(fc, over["pos"]))
-        saved = fc["narrow"]
-        fc["narrow"] = dict(saved)
+        saved = _flow(fc)
+        _copy_flow(fc, saved)
         _forget(fc, [s])
         assign_target(st, fc, target, elem, "loop variable")
         _range_fact(st, fc, target, over)
         infer_block(st, fc, body)
-        fc["narrow"] = dict(saved)
+        _copy_flow(fc, saved)
         _forget(fc, [s])
     elif k == "while":
-        saved = fc["narrow"]
-        fc["narrow"] = dict(saved)
+        saved = _flow(fc)
+        _copy_flow(fc, saved)
         _forget(fc, s["body"])
         _not_none(st, fc, infer_cond(st, fc, s["test"]), s["test"]["pos"], "the condition of while")
         yes, _ = cond_narrow(st, fc, s["test"])
-        fc["narrow"] = _merge(fc["narrow"], yes)
+        _enter(fc, _flow(fc), yes)
         infer_block(st, fc, s["body"])
-        fc["narrow"] = dict(saved)
+        _copy_flow(fc, saved)
         _forget(fc, s["body"])
     elif k == "def":
         b = fc["scope"]["vars"].get(s["name"])
@@ -2907,12 +2934,12 @@ def infer_want(st, fc, e, want):
         # (each branch goes there: they needn't agree but where it says)
         _not_none(st, fc, infer_cond(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
         yes, no = cond_narrow(st, fc, e["test"])
-        saved = fc["narrow"]
-        fc["narrow"] = _with(fc, yes)
+        saved = _flow(fc)
+        _enter(fc, saved, yes)
         flow_report(st, infer_want(st, fc, e["then"], want), want, _ctx(fc, e["then"]["pos"], "a branch of a conditional expression"))
-        fc["narrow"] = _merge(saved, no)
+        _enter(fc, saved, no)
         flow_report(st, infer_want(st, fc, e["else_"], want), want, _ctx(fc, e["else_"]["pos"], "a branch of a conditional expression"))
-        fc["narrow"] = saved
+        _set_flow(fc, saved)
         return want
     if k == "binop" and e["op"] == "+" and (_plain_any(w) or (is_con(w, "list") and _has_any(w))):
         # (a list concatenated: each operand goes there)
@@ -2990,7 +3017,7 @@ def _infer_assign(st, fc, s):
         _type_aliases(fc, lhs, s["rhs"])
         _kind_aliases(fc, lhs, s["rhs"])
         if type(f) != "NoneType" and lhs["kind"] == "name":
-            fc["narrow"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
+            fc["facts"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
     # augmented: x op= y is x = x op y
     lt = infer_expr(st, fc, lhs)
@@ -3010,7 +3037,7 @@ def _infer_assign(st, fc, s):
     if lhs["kind"] in ["name", "index", "dot"]:
         assign_target(st, fc, lhs, res, "result of " + op)
     if type(f) != "NoneType" and lhs["kind"] == "name":
-        fc["narrow"]["#" + lhs["id"]] = f
+        fc["facts"]["#" + lhs["id"]] = f
 
 def _widen_elements(st, ct, t):
     """With contagious None: t, a value that may be None, stored as an
@@ -3317,7 +3344,7 @@ def _infer_on_relation(st, fc, s, b):
         # (the condition: a lone trigger reads as maybe None, if there are
         # several; a relation it reads is its member)
         cfc = dict(rfc)
-        cfc["narrow"] = dict(fc["narrow"])
+        _copy_flow(cfc, _flow(fc))
         for t0, tt in lone.items():
             stripped = _strip_opt(tt)
             cfc["narrow"][t0] = (stripped if type(stripped) != "NoneType" else tt) if len(s["on"]) == 1 else mk_opt(tt)
@@ -3328,7 +3355,7 @@ def _infer_on_relation(st, fc, s, b):
         if type(a["name"]) == "NoneType":
             continue
         ffc = dict(rfc)
-        ffc["narrow"] = dict(fc["narrow"])
+        _copy_flow(ffc, _flow(fc))
         trig = [tr["id"] for tr in a.get("on", None) or []]
         for tr in a.get("on", None) or []:
             if tr["id"] not in lone and type(_find(fc["scope"], tr["id"])) != "NoneType":
@@ -3460,7 +3487,7 @@ def _infer_reactive(st, fc, s):
         # `name on t1, t2: ...`: a trigger that didn't fire reads as None;
         # name itself, a self-reference, reads its previous value (or the
         # identity), never that None: its type without None (own)
-        rfc["narrow"] = dict(fc["narrow"])
+        _copy_flow(rfc, _flow(fc))
         for tr in s["on"]:
             if tr["id"] != s["name"] and type(_find(fc["scope"], tr["id"])) != "NoneType":
                 tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
@@ -3478,13 +3505,13 @@ def _infer_reactive(st, fc, s):
         # it is; without triggers, it is None till c first holds (as one
         # with triggers is till one fires), and reads itself as one does
         if type(own) == "NoneType":
-            rfc["narrow"] = dict(fc["narrow"])
+            _copy_flow(rfc, _flow(fc))
             own = _fresh(st, fc)
             rfc["narrow"][s["name"]] = own
         _not_none(st, rfc, infer_expr(st, rfc, s["cond"]), s["cond"]["pos"], "the condition of '" + s["name"] + "'")
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
-        rfc["narrow"] = _with(rfc, yes)
+        _enter(rfc, _flow(rfc), yes)
     if not s.get("relation", False) and s["value"].get("block", False) and type(b) != "NoneType" and b["kind"] == "var":
         # a lone struct block: what it reads of itself (`x.count`, or
         # `count` by name) is its fields, before a field's use could say
@@ -3616,10 +3643,10 @@ def infer_cond(st, fc, e):
         op = e["op"]
         _not_none(st, fc, infer_cond(st, fc, e["x"]), e["x"]["pos"], "the left operand of " + op)
         yes, no = cond_narrow(st, fc, e["x"])
-        saved = fc["narrow"]
-        fc["narrow"] = _with(fc, yes if op == "and" else no)
+        saved = _flow(fc)
+        _enter(fc, saved, yes if op == "and" else no)
         _not_none(st, fc, infer_cond(st, fc, e["y"]), e["y"]["pos"], "the right operand of " + op)
-        fc["narrow"] = saved
+        _set_flow(fc, saved)
         return con("bool", [], _ctx(fc, e["pos"], "a test (" + op + ")"))
     return infer_expr(st, fc, e)
 
@@ -3728,12 +3755,12 @@ def infer_expr(st, fc, e):
     if k == "cond":
         _not_none(st, fc, infer_cond(st, fc, e["test"]), e["test"]["pos"], "the condition of a conditional expression")
         yes, no = cond_narrow(st, fc, e["test"])
-        saved = fc["narrow"]
-        fc["narrow"] = _with(fc, yes)
+        saved = _flow(fc)
+        _enter(fc, saved, yes)
         a = infer_expr(st, fc, e["then"])
-        fc["narrow"] = _merge(saved, no)
+        _enter(fc, saved, no)
         b = infer_expr(st, fc, e["else_"])
-        fc["narrow"] = saved
+        _set_flow(fc, saved)
         return join(st, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
     if k == "call":
         return infer_call(st, fc, e)
@@ -4158,10 +4185,10 @@ def _infer_binop(st, fc, e):
     if op == "and" or op == "or":
         a = _not_none(st, fc, infer_expr(st, fc, e["x"]), e["x"]["pos"], "the left operand of " + op)
         yes, no = cond_narrow(st, fc, e["x"])
-        saved = fc["narrow"]
-        fc["narrow"] = _with(fc, yes if op == "and" else no)
+        saved = _flow(fc)
+        _enter(fc, saved, yes if op == "and" else no)
         b = infer_expr(st, fc, e["y"])
-        fc["narrow"] = saved
+        _set_flow(fc, saved)
         if op == "or" and not st["contagious"]:
             # (with contagious None, None or y is None: only ?? replaces it)
             s = _strip_opt(a)
@@ -4432,7 +4459,7 @@ def _infer_binop_on(st, fc, e, a, b):
 def _infer_comp(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
     cfc = dict(fc)
-    cfc["narrow"] = dict(fc["narrow"])
+    _copy_flow(cfc, _flow(fc))
     # a loop variable that the comprehension tells apart by type (but None)
     # is Any, as a for loop's is (declare_bound): `[m["id"] for m in ms if
     # type(m) == "dict"]` takes values of several types, and doesn't make
@@ -4469,7 +4496,7 @@ def _infer_comp(st, fc, e):
         else:
             _not_none(st, cfc, infer_cond(st, cfc, c["test"]), c["test"]["pos"], "the condition of a comprehension")
             yes, _ = cond_narrow(st, cfc, c["test"])
-            cfc["narrow"] = _merge(cfc["narrow"], yes)
+            _enter(cfc, _flow(cfc), yes)
     if e["comp"] == "dict":
         kt = infer_expr(st, cfc, e["body"][0])
         vt = infer_expr(st, cfc, e["body"][1])
@@ -4487,7 +4514,7 @@ def _infer_lambda(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
     lfc = dict(fc)
     lfc["scope"] = inner
-    lfc["narrow"] = {}
+    _set_flow(lfc, {"narrow": {}, "facts": {}, "aliases": {}})
     # what makes a call of the lambda fail (and give None): its own
     # (_fails), not the enclosing def's
     lam = binding("anon", e["pos"])
