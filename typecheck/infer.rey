@@ -1726,10 +1726,15 @@ def _with_args(x, args, params, pos):
     return out
 
 def _at_pos(x, pos):
-    """A copy of the AST x (a variable, or an entry of one) at pos."""
+    """A copy of the AST x (a variable, or an entry of one: _plain_path) at
+    pos."""
     if x["kind"] == "index":
-        return {"kind": "index", "x": _at_pos(x["x"], pos), "i": {"kind": "string", "val": x["i"]["val"], "pos": pos}, "pos": pos}
-    return {"kind": "name", "id": x["id"], "pos": pos}
+        i = x["i"]
+        if i["kind"] == "string":
+            return {"kind": "index", "x": _at_pos(x["x"], pos), "i": {"kind": "string", "val": i["val"], "pos": pos}, "pos": pos}
+    elif x["kind"] == "name":
+        return {"kind": "name", "id": x["id"], "pos": pos}
+    fail("typecheck: not a plain path: " + repr(x["kind"]))
 
 def _kind_narrow(st, fc, e):
     """What a test of a node's kind tells (unify.rey, families):
@@ -1767,10 +1772,10 @@ def _kind_narrow(st, fc, e):
                 # of a type not known yet (a parameter): where the test
                 # holds, of a type that is a node of that kind if it is a
                 # node, else its own (constraint kindof, unify.rey)
-                y = new_var(st, "type", r["level"])
+                of_kind = new_var(st, "type", r["level"])
                 ctx = _ctx(fc, e["pos"], "a node whose kind is tested")
-                add_pred(st, pred("kindof", r, [y], ctx, _kind_lit(st, fc, names)["lit"]), ctx)
-                holds[subject] = y
+                add_pred(st, pred("kindof", r, [of_kind], ctx, _kind_lit(st, fc, names)["lit"]), ctx)
+                holds[subject] = of_kind
             elif is_fam(r):
                 holds[subject] = fam_type(fam_id(r), _kind_lit(st, fc, names), _ctx(fc, e["pos"], "a node whose kind is tested"))
     if x["kind"] == "name" and x["id"] not in ("None", "True", "False"):
@@ -2178,8 +2183,12 @@ def _fact(st, fc, e):
 
 def _number(e):
     """The value of a number literal (a float's is its text)."""
-    v = e["val"]
-    return float(v) if e["kind"] == "float" and type(v) == "string" else v
+    if e["kind"] == "float":
+        v = e["val"]
+        return float(v) if type(v) == "string" else v
+    if e["kind"] == "int":
+        return e["val"]
+    fail("typecheck: not a number literal: " + repr(e["kind"]))
 
 def _int_expr(st, fc, e):
     """Is e surely an int (a product of nonzero ints is nonzero; one of
