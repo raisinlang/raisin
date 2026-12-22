@@ -6,7 +6,7 @@
 # if his), and, if nz, d != 0. A bound that isn't known is None; no fact at
 # all is None too. Facts belong to *keys*, the expressions the checker
 # follows through tests and assignments (infer.rey keeps them in
-# fc["narrow"], beside the None narrowings, under keys that start with
+# fc["facts"], beside the None narrowings, under keys that start with
 # "#"): a name ("#d"), a field of one ("#s.step": structs are immutable),
 # or the length of either ("#len(xs)").
 

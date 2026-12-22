@@ -463,7 +463,8 @@ def attach(st, v, p):
         # an entry of a dict used as a record, read or assigned twice: one
         # type (and said once)
         for q in list(v["preds"]):
-            if q["key"] == key and q["kind"] in ("getitem", "setitem"):
+            qkey = q["key"]
+            if type(qkey) != "NoneType" and qkey == key and q["kind"] in ("getitem", "setitem"):
                 unify(st, p["args"][1], q["args"][1], p["ctx"])
                 if q["kind"] == p["kind"]:
                     return
