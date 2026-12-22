@@ -434,7 +434,7 @@ def collect_bound(stmts, bound, order, top = True):
             collect_bound(s["body"], bound, order, False)
         elif k == "load":
             for i, (local, orig) in enumerate(s["names"]):
-                info = _bound(bound, order, local, s["localpos"][i])
+                info = _bound(bound, order, _str(local), s["localpos"][i])
                 info["load"] = (s, orig, s["namepos"][i])
         elif k == "reactive":
             info = _bound(bound, order, _str(s["name"]), s["pos"])
@@ -488,12 +488,21 @@ def _implicit_transaction(stmts, scope, bound, order):
     if TRANSACTION in bound or type(_find(scope, TRANSACTION)) != "NoneType":
         return
     for s in stmts:
-        if s["kind"] not in ("reactive", "expr", "assign"):
+        ons = []
+        if s["kind"] == "reactive":
+            parts = [s.get("cond"), s["value"]]
+            if type(s.get("on")) == "list":
+                ons = s["on"]
+        elif s["kind"] == "expr":
+            parts = [s["x"]]
+        elif s["kind"] == "assign":
+            parts = [s["rhs"]]
+        else:
             continue
         uses = []
-        for part in [s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+        for part in parts:
             free_names(part, {}, uses)
-        uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
+        uses = [u for u in uses if u["kind"] == "name" and u["id"] == TRANSACTION] + [tr for tr in ons if tr["id"] == TRANSACTION]
         if uses:
             _set_implicit(_bound(bound, order, TRANSACTION, uses[0]["pos"]), implicit("transaction", uses[0]["pos"]))
             return
