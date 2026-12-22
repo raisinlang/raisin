@@ -149,6 +149,12 @@ def var_binding(t, pos):
     b["const_fact"] = None
     return b
 
+def builtin_binding(t, pos):
+    """A builtin function of type t (main.rey's builtins scope)."""
+    b = binding("builtin", pos)
+    b["type"] = t
+    return b
+
 def def_binding(node, scope, cv, pos):
     """The def `node`, of scope, whose annotations cv converts, declared at
     pos, not inferred yet (state "todo"; "busy" while it is, then "done")."""
@@ -583,16 +589,16 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             s, orig, opos = info["load"]
             ctx = _ctx(fc, s["pos"])
             m = check_module(st, path_join(mod["path"], s["module"]), ctx)
-            b = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
-            if type(b) == "NoneType" or b["loaded"]:
+            found = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
+            if type(found) == "NoneType" or found["loaded"]:
                 if m["state"] != "busy":
                     names = [n for n, x in m["scope"]["vars"].items() if not x["loaded"]]
                     h = nearest(orig, names)
                     report(st, _ctx(fc, opos), "module " + s["module"] + " has no '" + orig + "'" + (" (did you mean '" + h + "'?)" if h else ""))
-                b = var_binding(T_ANY, pos)
+                found = None
             # the loaded module's own binding (a def is inferred on demand)
             a = binding("alias", pos)
-            a["to"] = b
+            a["to"] = found if type(found) != "NoneType" else var_binding(T_ANY, pos)
             a["loaded"] = True
             a["name"] = name
             scope["vars"][name] = a
@@ -1300,10 +1306,12 @@ def lookup(st, fc, e):
         h = nearest(name, _all_names(fc["scope"]))
         report(st, _ctx(fc, pos), "undefined: " + name + (" (did you mean " + h + "?)" if h else ""))
         return T_ANY
+    return _binding_type(st, fc, e, b["to"] if b["kind"] == "alias" else b, name, pos)
+
+def _binding_type(st, fc, e, b, name, pos):
+    """The type of variable name (expression e, at pos), bound by b (a
+    loaded name's own binding, for an alias)."""
     k = b["kind"]
-    if k == "alias":
-        b = b["to"]
-        k = b["kind"]
     if k == "var":
         if b["scheme"]:
             return instantiate(st, b["type"], fc["scope"]["level"])
