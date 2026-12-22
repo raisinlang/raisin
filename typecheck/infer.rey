@@ -1308,6 +1308,15 @@ def lookup(st, fc, e):
         return T_ANY
     return _binding_type(st, fc, e, b["to"] if b["kind"] == "alias" else b, name, pos)
 
+def _found_def(fc, name):
+    """The def binding that name is bound to here (a loaded name's own),
+    or None if it is bound to something else, or not at all."""
+    b = _find(fc["scope"], name)
+    if type(b) == "NoneType":
+        return None
+    d = b["to"] if b["kind"] == "alias" else b
+    return d if d["kind"] == "def" else None
+
 def _binding_type(st, fc, e, b, name, pos):
     """The type of variable name (expression e, at pos), bound by b (a
     loaded name's own binding, for an alias)."""
@@ -1655,10 +1664,8 @@ def _call_narrow(st, fc, e):
     such a call."""
     if e["fn"]["kind"] != "name" or fc["pred_depth"] >= 3:
         return None
-    b = _find(fc["scope"], e["fn"]["id"])
-    if type(b) != "NoneType" and b["kind"] == "alias":
-        b = b["to"]
-    if type(b) == "NoneType" or b["kind"] != "def" or type(b["node"]) == "NoneType":
+    b = _found_def(fc, e["fn"]["id"])
+    if type(b) == "NoneType" or type(b["node"]) == "NoneType":
         return None
     d = b["node"]
     if d["kind"] != "def":
@@ -2319,10 +2326,8 @@ def _record_call(st, fc, e):
     f = e["fn"]
     if f["kind"] != "name":
         return  # (its caller tests that it is)
-    b = _find(fc["scope"], f["id"])
-    if type(b) != "NoneType" and b["kind"] == "alias":
-        b = b["to"]
-    if type(b) == "NoneType" or b["kind"] != "def" or b["as_value"]:
+    b = _found_def(fc, f["id"])
+    if type(b) == "NoneType" or b["as_value"]:
         return
     params = _node_params(b["node"])
     positional = [p for p in params if p[1] == "" and not p[3]]
