@@ -3914,7 +3914,7 @@ def _unfired_read(st, fc, x):
     UNFIRED_READ_IS_ERROR). In a `??`, which replaces its None, that is a
     warning instead: the `??` hides the error (and any other None the
     read gives, a missing field's)."""
-    if x.get("kind") != "name" or not fc["unfired"].get(x["id"], False):
+    if x["kind"] != "name" or not fc["unfired"].get(x["id"], False):
         return
     t = fc["narrow"].get(x["id"])
     if type(t) == "NoneType" or type(_strip_opt(t)) == "NoneType":
