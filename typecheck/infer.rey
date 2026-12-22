@@ -788,30 +788,27 @@ def _type_tested(x, out):
     A def's parameter that it does is Any: the def takes values of several
     types, and tells them apart (a walk over any value, `if type(x) ==
     "dict": ... elif type(x) == "list": ...`)."""
-    t = type(x)
-    if t == "dict":
-        if x.get("kind") == "call" and x["fn"].get("kind") == "name" and x["fn"].get("id") == "type" and len(x["args"]) == 1:
-            a = x["args"][0]["value"]
-            if a.get("kind") == "name":
-                out[a["id"]] = True
+    if type(x) == "dict":
+        a = _type_arg(x)
+        if type(a) == "string":
+            out[a] = True
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _type_tested(v, out)
-    elif t == "list" or t == "tuple":
+    elif type(x) == "list" or type(x) == "tuple":
         for v in x:
             _type_tested(v, out)
 
 def _loop_vars(x, name, out):
     """The loop variables of the AST x's loops over variable name (`for v
     in name:`): into out."""
-    t = type(x)
-    if t == "dict":
-        if x.get("kind") == "for" and x["iter"].get("kind") == "name" and x["iter"]["id"] == name and x["target"].get("kind") == "name":
-            out.append(x["target"]["id"])
+    if type(x) == "dict":
+        if _kind_is(x, "for") and _name_of(x.get("iter")) == name and _name_of(x.get("target")) != "":
+            out.append(_name_of(x.get("target")))
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _loop_vars(v, name, out)
-    elif t == "list" or t == "tuple":
+    elif type(x) == "list" or type(x) == "tuple":
         for v in x:
             _loop_vars(v, name, out)
 
@@ -822,13 +819,13 @@ def _type_dispatched(x, out):
     but None (`type(v) == "dict"`, `type(v) == "list"`); else the one type
     it is tested against but None, or "" for none (only `type(v) ==
     "NoneType"`)."""
-    t = type(x)
-    if t == "dict":
-        if x.get("kind") == "assign" and x["lhs"]["kind"] == "name":
-            a = _type_arg(x["rhs"])
+    if type(x) == "dict":
+        if _kind_is(x, "assign") and _name_of(x.get("lhs")) != "":
+            a = _type_arg(x.get("rhs"))
             if type(a) != "NoneType":
                 out[a] = "*"
-        if x.get("op") in ("==", "!=", "in", "not in") and "x" in x and "y" in x:
+        op = x.get("op")
+        if type(op) == "string" and op in ("==", "!=", "in", "not in") and "x" in x and "y" in x:
             l, r = x["x"], x["y"]
             if type(_type_arg(l)) == "NoneType":
                 l, r = r, l
@@ -841,18 +838,36 @@ def _type_dispatched(x, out):
                         seen = seen + [n]
                 out[a] = "*" if len(seen) > 1 else seen[0] if seen else ""
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 _type_dispatched(v, out)
-    elif t == "list" or t == "tuple":
+    elif type(x) == "list" or type(x) == "tuple":
         for v in x:
             _type_dispatched(v, out)
 
 def _type_arg(e):
-    """If the AST e is type(name): that name, else None."""
-    if type(e) != "dict" or e.get("kind") != "call" or e["fn"].get("kind") != "name" or e["fn"].get("id") != "type" or len(e["args"]) != 1:
+    """If the AST e (any value) is type(name): that name, else None."""
+    if not _kind_is(e, "call") or type(e) != "dict" or _name_of(e.get("fn")) != "type":
         return None
-    a = e["args"][0]["value"]
-    return a["id"] if a.get("kind") == "name" else None
+    args = e.get("args")
+    if type(args) != "list" or len(args) != 1 or type(args[0]) != "dict":
+        return None
+    a = _name_of(args[0].get("value"))
+    return a if a != "" else None
+
+# (for the walkers over any value above: an AST is dicts, lists and
+# tuples, told apart by type)
+def _is(a, want):
+    """Is a, any value, the string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    """Is x, any value, a node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _name_of(x):
+    """The name x, any value, is (a name node's id), or ""."""
+    i = x.get("id") if _kind_is(x, "name") and type(x) == "dict" else None
+    return i if type(i) == "string" else ""
 
 def _returns(stmts, out):
     """out["value"]: some `return <expr>` (not the literal None);
@@ -1832,11 +1847,17 @@ def _var_type(fc, name):
 def _type_names(e):
     """The type names string e, or a tuple or list of strings e, writes
     out, or None."""
-    if e["kind"] == "string":
-        return [e["val"]]
-    if e["kind"] in ("tuple", "list") and e["elems"] and not [x for x in e["elems"] if x["kind"] != "string"]:
-        return [x["val"] for x in e["elems"] if x["kind"] == "string"]  # (all are)
-    return None
+    if type(e) != "dict":
+        return None
+    if _kind_is(e, "string"):
+        v = e.get("val")
+        return [v] if type(v) == "string" else None
+    elems = e.get("elems") if _kind_is(e, "tuple") or _kind_is(e, "list") else None
+    if type(elems) != "list" or len(elems) == 0:
+        return None
+    vals = [x.get("val") for x in elems if _kind_is(x, "string") and type(x) == "dict"]
+    out = [v for v in vals if type(v) == "string"]
+    return out if len(out) == len(elems) else None
 
 def _type_aliases(fc, lhs, rhs):
     """After lhs = rhs: a variable assigned type(x) (t = type(x), or
