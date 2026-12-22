@@ -1,0 +1,16 @@
+tests/types/err_family_maybe.rey:15:20: error: argument 'st' of current(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+   15 |     return current(st)
+      |                    ^
+tests/types/err_family_maybe.rey:8:44: note: required here (the right operand of and)
+    8 |     if type(d) != "NoneType" and d["kind"] == "name":
+      |                                            ^
+tests/types/err_family_maybe.rey:24:17: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
+   24 |         return d["idd"]
+      |                 ^
+tests/types/err_family_maybe.rey:30:17: error: argument 'st' of typo(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+   30 |     return typo(st)
+      |                 ^
+tests/types/err_family_maybe.rey:23:44: note: required here (the right operand of and)
+   23 |     if type(d) != "NoneType" and d["kind"] == "name":
+      |                                            ^
+3 type errors in tests/types/err_family_maybe.rey

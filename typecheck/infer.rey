@@ -149,6 +149,12 @@ def var_binding(t, pos):
     b["const_fact"] = None
     return b
 
+def builtin_binding(t, pos):
+    """A builtin function of type t (main.rey's builtins scope)."""
+    b = binding("builtin", pos)
+    b["type"] = t
+    return b
+
 def def_binding(node, scope, cv, pos):
     """The def `node`, of scope, whose annotations cv converts, declared at
     pos, not inferred yet (state "todo"; "busy" while it is, then "done")."""
@@ -434,7 +440,7 @@ def collect_bound(stmts, bound, order, top = True):
             collect_bound(s["body"], bound, order, False)
         elif k == "load":
             for i, (local, orig) in enumerate(s["names"]):
-                info = _bound(bound, order, local, s["localpos"][i])
+                info = _bound(bound, order, _str(local), s["localpos"][i])
                 info["load"] = (s, orig, s["namepos"][i])
         elif k == "reactive":
             info = _bound(bound, order, _str(s["name"]), s["pos"])
@@ -488,12 +494,21 @@ def _implicit_transaction(stmts, scope, bound, order):
     if TRANSACTION in bound or type(_find(scope, TRANSACTION)) != "NoneType":
         return
     for s in stmts:
-        if s["kind"] not in ("reactive", "expr", "assign"):
+        ons = []
+        if s["kind"] == "reactive":
+            parts = [s.get("cond"), s["value"]]
+            if type(s.get("on")) == "list":
+                ons = s["on"]
+        elif s["kind"] == "expr":
+            parts = [s["x"]]
+        elif s["kind"] == "assign":
+            parts = [s["rhs"]]
+        else:
             continue
         uses = []
-        for part in [s.get("cond"), s.get("value"), s.get("x"), s.get("rhs") if s["kind"] == "assign" else None]:
+        for part in parts:
             free_names(part, {}, uses)
-        uses = [u for u in uses if u["id"] == TRANSACTION] + [tr for tr in s.get("on") or [] if tr["id"] == TRANSACTION]
+        uses = [u for u in uses if u["kind"] == "name" and u["id"] == TRANSACTION] + [tr for tr in ons if tr["id"] == TRANSACTION]
         if uses:
             _set_implicit(_bound(bound, order, TRANSACTION, uses[0]["pos"]), implicit("transaction", uses[0]["pos"]))
             return
@@ -574,16 +589,16 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             s, orig, opos = info["load"]
             ctx = _ctx(fc, s["pos"])
             m = check_module(st, path_join(mod["path"], s["module"]), ctx)
-            b = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
-            if type(b) == "NoneType" or b["loaded"]:
+            found = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
+            if type(found) == "NoneType" or found["loaded"]:
                 if m["state"] != "busy":
                     names = [n for n, x in m["scope"]["vars"].items() if not x["loaded"]]
                     h = nearest(orig, names)
                     report(st, _ctx(fc, opos), "module " + s["module"] + " has no '" + orig + "'" + (" (did you mean '" + h + "'?)" if h else ""))
-                b = var_binding(T_ANY, pos)
+                found = None
             # the loaded module's own binding (a def is inferred on demand)
             a = binding("alias", pos)
-            a["to"] = b
+            a["to"] = found if type(found) != "NoneType" else var_binding(T_ANY, pos)
             a["loaded"] = True
             a["name"] = name
             scope["vars"][name] = a
@@ -1291,10 +1306,21 @@ def lookup(st, fc, e):
         h = nearest(name, _all_names(fc["scope"]))
         report(st, _ctx(fc, pos), "undefined: " + name + (" (did you mean " + h + "?)" if h else ""))
         return T_ANY
+    return _binding_type(st, fc, e, b["to"] if b["kind"] == "alias" else b, name, pos)
+
+def _found_def(fc, name):
+    """The def binding that name is bound to here (a loaded name's own),
+    or None if it is bound to something else, or not at all."""
+    b = _find(fc["scope"], name)
+    if type(b) == "NoneType":
+        return None
+    d = b["to"] if b["kind"] == "alias" else b
+    return d if d["kind"] == "def" else None
+
+def _binding_type(st, fc, e, b, name, pos):
+    """The type of variable name (expression e, at pos), bound by b (a
+    loaded name's own binding, for an alias)."""
     k = b["kind"]
-    if k == "alias":
-        b = b["to"]
-        k = b["kind"]
     if k == "var":
         if b["scheme"]:
             return instantiate(st, b["type"], fc["scope"]["level"])
@@ -1638,10 +1664,8 @@ def _call_narrow(st, fc, e):
     such a call."""
     if e["fn"]["kind"] != "name" or fc["pred_depth"] >= 3:
         return None
-    b = _find(fc["scope"], e["fn"]["id"])
-    if type(b) != "NoneType" and b["kind"] == "alias":
-        b = b["to"]
-    if type(b) == "NoneType" or b["kind"] != "def" or type(b["node"]) == "NoneType":
+    b = _found_def(fc, e["fn"]["id"])
+    if type(b) == "NoneType" or type(b["node"]) == "NoneType":
         return None
     d = b["node"]
     if d["kind"] != "def":
@@ -2227,9 +2251,7 @@ def _own_param(fc, name):
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
     d = fc["def"]
-    if type(d) == "NoneType":
-        return None
-    if d["kind"] != "def" or d["as_value"]:
+    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"]:
         return None
     node = d["node"]
     locs = d["locals"]
@@ -2255,7 +2277,7 @@ def _nonzero_param(fc, name):
     """Is name a parameter of the def fc is in that its callers must give a
     nonzero value (NonZero)?"""
     d = fc["def"]
-    return type(d) != "NoneType" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
+    return type(d) != "NoneType" and d["kind"] == "def" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
 
 def _check_divisor(st, fc, y, yt, op):
     """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
@@ -2304,10 +2326,8 @@ def _record_call(st, fc, e):
     f = e["fn"]
     if f["kind"] != "name":
         return  # (its caller tests that it is)
-    b = _find(fc["scope"], f["id"])
-    if type(b) != "NoneType" and b["kind"] == "alias":
-        b = b["to"]
-    if type(b) == "NoneType" or b["kind"] != "def" or b["as_value"]:
+    b = _found_def(fc, f["id"])
+    if type(b) == "NoneType" or b["as_value"]:
         return
     params = _node_params(b["node"])
     positional = [p for p in params if p[1] == "" and not p[3]]
