@@ -3807,23 +3807,31 @@ def _register_kinds(st, path, stmts):
             for local, orig in s["names"]:
                 fid = orig + " " + path_join(path, s["module"])
                 if orig == "node" and fid in st["fams"]:
-                    makers[local] = fid
+                    makers[_str(local)] = fid
     if not makers:
         return
     for s in stmts:
-        if s["kind"] == "def" and len(s["params"]) > 0 and len(s["body"]) == 1 and s["body"][0]["kind"] == "return":
-            v = s["body"][0]["value"]
-            if type(v) != "NoneType" and v["kind"] == "call" and v["fn"]["kind"] == "name" and v["fn"]["id"] in makers and \
-               len(v["args"]) > 0 and v["args"][0]["value"]["kind"] == "name" and v["args"][0]["value"]["id"] == s["params"][0]["name"]:
-                makers[s["name"]] = makers[v["fn"]["id"]]
+        if s["kind"] != "def" or len(s["params"]) == 0 or len(s["body"]) != 1:
+            continue
+        r = s["body"][0]
+        v = r["value"] if r["kind"] == "return" else None
+        call = v if _kind_is(v, "call") and type(v) == "dict" else {}
+        args = call.get("args")
+        maker = _name_of(call.get("fn"))
+        if maker in makers and type(args) == "list" and len(args) > 0 and type(args[0]) == "dict" and \
+           _is(s["params"][0]["name"], _name_of(args[0].get("value"))):
+            makers[_str(s["name"])] = makers[maker]
     calls = []
     _calls_in(stmts, calls)
     for c in calls:
-        fn = c["fn"]
-        if fn["kind"] == "name" and fn["id"] in makers and len(c["args"]) > 0:
-            a = c["args"][0]
-            if type(a["name"]) == "NoneType" and a["star"] == "" and a["value"]["kind"] == "string":
-                fam_kind(st, makers[fn["id"]], a["value"]["val"])
+        maker = _name_of(c.get("fn"))
+        args = c.get("args")
+        if maker in makers and type(args) == "list" and len(args) > 0 and type(args[0]) == "dict":
+            a = args[0]
+            v = a.get("value")
+            k = v.get("val") if _kind_is(v, "string") and type(v) == "dict" else None
+            if type(a.get("name")) == "NoneType" and _is(a.get("star"), "") and type(k) == "string":
+                fam_kind(st, makers[maker], k)
 
 def _calls_in(x, out):
     """The calls in x (a part of a syntax tree), into out."""
@@ -3831,7 +3839,7 @@ def _calls_in(x, out):
         for y in x:
             _calls_in(y, out)
     elif type(x) == "dict":
-        if x.get("kind") == "call":
+        if _kind_is(x, "call"):
             out.append(x)
         for y in x.values():
             _calls_in(y, out)
