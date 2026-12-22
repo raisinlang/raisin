@@ -5911,15 +5911,15 @@ def _pb_callable(st, fc, h, args, ctx):
         for a in args:
             f = message_field(pool, t, a["name"]) if type(a["name"]) != "NoneType" else None
             if type(f) != "NoneType":
-                _pb_check_value(st, fc, f, a.get("x"))
-            elif type(a["name"]) == "NoneType" and a["star"] == "" and type(a.get("x")) != "NoneType" and a["x"]["kind"] == "dict":
+                _pb_check_value(st, fc, f, a["x"])
+            elif type(a["name"]) == "NoneType" and a["star"] == "" and a["x"]["kind"] == "dict":
                 _pb_check_dict(st, fc, m, a["x"])
             if type(a["name"]) == "NoneType" and a["star"] == "" and named:
                 report(st, _ctx(fc, a["pos"]), m["name"] + "() takes a message or dict, or fields by name, not both")
         return fn(params, ret, h.get("at"))
     if k == "enum":
         if args and type(args[0]["name"]) == "NoneType" and args[0]["star"] == "":
-            _pb_check_value(st, fc, {"name": "", "label": 1, "type": 14, "type_name": t["name"]}, args[0].get("x"))
+            _pb_check_value(st, fc, {"name": "", "label": 1, "type": 14, "type_name": t["name"]}, args[0]["x"])
         return fn([param(None, setter(st, t, level, ctx))], con(t["name"], [], _ctx(fc, ctx["pos"], "an enum value made here")), h.get("at"))
     return T_ANY
 
