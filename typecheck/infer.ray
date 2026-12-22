@@ -317,14 +317,14 @@ def check_module(st, path, from_ctx = None):
         if s["kind"] == "reactive":
             ndefs[s["name"]] = ndefs.get(s["name"], 0) + 1
     for s in stmts:
-        if s["kind"] == "reactive" and s.get("relation", False) and s["value"].get("block", False) and ndefs[s["name"]] == 1:
+        if s["kind"] == "reactive" and s.get("relation", False) and _block(s["value"]) and ndefs[s["name"]] == 1:
             # (a relation: its members' fields, before a condition or a
             # field reads them)
             b = scope["vars"].get(s["name"])
             if type(b) != "NoneType" and b["kind"] == "relation":
                 unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
-        if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and type(s.get("on")) == "NoneType" and type(s.get("cond")) == "NoneType" and type(s.get("spread")) == "NoneType" and s["value"].get("block", False) and ndefs[s["name"]] == 1:
+        if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and type(s.get("on")) == "NoneType" and type(s.get("cond")) == "NoneType" and type(s.get("spread")) == "NoneType" and _block(s["value"]) and ndefs[s["name"]] == 1:
             # (a lone struct block: a field that allows None, `... ?? None`,
             # is T | None before a field reads it, its own previous value
             # included: _marked_none)
@@ -417,7 +417,7 @@ def collect_bound(stmts, bound, order, top = True):
                     if t["kind"] == "name" and _is_none(s["rhs"]["elems"][i]):
                         nones[t["id"]] = True
             for n in names:
-                info = _bound(bound, order, n["id"], n["pos"])
+                info = _bound(bound, order, _str(n["id"]), n["pos"])
                 info["assigned"] = True
                 info["binds"] += 1
                 if s["op"] == "=" and s["lhs"]["kind"] == "name":
@@ -430,7 +430,7 @@ def collect_bound(stmts, bound, order, top = True):
             names = []
             _targets(s["target"], names)
             for n in names:
-                info = _bound(bound, order, n["id"], n["pos"])
+                info = _bound(bound, order, _str(n["id"]), n["pos"])
                 info["assigned"] = True
                 info["binds"] += 1
             collect_bound(s["body"], bound, order, False)
@@ -473,7 +473,7 @@ def _implicit_relations(stmts, scope, bound, order):
         for u in uses:
             if u["kind"] != "name":
                 continue  # (free_names gives name nodes)
-            n = u["id"]
+            n = _str(u["id"])
             if called.get(n, False) or not dotted.get(n, False) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: _implicit_transaction)
             fields = {}
@@ -481,8 +481,8 @@ def _implicit_relations(stmts, scope, bound, order):
                 if r["kind"] == "reactive" and r.get("relation", False):
                     read_fields([r["value"]], n, fields)
             members = implicit("members", u["pos"])
-            members["optional"] = sorted([f for f, g in fields.items() if g])
-            members["needed"] = sorted([f for f, g in fields.items() if not g])
+            members["optional"] = sorted([_str(f) for f, g in fields.items() if g])
+            members["needed"] = sorted([_str(f) for f, g in fields.items() if not g])
             _set_implicit(_bound(bound, order, n, u["pos"]), members)
             _errors_of(bound, order, n, u["pos"])
 
@@ -892,6 +892,12 @@ def _is(a, want):
 def _kind_is(x, want):
     """Is x, any value, a node (a dict) of kind want?"""
     return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _block(x):
+    """Is x, any value, a struct block (a call written as one: only those
+    have the entry, parser.ray)?"""
+    b = x.get("block") if type(x) == "dict" else None
+    return type(b) == "bool" and b
 
 def _name_of(x):
     """The name x, any value, is (a name node's id), or ""."""
@@ -2219,8 +2225,7 @@ def _fact(st, fc, e):
 def _number(e):
     """The value of a number literal (a float's is its text)."""
     if e["kind"] == "float":
-        v = e["val"]
-        return float(v) if type(v) == "string" else v
+        return float(e["val"])  # (its text: lexer.ray)
     if e["kind"] == "int":
         return e["val"]
     fail("typecheck: not a number literal: " + repr(e["kind"]))
@@ -3482,12 +3487,12 @@ def _infer_reactive(st, fc, s):
         return  # (it is given reactive definitions only)
     b = fc["scope"]["vars"].get(s["name"])
     value = s["value"]
-    if s.get("relation", False) and value.get("block", False):
+    if s.get("relation", False) and _block(value):
         _check_new(st, fc, s)
     if s.get("relation", False) and type(s.get("on")) != "NoneType":
         _infer_on_relation(st, fc, s, b)
         return
-    if s.get("relation", False) and value["kind"] == "call" and value.get("block", False) and (type(s.get("cond")) != "NoneType" or
+    if s.get("relation", False) and value["kind"] == "call" and _block(value) and (type(s.get("cond")) != "NoneType" or
                                                                                             [a for a in value["args"] if a["name"] in ("del", "new")]):
         # del and new aren't fields of the members: checked, then left out;
         # the condition only checked (a struct block is a call)
@@ -3532,7 +3537,7 @@ def _infer_reactive(st, fc, s):
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
         _enter(rfc, _flow(rfc), yes)
-    if not s.get("relation", False) and s["value"].get("block", False) and type(b) != "NoneType" and b["kind"] == "var":
+    if not s.get("relation", False) and _block(s["value"]) and type(b) != "NoneType" and b["kind"] == "var":
         # a lone struct block: what it reads of itself (`x.count`, or
         # `count` by name) is its fields, before a field's use could say
         # otherwise (count is a str method: x would be taken for a str)
@@ -3560,7 +3565,7 @@ def _infer_reactive(st, fc, s):
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
-        if (type(s.get("on")) == "NoneType" or not s["value"].get("block", False)) and type(s.get("spread")) == "NoneType":
+        if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("spread")) == "NoneType":
             t = _committed(st, s["value"], t)
         st["committed"].append(t)  # (_pin_committed)
     if type(own) != "NoneType":
@@ -3632,7 +3637,7 @@ def _committed(st, e, t):
     struct block (a nested one's too) is, fails as a whole, unless that
     definition or field allows it (_marked_none). So t without those
     Nones."""
-    if not (e["kind"] == "call" and e.get("block", False)):
+    if not (e["kind"] == "call" and _block(e)):
         if _marked_none(e):
             return t
         s = maybe_none(st, t)
@@ -6169,8 +6174,11 @@ def _form_fields(st):
     """The fields of the members that bin/raisinserve gives a name the
     forms post to, if it is an implicit relation (for field templates)."""
     out = {}
-    extra = server_fields(st["forms"] or {})
-    for name, t in (st["forms"] or {}).items():
+    forms = st["forms"]
+    if type(forms) == "NoneType":
+        return out
+    extra = server_fields(forms)
+    for name, t in forms.items():
         out[name] = ["id"] + [f for f, _, _ in t["fields"]] + [f for f, _ in extra[name]]
     return out
 
@@ -6267,7 +6275,7 @@ def _form_outputs(st, scope, stmts, fc_file):
         h = resolve(b["type"])
         if h["kind"] == "tcon" and h["name"] == "opt":
             h = resolve(h["args"][0])
-        if not s["value"].get("block", False):
+        if not _block(s["value"]):
             if name in t["at"] and h["kind"] != "trec":
                 fat = _form_at(t, name)
                 fat["role"] = "what form field " + name + " sends to " + name
@@ -6284,7 +6292,7 @@ def _form_outputs(st, scope, stmts, fc_file):
             if type(a["name"]) != "NoneType":
                 values[a["name"]] = a["value"]
         for f, kind, _ in t["fields"]:
-            if f not in have or type(values.get(f)) == "NoneType" or values[f].get("block", False):
+            if f not in have or type(values.get(f)) == "NoneType" or _block(values[f]):
                 continue
             fat = _form_at(t, f)
             fat["role"] = "what form field " + f + " sends to " + name + "." + f
