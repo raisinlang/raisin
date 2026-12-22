@@ -5609,7 +5609,7 @@ def _sp_dict(st, fc, e):
             # family and kind, each named entry stored in it as by
             # n["kind"] = v
             for na in named:
-                actx = _ctx(fc, na["value"]["pos"], "argument '" + na["name"] + "' of dict()")
+                actx = _ctx(fc, na["value"]["pos"], "argument '" + _str(na["name"]) + "' of dict()")
                 p = pred("setitem", h, [con("str", [], actx), infer_expr(st, fc, na["value"])], actx)
                 p["key"] = na["name"]
                 add_pred(st, p, actx)
