@@ -1,0 +1,30 @@
+# A node or None, of a type not known yet where its kind is tested (a
+# dict's entry, found later): where the test holds, it is a node of that
+# kind, not None (typecheck/unify.rey, kindof).
+load("modules/nodes.rey", "expr")
+
+def current(st):
+    d = st["cur"]
+    if type(d) != "NoneType" and d["kind"] == "name":
+        return d["id"]
+    return ""
+
+def run():
+    st = {"cur": None}
+    st["cur"] = expr(4)
+    return current(st)
+
+# the errors: a typo of a node's entry is still one; and (not yet right)
+# each call is told the node may be None in the test of its kind, as the
+# None test of a value whose type isn't known yet doesn't carry to the
+# def's callers
+def typo(st):
+    d = st["cur"]
+    if type(d) != "NoneType" and d["kind"] == "name":
+        return d["idd"]
+    return ""
+
+def run_typo():
+    st = {"cur": None}
+    st["cur"] = expr(4)
+    return typo(st)
