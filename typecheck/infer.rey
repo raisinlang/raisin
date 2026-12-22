@@ -36,6 +36,7 @@ load("contexts.rey", context = "node")
 load("envs.rey", env = "node")
 load("bindings.rey", binding = "node")
 load("implicits.rey", implicit = "node")
+load("names.rey", bound_name = "node")
 load("facts.rey", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.rey", "analyze_module", "receiver_key")
 load("nones.rey", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
@@ -441,14 +442,14 @@ def collect_bound(stmts, bound, order, top = True):
         elif k == "load":
             for i, (local, orig) in enumerate(s["names"]):
                 info = _bound(bound, order, _str(local), s["localpos"][i])
-                info["load"] = (s, orig, s["namepos"][i])
+                info["load"] = (_str(s["module"]), s["pos"], _str(orig), s["namepos"][i])
         elif k == "reactive":
             info = _bound(bound, order, _str(s["name"]), s["pos"])
             was = info["reactive"]
             if type(was) != "NoneType":
                 # redefined (--globalreassign): the last definition replaces
                 # it everywhere, and gives the variable its type
-                was["superseded"] = True
+                info["superseded"].append(was["pos"])
             info["reactive"] = s
             info["implicit"] = None
             if s.get("relation", False):
@@ -491,7 +492,7 @@ def _implicit_transaction(stmts, scope, bound, order):
     """transaction (EXTENSIONS.md, "Transactions"): implicit where a
     reactive definition, a top-level expression (the REPL's) or assignment reads it and nothing defines it
     (as compiler/ext/reactive.rey's transform says)."""
-    if TRANSACTION in bound or type(_find(scope, TRANSACTION)) != "NoneType":
+    if TRANSACTION in order or type(_find(scope, TRANSACTION)) != "NoneType":  # (order: the names bound holds)
         return
     for s in stmts:
         ons = []
@@ -508,15 +509,15 @@ def _implicit_transaction(stmts, scope, bound, order):
         uses = []
         for part in parts:
             free_names(part, {}, uses)
-        uses = [u for u in uses if u["kind"] == "name" and u["id"] == TRANSACTION] + [tr for tr in ons if tr["id"] == TRANSACTION]
-        if uses:
-            _set_implicit(_bound(bound, order, TRANSACTION, uses[0]["pos"]), implicit("transaction", uses[0]["pos"]))
+        reads = [u["pos"] for u in uses if u["kind"] == "name" and u["id"] == TRANSACTION] + [tr["pos"] for tr in ons if tr["id"] == TRANSACTION]
+        if reads:
+            _set_implicit(_bound(bound, order, TRANSACTION, reads[0]), implicit("transaction", reads[0]))
             return
 
 def _bound(bound, order, name, pos):
     info = bound.get(name)
     if type(info) == "NoneType":
-        info = {"pos": pos, "none": False, "defs": [], "assigned": False, "load": None, "reactive": None, "implicit": None, "binds": 0, "lambda": None, "plain": 0}
+        info = bound_name("bound", pos)
         bound[name] = info
         order.append(name)
     return info
@@ -542,7 +543,10 @@ def _let_lambda(info):
     s = info["lambda"]
     if type(s) == "NoneType" or info["binds"] != 1 or info["defs"] or type(info["load"]) != "NoneType" or type(info["reactive"]) != "NoneType" or type(info["implicit"]) != "NoneType":
         return None
-    for p in s["rhs"]["params"]:
+    lam = s["rhs"]
+    if lam["kind"] != "lambda":
+        return None  # (collect_bound notes only an assignment of a lambda)
+    for p in lam["params"]:
         if type(p["default"]) != "NoneType":
             return None
     return s
@@ -585,16 +589,18 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     for name in order:
         info = bound[name]
         pos = info["pos"]
+        for old in info["superseded"]:
+            scope["superseded"][old] = True
         if type(info["load"]) != "NoneType":
-            s, orig, opos = info["load"]
-            ctx = _ctx(fc, s["pos"])
-            m = check_module(st, path_join(mod["path"], s["module"]), ctx)
+            lmod, lpos, orig, opos = info["load"]
+            ctx = _ctx(fc, lpos)
+            m = check_module(st, path_join(mod["path"], lmod), ctx)
             found = m["scope"]["vars"].get(orig) if type(m["scope"]) != "NoneType" else None
             if type(found) == "NoneType" or found["loaded"]:
                 if m["state"] != "busy":
                     names = [n for n, x in m["scope"]["vars"].items() if not x["loaded"]]
                     h = nearest(orig, names)
-                    report(st, _ctx(fc, opos), "module " + s["module"] + " has no '" + orig + "'" + (" (did you mean '" + h + "'?)" if h else ""))
+                    report(st, _ctx(fc, opos), "module " + lmod + " has no '" + orig + "'" + (" (did you mean '" + h + "'?)" if h else ""))
                 found = None
             # the loaded module's own binding (a def is inferred on demand)
             a = binding("alias", pos)
@@ -3535,7 +3541,7 @@ def _infer_reactive(st, fc, s):
             key = "id"
             idf = field(lit(key), con("int", [], _ctx(fc, s["pos"], "the id that a struct block gets")), _ctx(fc, s["pos"], "the id that a struct block gets"))
             t = rec(row([idf, h["row"]]), h["at"])
-    if type(b) == "NoneType" or (b["kind"] != "var" and b["kind"] != "relation") or s.get("superseded", False):
+    if type(b) == "NoneType" or (b["kind"] != "var" and b["kind"] != "relation") or fc["scope"]["superseded"].get(s["pos"], False):
         return
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
@@ -3932,7 +3938,12 @@ def _family_node(st, fc, e, fid, items, ctx):
                 kt = b["type"]
             dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
         else:
-            dict_field(st, sh, key["val"], 0, ctx, items[i]["type"])
+            t = items[i]["type"]
+            if val["kind"] == "name" and val["id"] == "None":
+                # (an entry the maker leaves None: of the type the nodes'
+                # writes of it give, or None)
+                t = mk_opt(new_var(st, "type", 0))  # (level 0: the family's, as its entries are)
+            dict_field(st, sh, key["val"], 0, ctx, t)
             i += 1
     return fam_type(fid, kt, ctx)
 
@@ -5586,10 +5597,10 @@ def _sp_dict(st, fc, e):
             view_add(st, vt, v1, _ctx(fc, a["value"]["pos"], "dict value"))
         return rdict(st, level, con("str"), vt, items, _ctx(fc, e["pos"], "result of dict()"))
     if pos_args:
-        a = pos_args[0]["value"]
-        t = infer_expr(st, fc, a)
+        src = pos_args[0]["value"]
+        t = infer_expr(st, fc, src)
         h = head(st, t)
-        ctx = _ctx(fc, a["pos"], "argument of dict()")
+        ctx = _ctx(fc, src["pos"], "argument of dict()")
         if is_rdict(h):
             # a copy, with the entries named (dict(d, k = v))
             return _named_entries(st, fc, _rdict_copy(st, fc, h, _ctx(fc, e["pos"], "result of dict()")), named)
@@ -5598,7 +5609,7 @@ def _sp_dict(st, fc, e):
             # family and kind, each named entry stored in it as by
             # n["kind"] = v
             for na in named:
-                actx = _ctx(fc, na["value"]["pos"], "argument '" + na["name"] + "' of dict()")
+                actx = _ctx(fc, na["value"]["pos"], "argument '" + _str(na["name"]) + "' of dict()")
                 p = pred("setitem", h, [con("str", [], actx), infer_expr(st, fc, na["value"])], actx)
                 p["key"] = na["name"]
                 add_pred(st, p, actx)
@@ -5612,8 +5623,8 @@ def _sp_dict(st, fc, e):
             vt = soft_var(st, fc["scope"]["level"])
             r = rdict(st, fc["scope"]["level"], kt, vt, [], _ctx(fc, e["pos"], "result of dict()"))
             if st["contagious"]:
-                _hashable(st, fc, kt, a["pos"])
-            if kinds_on(st) and kinds_known(st) and not named and _is_param(fc, a):
+                _hashable(st, fc, kt, src["pos"])
+            if kinds_on(st) and kinds_known(st) and not named and _is_param(fc, src):
                 # (in a module that sees nodes, a copy of a parameter, as
                 # def _core(e): e2 = dict(e): of a node, a node, of a dict
                 # the record; which, once the type is known)
@@ -5630,7 +5641,7 @@ def _sp_dict(st, fc, e):
                 none_pair = True
             add_pred(st, pred("iter", t, [con("tuple", [kt, vt], ctx)], ctx), ctx)
             if st["contagious"]:
-                _hashable(st, fc, kt, a["pos"])
+                _hashable(st, fc, kt, src["pos"])
     first = not pos_args
     for a in e["args"]:
         if type(a["name"]) != "NoneType":

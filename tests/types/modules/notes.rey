@@ -1,0 +1,5 @@
+# A family whose maker leaves an entry None, which code that makes its
+# nodes sets later (for tests/types/err_family_none_entry.rey).
+
+def node(kind, pos):
+    return {"kind": kind, "pos": pos, "last": None}
