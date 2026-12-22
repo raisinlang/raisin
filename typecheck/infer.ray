@@ -2761,24 +2761,26 @@ def _infer_stmt(st, fc, s):
         if type(s["value"]) == "NoneType":
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
-            any_ret = type(d) != "NoneType" and type(d.get("any_ret")) != "NoneType" and is_con(resolve(fc["ret"]), "Any")
+            any_ret = d["kind"] == "fn" and type(d.get("any_ret")) != "NoneType" and is_con(resolve(fc["ret"]), "Any")
             # (a def found to return Any, _type_tested: what it returns is
             # what it is given, not checked against that Any)
             t = infer_expr(st, fc, s["value"]) if any_ret else infer_want(st, fc, s["value"], fc["ret"])
         pos = s["value"]["pos"] if type(s["value"]) != "NoneType" else s["pos"]
-        if st["contagious"] and type(d) != "NoneType" and type(d.get("outer_ret")) != "NoneType" and is_con(resolve(t), "opt"):
+        if st["contagious"] and d["kind"] == "fn" and type(d.get("outer_ret")) != "NoneType" and is_con(resolve(t), "opt"):
             # a T | None returned by a def whose return type isn't declared:
             # as a def that may fail, it gives T or None (infer_def), so
             # what its other returns give needn't be optional (return 1.0,
             # then return 2.0 / a: a float, or None)
             _fails(st, fc)
             t = con_args(resolve(t))[0]
-        elif not st["contagious"] and type(d) != "NoneType" and type(d.get("ret_none")) != "NoneType" and is_con(resolve(t), "opt"):
+        elif not st["contagious"] and d["kind"] == "fn" and type(d.get("ret_none")) != "NoneType" and is_con(resolve(t), "opt"):
             # (return a, then return b, b a T | None: it returns T | None,
             # whichever return comes first)
             d["ret_none"] = True
             t = con_args(resolve(t))[0]
-        widen = d.get("any_ret") if type(d) != "NoneType" else None
+        widen = None  # (a lambda's: none)
+        if type(d) != "NoneType" and d["kind"] == "fn":
+            widen = d.get("any_ret")
         if type(widen) != "NoneType" and not is_con(resolve(fc["ret"]), "Any"):
             # a def that takes values of several types and tells them apart
             # (_type_tested): returning one of them (an Any), or returns of
