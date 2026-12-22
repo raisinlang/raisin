@@ -2227,9 +2227,7 @@ def _own_param(fc, name):
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
     d = fc["def"]
-    if type(d) == "NoneType":
-        return None
-    if d["kind"] != "def" or d["as_value"]:
+    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"]:
         return None
     node = d["node"]
     locs = d["locals"]
@@ -2255,7 +2253,7 @@ def _nonzero_param(fc, name):
     """Is name a parameter of the def fc is in that its callers must give a
     nonzero value (NonZero)?"""
     d = fc["def"]
-    return type(d) != "NoneType" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
+    return type(d) != "NoneType" and d["kind"] == "def" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
 
 def _check_divisor(st, fc, y, yt, op):
     """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
