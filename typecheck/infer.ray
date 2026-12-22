@@ -3849,7 +3849,7 @@ def _family_of(st, fc, e):
         return None  # (a lambda's: not the family's)
     params = [p["name"] for p in d["params"]]
     for key, val in e["entries"]:
-        if key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
+        if key["kind"] == "string" and key["val"] == "kind" and val["kind"] == "name" and val["id"] in params:
             return "node " + fc["mod"]["path"]
     return None
 
@@ -3923,7 +3923,7 @@ def _literal_node(st, fc, e):
     if not kinds_on(st):
         return None, None
     for key, val in e["entries"]:
-        if key["val"] == "kind":
+        if key["kind"] == "string" and key["val"] == "kind":
             if val["kind"] != "string":
                 return None, None
             fids = _fams_with(st, fc, [val["val"]])
@@ -3946,8 +3946,8 @@ def _family_node(st, fc, e, fid, items, ctx):
     kt = _fresh(st, fc)
     i = 0
     for key, val in e["entries"]:
-        if key["val"] == "kind":
-            b = _find(fc["scope"], val["id"])
+        if key["kind"] == "string" and key["val"] == "kind":
+            b = _find(fc["scope"], val["id"]) if val["kind"] == "name" else None  # (a parameter: _family_of)
             if type(b) != "NoneType":
                 kt = b["type"]
             dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
