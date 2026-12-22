@@ -1709,20 +1709,20 @@ def _with_args(x, args, params, pos):
     """A copy of the AST x, a predicate's test (_call_narrow), at pos: each
     parameter in args read as its argument, the others (and any other
     name, but True, False, None and type) as no variable of the caller's."""
-    t = type(x)
-    if t == "list":
+    if type(x) == "list":
         return [_with_args(v, args, params, pos) for v in x]
-    if t != "dict":
+    if type(x) != "dict":
         return x
-    if x.get("kind") == "name":
-        if x["id"] in args:
-            return _at_pos(args[x["id"]], pos)
-        if x["id"] in ("True", "False", "None", "type"):
-            return {"kind": "name", "id": x["id"], "pos": pos}
-        return {"kind": "name", "id": "%" + x["id"], "pos": pos}
+    n = _name_of(x)
+    if n != "":
+        if n in args:
+            return _at_pos(args[n], pos)
+        if n in ("True", "False", "None", "type"):
+            return {"kind": "name", "id": n, "pos": pos}
+        return {"kind": "name", "id": "%" + n, "pos": pos}
     out = {}
     for k, v in x.items():
-        out[k] = pos if k == "pos" else _with_args(v, args, params, pos)
+        out[k] = pos if _is(k, "pos") else _with_args(v, args, params, pos)
     return out
 
 def _at_pos(x, pos):
