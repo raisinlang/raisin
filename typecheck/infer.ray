@@ -1,14 +1,14 @@
-# infer.ray — type inference over a program's AST (compiler/parser.ray).
+# infer.rey — type inference over a program's AST (compiler/parser.rey).
 #
 # Hindley-Milner with let-polymorphism for defs: every expression gets a
 # type with unification variables for what is not known yet
-# (typecheck/unify.ray solves them), and a def's type is generalized over
+# (typecheck/unify.rey solves them), and a def's type is generalized over
 # the variables that are its own, so each use of the def gets a fresh copy.
 #
 # Scopes. A scope is {vars: name -> binding, order, parent, level, mod}.
 # The names a module or function body binds are declared before its
 # statements are inferred (as Starlark resolves them), with the types
-# annotated in the .ray_t file where there are any. Bindings:
+# annotated in the .reytx file where there are any. Bindings:
 #   var       {type, pos}
 #   def       {node, state, type, declared, complete, scope, ann, locals, ...}
 #   relation  {type}: a reactive relation (EXTENSIONS.md): its member type
@@ -28,23 +28,23 @@
 #
 # A function context fc is {scope, ret, narrow, mod, def, reactive}.
 
-load("../compiler/parser.ray", "parse_file")
-load("../compiler/ext/component.ray", "expand_components")
-load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
-load("../compiler/spell.ray", "nearest")
-load("contexts.ray", context = "node")
-load("envs.ray", env = "node")
-load("bindings.ray", binding = "node")
-load("implicits.ray", implicit = "node")
-load("names.ray", bound_name = "node")
-load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
-load("mutation.ray", "analyze_module", "receiver_key")
-load("nones.ray", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
-load("precedence.ray", "check_stmts")
-load("proto.ray", "grpc_role", "grpc_struct", "GRPC_ROLES", "FIELD", "FILE", "MAP", "MODULE", "TYPE", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
-load("../template/template.ray", "server_fields")
+load("../compiler/parser.rey", "parse_file")
+load("../compiler/ext/component.rey", "expand_components")
+load("../compiler/resolve.rey", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
+load("../compiler/spell.rey", "nearest")
+load("contexts.rey", context = "node")
+load("envs.rey", env = "node")
+load("bindings.rey", binding = "node")
+load("implicits.rey", implicit = "node")
+load("names.rey", bound_name = "node")
+load("facts.rey", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
+load("mutation.rey", "analyze_module", "receiver_key")
+load("nones.rey", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
+load("precedence.rey", "check_stmts")
+load("proto.rey", "grpc_role", "grpc_struct", "GRPC_ROLES", "FIELD", "FILE", "MAP", "MODULE", "TYPE", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
+load("../template/template.rey", "server_fields")
 load(
-    "stubs.ray",
+    "stubs.rey",
     "child_scope",
     "declare_tparams",
     "parse_stubs",
@@ -55,7 +55,7 @@ load(
     new_conv = "new_scope",
 )
 load(
-    "types.ray",
+    "types.rey",
     "ANY_SOME",
     "ATTRS",
     "GENERIC",
@@ -90,7 +90,7 @@ load(
     "fam_id",
 )
 load(
-    "unify.ray",
+    "unify.rey",
     "add_pred",
     "getitem_pred",
     "mark_param",
@@ -151,7 +151,7 @@ def var_binding(t, pos):
     return b
 
 def builtin_binding(t, pos):
-    """A builtin function of type t (main.ray's builtins scope)."""
+    """A builtin function of type t (main.rey's builtins scope)."""
     b = binding("builtin", pos)
     b["type"] = t
     return b
@@ -159,7 +159,7 @@ def builtin_binding(t, pos):
 def def_binding(node, scope, cv, pos):
     """The def `node`, of scope, whose annotations cv converts, declared at
     pos, not inferred yet (state "todo"; "busy" while it is, then "done")."""
-    b = binding("def", pos)
+    b = binding("fn", pos)
     b["node"] = node
     b["state"] = "todo"
     b["type"] = T_ANY  # (a stand-in till it is inferred: its state says when)
@@ -191,8 +191,8 @@ def _relation(t, pos):
 def new_module(path, contagious):
     """A module's record: path; state, "busy" while its code is checked,
     then "done"; scope, its names once declared; contagious; skipped, if
-    main.ray's --reactive_only skipped it; unbound (nones.ray); noreturn,
-    its defs that never return; mutation, mutation.ray's summary of it."""
+    main.rey's --reactive_only skipped it; unbound (nones.rey); noreturn,
+    its defs that never return; mutation, mutation.rey's summary of it."""
     return {"path": path, "state": "busy", "scope": None, "contagious": contagious, "skipped": False, "unbound": {}, "noreturn": {}, "mutation": None}
 
 def new_scope(parent, level, mod):
@@ -235,8 +235,8 @@ def path_join(from_file, rel):
     return "/" + joined if absolute else joined
 
 def start_path(path):
-    """foo.ray -> foo.ray_t"""
-    return path + "_t"
+    """foo.rey -> foo.reytx"""
+    return path + "tx"
 
 # ---------------------------------------------------------------- modules
 
@@ -255,17 +255,17 @@ def check_module(st, path, from_ctx = None):
         # written, before components are expanded (an argument substituted
         # into a component's body isn't parenthesized there)
         report(st, {"file": path, "pos": at, "role": ""}, msg)
-    # components (compiler/ext/component.ray): instances expanded
+    # components (compiler/ext/component.rey): instances expanded
     stmts, errors = expand_components(stmts, _form_fields(st) if type(from_ctx) == "NoneType" else {})
     for at, msg in errors:
         report(st, {"file": path, "pos": at, "role": ""}, msg)
     # a block's own fields, read without its name: x.field, as the
-    # compiler reads them (compiler/resolve.ray)
+    # compiler reads them (compiler/resolve.rey)
     for at, msg in resolve_fields(stmts, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType"):
         report(st, {"file": path, "pos": at, "role": ""}, msg)
     reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
     if type(from_ctx) == "NoneType" and st["reactive_only"] and not reactive:
-        # (main.ray's --reactive_only: a program without reactive
+        # (main.rey's --reactive_only: a program without reactive
         # variables isn't checked)
         mod = new_module(path, False)
         mod["state"] = "done"
@@ -277,7 +277,7 @@ def check_module(st, path, from_ctx = None):
     mod = new_module(path, st["contagious"])
     st["modules"][path] = mod
     if st["contagious"]:
-        # (nones.ray: a def reading a global that may be unassigned fails)
+        # (nones.rey: a def reading a global that may be unassigned fails)
         top, nested = unbound_module(stmts, _node_key(mod))
         mod["unbound"] = top
         st["unbound"].update(nested)
@@ -357,7 +357,7 @@ def check_module(st, path, from_ctx = None):
             unify(st, v, any_of([], some = True), _ctx(fc, (0, 0)))  # (standard input's: data)
     _pin_committed(st, fc)
     # what its functions mutate, and reactive definitions that mutate what
-    # they didn't make (mutation.ray)
+    # they didn't make (mutation.rey)
     loaded = {}
     for s in stmts:
         if s["kind"] == "load":
@@ -400,7 +400,7 @@ def collect_bound(stmts, bound, order, top = True):
     """The names the statements bind in their scope (not those of nested
     defs): name -> {pos, none (assigned the literal None somewhere), defs,
     assigned, load, reactive (its reactive definition), implicit (or an
-    implicit reactive name, implicits.ray: one of the two, the last
+    implicit reactive name, implicits.rey: one of the two, the last
     found), binds (how many assignments and loops bind it), lambda (an
     assignment `name = lambda ...` among the statements themselves (top),
     not inside an if, for or while)}."""
@@ -491,7 +491,7 @@ TRANSACTION = "transaction"
 def _implicit_transaction(stmts, scope, bound, order):
     """transaction (EXTENSIONS.md, "Transactions"): implicit where a
     reactive definition, a top-level expression (the REPL's) or assignment reads it and nothing defines it
-    (as compiler/ext/reactive.ray's transform says)."""
+    (as compiler/ext/reactive.rey's transform says)."""
     if TRANSACTION in order or type(_find(scope, TRANSACTION)) != "NoneType":  # (order: the names bound holds)
         return
     for s in stmts:
@@ -523,7 +523,7 @@ def _bound(bound, order, name, pos):
     return info
 
 def _set_implicit(info, imp):
-    """info (_bound) is of implicit reactive name imp (implicits.ray),
+    """info (_bound) is of implicit reactive name imp (implicits.rey),
     which replaces a reactive definition of it."""
     info["reactive"] = None
     info["implicit"] = imp
@@ -635,7 +635,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 optional = []  # (the forms say its members' fields: _form_inputs)
             if st["contagious"] and optional:
                 # an implicit relation's members need only have the fields
-                # read other than before a ?? (compiler/ext/reactive.ray,
+                # read other than before a ?? (compiler/ext/reactive.rey,
                 # _needed): the others are T | None
                 at = _ctx(fc, pos, "a field that a member may lack (read only before ??)")
                 vs = [_fresh(st, fc) for f in optional]
@@ -659,7 +659,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             continue
         if type(imp) != "NoneType" and imp["kind"] == "transaction":
             # struct(event, event_name, errors), after each event; None
-            # until the first (compiler/ext/reactive.ray, _r_event)
+            # until the first (compiler/ext/reactive.rey, _r_event)
             at = _ctx(fc, pos, "what the runtime says of an event (transaction)")
             t = rec(row([
                 field(lit("event"), any_of([], some = True, at = at), at),
@@ -724,12 +724,12 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         for name, d in anns.items():
             if name in bound:
                 continue
-            ctx = {"file": cv["file"], "pos": d["pos"], "role": ""}
+            actx = {"file": cv["file"], "pos": d["pos"], "role": ""}
             if name in scope["vars"]:
-                report(st, ctx, "'" + name + "' is a parameter of " + where + ": its type goes in the def line, `def " + where + "(" + name + ": type, ...)`")
+                report(st, actx, "'" + name + "' is a parameter of " + where + ": its type goes in the def line, `def " + where + "(" + name + ": type, ...)`")
                 continue
             h = nearest(name, order)
-            report(st, ctx, mod["path"] + " has no " + kind + " '" + name + "'" + (" in " + where if where else "") +
+            report(st, actx, mod["path"] + " has no " + kind + " '" + name + "'" + (" in " + where if where else "") +
                             (" (did you mean '" + h + "'?)" if h else ""))
     if where == "" and type(st["pb"]) != "NoneType":
         _grpc_inputs(st, fc, scope)
@@ -738,7 +738,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
 
 def _reactive_data(st, fc, t, pos, where):
     """A reactive variable's value (or a relation's member: t) has no
-    function in it (unify.ray, data_pred)."""
+    function in it (unify.rey, data_pred)."""
     ctx = _ctx(fc, pos, "the value of a reactive variable")
     add_pred(st, data_pred(t, ctx, where), ctx)
 
@@ -797,7 +797,7 @@ def finish_scope(st, scope):
     """Infer the defs of the scope that nothing has referred to yet."""
     for name in scope["order"]:
         b = scope["vars"][name]
-        if b["kind"] == "def" and b["state"] == "todo":
+        if b["kind"] == "fn" and b["state"] == "todo":
             infer_def(st, b)
 
 # ---------------------------------------------------------------- defs
@@ -1055,7 +1055,7 @@ def _fill_missing(st, t, level):
     return ps, ret
 
 def _node_key(mod):
-    """How nones.ray names a def or lambda node of module mod."""
+    """How nones.rey names a def or lambda node of module mod."""
     path = mod["path"]
     return lambda node: path + ":" + str(node["pos"])
 
@@ -1133,7 +1133,8 @@ def infer_def(st, b):
             else:
                 flow_report(st, dt, p["type"], _ctx(outer_fc, pnode["default"]["pos"], "default value of parameter '" + (p["name"] or "") + "'"))
         local = p["type"]
-        ppos = pnode.get("namepos") or pnode["pos"]
+        npos = pnode.get("namepos")
+        ppos = npos if type(npos) != "NoneType" else pnode["pos"]
         if p["star"] == "*":
             local = con("vtuple", [p["type"]])
         elif p["star"] == "**":
@@ -1321,7 +1322,7 @@ def _found_def(fc, name):
     if type(b) == "NoneType":
         return None
     d = b["to"] if b["kind"] == "alias" else b
-    return d if d["kind"] == "def" else None
+    return d if d["kind"] == "fn" else None
 
 def _binding_type(st, fc, e, b, name, pos):
     """The type of variable name (expression e, at pos), bound by b (a
@@ -1333,7 +1334,7 @@ def _binding_type(st, fc, e, b, name, pos):
         if type(b["lambda"]) != "NoneType":
             b["used"] = True  # (before its lambda is assigned: not generalized)
         return b["type"]
-    if k == "def":
+    if k == "fn":
         if st["contagious"] and not e.get("callee", False):
             st["nz_values"].append((b, _ctx(fc, pos, "'" + name + "' used as a value")))
         return _def_type(st, fc, b, pos)
@@ -1399,7 +1400,8 @@ def _narrowable_entry(st, fc, e):
     b = _find(fc["scope"], x["id"])
     if type(b) == "NoneType" or b["kind"] != "var":
         return None, None
-    h = resolve(fc["narrow"].get(x["id"]) or b["type"])
+    nt = fc["narrow"].get(x["id"])
+    h = resolve(nt if type(nt) != "NoneType" else b["type"])
     if i["kind"] == "int":
         # an element of a list (or tuple) by an index written out, x[0]
         if is_con(h, "list"):
@@ -1497,7 +1499,7 @@ def _meet_facts(a, b):
 
 # What tests and assignments have told so far, in a context: its narrow
 # (names -> types: a variable, or an entry of one, narrowed), facts ("#"
-# keys -> facts: facts.ray) and aliases ("@" + a variable assigned type(x)
+# keys -> facts: facts.rey) and aliases ("@" + a variable assigned type(x)
 # -> x's name: _type_aliases; "%" + one assigned x["kind"] -> x's path:
 # _kind_aliases). A flow is the three dicts, to set back (_set_flow), copy
 # (_copy_flow) or join with another branch's (_join_flow).
@@ -1525,7 +1527,7 @@ def _enter(fc, f, told):
     fc["aliases"] = dict(f["aliases"])
 
 def _test_facts(st, fc, e):
-    """What test e tells about numbers (facts.ray): (keys -> facts when it
+    """What test e tells about numbers (facts.rey): (keys -> facts when it
     holds, when it doesn't). A value is true if it isn't 0 (a number) or
     empty (its length isn't 0); a comparison bounds each side that has a
     key by the other's fact."""
@@ -1693,7 +1695,7 @@ def _kinds_in(fc, e):
 
 def _call_narrow(st, fc, e):
     """A call of a def whose body is one `return <test>` (a predicate, as
-    types.ray's is_con(t, name) is `t["kind"] == "tcon" and t["name"] ==
+    types.rey's is_con(t, name) is `t["kind"] == "tcon" and t["name"] ==
     name`): what the test tells of the arguments, as _cond_narrow does of
     the test written out, each parameter read as the argument given for
     it, when that is a variable or an entry of one (else nothing is told of
@@ -1775,7 +1777,7 @@ def _at_pos(x, pos):
     fail("typecheck: not a plain path: " + repr(x["kind"]))
 
 def _kind_narrow(st, fc, e):
-    """What a test of a node's kind tells (unify.ray, families):
+    """What a test of a node's kind tells (unify.rey, families):
     `x["kind"] == "call"` (or x.get("kind"), or a variable assigned
     x["kind"], _kind_aliases; or !=, in, not in a tuple of kinds) narrows
     x to a node of that kind; a str variable compared with a string
@@ -1809,7 +1811,7 @@ def _kind_narrow(st, fc, e):
             if r["kind"] == "tvar" and not r["rigid"] and type(r["lit"]) == "NoneType" and not r["num"] and r["sort"] == "type" and kinds_known(st):
                 # of a type not known yet (a parameter): where the test
                 # holds, of a type that is a node of that kind if it is a
-                # node, else its own (constraint kindof, unify.ray)
+                # node, else its own (constraint kindof, unify.rey)
                 of_kind = new_var(st, "type", r["level"])
                 ctx = _ctx(fc, e["pos"], "a node whose kind is tested")
                 add_pred(st, pred("kindof", r, [of_kind], ctx, _kind_lit(st, fc, names)["lit"]), ctx)
@@ -1833,7 +1835,7 @@ def _param_family(st, fc, name, r, kinds):
     checked, whose kind is tested against kinds, and there is one family,
     made in another module, whose nodes may be of those kinds: its id.
     (Not for a kind the family's module never used: a dict of the
-    module's own with a "kind", as resolve.ray's scopes, isn't a node.)"""
+    module's own with a "kind", as resolve.rey's scopes, isn't a node.)"""
     if r["kind"] != "tvar" or r["rigid"] or type(r["lit"]) != "NoneType" or r["num"] or r["sort"] != "type" or type(fc["def"]) == "NoneType":
         return None
     b = _find(fc["scope"], name)
@@ -1844,8 +1846,8 @@ def _param_family(st, fc, name, r, kinds):
 
 def _fams_with(st, fc, kinds):
     """The families made in other modules whose nodes are of every kind in
-    kinds (a run may have more than one: compiler/parser.ray's syntax
-    trees, typecheck/types.ray's type terms)."""
+    kinds (a run may have more than one: compiler/parser.rey's syntax
+    trees, typecheck/types.rey's type terms)."""
     out = []
     for fid, f in st["fams"].items():
         if not fid.endswith(" " + fc["mod"]["path"]) and len([k for k in kinds if k not in f["kinds"]]) == 0:
@@ -2159,7 +2161,7 @@ def _forget_lengths(fc):
 # ---------------------------------------------------------------- facts
 # With contagious None, x // d and x % d need a d that can't be 0: a
 # nonzero constant, a value a test showed isn't 0 (if d != 0: ...), or a
-# parameter whose callers must pass one (NonZero). facts.ray says what a
+# parameter whose callers must pass one (NonZero). facts.rey says what a
 # fact is; here they are found.
 
 def _fact(st, fc, e):
@@ -2245,7 +2247,7 @@ def _int_expr(st, fc, e):
     return False
 
 def _length_at_least(st, fc, x, n):
-    """Is len(x) known to be at least n (facts.ray)?"""
+    """Is len(x) known to be at least n (facts.rey)?"""
     f = _fact(st, fc, {"kind": "call", "fn": {"kind": "name", "id": "len", "pos": x["pos"]}, "args": [{"name": None, "star": "", "value": x, "pos": x["pos"]}], "pos": x["pos"]})
     return type(f) != "NoneType" and type(f["lo"]) != "NoneType" and (f["lo"] > n - 1 if f["los"] else f["lo"] >= n)
 
@@ -2294,8 +2296,8 @@ def _own_param(fc, name):
     """The binding of name if it is a parameter of the def fc is in (not a
     lambda, nor a def inferred where it stands), not starred, and never
     assigned in its body; else None."""
-    d = fc["def"]
-    if type(d) == "NoneType" or d["kind"] != "def" or d["as_value"]:
+    d = _def_of(fc)
+    if type(d) == "NoneType" or d["kind"] != "fn" or d["as_value"]:
         return None
     node = d["node"]
     locs = d["locals"]
@@ -2320,8 +2322,8 @@ def _own_param(fc, name):
 def _nonzero_param(fc, name):
     """Is name a parameter of the def fc is in that its callers must give a
     nonzero value (NonZero)?"""
-    d = fc["def"]
-    return type(d) != "NoneType" and d["kind"] == "def" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
+    d = _def_of(fc)
+    return type(d) != "NoneType" and d["kind"] == "fn" and name in d["nz"] and type(_own_param(fc, name)) != "NoneType"
 
 def _check_divisor(st, fc, y, yt, op):
     """y, the divisor of op (// or %, or //=, %=), must not be 0: it is known
@@ -2335,7 +2337,7 @@ def _check_divisor(st, fc, y, yt, op):
     if h["kind"] == "tcon" and h["name"] not in ["int", "float", "bool"]:
         return  # (no number: the operator's own error, if any)
     ctx = _ctx(fc, y["pos"], "divisor of " + op)
-    d = fc["def"]
+    d = _def_of(fc)
     if y["kind"] == "name" and type(d) != "NoneType" and type(_own_param(fc, y["id"])) != "NoneType":
         if type(d["declared"]) != "NoneType":
             report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +
@@ -2692,12 +2694,20 @@ def _fallible(st):
     caught, and that None was in the types already."""
     return st["contagious"] and (st["reactive_program"] or st["repl"])
 
+def _def_of(fc):
+    """The binding of the def (or lambda) that fc is in, or None at the top
+    level."""
+    d = fc["def"]
+    if type(d) != "NoneType" and (d["kind"] == "fn" or d["kind"] == "anon"):
+        return d
+    return None
+
 def _fails(st, fc, why = ""):
     """With contagious None: the def (or lambda) being inferred may fail (a
     statement fails on a None, ...), and so its call give None (infer_def).
     why: a reason, for the message where the def is declared not to return
     None."""
-    d = fc["def"]
+    d = _def_of(fc)
     if st["contagious"] and type(d) != "NoneType" and not d["fails"]:
         d["fails"] = True
         d["fails_why"] = why
@@ -2733,7 +2743,7 @@ def _not_none(st, fc, t, pos, what):
 def infer_stmt(st, fc, s):
     _infer_stmt(st, fc, s)
     if st["contagious"] and s["kind"] in ["expr", "assign", "return"] and may_mutate(s):
-        _forget_lengths(fc)  # (what a call may have mutated: facts.ray)
+        _forget_lengths(fc)  # (what a call may have mutated: facts.rey)
 
 def _infer_stmt(st, fc, s):
     k = s["kind"]
@@ -2745,9 +2755,9 @@ def _infer_stmt(st, fc, s):
     elif k == "assign":
         _infer_assign(st, fc, s)
     elif k == "return":
-        d = fc["def"]  # (the def returned from, or None)
-        if type(fc["ret"]) == "NoneType":
-            return  # at top level: the compiler's error
+        d = _def_of(fc)  # (the def returned from)
+        if type(d) == "NoneType" or type(fc["ret"]) == "NoneType":
+            return  # at top level: the compiler's error (a def's context has both)
         if type(s["value"]) == "NoneType":
             t = con("None", [], _ctx(fc, s["pos"], "return without a value"))
         else:
@@ -2773,7 +2783,7 @@ def _infer_stmt(st, fc, s):
             # a def that takes values of several types and tells them apart
             # (_type_tested): returning one of them (an Any), or returns of
             # different types, make it return Any when the module is
-            # checked again (check in main.ray)
+            # checked again (check in main.rey)
             ctx = _ctx(fc, pos, "return value of " + d["name"] + "()")
             if is_con(resolve(t), "Any") or type(flow(st, t, fc["ret"], ctx)) != "NoneType":
                 st["widen"][widen] = True
@@ -2960,14 +2970,15 @@ def infer_want(st, fc, e, want):
             for x in e["elems"]:
                 infer_want(st, fc, x, w)
             return con("list", [w], _ctx(fc, e["pos"], "a list"))
-        kt = _fresh(st, fc)
-        first = True
-        for key, val in e["entries"]:
-            k1 = infer_expr(st, fc, key)
-            kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
-            first = False
-            infer_want(st, fc, val, w)
-        return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
+        if k == "dict":
+            kt = _fresh(st, fc)
+            first = True
+            for key, val in e["entries"]:
+                k1 = infer_expr(st, fc, key)
+                kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
+                first = False
+                infer_want(st, fc, val, w)
+            return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
     if k == "list" and is_con(w, "list") and _has_any(w["args"][0]):
         for x in e["elems"]:
             flow_report(st, infer_want(st, fc, x, w["args"][0]), w["args"][0], _ctx(fc, x["pos"], "list element"))
@@ -3023,14 +3034,15 @@ def _infer_assign(st, fc, s):
         _type_aliases(fc, lhs, s["rhs"])
         _kind_aliases(fc, lhs, s["rhs"])
         if type(f) != "NoneType" and lhs["kind"] == "name":
-            fc["facts"]["#" + lhs["id"]] = f  # (what is known of its value: facts.ray)
+            fc["facts"]["#" + lhs["id"]] = f  # (what is known of its value: facts.rey)
         return
     # augmented: x op= y is x = x op y
     lt = infer_expr(st, fc, lhs)
     rt = infer_expr(st, fc, s["rhs"])
     res = _fresh(st, fc)
     bop = op[:-1]
-    ctx = _ctx(fc, s.get("oppos") or s["pos"], "operand of " + op)
+    opos = s.get("oppos")
+    ctx = _ctx(fc, opos if type(opos) != "NoneType" else s["pos"], "operand of " + op)
     add_pred(st, binop_pred(bop, lt, rt, res, ctx), ctx)
     if _fallible(st) and _fallible_op(st, bop, lhs, s["rhs"], lt):
         res = mk_opt(res)  # (x //= y: as x // y)
@@ -3083,7 +3095,7 @@ def _record_dicts(st):
 
 def _as_record(st, fc, ct, ctx):
     """ct, indexed by a string key written out: if its type isn't known
-    yet, it is a dict used as a record (types.ray, rdict), whose entries
+    yet, it is a dict used as a record (types.rey, rdict), whose entries
     are found from what it is indexed by. (With contagious None it is left
     to the constraint: an indexed value that may be None gives None.)"""
     h = head(st, ct)
@@ -3094,7 +3106,7 @@ def _as_record(st, fc, ct, ctx):
 def _by_use(v):
     """Unknown v is found to be a dict from how it is used (_as_record): if
     it is a dict's entry (soft), a use as something else makes it Any
-    (unify.ray, _pred_error), as a value of another type stored in it
+    (unify.rey, _pred_error), as a value of another type stored in it
     would."""
     if v.get("soft", False):
         v["by_use"] = True
@@ -3110,7 +3122,7 @@ def assign_target(st, fc, target, t, what, value = None):
         # earlier assignment, or a use, fixed it) can't become optional now:
         # what it was used for is decided. It is noted, to be declared
         # optional from the start when the module is checked again (check
-        # in main.ray), and taken as not None until then.
+        # in main.rey), and taken as not None until then.
         b = fc["scope"]["vars"].get(target["id"]) if k == "name" else None
         bt = resolve(b["type"]) if type(b) != "NoneType" and b["kind"] == "var" else None
         if type(bt) != "NoneType" and type(b) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
@@ -3573,7 +3585,7 @@ def _shape_self(st, fc, s, t):
 
 def _marked_none(e):
     """Does reactive definition (or block field) e allow None: is it
-    `... ?? None`, or None? (As compiler/ext/reactive.ray has it.)"""
+    `... ?? None`, or None? (As compiler/ext/reactive.rey has it.)"""
     if e["kind"] == "binop" and e["op"] == "??":
         e = e["y"]
     return e["kind"] == "name" and e["id"] == "None"
@@ -3585,7 +3597,7 @@ def _pin_committed(st, fc):
     update in which it would be fails; standard input can't give one):
     anything but None (ANY_SOME, shown as Any), and data (what standard
     input gives: no function in it, any_of). Anything else that nothing
-    told the type of is shown as `Any | None` (types.ray)."""
+    told the type of is shown as `Any | None` (types.rey)."""
     ctx = _ctx(fc, (0, 0))
     for t in st["committed"]:
         _pin(st, t, ctx, 0)
@@ -3790,7 +3802,7 @@ def infer_expr(st, fc, e):
         p = getitem_pred(ct, it, res, ctx, e["i"]["val"] if e["i"]["kind"] == "int" else None)
         if e["i"]["kind"] == "string":
             p["key"] = e["i"]["val"]  # (a dict used as a record: its entry)
-            res["read"] = True  # (read, not stored to: it may be None where None is fine, unify.ray's _settle_opt_flows)
+            res["read"] = True  # (read, not stored to: it may be None where None is fine, unify.rey's _settle_opt_flows)
             _as_record(st, fc, ct, ctx)
         add_pred(st, p, ctx)
         # (with contagious None, a missing index or key gives None; but not
@@ -3823,12 +3835,12 @@ def infer_expr(st, fc, e):
     return T_ANY
 
 def _family_of(st, fc, e):
-    """If dict literal e makes the nodes of a family (unify.ray,
+    """If dict literal e makes the nodes of a family (unify.rey,
     families): it is made by a def named node, with no annotation, and its
     "kind" entry is one of the def's parameters: the family's id (the
     def's name and module), else None."""
-    b = fc["def"]
-    if not kinds_on(st) or type(b) == "NoneType" or b["kind"] != "def" or type(b["node"]) == "NoneType" or type(b["declared"]) != "NoneType":
+    b = _def_of(fc)
+    if not kinds_on(st) or type(b) == "NoneType" or b["kind"] != "fn" or type(b["node"]) == "NoneType" or type(b["declared"]) != "NoneType":
         return None
     d = b["node"]
     if d["kind"] != "def" or d["name"] != "node":
@@ -4044,7 +4056,7 @@ def _merge_structs(st, fc, a, b, e):
 
 def _same_shape(a, b):
     """Are a and b structs with the same fields (no row variables), or
-    tuples of as many elements, which join (unify.ray) field by field?"""
+    tuples of as many elements, which join (unify.rey) field by field?"""
     ra = resolve(a)
     rb = resolve(b)
     if is_con(ra, "tuple") and is_con(rb, "tuple"):
@@ -4219,7 +4231,7 @@ def _infer_binop(st, fc, e):
     maybe = False
     if st["contagious"]:
         if (op == "==" or op == "!=") and (_is_none(e["x"]) or _is_none(e["y"])):
-            # (as the compiler has it: ext/none.ray)
+            # (as the compiler has it: ext/none.rey)
             x = e["x"] if _is_none(e["x"]) else e["y"]
             report(st, _ctx(fc, x["pos"]), op + " None: an operation on None is always None (contagious None); " +
                                            "to test for None, write x is None (or x is not None); to replace one, use ??")
@@ -4569,7 +4581,7 @@ def _callee_name(f):
 
 # A call of this name with one argument records the argument's type in
 # st["probe"]: how the REPL asks for the type of an expression inside a
-# block that is still being typed (--attrs-probe in main.ray).
+# block that is still being typed (--attrs-probe in main.rey).
 PROBE = "_complete_probe_"
 
 # ---- a None inside: builtins that look inside an argument (its elements,
@@ -4826,7 +4838,7 @@ def infer_call(st, fc, e):
                     unknown += unk
             if positional:
                 i += 1
-    # a def's type parameters marked Contagious (unify.ray): if what one
+    # a def's type parameters marked Contagious (unify.rey): if what one
     # stands for here may have a None in it, the call may be None
     marked = contagious_vars(ft) if st["contagious"] else []
     # (before the arguments meet the parameters: what literals they are)
@@ -4915,7 +4927,7 @@ def _hashable_args(st, fc, e, f, args, t):
 
 # Builtins and methods that just store some of their arguments, which may
 # then be None: their positions, "kw" for keyword arguments, or "all" (as
-# TOLERANT in compiler/ext/none.ray, which decides the same at run time)
+# TOLERANT in compiler/ext/none.rey, which decides the same at run time)
 STORES = {
     "print": "all",
     "fail": "all",
@@ -4938,7 +4950,7 @@ STORES = {
 # a None that means "not given" (a string method's start and end, split's
 # separator), what .format shows, a dict's key. These, by name as STORES,
 # are called with the None, and do what Starlark does with it
-# (compiler/ext/none.ray, TOLERANT): str(None) is "None".
+# (compiler/ext/none.rey, TOLERANT): str(None) is "None".
 NONE_OK = {
     "str": (0,),
     "repr": (0,),
@@ -5220,7 +5232,7 @@ def _widen_shape(st, h, args):
 
 def _rank2_hint(ctx, h, p, fname):
     """ctx, for checking an argument for parameter p of function type h,
-    with a hint for a type error (unify.ray, describe_failure) if p's type
+    with a hint for a type error (unify.rey, describe_failure) if p's type
     is also what a function parameter of h's takes: the arguments of a
     function a def is given all have one type, however generic the
     function is (ctx["hint"])."""
@@ -5235,7 +5247,7 @@ def _rank2_hint(ctx, h, p, fname):
             if x["type"]["kind"] == "tvar" and x["type"]["id"] == t["id"]:
                 ctx["hint"] = ("; " + fname + " passes it to its parameter '" + (q["name"] or "?") + "', a function, and a " +
                                "function a def is given takes arguments of one type in it, even a generic one " +
-                               "(nor can a .ray_t say otherwise): give values of one type, or pass a separate function for each")
+                               "(nor can a .reytx say otherwise): give values of one type, or pass a separate function for each")
                 return ctx
     return ctx
 
@@ -5261,7 +5273,7 @@ def apply(st, fc, ft, args, pos, fname):
         # an unknown function: it takes what it is given. Its type is the
         # shape of its calls (shape): later calls may give more arguments,
         # or fewer (_widen_shape), and the function it turns out to be must
-        # take them all (unify.ray, _unify_calls)
+        # take them all (unify.rey, _unify_calls)
         params = []
         for a in args:
             if a["star"] != "":
@@ -5299,9 +5311,9 @@ def apply(st, fc, ft, args, pos, fname):
     any_kw = False
     defined = []
     o = h.get("at")
-    if type(o) != "NoneType" and (o.get("role") or "").startswith("definition"):
+    if type(o) != "NoneType" and o["role"].startswith("definition"):
         defined = [note_at(o, fname + " is defined here")]
-    elif type(o) != "NoneType" and o.get("role") == "declared here":
+    elif type(o) != "NoneType" and o["role"] == "declared here":
         defined = [note_at(o, fname + " is declared here")]
     too_many = False
     kwstar_args = []
@@ -5401,7 +5413,7 @@ def apply(st, fc, ft, args, pos, fname):
             if shape:
                 p["opt"] = True
                 continue
-            missing.append("'" + p["name"] + "'")
+            missing.append("'" + _str(p["name"]) + "'")  # (a keyword parameter: named)
     if missing:
         report(st, ctx, fname + " is missing argument" + ("s " if len(missing) > 1 else " ") + ", ".join(missing), defined)
     return h["ret"]
@@ -5451,7 +5463,7 @@ def _sp_getattr(st, fc, e):
     if len(args) < 2 or len(args) > 3 or len([a for a in args if type(a["name"]) != "NoneType" or a["star"] != ""]) > 0:
         return None
     xt = infer_expr(st, fc, args[0]["value"])
-    # (what mutation.ray asks: may it be a bound method of a list's?)
+    # (what mutation.rey asks: may it be a bound method of a list's?)
     st["receivers"][receiver_key(fc["mod"]["path"], e["pos"])] = xt
     nt = infer_expr(st, fc, args[1]["value"])
     npos = args[1]["value"]["pos"]
@@ -5525,7 +5537,7 @@ def _sp_minmax(st, fc, e):
     if st["contagious"]:
         # of one sequence, which may be empty; a None among the values
         # (inside one too), or returned by key, gives None
-        # (not one known not to be empty: facts.ray)
+        # (not one known not to be empty: facts.rey)
         lift = len(pos_args) == 1 and not (not stars and _length_at_least(st, fc, pos_args[0]["value"], 1))
         found, unknown = _inner_nones(st, t)
         if found:
@@ -5669,7 +5681,7 @@ def _rdict_copy(st, fc, h, at):
 
 def _sp_unrepr(st, fc, e):
     """unrepr(s): a value read from a literal, which is data (no function
-    in it: types.ray, any_of): an Any made from nothing else."""
+    in it: types.rey, any_of): an Any made from nothing else."""
     if len(e["args"]) != 1 or type(e["args"][0]["name"]) != "NoneType" or e["args"][0]["star"] != "":
         return None
     a = e["args"][0]
@@ -5683,7 +5695,7 @@ def _sp_cast(st, fc, e):
     """cast(x, t): x taken to be of type t, a constructor named in the call
     (checked when the program runs: EXTENSIONS.md, "cast()"). A container's
     elements (a struct's fields) are an Any made from x's type: data if x
-    is (it can't smuggle a function into a reactive value: unify.ray,
+    is (it can't smuggle a function into a reactive value: unify.rey,
     _data). With contagious None, the result may be None if x may be."""
     if len(e["args"]) != 2 or [a for a in e["args"] if type(a["name"]) != "NoneType" or a["star"] != ""]:
         return None
@@ -5727,8 +5739,8 @@ def _special_call(st, fc, e, name):
 
 # ---------------------------------------------------------------- protocol buffers
 #
-# With a descriptor set (main.ray's --descriptor_set), the proto module's
-# values have types from its schema (proto.ray): calls of proto.<member>,
+# With a descriptor set (main.rey's --descriptor_set), the proto module's
+# values have types from its schema (proto.rey): calls of proto.<member>,
 # of message and enum descriptors, and assignments to a message's fields
 # are checked here.
 
@@ -5746,7 +5758,7 @@ PB_ARITY = {"file": 1, "has": 2, "get_field": 2, "set_field": 3, "marshal": 1, "
 
 def _sp_proto(st, fc, e, name):
     """The type of the call e of proto.<name>, or None to have it checked
-    against the member's signature (MEMBERS in proto.ray)."""
+    against the member's signature (MEMBERS in proto.rey)."""
     pool = st["pb"]
     if type(pool) == "NoneType":
         return None  # (no proto module without a descriptor set)
@@ -6013,7 +6025,7 @@ def _pb_assign(st, fc, m, target, t, value):
 # the requests and replies of a method M as members of relations named
 # M_request, M_reply, M_failure, and takes M_response and M_call's members
 # as answers and calls; with a descriptor set they are typed from the
-# messages (proto.ray's grpc_struct).
+# messages (proto.rey's grpc_struct).
 
 def _grpc_inputs(st, fc, scope):
     """The relations a program is given: their members' types."""
@@ -6147,7 +6159,7 @@ def _grpc_outputs(st, fc, scope):
 
 # ---- forms (EXTENSIONS.md, "Serving reactive programs"): with --form=FILE
 # (the HTML templates bin/raisinserve serves), a reactive variable that forms
-# post to is typed from their fields (template.ray's form_types): an
+# post to is typed from their fields (template.rey's form_types): an
 # input's type, step and min say int, float, bool or str, and one that may
 # send nothing (a number that isn't required) makes it T | None.
 
@@ -6207,7 +6219,7 @@ def _form_inputs(st, scope, stmts, path):
             fields.append(field(lit(f), con(kind, [], at), at))
         unify_report(st, b["type"], rec(row(fields), at), at)
         # a field that a member may lack must be read only before ??: the
-        # program needs the others (compiler/ext/reactive.ray, _needed)
+        # program needs the others (compiler/ext/reactive.rey, _needed)
         for f, kind, optional in t["fields"]:
             if not optional or not st["contagious"]:
                 continue
