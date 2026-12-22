@@ -3413,7 +3413,7 @@ def _infer_on_relation(st, fc, s, b):
     if st["contagious"]:
         st["committed"].append(t)  # (_pin_committed)
     flow_report(st, t, full, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
-    seen = [it for it in items if resolve_label(it["label"])["kind"] != "tlit" or not label_name(it["label"]).startswith("%")]
+    seen = [it for it in items if it["kind"] == "tf" and (resolve_label(it["label"])["kind"] != "tlit" or not label_name(it["label"]).startswith("%"))]  # (items: fields)
     flow_report(st, rec(row(seen), at), b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _check_del(st, fc, a, t):
@@ -3468,7 +3468,7 @@ def _check_new(st, fc, s):
             items = flatten(h["row"])
             if [it for it in items if it["kind"] != "tf"]:
                 continue  # (open: it may have one)
-            if [it for it in items if resolve_label(it["label"])["kind"] == "tlit" and label_name(it["label"]) in ids]:
+            if [it for it in items if it["kind"] == "tf" and resolve_label(it["label"])["kind"] == "tlit" and label_name(it["label"]) in ids]:
                 continue
         elif h["kind"] != "tcon":
             continue  # (not known yet)
@@ -3632,7 +3632,7 @@ def _committed(st, e, t):
     struct block (a nested one's too) is, fails as a whole, unless that
     definition or field allows it (_marked_none). So t without those
     Nones."""
-    if not e.get("block", False):
+    if not (e["kind"] == "call" and e.get("block", False)):
         if _marked_none(e):
             return t
         s = maybe_none(st, t)
