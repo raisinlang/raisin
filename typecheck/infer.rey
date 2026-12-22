@@ -2553,24 +2553,22 @@ def _records(stmts):
 def _bare_uses(x, out):
     """out[name] = True for each name in AST x used other than as
     `name[...]`, `name.method(...)` or the target of an assignment."""
-    t = type(x)
-    if t == "list" or t == "tuple":
+    if type(x) == "list" or type(x) == "tuple":
         for v in x:
             _bare_uses(v, out)
         return
-    if t != "dict":
+    if type(x) != "dict":
         return
-    k = x.get("kind")
-    if k == "name":
-        out[x["id"]] = True
+    if _name_of(x) != "":
+        out[_name_of(x)] = True
         return
-    if (k == "index" or k == "dot") and type(x.get("x")) == "dict" and x["x"].get("kind") == "name":
+    if (_kind_is(x, "index") or _kind_is(x, "dot")) and _name_of(x.get("x")) != "":
         _bare_uses(x.get("i"), out)
         return
     for key, v in x.items():
-        if key == "pos" or key == "target":
+        if _is(key, "pos") or _is(key, "target"):
             continue
-        if key == "lhs" and type(v) == "dict" and v.get("kind") == "name":
+        if _is(key, "lhs") and _name_of(v) != "":
             continue
         _bare_uses(v, out)
 
@@ -6110,18 +6108,17 @@ def _form_at(t, f):
 def _unguarded_read(x, name, f):
     """The position of a read of name.f in AST x other than in the left
     operand of a ??, or None."""
-    t = type(x)
-    if t == "dict":
-        if x.get("kind") == "dot" and x["x"].get("kind") == "name" and x["x"]["id"] == name and x["name"] == f:
+    if type(x) == "dict":
+        if _kind_is(x, "dot") and _name_of(x.get("x")) == name and _is(x.get("name"), f):
             return x["pos"]
-        if x.get("kind") == "binop" and x.get("op") == "??":
-            return _unguarded_read(x["y"], name, f)
+        if _kind_is(x, "binop") and _is(x.get("op"), "??"):
+            return _unguarded_read(x.get("y"), name, f)
         for k, v in x.items():
-            if k != "pos":
+            if not _is(k, "pos"):
                 p = _unguarded_read(v, name, f)
                 if type(p) != "NoneType":
                     return p
-    elif t == "list" or t == "tuple":
+    elif type(x) == "list" or type(x) == "tuple":
         for v in x:
             p = _unguarded_read(v, name, f)
             if type(p) != "NoneType":
