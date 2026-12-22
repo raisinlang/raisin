@@ -3654,15 +3654,16 @@ def infer_expr(st, fc, e):
         lvals = []
         for key, val in e["entries"]:
             v1 = infer_expr(st, fc, val)
-            if type(fid) != "NoneType" and key["val"] == "kind":
+            kname = key["val"] if key["kind"] == "string" else ""  # (each is: the dict's keys are strings written out)
+            if type(fid) != "NoneType" and kname == "kind":
                 continue  # (the node's kind: _family_node)
             if type(lfid) != "NoneType":
-                if key["val"] != "kind":
-                    lvals.append((key, val, v1))
+                if kname != "kind":
+                    lvals.append((kname, val, v1))
                 continue  # (a node written out: below)
             if _widened(st, fc, pos):
                 v1 = mk_opt(v1)
-            items.append(field(lit(key["val"]), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + key["val"] + "'")), _ctx(fc, key["pos"], "entry '" + key["val"] + "'")))
+            items.append(field(lit(kname), soft_from(st, level, v1, _ctx(fc, val["pos"], "entry '" + kname + "'")), _ctx(fc, key["pos"], "entry '" + kname + "'")))
             view_add(st, vt, v1, _ctx(fc, val["pos"], "dict value"))
         kt = con("str", [], ctx) if e["entries"] else _fresh(st, fc)
         if st["contagious"] and not e["entries"]:
@@ -3673,10 +3674,10 @@ def infer_expr(st, fc, e):
             # a node written out (_literal_node): of its family and kind,
             # each entry stored in it as by n["kind"] = v
             t = fam_type(lfid, _kind_lit(st, fc, [lkind]), ctx)
-            for key, val, v1 in lvals:
-                actx = _ctx(fc, val["pos"], "entry '" + key["val"] + "'")
+            for kname, val, v1 in lvals:
+                actx = _ctx(fc, val["pos"], "entry '" + kname + "'")
                 p = pred("setitem", t, [con("str", [], actx), v1], actx)
-                p["key"] = key["val"]
+                p["key"] = kname
                 add_pred(st, p, actx)
             return t
         return rdict(st, level, kt, vt, items, ctx)
