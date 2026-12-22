@@ -1,13 +1,13 @@
-tests/types/err_cast.rey:7:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
+tests/types/err_cast.ray:7:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
     7 |     a = cast(v, len)
       |                 ^
-tests/types/err_cast.rey:8:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
+tests/types/err_cast.ray:8:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
     8 |     b = cast(v, list_type)
       |                 ^
-tests/types/err_cast.rey:9:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
+tests/types/err_cast.ray:9:17: error: the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)
     9 |     c = cast(v, "list")
       |                 ^
-tests/types/err_cast.rey:12:1: error: an element of ops may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: an element of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_cast.ray:12:1: error: an element of ops may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: an element of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    12 | ops : cast([double], list)
       | ^
-4 type errors in tests/types/err_cast.rey
+4 type errors in tests/types/err_cast.ray

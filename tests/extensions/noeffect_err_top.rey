@@ -1,6 +1,0 @@
-# error: noeffect_err_top.rey:6:1: at the top level, a statement is a definition or a call of print, write_file or fail: print this value, or compute it in a definition (--starlarkcompat allows it)
-# At the top level, an expression statement is a call of print,
-# write_file or fail, and nothing else: abs(-1) has no effect, and another
-# call's effect belongs in a definition (or, soon, a reactive variable).
-print(abs(-1))
-abs(-1)

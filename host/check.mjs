@@ -1,5 +1,5 @@
-// check.mjs — run the type checker (typecheck/main.rey, compiled to Wasm
-// and cached as any .rey program: wasmcache.mjs) for host/typecheck.mjs
+// check.mjs — run the type checker (typecheck/main.ray, compiled to Wasm
+// and cached as any .ray program: wasmcache.mjs) for host/typecheck.mjs
 // and host/run.mjs.
 //
 // run.mjs checks a program with reactive variables before running it
@@ -8,7 +8,7 @@
 // passed is remembered in __wasmcache__/<prog>[.<options>].check.json,
 // next to the program's Wasm, with what it depended on: the checker's
 // Wasm (a hash), its options, and the files read (those the compiler read,
-// which the program's cached Wasm lists, and their .reytx files), each
+// which the program's cached Wasm lists, and their .ray_t files), each
 // with its mtime and size. A program without reactive variables passes
 // (the checker's --reactive_only), and that is remembered too.
 import { createHash } from "node:crypto";
@@ -18,7 +18,7 @@ import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { cachePath, compileStar, readHeader, TOOL_FLAGS } from "./wasmcache.mjs";
 
-export const CHECKER = fileURLToPath(new URL("../typecheck/main.rey", import.meta.url));
+export const CHECKER = fileURLToPath(new URL("../typecheck/main.ray", import.meta.url));
 
 let checkerBytes = null;
 let checkerModule = null;
@@ -34,7 +34,7 @@ export function checker() {
  * status 0 (no errors: out is what the checker printed, its types with
  * --print), 1 (type errors, or a syntax error: text is the diagnostics
  * and a summary line) or 3 (the checker failed: text says how). A missing
- * annotations file (<file>tx: foo.reytx, or foo.startx for a foo.star)
+ * annotations file (<file>_t: foo.ray_t, or foo.star_t for a foo.star)
  * reads as an empty one.
  */
 export function runChecker(file, options) {
@@ -48,7 +48,7 @@ export function runChecker(file, options) {
       try {
         return readFileSync(path);
       } catch (e) {
-        if (e.code === "ENOENT" && (path.endsWith(".reytx") || path.endsWith(".startx"))) return new Uint8Array(0);
+        if (e.code === "ENOENT" && (path.endsWith(".ray_t") || path.endsWith(".star_t"))) return new Uint8Array(0);
         throw e;
       }
     },
@@ -101,7 +101,7 @@ export function checkProgram(file, bytes, flags, forms = null) {
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
   const want = () => {
     const read = [...(header?.deps ?? []).map(([p]) => p), ...options.filter((o) => o.startsWith("--form=")).map((o) => o.slice("--form=".length))];
-    const starts = read.filter((p) => p.endsWith(".rey")).map((p) => p.slice(0, -".rey".length) + ".reytx");
+    const starts = read.filter((p) => p.endsWith(".ray")).map((p) => p.slice(0, -".ray".length) + ".ray_t");
     return {
       checker: createHash("sha256").update(checkerBytes ?? compileStar(CHECKER, TOOL_FLAGS)).digest("hex").slice(0, 16),
       name: file,

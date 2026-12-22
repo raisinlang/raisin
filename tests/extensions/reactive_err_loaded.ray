@@ -1,0 +1,3 @@
+# error: modules/reactive_bad_mod.ray:3:1: reactive variables can only be defined in the main file, not in a loaded module
+load("modules/reactive_bad_mod.ray", "v")
+print(v)

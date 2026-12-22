@@ -1,0 +1,3 @@
+load("modules/frozen_set.ray", "S")
+print(S | set([9]))
+S.remove(1)

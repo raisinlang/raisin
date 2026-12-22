@@ -1,12 +1,12 @@
 // serve_web.mjs — bin/raisinserve's web platform, in a browser (NOTES.md,
-// "Serving in a browser"): serve/serve.rey, compiled to Wasm (serve/main.rey,
+// "Serving in a browser"): serve/serve.ray, compiled to Wasm (serve/main.ray,
 // host/wasmcache.mjs's compileServe; web/build.mjs), answers requests that a
 // service worker (web/serve_sw.js) hands it, and the reactive program runs
 // here too, compiled by the compiler's Wasm. Nothing in it needs a server,
 // nor Node: tests/serve_web.mjs runs it in Node all the same.
 //
-// What host/serve/main.go gives serve.rey, this gives it through the
-// files of the module (serve/host.rey's /%host/ questions):
+// What host/serve/main.go gives serve.ray, this gives it through the
+// files of the module (serve/host.ray's /%host/ questions):
 //
 // - Files: a Map of absolute paths to bytes (the program, its templates,
 //   serve/admin.css and admin.js), which the program's copy is written to.
@@ -14,13 +14,13 @@
 //   are kept in the store.
 // - The program: host/run.mjs reads its standard input from a pipe,
 //   waiting for each line; here a program can't wait (no thread to block
-//   in, without SharedArrayBuffer), so each time serve.rey reads what the
+//   in, without SharedArrayBuffer), so each time serve.ray reads what the
 //   lines it sent did (recv), the program is run again, from its state
-//   as it was after the lines before (a snapshot, compiler/ext/reactive.rey's
+//   as it was after the lines before (a snapshot, compiler/ext/reactive.ray's
 //   "\0dump"), on those lines alone: "\0restore <state>", "\0changes",
 //   the lines, then "\0dump", which gives the state after them. What it
 //   printed before the lines (its top level, run again, and every
-//   variable's value) is dropped, but on the first run, which serve.rey
+//   variable's value) is dropped, but on the first run, which serve.ray
 //   reads as startup's. `.echo TEXT` lines are run.mjs's (echoing()).
 //   The state is kept in the store, so the data outlasts the page: it is
 //   the journal, as one snapshot.
@@ -28,12 +28,12 @@
 //   templates' forms) when it is started, and the Wasm kept in the store
 //   for as long as the files it was compiled from are the same.
 // - Cookies: a service worker's answers can't set any (browsers drop
-//   their Set-Cookie headers), so the cookies serve.rey sets are kept
+//   their Set-Cookie headers), so the cookies serve.ray sets are kept
 //   here, in a jar of its own (in the store, so a session outlasts the
 //   page), and sent with each request, as a browser would.
 // - Password hashes and cookie signatures (host/serve/auth.go's): PBKDF2
 //   and HMAC with SHA-256, here in JavaScript, since the browser's
-//   (crypto.subtle) answer only asynchronously, and serve.rey asks in the
+//   (crypto.subtle) answer only asynchronously, and serve.ray asks in the
 //   middle of a request. The secret key is in the store.
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -163,7 +163,7 @@ export function rebase(body, base) {
     .replace(/(url\(\s*["']?)\/(?!\/)/gi, `$1${base}/`);
 }
 
-// ---- the cookies serve.rey sets
+// ---- the cookies serve.ray sets
 
 function parseSetCookie(line, now) {
   const [pair, ...attrs] = line.split(";").map((s) => s.trim());
@@ -181,8 +181,8 @@ function parseSetCookie(line, now) {
 // ---- the server
 
 /**
- * serve/serve.rey, run in a browser.
- *   serve     the WebAssembly.Module of serve/main.rey (web/build.mjs:
+ * serve/serve.ray, run in a browser.
+ *   serve     the WebAssembly.Module of serve/main.ray (web/build.mjs:
  *             serve.wasm)
  *   compiler  the compiler's Module (compiler.wasm)
  *   checker   the type checker's Module (typecheck.wasm), or null: no check
@@ -190,7 +190,7 @@ function parseSetCookie(line, now) {
  *             templates, /raisin/serve/admin.css and admin.js)
  *   store     {get(key), set(key, value)}: what is kept between visits,
  *             synchronously (web/serve_sw.js keeps it in IndexedDB)
- *   log(text) what serve.rey and the program print (bin/raisinserve's
+ *   log(text) what serve.ray and the program print (bin/raisinserve's
  *             standard output and error)
  *   now()     milliseconds since 1970 (default Date.now)
  */
@@ -202,7 +202,7 @@ export class WebServer {
     this.request = null; // the JSON of the request being answered
     this.response = null;
     this.body = null;
-    this.call = null; // serve.rey's entry (host.rey's entry())
+    this.call = null; // serve.ray's entry (host.ray's entry())
     this.dataDir = null;
     this.program = null; // the program being run: {module, pending, output, first}
     let secret = store.get("secret");
@@ -232,7 +232,7 @@ export class WebServer {
       },
       entry: (call) => (this.call = call),
     });
-    if (status !== 0 || !this.call) throw new Error(out || `serve.rey's top level failed (exit status ${status})`);
+    if (status !== 0 || !this.call) throw new Error(out || `serve.ray's top level failed (exit status ${status})`);
     const config = {
       extra: [], id: Date.now().toString(16), program, templates, journal,
       run: ["node", "/raisin/host/run.mjs", ...flags, `--journal=${journal}`, `--forms=${templates}`],
@@ -240,7 +240,7 @@ export class WebServer {
     this.enter("start", config);
   }
 
-  /** serve/main.rey's function fn(args...): {value, body}. */
+  /** serve/main.ray's function fn(args...): {value, body}. */
   enter(fn, ...args) {
     this.request = utf8.encode(JSON.stringify({ fn, args }));
     this.response = this.body = null;
@@ -252,7 +252,7 @@ export class WebServer {
     };
     try {
       const status = this.call();
-      if (status !== 0 || this.response === null) throw new Error(err.trim() || `serve.rey failed (exit status ${status})`);
+      if (status !== 0 || this.response === null) throw new Error(err.trim() || `serve.ray failed (exit status ${status})`);
     } finally {
       this.log = log;
     }
@@ -262,7 +262,7 @@ export class WebServer {
   /**
    * Answer a request: {method, path, query: {name: value}, form: {name:
    * [values]}, referer, origin, host, scheme, json, accept}, as main.go
-   * gives serve.rey (cookies come from the jar). Returns {status, headers,
+   * gives serve.ray (cookies come from the jar). Returns {status, headers,
    * body: Uint8Array, cookies}, headers without Set-Cookie: its lines are
    * cookies, and the jar took them. jar names the jar (default ""), or is
    * null for none (no cookies sent, none kept: curl without -b, for tests).
@@ -308,7 +308,7 @@ export class WebServer {
     return { status: res.status, headers, body: res.body, cookies };
   }
 
-  // ---- files, and the questions of host.rey
+  // ---- files, and the questions of host.ray
 
   readFile(path) {
     if (path === HOST + "request") return this.request;
@@ -388,7 +388,7 @@ export class WebServer {
       case "recv":
         return this.recv();
       default:
-        throw new Error(`host.rey asked ${q}, which this host doesn't answer`);
+        throw new Error(`host.ray asked ${q}, which this host doesn't answer`);
     }
   }
 
@@ -439,7 +439,7 @@ export class WebServer {
         stdout: (b) => (printed += text(b)),
         stderr: (t) => (cerr += t),
         readFile: (p) => {
-          if (!this.files.has(p) && (p.endsWith(".reytx") || p.endsWith(".startx"))) return new Uint8Array(0);
+          if (!this.files.has(p) && (p.endsWith(".ray_t") || p.endsWith(".star_t"))) return new Uint8Array(0);
           const data = this.readFile(p);
           deps.set(p, id(data));
           return data;

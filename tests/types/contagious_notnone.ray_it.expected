@@ -1,0 +1,28 @@
+# Types inferred from contagious_notnone.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in contagious_notnone.ray_t instead.
+
+def size[X: Sized & NotNone](x: X) -> int
+def test[T: NotNone](x: T) -> int
+def pick[T: NotNone](a: T, b: T) -> T
+def negate[T: NotNone](x: T) -> bool
+def where[T: Iterable[U], U, V: NotNone](xs: T, f: (U) -> V) -> list[U]
+def shown[T: (int, float)](x: T) -> T
+def loop[X: Sized & Iterable[T], T](xs: X) -> int:
+    x: T
+def popped[T: NotNone & HasAttr["pop", () -> U], U](x: T) -> U | None
+def keep[T](x: T) -> list[T]
+def declared[T: NotNone](x: T) -> int
+flags: dict[str, bool]
+nums: dict[str, int]
+names: dict[int, str]
+a: int
+b: int
+c: str
+e: bool
+f: list[int]
+g: int
+h: list[str | None]
+i: list[str]
+j: str
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

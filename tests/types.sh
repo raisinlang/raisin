@@ -1,17 +1,17 @@
 #!/bin/sh
 # Tests of the type checker (typecheck/, EXTENSIONS.md "Static types").
-# For each tests/types/<name>.rey, checked with the annotations in
-# <name>.reytx if there is one (modules it loads are in tests/types/modules/):
+# For each tests/types/<name>.ray, checked with the annotations in
+# <name>.ray_t if there is one (modules it loads are in tests/types/modules/):
 #   <name>.err exists: the check must fail, and print exactly <name>.err
 #                      (the diagnostics, then the summary line)
 #   else:              it must succeed, and the inferred types must be
-#                      exactly <name>.reyt.expected
-# (Not <name>.reyt: that is the checker's own output, which it writes
+#                      exactly <name>.ray_it.expected
+# (Not <name>.ray_it: that is the checker's own output, which it writes
 # next to a program checked without --print, and which .gitignore
 # leaves out, as a build product.)
 # Each is checked by the checker interpreted by starlark-go (bin/raisinhost)
 # and by the checker compiled by raisin (node host/typecheck.mjs); and
-# for the ones that succeed, checking again with <name>.reyt.expected as
+# for the ones that succeed, checking again with <name>.ray_it.expected as
 # the annotations must give the same types again (the two files are in
 # one language).
 #   tests/types.sh --update    rewrites the expected files instead
@@ -22,7 +22,7 @@ update=0
 fail=0
 n=0
 nerr=0
-starts=$(for f in tests/types/modules/*.reytx; do printf ' --start=%s' "$f"; done)
+starts=$(for f in tests/types/modules/*.ray_t; do printf ' --start=%s' "$f"; done)
 # the proto tests' schemas (tests/proto/README.md), for every program but
 # one whose first line names another: "# descriptor_set: FILE"
 ds0=--descriptor_set=tests/proto/test.binpb
@@ -33,10 +33,10 @@ ds0=--descriptor_set=tests/proto/test.binpb
 # one with "# option:lax_any", with --lax_any (experimental: an Any is None
 # only if a None went into it)
 
-# interpreted <file.rey> [--start=...]: prints what the driver would
+# interpreted <file.ray> [--start=...]: prints what the driver would
 # (types on stdout; else diagnostics and the summary line)
 interpreted() {
-  if bin/raisinhost --recursion typecheck/main.rey --print $sc $ds $forms "$@" > out/types.out 2> out/types.stderr; then
+  if bin/raisinhost --recursion typecheck/main.ray --print $sc $ds $forms "$@" > out/types.out 2> out/types.stderr; then
     cat out/types.out
   else
     cat out/types.out
@@ -45,8 +45,8 @@ interpreted() {
   fi
 }
 
-for src in tests/types/*.rey; do
-  name=$(basename "$src" .rey)
+for src in tests/types/*.ray; do
+  name=$(basename "$src" .ray)
   ds=$ds0
   own_ds=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own_ds" ] && ds=--descriptor_set=$own_ds
@@ -60,13 +60,13 @@ for src in tests/types/*.rey; do
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   grep -q '^# option:lax_any' "$src" && sc=--lax_any
   own=""
-  [ -f "tests/types/$name.reytx" ] && own="--start=tests/types/$name.reytx"
+  [ -f "tests/types/$name.ray_t" ] && own="--start=tests/types/$name.ray_t"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1
   s2=0; node host/typecheck.mjs --print $sc $ds $dforms "$src" > "out/types_$name.compiled" 2>&1 || s2=$?
   if [ -f "tests/types/$name.err" ] || { [ $update = 1 ] && [ $s1 = 1 ]; }; then
     want="tests/types/$name.err"; ws=1
   else
-    want="tests/types/$name.reyt.expected"; ws=0
+    want="tests/types/$name.ray_it.expected"; ws=0
   fi
   [ $update = 1 ] && cp "out/types_$name.interp" "$want"
   if [ $s1 != $ws ] || ! cmp -s "$want" "out/types_$name.interp"; then
@@ -86,13 +86,13 @@ for src in tests/types/*.rey; do
   rm -rf out/types_rt; mkdir -p out/types_rt
   cp -r tests/types/modules out/types_rt/modules
   cp "$src" out/types_rt/
-  cp "$want" "out/types_rt/$name.reytx"
-  rstarts=$(for f in out/types_rt/modules/*.reytx; do printf ' --start=%s' "$f"; done)
+  cp "$want" "out/types_rt/$name.ray_t"
+  rstarts=$(for f in out/types_rt/modules/*.ray_t; do printf ' --start=%s' "$f"; done)
   # (warnings, comments in the types, name the copy: named as the original)
   rm -f out/types_rt.raw out/types_rt.out
-  if ! interpreted "--start=out/types_rt/$name.reytx" $rstarts "out/types_rt/$name.rey" > out/types_rt.raw ||
+  if ! interpreted "--start=out/types_rt/$name.ray_t" $rstarts "out/types_rt/$name.ray" > out/types_rt.raw ||
      ! sed "s#^\# out/types_rt/#\# tests/types/#" out/types_rt.raw > out/types_rt.out || ! cmp -s "$want" out/types_rt.out; then
-    echo "types/$name: ROUND TRIP MISMATCH ($name.reyt.expected as $name.reytx; expected vs got)"
+    echo "types/$name: ROUND TRIP MISMATCH ($name.ray_it.expected as $name.ray_t; expected vs got)"
     diff "$want" out/types_rt.out | head -20 | sed 's/^/    /'
     tail -3 out/types.stderr | sed 's/^/    /'
     fail=1; continue

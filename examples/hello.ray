@@ -1,0 +1,15 @@
+# hello.ray — a plain Starlark program, as starlark-go runs it:
+#
+#     node host/run.mjs examples/hello.ray
+#     node host/typecheck.mjs examples/hello.ray   # writes examples/hello.ray_it
+
+def greet(name, times = 1):
+    return ", ".join(["hello " + name] * times)
+
+def word_lengths(words):
+    return {w: len(w) for w in words}
+
+print(greet("world"))
+print(greet("wasm", times = 2))
+print(word_lengths(["star", "lark", "wasm"]))
+print(sorted([5, 3, 9], reverse = True))

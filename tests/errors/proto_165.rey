@@ -1,2 +1,0 @@
-load("modules/proto_mod.rey", "MP")
-MP.s2i["x"] = 1

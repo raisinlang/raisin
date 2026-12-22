@@ -1,10 +1,10 @@
-tests/types/err_data_annotation.rey:7:1: error: an element of the value annotated as Data would hold a function, (x: _) -> _: Data is data, which can't hold one (a .reytx annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
+tests/types/err_data_annotation.ray:7:1: error: an element of the value annotated as Data would hold a function, (x: _) -> _: Data is data, which can't hold one (a .ray_t annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
     7 | table = [double]                 # a function, in what is annotated Data
       | ^
-tests/types/err_data_annotation.rey:10:25: error: the value annotated as Data would hold a function, (x: _) -> _: Data is data, which can't hold one (a .reytx annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
+tests/types/err_data_annotation.ray:10:25: error: the value annotated as Data would hold a function, (x: _) -> _: Data is data, which can't hold one (a .ray_t annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
    10 |     return {"d": double}.get(k)  # its result, annotated Data
       |                         ^
-tests/types/err_data_annotation.rey:15:13: error: the value annotated as Data would hold a function, (x: _) -> int: Data is data, which can't hold one (a .reytx annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
+tests/types/err_data_annotation.ray:15:13: error: the value annotated as Data would hold a function, (x: _) -> int: Data is data, which can't hold one (a .ray_t annotation: give the value's own type, or Any); keep a name instead, and look the function up where it is called
    15 | kept = keep(len)                 # a parameter annotated Data
       |             ^
-3 type errors in tests/types/err_data_annotation.rey
+3 type errors in tests/types/err_data_annotation.ray

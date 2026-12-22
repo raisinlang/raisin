@@ -1,34 +1,34 @@
-tests/types/err_reactive_data.rey:16:1: error: f would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:16:1: error: f would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    16 | f : double                          # a function
       | ^
-tests/types/err_reactive_data.rey:17:1: error: an element of g would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:17:1: error: an element of g would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    17 | g : wrap(double)                    # in a list, through a generic def
       | ^
-tests/types/err_reactive_data.rey:18:1: error: field op of h would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:18:1: error: field op of h would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    18 | h : struct(op = lambda x: x, k = 1) # in a field
       | ^
-tests/types/err_reactive_data.rey:19:1: error: i may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: field double of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:19:1: error: i may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: field double of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    19 | i : getattr(OPS, "do" + "uble")     # Any, from a struct of functions
       | ^
-tests/types/err_reactive_data.rey:20:1: error: j may hold a method of list[int] (got with getattr, by a name it computes): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); give getattr a struct, or a literal name
+tests/types/err_reactive_data.ray:20:1: error: j may hold a method of list[int] (got with getattr, by a name it computes): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); give getattr a struct, or a literal name
    20 | j : getattr([n], "co" + "unt")      # Any, a method of a list's
       | ^
-tests/types/err_reactive_data.rey:21:1: error: k may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: a value in it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:21:1: error: k may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: a value in it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    21 | k : struct(**{"a": double})         # Any, from a dict of functions
       | ^
-tests/types/err_reactive_data.rey:22:1: error: l may hold a function, (x: _) -> _ (it is Any, which may be one): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:22:1: error: l may hold a function, (x: _) -> _ (it is Any, which may be one): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    22 | l : n or double                     # Any, from a function
       | ^
-tests/types/err_reactive_data.rey:23:1: error: m would hold a function, (x: _) -> int: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:23:1: error: m would hold a function, (x: _) -> int: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    23 | m : math.floor                      # a module's member
       | ^
-tests/types/err_reactive_data.rey:24:1: error: t would hold a function, () -> str: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:24:1: error: t would hold a function, () -> str: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    24 | t : "x".upper                       # a bound method
       | ^
-tests/types/err_reactive_data.rey:25:1: error: a key of d would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:25:1: error: a key of d would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    25 | d : {double: 1}                     # a key
       | ^
-tests/types/err_reactive_data.rey:27:4: error: field op of a member of item would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+tests/types/err_reactive_data.ray:27:4: error: field op of a member of item would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
    27 | an item:
       |    ^
-11 type errors in tests/types/err_reactive_data.rey
+11 type errors in tests/types/err_reactive_data.ray

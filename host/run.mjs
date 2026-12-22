@@ -1,23 +1,23 @@
 // run.mjs — run an export of a compiled module from the command line.
 //
 //   node host/run.mjs <file.wasm> [export [int args...]] [-- program args...]
-//   node host/run.mjs [options] <file.rey> [export [int args...]] [-- program args...]
+//   node host/run.mjs [options] <file.ray> [export [int args...]] [-- program args...]
 //
-// A .rey program is compiled first, but only if needed, the way Python
+// A .ray program is compiled first, but only if needed, the way Python
 // reuses __pycache__/*.pyc: see wasmcache.mjs (the Wasm is cached in
 // __wasmcache__/ next to the source). A compile error is printed as
 // "file:line:col: msg", with exit status 1. Options, before the file:
 //   --globalreassign, --globalredefine, --recursion, --test, --descriptor_set=FILE,
 //   --starlarkcompat
-//                   the compiler's (compiler/main.rey)
+//                   the compiler's (compiler/main.ray)
 //   --compiler=FILE.wasm
 //                   compile with this compiler (e.g. out/stage2.wasm);
-//                   default: compiler/main.rey, itself compiled when needed
+//                   default: compiler/main.ray, itself compiled when needed
 //   --compile       only compile (if needed), don't run: as python -m py_compile
 //   --forms=DIR     type-check it with the forms of DIR's templates (as
 //                   bin/raisinserve serves it: host/typecheck.mjs's --forms)
 //
-// A .rey program with reactive variables is type checked first
+// A .ray program with reactive variables is type checked first
 // (typecheck/, as host/typecheck.mjs does), and not run if it has type
 // errors (exit status 1); a check that passed is cached (check.mjs).
 // There is no way around it (as there is none around contagious None):
@@ -48,9 +48,9 @@
 //                   3`; first, every variable's value: changes() below);
 //                   the program's own lines that start with "%" get
 //                   another "%" in front, so a reader can tell them apart
-//   --shards=N      (for .rey files) run the program partitioned by key, in
+//   --shards=N      (for .ray files) run the program partitioned by key, in
 //                   N + 1 copies at once, if it has relations that can run
-//                   apart (partition/partition.rey; host/shards.mjs); else
+//                   apart (partition/partition.ray; host/shards.mjs); else
 //                   as one, with a note on stderr
 //
 // The export defaults to "main". Int args are passed to the export (as
@@ -79,7 +79,7 @@ import { changes } from "./changes.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
-// (before != 0; see compiler/ext/reactive.rey).
+// (before != 0; see compiler/ext/reactive.ray).
 function stdinLines() {
   const buf = Buffer.alloc(65536);
   let pending = Buffer.alloc(0);
@@ -132,7 +132,7 @@ function stdinLines() {
 // lines after it; a worker thread (snapshotter() below) then runs the
 // program's module again, apart from this one, from FILE.snapshot (if
 // any) and the segments up to n, has it print its state (the "\0dump"
-// command: compiler/ext/reactive.rey, "snapshots"), and writes that as
+// command: compiler/ext/reactive.ray, "snapshots"), and writes that as
 // the new FILE.snapshot, replacing the old one, then removes those
 // segments. Meanwhile this thread goes on reading and applying lines:
 // neither waits for the other. `.snapshot` may be given any number of
@@ -438,7 +438,7 @@ function writeAll(fd, data) {
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
-                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.rey> [export [args...]] [-- program args...]
+                         [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
 `;
 
 function main() {
@@ -471,11 +471,11 @@ function main() {
     }
   }
   const [file, exportName = "main", ...rawArgs] = before.slice(i);
-  // (Starlark source: raisin's .rey, or plain Starlark's .star, e.g.
+  // (Starlark source: raisin's .ray, or plain Starlark's .star, e.g.
   // starlark-go's own test files in tests/upstream)
-  const star = file?.endsWith(".rey") || file?.endsWith(".star");
+  const star = file?.endsWith(".ray") || file?.endsWith(".star");
   if (!file || (!star && (flags.length || compiler || compileOnly || forms != null || shards))) {
-    writeSync(2, file ? `run.mjs: options are for .rey (or .star) files\n${USAGE}` : USAGE);
+    writeSync(2, file ? `run.mjs: options are for .ray (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
   let module, bytes;

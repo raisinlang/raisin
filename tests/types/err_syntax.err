@@ -1,1 +1,1 @@
-tests/types/err_syntax.reytx:2:7: got identifier after limit, want ':' and its type (`limit: type`)
+tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)

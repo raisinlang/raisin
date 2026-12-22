@@ -1,6 +1,0 @@
-# Types inferred from compare_inside.rey by raisin's type checker (typecheck/main.rey).
-# Rewritten by every check: put annotations in compare_inside.reytx instead.
-
-def same_list[T: NoneFree, U: NoneFree](xs: T, ys: U) -> str
-def wrapped_equal[T: Contagious, U: Contagious](a: T, b: U) -> bool
-maybe: bool | None

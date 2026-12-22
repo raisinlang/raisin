@@ -1,0 +1,2 @@
+load("../cycle.ray", "y")
+x = 1

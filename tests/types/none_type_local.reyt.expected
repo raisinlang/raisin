@@ -1,9 +1,0 @@
-# Types inferred from none_type_local.rey by raisin's type checker (typecheck/main.rey).
-# Rewritten by every check: put annotations in none_type_local.reytx instead.
-
-def check[T, **R, U, **R2, V](st: dict[modules: dict[T, dict[state: str, path: Any, scope: Any, unbound: list[Any], **R]], contagious: U, **R2], path: T, from_ctx: V | None = ...) -> dict[state: str, path: Any, scope: Any, unbound: list[Any], **R]:
-    mod: dict[state: str, path: Any, scope: Any, unbound: list[Any], **R] | None
-def names[**R, T, **R2, U](st: dict[modules: dict[str, dict[state: str, path: Any, scope: Any, unbound: list[Any], **R]], contagious: T, **R2], orig: U) -> list[Any]:
-    m: dict[state: str, path: Any, scope: Any, unbound: list[Any], **R]
-    b: None
-def run() -> list[Any]

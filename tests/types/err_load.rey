@@ -1,5 +1,0 @@
-# Errors in a loaded module are reported in it; so is a name it lacks.
-load("modules/broken.rey", "half", "thrd")
-
-x = half(4)
-y = half("four")

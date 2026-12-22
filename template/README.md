@@ -1,10 +1,10 @@
 # template
 
 A small template language, implemented in plain Starlark. It is independent
-of the rest of this repository: `template.rey` loads nothing and uses no
+of the rest of this repository: `template.ray` loads nothing and uses no
 recursion, `while`, or host builtins, so it runs in any Starlark.
 
-    load("template.rey", "render", "render_string")
+    load("template.ray", "render", "render_string")
 
     render("pages/index.html", {"title": "Hi"}, read_file)   # a template file
     render_string("hello $name", {"name": "world"})          # template text
@@ -109,7 +109,7 @@ removed and its content expanded: the content is the fallback.
 
 ## Forms
 
-    load("template.rey", "form_types")
+    load("template.ray", "form_types")
 
     targets, errors = form_types([("new.html", read_file("new.html"))])
 

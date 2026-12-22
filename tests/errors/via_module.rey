@@ -1,4 +1,0 @@
-load("../compile/modules/mathlib.rey", "apply_twice")
-def bad(x):
-    return x + "!"
-print(apply_twice(bad, 1))

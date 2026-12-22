@@ -29,7 +29,7 @@ sorted(x, reverse = True)
 .reset
 """doc
 string"""
-load("tests/compile/modules/util.rey", "twice")
+load("tests/compile/modules/util.ray", "twice")
 twice(lambda v: v * 3, 2)
 [1,
  2]

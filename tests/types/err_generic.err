@@ -1,82 +1,82 @@
-tests/types/err_generic.rey:25:6: error: argument 'x' of size(): int has no len()
+tests/types/err_generic.ray:25:6: error: argument 'x' of size(): int has no len()
    25 | size(3)
       |      ^
-tests/types/err_generic.rey:26:7: error: argument 'xs' of total(): int is not iterable
+tests/types/err_generic.ray:26:7: error: argument 'xs' of total(): int is not iterable
    26 | total(7)
       |       ^
-tests/types/err_generic.rey:9:14: note: required here (for loop over it)
+tests/types/err_generic.ray:9:14: note: required here (for loop over it)
     9 |     for x in xs:
       |              ^
-tests/types/err_generic.rey:27:7: error: argument 'xs' of total(): expected int, got str
+tests/types/err_generic.ray:27:7: error: argument 'xs' of total(): expected int, got str
    27 | total(["a", "b"])
       |       ^
-tests/types/err_generic.rey:9:14: note: required here (for loop over it)
+tests/types/err_generic.ray:9:14: note: required here (for loop over it)
     9 |     for x in xs:
       |              ^
-tests/types/err_generic.rey:8:9: note: int is expected because of this (an int literal)
+tests/types/err_generic.ray:8:9: note: int is expected because of this (an int literal)
     8 |     t = 0
       |         ^
-tests/types/err_generic.rey:28:9: error: argument 'a' of biggest(): None values cannot be ordered with < or >
+tests/types/err_generic.ray:28:9: error: argument 'a' of biggest(): None values cannot be ordered with < or >
    28 | biggest(None, None)
       |         ^
-tests/types/err_generic.rey:14:19: note: required here (operand of >)
+tests/types/err_generic.ray:14:19: note: required here (operand of >)
    14 |     return a if a > b else b
       |                   ^
-tests/types/err_generic.rey:28:9: error: argument 'a' of biggest(): the value may be None (it is None): give a value that isn't None (x ?? default)
+tests/types/err_generic.ray:28:9: error: argument 'a' of biggest(): the value may be None (it is None): give a value that isn't None (x ?? default)
    28 | biggest(None, None)
       |         ^
-tests/types/err_generic.rey:14:19: note: required here (the condition of a conditional expression)
+tests/types/err_generic.ray:14:19: note: required here (the condition of a conditional expression)
    14 |     return a if a > b else b
       |                   ^
-tests/types/err_generic.rey:29:12: error: argument 'b' of biggest(): expected int, got str
+tests/types/err_generic.ray:29:12: error: argument 'b' of biggest(): expected int, got str
    29 | biggest(1, "a")
       |            ^
-tests/types/err_generic.rey:29:9: note: int is expected because of this (an int literal)
+tests/types/err_generic.ray:29:9: note: int is expected because of this (an int literal)
    29 | biggest(1, "a")
       |         ^
-tests/types/err_generic.rey:30:8: error: argument 'b' of add(): cannot apply + to int and str
+tests/types/err_generic.ray:30:8: error: argument 'b' of add(): cannot apply + to int and str
    30 | add(1, "a")
       |        ^
-tests/types/err_generic.rey:17:14: note: required here (operand of +)
+tests/types/err_generic.ray:17:14: note: required here (operand of +)
    17 |     return a + b
       |              ^
-tests/types/err_generic.rey:31:10: error: argument 'b' of add(): expected list[int], got tuple[int]
+tests/types/err_generic.ray:31:10: error: argument 'b' of add(): expected list[int], got tuple[int]
    31 | add([1], (2,))
       |          ^
-tests/types/err_generic.rey:17:14: note: list[int] is expected because of this (operand of +)
+tests/types/err_generic.ray:17:14: note: list[int] is expected because of this (operand of +)
    17 |     return a + b
       |              ^
-tests/types/err_generic.rey:32:12: error: argument 'i' of at(): expected int, got str
+tests/types/err_generic.ray:32:12: error: argument 'i' of at(): expected int, got str
    32 | at([1, 2], "zero")
       |            ^
-tests/types/err_generic.rey:20:13: note: int is expected because of this (indexing)
+tests/types/err_generic.ray:20:13: note: int is expected because of this (indexing)
    20 |     return c[i]
       |             ^
-tests/types/err_generic.rey:33:4: error: argument 'c' of at(): int is not indexable
+tests/types/err_generic.ray:33:4: error: argument 'c' of at(): int is not indexable
    33 | at(5, 0)
       |    ^
-tests/types/err_generic.rey:20:13: note: required here (indexing)
+tests/types/err_generic.ray:20:13: note: required here (indexing)
    20 |     return c[i]
       |             ^
-tests/types/err_generic.rey:34:22: error: argument 'field' of keyed(): expected struct[b: _, ...], got struct[a: int]: no field 'b'
+tests/types/err_generic.ray:34:22: error: argument 'field' of keyed(): expected struct[b: _, ...], got struct[a: int]: no field 'b'
    34 | keyed(struct(a = 1), "b")
       |                      ^
-tests/types/err_generic.rey:34:7: note: required here (argument 'r' of keyed())
+tests/types/err_generic.ray:34:7: note: required here (argument 'r' of keyed())
    34 | keyed(struct(a = 1), "b")
       |       ^
-tests/types/err_generic.rey:23:23: note: field 'b' comes from here (field name of getattr())
+tests/types/err_generic.ray:23:23: note: field 'b' comes from here (field name of getattr())
    23 |     return getattr(r, field)
       |                       ^
-tests/types/err_generic.rey:35:7: error: argument 'r' of keyed(): expected struct[_: _, ...], got list[int]
+tests/types/err_generic.ray:35:7: error: argument 'r' of keyed(): expected struct[_: _, ...], got list[int]
    35 | keyed([1], "a")
       |       ^
-tests/types/err_generic.rey:23:23: note: struct[_: _, ...] is expected because of this (field name of getattr())
+tests/types/err_generic.ray:23:23: note: struct[_: _, ...] is expected because of this (field name of getattr())
    23 |     return getattr(r, field)
       |                       ^
-tests/types/err_generic.rey:40:8: error: argument 'x' of copied(): a dict can't be made or updated from int: a dict or pairs (key, value) are wanted
+tests/types/err_generic.ray:40:8: error: argument 'x' of copied(): a dict can't be made or updated from int: a dict or pairs (key, value) are wanted
    40 | copied(5)
       |        ^
-tests/types/err_generic.rey:38:17: note: required here (argument of dict())
+tests/types/err_generic.ray:38:17: note: required here (argument of dict())
    38 |     return dict(x)
       |                 ^
-13 type errors in tests/types/err_generic.rey
+13 type errors in tests/types/err_generic.ray

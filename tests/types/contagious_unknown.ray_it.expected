@@ -1,0 +1,15 @@
+# Types inferred from contagious_unknown.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in contagious_unknown.ray_t instead.
+
+order: list[struct[id: int, qty: Data]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+def others[T: Iterable[struct[other: U, **R]], U, **R](rs: T) -> list[U]
+n_others: int
+xs: list[Data]
+seen: list[Any | None]
+tick: int
+req: list[struct[qty: Data, other: Any | None, **Any]]
+req_error: list[struct[id: int, req_id: int | None, trigger: str, field: str, value: None]]
+n_others_error: list[struct[id: int, n_others_id: int | None, trigger: str, field: str, value: None]]
+xs_error: list[struct[id: int, xs_id: int | None, trigger: str, field: str, value: None]]
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

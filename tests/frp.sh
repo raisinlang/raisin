@@ -1,11 +1,11 @@
 #!/bin/sh
 # The scenarios of "Functional Reactive Programming" (Blackheath and Jones,
-# Manning 2016), written as raisin reactive programs: tests/frp/*.rey.
+# Manning 2016), written as raisin reactive programs: tests/frp/*.ray.
 # They record how raisin's approach compares with the book's (Sodium's,
 # and RxJS's etc. where the book shows them), gaps included, and
 # tests/frp/ANALYSIS.md discusses each. test.sh runs them.
 #
-# Each tests/frp/<name>.rey must compile, run successfully on <name>.in
+# Each tests/frp/<name>.ray must compile, run successfully on <name>.in
 # (if there is one; else no input) with --changes and print exactly
 # <name>.out (the change feed, EXTENSIONS.md "The change feed": what
 # the book's listeners would see), with
@@ -28,8 +28,8 @@ cd "$(dirname "$0")/.."
 mkdir -p out/frp
 fail=0
 direct=0; workaround=0; gap=0; na=0
-for src in tests/frp/*.rey; do
-  name=$(basename "$src" .rey)
+for src in tests/frp/*.ray; do
+  name=$(basename "$src" .ray)
   verdict=$(sed -n 's/^# frp: [^ ]* \([a-z/]*\).*/\1/p' "$src" | head -1)
   case "$verdict" in
     direct) direct=$((direct+1));;

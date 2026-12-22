@@ -1,7 +1,0 @@
-# Types inferred from redefine.rey by raisin's type checker (typecheck/main.rey).
-# Rewritten by every check: put annotations in redefine.reytx instead.
-
-order: list[struct[id: int, qty: int, note: str]]
-order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
-request: list[struct[qty: int, **Any]]
-request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]

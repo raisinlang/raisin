@@ -1,0 +1,22 @@
+# A second family of nodes, in a module of its own (for
+# tests/types/err_two_families.ray): type terms, as typecheck/types.ray's.
+
+def node(kind):
+    return {"kind": kind}
+
+def tcon(name, args):
+    t = node("tcon")
+    t["name"] = name
+    t["args"] = args
+    return t
+
+def tvar(id):
+    t = node("tvar")
+    t["id"] = id
+    t["ref"] = None
+    return t
+
+def term(n):
+    if n > 3:
+        return tcon("list", [tvar(n)])
+    return tvar(n)

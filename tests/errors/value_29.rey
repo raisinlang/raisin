@@ -1,2 +1,0 @@
-load("modules/structmod.rey", "S")
-S.l.append(2)

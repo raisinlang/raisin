@@ -1,0 +1,8 @@
+# Types inferred from is_none.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in is_none.ray_t instead.
+
+def g(v: int | None) -> int
+def h(v: int | None) -> int
+def first[T: Iterable[str | None]](xs: T) -> str:
+    x: str | None
+known: bool

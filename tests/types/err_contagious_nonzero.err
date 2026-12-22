@@ -1,28 +1,28 @@
-tests/types/err_contagious_nonzero.rey:9:17: error: the divisor of // may be 0: check it first (if c != 0: ...), or divide by a constant that isn't 0
+tests/types/err_contagious_nonzero.ray:9:17: error: the divisor of // may be 0: check it first (if c != 0: ...), or divide by a constant that isn't 0
     9 |     return a // c                       # c may be 0
       |                 ^
-tests/types/err_contagious_nonzero.rey:11:22: error: the default value of parameter 'n' may be 0, and defaulted() divides by it: give it a default that isn't 0
+tests/types/err_contagious_nonzero.ray:11:22: error: the default value of parameter 'n' may be 0, and defaulted() divides by it: give it a default that isn't 0
    11 | def defaulted(a, n = 0):                # a default of 0
       |                      ^
-tests/types/err_contagious_nonzero.rey:15:22: error: argument 'n' of per() may be 0, and it divides by it: pass a value that isn't 0 (check it first: if x != 0: ...)
+tests/types/err_contagious_nonzero.ray:15:22: error: argument 'n' of per() may be 0, and it divides by it: pass a value that isn't 0 (check it first: if x != 0: ...)
    15 |     return per(10, x - 1)               # x - 1 may be 0
       |                      ^
-tests/types/err_contagious_nonzero.rey:5:21: note: 'n' is a divisor here
+tests/types/err_contagious_nonzero.ray:5:21: note: 'n' is a divisor here
     5 |     return total // n
       |                     ^
-tests/types/err_contagious_nonzero.rey:20:21: error: the divisor of % may be 0 (it is int): check that it isn't empty first (if xs: ...), or divide by a constant that isn't 0
+tests/types/err_contagious_nonzero.ray:20:21: error: the divisor of % may be 0 (it is int): check that it isn't empty first (if xs: ...), or divide by a constant that isn't 0
    20 |         return 10 % len(xs)
       |                     ^
-tests/types/err_contagious_nonzero.rey:23:8: error: per() divides by its parameter 'n', which its callers must give a value that isn't 0 (NonZero): it can only be called by name, not used as a value; or check 'n' inside per() (if n != 0: ...)
+tests/types/err_contagious_nonzero.ray:23:8: error: per() divides by its parameter 'n', which its callers must give a value that isn't 0 (NonZero): it can only be called by name, not used as a value; or check 'n' inside per() (if n != 0: ...)
    23 | ops = [per]                             # per needs a NonZero n: only called
       |        ^
-tests/types/err_contagious_nonzero.rey:24:23: error: the divisor of // may be 0: check it first (if d != 0: ...), or divide by a constant that isn't 0
+tests/types/err_contagious_nonzero.ray:24:23: error: the divisor of // may be 0: check it first (if d != 0: ...), or divide by a constant that isn't 0
    24 | f = lambda a, d: a // d                 # a lambda's parameter isn't NonZero
       |                       ^
-tests/types/err_contagious_nonzero.rey:26:14: error: argument 'n' of per() may be 0, and it divides by it: pass a value that isn't 0 (check it first: if x != 0: ...)
+tests/types/err_contagious_nonzero.ray:26:14: error: argument 'n' of per() may be 0, and it divides by it: pass a value that isn't 0 (check it first: if x != 0: ...)
    26 | print(per(1, 0), defaulted(1, 2), caller(3), emptied([1]))
       |              ^
-tests/types/err_contagious_nonzero.rey:5:21: note: 'n' is a divisor here
+tests/types/err_contagious_nonzero.ray:5:21: note: 'n' is a divisor here
     5 |     return total // n
       |                     ^
-7 type errors in tests/types/err_contagious_nonzero.rey
+7 type errors in tests/types/err_contagious_nonzero.ray

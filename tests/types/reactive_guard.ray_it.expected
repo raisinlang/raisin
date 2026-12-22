@@ -1,0 +1,21 @@
+# Types inferred from reactive_guard.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in reactive_guard.ray_t instead.
+
+n: int
+d: dict[str, int]
+inverse: int | None
+k: int | None
+key: int | None
+big: int | None
+last: struct[v: int, seen: int, id: int] | None
+shown1: tuple[int, int, int, struct[v: int, seen: int, id: int] | None]
+shown2: int
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+d_error: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
+inverse_error: list[struct[id: int, inverse_id: int | None, trigger: str, field: str, value: None]]
+k_error: list[struct[id: int, k_id: int | None, trigger: str, field: str, value: None]]
+key_error: list[struct[id: int, key_id: int | None, trigger: str, field: str, value: None]]
+big_error: list[struct[id: int, big_id: int | None, trigger: str, field: str, value: None]]
+last_error: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]
+shown1_error: list[struct[id: int, shown1_id: int | None, trigger: str, field: str, value: None]]
+shown2_error: list[struct[id: int, shown2_id: int | None, trigger: str, field: str, value: None]]

@@ -1,0 +1,25 @@
+# Types inferred from contagious_nonzero.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in contagious_nonzero.ray_t instead.
+
+TILE: int
+COLS: int
+def cell[T: (int, float)](x: T) -> T
+def column[T: (int, float)](x: T) -> T
+def per[T: FloorDiv[U, V], U, V](total: T, n: NonZero[U]) -> V
+def checked[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
+def early[T: FloorDiv[U, int], U: NoneFree](a: T, b: U) -> int
+def above[T: FloorDiv[U, T], U: (int, float)](a: T, n: U) -> T
+def loop(a: int, n: int) -> int:
+    out: int
+    i: int
+def mean[X: Sized & Iterable[int]](xs: X) -> int
+def sum_of[T: Iterable[int]](xs: T) -> int:
+    t: int
+    x: int
+def at_least_one[T: (int, float)](a: T, n: int) -> T
+def assigned[T: FloorDiv[U, V], U: (int, float), V](a: T, n: U) -> V:
+    d: U
+def forwards[T: (int, float)](k: NonZero[T]) -> T
+def halves(n: float) -> float
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

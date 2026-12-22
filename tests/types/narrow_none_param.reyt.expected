@@ -1,6 +1,0 @@
-# Types inferred from narrow_none_param.rey by raisin's type checker (typecheck/main.rey).
-# Rewritten by every check: put annotations in narrow_none_param.reytx instead.
-
-def first_word(s: str | None) -> str
-def size[X: Sized & NotNone](xs: X | None) -> int
-def shown(v: Any | None) -> str

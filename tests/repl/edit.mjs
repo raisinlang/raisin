@@ -15,7 +15,7 @@ const files = new Map();
 let shown = "";
 const session = new Session({
   compiler: loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler()),
-  sessionPath: "session.rey",
+  sessionPath: "session.ray",
   wasmPath: "session.wasm",
   checker, // (a session with reactive variables is always type checked)
   readFile: (p) => files.get(p) ?? readFileSync(p),

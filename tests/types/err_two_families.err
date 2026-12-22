@@ -1,7 +1,7 @@
-tests/types/err_two_families.rey:28:17: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
+tests/types/err_two_families.ray:28:17: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
    28 |         return e["idd"]
       |                 ^
-tests/types/err_two_families.rey:33:17: error: a node of kind "tcon" has no entry 'nme' (did you mean 'name'?)
+tests/types/err_two_families.ray:33:17: error: a node of kind "tcon" has no entry 'nme' (did you mean 'name'?)
    33 |         return t["nme"]
       |                 ^
-2 type errors in tests/types/err_two_families.rey
+2 type errors in tests/types/err_two_families.ray

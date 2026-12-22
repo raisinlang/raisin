@@ -1,5 +1,5 @@
 #!/bin/sh
-# Each tests/compile_errors/*.rey starts with "# error: <text>"; compiling
+# Each tests/compile_errors/*.ray starts with "# error: <text>"; compiling
 # it must fail with a message containing <text>. When starlark-go
 # (bin/raisinhost) rejects the file statically too, the compiler's message
 # ("line:col: msg") must be exactly starlark-go's first error. A file with
@@ -12,7 +12,7 @@ mkdir -p out
 fail=0
 n=0
 same=0
-for src in tests/compile_errors/*.rey; do
+for src in tests/compile_errors/*.ray; do
   want=$(head -1 "$src" | sed 's/^# error: //')
   gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')"
   # (starlark-go's programs: --starlarkcompat, as in tests/compile.sh)

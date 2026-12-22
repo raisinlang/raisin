@@ -1,0 +1,339 @@
+# partition.ray — the relations of a reactive program that can run apart,
+# partitioned by key (EXTENSIONS.md, "Partitions"), for host/run.mjs's
+# --shards=N.
+#
+#   node host/partition.mjs prog.ray
+#
+# prints the plan, a line each:
+#
+#   partition <n> <relation>...     relations that share a key space
+#   root <relation> <field>         an input relation of it, and the field
+#                                   of a line's struct that is the key
+#   excluded <relation> <reason>    a relation that can't be partitioned
+#   transaction                     the program reads transaction (run.mjs
+#                                   gives it in the global copy)
+#   time                            it has a source time (run.mjs gives a
+#                                   line's time to the global copy)
+#   off <reason>                    nothing can be (then nothing else)
+#
+# A partition is a set of relations, each made from one other of the set
+# by its key, that nothing else reads, so that the members for different
+# keys never meet: run.mjs gives each key's events to one of several
+# copies of the program (a shard), each holding only its keys' members,
+# and the rest of the program to another (the global one). The rules,
+# for each relation x of a partition:
+#
+#   - a root is an input relation: an implicit one (read by a relation,
+#     defined by nothing), or a source relation (a struct block that reads
+#     no reactive variable);
+#   - any other x is a relation whose value is a struct block with one id
+#     field, `id k: src.g`, where src is a relation of the partition, and
+#     which reads no reactive variable but src and itself (in its header,
+#     its condition and its fields, and in the functions it calls,
+#     transitively): every event of x is then an event of src, and x's
+#     member is the one for the key of src's member just made. g is the
+#     field src's events are routed by (a root's: the same for each
+#     relation made from it; another's: the name of its own id field);
+#   - nothing else reads x, nor x_error: no lone variable, no relation
+#     outside the partition, no function they call (a host sees them
+#     whole: the shards' change feeds, which run.mjs merges);
+#   - what x calls doesn't write files (write_file: which shard's write
+#     would come last?).
+#
+# transaction (raisin's) and a source time are the global copy's: a shard
+# says what transaction each of its events gives, and the global copy
+# gives it, in the order of the lines; the time a line gives with an event
+# (`time : t; x : ...`, bin/raisinserve's) goes to the global copy, and
+# the event to its shard.
+
+load("../compiler/parser.ray", "parse_file")
+load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names")
+
+# names that aren't reactive variables wherever a program reads them
+UNIVERSE = {n: True for n in [
+    "None", "True", "False", "abs", "all", "any", "bool", "bytes", "dict", "dir", "enumerate", "fail",
+    "float", "getattr", "hasattr", "hash", "int", "len", "list", "max", "min", "print", "range", "repr",
+    "reversed", "set", "sorted", "str", "tuple", "type", "zip", "struct", "json", "math", "provenance",
+    "unrepr", "read_file", "write_file", "proto",
+]}
+
+def _kind(x):
+    """x's kind if x, any value, is an AST node, else "" (as
+    compiler/ext/reactive.ray's)."""
+    if type(x) != "dict":
+        return ""
+    k = x.get("kind")
+    return k if type(k) == "string" else ""
+
+def _names(x, out):
+    """Every name AST x reads, as an expression reads it (not the variables of
+    its comprehensions and lambdas), and every trigger it names: out[name] =
+    True. In a statement that isn't a definition or an expression, every
+    name (more than it reads, which is safe here)."""
+    t = type(x)
+    if t == "dict":
+        k = _kind(x)
+        if k == "reactive":
+            _names([x.get("on"), x.get("cond"), x["value"]], out)
+            return
+        if k == "expr":
+            _names(x["x"], out)
+            return
+        if k == "assign":
+            _names(x["rhs"], out)
+            return
+        if k in ("name", "dot", "call", "binop", "unop", "cond", "comp", "lambda", "list", "tuple", "dict", "index", "slice", "paren"):
+            found = []
+            free_names(x, {}, found)
+            for n in found:
+                if n["kind"] == "name":  # (each is)
+                    out[n["id"]] = True
+            return
+        if type(x.get("kind")) == "NoneType" and "id" in x and "pos" in x and type(x["id"]) == "string":
+            out[x["id"]] = True  # (a trigger: `on t`)
+            return
+        for key, v in x.items():
+            if not (type(key) == "string" and key == "pos"):
+                _names(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _names(v, out)
+
+def _is_block(v):
+    """Is v, an expression node, a struct block?"""
+    if v["kind"] != "call":
+        return False
+    f = v["fn"]
+    return f["kind"] == "name" and f["id"] == "struct" and v.get("block", False)
+
+def plan(src, path):
+    """The partitions of the program src: (lines of the plan, as above)."""
+    stmts = parse_file(src, path)
+    reactive = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            reactive[s["name"]] = s
+    bound = {}
+    collect_bindings([s for s in stmts if s["kind"] != "reactive"], bound)
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                bound[local] = True
+        if s["kind"] == "def":
+            bound[s["name"]] = True
+    # implicit relations: read with a field by a relation, defined by nothing
+    # (as the compiler finds them: ext/reactive.ray's transform)
+    implicit = {}
+    for s in reactive.values():
+        if s.get("relation", False):
+            uses = []
+            free_names(s["value"], {}, uses)
+            called = {}
+            called_names([s["value"]], called)
+            dotted = {}
+            dotted_names([s["value"]], dotted)
+            for u in uses:
+                if u["kind"] != "name":
+                    continue  # (none is not)
+                n = u["id"]
+                if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
+                    implicit[n] = True
+    known = dict(implicit)
+    for n in reactive:
+        known[n] = True
+    # transaction (raisin's, if the program doesn't define it): each event
+    # gives it a value, which run.mjs gives in the global copy, as each
+    # shard says it, in the order of the lines
+    head = []
+    if "transaction" not in known and "transaction" not in bound:
+        for s in stmts:
+            seen = {}
+            _names(s, seen)
+            if "transaction" in seen:
+                known["transaction"] = True
+                head.append("transaction")
+                break
+    # time (a source): the host gives it with each event, `time : t; x :
+    # ...`, the time to the global copy, the rest to x's
+    if "time" in reactive:
+        seen = {}
+        _names(reactive["time"], seen)
+        if len([n for n in seen if n in known and n != "time"]) == 0:
+            head.append("time")
+    # what each function reads, transitively: reactive names and write_file
+    defs = {s["name"]: s for s in stmts if s["kind"] == "def"}
+    reads = {}
+    for n, s in defs.items():
+        seen = {}
+        _names(s, seen)
+        reads[n] = seen
+    for _ in range(len(defs) + 1):
+        grew = False
+        for n in defs:
+            for m in list(reads[n]):
+                if m in defs and m != n:
+                    for k in reads[m]:
+                        if k not in reads[n]:
+                            reads[n][k] = True
+                            grew = True
+        if not grew:
+            break
+    def closure(x):
+        """The reactive variables AST x reads, through the functions it
+        calls too; and write_file, if it may write a file."""
+        seen = {}
+        _names(x, seen)
+        out = {}
+        for n in seen:
+            if n in defs:
+                for k in reads[n]:
+                    if k in known or k == "write_file" or k.endswith("_error"):
+                        out[k] = True
+            if n in known or n == "write_file" or (n.endswith("_error") and n[:-6] in known):
+                out[n] = True
+        return out
+    # candidates
+    roots = {}
+    src_of = {}  # computed relation -> (src, g, its id field's name)
+    excluded = {}
+    for n in implicit:
+        roots[n] = True
+    for n, s in reactive.items():
+        if not s.get("relation", False):
+            continue
+        block = s["value"]
+        if block["kind"] != "call" or not _is_block(block):
+            excluded[n] = "its value isn't a struct block"
+            continue
+        if [a for a in block["args"] if a["star"] != ""]:
+            excluded[n] = "it has a field template"
+            continue
+        on = s.get("on")
+        r = closure([on, s.get("cond"), block])
+        r.pop(n, None)
+        ids = [a for a in block["args"] if a.get("idfield", False)]
+        if not r and (type(on) == "NoneType" or len(on) == 0) and type(s.get("cond")) == "NoneType":
+            roots[n] = True  # (a source relation)
+            continue
+        if len(ids) != 1:
+            excluded[n] = "it hasn't one id field (`id k: source.field`)"
+            continue
+        v = ids[0]["value"]
+        if v["kind"] != "dot" or v["x"]["kind"] != "name":
+            excluded[n] = "its id field isn't `source.field`"
+            continue
+        src = v["x"]["id"]
+        others = sorted([k for k in r if k != src])
+        if others:
+            excluded[n] = "it reads " + ", ".join(others) + " (besides " + src + ")"
+            continue
+        kname = ids[0]["name"]
+        if type(kname) == "NoneType":
+            fail("an id field without a name")  # (the parser makes none)
+        src_of[n] = (src, v["name"], kname)
+    # readers outside: every statement but the candidates' own definitions
+    def outside_readers(cand):
+        out = {}
+        for s in stmts:
+            if s["kind"] == "def":
+                continue
+            if s["kind"] == "reactive" and s["name"] in cand:
+                continue
+            what = s["name"] if s["kind"] == "reactive" else "the top level"
+            for k in closure(s):
+                base = k[:-6] if k.endswith("_error") and k[:-6] in cand else k
+                if base in cand:
+                    out.setdefault(base, what + " reads " + k)
+        return out
+    cand = dict(roots)
+    for n in src_of:
+        cand[n] = True
+    for n in list(cand):
+        if n in excluded:
+            cand.pop(n)
+    route = {}
+    for _ in range(len(cand) + 2):
+        changed = False
+        # routing fields: a root's from what is made from it
+        route = {}
+        conflict = {}
+        for n, (src, g, k) in src_of.items():
+            if n in cand and src in roots and src in cand:
+                if route.get(src, g) != g:
+                    conflict[src] = True
+                route[src] = g
+        for n in conflict:
+            excluded[n] = "relations made from it take their keys from different fields"
+            cand.pop(n)
+            changed = True
+        for n in cand:
+            if n in roots and n not in route:
+                route[n] = "id"
+        for n, (src, g, k) in src_of.items():
+            if n not in cand:
+                continue
+            if src not in cand:
+                excluded[n] = "it is made from " + src + ", which " + ("isn't a relation" if src not in known else "can't be partitioned")
+            elif src not in roots and g != src_of[src][2]:
+                excluded[n] = "its key, %s.%s, isn't %s's key (%s)" % (src, g, src, src_of[src][2])
+            else:
+                continue
+            cand.pop(n)
+            changed = True
+        for n, why in outside_readers(cand).items():
+            excluded[n] = why
+            cand.pop(n)
+            changed = True
+        for n in list(cand):
+            if n in reactive and "write_file" in closure(reactive[n]):
+                excluded[n] = "it may write a file"
+                cand.pop(n)
+                changed = True
+        if not changed:
+            break
+    # partitions: connected by src
+    group = {}
+    for n in sorted(cand):
+        group[n] = n
+    def find(n):
+        for _ in range(len(group) + 1):
+            if group[n] == n:
+                return n
+            n = group[n]
+        return n
+    for n, (src, g, k) in src_of.items():
+        if n in cand and src in cand:
+            a, b = find(n), find(src)
+            if a != b:
+                group[a] = b
+    parts = {}
+    for n in sorted(cand):
+        parts.setdefault(find(n), []).append(n)
+    out = []
+    i = 0
+    for top in sorted(parts):
+        members = parts[top]
+        if len(members) < 2:  # (an input that nothing is made from: nothing to gain)
+            excluded[members[0]] = "nothing is made from it" if members[0] in roots else "alone"
+            continue
+        i += 1
+        out.append("partition %d %s" % (i, " ".join(members)))
+        for n in members:
+            if n in roots:
+                out.append("root %s %s" % (n, route[n]))
+    for n in sorted(excluded):
+        if n in known:
+            out.append("excluded %s %s" % (n, excluded[n]))
+    if i == 0:
+        out.insert(0, "off no relations can be partitioned")
+    else:
+        out += head
+    return out
+
+def main():
+    if len(argv) != 1:
+        fail("usage: partition.ray <program.ray>")
+    for line in plan(read_file(argv[0]), argv[0]):
+        print(line)
+
+main()

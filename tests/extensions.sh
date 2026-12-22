@@ -1,6 +1,6 @@
 #!/bin/sh
 # Tests of raisin's extensions (EXTENSIONS.md). starlark-go lacks them, so
-# there is nothing to compare against: each tests/extensions/<name>.rey
+# there is nothing to compare against: each tests/extensions/<name>.ray
 # must compile, run successfully and print exactly <name>.out next to it.
 # Optional files next to it:
 #   <name>.in    standard input for the program (else it gets none)
@@ -21,8 +21,8 @@ cd "$(dirname "$0")/.."
 mkdir -p out
 fail=0
 nerr=0
-for src in tests/extensions/*.rey; do
-  name=$(basename "$src" .rey)
+for src in tests/extensions/*.ray; do
+  name=$(basename "$src" .ray)
   case " $RUNFLAGS " in *" --globalreassign "*) grep -q '^# skip:globalreassign' "$src" && continue;; esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
   opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')"

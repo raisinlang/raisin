@@ -1,0 +1,15 @@
+# A reactive variable's value can't hold an Any that nothing is known about
+# (here, annotated so in err_reactive_any.ray_t): it may be a function. An
+# Any known to be data (Data) may be there. (Such an error is reported
+# only when there is no other: the Any that a type error leaves behind
+# would be one.)
+def mystery(x):
+    return x
+
+def known(x):
+    return x
+
+n : 1
+u : mystery(n)                      # Any: nothing is known
+v : [known(n)]                      # Data: fine
+w : struct(a = mystery(n))          # in a field

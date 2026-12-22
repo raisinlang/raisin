@@ -1,4 +1,4 @@
-tests/types/err_family_copy.rey:24:23: error: a node of kind "name" has no entry 'fn'
+tests/types/err_family_copy.ray:24:23: error: a node of kind "name" has no entry 'fn'
    24 |         return dict(e)["fn"]
       |                       ^
-1 type error in tests/types/err_family_copy.rey
+1 type error in tests/types/err_family_copy.ray

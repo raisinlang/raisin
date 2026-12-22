@@ -10,9 +10,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/main.go          stage-0 host: starlark-go + file I/O (dialect flags as the compiler)
     host/wasmhost.mjs     runs compiled modules: host imports, files, argv,
                           tracebacks (used by run.mjs and repl.mjs)
-    host/run.mjs          command line: run a .wasm export, or a .rey program
+    host/run.mjs          command line: run a .wasm export, or a .ray program
                           (compiled only when needed, via wasmcache.mjs)
-    host/wasmcache.mjs    .rey -> __wasmcache__/*.wasm, recompiled when the
+    host/wasmcache.mjs    .ray -> __wasmcache__/*.wasm, recompiled when the
                           source, a loaded module or the compiler changes (.pyc-style)
     host/repl.mjs         interactive REPL on the self-compiled compiler
                           (a terminal over host/repl_core.mjs, the session)
@@ -20,73 +20,73 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
                           (web/serve_sw.js, a service worker)
-    lib/wasm.rey         Wasm + WasmGC binary encoder (instructions as data:
+    lib/wasm.ray         Wasm + WasmGC binary encoder (instructions as data:
                           each a tuple (op, a, b, n, t, u), header of the file)
-    lib/dsl.rey          code fragments (closures that append instructions:
+    lib/dsl.ray          code fragments (closures that append instructions:
                           seq, I, In, ...) and expression-style builders:
                           call, op, if_, while_, field...
-    lib/runtime.rey      add_runtime(m): value types + core rt_* functions
-    lib/builtins.rey     add_builtins(m): builtins, methods, slicing, unpacking,
+    lib/runtime.ray      add_runtime(m): value types + core rt_* functions
+    lib/builtins.ray     add_builtins(m): builtins, methods, slicing, unpacking,
                           files/argv for compiled programs, prelude primitives
-    lib/prelude.rey      builtins and methods written in Starlark (min, max,
+    lib/prelude.ray      builtins and methods written in Starlark (min, max,
                           zip, string methods, format, list/dict extras...)
-    lib/unicode_tables.rey  Unicode properties (generated from Go)
-    lib/proto.rey        the proto module (starlark-go's lib/proto) in
+    lib/unicode_tables.ray  Unicode properties (generated from Go)
+    lib/proto.ray        the proto module (starlark-go's lib/proto) in
                           Starlark: descriptors, messages, wire and text format
-    lib/time.rey         the time module (starlark-go's lib/time) in
+    lib/time.ray         the time module (starlark-go's lib/time) in
                           Starlark: times, durations, Go's layouts
-    lib/math.rey         the math module (starlark-go's lib/math) in
+    lib/math.ray         the math module (starlark-go's lib/math) in
                           Starlark: Go's math package, ported
-    tools/gen_unicode.go  generates lib/unicode_tables.rey
+    tools/gen_unicode.go  generates lib/unicode_tables.ray
     tools/protoc/         .proto -> binary FileDescriptorSet, in pure Go (its
                           own module; regenerates tests/proto/test.binpb)
     tests/proto/          the proto tests' schemas and descriptor set
-    compiler/lexer.rey   source -> tokens (indent/dedent, escapes, literals)
-    compiler/parser.rey  tokens -> dict-based AST (format documented at top)
-    compiler/reflect.rey what a program says (its reactive variables, their
+    compiler/lexer.ray   source -> tokens (indent/dedent, escapes, literals)
+    compiler/parser.ray  tokens -> dict-based AST (format documented at top)
+    compiler/reflect.ray what a program says (its reactive variables, their
                           fields), as typed structs, for serve/ (NOTES.md,
                           "A reflective API")
-    compiler/resolve.rey scope analysis: which variables closures capture (cells)
-    compiler/codegen.rey AST -> Wasm module (scopes, calls, loops, closures)
-    compiler/extensions.rey  hook points for extensions (EXTENSIONS.md)
-    compiler/ext/         one file per extension (dir.rey: zero-arg dir();
-                          reactive.rey: reactive variables; none.rey:
+    compiler/resolve.ray scope analysis: which variables closures capture (cells)
+    compiler/codegen.ray AST -> Wasm module (scopes, calls, loops, closures)
+    compiler/extensions.ray  hook points for extensions (EXTENSIONS.md)
+    compiler/ext/         one file per extension (dir.ray: zero-arg dir();
+                          reactive.ray: reactive variables; none.ray:
                           contagious None with provenance)
-    compiler/main.rey    driver: raisinhost compiler/main.rey in.rey out.wasm
+    compiler/main.ray    driver: raisinhost compiler/main.ray in.ray out.wasm
     typecheck/            static type checking and inference, in Starlark (an
-                          extension: EXTENSIONS.md, "Static types"); main.rey
-                          is its command line; precedence.rey, the
+                          extension: EXTENSIONS.md, "Static types"); main.ray
+                          is its command line; precedence.ray, the
                           operator precedence it requires (PRECEDENCE.md);
-                          mutation.rey, what reactive definitions may
-                          not mutate; nones.rey, where contagious None
+                          mutation.ray, what reactive definitions may
+                          not mutate; nones.ray, where contagious None
                           gets past the types otherwise
-    host/typecheck.mjs    runs it: node host/typecheck.mjs prog.rey
+    host/typecheck.mjs    runs it: node host/typecheck.mjs prog.ray
     host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
                           with reactive variables is checked before it runs;
                           a check that passed is cached)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
-    host/serve_web.mjs    serve.rey and the program, run in a browser
+    host/serve_web.mjs    serve.ray and the program, run in a browser
                           ("Serving in a browser")
-    serve/serve.rey      a reactive program over HTTP, as HTML
+    serve/serve.ray      a reactive program over HTTP, as HTML
                           from templates (an extension: EXTENSIONS.md,
                           "Serving reactive programs"), in raisin's own
-                          dialect, compiled to Wasm (serve/main.rey, the
-                          functions a host calls; serve/host.rey, what it
+                          dialect, compiled to Wasm (serve/main.ray, the
+                          functions a host calls; serve/host.ray, what it
                           has of its host)
-    host/serve/main.go    runs it: bin/raisinserve prog.rey, Go's net/http;
+    host/serve/main.go    runs it: bin/raisinserve prog.ray, Go's net/http;
                           the Wasm runs in Node (host/serve_node.mjs,
-                          host/serve/rey.go)
-    serve/grpc.rey       ... and over gRPC, served and called (EXTENSIONS.md,
+                          host/serve/ray.go)
+    serve/grpc.ray       ... and over gRPC, served and called (EXTENSIONS.md,
                           "gRPC"); host/serve/grpc.go is grpc-go and the
                           messages' conversion
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages
-    examples/demo.rey    milestone 1 demo (i64 factorial)
-    tests/*_test.rey     Starlark unit tests (encoder bytes vs. spec)
-    tests/runtime/        differential test: expect.rey (starlark-go) vs
-                          build.rey (same program as Wasm on the runtime)
+    examples/demo.ray    milestone 1 demo (i64 factorial)
+    tests/*_test.ray     Starlark unit tests (encoder bytes vs. spec)
+    tests/runtime/        differential test: expect.ray (starlark-go) vs
+                          build.ray (same program as Wasm on the runtime)
     tests/golden/         expected outputs / error messages
     tests/compile/        programs compiled AND run by starlark-go; outputs
                           must match (err_* programs must fail in both, with
@@ -94,22 +94,22 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/errors/         programs that fail: stderr must equal starlark-go's
     tests/compile_one.sh  one differential test (compile.sh runs them in parallel)
     tests/repl/           scripted REPL session and its expected transcript
-    tests/extensions/     tests of extensions (EXTENSIONS.md): <name>.rey
+    tests/extensions/     tests of extensions (EXTENSIONS.md): <name>.ray
                           must print <name>.out (tests/extensions.sh)
     tests/serve.sh        test of bin/raisinserve: requests and the expected
                           responses (tests/serve/order.out)
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
-                          tests/grpc/caller.rey, three servers
+                          tests/grpc/caller.ray, three servers
     tests/types/          tests of the type checker: programs with their
-                          expected inferred types (.reyt.expected) or diagnostics
+                          expected inferred types (.ray_it.expected) or diagnostics
                           (.err) (tests/types.sh)
     EXTENSIONS.md         features beyond starlark-go, one section each
     PRECEDENCE.md         operator precedence, as the type checker has it
     tests/compile_errors/ "# error: <text>" first line; compile must fail so;
                           when starlark-go rejects the file statically too,
                           the message must be exactly starlark-go's
-    tests/selfhost/       compiled front end vs interpreted, on every .rey file
-    tests/upstream/       starlark-go's own test files (testdata/*.rey) run
+    tests/selfhost/       compiled front end vs interpreted, on every .ray file
+    tests/upstream/       starlark-go's own test files (testdata/*.ray) run
                           against raisin; see tests/upstream/README.md
     host/upstream/        bin/upstreamhost: starlark-go with the test-only
                           builtins, the reference for tests/upstream/
@@ -120,7 +120,7 @@ Setup: `cd host && go get go.starlark.net@latest && go mod tidy`, then
 module, and google.golang.org/grpc, for bin/raisinserve's gRPC: `go mod tidy`
 adds their go.sum lines.) Requires Go and Node ≥ 22 (WasmGC on by default).
 
-## Encoder conventions (lib/wasm.rey)
+## Encoder conventions (lib/wasm.ray)
 
 - Instructions are tuples `("op", imm...)`; bare `"op"` is shorthand; bodies
   nest freely; `None` in a body is ignored.
@@ -139,7 +139,7 @@ adds their go.sum lines.) Requires Go and Node ≥ 22 (WasmGC on by default).
 - `encode(m)` adds a `name` section (function, local, type, global and
   field names), so V8 errors and `wasm-tools print` show real names.
 
-## Value representation (lib/runtime.rey header has details)
+## Value representation (lib/runtime.ray header has details)
 
 Every Starlark value is an `eqref`:
 
@@ -178,21 +178,21 @@ Every Starlark value is an `eqref`:
 The compiler compiles itself; the bootstrap reaches a byte-identical
 fixpoint on the first generation:
 
-    bin/raisinhost --recursion compiler/main.rey --recursion compiler/main.rey out/stage1.wasm   # ~2.2s
-    node host/run.mjs out/stage1.wasm -- --recursion compiler/main.rey out/stage2.wasm  # ~0.6s
-    node host/run.mjs out/stage2.wasm -- --recursion compiler/main.rey out/stage3.wasm
+    bin/raisinhost --recursion compiler/main.ray --recursion compiler/main.ray out/stage1.wasm   # ~2.2s
+    node host/run.mjs out/stage1.wasm -- --recursion compiler/main.ray out/stage2.wasm  # ~0.6s
+    node host/run.mjs out/stage2.wasm -- --recursion compiler/main.ray out/stage3.wasm
     # stage1 == stage2 == stage3 (849 KB with debug sections)
 
 So the self-compiled compiler can replace raisinhost entirely:
 
-    node host/run.mjs out/stage2.wasm -- prog.rey prog.wasm
+    node host/run.mjs out/stage2.wasm -- prog.ray prog.wasm
     node host/run.mjs prog.wasm [-- args...]
 
 or, in one step, with the Wasm cached as Python caches bytecode:
 
-    node host/run.mjs [--globalreassign] [--globalredefine] [--recursion] prog.rey [-- args...]
+    node host/run.mjs [--globalreassign] [--globalredefine] [--recursion] prog.ray [-- args...]
 
-host/wasmcache.mjs keeps prog.rey's module in __wasmcache__/prog[.<options>].wasm
+host/wasmcache.mjs keeps prog.ray's module in __wasmcache__/prog[.<options>].wasm
 next to it, with a header (a custom section, "raisin.cache") recording
 what it was compiled from: a hash of the compiler's Wasm (Python's magic
 number), the source path as given (it is in tracebacks), the options, and
@@ -201,11 +201,11 @@ module it load()s, the descriptor set). If any of that differs, it is
 recompiled and rewritten atomically; if the cache isn't writable, the
 program is just compiled in memory. The compiler itself is
 compiler/__wasmcache__/main.recursion.wasm, built by bin/raisinhost (stage1)
-whenever a .rey file under compiler/ or lib/ changes. `--compile`
+whenever a .ray file under compiler/ or lib/ changes. `--compile`
 compiles without running (python -m py_compile); `--compiler=FILE.wasm`
 uses another compiler. A single test, e.g.:
 
-    node host/run.mjs tests/extensions/reactive_basic.rey < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
+    node host/run.mjs tests/extensions/reactive_basic.ray < tests/extensions/reactive_basic.in | diff tests/extensions/reactive_basic.out -
 
 The test scripts compile and run every program that way (RUNFLAGS: more
 options for run.mjs, e.g. --compiler=out/stage2.wasm). test.sh checks
@@ -230,14 +230,14 @@ What it took beyond milestone 3.5:
 
 ## Compiler
 
-    bin/raisinhost --recursion compiler/main.rey [--globalreassign] [--recursion] prog.rey out/prog.wasm
+    bin/raisinhost --recursion compiler/main.ray [--globalreassign] [--recursion] prog.ray out/prog.wasm
     node host/run.mjs out/prog.wasm [-- args...]     # runs top level
-    node host/run.mjs [--globalreassign] [--recursion] prog.rey [-- args...]   # both, cached
+    node host/run.mjs [--globalreassign] [--recursion] prog.ray [-- args...]   # both, cached
 
 - Written in plain Starlark. It started out in a subset (no %, lambdas,
   closures or comprehensions) so the front end could compile itself early
   on; now that the compiler supports all of those, its sources use them
-  where convenient (comprehensions and nested defs in codegen.rey, %
+  where convenient (comprehensions and nested defs in codegen.ray, %
   formatting in lib/). The one rule left: the compiler's own code must not
   depend on starlark-go-only behavior, since stage2 runs it compiled.
 - Each top-level `def f` -> Wasm func `f_f`, all eqref params/result. Calls
@@ -259,7 +259,7 @@ What it took beyond milestone 3.5:
     support while loops" and a top-level if/for/while "... not within a
     function". With it: rebinding allowed, top-level uses resolve in source
     order (a use before the first binding is the builtin, or "undefined").
-    Code: bind_top, check_control and e["preload"] in resolve.rey.
+    Code: bind_top, check_control and e["preload"] in resolve.ray.
   - `--globalredefine`: `--globalreassign`, and top-level functions may
     be bound again too. starlark-go has no such option: there a def is an
     assignment, and AllowGlobalReassign covers it. Here a top-level
@@ -271,9 +271,9 @@ What it took beyond milestone 3.5:
     runs and assigns it, as a nested def does, and calls go through the
     value (rt_call). Functions bound once are compiled exactly as before,
     so the option costs them nothing. Code: redefined_funcs and s["redef"]
-    in declare_module (codegen.rey). The recursion check doesn't follow
+    in declare_module (codegen.ray). The recursion check doesn't follow
     calls of such a function (they are not statically known). bin/raisinhost
-    takes the flag as --globalreassign. tests/compile/redefine.rey.
+    takes the flag as --globalreassign. tests/compile/redefine.ray.
     (With either option, a def inside a top-level if or loop is such a
     variable too.)
   - `--recursion` (starlark-go's Recursion). Without it, recursion is
@@ -282,7 +282,7 @@ What it took beyond milestone 3.5:
     (top-level and loaded defs, and nested defs bound only by their def) is
     "function f called recursively" at the call closing the cycle.
     Recursion through function values goes unnoticed, and a cycle is an
-    error even if never taken (compiler/recursion.rey).
+    error even if never taken (compiler/recursion.ray).
   The compiler and the tools are recursive: they run as `bin/raisinhost
   --recursion ...`, and the compiler is compiled with `--recursion`. Test
   programs that need an option say so with a line `# option:globalreassign`, `# option:globalredefine`
@@ -303,7 +303,7 @@ What it took beyond milestone 3.5:
 - Builtins: print fail len str repr type bool int list tuple dict range
   enumerate ord chr abs sorted read_file write_file argv (generated), plus
   the prelude's (all any min max zip reversed hasattr getattr dir set bytes
-  struct). Methods: METHODS in lib/builtins.rey, plus the prelude's _m_*.
+  struct). Methods: METHODS in lib/builtins.ray, plus the prelude's _m_*.
 - Compiled code is ~4-5x faster than raisinhost on call-heavy code, unoptimized
   (note raisinhost here uses starlark-go's generic int path).
 
@@ -356,7 +356,7 @@ has warmed up the compiler.
   terminal without bracketed paste, are taken as typed.
   tests/repl/paste.mjs.
 - load() paths are relative to the current directory (the session file is
-  `.raisin-repl-<pid>.rey` there, removed on exit).
+  `.raisin-repl-<pid>.ray` there, removed on exit).
 - Cost of replay: slow computations entered earlier rerun on every input.
   The incremental alternative (one small module per input, importing the
   runtime and earlier globals) would need separate compilation support.
@@ -459,20 +459,20 @@ bin/raisinserve would serve it, but with no server: the browser runs it
 all, in a service worker, and keeps the site's data.
 
 - serve.wasm is the same Wasm bin/raisinserve runs (EXTENSIONS.md,
-  "Serving reactive programs", "How it is made"): serve/main.rey, compiled
+  "Serving reactive programs", "How it is made"): serve/main.ray, compiled
   by raisin itself with `--test --recursion` (host/wasmcache.mjs's
-  compileServe). serve/host.rey has what serve.rey needs of its host:
-  `json_encode` and `json_decode` in raisin (tests/serve/host_json.rey
+  compileServe). serve/host.ray has what serve.ray needs of its host:
+  `json_encode` and `json_decode` in raisin (tests/serve/host_json.ray
   prints what they make of JSON as starlark-go's lib/json did; decode
   reads the JSON as the text of a Starlark literal, then unrepr()s it,
   which keeps it typed), and the rest by asking the host through the one
   channel a compiled program has, its files: a write to
   /%host/<question> asks, a read of it answers ("+" text, or "-" for None).
-- Calling serve.rey again and again: a compiled module runs its top level
-  once (main). serve/main.rey's last line is `test_catch(entry(FUNCTIONS))`:
+- Calling serve.ray again and again: a compiled module runs its top level
+  once (main). serve/main.ray's last line is `test_catch(entry(FUNCTIONS))`:
   the host (wasmhost.mjs's `opts.entry`) keeps the function given to
   test_catch instead of calling it, and calls it (the test_call0 export)
-  for each call afterwards; the instance, and serve.rey's state in the
+  for each call afterwards; the instance, and serve.ray's state in the
   closure, live on. The call comes as JSON in /%host/request (`{"fn":
   "handle", "args": [request]}`), its value goes to /%host/response and
   the body to /%host/body.
@@ -482,10 +482,10 @@ all, in a service worker, and keeps the site's data.
   hashes of the files it came from). It can't wait for its next line
   of input (no thread to block in without SharedArrayBuffer), so it is run
   again for each exchange: from its state after the lines before (the
-  snapshot's "\0restore"), "\0changes", the lines serve.rey sent (with
+  snapshot's "\0restore"), "\0changes", the lines serve.ray sent (with
   run.mjs's `.echo` done here), then "\0dump", the state after them. What
   it prints before the lines (its top level again, the variables'
-  values) is dropped, except on the site's first run, which serve.rey reads
+  values) is dropped, except on the site's first run, which serve.ray reads
   as startup's. So an exchange costs a run of the top level and a restore
   of the state, not of the history; the snapshot is the journal. A
   snapshot that no longer fits the program (it changed) is dropped, with a
@@ -498,14 +498,14 @@ all, in a service worker, and keeps the site's data.
   site again from what was kept) and the browser. `serve/NAME/.reset`
   forgets it.
 - Cookies: browsers drop the Set-Cookie of a service worker's answers, so
-  the WebServer keeps the cookies serve.rey sets (session, messages,
+  the WebServer keeps the cookies serve.ray sets (session, messages,
   transaction) in a jar of its own and sends them with each request.
   Password hashes and signatures are auth.go's (PBKDF2-SHA256, 200,000
   rounds; HMAC-SHA256), in JavaScript: crypto.subtle answers only
-  asynchronously, and serve.rey asks mid-request (signing up takes ~2 s).
+  asynchronously, and serve.ray asks mid-request (signing up takes ~2 s).
 - Paths: a raisinserve site is at the root of its host (`/pick_time`,
   `action="/appointment_request"`); here it is under serve/NAME/, so the
-  worker gives serve.rey paths without that, and puts it back in front of
+  worker gives serve.ray paths without that, and puts it back in front of
   root-relative href, src, action and url() in HTML and CSS, of a
   redirect's Location, and takes it off a Referer (host/serve_web.mjs's
   rebase).
@@ -531,7 +531,7 @@ all, in a service worker, and keeps the site's data.
   tests/serve.sh's requests don't (a None planted in the admin's JSON
   export: tests/serve.sh passes, the crawl fails).
 - How well the checks find bugs: tests/mutate_serve.mjs (not in test.sh;
-  ~25 minutes for 48 mutants) plants one bug at a time in serve.rey (drop
+  ~25 minutes for 48 mutants) plants one bug at a time in serve.ray (drop
   a `?? default`, a `.get` default, a test for None; a typo in a key, in
   a `.get` key; `return None`) and runs the type checker (default, and
   `--lax_any`) and the crawl on each. Its first run (8 of each kind):
@@ -540,22 +540,22 @@ all, in a service worker, and keeps the site's data.
   (a dict literal's record type is open: a key read that nothing stores
   extends it), the crawl 6 of 8; a `.get` typo (always None) none.
 
-### A reflective API (compiler/reflect.rey)
+### A reflective API (compiler/reflect.ray)
 
-What the tools that read programs (serve.rey, its admin, grpc.rey) need
+What the tools that read programs (serve.ray, its admin, grpc.ray) need
 to know of a program, as structs, from one module: `program(src, path)`
 (its reactive variables, in order, and every name it reads),
 `parse_value(text)` (a literal's value: `[v]` or `[]`) and
 `template_lists(src, path, known)` (what field templates over names the
 program doesn't define were expanded to). Their types are
-compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
+compiler/reflect.ray_t: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
 
 - Why: the tools walked the parser's ASTs themselves. An AST is dicts of
   mixed shapes, which the checker can only see as Any, and in raisin's
   dialect, where serve runs, as maybe-None everywhere: hundreds of errors
   that are a tripwire, not a check (tests/typecheck_all.sh), and key
   reads it can't check at all (--persist: 3 of ~1,020 were checkable).
-  A struct is a closed, row-typed record: a client of reflect.rey is
+  A struct is a closed, row-typed record: a client of reflect.ray is
   checked field by field (`v.feilds`: "struct has no field 'feilds'
   (did you mean 'fields'?)"; `v.name + 1`; a bool used as a str).
 - One shape per query, facts not policy: a Var says what is written
@@ -571,42 +571,42 @@ compiler/reflect.reytx: `Program`, `Var`, `Field`, `DeleteRule`, `Pos`.
   dialect it has the AST's errors, which a client that loads it counts).
   A literal's value is Any (not Data: the checker can't see that what
   the AST gives is data).
-- Clients: serve.rey's `analyze` (the reactive variables' table: what
+- Clients: serve.ray's `analyze` (the reactive variables' table: what
   each reads, its fields and their types, key, delete rule, docs) and
   `_list_template_fields`, the read-back of a value's text in `exchange`,
-  grpc.rey's `plan` and `request`; neither loads parser.rey any more.
-  The type checker's errors in serve.rey's own lines went from 159 to
+  grpc.ray's `plan` and `request`; neither loads parser.ray any more.
+  The type checker's errors in serve.ray's own lines went from 159 to
   131 (`analyze` and its AST helpers from 35 to 1, in the `info` dict it
   builds) and in
-  grpc.rey's from 15 to 9; reflect.rey adds 23 where serve loads it
-  (tests/typecheck_all.expected: serve.rey 481 -> 476, grpc.rey 496 ->
-  485, main.rey 497 -> 486). The switch caught a bug of its own making:
-  `x = parse_value(...)` in grpc.rey's `request` reused a name that a
+  grpc.ray's from 15 to 9; reflect.ray adds 23 where serve loads it
+  (tests/typecheck_all.expected: serve.ray 481 -> 476, grpc.ray 496 ->
+  485, main.ray 497 -> 486). The switch caught a bug of its own making:
+  `x = parse_value(...)` in grpc.ray's `request` reused a name that a
   loop below it holds a str in (`--lax_any`: "for loop over it:
   expected list[Any], got str"); the AST's `.get("val")` it replaced was
   an Any, which hid such a mix.
 - The same for serve's own table (step 3): what `analyze` says of each
-  reactive variable is a struct, `Reactive` (serve.reytx; made by
+  reactive variable is a struct, `Reactive` (serve.ray_t; made by
   `_reactive`, whose defaults fill what a kind of variable doesn't have:
   `key_of` "", `delete` [], `errors_of` "", `default` []), not a dict
   with optional keys read by `.get(k, default)` and `is None`. And the
   ways into the program's values (`_id`, `_members`, `_find`,
   `_public`) are declared, so their callers are checked against one
-  type, not each other's. serve.rey's own lines: 131 -> 123 errors; what
+  type, not each other's. serve.ray's own lines: 131 -> 123 errors; what
   goes away is mostly confusion between records of different shapes
   (`humanize()` "expected str, got int", "loop variable 'f': expected
   int, got str", `_find()` "expected dict[str, _]" at 12 calls), and
   what is left of the table's errors is at its edge: the forms'
-  types, which come from template.rey untyped
-  (tests/typecheck_all.expected: serve.rey 476 -> 468, grpc.rey 485 ->
-  477, main.rey 486 -> 478). Writing it, a replacement of
+  types, which come from template.ray untyped
+  (tests/typecheck_all.expected: serve.ray 476 -> 468, grpc.ray 485 ->
+  477, main.ray 486 -> 478). Writing it, a replacement of
   `.get("transaction", False)` by `.transaction` also caught
   `server.get(...)` (server is a dict): the checker said so at once
   ("dict[...] has no method 'transaction'").
 - Not here: the checker's own walk of programs (typecheck/), which needs
   the whole AST; expressions as values (opaque handles): no client needs
   one yet.
-- Tests: tests/reflect_test.rey (in test.sh, with the unit tests): cases
+- Tests: tests/reflect_test.ray (in test.sh, with the unit tests): cases
   of each field, and the served programs' reflection, kept in
   tests/golden/reflect.txt (`--update` rewrites it).
 
@@ -631,10 +631,10 @@ changes need tests.
 - What can't be checked is as small as possible, ideally one bucket:
   the run time's `cast` and the builtins that make data of unknown
   shape (`unrepr`, JSON, what the program prints). Users don't see it.
-  Declarations are kept to a minimum (no building on .reytx files).
+  Declarations are kept to a minimum (no building on .ray_t files).
 - The biggest source of what can't be checked is the syntax tree: dicts
   told apart by "kind", in about 620 places (parser, resolve, codegen,
-  the extensions, template.rey, the checker). The plan gives the checker
+  the extensions, template.ray, the checker). The plan gives the checker
   two things, and no more: a family of record dicts told apart by a
   "kind" literal (two nodes of different kinds join into the family;
   `n["kind"] == "call"` narrows n; an entry is read only after
@@ -643,7 +643,7 @@ changes need tests.
   types, which are costly and fragile). The family is named by a
   convention, not a declaration: the dicts that the parser's
   `node(kind, t)` makes; each kind's entries are inferred from where its
-  nodes are built. A prototype first (reflect.rey, field_template.rey),
+  nodes are built. A prototype first (reflect.ray, field_template.ray),
   then go/no-go. The fallback, if even that is too much: children typed
   as data, with a cast or a type() narrowing at each step.
 - The compiler stays valid Starlark (starlark-go bootstraps it), not a
@@ -659,7 +659,7 @@ changes need tests.
   (output, order, policy). One that adds or moves a cast, or changes
   the bucket, needs tests of that path.
 
-Progress on step 2 (December 2026). serve/serve.rey went from 468
+Progress on step 2 (December 2026). serve/serve.ray went from 468
 errors to 372 (grpc 477 to 381, main 478 to 382), with --lax_any still
 ok everywhere and no new error elsewhere:
 - A local whose type a def asks (`v = d.get(k)`, then `type(v) ==
@@ -678,16 +678,16 @@ ok everywhere and no new error elsewhere:
   return`, and nothing else) keeps its type too: T | None, which the
   test narrows; told apart from a type, it takes values of others, and
   stays Any. serve 372 to 316 (grpc 325, main 326).
-- It found a None bug in template.rey's _form_id (`<input name>` with
-  no value: name[0] of None), fixed; and one in parser.rey (`a["name"]
+- It found a None bug in template.ray's _form_id (`<input name>` with
+  no value: name[0] of None), fixed; and one in parser.ray (`a["name"]
   == "id"` for a positional argument, whose name is None: None == "id"
   is None in raisin's dialect, an if of it an error), fixed in step 4
-  (parser.rey's _named; there the names come from a struct block's
+  (parser.ray's _named; there the names come from a struct block's
   fields, so it couldn't fire yet).
 
 What is left of the 316, roughly: the syntax tree (about half: the
 nodes are one record merged across kinds, recursive positions Any,
-generic walkers over any node), template.rey's form_types results, and
+generic walkers over any node), template.ray's form_types results, and
 serve's `server` dict and its parameters whose type serve tests (Any,
 None included). So step 2 can't reach 0 without step 3: the counts stay
 a tripwire until the syntax tree is typed.
@@ -697,8 +697,8 @@ Progress on step 3 (December 2026): the prototype.
   the dict became an equirecursive `mu`). It typed the recursive
   positions but changed no error count, and touched unify, lower,
   generalize and every constraint that looks at parts; set aside.
-- Then the node family (unify.rey, "Families"; infer.rey's
-  _family_of, _kind_narrow; tests/types/err_families.rey). A def named
+- Then the node family (unify.ray, "Families"; infer.ray's
+  _family_of, _kind_narrow; tests/types/err_families.ray). A def named
   `node`, unannotated, whose dict literal's "kind" entry is one of its
   parameters, makes the family of its module: its nodes are of type
   `fam`, with the family's id and the kinds the node may be (a literal,
@@ -709,52 +709,52 @@ Progress on step 3 (December 2026): the prototype.
   read of an entry no kind written has is an error, and one read before
   the kind is tested is one too. A def's parameter whose kind it tests,
   in a module that doesn't make nodes, is a node of the one family it
-  sees (resolve.rey, reflect.rey). Assigning a node to a variable keeps
+  sees (resolve.ray, reflect.ray). Assigning a node to a variable keeps
   its own kinds (the variable's are a copy). Only in raisin's dialect
   (contagious None, not lax_any): typecheck_all's --starlarkcompat
   sweep is unchanged, but for serve, 5 errors fewer each.
 - What it took in the code (raisin's dialect, counts with MAX_SHOWN
-  raised): reflect.rey from 30 errors to 1, field_template.rey from 39
-  to 27 (25 checked alone), parser.rey 18 to 8, resolve.rey 84 to 82.
-  No declaration. Edits: parser.rey's `text(t)` (a token's text as a
+  raised): reflect.ray from 30 errors to 1, field_template.ray from 39
+  to 27 (25 checked alone), parser.ray 18 to 8, resolve.ray 84 to 82.
+  No declaration. Edits: parser.ray's `text(t)` (a token's text as a
   str: a token's "val" is a name's, a string's, an int's value or None)
-  at 21 places; in reflect.rey a `_text(x)` helper at 8 places of its
+  at 21 places; in reflect.ray a `_text(x)` helper at 8 places of its
   generic walkers and 2 kind tests. The checker: about 490 lines.
-- Why field_template.rey doesn't reach 0, and what remains: it doesn't
-  load parser.rey, so checked alone it sees no family (a load of the
+- Why field_template.ray doesn't reach 0, and what remains: it doesn't
+  load parser.ray, so checked alone it sees no family (a load of the
   family's module, or a declaration, would do); its generic walkers
   read an Any narrowed to a dict, whose comparisons are bool | None;
   dict keys built from names are Any | None; and positional arguments'
-  "name" is None (the parser bug above: real None cases). reflect.rey's
+  "name" is None (the parser bug above: real None cases). reflect.ray's
   last error is field_template's: its expand_field_templates reads an
-  entry of a node before testing its kind. Resolve.rey's scopes are
+  entry of a node before testing its kind. Resolve.ray's scopes are
   dicts with a "kind" too (not nodes).
 
 Progress on step 4 (December 2026), one module and one PR at a time,
 leaves first; counts in raisin's dialect with MAX_SHOWN raised:
-- template/template.rey 71 to 0. Tokens are made by node(kind, line,
+- template/template.ray 71 to 0. Tokens are made by node(kind, line,
   form); bounds by small top-level helpers (_least, _most, _either),
   not lambdas over builtins (which lose the types); _read fails at once
   on a template that isn't a string. The checker: three ways a dict's
   entry lost its type (an entry passed where None is fine was settled as
   not None; a def's own result entries were shared between calls of a
   generic def; a local tested against None and assigned twice lost its
-  None), tests/types/entries_kept.rey. serve 321 to 236.
-- compiler/lexer.rey was at 0. parser.rey 8 to 0: implicit_id through
+  None), tests/types/entries_kept.ray. serve 321 to 236.
+- compiler/lexer.ray was at 0. parser.ray 8 to 0: implicit_id through
   _no_id and _named; parse_guarded_def keeps the name in a local. The
   checker: d.get(k, default) on a dict of known values is of the values'
   type (was Any). serve to 228.
-- compiler/resolve.rey 29 to 0 (48 to 0 checked inside codegen). It
-  loads parser.rey's node for the types (a load of the family's module,
+- compiler/resolve.ray 29 to 0 (48 to 0 checked inside codegen). It
+  loads parser.ray's node for the types (a load of the family's module,
   as above). The checker: a parameter is a node only if tested against
   kinds its family's module uses, so resolve's scopes (kinds module,
   function, comp) aren't taken for nodes; tests/types/
-  err_family_params.rey. Its generic walkers compare through _is,
+  err_family_params.ray. Its generic walkers compare through _is,
   _kind_is, _flag; walk_function no longer takes a body that is either
   statements or an expression; _block_args and _expr fail where the
   parser can't give anything else. serve to 153, --lax_any ok again.
-- compiler/ext/field_template.rey 25 to 0, and with it reflect.rey 1
-  to 0 (its error was field_template's). It loads parser.rey's node for
+- compiler/ext/field_template.ray 25 to 0, and with it reflect.ray 1
+  to 0 (its error was field_template's). It loads parser.ray's node for
   the types too. Statements are picked by kind through small defs whose
   parameter's kind is tested (_reactives, _defs: the statements come
   as a list of unknown type, and only a parameter becomes a node by a
@@ -763,20 +763,20 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   gives (a reactive definition's, a struct block's fields', a
   template's) are read through _str, which fails on anything else; its
   generic walker compares through _is, _kind_is, _flag, as resolve's.
-  component.rey now shows one more error of its own (the statements it
+  component.ray now shows one more error of its own (the statements it
   makes and passes to expand_field_templates aren't nodes), and 25 fewer
   (field_template's).
-- compiler/recursion.rey 23 to 0. Its None tests are type(x) ==
+- compiler/recursion.ray 23 to 0. Its None tests are type(x) ==
   "NoneType" (14 of them); walk_stmts walks one statement at a time
   (walk_stmt), with if and while apart (only an if has else_);
   add_function, nested_function and walk_function take the function's
   node alone, and test its kind (a def or a lambda: they fail on any
   other) rather than being told by a flag which it is and given its body
   apart; a context's calls start as [] (they were None: never read).
-- compiler/ext/component.rey 36 to 0, after a checker fix in a commit
+- compiler/ext/component.ray 36 to 0, after a checker fix in a commit
   of its own: dict(n) and dict(n, k = v) of a node were taken as
   dict(pairs) ("expected tuple[_, _], got str"); a copy of a node is now
-  a node of its family and kind (tests/types/err_family_copy.rey). An
+  a node of its family and kind (tests/types/err_family_copy.ray). An
   instance is then a reactive definition with another value, a node
   that expand_field_templates takes. Statements go one at a time
   through _expand_stmt, whose parameter's kind is tested, and defs
@@ -785,27 +785,27 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   _str; the lists of a comprehension's clauses, a lambda's parameters
   and a target's elements, through _list; the generic walkers compare
   through _is and _flag.
-- lib/wasm.rey 7 to 0: three None tests written as type(x) ==
+- lib/wasm.ray 7 to 0: three None tests written as type(x) ==
   "NoneType", one of them `as_name or field` (as_name: a str or None),
   now `field if type(as_name) == "NoneType" or as_name == "" else
   as_name`.
-- lib/dsl.rey 36 to 0, after a checker fix in a commit of its own:
+- lib/dsl.ray 36 to 0, after a checker fix in a commit of its own:
   the elements of a collection that a loop asks only whether they are
   None take None, as a parameter asked only that does (a *parts
   parameter's, and a list's that a loop variable told apart from None
   only goes over: seq and seq_of, where None is no code;
-  tests/types/star_none.rey). The rest: five None tests written as type(x) ==
+  tests/types/star_none.ray). The rest: five None tests written as type(x) ==
   "NoneType" (I's lookup of an instruction made once, Ib's result, seq
   and seq_of's parts, if_'s else_). Its None tests were the most of
-  what lib/runtime.rey and lib/builtins.rey showed: with them, runtime
+  what lib/runtime.ray and lib/builtins.ray showed: with them, runtime
   goes from 2371 to 11 and builtins from 1625 to 2 of its own (the rest
   of builtins' are runtime's).
-- lib/runtime.rey 11 to 0: four None tests written as type(x) ==
+- lib/runtime.ray 11 to 0: four None tests written as type(x) ==
   "NoneType".
-- lib/builtins.rey 2 to 0 (1625 before lib/dsl.rey's fix): one None
+- lib/builtins.ray 2 to 0 (1625 before lib/dsl.ray's fix): one None
   test written as type(x) == "NoneType", which lets fail_named take
   None for its extra code.
-- compiler/ext/dir.rey 6 to 0: two None tests written as type(x) ==
+- compiler/ext/dir.ray 6 to 0: two None tests written as type(x) ==
   "NoneType" (and with them a str where the key was str | None), one
   more of a function's scope; the names it lists come from the scope's
   tables (Any), so they are read through _str, which fails on anything
@@ -814,27 +814,27 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   the one the sorted names are listed in. Inside codegen one error
   remains here, from codegen's own types (a scope's "wasm" table), to
   go with codegen's.
-- compiler/ext/none.rey 91 to 0, after two checker commits of their
+- compiler/ext/none.ray 91 to 0, after two checker commits of their
   own. A dict literal whose "kind" is one of the parser's kinds, in a
   module that sees the nodes without making them, is a node of that kind
-  (compiler/ext/reactive.rey's generated nodes; tests/types/
-  err_literal_nodes.rey). And a kind starting with "%" (none.rey's
+  (compiler/ext/reactive.ray's generated nodes; tests/types/
+  err_literal_nodes.ray). And a kind starting with "%" (none.ray's
   "%code" stand-in) is a kind of its own; an entry stored into a node
   whose kind isn't known ("%via", "%core") is one every node may have,
   read before the store or after; dict(x) of a parameter is a node once
-  x is one (_core's copy; tests/types/err_percent_kinds.rey). In
-  none.rey: None tests written as type(x) == "NoneType"; .get and
+  x is one (_core's copy; tests/types/err_percent_kinds.ray). In
+  none.ray: None tests written as type(x) == "NoneType"; .get and
   optional entries read into locals and narrowed (_op_pos, _ext_on, the
   "%via" and "%site" marks); the helpers that take a call node (_call,
   _method_call, _dynamic, _reactive_op, _args) test its kind first and
   fail on any other (expr calls them only for calls); a name's id and a
-  dot's name are read where the kind is known; reactive.rey's "gen"
+  dot's name are read where the kind is known; reactive.ray's "gen"
   through _flag; _mark's lambdas and comprehensions apart (_mark_fn).
   Two casts, in _entry: a node's line and column, ints from the
   parser's tokens (Any to the checker), where failing is right. The
   parser gives *args and **kwargs their star as "*" or "**", not the
   token's kind (the same string, Any to the checker). Checked inside
-  extensions.rey, 27 errors remain here, from reactive.rey's nodes, to
+  extensions.ray, 27 errors remain here, from reactive.ray's nodes, to
   go with reactive's.
 - A checker fix, in a commit of its own: a node's entry could become
   Any for the whole run, silently, from a use elsewhere. The family's
@@ -843,52 +843,52 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   is known, a failure that unify forgave where a soft variable was on
   the way (_soften_failed), and a use that an entry holding a list or a
   dict failed, which dispatch takes as two uses of the entry. Once
-  compiler/ext/component.rey was loaded, a def's "body" was Any in
-  reactive.rey and every other module of that run. Now the first
+  compiler/ext/component.ray was loaded, a def's "body" was Any in
+  reactive.ray and every other module of that run. Now the first
   failure is hard (not
   forgiven) and an entry of a family isn't made Any by the second
-  (tests/types/err_family_entries.rey). What it found, all reads that
-  the code's flow makes right: field_template.rey's _known_fields and
+  (tests/types/err_family_entries.ray). What it found, all reads that
+  the code's flow makes right: field_template.ray's _known_fields and
   _has_templates read a block's entries before its kind (now
-  _struct_fields, _is_name, a kind test first); component.rey read a
+  _struct_fields, _is_name, a kind test first); component.ray read a
   component's body, its last statement and its block without a kind
   (_check_stmt, _block_of, _args, _returned, _as_def, _as_call);
-  none.rey read the operator of a generated prelude call
-  (_string_val); reflect.rey's field names, triggers and flags are
+  none.ray read the operator of a generated prelude call
+  (_string_val); reflect.ray's field names, triggers and flags are
   read through _text, _trigger_ids and _flag (a struct block's
-  arguments hold the parser's Any | None names, which reflect.reytx's
+  arguments hold the parser's Any | None names, which reflect.ray_t's
   str would not take). An Any stored into an entry still makes it Any
-  (_any_to_soft; but not a node's entry, since step 4's infer.rey
+  (_any_to_soft; but not a node's entry, since step 4's infer.ray
   work: it is of the types its nodes store, an Any fitting any), as did
   a None then a node (the parser's return value, a slice's parts):
   those were left as they were.
-- compiler/ext/reactive.rey 475 to 0, and compiler/extensions.rey with
+- compiler/ext/reactive.ray 475 to 0, and compiler/extensions.ray with
   it (checked with every extension it loads), after the checker fix
-  above (before it, a def's body was Any here, from component.rey).
+  above (before it, a def's body was Any here, from component.ray).
   None tests written as type(x) == "NoneType"; names, which the parser
   gives as tokens' values (Any), read through _text; the generic
   walkers over the syntax tree (_mentions, _none_inside,
   _literal_nones, _fields_read, _dir_of_relations, _merge_operands)
   compare through _is, _kind, _name_of and _flag, or test a node's kind
   first; a relation's value is read through _struct_block (a call:
-  the parser's struct block or component.rey's instance), a copy of a
+  the parser's struct block or component.ray's instance), a copy of a
   node through _copied (_copy, then a dict), the marks _field_deps
   leaves through _marks, a field's triggers through _on_of, and
-  extensions.rey's hooks' results through type(code) == "NoneType".
+  extensions.ray's hooks' results through type(code) == "NoneType".
   The implicit definitions (a relation that reads make, transaction,
   a relation of errors) now have an empty struct block as their value,
   not a dict with no kind (the shapes and tables they give are the
-  same). Two casts, in _at (as none.rey's): a position's line and
+  same). Two casts, in _at (as none.ray's): a position's line and
   column, ints from the parser's tokens. What the checker found, all
   dead code that the parser no longer reaches: the reads of a
   definition's "when" (the parser rejects `when` now: a relation's
   member is deleted by a `del:` field) and of "start" (set by the
-  `return on t:` blocks that component.rey now rejects), whose branches
-  never ran; they are gone. In none.rey, checked with reactive.rey's
+  `return on t:` blocks that component.ray now rejects), whose branches
+  never ran; they are gone. In none.ray, checked with reactive.ray's
   nodes: range's bounds and a prelude call's operator are read through
   _int_arg, _unsigned and _val_of (an argument's value there may be
-  Any: component.rey's copies store one).
-- compiler/codegen.rey 393 to 0 (391 its own). Most were None tests
+  Any: component.ray's copies store one).
+- compiler/codegen.ray 393 to 0 (391 its own). Most were None tests
   (112 written as type(x) == "NoneType"). The rest: gen_call,
   gen_binop, gen_function, gen_augassign, gen_user_call, prelude_kind,
   first_pos and gen_dyn_entry test their node's kind first (each is
@@ -907,55 +907,55 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   cast, in _byte_values: a bytes literal's value, which the lexer makes
   a list of ints and the checker types as str, where failing is right.
   Along with it: the parser gives a bare `*` or `**` parameter its star
-  as "*" or "**" (as it does for arguments), none.rey's assign reads
-  "%core" and "gen" through _flag, recursion.rey tells defs apart
-  through _is_def (an extension's statements may be Any), and dir.rey
+  as "*" or "**" (as it does for arguments), none.ray's assign reads
+  "%core" and "gen" through _flag, recursion.ray tells defs apart
+  through _is_def (an extension's statements may be Any), and dir.ray
   reads the function scope into a local before its tables.
-- Five casts so far (none.rey's _entry, reactive.rey's _at, codegen's
+- Five casts so far (none.ray's _entry, reactive.ray's _at, codegen's
   _byte_values) and no declaration. The gate:
   tests/typecheck_all.sh checks each check of raisin's own code is
   ok, and the modules at 0 in raisin's dialect (DIALECT) so too; it
   records counts only for test programs.
 - Two checker fixes found on the way to typecheck/*, each in a commit
-  of its own. Checking typecheck/main.rey in raisin's dialect failed
+  of its own. Checking typecheck/main.ray in raisin's dialect failed
   with "index 0 out of range": _settle_opt_flows took the T of the
   T | None a parameter had flowed to, which a soft variable's softening
-  had made Any since (a comprehension's body, in resolve.rey's
+  had made Any since (a comprehension's body, in resolve.ray's
   walk_expr); it flows to the Any now. And without contagious None,
   `type(x) == "NoneType"` now says what `x == None` says: an x of
   unknown type (a parameter, an entry of one) may be None, so the test
-  narrows it (tests/types/none_type_test.rey).
+  narrows it (tests/types/none_type_test.ray).
 - Two more, for typecheck/'s own None tests written as type() tests
   (each still a commit of its own, before that rewrite): a loop's
   elements are maybe None only when the loop's own body tests the loop
   variable, not when the variable is tested elsewhere (`m =
   msgs.get(n)`, then `for m in msgs.values():`,
-  tests/types/narrow_type_loop.rey); and without contagious None, a
+  tests/types/narrow_type_loop.ray); and without contagious None, a
   variable tested only against "NoneType" is as one compared with None,
   no longer declared T | None from the start (which made a record
-  entry's starting None its type, tests/types/none_type_local.rey).
+  entry's starting None its type, tests/types/none_type_local.ray).
   With them typecheck/'s tests for None, on 758 lines, are type()
-  tests: typecheck/main.rey goes from 4,155 errors to 2,899 in raisin's
+  tests: typecheck/main.ray goes from 4,155 errors to 2,899 in raisin's
   dialect, and stays at 0 with --starlarkcompat.
 - typecheck/'s own type terms were dicts told apart by "k", which the
   checker can't follow (about 1,300 of the 2,899). Josh chose to rename
   them into the family: they are now made by node(kind, at) in
-  typecheck/terms.rey (kinds tvar, tcon, tfn, trec, trow, tf, tlit,
+  typecheck/terms.ray (kinds tvar, tcon, tfn, trec, trow, tf, tlit,
   tlab; a variable's own kind is its "sort"), and the constraints by
-  node() in typecheck/preds.rey (two constraint kinds that a syntax
+  node() in typecheck/preds.ray (two constraint kinds that a syntax
   tree's shared became lbinop and sliceable). Each node() is in a module
   of its own: a family's own module sees its nodes only as they are
-  made, and types.rey's functions take terms. Two checker changes came
+  made, and types.ray's functions take terms. Two checker changes came
   with it, each in a commit of its own with its test: a run may have
   more than one family, and a tested kind picks the one whose kinds it
-  names (tests/types/err_two_families.rey); and a call of a one-line
+  names (tests/types/err_two_families.ray); and a call of a one-line
   predicate narrows its arguments to the kinds its test names, so
   `if is_con(t, "opt"): t["args"][0]` reads a tcon's entry
-  (tests/types/err_narrow_predicate.rey; only narrowings to nodes, not
+  (tests/types/err_narrow_predicate.ray; only narrowings to nodes, not
   a predicate's type() tests). The checker's state (st) is made in one
-  place, unify.rey's new_state, with every entry (no .get or
+  place, unify.ray's new_state, with every entry (no .get or
   setdefault, which ran its entries' types together). Behaviour doesn't
-  change. typecheck/main.rey in raisin's dialect: 2,899 errors to
+  change. typecheck/main.ray in raisin's dialect: 2,899 errors to
   2,193. Found on the way, not fixed yet: a record made by one def from
   its parameters, given a parameter with a None default by another,
   ties the parameters' types together (def mk(kind, names): return
@@ -963,8 +963,8 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   mk(kind, names); pred("y", names = ["int"]) is an error, names being
   taken for str); pred() defaults names to [] to get around it.
 - What remains: typecheck/* (2,193 in raisin's dialect). serve, as
-  last counted (at none.rey's step), 125, all its own (serve.rey 115,
-  grpc.rey 9, main.rey 1).
+  last counted (at none.ray's step), 125, all its own (serve.ray 115,
+  grpc.ray 9, main.ray 1).
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):
@@ -986,12 +986,12 @@ third run.
   found), and for keys of plain dicts (`d["k"]` of a dict that isn't a
   record, and every `d.get("k")`: a typo reads None). A change that adds
   or moves a cast (`grep -n 'cast(' compiler typecheck template lib
-  serve`), or touches the bucket (lib/prelude.rey's cast and unrepr,
-  host/main.go's cast, serve/host.rey's json and how it calls serve.rey),
+  serve`), or touches the bucket (lib/prelude.ray's cast and unrepr,
+  host/main.go's cast, serve/host.ray's json and how it calls serve.ray),
   needs tests of that path.
 - The run: `node tests/mutate_serve.mjs --n=8`, with the `field` kind
   (a typo in a struct field, `r.f_`) brought in from claude/reflect-4:
-  56 mutants of serve/serve.rey, against serve at 143 errors (default),
+  56 mutants of serve/serve.ray, against serve at 143 errors (default),
   0 with `--lax_any`, the crawl passing. Per kind, found by the checker
   only / the crawl only / both / neither:
 
@@ -1011,7 +1011,7 @@ third run.
   as the earlier runs: default 22 of 48 (18, then 20), `--lax_any` 25
   (20, 22), the crawl 12 (15, 12), any 34 (29, 33).
 - What only the crawl found (13), and whether one more rule would do:
-  - 11 by one rule, by my reading of each mutant: serve.rey's
+  - 11 by one rule, by my reading of each mutant: serve.ray's
     `server` is a record it makes itself (start, line 231), but the
     host keeps it between calls and passes it back to handle and tick,
     so there it is Any: `server["reactives_"]` (3, and 1 more that
@@ -1019,10 +1019,10 @@ third run.
     it, `r.has_fields_`, `x.delete_`, `r.key_of_` (4 field mutants,
     and r.transaction_, which neither found). The guards dropped before
     `checks["options"]` and `checks["maxlength"]`, and the key typo
-    `checks["type_"]`, read the forms that template.rey makes (where
+    `checks["type_"]`, read the forms that template.ray makes (where
     those entries may be None), through the same state. And a handler's
     `return None` goes back to the host as its response. The rule:
-    host.rey's entry passes start's result to handle and tick (their
+    host.ray's entry passes start's result to handle and tick (their
     state parameter has its type), and takes their result as the
     response (its type is checked). Not done here: it types serve's
     whole state, so it belongs with bringing serve to 0.
@@ -1041,38 +1041,38 @@ third run.
 - The same run on two gated modules (December 2026, at the tree of
   #76: both modules at 0 in raisin's dialect), `node
   tests/mutate_serve.mjs --n=8 --file=F`: the mutants are planted in F,
-  and the checks are still serve.rey's (which loads F) and the crawl.
+  and the checks are still serve.ray's (which loads F) and the crawl.
   Kinds with no place to plant in F are left out (no `??` and no `is
   None` in either: both are Starlark, run by starlark-go).
 
   | F, kind                    | n  | default | lax | crawl | any |
   |----------------------------|----|---------|-----|-------|-----|
-  | template.rey, get_default  | 2  | 2       | 2   | 0     | 2   |
-  | template.rey, key          | 8  | 4       | 0   | 4     | 6   |
-  | template.rey, return_none  | 8  | 5       | 5   | 5     | 5   |
-  | template.rey, all          | 18 | 11      | 7   | 9     | 13  |
-  | reflect.rey, get_default   | 2  | 2       | 2   | 2     | 2   |
-  | reflect.rey, key           | 8  | 7       | 0   | 8     | 8   |
-  | reflect.rey, get_key       | 5  | 0       | 0   | 2     | 2   |
-  | reflect.rey, return_none   | 8  | 8       | 5   | 3     | 8   |
-  | reflect.rey, all           | 23 | 17      | 7   | 15    | 20  |
+  | template.ray, get_default  | 2  | 2       | 2   | 0     | 2   |
+  | template.ray, key          | 8  | 4       | 0   | 4     | 6   |
+  | template.ray, return_none  | 8  | 5       | 5   | 5     | 5   |
+  | template.ray, all          | 18 | 11      | 7   | 9     | 13  |
+  | reflect.ray, get_default   | 2  | 2       | 2   | 2     | 2   |
+  | reflect.ray, key           | 8  | 7       | 0   | 8     | 8   |
+  | reflect.ray, get_key       | 5  | 0       | 0   | 2     | 2   |
+  | reflect.ray, return_none   | 8  | 8       | 5   | 3     | 8   |
+  | reflect.ray, all           | 23 | 17      | 7   | 15    | 20  |
 
   - Key typos: the default checker finds 11 of 16, `--lax_any` none.
-    They are a node's entry (reflect.rey's `n["fn"]["kind_"]`,
-    `e["x_"]`) or a record's that the module makes (template.rey's
+    They are a node's entry (reflect.ray's `n["fn"]["kind_"]`,
+    `e["x_"]`) or a record's that the module makes (template.ray's
     `tok["nl_"]`, `cur["fields_"]`): the families and records at work.
     Of the 5 it misses, 3 the crawl finds: they read what a module's
-    entry point is given (template.rey's form_types and server_fields
+    entry point is given (template.ray's form_types and server_fields
     take what serve passes, typed by how they read it: `f["fields_"]`,
-    `t["at_"]`) or what a `.get` returns (reflect.rey's `o["id_"]` of
+    `t["at_"]`) or what a `.get` returns (reflect.ray's `o["id_"]` of
     `s.get("on", [])`). The 2 that nothing finds are plain dicts' keys,
     `x["kind_"]` of a form field and `tag["name_"]` of a tag that a
-    scanner returns; checking template.rey alone in raisin's dialect
+    scanner returns; checking template.ray alone in raisin's dialect
     doesn't find them either.
   - get_key (`x.get("kind_")`): none found by the checker, as the rule
     says (every `.get` key is for tests: a typo reads None).
   - return_none: 13 of 16 by the checker. The 3 it misses in
-    template.rey return None where the caller formats or passes the
+    template.ray return None where the caller formats or passes the
     value on, which contagious None allows (`return files[0]`, `return
     f`, a line count).
   - So on gated modules the checker alone finds 28 of 41 mutants, and
@@ -1082,11 +1082,11 @@ third run.
 
 ## The prelude: builtins written in Starlark
 
-lib/prelude.rey holds ~45 builtins/methods as plain Starlark, compiled into
-every program; generated Wasm (lib/runtime.rey, lib/builtins.rey) is kept
+lib/prelude.ray holds ~45 builtins/methods as plain Starlark, compiled into
+every program; generated Wasm (lib/runtime.ray, lib/builtins.ray) is kept
 for value representation, hot operations, internals, and fast primitives.
 
-- The source is a raw string (PRELUDE) loaded by codegen.rey, so the
+- The source is a raw string (PRELUDE) loaded by codegen.ray, so the
   compiler carries it along and stage2.wasm is self-contained. Line numbers
   inside the string equal the file's lines.
 - add_prelude() parses it as one more module and keeps only what the program
@@ -1119,7 +1119,7 @@ for value representation, hot operations, internals, and fast primitives.
 ## Sets
 
 Split between the two layers, as the prelude design suggests:
-- Generated (lib/runtime.rey `_sets`, lib/builtins.rey): the `$Set` type,
+- Generated (lib/runtime.ray `_sets`, lib/builtins.ray): the `$Set` type,
   type/truth/len/in/iteration/repr ("set([1, 2])"), equality, the operators
   `| & ^ -` (dispatched from rt_or/rt_and/rt_xor/rt_sub after the int fast
   path), subset comparisons (`<` proper subset; `<=`/`>=` computed directly,
@@ -1139,13 +1139,13 @@ Runtime errors print the same thing starlark-go does, byte for byte (checked
 on 45 programs in tests/errors/ plus every err_* program):
 
     Traceback (most recent call last):
-      prog.rey:9:7: in <toplevel>
-      prog.rey:4:13: in f
+      prog.ray:9:7: in <toplevel>
+      prog.ray:4:13: in f
     Error in pop: pop: index -1 out of range: empty list
 
 Zero cost at run time; no shadow stack. How it works:
 - Codegen puts a source marker `("@pos", tag)` right before every call that
-  can fail (callat/callbi in codegen.rey). The encoder emits no bytes for
+  can fail (callat/callbi in codegen.ray). The encoder emits no bytes for
   it but records the module offset of the next instruction.
 - Sections: `raisin.marks` (per function: offset deltas + tags),
   `raisin.pos` (per tag: file, line, col, builtin), `raisin.debug` (JSON:
@@ -1161,7 +1161,7 @@ Zero cost at run time; no shadow stack. How it works:
   name, dict entries at ":", unpacking at "=", for-loops at `for`.
 - Argument-binding errors (rt_bind) get an extra frame for the callee at
   its "first instruction": the first variable read in evaluation order, else
-  the def/lambda keyword (first_pos in codegen.rey).
+  the def/lambda keyword (first_pos in codegen.ray).
 - "Error in <builtin>: ..." when the innermost frame's marker is a builtin
   or method call. Messages match starlark-go's wording (index ranges,
   "function f missing 2 arguments (a, b)", "int < string not implemented",
@@ -1184,7 +1184,7 @@ Zero cost at run time; no shadow stack. How it works:
 - Direct calls to top-level defs by name stay static (no rt_bind); every
   other call is `rt_call(f, args, kw)`. Call sites with `*x`/`**x` or
   keywords build a list/dict in source order first.
-- Closures: compiler/resolve.rey marks a binding as a cell when an inner
+- Closures: compiler/resolve.ray marks a binding as a cell when an inner
   def/lambda uses it, and gives every function in between a free list. Cells
   are created at function entry (params copied in) or at comprehension
   start; closures get an env array of cells in free-list order; free var i
@@ -1273,7 +1273,7 @@ Zero cost at run time; no shadow stack. How it works:
   for every sequence.
 - Slice errors: "zero is not a valid slice step", reported where starlark-go
   does: at the last positioned instruction while evaluating the operands
-  (last_leaf in codegen.rey), else at the "[".
+  (last_leaf in codegen.ray), else at the "[".
 
 ## Floats (milestone 12)
 
@@ -1358,7 +1358,7 @@ Zero cost at run time; no shadow stack. How it works:
   from the float's exact binary value with BigInt (scaledDigits).
 - int / int: starlark-go converts both ints to floats too (and fails with
   "int too large to convert to float"), so this was never a deviation;
-  tests/compile/intdiv.rey checks it.
+  tests/compile/intdiv.ray checks it.
 - Calls never fail to compile because of their arguments. A static call
   whose arguments don't match (user defs, prelude builtins, generated
   builtins, methods), uses keywords where the builtin is positional-only,
@@ -1376,7 +1376,7 @@ Zero cost at run time; no shadow stack. How it works:
   ("want exactly 1", "does not accept keyword arguments"), pop arity per
   type. KEYWORD_PRELUDE lists prelude builtins whose parameters may be
   passed by keyword (Sig.kind 2).
-- Unicode: lib/unicode_tables.rey is generated from Go's unicode package
+- Unicode: lib/unicode_tables.ray is generated from Go's unicode package
   by tools/gen_unicode.go: printable ranges (strconv.IsPrint), per-rune
   class flags (letter, digit, space, upper, lower, title, cased) and
   unicode.CaseRanges. They become passive data segments read as $I32A on
@@ -1394,7 +1394,7 @@ runs each one under starlark-go as its own tests do, under starlark-go
 configured like raisin (all options on), and compiled by raisin; a
 chunk fails only when raisin differs from the second. The assert module
 (tests/upstream/assert.star) needs five test-only builtins (test_catch,
-test_error, ...), visible only with `compiler/main.rey --test`; normal
+test_error, ...), visible only with `compiler/main.ray --test`; normal
 compiles, and the bootstrap, are unchanged. known_failures.txt lists what
 raisin fails today, with reasons (now empty: every chunk that can pass
 does; see tests/upstream/README.md for the verdicts that aren't failures).
@@ -1408,12 +1408,12 @@ Parity fixes these tests led to (milestone 18):
   `load("m")` with no names is an error.
 - Resolver: call argument order (positional, named once each, *args,
   **kwargs) as starlark-go's messages; a loaded name may be rebound with
-  GlobalReassign (tests/compile/load_rebind.rey; GlobalReassign is now
+  GlobalReassign (tests/compile/load_rebind.ray; GlobalReassign is now
   off by default, see "Compiler"). Top-level names resolve
   in source order, as starlark-go with GlobalReassign: a use before the
   first binding means the builtin of that name, or "undefined: x"
-  (tests/compile/toplevel_order.rey). Spelling hints ("did you mean")
-  come from compiler/spell.rey, a port of starlark-go's internal/spell.
+  (tests/compile/toplevel_order.ray). Spelling hints ("did you mean")
+  come from compiler/spell.ray, a port of starlark-go's internal/spell.
 - Runtime: dict literals reject duplicate keys; dict | dict; bools are
   ordered; ord(bytes); bytes() of a string with invalid UTF-8; chr() and
   repeat-count messages; set.update rejects keywords; method-prefixed
@@ -1425,10 +1425,10 @@ Parity fixes these tests led to (milestone 18):
   positions (most syntax errors are reported just after the lookahead
   token, so tokens carry their end as eline/ecol). Columns count code
   points, not bytes, which also fixes runtime traceback columns on lines
-  with non-ASCII text (tests/errors/utf8_column.rey). Reserved words are
+  with non-ASCII text (tests/errors/utf8_column.ray). Reserved words are
   tokens no rule accepts ("got class, want primary expression"); a file
   not ending in a newline has no newline token. Assignment targets and
-  parameter lists are checked by resolve.rey with starlark-go's resolver
+  parameter lists are checked by resolve.ray with starlark-go's resolver
   messages ("can't assign to callexpr", "duplicate parameter: a", ...), so
   a parse error anywhere in the file wins, as in starlark-go. Every
   tests/compile_errors file that starlark-go rejects statically gets its
@@ -1439,14 +1439,14 @@ Parity fixes these tests led to (milestone 18):
   counts itself in the call_depth global on entry and uncounts on return;
   test_catch restores the count. host/run.mjs runs the module in a worker
   thread with a 256 MB stack so V8 has room for that depth, and the host
-  keeps up to 200,000 traceback frames (tests/errors/stack_overflow.rey
+  keeps up to 200,000 traceback frames (tests/errors/stack_overflow.ray
   matches starlark-go's 100,003-line traceback byte for byte). The REPL
   still runs on the main thread's stack.
 
 ## Extensions (milestone 19)
 
 Features starlark-go lacks are kept apart from the starlark-go-compatible
-core: code in compiler/ext/ (hooked in through compiler/extensions.rey),
+core: code in compiler/ext/ (hooked in through compiler/extensions.ray),
 docs in EXTENSIONS.md, tests in tests/extensions/. See EXTENSIONS.md.
 
 ## Gotchas learned
@@ -1468,13 +1468,13 @@ proto.file / has / get_field / set_field / marshal / unmarshal /
 marshal_text / unmarshal_text, and the values they make. Programs that
 never name `proto` don't contain any of it.
 
-    bin/raisinhost --descriptor_set=set.binpb prog.rey
-    bin/raisinhost --recursion compiler/main.rey --descriptor_set=set.binpb prog.rey prog.wasm
+    bin/raisinhost --descriptor_set=set.binpb prog.ray
+    bin/raisinhost --recursion compiler/main.ray --descriptor_set=set.binpb prog.ray prog.wasm
 
 - Descriptors: the pool is a binary FileDescriptorSet (`protoc
   --include_imports --descriptor_set_out`, `buf build`, or tools/protoc).
   The compiler embeds its bytes (a string constant; _pb_descriptor_set())
-  and lib/proto.rey decodes it on the first proto.file(): files,
+  and lib/proto.ray decodes it on the first proto.file(): files,
   messages, fields, oneofs, enums, extensions as dicts, with proto2,
   proto3 and editions semantics resolved per field (presence, packed,
   delimited encoding, UTF-8 checks, required) the way protobuf-go does,
@@ -1507,8 +1507,8 @@ never name `proto` don't contain any of it.
   its messages. The prelude's own globals are frozen after it runs, so
   its mutable state (the pool) lives inside a library object.
 - Wire format: varints, zigzag, fixed32/64, floats, buffers and UTF-8
-  checks are generated Wasm (_wire in lib/builtins.rey); the encode and
-  decode loops are Starlark in lib/proto.rey. Decoding follows
+  checks are generated Wasm (_wire in lib/builtins.ray); the encode and
+  decode loops are Starlark in lib/proto.ray. Decoding follows
   protobuf-go's slow path: wire-type mismatches and unknown numbers become
   unknown fields (kept and written back), packed and unpacked repeated
   input both accepted, messages merged, map entries with missing key or
@@ -1519,8 +1519,8 @@ never name `proto` don't contain any of it.
   formatting incl. float32 shortest digits via a new float_fmt conversion
   'u', escaping as appendString); unmarshal_text ports protobuf-go's
   tokenizer and decoder, error messages and positions included.
-- Tests: tests/compile/proto_basic.rey and proto_wire.rey (600 lines
-  of output) plus 166 error programs (tests/errors/proto_*.rey) match
+- Tests: tests/compile/proto_basic.ray and proto_wire.ray (600 lines
+  of output) plus 166 error programs (tests/errors/proto_*.ray) match
   starlark-go byte for byte; starlark-go's own starlark/testdata/proto.star
   passes in tests/upstream. tests/compile_one.sh passes
   `--descriptor_set=tests/proto/test.binpb` to both sides.
@@ -1561,15 +1561,15 @@ printing. Programs that never name `time` don't contain any of it.
     print(t, t + time.hour, (t + time.hour).format("Mon 3:04PM MST"))
     # 2021-03-28 03:30:00 +0200 CEST 2021-03-28 04:30:00 +0200 CEST Sun 4:30AM CEST
 
-- All of it is Starlark, lib/time.rey, added to the prelude like
-  lib/proto.rey (`time.<member>(...)` is a direct call of
+- All of it is Starlark, lib/time.ray, added to the prelude like
+  lib/proto.ray (`time.<member>(...)` is a direct call of
   `_mod_time__<member>`; in messages the functions are named as
   starlark-go's are: "Error in parse_time: ..."). Values are library
   objects ($Obj): a time is (unix seconds, nanoseconds, location), a
   duration its nanoseconds. Go's int64 arithmetic is kept: durations wrap,
   time - time saturates, integer division truncates.
 - Library objects gained two operations for it (OBJ_BINARY, OBJ_CMP in
-  lib/runtime.rey): where an arithmetic operator finds no builtin types
+  lib/runtime.ray): where an arithmetic operator finds no builtin types
   it knows and an operand is an object, rt_obj_binary asks the left one,
   then the right one (asked for "r+"), as starlark-go's HasBinary; `<`
   and the other comparisons (and sorted, min, max) ask OBJ_CMP for -1, 0
@@ -1588,7 +1588,7 @@ printing. Programs that never name `time` don't contain any of it.
   effect, or that there is no such zone) and "names <name> <sec>" (the
   zone's abbreviations, for parsing "PST"). The rest of Go's Location
   logic (local time to instant in time.Date, the zone a parsed offset or
-  abbreviation means) is in lib/time.rey. The host reads the system's
+  abbreviation means) is in lib/time.ray. The host reads the system's
   time zone database as Go does (TZif files in /usr/share/zoneinfo and
   the other directories Go searches, $ZONEINFO first; the footer's POSIX
   TZ rule for times after the last transition; "Local" is $TZ, else
@@ -1596,8 +1596,8 @@ printing. Programs that never name `time` don't contain any of it.
   is no file system (the browser), comes from Intl: the same offsets, but
   Intl has abbreviations only for some zones ("EST", "PST"), and others
   print as Go prints nameless zones: "+01" where Go has "CET".
-- Tests: tests/compile/time_basic.rey (formats, parsing, zones,
-  arithmetic: 257 lines) and 92 error programs (tests/errors/time_*.rey)
+- Tests: tests/compile/time_basic.ray (formats, parsing, zones,
+  arithmetic: 257 lines) and 92 error programs (tests/errors/time_*.ray)
   match starlark-go byte for byte; starlark-go's own
   starlark/testdata/time.star passes in tests/upstream.
 - Where it differs:
@@ -1617,8 +1617,8 @@ function takes ints and floats (an int too large for a float is ±Inf, as
 starlark-go's Int.Float); ceil and floor return ints. Programs that never
 name `math` don't contain any of it.
 
-- All of it is Starlark, lib/math.rey, added to the prelude as
-  lib/time.rey is (`math.sqrt(x)` is a direct call of
+- All of it is Starlark, lib/math.ray, added to the prelude as
+  lib/time.ray is (`math.sqrt(x)` is a direct call of
   `_mod_math__sqrt`; "Error in sqrt: ..."). The module and its functions
   are library objects (kinds 65 and 66: `_obj_dispatch` sends kind & 224
   == 64 to `_mt_dispatch`); each function is one object, so
@@ -1648,9 +1648,9 @@ name `math` don't contain any of it.
   the last bit for ~15% of arguments; so starlark-go's exp, cosh, sinh,
   tanh, pow (non-integer exponents) and gamma on amd64 can too. And
   amd64's Log (log_amd64.s) is wrong for subnormal x (log(5e-324):
-  -709.09, not -744.44). tests/compile/math_basic.rey prints those
+  -709.09, not -744.44). tests/compile/math_basic.ray prints those
   through "%e" and leaves log of subnormals out; starlark-go's own
-  math.rey passes in tests/upstream.
+  math.ray passes in tests/upstream.
   - Values out of Go's range (a year beyond 292 billion, a time.time
     field given as 1 << 62) are computed exactly here, where Go wraps.
 
@@ -1663,10 +1663,10 @@ name `math` don't contain any of it.
   every list (a slower representation for all programs), so it stays.
   Loops over ranges are not limited (they count).
 - Unicode data comes from the Go toolchain that ran tools/gen_unicode.go
-  (lib/unicode_tables.rey, Unicode 15.0 from Go 1.24); a starlark-go built
+  (lib/unicode_tables.ray, Unicode 15.0 from Go 1.24); a starlark-go built
   with a Go of another Unicode version may classify new characters
   differently. Regenerate with `go run tools/gen_unicode.go >
-  lib/unicode_tables.rey`.
+  lib/unicode_tables.ray`.
 - Small message differences that remain in rare paths, e.g. sorted() with
   a positional None key (starlark-go: "for parameter key: got NoneType,
   want callable"), unhashable values inside dict()/set() arguments
@@ -1680,10 +1680,10 @@ name `math` don't contain any of it.
        ~15 KB); differential test vs starlark-go (69 lines) + error goldens.
 3. [x] Lexer, parser, codegen; 10 differential programs (5 expected to fail)
        vs starlark-go; 18 compile-error tests; compiled front end parses all
-       44 project .rey files identically to the interpreted one.
+       44 project .ray files identically to the interpreted one.
 3.5 [x] Functions as values: closures with cells, lambdas, nested defs,
        dynamic calls, *args/**kwargs at call sites and in params. Tests:
-       closures.rey, funcvalues.rey, 4 err_* programs, 3 compile errors.
+       closures.ray, funcvalues.ray, 4 err_* programs, 3 compile errors.
 4. [x] Self-host: % formatting, load(), freezing, sorted/all/any, builtins
        as values; the compiler compiles its own ~5k lines.
 5. [x] Fixpoint: stage1 == stage2 == stage3, byte-identical; self-compiled
@@ -1694,9 +1694,9 @@ name `math` don't contain any of it.
 
 7. [x] Prelude: ~45 builtins/methods written in Starlark on top of six
        primitives; outputs and tracebacks identical to starlark-go
-       (tests/compile/prelude.rey + 51 error programs).
+       (tests/compile/prelude.ray + 51 error programs).
 
-8. [x] set: generated core + prelude methods; tests/compile/sets.rey and
+8. [x] set: generated core + prelude methods; tests/compile/sets.ray and
        25 error programs match starlark-go (incl. frozen sets).
 
 9. [x] REPL (replay-based) on the self-compiled compiler; host code split
@@ -1704,24 +1704,24 @@ name `math` don't contain any of it.
 
 10. [x] Methods and builtins as values, getattr, struct, bytes, hash(),
        print(sep=), cycle-safe repr; tests/compile/{values,structs,bytes,
-       hash,cycles}.rey + 63 error programs (tests/errors/value_*.rey)
+       hash,cycles}.ray + 63 error programs (tests/errors/value_*.ray)
        match starlark-go.
 11. [x] Lazy range and string/bytes element sequences, as starlark-go;
-       tests/compile/{lazy,unpack_lazy}.rey + 41 error programs.
-12. [x] Floats; tests/compile/{floats,floats2}.rey + 43 error programs.
-13. [x] Unbounded ints; tests/compile/{bigint,bigint2}.rey (incl. divmod
+       tests/compile/{lazy,unpack_lazy}.ray + 41 error programs.
+12. [x] Floats; tests/compile/{floats,floats2}.ray + 43 error programs.
+13. [x] Unbounded ints; tests/compile/{bigint,bigint2}.ray (incl. divmod
        identities over mixed big/small/negative operands) + 26 error programs.
 14. [x] Ranges of any length in loops; arrays up to V8's limit (lists grow
        to 2^27 - 4 elements instead of trapping at 2^26); 64-bit range
-       len/indexing; tests/compile/bigrange.rey + 6 error programs.
+       len/indexing; tests/compile/bigrange.ray + 6 error programs.
 15. [x] Mutation during iteration is an error, as in starlark-go; lists
-       are iterated without copying; tests/compile/iteration.rey + 31
+       are iterated without copying; tests/compile/iteration.ray + 31
        error programs.
 16. [x] The remaining deviations: comparison depth, Go rounding of %e/%f,
        arguments checked at run time for every call, full builtin
        signatures (int base, dict, enumerate start, fail sep, ...), Unicode
        repr and case/classes from Go's tables. tests/compile/{unicode,
-       builtins_sig,fmtties,intdiv,compare_depth,startswith_bounds}.rey +
+       builtins_sig,fmtties,intdiv,compare_depth,startswith_bounds}.ray +
        ~90 error programs.
 
 17. [x] starlark-go's own test files run against raisin
@@ -1734,8 +1734,8 @@ name `math` don't contain any of it.
        tests/extensions/); the first: dir() with no arguments, as Python.
 20. [x] The proto module (starlark-go's lib/proto) on generic library
        objects; descriptor sets embedded at compile time; wire and text
-       formats; tests/compile/proto_{basic,wire}.rey, 166 error programs,
-       upstream proto.rey.
+       formats; tests/compile/proto_{basic,wire}.ray, 166 error programs,
+       upstream proto.ray.
 
 21. [x] starlark-go's default dialect: `--globalreassign` (reassignment,
        while, top-level control) and `--recursion` (checked statically),
@@ -1745,13 +1745,13 @@ name `math` don't contain any of it.
 
 22. [x] The time module (starlark-go's lib/time) in Starlark, on library
        objects with arithmetic and order; Go's layouts ported; zones from
-       the host (TZif files, else Intl); tests/compile/time_basic.rey, 92
-       error programs, upstream time.rey.
+       the host (TZif files, else Intl); tests/compile/time_basic.ray, 92
+       error programs, upstream time.ray.
 
 23. [x] The math module (starlark-go's lib/math) in Starlark: Go's
        portable math functions ported, bit for bit; two primitives (a
-       float's bits); tests/compile/math_basic.rey, 26 error programs,
-       upstream math.rey.
+       float's bits); tests/compile/math_basic.ray, 26 error programs,
+       upstream math.ray.
 
 Possible next steps: performance (unboxed int fast
 paths in codegen, static calls to nested defs, avoiding rt_iter snapshots);

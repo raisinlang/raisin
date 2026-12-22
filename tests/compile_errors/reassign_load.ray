@@ -1,0 +1,3 @@
+# error: 3:1: cannot reassign local helper declared at tests/compile_errors/reassign_load.ray:2:38
+load("../compile/modules/util.ray", "helper")
+helper = 1

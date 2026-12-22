@@ -3,6 +3,6 @@ out/
 scratch/
 .raisin-repl-*
 __wasmcache__/
-*.serve.rey
-*.reyt
+*.serve.ray
+*.ray_it
 *.journal.secret

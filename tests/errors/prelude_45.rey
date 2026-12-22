@@ -1,2 +1,0 @@
-load("modules/frozen.rey", "L", "D")
-L.insert(0, 1)

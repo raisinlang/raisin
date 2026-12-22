@@ -33,14 +33,14 @@ at the top of the checkout:
     (cd host && go build -o ../bin/raisinhost .)         # build the compiler
  
     node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
-    node host/run.mjs examples/hello.rey                 # run a program
-    node host/typecheck.mjs examples/hello.rey           # check its types (writes examples/hello.reyt)
-    printf 'qty: 3\n' | node host/run.mjs --changes examples/total.rey   # a reactive program: what each line changes
+    node host/run.mjs examples/hello.ray                 # run a program
+    node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
+    printf 'qty: 3\n' | node host/run.mjs --changes examples/total.ray   # a reactive program: what each line changes
 
     (cd host && go build -o ../bin/raisinserve ./serve)  # build the web platform
-    bin/raisinserve examples/order/order.rey             # a reactive program as a web site: http://localhost:8080/
+    bin/raisinserve examples/order/order.ray             # a reactive program as a web site: http://localhost:8080/
     bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
-        --grpc=localhost:50061 examples/grpc/prices.rey  # ... or a gRPC client and server
+        --grpc=localhost:50061 examples/grpc/prices.ray  # ... or a gRPC client and server
 
     ./test.sh                                            # build and test everything
 

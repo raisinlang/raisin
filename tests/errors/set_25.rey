@@ -1,3 +1,0 @@
-load("modules/frozen_set.rey", "S")
-print(S | set([9]))
-S.update([4])

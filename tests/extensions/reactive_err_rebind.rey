@@ -1,3 +1,0 @@
-# error: reactive_err_rebind.rey:3:1: cannot assign to reactive variable x (only standard input changes it: x : value)
-x : 1
-x = 2

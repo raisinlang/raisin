@@ -1,25 +1,25 @@
-tests/types/err_contagious_any.rey:11:1: error: assignment to 'limit': expected int, got Any | None: the value may be None (it is Any: nothing is known about it, None included)
+tests/types/err_contagious_any.ray:11:1: error: assignment to 'limit': expected int, got Any | None: the value may be None (it is Any: nothing is known about it, None included)
    11 | limit = setting("width")
       | ^
-tests/types/err_contagious_any.reytx:1:8: note: int is expected because of this (declared here)
+tests/types/err_contagious_any.ray_t:1:8: note: int is expected because of this (declared here)
     1 | limit: int
       |        ^
-tests/types/err_contagious_any.rey:7:5: note: Any | None comes from here (definition of setting)
+tests/types/err_contagious_any.ray:7:5: note: Any | None comes from here (definition of setting)
     7 | def setting(name):
       |     ^
-tests/types/err_contagious_any.rey:14:20: error: dict value: expected Any, got Any | None: the value may be None (it is Any: nothing is known about it, None included)
+tests/types/err_contagious_any.ray:14:20: error: dict value: expected Any, got Any | None: the value may be None (it is Any: nothing is known about it, None included)
    14 | items = {"b": items.get("a")}
       |                    ^
-tests/types/err_contagious_any.rey:18:1: error: assignment to 'names': expected list[Any], got list[str | None]: an element may be None
+tests/types/err_contagious_any.ray:18:1: error: assignment to 'names': expected list[Any], got list[str | None]: an element may be None
    18 | names = [d.get(1) for d in [{1: "b"}]]
       | ^
-tests/types/err_contagious_any.reytx:4:8: note: list[Any] is expected because of this (declared here)
+tests/types/err_contagious_any.ray_t:4:8: note: list[Any] is expected because of this (declared here)
     4 | names: list
       |        ^
-tests/types/err_contagious_any.rey:19:1: error: assignment to 'getter': expected () -> int, got () -> Any | None: its result or a parameter may be None
+tests/types/err_contagious_any.ray:19:1: error: assignment to 'getter': expected () -> int, got () -> Any | None: its result or a parameter may be None
    19 | getter = lambda: setting("width")      # its result may be None
       | ^
-tests/types/err_contagious_any.reytx:5:9: note: () -> int is expected because of this (declared here)
+tests/types/err_contagious_any.ray_t:5:9: note: () -> int is expected because of this (declared here)
     5 | getter: () -> int
       |         ^
-4 type errors in tests/types/err_contagious_any.rey
+4 type errors in tests/types/err_contagious_any.ray

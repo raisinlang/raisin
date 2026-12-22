@@ -1,2 +1,0 @@
-load("modules/proto_mod.rey", "R")
-R.i32s.append(1)

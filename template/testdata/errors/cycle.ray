@@ -1,0 +1,3 @@
+# error: a.html includes itself
+load("../../template.ray", "render_string")
+render_string("$include a.html\n", {}, {"a.html": "$include b.html", "b.html": "$include a.html", "bad.html": "x\n$nope"})

@@ -1,2 +1,0 @@
-load("modules/proto_mod.rey", "M")
-proto.set_field(M, proto.file("p3.proto").Scalars.i32, 1)

@@ -1,0 +1,7 @@
+# Types inferred from redefine.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in redefine.ray_t instead.
+
+order: list[struct[id: int, qty: int, note: str]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+request: list[struct[qty: int, **Any]]
+request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]

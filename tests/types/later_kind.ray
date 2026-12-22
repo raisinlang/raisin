@@ -1,0 +1,36 @@
+# A parameter whose kind is tested against a kind that only a call further
+# down makes (pulse) is a node of the family all the same, so a typo in an
+# entry of that kind is found where it is: its def is checked before that
+# call, and the module's calls of node() tell the kinds first (infer.ray's
+# _register_kinds), both node("pulse", ...) and a def that passes its kind
+# on (signal). (Not a node, s would be a dict, as its .get says, and the
+# typo an entry that the call of total() fails to find.)
+load("modules/signals.ray", "node", "tone")
+
+def width(s):
+    if s["kind"] == "pulse":
+        return s["widht"]
+    if s["kind"] == "blip":
+        return 1
+    if s.get("muted", False):
+        return 0
+    return 1
+
+def total(signals):
+    n = 0
+    for s in signals:
+        n += width(s)
+    return n
+
+def signal(kind, level):
+    return node(kind, level)
+
+def pulse(level, width):
+    n = node("pulse", level)
+    n["width"] = width
+    return n
+
+def blip(level):
+    return signal("blip", level)
+
+print(total([tone(1, 440), pulse(2, 3), blip(4)]))

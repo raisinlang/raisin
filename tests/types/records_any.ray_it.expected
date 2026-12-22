@@ -1,0 +1,20 @@
+# Types inferred from records_any.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in records_any.ray_t instead.
+
+def error_at[T, **R, U](tok: dict[line: T, **R], msg: str) -> U
+def node(kind: str, tok: dict[str, Any]) -> dict[str, Any]
+def parse(toks: list[dict[str, Any]]) -> list[dict[str, Any]]:
+    out: list[dict[str, Any]]
+    t: dict[str, Any]
+    n: dict[str, Any]
+def first(toks: list[dict[str, Any]]) -> dict[str, Any]:
+    t: dict[str, Any]
+def emit[T, U](code: list[Any], x: T, wide: U) -> None
+def walk(e: dict[str, Any], out: list[tuple[int, Any]]) -> None:
+    i: int
+    part: Any
+state: dict[str, Any]
+toks: list[dict[str, Any]]
+tree: list[dict[str, Any]]
+start: dict[str, Any]
+code: list[Any]

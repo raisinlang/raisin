@@ -1,0 +1,21 @@
+# Types inferred from fallible.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in fallible.ray_t instead.
+
+def ratio[T: GetItem[U, float], U](d: T, k: U) -> float | None
+def scaled[T: GetItem[U, float], U](d: T, k: U) -> float | None
+def safe[T: GetItem[U, float], U](d: T, k: U) -> float
+def half(n: float) -> float
+def sign[T: GetItem[U, tuple[V, W]], U, V, W](xs: T, i: U) -> V | None:
+    a: V
+    b: W
+def counter() -> () -> int | None:
+    state: dict[str, int]
+    def inc() -> int | None
+def first[T: GetItem[int, U], U](xs: T) -> U | None
+def parse[T: NotNone](s: T) -> int | None
+def names[T: Iterable[dict[str, U]], U](rows: T) -> list[U | None]:
+    out: list[U | None]
+    r: dict[str, U]
+def depth[T: NotNone & Sliceable[T]](t: T) -> int | None
+tick: int
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]

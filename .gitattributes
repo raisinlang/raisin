@@ -1,2 +1,2 @@
-*.rey linguist-language=Starlark
-*.reyt linguist-language=Starlark
+*.ray linguist-language=Starlark
+*.ray_it linguist-language=Starlark

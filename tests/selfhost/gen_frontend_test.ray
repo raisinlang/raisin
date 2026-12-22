@@ -1,0 +1,17 @@
+# Run by raisinhost: builds a single-file program = lexer + parser + driver,
+# with load() lines removed (the compiler does not support load yet).
+#
+#   bin/raisinhost --recursion tests/selfhost/gen_frontend_test.ray out/frontend.ray
+
+def strip_loads(src):
+    out = []
+    for line in src.split("\n"):
+        if not line.startswith("load("):
+            out.append(line)
+    return "\n".join(out)
+
+write_file(argv[0], "\n".join([
+    strip_loads(read_file("compiler/lexer.ray")),
+    strip_loads(read_file("compiler/parser.ray")),
+    read_file("tests/selfhost/frontend_driver.ray"),
+]))

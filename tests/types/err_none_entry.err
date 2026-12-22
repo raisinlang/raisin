@@ -1,4 +1,4 @@
-tests/types/err_none_entry.rey:25:27: error: entry 'size' of a node is read before its kind is known: test x["kind"] first (only "kind" are entries every node has)
+tests/types/err_none_entry.ray:25:27: error: entry 'size' of a node is read before its kind is known: test x["kind"] first (only "kind" are entries every node has)
    25 |         return n["parent"]["size"]
       |                           ^
-1 type error in tests/types/err_none_entry.rey
+1 type error in tests/types/err_none_entry.ray

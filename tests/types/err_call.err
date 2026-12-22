@@ -1,52 +1,52 @@
-tests/types/err_call.rey:9:1: error: greet() is missing argument 'name'
+tests/types/err_call.ray:9:1: error: greet() is missing argument 'name'
     9 | greet()
       | ^
-tests/types/err_call.rey:3:5: note: greet() is defined here
+tests/types/err_call.ray:3:5: note: greet() is defined here
     3 | def greet(name, punctuation = "!"):
       |     ^
-tests/types/err_call.rey:10:17: error: greet() takes at most 2 positional arguments, but 3 are given
+tests/types/err_call.ray:10:17: error: greet() takes at most 2 positional arguments, but 3 are given
    10 | greet("a", "b", "c")
       |                 ^
-tests/types/err_call.rey:3:5: note: greet() is defined here
+tests/types/err_call.ray:3:5: note: greet() is defined here
     3 | def greet(name, punctuation = "!"):
       |     ^
-tests/types/err_call.rey:11:26: error: greet() has no parameter 'punktuation' (did you mean 'punctuation'?)
+tests/types/err_call.ray:11:26: error: greet() has no parameter 'punktuation' (did you mean 'punctuation'?)
    11 | greet("a", punktuation = "?")
       |                          ^
-tests/types/err_call.rey:3:5: note: greet() is defined here
+tests/types/err_call.ray:3:5: note: greet() is defined here
     3 | def greet(name, punctuation = "!"):
       |     ^
-tests/types/err_call.rey:12:19: error: argument 'name' of greet() is given twice
+tests/types/err_call.ray:12:19: error: argument 'name' of greet() is given twice
    12 | greet("a", name = "b")
       |                   ^
-tests/types/err_call.rey:13:1: error: point() is missing argument 'label'
+tests/types/err_call.ray:13:1: error: point() is missing argument 'label'
    13 | point(1, 2)
       | ^
-tests/types/err_call.rey:6:5: note: point() is defined here
+tests/types/err_call.ray:6:5: note: point() is defined here
     6 | def point(x, y, *, label):
       |     ^
-tests/types/err_call.rey:14:13: error: point() takes at most 2 positional arguments, but 3 are given
+tests/types/err_call.ray:14:13: error: point() takes at most 2 positional arguments, but 3 are given
    14 | point(1, 2, 3, label = "p")
       |             ^
-tests/types/err_call.rey:6:5: note: point() is defined here
+tests/types/err_call.ray:6:5: note: point() is defined here
     6 | def point(x, y, *, label):
       |     ^
-tests/types/err_call.rey:15:1: error: cannot call this: it is str, not a function
+tests/types/err_call.ray:15:1: error: cannot call this: it is str, not a function
    15 | "text"()
       | ^
-tests/types/err_call.rey:17:1: error: cannot call n(): it is int, not a function
+tests/types/err_call.ray:17:1: error: cannot call n(): it is int, not a function
    17 | n(1)
       | ^
-tests/types/err_call.rey:18:6: error: str has no method 'uper' (did you mean 'upper'?)
+tests/types/err_call.ray:18:6: error: str has no method 'uper' (did you mean 'upper'?)
    18 | "abc".uper()
       |      ^
-tests/types/err_call.rey:19:4: error: list[int] has no method 'push'
+tests/types/err_call.ray:19:4: error: list[int] has no method 'push'
    19 | [1].push(2)
       |    ^
-tests/types/err_call.rey:20:3: error: .get() is missing argument 'key'
+tests/types/err_call.ray:20:3: error: .get() is missing argument 'key'
    20 | {}.get()
       |   ^
-tests/types/err_call.rey:21:21: error: print() has no parameter 'septum'
+tests/types/err_call.ray:21:21: error: print() has no parameter 'septum'
    21 | print("x", septum = "")
       |                     ^
-12 type errors in tests/types/err_call.rey
+12 type errors in tests/types/err_call.ray

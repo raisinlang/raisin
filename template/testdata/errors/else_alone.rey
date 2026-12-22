@@ -1,3 +1,0 @@
-# error: needs an $if attribute
-load("../../template.rey", "render_string")
-render_string("<div $else=\"a.html\"/>", {}, {"a.html": "$include b.html", "b.html": "$include a.html", "bad.html": "x\n$nope"})

@@ -1,13 +1,13 @@
-tests/types/err_contagious_defs.rey:16:19: error: argument 'xs' of size(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
+tests/types/err_contagious_defs.ray:16:19: error: argument 'xs' of size(): the value may be None (it is _ | None): give a value that isn't None (x ?? default)
    16 | count = size(lists.get("b"))
       |                   ^
-tests/types/err_contagious_defs.rey:7:14: note: required here (for loop over it)
+tests/types/err_contagious_defs.ray:7:14: note: required here (for loop over it)
     7 |     for _ in xs:
       |              ^
-tests/types/err_contagious_defs.rey:17:19: error: argument 's' of shout(): expected str, got str | None: the value may be None
+tests/types/err_contagious_defs.ray:17:19: error: argument 's' of shout(): expected str, got str | None: the value may be None
    17 | loud = shout(names.get(2))
       |                   ^
-tests/types/err_contagious_defs.rey:12:13: note: str is expected because of this (.upper is used here)
+tests/types/err_contagious_defs.ray:12:13: note: str is expected because of this (.upper is used here)
    12 |     return s.upper() + "!"
       |             ^
-2 type errors in tests/types/err_contagious_defs.rey
+2 type errors in tests/types/err_contagious_defs.ray

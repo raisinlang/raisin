@@ -1,0 +1,36 @@
+# Explicit Nones: a reactive variable may hold one, on startup and after.
+# Any other None (unhandled) makes an update fail (here: undone, reported
+# on stderr) or startup (reactive_startup_fail.ray). Explicit are:
+#   - a literal None written in the definition itself (view, note);
+#   - a None the definition allows with `?? None` (price);
+#   - in a lone variable (or a field of its block), a None from a
+#     relation with no member (filled, summary.qty);
+#   - a trigger's that hasn't fired (doubled).
+# A None that reaches the definition another way isn't: one read from a
+# global (copy), or returned by a function (gone).
+# Input: reactive_explicit.in; stderr: reactive_explicit.err.
+# option:changes
+NOTHING = None
+PRICES = {"apple": 3}
+
+def nothing():
+    return None
+
+closed : True
+view : None if closed else "open"
+item : "kiwi"
+price : PRICES.get(item) ?? None
+a fill:
+    qty: 0
+filled : fill.qty
+summary:
+    note: None
+    qty: fill.qty
+click : 0
+doubled on click: click * 2
+shown1 : ("values:", view, price, filled, summary, doubled)
+
+copy : NOTHING if not closed else 1
+ended : False
+gone : nothing() if ended else 1
+shown2 : ("copy", copy, "gone", gone)

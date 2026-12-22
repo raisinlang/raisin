@@ -99,8 +99,8 @@ Raisin's own tools, the compiler and the type checker
 (henceforth together referred to as just "the compiler")
 are Starlark that starlark-go also runs. They are compiled with `--starlarkcompat`.
 
-Source files use the extension `.rey`. The type checker writes what it
-inferred to `.reyt` files and reads type declarations from `.reytx` files
+Source files use the extension `.ray`. The type checker writes what it
+inferred to `.ray_it` files and reads type declarations from `.ray_t` files
 (see [Static types](#static-types)).
 
 ## Lexical elements
@@ -1028,7 +1028,7 @@ Unless the program is checked with `--starlarkcompat`:
   parameter gets the bound `NotNone`, checked at each call. Where it
   tests a comparison of such values, they get the bound `NoneFree`: no
   None anywhere in them, since a None inside would make the comparison
-  None (see "Comparisons look inside"). A `.reytx`
+  None (see "Comparisons look inside"). A `.ray_t`
   annotation must declare it where the `def` needs it.
 - A reactive variable, and each field of its struct block, has no None
   in its type, unless its definition ends in `?? None` or is `None`.
@@ -1051,9 +1051,9 @@ collections of its own.
 **Precedence.** The checker enforces the
 [operator precedence rules](#operator-precedence).
 
-**Declarations.** A `.reytx` file next to `prog.rey` may declare types.
+**Declarations.** A `.ray_t` file next to `prog.ray` may declare types.
 The program is then checked against them. The checker's output, written
-to `prog.reyt`, is in the same language, and can be used as a `.reytx`
+to `prog.ray_it`, is in the same language, and can be used as a `.ray_t`
 file. The syntax follows Python stub files (PEP 484, with PEP 695 type
 parameters):
 

@@ -14,7 +14,7 @@
 //              raisin's dialect for the options the chunk names, and
 //              raisin's predeclared names, i.e. what raisin should do.
 //   raisin   compiled and run by `node host/run.mjs --test --starlarkcompat $RUNFLAGS`
-//              (syntax/testdata chunks: parsed by tests/upstream/parse_only.rey)
+//              (syntax/testdata chunks: parsed by tests/upstream/parse_only.ray)
 //
 // Verdict per chunk:
 //   pass       raisin meets every expectation (assertions and ### errors)
@@ -311,7 +311,7 @@ async function runChunk(job) {
 
   let sw;
   if (file.mode === "parse") {
-    sw = await run(join(ROOT, "bin/raisinhost"), ["--recursion", "tests/upstream/parse_only.rey", join(dir, name)], ROOT);
+    sw = await run(join(ROOT, "bin/raisinhost"), ["--recursion", "tests/upstream/parse_only.ray", join(dir, name)], ROOT);
   } else {
     let src = join(dir, name);
     if (file.unload) {

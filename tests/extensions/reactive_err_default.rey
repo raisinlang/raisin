@@ -1,4 +1,0 @@
-# error: reactive_err_default.rey:3:11: reactive variable x can only be read in a reactive definition
-x : 1
-def f(a = x):
-    return a

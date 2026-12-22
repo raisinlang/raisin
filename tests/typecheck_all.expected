@@ -1,1222 +1,1222 @@
-examples/demo.rey: 1 type error
-examples/grpc/client.rey: ok
-examples/grpc/prices.rey: ok
-examples/grpc/shop.rey: ok
-examples/hello.rey: ok
-examples/order/order.rey: ok
-examples/payment/payment.rey: ok
-examples/spa/calendar.rey: ok
-examples/spa/spa.rey: ok
-examples/tasks/tasks.rey: ok
-examples/total.rey: ok
-template/template_test.rey: ok
-template/testdata/errors/cycle.rey: ok
-template/testdata/errors/else_alone.rey: ok
-template/testdata/errors/endif.rey: ok
-template/testdata/errors/include_path.rey: ok
-template/testdata/errors/include_tag.rey: ok
-template/testdata/errors/inline.rey: ok
-template/testdata/errors/logic.rey: ok
-template/testdata/errors/mismatch.rey: ok
-template/testdata/errors/missing.rey: ok
-template/testdata/errors/mixed.rey: ok
-template/testdata/errors/nested_error.rey: ok
-template/testdata/errors/noclose.rey: ok
-template/testdata/errors/noclose2.rey: ok
-template/testdata/errors/nomatch.rey: ok
-template/testdata/errors/none.rey: ok
-template/testdata/errors/notlist.rey: ok
-template/testdata/errors/unclosed.rey: ok
-template/testdata/errors/undefined.rey: ok
-tests/cast_test.rey: ok
-tests/compile/bigint.rey: ok
-tests/compile/bigint2.rey: 1 type error
-tests/compile/bigrange.rey: ok
-tests/compile/builtins_sig.rey: 2 type errors
-tests/compile/bytes.rey: ok
-tests/compile/closures.rey: ok
-tests/compile/compare_depth.rey: ok
-tests/compile/containers.rey: 8 type errors
-tests/compile/control.rey: 4 type errors
-tests/compile/cycles.rey: 2 type errors
-tests/compile/err_bad_kwarg.rey: 2 type errors
-tests/compile/err_call_nonfunc.rey: 1 type error
-tests/compile/err_closure_unbound.rey: ok
-tests/compile/err_fail.rey: ok
-tests/compile/err_format.rey: 1 type error
-tests/compile/err_format_many.rey: 1 type error
-tests/compile/err_frozen_default.rey: ok
-tests/compile/err_global.rey: ok
-tests/compile/err_global_before.rey: ok
-tests/compile/err_key.rey: ok
-tests/compile/err_load_before_use.rey: ok
-tests/compile/err_loads_frozen.rey: 1 type error
-tests/compile/err_missing_arg.rey: 1 type error
-tests/compile/err_type.rey: 1 type error
-tests/compile/err_unbound.rey: ok
-tests/compile/floats.rey: 6 type errors
-tests/compile/floats2.rey: ok
-tests/compile/fmtties.rey: ok
-tests/compile/formatting.rey: 3 type errors
-tests/compile/funcvalues.rey: 1 type error
-tests/compile/global_later.rey: ok
-tests/compile/hash.rey: ok
-tests/compile/hello.rey: ok
-tests/compile/intdiv.rey: ok
-tests/compile/ints.rey: 1 type error
-tests/compile/iteration.rey: 2 type errors
-tests/compile/lazy.rey: 2 type errors
-tests/compile/load_rebind.rey: 1 type error
-tests/compile/loads.rey: 1 type error
-tests/compile/math_basic.rey: 1 type error
-tests/compile/modules/mathlib.rey: ok
-tests/compile/modules/structmod.rey: ok
-tests/compile/modules/util.rey: ok
-tests/compile/prelude.rey: ok
-tests/compile/proto_basic.rey: 17 type errors
-tests/compile/proto_wire.rey: 6 type errors
-tests/compile/recursion_allowed.rey: ok
-tests/compile/redefine.rey: 10 type errors
-tests/compile/sets.rey: 2 type errors
-tests/compile/startswith_bounds.rey: ok
-tests/compile/strings.rey: 2 type errors
-tests/compile/structs.rey: 1 type error
-tests/compile/time_basic.rey: ok
-tests/compile/toplevel_order.rey: 7 type errors
-tests/compile/unicode.rey: ok
-tests/compile/unpack_lazy.rey: 1 type error
-tests/compile/values.rey: 6 type errors
-tests/compile_errors/bad_dedent.rey: tests/compile_errors/bad_dedent.rey:4:5: unindent does not match any outer indentation level
-tests/compile_errors/bad_target.rey: ok
-tests/compile_errors/big_int.rey: tests/compile_errors/big_int.rey:2:5: invalid int literal
-tests/compile_errors/break_outside.rey: ok
-tests/compile_errors/builtin_value.rey: 1 type error
-tests/compile_errors/chained_cmp.rey: tests/compile_errors/chained_cmp.rey:2:12: < does not associate with < (use parens)
-tests/compile_errors/cycle.rey: 1 type error
-tests/compile_errors/dup_param.rey: ok
-tests/compile_errors/early_global.rey: ok
-tests/compile_errors/eof_in_parens.rey: tests/compile_errors/eof_in_parens.rey:3:1: got end of file, want primary expression
-tests/compile_errors/float.rey: tests/compile_errors/float.rey:2:11: invalid float literal
-tests/compile_errors/lambda_undefined.rey: 1 type error
-tests/compile_errors/load_missing.rey: 1 type error
-tests/compile_errors/load_private.rey: ok
-tests/compile_errors/modules/cyc.rey: 2 type errors
-tests/compile_errors/nested_def.rey: ok
-tests/compile_errors/reassign_aug.rey: ok
-tests/compile_errors/reassign_def.rey: 1 type error
-tests/compile_errors/reassign_func.rey: 1 type error
-tests/compile_errors/reassign_global.rey: ok
-tests/compile_errors/reassign_load.rey: ok
-tests/compile_errors/reassign_load_twice.rey: ok
-tests/compile_errors/reassign_tuple.rey: ok
-tests/compile_errors/recursion_direct.rey: ok
-tests/compile_errors/recursion_mutual.rey: ok
-tests/compile_errors/recursion_nested.rey: ok
-tests/compile_errors/redefine_off.rey: ok
-tests/compile_errors/reserved.rey: tests/compile_errors/reserved.rey:2:1: got class, want primary expression
-tests/compile_errors/return_toplevel.rey: ok
-tests/compile_errors/toplevel_for.rey: ok
-tests/compile_errors/toplevel_if.rey: ok
-tests/compile_errors/undefined.rey: 1 type error
-tests/compile_errors/unterminated.rey: tests/compile_errors/unterminated.rey:2:5: unexpected newline in string
-tests/compile_errors/while_default.rey: ok
-tests/errors/aug.rey: 1 type error
-tests/errors/augidx.rey: 1 type error
-tests/errors/bigindex_01.rey: ok
-tests/errors/bigindex_02.rey: ok
-tests/errors/bigindex_03.rey: ok
-tests/errors/bigindex_04.rey: ok
-tests/errors/bigindex_05.rey: ok
-tests/errors/bigindex_06.rey: ok
-tests/errors/bigint_01.rey: ok
-tests/errors/bigint_02.rey: ok
-tests/errors/bigint_03.rey: ok
-tests/errors/bigint_04.rey: ok
-tests/errors/bigint_05.rey: ok
-tests/errors/bigint_06.rey: ok
-tests/errors/bigint_07.rey: ok
-tests/errors/bigint_08.rey: ok
-tests/errors/bigint_09.rey: ok
-tests/errors/bigint_10.rey: ok
-tests/errors/bigint_11.rey: ok
-tests/errors/bigint_12.rey: ok
-tests/errors/bigint_13.rey: ok
-tests/errors/bigint_14.rey: ok
-tests/errors/bigint_15.rey: ok
-tests/errors/bigint_16.rey: 1 type error
-tests/errors/bigint_17.rey: 1 type error
-tests/errors/bigint_20.rey: 1 type error
-tests/errors/bigint_21.rey: ok
-tests/errors/bigint_22.rey: 1 type error
-tests/errors/bigint_23.rey: ok
-tests/errors/bigint_24.rey: ok
-tests/errors/bigint_25.rey: ok
-tests/errors/bigint_26.rey: 1 type error
-tests/errors/bigint_27.rey: 1 type error
-tests/errors/bigint_28.rey: 1 type error
-tests/errors/call_01.rey: 1 type error
-tests/errors/call_02.rey: ok
-tests/errors/call_03.rey: 1 type error
-tests/errors/call_04.rey: 1 type error
-tests/errors/call_05.rey: 1 type error
-tests/errors/call_06.rey: 1 type error
-tests/errors/call_07.rey: ok
-tests/errors/call_08.rey: 1 type error
-tests/errors/call_09.rey: 1 type error
-tests/errors/call_10.rey: 1 type error
-tests/errors/call_11.rey: 1 type error
-tests/errors/call_12.rey: 1 type error
-tests/errors/call_13.rey: ok
-tests/errors/call_14.rey: 1 type error
-tests/errors/call_15.rey: 1 type error
-tests/errors/call_16.rey: ok
-tests/errors/call_17.rey: 1 type error
-tests/errors/call_18.rey: ok
-tests/errors/call_19.rey: 1 type error
-tests/errors/call_20.rey: 1 type error
-tests/errors/call_21.rey: 1 type error
-tests/errors/call_22.rey: ok
-tests/errors/call_23.rey: 1 type error
-tests/errors/call_24.rey: ok
-tests/errors/call_25.rey: ok
-tests/errors/call_26.rey: 1 type error
-tests/errors/call_27.rey: 1 type error
-tests/errors/call_28.rey: 1 type error
-tests/errors/call_29.rey: 1 type error
-tests/errors/call_30.rey: ok
-tests/errors/call_31.rey: 1 type error
-tests/errors/call_32.rey: 1 type error
-tests/errors/call_33.rey: 1 type error
-tests/errors/call_34.rey: 2 type errors
-tests/errors/call_35.rey: 1 type error
-tests/errors/call_36.rey: 1 type error
-tests/errors/call_37.rey: 2 type errors
-tests/errors/call_38.rey: 1 type error
-tests/errors/call_39.rey: 1 type error
-tests/errors/call_40.rey: 1 type error
-tests/errors/call_41.rey: 1 type error
-tests/errors/call_42.rey: 1 type error
-tests/errors/call_43.rey: 1 type error
-tests/errors/call_44.rey: 1 type error
-tests/errors/call_45.rey: 1 type error
-tests/errors/call_46.rey: ok
-tests/errors/call_47.rey: 1 type error
-tests/errors/call_48.rey: 1 type error
-tests/errors/call_49.rey: 1 type error
-tests/errors/call_50.rey: ok
-tests/errors/call_51.rey: 1 type error
-tests/errors/call_52.rey: 1 type error
-tests/errors/call_53.rey: 1 type error
-tests/errors/call_54.rey: 1 type error
-tests/errors/call_55.rey: 1 type error
-tests/errors/call_56.rey: 1 type error
-tests/errors/call_57.rey: 1 type error
-tests/errors/call_58.rey: 1 type error
-tests/errors/call_59.rey: 1 type error
-tests/errors/call_60.rey: 2 type errors
-tests/errors/call_61.rey: 1 type error
-tests/errors/call_62.rey: 1 type error
-tests/errors/call_63.rey: 1 type error
-tests/errors/call_64.rey: 1 type error
-tests/errors/call_65.rey: 1 type error
-tests/errors/call_66.rey: 1 type error
-tests/errors/call_67.rey: ok
-tests/errors/call_68.rey: ok
-tests/errors/call_69.rey: ok
-tests/errors/call_70.rey: ok
-tests/errors/call_71.rey: 1 type error
-tests/errors/call_72.rey: 1 type error
-tests/errors/call_73.rey: 1 type error
-tests/errors/call_74.rey: 1 type error
-tests/errors/call_75.rey: 1 type error
-tests/errors/call_76.rey: 1 type error
-tests/errors/call_77.rey: 1 type error
-tests/errors/call_78.rey: 1 type error
-tests/errors/call_80.rey: 1 type error
-tests/errors/call_81.rey: ok
-tests/errors/chr.rey: ok
-tests/errors/cmp.rey: 1 type error
-tests/errors/cmpdepth_01.rey: ok
-tests/errors/cmpdepth_02.rey: ok
-tests/errors/cmpdepth_03.rey: ok
-tests/errors/cmpdepth_04.rey: ok
-tests/errors/cmpdepth_05.rey: ok
-tests/errors/cmpdepth_06.rey: ok
-tests/errors/cmpdepth_07.rey: ok
-tests/errors/cmpdepth_08.rey: ok
-tests/errors/comp.rey: 1 type error
-tests/errors/compif.rey: 1 type error
-tests/errors/deep.rey: ok
-tests/errors/dictlit.rey: ok
-tests/errors/div.rey: ok
-tests/errors/float_01.rey: ok
-tests/errors/float_02.rey: ok
-tests/errors/float_03.rey: ok
-tests/errors/float_04.rey: ok
-tests/errors/float_05.rey: ok
-tests/errors/float_06.rey: ok
-tests/errors/float_07.rey: ok
-tests/errors/float_08.rey: 1 type error
-tests/errors/float_09.rey: ok
-tests/errors/float_10.rey: 1 type error
-tests/errors/float_11.rey: 1 type error
-tests/errors/float_12.rey: 1 type error
-tests/errors/float_13.rey: 1 type error
-tests/errors/float_14.rey: ok
-tests/errors/float_15.rey: 1 type error
-tests/errors/float_16.rey: 1 type error
-tests/errors/float_17.rey: ok
-tests/errors/float_18.rey: ok
-tests/errors/float_19.rey: 1 type error
-tests/errors/float_20.rey: 1 type error
-tests/errors/float_21.rey: 1 type error
-tests/errors/float_22.rey: 1 type error
-tests/errors/float_23.rey: 1 type error
-tests/errors/float_24.rey: 1 type error
-tests/errors/float_25.rey: 1 type error
-tests/errors/float_26.rey: 1 type error
-tests/errors/float_27.rey: 1 type error
-tests/errors/float_28.rey: 1 type error
-tests/errors/float_29.rey: 1 type error
-tests/errors/float_30.rey: 1 type error
-tests/errors/float_31.rey: 1 type error
-tests/errors/float_32.rey: 1 type error
-tests/errors/float_33.rey: 1 type error
-tests/errors/float_34.rey: 1 type error
-tests/errors/float_35.rey: 1 type error
-tests/errors/float_36.rey: 1 type error
-tests/errors/float_37.rey: 1 type error
-tests/errors/float_38.rey: ok
-tests/errors/float_39.rey: ok
-tests/errors/float_40.rey: ok
-tests/errors/float_41.rey: ok
-tests/errors/float_42.rey: 1 type error
-tests/errors/float_43.rey: 1 type error
-tests/errors/fmtconv_flag.rey: ok
-tests/errors/fmtconv_float_F.rey: 1 type error
-tests/errors/fmtconv_key.rey: 1 type error
-tests/errors/fmtconv_nonascii.rey: 1 type error
-tests/errors/fmtconv_precision.rey: ok
-tests/errors/fmtconv_unknown.rey: 1 type error
-tests/errors/fmtconv_width.rey: ok
-tests/errors/fmtd.rey: 1 type error
-tests/errors/fmtx.rey: 1 type error
-tests/errors/forloop.rey: 1 type error
-tests/errors/hash_01.rey: ok
-tests/errors/hash_02.rey: ok
-tests/errors/hash_03.rey: 1 type error
-tests/errors/hash_04.rey: ok
-tests/errors/hash_05.rey: 1 type error
-tests/errors/iadd_list_int.rey: 1 type error
-tests/errors/idx.rey: ok
-tests/errors/intpos.rey: 1 type error
-tests/errors/iter_01.rey: ok
-tests/errors/iter_02.rey: ok
-tests/errors/iter_03.rey: ok
-tests/errors/iter_04.rey: ok
-tests/errors/iter_05.rey: ok
-tests/errors/iter_06.rey: ok
-tests/errors/iter_07.rey: ok
-tests/errors/iter_08.rey: ok
-tests/errors/iter_09.rey: ok
-tests/errors/iter_10.rey: ok
-tests/errors/iter_11.rey: ok
-tests/errors/iter_12.rey: ok
-tests/errors/iter_13.rey: ok
-tests/errors/iter_14.rey: ok
-tests/errors/iter_15.rey: ok
-tests/errors/iter_16.rey: ok
-tests/errors/iter_17.rey: ok
-tests/errors/iter_18.rey: ok
-tests/errors/iter_19.rey: ok
-tests/errors/iter_20.rey: ok
-tests/errors/iter_21.rey: ok
-tests/errors/iter_22.rey: ok
-tests/errors/iter_23.rey: ok
-tests/errors/iter_24.rey: ok
-tests/errors/iter_25.rey: ok
-tests/errors/iter_26.rey: ok
-tests/errors/iter_27.rey: ok
-tests/errors/iter_28.rey: ok
-tests/errors/iter_29.rey: ok
-tests/errors/iter_30.rey: ok
-tests/errors/iter_31.rey: ok
-tests/errors/join.rey: 1 type error
-tests/errors/key.rey: ok
-tests/errors/kwonly.rey: 1 type error
-tests/errors/lam.rey: 1 type error
-tests/errors/lazy_01.rey: ok
-tests/errors/lazy_02.rey: 1 type error
-tests/errors/lazy_03.rey: 1 type error
-tests/errors/lazy_04.rey: ok
-tests/errors/lazy_05.rey: ok
-tests/errors/lazy_06.rey: 1 type error
-tests/errors/lazy_07.rey: 1 type error
-tests/errors/lazy_08.rey: 1 type error
-tests/errors/lazy_09.rey: 1 type error
-tests/errors/lazy_10.rey: ok
-tests/errors/lazy_11.rey: ok
-tests/errors/lazy_12.rey: 1 type error
-tests/errors/lazy_13.rey: ok
-tests/errors/lazy_14.rey: 1 type error
-tests/errors/lazy_15.rey: 1 type error
-tests/errors/lazy_16.rey: 1 type error
-tests/errors/lazy_17.rey: 1 type error
-tests/errors/lazy_18.rey: ok
-tests/errors/lazy_19.rey: ok
-tests/errors/lazy_20.rey: ok
-tests/errors/lazy_21.rey: ok
-tests/errors/lazy_22.rey: ok
-tests/errors/lazy_23.rey: ok
-tests/errors/lazy_24.rey: ok
-tests/errors/lazy_25.rey: ok
-tests/errors/lazy_26.rey: ok
-tests/errors/lazy_27.rey: ok
-tests/errors/lazy_28.rey: ok
-tests/errors/lazy_29.rey: ok
-tests/errors/lazy_30.rey: ok
-tests/errors/lazy_31.rey: 1 type error
-tests/errors/lazy_32.rey: 1 type error
-tests/errors/lazy_33.rey: 1 type error
-tests/errors/lazy_34.rey: ok
-tests/errors/lazy_41.rey: ok
-tests/errors/lazy_42.rey: ok
-tests/errors/lazy_43.rey: ok
-tests/errors/lazy_44.rey: ok
-tests/errors/lazy_45.rey: ok
-tests/errors/lazy_46.rey: ok
-tests/errors/lazy_47.rey: ok
-tests/errors/lenpos.rey: 1 type error
-tests/errors/math_add.rey: 1 type error
-tests/errors/math_arg_type.rey: 1 type error
-tests/errors/math_arg_type2.rey: 1 type error
-tests/errors/math_arity.rey: 1 type error
-tests/errors/math_arity_log.rey: 1 type error
-tests/errors/math_arity_log_many.rey: 1 type error
-tests/errors/math_arity_many.rey: 1 type error
-tests/errors/math_attr.rey: 1 type error
-tests/errors/math_attr_func.rey: 1 type error
-tests/errors/math_call_module.rey: 1 type error
-tests/errors/math_ceil_arity.rey: 1 type error
-tests/errors/math_ceil_inf.rey: ok
-tests/errors/math_floor_nan.rey: ok
-tests/errors/math_floor_type.rey: 1 type error
-tests/errors/math_in.rey: 1 type error
-tests/errors/math_index.rey: 1 type error
-tests/errors/math_iter.rey: 1 type error
-tests/errors/math_kwargs.rey: ok
-tests/errors/math_len.rey: 1 type error
-tests/errors/math_log_base1.rey: ok
-tests/errors/math_log_base1f.rey: ok
-tests/errors/math_lt.rey: 1 type error
-tests/errors/math_setattr.rey: 1 type error
-tests/errors/math_unhashable.rey: ok
-tests/errors/math_value_call.rey: 1 type error
-tests/errors/math_value_kwargs.rey: ok
-tests/errors/missing2.rey: 1 type error
-tests/errors/mod.rey: ok
-tests/errors/modules/frozen.rey: ok
-tests/errors/modules/frozen_set.rey: ok
-tests/errors/modules/proto_mod.rey: ok
-tests/errors/modules/structmod.rey: ok
-tests/errors/mul.rey: 1 type error
-tests/errors/multi.rey: 1 type error
-tests/errors/nested.rey: ok
-tests/errors/notin.rey: 1 type error
-tests/errors/ord.rey: ok
-tests/errors/pop.rey: ok
-tests/errors/popempty.rey: ok
-tests/errors/prelude_01.rey: ok
-tests/errors/prelude_02.rey: ok
-tests/errors/prelude_03.rey: 1 type error
-tests/errors/prelude_04.rey: 1 type error
-tests/errors/prelude_05.rey: 1 type error
-tests/errors/prelude_06.rey: 1 type error
-tests/errors/prelude_07.rey: 1 type error
-tests/errors/prelude_08.rey: ok
-tests/errors/prelude_09.rey: 1 type error
-tests/errors/prelude_10.rey: ok
-tests/errors/prelude_11.rey: ok
-tests/errors/prelude_12.rey: 1 type error
-tests/errors/prelude_13.rey: ok
-tests/errors/prelude_14.rey: ok
-tests/errors/prelude_15.rey: 1 type error
-tests/errors/prelude_16.rey: 1 type error
-tests/errors/prelude_17.rey: 1 type error
-tests/errors/prelude_18.rey: 1 type error
-tests/errors/prelude_19.rey: 1 type error
-tests/errors/prelude_20.rey: 1 type error
-tests/errors/prelude_21.rey: 1 type error
-tests/errors/prelude_22.rey: 1 type error
-tests/errors/prelude_23.rey: 1 type error
-tests/errors/prelude_24.rey: 1 type error
-tests/errors/prelude_25.rey: 1 type error
-tests/errors/prelude_26.rey: 1 type error
-tests/errors/prelude_27.rey: 1 type error
-tests/errors/prelude_28.rey: ok
-tests/errors/prelude_29.rey: ok
-tests/errors/prelude_30.rey: ok
-tests/errors/prelude_31.rey: 1 type error
-tests/errors/prelude_32.rey: 1 type error
-tests/errors/prelude_33.rey: 1 type error
-tests/errors/prelude_34.rey: ok
-tests/errors/prelude_37.rey: 1 type error
-tests/errors/prelude_38.rey: 1 type error
-tests/errors/prelude_39.rey: 1 type error
-tests/errors/prelude_40.rey: 1 type error
-tests/errors/prelude_41.rey: 1 type error
-tests/errors/prelude_42.rey: 1 type error
-tests/errors/prelude_43.rey: 1 type error
-tests/errors/prelude_45.rey: ok
-tests/errors/prelude_46.rey: ok
-tests/errors/prelude_47.rey: ok
-tests/errors/prelude_48.rey: ok
-tests/errors/prelude_49.rey: ok
-tests/errors/prelude_50.rey: ok
-tests/errors/prelude_attr.rey: 1 type error
-tests/errors/prelude_callback.rey: ok
-tests/errors/proto_01.rey: 1 type error
-tests/errors/proto_02.rey: 1 type error
-tests/errors/proto_03.rey: 1 type error
-tests/errors/proto_04.rey: 1 type error
-tests/errors/proto_05.rey: 1 type error
-tests/errors/proto_06.rey: 1 type error
-tests/errors/proto_07.rey: 2 type errors
-tests/errors/proto_08.rey: 1 type error
-tests/errors/proto_09.rey: 1 type error
-tests/errors/proto_10.rey: 1 type error
-tests/errors/proto_100.rey: 1 type error
-tests/errors/proto_101.rey: 1 type error
-tests/errors/proto_102.rey: ok
-tests/errors/proto_103.rey: ok
-tests/errors/proto_104.rey: ok
-tests/errors/proto_105.rey: ok
-tests/errors/proto_106.rey: ok
-tests/errors/proto_107.rey: ok
-tests/errors/proto_108.rey: ok
-tests/errors/proto_109.rey: ok
-tests/errors/proto_11.rey: 1 type error
-tests/errors/proto_110.rey: ok
-tests/errors/proto_111.rey: ok
-tests/errors/proto_112.rey: ok
-tests/errors/proto_113.rey: ok
-tests/errors/proto_114.rey: ok
-tests/errors/proto_115.rey: ok
-tests/errors/proto_116.rey: ok
-tests/errors/proto_117.rey: ok
-tests/errors/proto_118.rey: ok
-tests/errors/proto_119.rey: ok
-tests/errors/proto_12.rey: ok
-tests/errors/proto_120.rey: ok
-tests/errors/proto_121.rey: ok
-tests/errors/proto_122.rey: ok
-tests/errors/proto_123.rey: ok
-tests/errors/proto_124.rey: ok
-tests/errors/proto_125.rey: ok
-tests/errors/proto_126.rey: ok
-tests/errors/proto_127.rey: ok
-tests/errors/proto_128.rey: ok
-tests/errors/proto_129.rey: ok
-tests/errors/proto_13.rey: 1 type error
-tests/errors/proto_130.rey: ok
-tests/errors/proto_131.rey: ok
-tests/errors/proto_132.rey: ok
-tests/errors/proto_133.rey: ok
-tests/errors/proto_134.rey: ok
-tests/errors/proto_135.rey: ok
-tests/errors/proto_136.rey: ok
-tests/errors/proto_137.rey: ok
-tests/errors/proto_138.rey: ok
-tests/errors/proto_139.rey: ok
-tests/errors/proto_14.rey: 1 type error
-tests/errors/proto_140.rey: ok
-tests/errors/proto_141.rey: ok
-tests/errors/proto_142.rey: ok
-tests/errors/proto_143.rey: ok
-tests/errors/proto_144.rey: ok
-tests/errors/proto_145.rey: ok
-tests/errors/proto_146.rey: ok
-tests/errors/proto_147.rey: ok
-tests/errors/proto_148.rey: 1 type error
-tests/errors/proto_149.rey: 1 type error
-tests/errors/proto_15.rey: 1 type error
-tests/errors/proto_150.rey: ok
-tests/errors/proto_151.rey: ok
-tests/errors/proto_152.rey: 1 type error
-tests/errors/proto_153.rey: 2 type errors
-tests/errors/proto_154.rey: 2 type errors
-tests/errors/proto_155.rey: 1 type error
-tests/errors/proto_156.rey: 1 type error
-tests/errors/proto_157.rey: 1 type error
-tests/errors/proto_158.rey: 1 type error
-tests/errors/proto_159.rey: 1 type error
-tests/errors/proto_16.rey: 1 type error
-tests/errors/proto_160.rey: 1 type error
-tests/errors/proto_161.rey: 1 type error
-tests/errors/proto_162.rey: ok
-tests/errors/proto_163.rey: ok
-tests/errors/proto_164.rey: ok
-tests/errors/proto_165.rey: ok
-tests/errors/proto_166.rey: ok
-tests/errors/proto_17.rey: ok
-tests/errors/proto_18.rey: 1 type error
-tests/errors/proto_19.rey: 1 type error
-tests/errors/proto_20.rey: 1 type error
-tests/errors/proto_21.rey: 1 type error
-tests/errors/proto_22.rey: 1 type error
-tests/errors/proto_23.rey: 1 type error
-tests/errors/proto_24.rey: 1 type error
-tests/errors/proto_25.rey: 1 type error
-tests/errors/proto_26.rey: 1 type error
-tests/errors/proto_27.rey: 1 type error
-tests/errors/proto_28.rey: 1 type error
-tests/errors/proto_29.rey: 1 type error
-tests/errors/proto_30.rey: 1 type error
-tests/errors/proto_31.rey: 1 type error
-tests/errors/proto_32.rey: 1 type error
-tests/errors/proto_33.rey: ok
-tests/errors/proto_34.rey: 1 type error
-tests/errors/proto_35.rey: 1 type error
-tests/errors/proto_36.rey: ok
-tests/errors/proto_37.rey: ok
-tests/errors/proto_38.rey: ok
-tests/errors/proto_39.rey: 1 type error
-tests/errors/proto_40.rey: 1 type error
-tests/errors/proto_41.rey: 1 type error
-tests/errors/proto_42.rey: 1 type error
-tests/errors/proto_43.rey: 1 type error
-tests/errors/proto_44.rey: ok
-tests/errors/proto_45.rey: ok
-tests/errors/proto_46.rey: 1 type error
-tests/errors/proto_47.rey: ok
-tests/errors/proto_48.rey: 1 type error
-tests/errors/proto_49.rey: 1 type error
-tests/errors/proto_50.rey: ok
-tests/errors/proto_51.rey: ok
-tests/errors/proto_52.rey: ok
-tests/errors/proto_53.rey: ok
-tests/errors/proto_54.rey: ok
-tests/errors/proto_55.rey: 1 type error
-tests/errors/proto_56.rey: 1 type error
-tests/errors/proto_57.rey: 1 type error
-tests/errors/proto_58.rey: 1 type error
-tests/errors/proto_59.rey: 1 type error
-tests/errors/proto_60.rey: 1 type error
-tests/errors/proto_61.rey: 1 type error
-tests/errors/proto_62.rey: 1 type error
-tests/errors/proto_63.rey: 1 type error
-tests/errors/proto_64.rey: ok
-tests/errors/proto_65.rey: ok
-tests/errors/proto_66.rey: 1 type error
-tests/errors/proto_67.rey: ok
-tests/errors/proto_68.rey: ok
-tests/errors/proto_69.rey: ok
-tests/errors/proto_70.rey: 1 type error
-tests/errors/proto_71.rey: ok
-tests/errors/proto_72.rey: ok
-tests/errors/proto_73.rey: ok
-tests/errors/proto_74.rey: ok
-tests/errors/proto_75.rey: ok
-tests/errors/proto_76.rey: 1 type error
-tests/errors/proto_77.rey: 1 type error
-tests/errors/proto_78.rey: 2 type errors
-tests/errors/proto_79.rey: 1 type error
-tests/errors/proto_80.rey: 1 type error
-tests/errors/proto_81.rey: 1 type error
-tests/errors/proto_82.rey: 1 type error
-tests/errors/proto_83.rey: 1 type error
-tests/errors/proto_84.rey: 1 type error
-tests/errors/proto_85.rey: 1 type error
-tests/errors/proto_86.rey: 1 type error
-tests/errors/proto_87.rey: ok
-tests/errors/proto_88.rey: 1 type error
-tests/errors/proto_89.rey: 1 type error
-tests/errors/proto_90.rey: 1 type error
-tests/errors/proto_91.rey: 1 type error
-tests/errors/proto_92.rey: 1 type error
-tests/errors/proto_93.rey: 1 type error
-tests/errors/proto_94.rey: 1 type error
-tests/errors/proto_95.rey: 1 type error
-tests/errors/proto_96.rey: 1 type error
-tests/errors/proto_97.rey: 1 type error
-tests/errors/proto_98.rey: 1 type error
-tests/errors/proto_99.rey: 1 type error
-tests/errors/redefine_call.rey: 1 type error
-tests/errors/set_01.rey: ok
-tests/errors/set_02.rey: 1 type error
-tests/errors/set_03.rey: 1 type error
-tests/errors/set_04.rey: ok
-tests/errors/set_05.rey: ok
-tests/errors/set_06.rey: ok
-tests/errors/set_07.rey: 1 type error
-tests/errors/set_08.rey: 1 type error
-tests/errors/set_09.rey: 1 type error
-tests/errors/set_10.rey: 1 type error
-tests/errors/set_11.rey: 1 type error
-tests/errors/set_12.rey: 1 type error
-tests/errors/set_13.rey: 1 type error
-tests/errors/set_14.rey: 1 type error
-tests/errors/set_15.rey: ok
-tests/errors/set_16.rey: 1 type error
-tests/errors/set_17.rey: ok
-tests/errors/set_18.rey: 1 type error
-tests/errors/set_19.rey: 1 type error
-tests/errors/set_20.rey: ok
-tests/errors/set_21.rey: ok
-tests/errors/set_22.rey: ok
-tests/errors/set_23.rey: ok
-tests/errors/set_24.rey: ok
-tests/errors/set_25.rey: ok
-tests/errors/setidx.rey: ok
-tests/errors/shift.rey: ok
-tests/errors/sidx.rey: ok
-tests/errors/sorted_callback.rey: 1 type error
-tests/errors/sorted_key.rey: 1 type error
-tests/errors/sortpos.rey: 1 type error
-tests/errors/stack_overflow.rey: ok
-tests/errors/strfor.rey: 1 type error
-tests/errors/sw.rey: 1 type error
-tests/errors/tidx.rey: ok
-tests/errors/time_add_int.rey: ok
-tests/errors/time_attr_duration.rey: ok
-tests/errors/time_attr_method.rey: ok
-tests/errors/time_attr_module.rey: ok
-tests/errors/time_attr_time.rey: ok
-tests/errors/time_attr_time_hint.rey: ok
-tests/errors/time_call_attr.rey: ok
-tests/errors/time_call_duration.rey: ok
-tests/errors/time_call_module.rey: ok
-tests/errors/time_call_time.rey: ok
-tests/errors/time_div_big.rey: ok
-tests/errors/time_div_zero.rey: ok
-tests/errors/time_div_zero_duration.rey: ok
-tests/errors/time_div_zero_float.rey: ok
-tests/errors/time_duration_big.rey: ok
-tests/errors/time_duration_digits.rey: ok
-tests/errors/time_duration_empty.rey: ok
-tests/errors/time_duration_kw.rey: ok
-tests/errors/time_duration_missing.rey: ok
-tests/errors/time_duration_type.rey: ok
-tests/errors/time_duration_unit.rey: ok
-tests/errors/time_float.rey: ok
-tests/errors/time_floordiv_int.rey: ok
-tests/errors/time_floordiv_zero.rey: ok
-tests/errors/time_format_arg.rey: ok
-tests/errors/time_format_kw.rey: ok
-tests/errors/time_format_none.rey: ok
-tests/errors/time_ge.rey: ok
-tests/errors/time_getattr.rey: ok
-tests/errors/time_gt_str.rey: ok
-tests/errors/time_hash_module.rey: ok
-tests/errors/time_in.rey: ok
-tests/errors/time_in_location.rey: ok
-tests/errors/time_index.rey: ok
-tests/errors/time_int.rey: ok
-tests/errors/time_int_div.rey: ok
-tests/errors/time_iter.rey: ok
-tests/errors/time_iter_time.rey: ok
-tests/errors/time_len.rey: ok
-tests/errors/time_lt_int.rey: ok
-tests/errors/time_lt_list.rey: ok
-tests/errors/time_lt_time.rey: ok
-tests/errors/time_max.rey: ok
-tests/errors/time_mod.rey: ok
-tests/errors/time_mul_big.rey: ok
-tests/errors/time_mul_float.rey: ok
-tests/errors/time_neg.rey: ok
-tests/errors/time_parse.rey: ok
-tests/errors/time_parse_arg.rey: ok
-tests/errors/time_parse_day.rey: ok
-tests/errors/time_parse_extra.rey: ok
-tests/errors/time_parse_frac.rey: ok
-tests/errors/time_parse_hour.rey: ok
-tests/errors/time_parse_kw.rey: ok
-tests/errors/time_parse_kw2.rey: ok
-tests/errors/time_parse_kwtype.rey: ok
-tests/errors/time_parse_many.rey: ok
-tests/errors/time_parse_missing.rey: ok
-tests/errors/time_parse_month.rey: ok
-tests/errors/time_parse_offset.rey: ok
-tests/errors/time_parse_pm.rey: ok
-tests/errors/time_parse_quote.rey: ok
-tests/errors/time_parse_tz.rey: ok
-tests/errors/time_parse_yday_leap.rey: ok
-tests/errors/time_parse_yday_month.rey: ok
-tests/errors/time_parse_zone.rey: ok
-tests/errors/time_positional.rey: ok
-tests/errors/time_rfloordiv.rey: ok
-tests/errors/time_set_duration.rey: ok
-tests/errors/time_set_module.rey: ok
-tests/errors/time_set_time.rey: ok
-tests/errors/time_setindex.rey: ok
-tests/errors/time_sorted.rey: ok
-tests/errors/time_str_add.rey: ok
-tests/errors/time_sub_rint.rey: ok
-tests/errors/time_time_add.rey: ok
-tests/errors/time_time_big.rey: ok
-tests/errors/time_time_float.rey: ok
-tests/errors/time_time_kw.rey: ok
-tests/errors/time_time_kw2.rey: ok
-tests/errors/time_time_loc.rey: ok
-tests/errors/time_time_mul.rey: ok
-tests/errors/time_time_sub_int.rey: ok
-tests/errors/time_timestamp_big.rey: ok
-tests/errors/time_timestamp_kw.rey: ok
-tests/errors/time_timestamp_many.rey: ok
-tests/errors/time_timestamp_none.rey: ok
-tests/errors/time_timestamp_type.rey: ok
-tests/errors/time_valid_arg.rey: ok
-tests/errors/time_zone.rey: ok
-tests/errors/time_zone_dots.rey: ok
-tests/errors/time_zone_name.rey: ok
-tests/errors/toomany.rey: 1 type error
-tests/errors/toomany_call.rey: 2 type errors
-tests/errors/toomany_list.rey: 1 type error
-tests/errors/toomany_pass.rey: 1 type error
-tests/errors/unary.rey: 1 type error
-tests/errors/unhash.rey: ok
-tests/errors/unpack.rey: 1 type error
-tests/errors/unpack3.rey: 1 type error
-tests/errors/utf8_column.rey: 1 type error
-tests/errors/value_01.rey: 2 type errors
-tests/errors/value_02.rey: 1 type error
-tests/errors/value_03.rey: 2 type errors
-tests/errors/value_04.rey: ok
-tests/errors/value_05.rey: 1 type error
-tests/errors/value_06.rey: 1 type error
-tests/errors/value_07.rey: 1 type error
-tests/errors/value_08.rey: 1 type error
-tests/errors/value_09.rey: 1 type error
-tests/errors/value_10.rey: 1 type error
-tests/errors/value_11.rey: 1 type error
-tests/errors/value_12.rey: 1 type error
-tests/errors/value_13.rey: 1 type error
-tests/errors/value_14.rey: 1 type error
-tests/errors/value_15.rey: 1 type error
-tests/errors/value_16.rey: 1 type error
-tests/errors/value_17.rey: 1 type error
-tests/errors/value_18.rey: 1 type error
-tests/errors/value_19.rey: 1 type error
-tests/errors/value_20.rey: 1 type error
-tests/errors/value_21.rey: 1 type error
-tests/errors/value_22.rey: 1 type error
-tests/errors/value_23.rey: 1 type error
-tests/errors/value_24.rey: 1 type error
-tests/errors/value_25.rey: 1 type error
-tests/errors/value_26.rey: ok
-tests/errors/value_27.rey: 1 type error
-tests/errors/value_28.rey: 1 type error
-tests/errors/value_29.rey: ok
-tests/errors/value_30.rey: ok
-tests/errors/value_31.rey: 1 type error
-tests/errors/value_32.rey: 1 type error
-tests/errors/value_33.rey: ok
-tests/errors/value_34.rey: ok
-tests/errors/value_35.rey: ok
-tests/errors/value_36.rey: ok
-tests/errors/value_37.rey: ok
-tests/errors/value_38.rey: 1 type error
-tests/errors/value_39.rey: ok
-tests/errors/value_40.rey: ok
-tests/errors/value_41.rey: 1 type error
-tests/errors/value_42.rey: ok
-tests/errors/value_43.rey: 1 type error
-tests/errors/value_44.rey: ok
-tests/errors/value_45.rey: ok
-tests/errors/value_46.rey: ok
-tests/errors/value_47.rey: 1 type error
-tests/errors/value_48.rey: 1 type error
-tests/errors/value_49.rey: ok
-tests/errors/value_50.rey: 1 type error
-tests/errors/value_51.rey: 1 type error
-tests/errors/value_52.rey: 1 type error
-tests/errors/value_53.rey: 1 type error
-tests/errors/value_55.rey: ok
-tests/errors/value_56.rey: 1 type error
-tests/errors/value_57.rey: 1 type error
-tests/errors/value_58.rey: ok
-tests/errors/value_59.rey: 1 type error
-tests/errors/value_60.rey: 1 type error
-tests/errors/value_61.rey: 1 type error
-tests/errors/value_62.rey: 1 type error
-tests/errors/value_63.rey: ok
-tests/errors/via_module.rey: 1 type error
-tests/extensions/cast.rey: ok
-tests/extensions/cast_err.rey: ok
-tests/extensions/cast_starlarkcompat.rey: ok
-tests/extensions/coalesce.rey: 5 type errors
-tests/extensions/dir_reactive.rey: ok
-tests/extensions/dir_scope.rey: ok
-tests/extensions/modules/dir_mod.rey: ok
-tests/extensions/modules/none_mod.rey: ok
-tests/extensions/modules/reactive_bad_mod.rey: ok
-tests/extensions/modules/reactive_mod.rey: ok
-tests/extensions/noeffect_err.rey: ok
-tests/extensions/noeffect_err_top.rey: ok
-tests/extensions/noeffect_ok.rey: ok
-tests/extensions/noeffect_starlarkcompat.rey: 1 type error
-tests/extensions/none_basic.rey: 129 type errors
-tests/extensions/none_err_is_chain.rey: tests/extensions/none_err_is_chain.rey:3:19: is does not associate with == (use parens)
-tests/extensions/none_err_is_expr.rey: tests/extensions/none_err_is_expr.rey:3:12: is must be followed by None or not None: x is None, x is not None
-tests/extensions/none_err_is_not_value.rey: tests/extensions/none_err_is_not_value.rey:3:16: is must be followed by None or not None: x is None, x is not None
-tests/extensions/none_err_is_paren.rey: tests/extensions/none_err_is_paren.rey:3:12: is must be followed by None or not None: x is None, x is not None
-tests/extensions/none_err_is_value.rey: tests/extensions/none_err_is_value.rey:3:12: is must be followed by None or not None: x is None, x is not None
-tests/extensions/none_err_literal_and.rey: 1 type error
-tests/extensions/none_err_literal_attr.rey: 1 type error
-tests/extensions/none_err_literal_aug.rey: 1 type error
-tests/extensions/none_err_literal_binop.rey: 1 type error
-tests/extensions/none_err_literal_builtin.rey: 2 type errors
-tests/extensions/none_err_literal_call.rey: 1 type error
-tests/extensions/none_err_literal_compif.rey: 1 type error
-tests/extensions/none_err_literal_eq.rey: 1 type error
-tests/extensions/none_err_literal_for.rey: 2 type errors
-tests/extensions/none_err_literal_if.rey: 1 type error
-tests/extensions/none_err_literal_ifelse.rey: 1 type error
-tests/extensions/none_err_literal_in.rey: 1 type error
-tests/extensions/none_err_literal_index.rey: 1 type error
-tests/extensions/none_err_literal_iter.rey: 2 type errors
-tests/extensions/none_err_literal_method.rey: 2 type errors
-tests/extensions/none_err_literal_method_arg.rey: ok
-tests/extensions/none_err_literal_ne_cond.rey: 1 type error
-tests/extensions/none_err_literal_not.rey: 1 type error
-tests/extensions/none_err_literal_or.rey: 1 type error
-tests/extensions/none_err_literal_reactive.rey: 2 type errors
-tests/extensions/none_err_literal_self.rey: 1 type error
-tests/extensions/none_err_literal_setitem.rey: 1 type error
-tests/extensions/none_err_literal_slice.rey: ok
-tests/extensions/none_err_literal_star.rey: 1 type error
-tests/extensions/none_err_literal_unpack.rey: 1 type error
-tests/extensions/none_err_literal_while.rey: 1 type error
-tests/extensions/none_err_provenance.rey: ok
-tests/extensions/none_fail_message.rey: ok
-tests/extensions/none_is.rey: 4 type errors
-tests/extensions/none_is_plain.rey: ok
-tests/extensions/none_nested.rey: 26 type errors
-tests/extensions/none_provenance.rey: 12 type errors
-tests/extensions/none_reactive.rey: ok
-tests/extensions/none_reactive_errors.rey: ok
-tests/extensions/none_reactive_input.rey: ok
-tests/extensions/none_reactive_relation.rey: ok
-tests/extensions/none_reactive_str.rey: ok
-tests/extensions/reactive_basic.rey: ok
-tests/extensions/reactive_component.rey: ok
-tests/extensions/reactive_component_err_call.rey: 2 type errors
-tests/extensions/reactive_component_err_capture.rey: 1 type error
-tests/extensions/reactive_component_err_missing.rey: 1 type error
-tests/extensions/reactive_component_err_old.rey: 1 type error
-tests/extensions/reactive_component_err_recursive.rey: 1 type error
-tests/extensions/reactive_component_err_relation.rey: 1 type error
-tests/extensions/reactive_component_err_return_on.rey: 1 type error
-tests/extensions/reactive_component_err_stmt.rey: 2 type errors
-tests/extensions/reactive_component_err_trigger.rey: 1 type error
-tests/extensions/reactive_component_template.rey: ok
-tests/extensions/reactive_eof.rey: ok
-tests/extensions/reactive_err_assign.rey: ok
-tests/extensions/reactive_err_before.rey: ok
-tests/extensions/reactive_err_bound_first.rey: ok
-tests/extensions/reactive_err_bound_first_block.rey: 1 type error
-tests/extensions/reactive_err_default.rey: ok
-tests/extensions/reactive_err_field_on_nested.rey: ok
-tests/extensions/reactive_err_function.rey: ok
-tests/extensions/reactive_err_in_function.rey: ok
-tests/extensions/reactive_err_lambda.rey: ok
-tests/extensions/reactive_err_loaded.rey: ok
-tests/extensions/reactive_err_loop.rey: ok
-tests/extensions/reactive_err_nested.rey: ok
-tests/extensions/reactive_err_nested_function.rey: ok
-tests/extensions/reactive_err_rebind.rey: ok
-tests/extensions/reactive_err_rebind_def.rey: 1 type error
-tests/extensions/reactive_err_redefine_cycle.rey: ok
-tests/extensions/reactive_err_redefine_kind.rey: 1 type error
-tests/extensions/reactive_err_starlarkcompat.rey: ok
-tests/extensions/reactive_err_twice.rey: ok
-tests/extensions/reactive_err_when.rey: tests/extensions/reactive_err_when.rey:3:3: an instance that exists for a while is a member of a relation of instances: `a name on event: component(args)`, which returns `struct(..., del = cond)`
-tests/extensions/reactive_explicit.rey: ok
-tests/extensions/reactive_fields.rey: ok
-tests/extensions/reactive_fields_order.rey: ok
-tests/extensions/reactive_fields_order_err_cycle.rey: ok
-tests/extensions/reactive_fields_sofar.rey: ok
-tests/extensions/reactive_frozen.rey: 5 type errors
-tests/extensions/reactive_guard.rey: ok
-tests/extensions/reactive_guard_err_comma.rey: tests/extensions/reactive_guard_err_comma.rey:3:14: a reactive definition's condition (if) is a single expression: join conditions with `and`
-tests/extensions/reactive_guard_err_field.rey: tests/extensions/reactive_guard_err_field.rey:4:12: conditional expression without else clause (in a struct block's field too: `else None` is no event, in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)
-tests/extensions/reactive_guard_err_filter.rey: tests/extensions/reactive_guard_err_filter.rey:3:13: conditional expression without else clause (a reactive definition's condition goes in its header: `big if cond: value`, or `big on t if cond: value`; or write the else)
-tests/extensions/reactive_guard_err_inner.rey: tests/extensions/reactive_guard_err_inner.rey:3:8: conditional expression without else clause
-tests/extensions/reactive_guard_err_lone.rey: tests/extensions/reactive_guard_err_lone.rey:3:11: conditional expression without else clause (a reactive definition's condition goes in its header: `value if cond: value`, or `value on t if cond: value`; or write the else)
-tests/extensions/reactive_guard_err_order.rey: tests/extensions/reactive_guard_err_order.rey:3:16: a reactive definition's triggers (on) come before its condition: `big on t if cond:`
-tests/extensions/reactive_guard_err_redefine.rey: ok
-tests/extensions/reactive_guard_err_split.rey: tests/extensions/reactive_guard_err_split.rey:3:6: a split (item : *list) has no condition: filter the list instead
-tests/extensions/reactive_input_ctor.rey: ok
-tests/extensions/reactive_input_twice.rey: ok
-tests/extensions/reactive_is_none.rey: ok
-tests/extensions/reactive_merge.rey: ok
-tests/extensions/reactive_on.rey: ok
-tests/extensions/reactive_on_err_order.rey: ok
-tests/extensions/reactive_on_err_self.rey: ok
-tests/extensions/reactive_on_err_undefined.rey: ok
-tests/extensions/reactive_on_forward.rey: ok
-tests/extensions/reactive_on_relations.rey: ok
-tests/extensions/reactive_partial.rey: ok
-tests/extensions/reactive_redefine.rey: ok
-tests/extensions/reactive_rejected.rey: ok
-tests/extensions/reactive_relation.rey: ok
-tests/extensions/reactive_relation_del.rey: ok
-tests/extensions/reactive_relation_del_bool.rey: ok
-tests/extensions/reactive_relation_err_block.rey: tests/extensions/reactive_relation_err_block.rey:3:3: a relation (an order) must be defined by a struct block
-tests/extensions/reactive_relation_err_del_lone.rey: ok
-tests/extensions/reactive_relation_err_errors.rey: 1 type error
-tests/extensions/reactive_relation_err_field_on.rey: 1 type error
-tests/extensions/reactive_relation_err_idfield_lone.rey: tests/extensions/reactive_relation_err_idfield_lone.rey:4:7: only a relation's block has id fields (id f: value): each member's value of f differs from the others'
-tests/extensions/reactive_relation_err_idfield_nested.rey: tests/extensions/reactive_relation_err_idfield_nested.rey:4:12: an id field (id size: value) can't be a nested block
-tests/extensions/reactive_relation_err_implicit.rey: ok
-tests/extensions/reactive_relation_err_implicit_bare.rey: 1 type error
-tests/extensions/reactive_relation_err_implicit_call.rey: 1 type error
-tests/extensions/reactive_relation_err_new_block.rey: 1 type error
-tests/extensions/reactive_relation_err_when.rey: tests/extensions/reactive_relation_err_when.rey:3:9: a relation's member is deleted by a field of its block, `del: cond`, not by `when`
-tests/extensions/reactive_relation_idfields.rey: ok
-tests/extensions/reactive_relation_idfields_disagree.rey: ok
-tests/extensions/reactive_relation_if.rey: ok
-tests/extensions/reactive_relation_if_alone.rey: ok
-tests/extensions/reactive_relation_if_err_comma.rey: tests/extensions/reactive_relation_if_err_comma.rey:4:30: a relation's condition (if) is a single expression: join conditions with `and`
-tests/extensions/reactive_relation_if_err_head.rey: tests/extensions/reactive_relation_if_err_head.rey:3:23: a relation's triggers (on) come before its condition: `a name on t if cond:`
-tests/extensions/reactive_relation_if_fields.rey: ok
-tests/extensions/reactive_relation_implicit.rey: ok
-tests/extensions/reactive_relation_instances.rey: ok
-tests/extensions/reactive_relation_instances_drag.rey: ok
-tests/extensions/reactive_relation_instances_err_call.rey: 1 type error
-tests/extensions/reactive_relation_instances_err_return.rey: 2 type errors
-tests/extensions/reactive_relation_keyed.rey: ok
-tests/extensions/reactive_relation_more.rey: ok
-tests/extensions/reactive_relation_new.rey: ok
-tests/extensions/reactive_relation_new_step.rey: ok
-tests/extensions/reactive_relation_on_err_trigger.rey: ok
-tests/extensions/reactive_relation_on_relation.rey: ok
-tests/extensions/reactive_relation_ref.rey: ok
-tests/extensions/reactive_relation_unique.rey: ok
-tests/extensions/reactive_self.rey: ok
-tests/extensions/reactive_snapshot_shared.rey: 7 type errors
-tests/extensions/reactive_split.rey: ok
-tests/extensions/reactive_split_err_constant.rey: ok
-tests/extensions/reactive_startup_fail.rey: 5 type errors
-tests/extensions/reactive_struct.rey: ok
-tests/extensions/reactive_struct_err_eq.rey: tests/extensions/reactive_struct_err_eq.rey:3:6: got '=', want ':'
-tests/extensions/reactive_struct_err_field.rey: tests/extensions/reactive_struct_err_field.rey:4:4: got int literal, want field name
-tests/extensions/reactive_struct_err_nested.rey: ok
-tests/extensions/reactive_struct_id.rey: ok
-tests/extensions/reactive_template.rey: ok
-tests/extensions/reactive_template_err_clash.rey: 1 type error
-tests/extensions/reactive_template_err_common.rey: 1 type error
-tests/extensions/reactive_template_err_cycle.rey: 4 type errors
-tests/extensions/reactive_template_err_implicit.rey: 1 type error
-tests/extensions/reactive_template_err_missing.rey: 2 type errors
-tests/extensions/reactive_template_err_nosource.rey: 1 type error
-tests/extensions/reactive_template_err_own.rey: 2 type errors
-tests/extensions/reactive_template_err_syntax.rey: tests/extensions/reactive_template_err_syntax.rey:5:9: got identifier, want ':' (a field template is `*f: value` or `*f in a, b: value`)
-tests/extensions/reactive_template_err_twice.rey: 1 type error
-tests/extensions/reactive_template_err_unknown.rey: 1 type error
-tests/extensions/reactive_template_implicit.rey: ok
-tests/extensions/reactive_time.rey: ok
-tests/extensions/reactive_transaction.rey: ok
-tests/extensions/unrepr.rey: 7 type errors
-tests/extensions/unrepr_err.rey: 1 type error
-tests/frp/c01_airline.rey: ok
-tests/frp/c01_plague1_order.rey: ok
-tests/frp/c01_plague2_first.rey: ok
-tests/frp/c01_plague3_state.rey: ok
-tests/frp/c01_plague45_threads_leaks.rey: ok
-tests/frp/c01_plague6_recursion.rey: ok
-tests/frp/c02_add.rey: ok
-tests/frp/c02_clearfield.rey: ok
-tests/frp/c02_gamechat.rey: ok
-tests/frp/c02_label_reverse.rey: ok
-tests/frp/c02_merge_many.rey: ok
-tests/frp/c02_merge_simultaneous.rey: ok
-tests/frp/c02_never_constant.rey: ok
-tests/frp/c02_nonegative.rey: ok
-tests/frp/c02_redgreen.rey: ok
-tests/frp/c02_rt_modify_state.rey: 2 type errors
-tests/frp/c02_rt_read_state.rey: ok
-tests/frp/c02_rt_split.rey: ok
-tests/frp/c02_rt_unique_id.rey: ok
-tests/frp/c02_snapshot_old_new.rey: ok
-tests/frp/c02_spinner.rey: ok
-tests/frp/c02_translate.rey: ok
-tests/frp/c03_form_validation.rey: ok
-tests/frp/c03_spinner_widget.rey: ok
-tests/frp/c04_lifecycle.rey: ok
-tests/frp/c04_pump.rey: ok
-tests/frp/c05_compositionality.rey: ok
-tests/frp/c06_autocomplete.rey: ok
-tests/frp/c06_connect_dots.rey: ok
-tests/frp/c06_glitch.rey: ok
-tests/frp/c06_line_stretch.rey: ok
-tests/frp/c06_select.rey: ok
-tests/frp/c07_drag_invalid_states.rey: ok
-tests/frp/c07_sample.rey: ok
-tests/frp/c07_screens.rey: ok
-tests/frp/c07_tv_remote.rey: ok
-tests/frp/c07_zombies.rey: ok
-tests/frp/c08_addressing.rey: ok
-tests/frp/c08_cell_send_listen.rey: ok
-tests/frp/c08_defer.rey: ok
-tests/frp/c08_multi_send.rey: ok
-tests/frp/c08_split.rey: ok
-tests/frp/c08_stream_send_listen.rey: ok
-tests/frp/c08_updates_value.rey: ok
-tests/frp/c09_bounce.rey: ok
-tests/frp/c09_fwoomph_cross.rey: ok
-tests/frp/c09_periodic.rey: ok
-tests/frp/c10_battle.rey: ok
-tests/frp/c11_lookup.rey: ok
-tests/frp/c11_map_viewer.rey: ok
-tests/frp/c11_promise.rey: ok
-tests/frp/c11_unit_test.rey: 1 type error
-tests/frp/c12_calm.rey: ok
-tests/frp/c12_fridgets.rey: ok
-tests/frp/c12_junction.rey: ok
-tests/frp/c12_pause.rey: ok
-tests/frp/c12_persistence.rey: ok
-tests/frp/c12_writable_remote.rey: ok
-tests/frp/c13_drag_refactor.rey: ok
-tests/frp/c14_immutable_library.rey: ok
-tests/frp/c14_player.rey: ok
-tests/grpc/caller.rey: ok
-tests/grpc/quotes.rey: ok
-tests/grpc_refire/refire.rey: ok
-tests/lexer_test.rey: ok
-tests/parser_test.rey: ok
-tests/partition/edge.rey: ok
-tests/partition/shop.rey: ok
-tests/partition/timed.rey: ok
-tests/precedence_test.rey: ok
-tests/reflect_test.rey: ok
-tests/runtime/build.rey: ok
-tests/runtime/expect.rey: 10 type errors
-tests/selfhost/frontend_driver.rey: 2 type errors
-tests/selfhost/gen_frontend_test.rey: ok
-tests/serve/admin/shop.rey: ok
-tests/serve/forms/forms.rey: ok
-tests/serve/host_json.rey: ok
-tests/serve/txn/shop.rey: ok
-tests/types/among_bound.rey: ok
-tests/types/annotated.rey: ok
-tests/types/call_shapes.rey: ok
-tests/types/cast.rey: ok
-tests/types/compare_inside.rey: ok
-tests/types/contagious_any.rey: ok
-tests/types/contagious_containers.rey: ok
-tests/types/contagious_defs.rey: ok
-tests/types/contagious_fails.rey: ok
-tests/types/contagious_fallible.rey: ok
-tests/types/contagious_generic.rey: ok
-tests/types/contagious_inside.rey: ok
-tests/types/contagious_nonzero.rey: ok
-tests/types/contagious_notnone.rey: ok
-tests/types/contagious_ops.rey: ok
-tests/types/contagious_sources.rey: ok
-tests/types/contagious_stores.rey: ok
-tests/types/contagious_unknown.rey: ok
-tests/types/entries_kept.rey: ok
-tests/types/err_annotated.rey: 9 type errors
-tests/types/err_call.rey: 12 type errors
-tests/types/err_call_shapes.rey: 5 type errors
-tests/types/err_cast.rey: 4 type errors
-tests/types/err_compare_inside.rey: 3 type errors
-tests/types/err_contagious.rey: 2 type errors
-tests/types/err_contagious_any.rey: 4 type errors
-tests/types/err_contagious_bound.rey: 2 type errors
-tests/types/err_contagious_containers.rey: 2 type errors
-tests/types/err_contagious_defs.rey: 2 type errors
-tests/types/err_contagious_hashable.rey: 4 type errors
-tests/types/err_contagious_literals.rey: 14 type errors
-tests/types/err_contagious_nonzero.rey: 7 type errors
-tests/types/err_contagious_notnone.rey: 20 type errors
-tests/types/err_data_annotation.rey: 3 type errors
-tests/types/err_families.rey: 4 type errors
-tests/types/err_family_copy.rey: 1 type error
-tests/types/err_family_entries.rey: 2 type errors
-tests/types/err_family_or.rey: 2 type errors
-tests/types/err_family_params.rey: 1 type error
-tests/types/err_forms.rey: 5 type errors
-tests/types/err_generic.rey: 13 type errors
-tests/types/err_grpc.rey: 5 type errors
-tests/types/err_lambda.rey: 3 type errors
-tests/types/err_lax_any.rey: 2 type errors
-tests/types/err_literal_nodes.rey: 1 type error
-tests/types/err_load.rey: 3 type errors
-tests/types/err_mismatch.rey: 13 type errors
-tests/types/err_mutation.rey: 11 type errors
-tests/types/err_mutation_hints.rey: 3 type errors
-tests/types/err_narrow_predicate.rey: 2 type errors
-tests/types/err_node_is_dict.rey: 1 type error
-tests/types/err_none.rey: 6 type errors
-tests/types/err_none_entry.rey: 1 type error
-tests/types/err_percent_kinds.rey: 1 type error
-tests/types/err_precedence.rey: 28 type errors
-tests/types/err_precedence_component.rey: 1 type error
-tests/types/err_proto.rey: 28 type errors
-tests/types/err_reactive_any.rey: 2 type errors
-tests/types/err_reactive_data.rey: 11 type errors
-tests/types/err_reactive_guard.rey: 2 type errors
-tests/types/err_reactive_new.rey: 2 type errors
-tests/types/err_start.rey: 15 type errors
-tests/types/err_struct.rey: 12 type errors
-tests/types/err_syntax.rey: tests/types/err_syntax.reytx:2:7: got identifier after limit, want ':' and its type (`limit: type`)
-tests/types/err_two_families.rey: 2 type errors
-tests/types/err_type_hints.rey: 3 type errors
-tests/types/err_unfired_read.rey: 4 type errors
-tests/types/fallible.rey: ok
-tests/types/forms.rey: ok
-tests/types/forms_template.rey: ok
-tests/types/generic.rey: ok
-tests/types/grpc.rey: ok
-tests/types/infer.rey: ok
-tests/types/is_none.rey: ok
-tests/types/lambdas.rey: ok
-tests/types/language.rey: ok
-tests/types/later_kind.rey: 1 type error
-tests/types/later_none.rey: ok
-tests/types/lax_any.rey: ok
-tests/types/loads.rey: ok
-tests/types/modules/blocks.rey: 1 type error
-tests/types/modules/broken.rey: 1 type error
-tests/types/modules/chain.rey: ok
-tests/types/modules/journal.rey: ok
-tests/types/modules/nodes.rey: ok
-tests/types/modules/shapes.rey: ok
-tests/types/modules/signals.rey: ok
-tests/types/modules/terms.rey: ok
-tests/types/mutation.rey: ok
-tests/types/narrow_none_param.rey: ok
-tests/types/narrow_type.rey: ok
-tests/types/narrow_type_local.rey: ok
-tests/types/narrow_type_loop.rey: ok
-tests/types/none_type_local.rey: ok
-tests/types/none_type_test.rey: ok
-tests/types/numeric_params.rey: ok
-tests/types/optional.rey: ok
-tests/types/passed_on.rey: ok
-tests/types/precedence.rey: ok
-tests/types/proto.rey: ok
-tests/types/proto_contagious.rey: ok
-tests/types/reactive.rey: ok
-tests/types/reactive_data.rey: ok
-tests/types/reactive_guard.rey: ok
-tests/types/reactive_merge_structs.rey: ok
-tests/types/reactive_self_fields.rey: ok
-tests/types/reactive_self_none.rey: ok
-tests/types/reactive_transaction.rey: ok
-tests/types/reactive_transaction_errors.rey: 2 type errors
-tests/types/reactive_unfired.rey: ok
-tests/types/records.rey: ok
-tests/types/records_any.rey: ok
-tests/types/recursion.rey: ok
-tests/types/redefine.rey: ok
-tests/types/rows.rey: ok
-tests/types/self_apply.rey: ok
-tests/types/star_none.rey: ok
-tests/types/walk_any.rey: ok
-tests/types_test.rey: ok
+examples/demo.ray: 1 type error
+examples/grpc/client.ray: ok
+examples/grpc/prices.ray: ok
+examples/grpc/shop.ray: ok
+examples/hello.ray: ok
+examples/order/order.ray: ok
+examples/payment/payment.ray: ok
+examples/spa/calendar.ray: ok
+examples/spa/spa.ray: ok
+examples/tasks/tasks.ray: ok
+examples/total.ray: ok
+template/template_test.ray: ok
+template/testdata/errors/cycle.ray: ok
+template/testdata/errors/else_alone.ray: ok
+template/testdata/errors/endif.ray: ok
+template/testdata/errors/include_path.ray: ok
+template/testdata/errors/include_tag.ray: ok
+template/testdata/errors/inline.ray: ok
+template/testdata/errors/logic.ray: ok
+template/testdata/errors/mismatch.ray: ok
+template/testdata/errors/missing.ray: ok
+template/testdata/errors/mixed.ray: ok
+template/testdata/errors/nested_error.ray: ok
+template/testdata/errors/noclose.ray: ok
+template/testdata/errors/noclose2.ray: ok
+template/testdata/errors/nomatch.ray: ok
+template/testdata/errors/none.ray: ok
+template/testdata/errors/notlist.ray: ok
+template/testdata/errors/unclosed.ray: ok
+template/testdata/errors/undefined.ray: ok
+tests/cast_test.ray: ok
+tests/compile/bigint.ray: ok
+tests/compile/bigint2.ray: 1 type error
+tests/compile/bigrange.ray: ok
+tests/compile/builtins_sig.ray: 2 type errors
+tests/compile/bytes.ray: ok
+tests/compile/closures.ray: ok
+tests/compile/compare_depth.ray: ok
+tests/compile/containers.ray: 8 type errors
+tests/compile/control.ray: 4 type errors
+tests/compile/cycles.ray: 2 type errors
+tests/compile/err_bad_kwarg.ray: 2 type errors
+tests/compile/err_call_nonfunc.ray: 1 type error
+tests/compile/err_closure_unbound.ray: ok
+tests/compile/err_fail.ray: ok
+tests/compile/err_format.ray: 1 type error
+tests/compile/err_format_many.ray: 1 type error
+tests/compile/err_frozen_default.ray: ok
+tests/compile/err_global.ray: ok
+tests/compile/err_global_before.ray: ok
+tests/compile/err_key.ray: ok
+tests/compile/err_load_before_use.ray: ok
+tests/compile/err_loads_frozen.ray: 1 type error
+tests/compile/err_missing_arg.ray: 1 type error
+tests/compile/err_type.ray: 1 type error
+tests/compile/err_unbound.ray: ok
+tests/compile/floats.ray: 6 type errors
+tests/compile/floats2.ray: ok
+tests/compile/fmtties.ray: ok
+tests/compile/formatting.ray: 3 type errors
+tests/compile/funcvalues.ray: 1 type error
+tests/compile/global_later.ray: ok
+tests/compile/hash.ray: ok
+tests/compile/hello.ray: ok
+tests/compile/intdiv.ray: ok
+tests/compile/ints.ray: 1 type error
+tests/compile/iteration.ray: 2 type errors
+tests/compile/lazy.ray: 2 type errors
+tests/compile/load_rebind.ray: 1 type error
+tests/compile/loads.ray: 1 type error
+tests/compile/math_basic.ray: 1 type error
+tests/compile/modules/mathlib.ray: ok
+tests/compile/modules/structmod.ray: ok
+tests/compile/modules/util.ray: ok
+tests/compile/prelude.ray: ok
+tests/compile/proto_basic.ray: 17 type errors
+tests/compile/proto_wire.ray: 6 type errors
+tests/compile/recursion_allowed.ray: ok
+tests/compile/redefine.ray: 10 type errors
+tests/compile/sets.ray: 2 type errors
+tests/compile/startswith_bounds.ray: ok
+tests/compile/strings.ray: 2 type errors
+tests/compile/structs.ray: 1 type error
+tests/compile/time_basic.ray: ok
+tests/compile/toplevel_order.ray: 7 type errors
+tests/compile/unicode.ray: ok
+tests/compile/unpack_lazy.ray: 1 type error
+tests/compile/values.ray: 6 type errors
+tests/compile_errors/bad_dedent.ray: tests/compile_errors/bad_dedent.ray:4:5: unindent does not match any outer indentation level
+tests/compile_errors/bad_target.ray: ok
+tests/compile_errors/big_int.ray: tests/compile_errors/big_int.ray:2:5: invalid int literal
+tests/compile_errors/break_outside.ray: ok
+tests/compile_errors/builtin_value.ray: 1 type error
+tests/compile_errors/chained_cmp.ray: tests/compile_errors/chained_cmp.ray:2:12: < does not associate with < (use parens)
+tests/compile_errors/cycle.ray: 1 type error
+tests/compile_errors/dup_param.ray: ok
+tests/compile_errors/early_global.ray: ok
+tests/compile_errors/eof_in_parens.ray: tests/compile_errors/eof_in_parens.ray:3:1: got end of file, want primary expression
+tests/compile_errors/float.ray: tests/compile_errors/float.ray:2:11: invalid float literal
+tests/compile_errors/lambda_undefined.ray: 1 type error
+tests/compile_errors/load_missing.ray: 1 type error
+tests/compile_errors/load_private.ray: ok
+tests/compile_errors/modules/cyc.ray: 2 type errors
+tests/compile_errors/nested_def.ray: ok
+tests/compile_errors/reassign_aug.ray: ok
+tests/compile_errors/reassign_def.ray: 1 type error
+tests/compile_errors/reassign_func.ray: 1 type error
+tests/compile_errors/reassign_global.ray: ok
+tests/compile_errors/reassign_load.ray: ok
+tests/compile_errors/reassign_load_twice.ray: ok
+tests/compile_errors/reassign_tuple.ray: ok
+tests/compile_errors/recursion_direct.ray: ok
+tests/compile_errors/recursion_mutual.ray: ok
+tests/compile_errors/recursion_nested.ray: ok
+tests/compile_errors/redefine_off.ray: ok
+tests/compile_errors/reserved.ray: tests/compile_errors/reserved.ray:2:1: got class, want primary expression
+tests/compile_errors/return_toplevel.ray: ok
+tests/compile_errors/toplevel_for.ray: ok
+tests/compile_errors/toplevel_if.ray: ok
+tests/compile_errors/undefined.ray: 1 type error
+tests/compile_errors/unterminated.ray: tests/compile_errors/unterminated.ray:2:5: unexpected newline in string
+tests/compile_errors/while_default.ray: ok
+tests/errors/aug.ray: 1 type error
+tests/errors/augidx.ray: 1 type error
+tests/errors/bigindex_01.ray: ok
+tests/errors/bigindex_02.ray: ok
+tests/errors/bigindex_03.ray: ok
+tests/errors/bigindex_04.ray: ok
+tests/errors/bigindex_05.ray: ok
+tests/errors/bigindex_06.ray: ok
+tests/errors/bigint_01.ray: ok
+tests/errors/bigint_02.ray: ok
+tests/errors/bigint_03.ray: ok
+tests/errors/bigint_04.ray: ok
+tests/errors/bigint_05.ray: ok
+tests/errors/bigint_06.ray: ok
+tests/errors/bigint_07.ray: ok
+tests/errors/bigint_08.ray: ok
+tests/errors/bigint_09.ray: ok
+tests/errors/bigint_10.ray: ok
+tests/errors/bigint_11.ray: ok
+tests/errors/bigint_12.ray: ok
+tests/errors/bigint_13.ray: ok
+tests/errors/bigint_14.ray: ok
+tests/errors/bigint_15.ray: ok
+tests/errors/bigint_16.ray: 1 type error
+tests/errors/bigint_17.ray: 1 type error
+tests/errors/bigint_20.ray: 1 type error
+tests/errors/bigint_21.ray: ok
+tests/errors/bigint_22.ray: 1 type error
+tests/errors/bigint_23.ray: ok
+tests/errors/bigint_24.ray: ok
+tests/errors/bigint_25.ray: ok
+tests/errors/bigint_26.ray: 1 type error
+tests/errors/bigint_27.ray: 1 type error
+tests/errors/bigint_28.ray: 1 type error
+tests/errors/call_01.ray: 1 type error
+tests/errors/call_02.ray: ok
+tests/errors/call_03.ray: 1 type error
+tests/errors/call_04.ray: 1 type error
+tests/errors/call_05.ray: 1 type error
+tests/errors/call_06.ray: 1 type error
+tests/errors/call_07.ray: ok
+tests/errors/call_08.ray: 1 type error
+tests/errors/call_09.ray: 1 type error
+tests/errors/call_10.ray: 1 type error
+tests/errors/call_11.ray: 1 type error
+tests/errors/call_12.ray: 1 type error
+tests/errors/call_13.ray: ok
+tests/errors/call_14.ray: 1 type error
+tests/errors/call_15.ray: 1 type error
+tests/errors/call_16.ray: ok
+tests/errors/call_17.ray: 1 type error
+tests/errors/call_18.ray: ok
+tests/errors/call_19.ray: 1 type error
+tests/errors/call_20.ray: 1 type error
+tests/errors/call_21.ray: 1 type error
+tests/errors/call_22.ray: ok
+tests/errors/call_23.ray: 1 type error
+tests/errors/call_24.ray: ok
+tests/errors/call_25.ray: ok
+tests/errors/call_26.ray: 1 type error
+tests/errors/call_27.ray: 1 type error
+tests/errors/call_28.ray: 1 type error
+tests/errors/call_29.ray: 1 type error
+tests/errors/call_30.ray: ok
+tests/errors/call_31.ray: 1 type error
+tests/errors/call_32.ray: 1 type error
+tests/errors/call_33.ray: 1 type error
+tests/errors/call_34.ray: 2 type errors
+tests/errors/call_35.ray: 1 type error
+tests/errors/call_36.ray: 1 type error
+tests/errors/call_37.ray: 2 type errors
+tests/errors/call_38.ray: 1 type error
+tests/errors/call_39.ray: 1 type error
+tests/errors/call_40.ray: 1 type error
+tests/errors/call_41.ray: 1 type error
+tests/errors/call_42.ray: 1 type error
+tests/errors/call_43.ray: 1 type error
+tests/errors/call_44.ray: 1 type error
+tests/errors/call_45.ray: 1 type error
+tests/errors/call_46.ray: ok
+tests/errors/call_47.ray: 1 type error
+tests/errors/call_48.ray: 1 type error
+tests/errors/call_49.ray: 1 type error
+tests/errors/call_50.ray: ok
+tests/errors/call_51.ray: 1 type error
+tests/errors/call_52.ray: 1 type error
+tests/errors/call_53.ray: 1 type error
+tests/errors/call_54.ray: 1 type error
+tests/errors/call_55.ray: 1 type error
+tests/errors/call_56.ray: 1 type error
+tests/errors/call_57.ray: 1 type error
+tests/errors/call_58.ray: 1 type error
+tests/errors/call_59.ray: 1 type error
+tests/errors/call_60.ray: 2 type errors
+tests/errors/call_61.ray: 1 type error
+tests/errors/call_62.ray: 1 type error
+tests/errors/call_63.ray: 1 type error
+tests/errors/call_64.ray: 1 type error
+tests/errors/call_65.ray: 1 type error
+tests/errors/call_66.ray: 1 type error
+tests/errors/call_67.ray: ok
+tests/errors/call_68.ray: ok
+tests/errors/call_69.ray: ok
+tests/errors/call_70.ray: ok
+tests/errors/call_71.ray: 1 type error
+tests/errors/call_72.ray: 1 type error
+tests/errors/call_73.ray: 1 type error
+tests/errors/call_74.ray: 1 type error
+tests/errors/call_75.ray: 1 type error
+tests/errors/call_76.ray: 1 type error
+tests/errors/call_77.ray: 1 type error
+tests/errors/call_78.ray: 1 type error
+tests/errors/call_80.ray: 1 type error
+tests/errors/call_81.ray: ok
+tests/errors/chr.ray: ok
+tests/errors/cmp.ray: 1 type error
+tests/errors/cmpdepth_01.ray: ok
+tests/errors/cmpdepth_02.ray: ok
+tests/errors/cmpdepth_03.ray: ok
+tests/errors/cmpdepth_04.ray: ok
+tests/errors/cmpdepth_05.ray: ok
+tests/errors/cmpdepth_06.ray: ok
+tests/errors/cmpdepth_07.ray: ok
+tests/errors/cmpdepth_08.ray: ok
+tests/errors/comp.ray: 1 type error
+tests/errors/compif.ray: 1 type error
+tests/errors/deep.ray: ok
+tests/errors/dictlit.ray: ok
+tests/errors/div.ray: ok
+tests/errors/float_01.ray: ok
+tests/errors/float_02.ray: ok
+tests/errors/float_03.ray: ok
+tests/errors/float_04.ray: ok
+tests/errors/float_05.ray: ok
+tests/errors/float_06.ray: ok
+tests/errors/float_07.ray: ok
+tests/errors/float_08.ray: 1 type error
+tests/errors/float_09.ray: ok
+tests/errors/float_10.ray: 1 type error
+tests/errors/float_11.ray: 1 type error
+tests/errors/float_12.ray: 1 type error
+tests/errors/float_13.ray: 1 type error
+tests/errors/float_14.ray: ok
+tests/errors/float_15.ray: 1 type error
+tests/errors/float_16.ray: 1 type error
+tests/errors/float_17.ray: ok
+tests/errors/float_18.ray: ok
+tests/errors/float_19.ray: 1 type error
+tests/errors/float_20.ray: 1 type error
+tests/errors/float_21.ray: 1 type error
+tests/errors/float_22.ray: 1 type error
+tests/errors/float_23.ray: 1 type error
+tests/errors/float_24.ray: 1 type error
+tests/errors/float_25.ray: 1 type error
+tests/errors/float_26.ray: 1 type error
+tests/errors/float_27.ray: 1 type error
+tests/errors/float_28.ray: 1 type error
+tests/errors/float_29.ray: 1 type error
+tests/errors/float_30.ray: 1 type error
+tests/errors/float_31.ray: 1 type error
+tests/errors/float_32.ray: 1 type error
+tests/errors/float_33.ray: 1 type error
+tests/errors/float_34.ray: 1 type error
+tests/errors/float_35.ray: 1 type error
+tests/errors/float_36.ray: 1 type error
+tests/errors/float_37.ray: 1 type error
+tests/errors/float_38.ray: ok
+tests/errors/float_39.ray: ok
+tests/errors/float_40.ray: ok
+tests/errors/float_41.ray: ok
+tests/errors/float_42.ray: 1 type error
+tests/errors/float_43.ray: 1 type error
+tests/errors/fmtconv_flag.ray: ok
+tests/errors/fmtconv_float_F.ray: 1 type error
+tests/errors/fmtconv_key.ray: 1 type error
+tests/errors/fmtconv_nonascii.ray: 1 type error
+tests/errors/fmtconv_precision.ray: ok
+tests/errors/fmtconv_unknown.ray: 1 type error
+tests/errors/fmtconv_width.ray: ok
+tests/errors/fmtd.ray: 1 type error
+tests/errors/fmtx.ray: 1 type error
+tests/errors/forloop.ray: 1 type error
+tests/errors/hash_01.ray: ok
+tests/errors/hash_02.ray: ok
+tests/errors/hash_03.ray: 1 type error
+tests/errors/hash_04.ray: ok
+tests/errors/hash_05.ray: 1 type error
+tests/errors/iadd_list_int.ray: 1 type error
+tests/errors/idx.ray: ok
+tests/errors/intpos.ray: 1 type error
+tests/errors/iter_01.ray: ok
+tests/errors/iter_02.ray: ok
+tests/errors/iter_03.ray: ok
+tests/errors/iter_04.ray: ok
+tests/errors/iter_05.ray: ok
+tests/errors/iter_06.ray: ok
+tests/errors/iter_07.ray: ok
+tests/errors/iter_08.ray: ok
+tests/errors/iter_09.ray: ok
+tests/errors/iter_10.ray: ok
+tests/errors/iter_11.ray: ok
+tests/errors/iter_12.ray: ok
+tests/errors/iter_13.ray: ok
+tests/errors/iter_14.ray: ok
+tests/errors/iter_15.ray: ok
+tests/errors/iter_16.ray: ok
+tests/errors/iter_17.ray: ok
+tests/errors/iter_18.ray: ok
+tests/errors/iter_19.ray: ok
+tests/errors/iter_20.ray: ok
+tests/errors/iter_21.ray: ok
+tests/errors/iter_22.ray: ok
+tests/errors/iter_23.ray: ok
+tests/errors/iter_24.ray: ok
+tests/errors/iter_25.ray: ok
+tests/errors/iter_26.ray: ok
+tests/errors/iter_27.ray: ok
+tests/errors/iter_28.ray: ok
+tests/errors/iter_29.ray: ok
+tests/errors/iter_30.ray: ok
+tests/errors/iter_31.ray: ok
+tests/errors/join.ray: 1 type error
+tests/errors/key.ray: ok
+tests/errors/kwonly.ray: 1 type error
+tests/errors/lam.ray: 1 type error
+tests/errors/lazy_01.ray: ok
+tests/errors/lazy_02.ray: 1 type error
+tests/errors/lazy_03.ray: 1 type error
+tests/errors/lazy_04.ray: ok
+tests/errors/lazy_05.ray: ok
+tests/errors/lazy_06.ray: 1 type error
+tests/errors/lazy_07.ray: 1 type error
+tests/errors/lazy_08.ray: 1 type error
+tests/errors/lazy_09.ray: 1 type error
+tests/errors/lazy_10.ray: ok
+tests/errors/lazy_11.ray: ok
+tests/errors/lazy_12.ray: 1 type error
+tests/errors/lazy_13.ray: ok
+tests/errors/lazy_14.ray: 1 type error
+tests/errors/lazy_15.ray: 1 type error
+tests/errors/lazy_16.ray: 1 type error
+tests/errors/lazy_17.ray: 1 type error
+tests/errors/lazy_18.ray: ok
+tests/errors/lazy_19.ray: ok
+tests/errors/lazy_20.ray: ok
+tests/errors/lazy_21.ray: ok
+tests/errors/lazy_22.ray: ok
+tests/errors/lazy_23.ray: ok
+tests/errors/lazy_24.ray: ok
+tests/errors/lazy_25.ray: ok
+tests/errors/lazy_26.ray: ok
+tests/errors/lazy_27.ray: ok
+tests/errors/lazy_28.ray: ok
+tests/errors/lazy_29.ray: ok
+tests/errors/lazy_30.ray: ok
+tests/errors/lazy_31.ray: 1 type error
+tests/errors/lazy_32.ray: 1 type error
+tests/errors/lazy_33.ray: 1 type error
+tests/errors/lazy_34.ray: ok
+tests/errors/lazy_41.ray: ok
+tests/errors/lazy_42.ray: ok
+tests/errors/lazy_43.ray: ok
+tests/errors/lazy_44.ray: ok
+tests/errors/lazy_45.ray: ok
+tests/errors/lazy_46.ray: ok
+tests/errors/lazy_47.ray: ok
+tests/errors/lenpos.ray: 1 type error
+tests/errors/math_add.ray: 1 type error
+tests/errors/math_arg_type.ray: 1 type error
+tests/errors/math_arg_type2.ray: 1 type error
+tests/errors/math_arity.ray: 1 type error
+tests/errors/math_arity_log.ray: 1 type error
+tests/errors/math_arity_log_many.ray: 1 type error
+tests/errors/math_arity_many.ray: 1 type error
+tests/errors/math_attr.ray: 1 type error
+tests/errors/math_attr_func.ray: 1 type error
+tests/errors/math_call_module.ray: 1 type error
+tests/errors/math_ceil_arity.ray: 1 type error
+tests/errors/math_ceil_inf.ray: ok
+tests/errors/math_floor_nan.ray: ok
+tests/errors/math_floor_type.ray: 1 type error
+tests/errors/math_in.ray: 1 type error
+tests/errors/math_index.ray: 1 type error
+tests/errors/math_iter.ray: 1 type error
+tests/errors/math_kwargs.ray: ok
+tests/errors/math_len.ray: 1 type error
+tests/errors/math_log_base1.ray: ok
+tests/errors/math_log_base1f.ray: ok
+tests/errors/math_lt.ray: 1 type error
+tests/errors/math_setattr.ray: 1 type error
+tests/errors/math_unhashable.ray: ok
+tests/errors/math_value_call.ray: 1 type error
+tests/errors/math_value_kwargs.ray: ok
+tests/errors/missing2.ray: 1 type error
+tests/errors/mod.ray: ok
+tests/errors/modules/frozen.ray: ok
+tests/errors/modules/frozen_set.ray: ok
+tests/errors/modules/proto_mod.ray: ok
+tests/errors/modules/structmod.ray: ok
+tests/errors/mul.ray: 1 type error
+tests/errors/multi.ray: 1 type error
+tests/errors/nested.ray: ok
+tests/errors/notin.ray: 1 type error
+tests/errors/ord.ray: ok
+tests/errors/pop.ray: ok
+tests/errors/popempty.ray: ok
+tests/errors/prelude_01.ray: ok
+tests/errors/prelude_02.ray: ok
+tests/errors/prelude_03.ray: 1 type error
+tests/errors/prelude_04.ray: 1 type error
+tests/errors/prelude_05.ray: 1 type error
+tests/errors/prelude_06.ray: 1 type error
+tests/errors/prelude_07.ray: 1 type error
+tests/errors/prelude_08.ray: ok
+tests/errors/prelude_09.ray: 1 type error
+tests/errors/prelude_10.ray: ok
+tests/errors/prelude_11.ray: ok
+tests/errors/prelude_12.ray: 1 type error
+tests/errors/prelude_13.ray: ok
+tests/errors/prelude_14.ray: ok
+tests/errors/prelude_15.ray: 1 type error
+tests/errors/prelude_16.ray: 1 type error
+tests/errors/prelude_17.ray: 1 type error
+tests/errors/prelude_18.ray: 1 type error
+tests/errors/prelude_19.ray: 1 type error
+tests/errors/prelude_20.ray: 1 type error
+tests/errors/prelude_21.ray: 1 type error
+tests/errors/prelude_22.ray: 1 type error
+tests/errors/prelude_23.ray: 1 type error
+tests/errors/prelude_24.ray: 1 type error
+tests/errors/prelude_25.ray: 1 type error
+tests/errors/prelude_26.ray: 1 type error
+tests/errors/prelude_27.ray: 1 type error
+tests/errors/prelude_28.ray: ok
+tests/errors/prelude_29.ray: ok
+tests/errors/prelude_30.ray: ok
+tests/errors/prelude_31.ray: 1 type error
+tests/errors/prelude_32.ray: 1 type error
+tests/errors/prelude_33.ray: 1 type error
+tests/errors/prelude_34.ray: ok
+tests/errors/prelude_37.ray: 1 type error
+tests/errors/prelude_38.ray: 1 type error
+tests/errors/prelude_39.ray: 1 type error
+tests/errors/prelude_40.ray: 1 type error
+tests/errors/prelude_41.ray: 1 type error
+tests/errors/prelude_42.ray: 1 type error
+tests/errors/prelude_43.ray: 1 type error
+tests/errors/prelude_45.ray: ok
+tests/errors/prelude_46.ray: ok
+tests/errors/prelude_47.ray: ok
+tests/errors/prelude_48.ray: ok
+tests/errors/prelude_49.ray: ok
+tests/errors/prelude_50.ray: ok
+tests/errors/prelude_attr.ray: 1 type error
+tests/errors/prelude_callback.ray: ok
+tests/errors/proto_01.ray: 1 type error
+tests/errors/proto_02.ray: 1 type error
+tests/errors/proto_03.ray: 1 type error
+tests/errors/proto_04.ray: 1 type error
+tests/errors/proto_05.ray: 1 type error
+tests/errors/proto_06.ray: 1 type error
+tests/errors/proto_07.ray: 2 type errors
+tests/errors/proto_08.ray: 1 type error
+tests/errors/proto_09.ray: 1 type error
+tests/errors/proto_10.ray: 1 type error
+tests/errors/proto_100.ray: 1 type error
+tests/errors/proto_101.ray: 1 type error
+tests/errors/proto_102.ray: ok
+tests/errors/proto_103.ray: ok
+tests/errors/proto_104.ray: ok
+tests/errors/proto_105.ray: ok
+tests/errors/proto_106.ray: ok
+tests/errors/proto_107.ray: ok
+tests/errors/proto_108.ray: ok
+tests/errors/proto_109.ray: ok
+tests/errors/proto_11.ray: 1 type error
+tests/errors/proto_110.ray: ok
+tests/errors/proto_111.ray: ok
+tests/errors/proto_112.ray: ok
+tests/errors/proto_113.ray: ok
+tests/errors/proto_114.ray: ok
+tests/errors/proto_115.ray: ok
+tests/errors/proto_116.ray: ok
+tests/errors/proto_117.ray: ok
+tests/errors/proto_118.ray: ok
+tests/errors/proto_119.ray: ok
+tests/errors/proto_12.ray: ok
+tests/errors/proto_120.ray: ok
+tests/errors/proto_121.ray: ok
+tests/errors/proto_122.ray: ok
+tests/errors/proto_123.ray: ok
+tests/errors/proto_124.ray: ok
+tests/errors/proto_125.ray: ok
+tests/errors/proto_126.ray: ok
+tests/errors/proto_127.ray: ok
+tests/errors/proto_128.ray: ok
+tests/errors/proto_129.ray: ok
+tests/errors/proto_13.ray: 1 type error
+tests/errors/proto_130.ray: ok
+tests/errors/proto_131.ray: ok
+tests/errors/proto_132.ray: ok
+tests/errors/proto_133.ray: ok
+tests/errors/proto_134.ray: ok
+tests/errors/proto_135.ray: ok
+tests/errors/proto_136.ray: ok
+tests/errors/proto_137.ray: ok
+tests/errors/proto_138.ray: ok
+tests/errors/proto_139.ray: ok
+tests/errors/proto_14.ray: 1 type error
+tests/errors/proto_140.ray: ok
+tests/errors/proto_141.ray: ok
+tests/errors/proto_142.ray: ok
+tests/errors/proto_143.ray: ok
+tests/errors/proto_144.ray: ok
+tests/errors/proto_145.ray: ok
+tests/errors/proto_146.ray: ok
+tests/errors/proto_147.ray: ok
+tests/errors/proto_148.ray: 1 type error
+tests/errors/proto_149.ray: 1 type error
+tests/errors/proto_15.ray: 1 type error
+tests/errors/proto_150.ray: ok
+tests/errors/proto_151.ray: ok
+tests/errors/proto_152.ray: 1 type error
+tests/errors/proto_153.ray: 2 type errors
+tests/errors/proto_154.ray: 2 type errors
+tests/errors/proto_155.ray: 1 type error
+tests/errors/proto_156.ray: 1 type error
+tests/errors/proto_157.ray: 1 type error
+tests/errors/proto_158.ray: 1 type error
+tests/errors/proto_159.ray: 1 type error
+tests/errors/proto_16.ray: 1 type error
+tests/errors/proto_160.ray: 1 type error
+tests/errors/proto_161.ray: 1 type error
+tests/errors/proto_162.ray: ok
+tests/errors/proto_163.ray: ok
+tests/errors/proto_164.ray: ok
+tests/errors/proto_165.ray: ok
+tests/errors/proto_166.ray: ok
+tests/errors/proto_17.ray: ok
+tests/errors/proto_18.ray: 1 type error
+tests/errors/proto_19.ray: 1 type error
+tests/errors/proto_20.ray: 1 type error
+tests/errors/proto_21.ray: 1 type error
+tests/errors/proto_22.ray: 1 type error
+tests/errors/proto_23.ray: 1 type error
+tests/errors/proto_24.ray: 1 type error
+tests/errors/proto_25.ray: 1 type error
+tests/errors/proto_26.ray: 1 type error
+tests/errors/proto_27.ray: 1 type error
+tests/errors/proto_28.ray: 1 type error
+tests/errors/proto_29.ray: 1 type error
+tests/errors/proto_30.ray: 1 type error
+tests/errors/proto_31.ray: 1 type error
+tests/errors/proto_32.ray: 1 type error
+tests/errors/proto_33.ray: ok
+tests/errors/proto_34.ray: 1 type error
+tests/errors/proto_35.ray: 1 type error
+tests/errors/proto_36.ray: ok
+tests/errors/proto_37.ray: ok
+tests/errors/proto_38.ray: ok
+tests/errors/proto_39.ray: 1 type error
+tests/errors/proto_40.ray: 1 type error
+tests/errors/proto_41.ray: 1 type error
+tests/errors/proto_42.ray: 1 type error
+tests/errors/proto_43.ray: 1 type error
+tests/errors/proto_44.ray: ok
+tests/errors/proto_45.ray: ok
+tests/errors/proto_46.ray: 1 type error
+tests/errors/proto_47.ray: ok
+tests/errors/proto_48.ray: 1 type error
+tests/errors/proto_49.ray: 1 type error
+tests/errors/proto_50.ray: ok
+tests/errors/proto_51.ray: ok
+tests/errors/proto_52.ray: ok
+tests/errors/proto_53.ray: ok
+tests/errors/proto_54.ray: ok
+tests/errors/proto_55.ray: 1 type error
+tests/errors/proto_56.ray: 1 type error
+tests/errors/proto_57.ray: 1 type error
+tests/errors/proto_58.ray: 1 type error
+tests/errors/proto_59.ray: 1 type error
+tests/errors/proto_60.ray: 1 type error
+tests/errors/proto_61.ray: 1 type error
+tests/errors/proto_62.ray: 1 type error
+tests/errors/proto_63.ray: 1 type error
+tests/errors/proto_64.ray: ok
+tests/errors/proto_65.ray: ok
+tests/errors/proto_66.ray: 1 type error
+tests/errors/proto_67.ray: ok
+tests/errors/proto_68.ray: ok
+tests/errors/proto_69.ray: ok
+tests/errors/proto_70.ray: 1 type error
+tests/errors/proto_71.ray: ok
+tests/errors/proto_72.ray: ok
+tests/errors/proto_73.ray: ok
+tests/errors/proto_74.ray: ok
+tests/errors/proto_75.ray: ok
+tests/errors/proto_76.ray: 1 type error
+tests/errors/proto_77.ray: 1 type error
+tests/errors/proto_78.ray: 2 type errors
+tests/errors/proto_79.ray: 1 type error
+tests/errors/proto_80.ray: 1 type error
+tests/errors/proto_81.ray: 1 type error
+tests/errors/proto_82.ray: 1 type error
+tests/errors/proto_83.ray: 1 type error
+tests/errors/proto_84.ray: 1 type error
+tests/errors/proto_85.ray: 1 type error
+tests/errors/proto_86.ray: 1 type error
+tests/errors/proto_87.ray: ok
+tests/errors/proto_88.ray: 1 type error
+tests/errors/proto_89.ray: 1 type error
+tests/errors/proto_90.ray: 1 type error
+tests/errors/proto_91.ray: 1 type error
+tests/errors/proto_92.ray: 1 type error
+tests/errors/proto_93.ray: 1 type error
+tests/errors/proto_94.ray: 1 type error
+tests/errors/proto_95.ray: 1 type error
+tests/errors/proto_96.ray: 1 type error
+tests/errors/proto_97.ray: 1 type error
+tests/errors/proto_98.ray: 1 type error
+tests/errors/proto_99.ray: 1 type error
+tests/errors/redefine_call.ray: 1 type error
+tests/errors/set_01.ray: ok
+tests/errors/set_02.ray: 1 type error
+tests/errors/set_03.ray: 1 type error
+tests/errors/set_04.ray: ok
+tests/errors/set_05.ray: ok
+tests/errors/set_06.ray: ok
+tests/errors/set_07.ray: 1 type error
+tests/errors/set_08.ray: 1 type error
+tests/errors/set_09.ray: 1 type error
+tests/errors/set_10.ray: 1 type error
+tests/errors/set_11.ray: 1 type error
+tests/errors/set_12.ray: 1 type error
+tests/errors/set_13.ray: 1 type error
+tests/errors/set_14.ray: 1 type error
+tests/errors/set_15.ray: ok
+tests/errors/set_16.ray: 1 type error
+tests/errors/set_17.ray: ok
+tests/errors/set_18.ray: 1 type error
+tests/errors/set_19.ray: 1 type error
+tests/errors/set_20.ray: ok
+tests/errors/set_21.ray: ok
+tests/errors/set_22.ray: ok
+tests/errors/set_23.ray: ok
+tests/errors/set_24.ray: ok
+tests/errors/set_25.ray: ok
+tests/errors/setidx.ray: ok
+tests/errors/shift.ray: ok
+tests/errors/sidx.ray: ok
+tests/errors/sorted_callback.ray: 1 type error
+tests/errors/sorted_key.ray: 1 type error
+tests/errors/sortpos.ray: 1 type error
+tests/errors/stack_overflow.ray: ok
+tests/errors/strfor.ray: 1 type error
+tests/errors/sw.ray: 1 type error
+tests/errors/tidx.ray: ok
+tests/errors/time_add_int.ray: ok
+tests/errors/time_attr_duration.ray: ok
+tests/errors/time_attr_method.ray: ok
+tests/errors/time_attr_module.ray: ok
+tests/errors/time_attr_time.ray: ok
+tests/errors/time_attr_time_hint.ray: ok
+tests/errors/time_call_attr.ray: ok
+tests/errors/time_call_duration.ray: ok
+tests/errors/time_call_module.ray: ok
+tests/errors/time_call_time.ray: ok
+tests/errors/time_div_big.ray: ok
+tests/errors/time_div_zero.ray: ok
+tests/errors/time_div_zero_duration.ray: ok
+tests/errors/time_div_zero_float.ray: ok
+tests/errors/time_duration_big.ray: ok
+tests/errors/time_duration_digits.ray: ok
+tests/errors/time_duration_empty.ray: ok
+tests/errors/time_duration_kw.ray: ok
+tests/errors/time_duration_missing.ray: ok
+tests/errors/time_duration_type.ray: ok
+tests/errors/time_duration_unit.ray: ok
+tests/errors/time_float.ray: ok
+tests/errors/time_floordiv_int.ray: ok
+tests/errors/time_floordiv_zero.ray: ok
+tests/errors/time_format_arg.ray: ok
+tests/errors/time_format_kw.ray: ok
+tests/errors/time_format_none.ray: ok
+tests/errors/time_ge.ray: ok
+tests/errors/time_getattr.ray: ok
+tests/errors/time_gt_str.ray: ok
+tests/errors/time_hash_module.ray: ok
+tests/errors/time_in.ray: ok
+tests/errors/time_in_location.ray: ok
+tests/errors/time_index.ray: ok
+tests/errors/time_int.ray: ok
+tests/errors/time_int_div.ray: ok
+tests/errors/time_iter.ray: ok
+tests/errors/time_iter_time.ray: ok
+tests/errors/time_len.ray: ok
+tests/errors/time_lt_int.ray: ok
+tests/errors/time_lt_list.ray: ok
+tests/errors/time_lt_time.ray: ok
+tests/errors/time_max.ray: ok
+tests/errors/time_mod.ray: ok
+tests/errors/time_mul_big.ray: ok
+tests/errors/time_mul_float.ray: ok
+tests/errors/time_neg.ray: ok
+tests/errors/time_parse.ray: ok
+tests/errors/time_parse_arg.ray: ok
+tests/errors/time_parse_day.ray: ok
+tests/errors/time_parse_extra.ray: ok
+tests/errors/time_parse_frac.ray: ok
+tests/errors/time_parse_hour.ray: ok
+tests/errors/time_parse_kw.ray: ok
+tests/errors/time_parse_kw2.ray: ok
+tests/errors/time_parse_kwtype.ray: ok
+tests/errors/time_parse_many.ray: ok
+tests/errors/time_parse_missing.ray: ok
+tests/errors/time_parse_month.ray: ok
+tests/errors/time_parse_offset.ray: ok
+tests/errors/time_parse_pm.ray: ok
+tests/errors/time_parse_quote.ray: ok
+tests/errors/time_parse_tz.ray: ok
+tests/errors/time_parse_yday_leap.ray: ok
+tests/errors/time_parse_yday_month.ray: ok
+tests/errors/time_parse_zone.ray: ok
+tests/errors/time_positional.ray: ok
+tests/errors/time_rfloordiv.ray: ok
+tests/errors/time_set_duration.ray: ok
+tests/errors/time_set_module.ray: ok
+tests/errors/time_set_time.ray: ok
+tests/errors/time_setindex.ray: ok
+tests/errors/time_sorted.ray: ok
+tests/errors/time_str_add.ray: ok
+tests/errors/time_sub_rint.ray: ok
+tests/errors/time_time_add.ray: ok
+tests/errors/time_time_big.ray: ok
+tests/errors/time_time_float.ray: ok
+tests/errors/time_time_kw.ray: ok
+tests/errors/time_time_kw2.ray: ok
+tests/errors/time_time_loc.ray: ok
+tests/errors/time_time_mul.ray: ok
+tests/errors/time_time_sub_int.ray: ok
+tests/errors/time_timestamp_big.ray: ok
+tests/errors/time_timestamp_kw.ray: ok
+tests/errors/time_timestamp_many.ray: ok
+tests/errors/time_timestamp_none.ray: ok
+tests/errors/time_timestamp_type.ray: ok
+tests/errors/time_valid_arg.ray: ok
+tests/errors/time_zone.ray: ok
+tests/errors/time_zone_dots.ray: ok
+tests/errors/time_zone_name.ray: ok
+tests/errors/toomany.ray: 1 type error
+tests/errors/toomany_call.ray: 2 type errors
+tests/errors/toomany_list.ray: 1 type error
+tests/errors/toomany_pass.ray: 1 type error
+tests/errors/unary.ray: 1 type error
+tests/errors/unhash.ray: ok
+tests/errors/unpack.ray: 1 type error
+tests/errors/unpack3.ray: 1 type error
+tests/errors/utf8_column.ray: 1 type error
+tests/errors/value_01.ray: 2 type errors
+tests/errors/value_02.ray: 1 type error
+tests/errors/value_03.ray: 2 type errors
+tests/errors/value_04.ray: ok
+tests/errors/value_05.ray: 1 type error
+tests/errors/value_06.ray: 1 type error
+tests/errors/value_07.ray: 1 type error
+tests/errors/value_08.ray: 1 type error
+tests/errors/value_09.ray: 1 type error
+tests/errors/value_10.ray: 1 type error
+tests/errors/value_11.ray: 1 type error
+tests/errors/value_12.ray: 1 type error
+tests/errors/value_13.ray: 1 type error
+tests/errors/value_14.ray: 1 type error
+tests/errors/value_15.ray: 1 type error
+tests/errors/value_16.ray: 1 type error
+tests/errors/value_17.ray: 1 type error
+tests/errors/value_18.ray: 1 type error
+tests/errors/value_19.ray: 1 type error
+tests/errors/value_20.ray: 1 type error
+tests/errors/value_21.ray: 1 type error
+tests/errors/value_22.ray: 1 type error
+tests/errors/value_23.ray: 1 type error
+tests/errors/value_24.ray: 1 type error
+tests/errors/value_25.ray: 1 type error
+tests/errors/value_26.ray: ok
+tests/errors/value_27.ray: 1 type error
+tests/errors/value_28.ray: 1 type error
+tests/errors/value_29.ray: ok
+tests/errors/value_30.ray: ok
+tests/errors/value_31.ray: 1 type error
+tests/errors/value_32.ray: 1 type error
+tests/errors/value_33.ray: ok
+tests/errors/value_34.ray: ok
+tests/errors/value_35.ray: ok
+tests/errors/value_36.ray: ok
+tests/errors/value_37.ray: ok
+tests/errors/value_38.ray: 1 type error
+tests/errors/value_39.ray: ok
+tests/errors/value_40.ray: ok
+tests/errors/value_41.ray: 1 type error
+tests/errors/value_42.ray: ok
+tests/errors/value_43.ray: 1 type error
+tests/errors/value_44.ray: ok
+tests/errors/value_45.ray: ok
+tests/errors/value_46.ray: ok
+tests/errors/value_47.ray: 1 type error
+tests/errors/value_48.ray: 1 type error
+tests/errors/value_49.ray: ok
+tests/errors/value_50.ray: 1 type error
+tests/errors/value_51.ray: 1 type error
+tests/errors/value_52.ray: 1 type error
+tests/errors/value_53.ray: 1 type error
+tests/errors/value_55.ray: ok
+tests/errors/value_56.ray: 1 type error
+tests/errors/value_57.ray: 1 type error
+tests/errors/value_58.ray: ok
+tests/errors/value_59.ray: 1 type error
+tests/errors/value_60.ray: 1 type error
+tests/errors/value_61.ray: 1 type error
+tests/errors/value_62.ray: 1 type error
+tests/errors/value_63.ray: ok
+tests/errors/via_module.ray: 1 type error
+tests/extensions/cast.ray: ok
+tests/extensions/cast_err.ray: ok
+tests/extensions/cast_starlarkcompat.ray: ok
+tests/extensions/coalesce.ray: 5 type errors
+tests/extensions/dir_reactive.ray: ok
+tests/extensions/dir_scope.ray: ok
+tests/extensions/modules/dir_mod.ray: ok
+tests/extensions/modules/none_mod.ray: ok
+tests/extensions/modules/reactive_bad_mod.ray: ok
+tests/extensions/modules/reactive_mod.ray: ok
+tests/extensions/noeffect_err.ray: ok
+tests/extensions/noeffect_err_top.ray: ok
+tests/extensions/noeffect_ok.ray: ok
+tests/extensions/noeffect_starlarkcompat.ray: 1 type error
+tests/extensions/none_basic.ray: 129 type errors
+tests/extensions/none_err_is_chain.ray: tests/extensions/none_err_is_chain.ray:3:19: is does not associate with == (use parens)
+tests/extensions/none_err_is_expr.ray: tests/extensions/none_err_is_expr.ray:3:12: is must be followed by None or not None: x is None, x is not None
+tests/extensions/none_err_is_not_value.ray: tests/extensions/none_err_is_not_value.ray:3:16: is must be followed by None or not None: x is None, x is not None
+tests/extensions/none_err_is_paren.ray: tests/extensions/none_err_is_paren.ray:3:12: is must be followed by None or not None: x is None, x is not None
+tests/extensions/none_err_is_value.ray: tests/extensions/none_err_is_value.ray:3:12: is must be followed by None or not None: x is None, x is not None
+tests/extensions/none_err_literal_and.ray: 1 type error
+tests/extensions/none_err_literal_attr.ray: 1 type error
+tests/extensions/none_err_literal_aug.ray: 1 type error
+tests/extensions/none_err_literal_binop.ray: 1 type error
+tests/extensions/none_err_literal_builtin.ray: 2 type errors
+tests/extensions/none_err_literal_call.ray: 1 type error
+tests/extensions/none_err_literal_compif.ray: 1 type error
+tests/extensions/none_err_literal_eq.ray: 1 type error
+tests/extensions/none_err_literal_for.ray: 2 type errors
+tests/extensions/none_err_literal_if.ray: 1 type error
+tests/extensions/none_err_literal_ifelse.ray: 1 type error
+tests/extensions/none_err_literal_in.ray: 1 type error
+tests/extensions/none_err_literal_index.ray: 1 type error
+tests/extensions/none_err_literal_iter.ray: 2 type errors
+tests/extensions/none_err_literal_method.ray: 2 type errors
+tests/extensions/none_err_literal_method_arg.ray: ok
+tests/extensions/none_err_literal_ne_cond.ray: 1 type error
+tests/extensions/none_err_literal_not.ray: 1 type error
+tests/extensions/none_err_literal_or.ray: 1 type error
+tests/extensions/none_err_literal_reactive.ray: 2 type errors
+tests/extensions/none_err_literal_self.ray: 1 type error
+tests/extensions/none_err_literal_setitem.ray: 1 type error
+tests/extensions/none_err_literal_slice.ray: ok
+tests/extensions/none_err_literal_star.ray: 1 type error
+tests/extensions/none_err_literal_unpack.ray: 1 type error
+tests/extensions/none_err_literal_while.ray: 1 type error
+tests/extensions/none_err_provenance.ray: ok
+tests/extensions/none_fail_message.ray: ok
+tests/extensions/none_is.ray: 4 type errors
+tests/extensions/none_is_plain.ray: ok
+tests/extensions/none_nested.ray: 26 type errors
+tests/extensions/none_provenance.ray: 12 type errors
+tests/extensions/none_reactive.ray: ok
+tests/extensions/none_reactive_errors.ray: ok
+tests/extensions/none_reactive_input.ray: ok
+tests/extensions/none_reactive_relation.ray: ok
+tests/extensions/none_reactive_str.ray: ok
+tests/extensions/reactive_basic.ray: ok
+tests/extensions/reactive_component.ray: ok
+tests/extensions/reactive_component_err_call.ray: 2 type errors
+tests/extensions/reactive_component_err_capture.ray: 1 type error
+tests/extensions/reactive_component_err_missing.ray: 1 type error
+tests/extensions/reactive_component_err_old.ray: 1 type error
+tests/extensions/reactive_component_err_recursive.ray: 1 type error
+tests/extensions/reactive_component_err_relation.ray: 1 type error
+tests/extensions/reactive_component_err_return_on.ray: 1 type error
+tests/extensions/reactive_component_err_stmt.ray: 2 type errors
+tests/extensions/reactive_component_err_trigger.ray: 1 type error
+tests/extensions/reactive_component_template.ray: ok
+tests/extensions/reactive_eof.ray: ok
+tests/extensions/reactive_err_assign.ray: ok
+tests/extensions/reactive_err_before.ray: ok
+tests/extensions/reactive_err_bound_first.ray: ok
+tests/extensions/reactive_err_bound_first_block.ray: 1 type error
+tests/extensions/reactive_err_default.ray: ok
+tests/extensions/reactive_err_field_on_nested.ray: ok
+tests/extensions/reactive_err_function.ray: ok
+tests/extensions/reactive_err_in_function.ray: ok
+tests/extensions/reactive_err_lambda.ray: ok
+tests/extensions/reactive_err_loaded.ray: ok
+tests/extensions/reactive_err_loop.ray: ok
+tests/extensions/reactive_err_nested.ray: ok
+tests/extensions/reactive_err_nested_function.ray: ok
+tests/extensions/reactive_err_rebind.ray: ok
+tests/extensions/reactive_err_rebind_def.ray: 1 type error
+tests/extensions/reactive_err_redefine_cycle.ray: ok
+tests/extensions/reactive_err_redefine_kind.ray: 1 type error
+tests/extensions/reactive_err_starlarkcompat.ray: ok
+tests/extensions/reactive_err_twice.ray: ok
+tests/extensions/reactive_err_when.ray: tests/extensions/reactive_err_when.ray:3:3: an instance that exists for a while is a member of a relation of instances: `a name on event: component(args)`, which returns `struct(..., del = cond)`
+tests/extensions/reactive_explicit.ray: ok
+tests/extensions/reactive_fields.ray: ok
+tests/extensions/reactive_fields_order.ray: ok
+tests/extensions/reactive_fields_order_err_cycle.ray: ok
+tests/extensions/reactive_fields_sofar.ray: ok
+tests/extensions/reactive_frozen.ray: 5 type errors
+tests/extensions/reactive_guard.ray: ok
+tests/extensions/reactive_guard_err_comma.ray: tests/extensions/reactive_guard_err_comma.ray:3:14: a reactive definition's condition (if) is a single expression: join conditions with `and`
+tests/extensions/reactive_guard_err_field.ray: tests/extensions/reactive_guard_err_field.ray:4:12: conditional expression without else clause (in a struct block's field too: `else None` is no event, in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)
+tests/extensions/reactive_guard_err_filter.ray: tests/extensions/reactive_guard_err_filter.ray:3:13: conditional expression without else clause (a reactive definition's condition goes in its header: `big if cond: value`, or `big on t if cond: value`; or write the else)
+tests/extensions/reactive_guard_err_inner.ray: tests/extensions/reactive_guard_err_inner.ray:3:8: conditional expression without else clause
+tests/extensions/reactive_guard_err_lone.ray: tests/extensions/reactive_guard_err_lone.ray:3:11: conditional expression without else clause (a reactive definition's condition goes in its header: `value if cond: value`, or `value on t if cond: value`; or write the else)
+tests/extensions/reactive_guard_err_order.ray: tests/extensions/reactive_guard_err_order.ray:3:16: a reactive definition's triggers (on) come before its condition: `big on t if cond:`
+tests/extensions/reactive_guard_err_redefine.ray: ok
+tests/extensions/reactive_guard_err_split.ray: tests/extensions/reactive_guard_err_split.ray:3:6: a split (item : *list) has no condition: filter the list instead
+tests/extensions/reactive_input_ctor.ray: ok
+tests/extensions/reactive_input_twice.ray: ok
+tests/extensions/reactive_is_none.ray: ok
+tests/extensions/reactive_merge.ray: ok
+tests/extensions/reactive_on.ray: ok
+tests/extensions/reactive_on_err_order.ray: ok
+tests/extensions/reactive_on_err_self.ray: ok
+tests/extensions/reactive_on_err_undefined.ray: ok
+tests/extensions/reactive_on_forward.ray: ok
+tests/extensions/reactive_on_relations.ray: ok
+tests/extensions/reactive_partial.ray: ok
+tests/extensions/reactive_redefine.ray: ok
+tests/extensions/reactive_rejected.ray: ok
+tests/extensions/reactive_relation.ray: ok
+tests/extensions/reactive_relation_del.ray: ok
+tests/extensions/reactive_relation_del_bool.ray: ok
+tests/extensions/reactive_relation_err_block.ray: tests/extensions/reactive_relation_err_block.ray:3:3: a relation (an order) must be defined by a struct block
+tests/extensions/reactive_relation_err_del_lone.ray: ok
+tests/extensions/reactive_relation_err_errors.ray: 1 type error
+tests/extensions/reactive_relation_err_field_on.ray: 1 type error
+tests/extensions/reactive_relation_err_idfield_lone.ray: tests/extensions/reactive_relation_err_idfield_lone.ray:4:7: only a relation's block has id fields (id f: value): each member's value of f differs from the others'
+tests/extensions/reactive_relation_err_idfield_nested.ray: tests/extensions/reactive_relation_err_idfield_nested.ray:4:12: an id field (id size: value) can't be a nested block
+tests/extensions/reactive_relation_err_implicit.ray: ok
+tests/extensions/reactive_relation_err_implicit_bare.ray: 1 type error
+tests/extensions/reactive_relation_err_implicit_call.ray: 1 type error
+tests/extensions/reactive_relation_err_new_block.ray: 1 type error
+tests/extensions/reactive_relation_err_when.ray: tests/extensions/reactive_relation_err_when.ray:3:9: a relation's member is deleted by a field of its block, `del: cond`, not by `when`
+tests/extensions/reactive_relation_idfields.ray: ok
+tests/extensions/reactive_relation_idfields_disagree.ray: ok
+tests/extensions/reactive_relation_if.ray: ok
+tests/extensions/reactive_relation_if_alone.ray: ok
+tests/extensions/reactive_relation_if_err_comma.ray: tests/extensions/reactive_relation_if_err_comma.ray:4:30: a relation's condition (if) is a single expression: join conditions with `and`
+tests/extensions/reactive_relation_if_err_head.ray: tests/extensions/reactive_relation_if_err_head.ray:3:23: a relation's triggers (on) come before its condition: `a name on t if cond:`
+tests/extensions/reactive_relation_if_fields.ray: ok
+tests/extensions/reactive_relation_implicit.ray: ok
+tests/extensions/reactive_relation_instances.ray: ok
+tests/extensions/reactive_relation_instances_drag.ray: ok
+tests/extensions/reactive_relation_instances_err_call.ray: 1 type error
+tests/extensions/reactive_relation_instances_err_return.ray: 2 type errors
+tests/extensions/reactive_relation_keyed.ray: ok
+tests/extensions/reactive_relation_more.ray: ok
+tests/extensions/reactive_relation_new.ray: ok
+tests/extensions/reactive_relation_new_step.ray: ok
+tests/extensions/reactive_relation_on_err_trigger.ray: ok
+tests/extensions/reactive_relation_on_relation.ray: ok
+tests/extensions/reactive_relation_ref.ray: ok
+tests/extensions/reactive_relation_unique.ray: ok
+tests/extensions/reactive_self.ray: ok
+tests/extensions/reactive_snapshot_shared.ray: 7 type errors
+tests/extensions/reactive_split.ray: ok
+tests/extensions/reactive_split_err_constant.ray: ok
+tests/extensions/reactive_startup_fail.ray: 5 type errors
+tests/extensions/reactive_struct.ray: ok
+tests/extensions/reactive_struct_err_eq.ray: tests/extensions/reactive_struct_err_eq.ray:3:6: got '=', want ':'
+tests/extensions/reactive_struct_err_field.ray: tests/extensions/reactive_struct_err_field.ray:4:4: got int literal, want field name
+tests/extensions/reactive_struct_err_nested.ray: ok
+tests/extensions/reactive_struct_id.ray: ok
+tests/extensions/reactive_template.ray: ok
+tests/extensions/reactive_template_err_clash.ray: 1 type error
+tests/extensions/reactive_template_err_common.ray: 1 type error
+tests/extensions/reactive_template_err_cycle.ray: 4 type errors
+tests/extensions/reactive_template_err_implicit.ray: 1 type error
+tests/extensions/reactive_template_err_missing.ray: 2 type errors
+tests/extensions/reactive_template_err_nosource.ray: 1 type error
+tests/extensions/reactive_template_err_own.ray: 2 type errors
+tests/extensions/reactive_template_err_syntax.ray: tests/extensions/reactive_template_err_syntax.ray:5:9: got identifier, want ':' (a field template is `*f: value` or `*f in a, b: value`)
+tests/extensions/reactive_template_err_twice.ray: 1 type error
+tests/extensions/reactive_template_err_unknown.ray: 1 type error
+tests/extensions/reactive_template_implicit.ray: ok
+tests/extensions/reactive_time.ray: ok
+tests/extensions/reactive_transaction.ray: ok
+tests/extensions/unrepr.ray: 7 type errors
+tests/extensions/unrepr_err.ray: 1 type error
+tests/frp/c01_airline.ray: ok
+tests/frp/c01_plague1_order.ray: ok
+tests/frp/c01_plague2_first.ray: ok
+tests/frp/c01_plague3_state.ray: ok
+tests/frp/c01_plague45_threads_leaks.ray: ok
+tests/frp/c01_plague6_recursion.ray: ok
+tests/frp/c02_add.ray: ok
+tests/frp/c02_clearfield.ray: ok
+tests/frp/c02_gamechat.ray: ok
+tests/frp/c02_label_reverse.ray: ok
+tests/frp/c02_merge_many.ray: ok
+tests/frp/c02_merge_simultaneous.ray: ok
+tests/frp/c02_never_constant.ray: ok
+tests/frp/c02_nonegative.ray: ok
+tests/frp/c02_redgreen.ray: ok
+tests/frp/c02_rt_modify_state.ray: 2 type errors
+tests/frp/c02_rt_read_state.ray: ok
+tests/frp/c02_rt_split.ray: ok
+tests/frp/c02_rt_unique_id.ray: ok
+tests/frp/c02_snapshot_old_new.ray: ok
+tests/frp/c02_spinner.ray: ok
+tests/frp/c02_translate.ray: ok
+tests/frp/c03_form_validation.ray: ok
+tests/frp/c03_spinner_widget.ray: ok
+tests/frp/c04_lifecycle.ray: ok
+tests/frp/c04_pump.ray: ok
+tests/frp/c05_compositionality.ray: ok
+tests/frp/c06_autocomplete.ray: ok
+tests/frp/c06_connect_dots.ray: ok
+tests/frp/c06_glitch.ray: ok
+tests/frp/c06_line_stretch.ray: ok
+tests/frp/c06_select.ray: ok
+tests/frp/c07_drag_invalid_states.ray: ok
+tests/frp/c07_sample.ray: ok
+tests/frp/c07_screens.ray: ok
+tests/frp/c07_tv_remote.ray: ok
+tests/frp/c07_zombies.ray: ok
+tests/frp/c08_addressing.ray: ok
+tests/frp/c08_cell_send_listen.ray: ok
+tests/frp/c08_defer.ray: ok
+tests/frp/c08_multi_send.ray: ok
+tests/frp/c08_split.ray: ok
+tests/frp/c08_stream_send_listen.ray: ok
+tests/frp/c08_updates_value.ray: ok
+tests/frp/c09_bounce.ray: ok
+tests/frp/c09_fwoomph_cross.ray: ok
+tests/frp/c09_periodic.ray: ok
+tests/frp/c10_battle.ray: ok
+tests/frp/c11_lookup.ray: ok
+tests/frp/c11_map_viewer.ray: ok
+tests/frp/c11_promise.ray: ok
+tests/frp/c11_unit_test.ray: 1 type error
+tests/frp/c12_calm.ray: ok
+tests/frp/c12_fridgets.ray: ok
+tests/frp/c12_junction.ray: ok
+tests/frp/c12_pause.ray: ok
+tests/frp/c12_persistence.ray: ok
+tests/frp/c12_writable_remote.ray: ok
+tests/frp/c13_drag_refactor.ray: ok
+tests/frp/c14_immutable_library.ray: ok
+tests/frp/c14_player.ray: ok
+tests/grpc/caller.ray: ok
+tests/grpc/quotes.ray: ok
+tests/grpc_refire/refire.ray: ok
+tests/lexer_test.ray: ok
+tests/parser_test.ray: ok
+tests/partition/edge.ray: ok
+tests/partition/shop.ray: ok
+tests/partition/timed.ray: ok
+tests/precedence_test.ray: ok
+tests/reflect_test.ray: ok
+tests/runtime/build.ray: ok
+tests/runtime/expect.ray: 10 type errors
+tests/selfhost/frontend_driver.ray: 2 type errors
+tests/selfhost/gen_frontend_test.ray: ok
+tests/serve/admin/shop.ray: ok
+tests/serve/forms/forms.ray: ok
+tests/serve/host_json.ray: ok
+tests/serve/txn/shop.ray: ok
+tests/types/among_bound.ray: ok
+tests/types/annotated.ray: ok
+tests/types/call_shapes.ray: ok
+tests/types/cast.ray: ok
+tests/types/compare_inside.ray: ok
+tests/types/contagious_any.ray: ok
+tests/types/contagious_containers.ray: ok
+tests/types/contagious_defs.ray: ok
+tests/types/contagious_fails.ray: ok
+tests/types/contagious_fallible.ray: ok
+tests/types/contagious_generic.ray: ok
+tests/types/contagious_inside.ray: ok
+tests/types/contagious_nonzero.ray: ok
+tests/types/contagious_notnone.ray: ok
+tests/types/contagious_ops.ray: ok
+tests/types/contagious_sources.ray: ok
+tests/types/contagious_stores.ray: ok
+tests/types/contagious_unknown.ray: ok
+tests/types/entries_kept.ray: ok
+tests/types/err_annotated.ray: 9 type errors
+tests/types/err_call.ray: 12 type errors
+tests/types/err_call_shapes.ray: 5 type errors
+tests/types/err_cast.ray: 4 type errors
+tests/types/err_compare_inside.ray: 3 type errors
+tests/types/err_contagious.ray: 2 type errors
+tests/types/err_contagious_any.ray: 4 type errors
+tests/types/err_contagious_bound.ray: 2 type errors
+tests/types/err_contagious_containers.ray: 2 type errors
+tests/types/err_contagious_defs.ray: 2 type errors
+tests/types/err_contagious_hashable.ray: 4 type errors
+tests/types/err_contagious_literals.ray: 14 type errors
+tests/types/err_contagious_nonzero.ray: 7 type errors
+tests/types/err_contagious_notnone.ray: 20 type errors
+tests/types/err_data_annotation.ray: 3 type errors
+tests/types/err_families.ray: 4 type errors
+tests/types/err_family_copy.ray: 1 type error
+tests/types/err_family_entries.ray: 2 type errors
+tests/types/err_family_or.ray: 2 type errors
+tests/types/err_family_params.ray: 1 type error
+tests/types/err_forms.ray: 5 type errors
+tests/types/err_generic.ray: 13 type errors
+tests/types/err_grpc.ray: 5 type errors
+tests/types/err_lambda.ray: 3 type errors
+tests/types/err_lax_any.ray: 2 type errors
+tests/types/err_literal_nodes.ray: 1 type error
+tests/types/err_load.ray: 3 type errors
+tests/types/err_mismatch.ray: 13 type errors
+tests/types/err_mutation.ray: 11 type errors
+tests/types/err_mutation_hints.ray: 3 type errors
+tests/types/err_narrow_predicate.ray: 2 type errors
+tests/types/err_node_is_dict.ray: 1 type error
+tests/types/err_none.ray: 6 type errors
+tests/types/err_none_entry.ray: 1 type error
+tests/types/err_percent_kinds.ray: 1 type error
+tests/types/err_precedence.ray: 28 type errors
+tests/types/err_precedence_component.ray: 1 type error
+tests/types/err_proto.ray: 28 type errors
+tests/types/err_reactive_any.ray: 2 type errors
+tests/types/err_reactive_data.ray: 11 type errors
+tests/types/err_reactive_guard.ray: 2 type errors
+tests/types/err_reactive_new.ray: 2 type errors
+tests/types/err_start.ray: 15 type errors
+tests/types/err_struct.ray: 12 type errors
+tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
+tests/types/err_two_families.ray: 2 type errors
+tests/types/err_type_hints.ray: 3 type errors
+tests/types/err_unfired_read.ray: 4 type errors
+tests/types/fallible.ray: ok
+tests/types/forms.ray: ok
+tests/types/forms_template.ray: ok
+tests/types/generic.ray: ok
+tests/types/grpc.ray: ok
+tests/types/infer.ray: ok
+tests/types/is_none.ray: ok
+tests/types/lambdas.ray: ok
+tests/types/language.ray: ok
+tests/types/later_kind.ray: 1 type error
+tests/types/later_none.ray: ok
+tests/types/lax_any.ray: ok
+tests/types/loads.ray: ok
+tests/types/modules/blocks.ray: 1 type error
+tests/types/modules/broken.ray: 1 type error
+tests/types/modules/chain.ray: ok
+tests/types/modules/journal.ray: ok
+tests/types/modules/nodes.ray: ok
+tests/types/modules/shapes.ray: ok
+tests/types/modules/signals.ray: ok
+tests/types/modules/terms.ray: ok
+tests/types/mutation.ray: ok
+tests/types/narrow_none_param.ray: ok
+tests/types/narrow_type.ray: ok
+tests/types/narrow_type_local.ray: ok
+tests/types/narrow_type_loop.ray: ok
+tests/types/none_type_local.ray: ok
+tests/types/none_type_test.ray: ok
+tests/types/numeric_params.ray: ok
+tests/types/optional.ray: ok
+tests/types/passed_on.ray: ok
+tests/types/precedence.ray: ok
+tests/types/proto.ray: ok
+tests/types/proto_contagious.ray: ok
+tests/types/reactive.ray: ok
+tests/types/reactive_data.ray: ok
+tests/types/reactive_guard.ray: ok
+tests/types/reactive_merge_structs.ray: ok
+tests/types/reactive_self_fields.ray: ok
+tests/types/reactive_self_none.ray: ok
+tests/types/reactive_transaction.ray: ok
+tests/types/reactive_transaction_errors.ray: 2 type errors
+tests/types/reactive_unfired.ray: ok
+tests/types/records.ray: ok
+tests/types/records_any.ray: ok
+tests/types/recursion.ray: ok
+tests/types/redefine.ray: ok
+tests/types/rows.ray: ok
+tests/types/self_apply.ray: ok
+tests/types/star_none.ray: ok
+tests/types/walk_any.ray: ok
+tests/types_test.ray: ok
 tests/upstream/assert.star: 13 type errors
-tests/upstream/parse_only.rey: ok
-tests/wasm_test.rey: ok
+tests/upstream/parse_only.ray: ok
+tests/wasm_test.ray: ok

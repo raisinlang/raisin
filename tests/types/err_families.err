@@ -1,16 +1,16 @@
-tests/types/err_families.rey:73:13: error: entry 'id' of a node is read before its kind is known: test x["kind"] first (only "kind", "pos" are entries every node has)
+tests/types/err_families.ray:73:13: error: entry 'id' of a node is read before its kind is known: test x["kind"] first (only "kind", "pos" are entries every node has)
    73 |     return e["id"]
       |             ^
-tests/types/err_families.rey:77:17: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
+tests/types/err_families.ray:77:17: error: a node of kind "name" has no entry 'idd' (did you mean 'id'?)
    77 |         return e["idd"]
       |                 ^
-tests/types/err_families.rey:81:20: error: cannot apply + to node and int
+tests/types/err_families.ray:81:20: error: cannot apply + to node and int
    81 |     return expr(1) + 1
       |                    ^
-tests/types/err_families.rey:87:19: error: argument 'e' of helper(): entry 'id' of a node is read before its kind is known: test x["kind"] first (only "kind", "pos" are entries every node has)
+tests/types/err_families.ray:87:19: error: argument 'e' of helper(): entry 'id' of a node is read before its kind is known: test x["kind"] first (only "kind", "pos" are entries every node has)
    87 |     return helper(expr(3))
       |                   ^
-tests/types/err_families.rey:84:17: note: required here (indexing)
+tests/types/err_families.ray:84:17: note: required here (indexing)
    84 |     return len(e["id"])
       |                 ^
-4 type errors in tests/types/err_families.rey
+4 type errors in tests/types/err_families.ray

@@ -1,0 +1,3575 @@
+# unify.ray — unification, the constraints that wait for a type to be
+# known, attribute lookup, and generalization.
+#
+# Unification of types, rows and labels follows Fig. 10 of "Infix-Extensible
+# Record Types for Tabular Data" (Paszke & Xie, TyDe '23): see unify_rows.
+#
+# Everything here takes st, the checker's state:
+#   next      counter for variable ids
+#   errors    the diagnostics so far: {file, pos, msg, notes: [{file, pos, msg}]}
+#   seen      their keys, to report each only once
+#   pending   operator constraints not yet solved (see default_pending)
+#   methods   builtin methods: type name -> method name -> type scheme of
+#             the method as a function of the receiver (typecheck/builtins.ray)
+#   owners    method name -> the builtin types that have it
+#
+# A ctx says what is being checked, for messages: {file, pos, role}, where
+# role describes the value at pos ("argument 'n' of f()").
+#
+# unify and flow return None, or a failure {a, b, msg, notes, ...} that the
+# caller turns into a diagnostic (unify_report, flow_report). Constraints
+# solved later report their own failures.
+
+load(
+    "types.ray",
+    "GENERIC",
+    "ANY_SOME",
+    "ATTRS",
+    "BINOP_NAMES",
+    "T_ANY",
+    "any_of",
+    "con",
+    "con_args",
+    "label_name",
+    "describe_pred",
+    "field",
+    "flatten",
+    "fn",
+    "is_con",
+    "is_some_any",
+    "is_data_any",
+    "demands_data",
+    "made_from_nothing",
+    "plain_names",
+    "lab",
+    "lit",
+    "mk_opt",
+    "new_namer",
+    "new_var",
+    "next_id",
+    "way",
+    "origin_of",
+    "param",
+    "rec",
+    "resolve",
+    "resolve_label",
+    "row",
+    "show",
+    "show_label",
+    "soft_var",
+    "some_any",
+    "is_rdict",
+    "rdict_fields",
+    "rdict",
+    "fam_type",
+    "is_fam",
+    "fam_id",
+    "fam_name",
+    "fam_kinds",
+    "mark_data",
+)
+load("../compiler/spell.ray", "nearest")
+load("preds.ray", "node")
+load("proto.ray", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
+
+# ---------------------------------------------------------------- state
+
+def new_state(contagious = False, lax_any = False, host = "", reactive_only = False, pool = None, widen = {}, repl = False, read = None, has_start = None):
+    """The checker's state for one run, with every entry it has
+    (main.ray makes one for each check; tests/types_test.ray one for its
+    unit tests): read(path) gives a file's text, has_start(path) whether a
+    .ray_t file is there."""
+    return {
+        "lax_any": lax_any,
+        "host": host,
+        "reactive_only": reactive_only,
+        "pb": pool,
+        "forms": None,
+        "widen": dict(widen),
+        "repl": repl,
+        "contagious": contagious,
+        "next": 0,
+        "errors": [],
+        "warnings": [],
+        "later": [],
+        "seen": {},
+        "pending": [],
+        "later_conv": [],
+        "nz_calls": [],
+        "nz_defs": [],
+        "nz_values": [],
+        "nconv": 0,
+        "methods": {},
+        "owners": {},
+        "modules": {},
+        "sources": {},
+        "lines": {},
+        "stack": [],
+        "group": [],
+        "passes": [],
+        "outer": [],
+        "fams": {},
+        "unbound": {},
+        "receivers": {},
+        "committed": [],
+        "optional_fields": [],
+        "needed_fields": [],
+        "reactive_vars": {},
+        "reactive_program": False,
+        "probe": None,
+        "read": read if type(read) != "NoneType" else _no_file,
+        "has_start": has_start if type(has_start) != "NoneType" else _no_start,
+        "builtins": None,
+    }
+
+def _no_file(path):
+    fail("typecheck: no file to read: " + path)
+
+def _no_start(path):
+    return False
+
+# ---------------------------------------------------------------- diagnostics
+
+def report(st, ctx, msg, notes = []):
+    file = _file_of(ctx)
+    key = file + ":" + str(ctx["pos"][0]) + ":" + str(ctx["pos"][1]) + ":" + msg
+    if key in st["seen"]:
+        return
+    st["seen"][key] = True
+    st["errors"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": False})
+
+def warn(st, ctx, msg, notes = []):
+    """A warning: printed with the errors, or alone (main.ray), but not
+    an error: the program is still checked (and run)."""
+    file = _file_of(ctx)
+    key = "warning:" + file + ":" + str(ctx["pos"][0]) + ":" + str(ctx["pos"][1]) + ":" + msg
+    if key in st["seen"]:
+        return
+    st["seen"][key] = True
+    st["warnings"].append({"file": file, "pos": ctx["pos"], "msg": msg, "notes": notes, "warning": True})
+
+def _file_of(ctx):
+    """The file where ctx is: a str (a place comes from the checker's
+    callers, as data whose type the checker can't see)."""
+    file = ctx["file"]
+    if type(file) != "string":
+        fail("typecheck: a place in no file: " + repr(ctx))
+    return file
+
+def note_at(origin, msg):
+    return {"file": origin["file"], "pos": origin["pos"], "msg": msg}
+
+def _same_place(a, b):
+    return a["file"] == b["file"] and a["pos"] == b["pos"]
+
+def _origin_note(ctx, t, text, shown):
+    """A note pointing at where t comes from, unless that is where the
+    error is anyway."""
+    o = origin_of(t)
+    if type(o) == "NoneType" or _same_place(o, ctx):
+        return []
+    role = _role_of(o)
+    return [note_at(o, shown + " " + text + (" (" + role + ")" if role else ""))]
+
+def failure(a, b, msg = "", notes = None, hard = False):
+    """Why a and b couldn't be made the same type: msg ("" if there is
+    nothing to add), notes, and, for a struct that lacks a field the other
+    has (missing_field), which field ("" for any other failure) and where
+    it comes from (at: [its place], or [] if not known). hard: not
+    forgiven where a soft variable is on the way (unify)."""
+    return {"a": a, "b": b, "msg": msg, "notes": [] if type(notes) == "NoneType" else notes, "hard": hard,
+            "field": "", "missing_in": "", "have": [], "at": []}
+
+def _hard(h):
+    """h, a failure's "hard", as a bool: is it not forgiven where a soft
+    variable is on the way?"""
+    if type(h) != "bool":
+        fail("typecheck: a failure's hard that isn't a bool: " + repr(h))
+    return h
+
+def _same_var(a, b):
+    """Are a and b the same type variable?"""
+    return a["kind"] == "tvar" and b["kind"] == "tvar" and a["id"] == b["id"]
+
+def _label_of(t):
+    """The label of field name type t (a tlab)."""
+    if t["kind"] != "tlab":
+        fail("typecheck: not a field name's type: a " + t["kind"])
+    return t["label"]
+
+def missing_field(a, b, name, missing_in, have, at):
+    """A failure: the struct `missing_in` ("a" or "b") lacks the field
+    name, which the other has (from at, its place, if known); have: the
+    fields it has."""
+    return {"a": a, "b": b, "msg": "", "notes": [], "hard": False,
+            "field": name, "missing_in": missing_in, "have": have, "at": [] if type(at) == "NoneType" else [at]}
+
+def hint(name, candidates):
+    """ (did you mean X?), or ""."""
+    n = nearest(name, candidates)
+    return " (did you mean '" + n + "'?)" if n != "" else ""
+
+def _show_failed(t, nm):
+    """t shown in a type error: a field name that isn't known yet (shown
+    as str elsewhere) as what it is."""
+    r = resolve(t)
+    if r["kind"] == "tlab" and resolve_label(r["label"])["kind"] != "tlit":
+        return "a field name"
+    return show(t, nm)
+
+def describe_failure(st, ctx, actual, expected, err, flowing, tail = ""):
+    """The message and notes for a failure to make `actual` and `expected`
+    the same type (flowing: to use actual where expected is wanted; tail:
+    for the end of the message)."""
+    nm = new_namer(False, st["contagious"])
+    a = _show_failed(actual, nm)
+    e = _show_failed(expected, nm)
+    role = _role_of(ctx) or "type mismatch"
+    notes = list(err["notes"])
+    field = err["field"]
+    if field != "":
+        # a struct lacks a field the other has
+        lacking = "a" if err["missing_in"] == "a" else "b"
+        if flowing and lacking == "b":
+            what = "unexpected field '" + field + "'"
+        else:
+            what = "no field '" + field + "'" + hint(field, err["have"])
+        msg = role + ": expected " + e + ", got " + a + ": " + what
+        if not flowing:
+            msg = role + ": " + a + " vs " + e + ": only one has a field '" + field + "'" + hint(field, err["have"])
+        if err["at"] and not _same_place(err["at"][0], ctx):
+            at = err["at"][0]
+            r = _role_of(at)
+            notes.append(note_at(at, "field '" + field + "' comes from here" + (" (" + r + ")" if r else "")))
+        return msg, notes
+    if flowing:
+        msg = role + ": expected " + e + ", got " + a
+    else:
+        msg = role + ": " + a + " vs " + e
+    ia = _show_failed(err["a"], nm)
+    ib = _show_failed(err["b"], nm)
+    emsg = err["msg"]
+    if emsg != "":
+        msg += ": " + emsg
+    elif ia != a or ib != e:
+        msg += " (" + ia + " vs " + ib + ")"
+    msg += tail
+    notes += _origin_note(ctx, err["b"], "is expected because of this" if flowing else "comes from here", ib)
+    for n in _origin_note(ctx, err["a"], "comes from here", ia):
+        if n["file"] != ctx["file"] or _line(n["pos"]) != _line(ctx["pos"]):
+            notes.append(n)
+    return msg, notes
+
+def unify_report(st, a, b, ctx):
+    """Unify; report a failure at ctx. Returns whether it worked."""
+    err = unify(st, a, b, ctx)
+    if type(err) != "NoneType":
+        msg, notes = describe_failure(st, ctx, a, b, err, False)
+        report(st, ctx, msg, notes)
+        return False
+    return True
+
+def flow_report(st, actual, expected, ctx):
+    """Flow; report a failure at ctx (with ctx["hint"] at the end of the
+    message, if it has one: infer.ray, _rank2_hint). Returns whether it
+    worked."""
+    err = flow(st, actual, expected, ctx)
+    if type(err) != "NoneType":
+        msg, notes = describe_failure(st, ctx, actual, expected, err, True, _hint_of(ctx))
+        report(st, ctx, msg, notes)
+        return False
+    return True
+
+# ---------------------------------------------------------------- variables
+
+def lower(st, t, v):
+    """Before v is solved to t: every variable of t now lives at least as
+    long as v (levels), and v must not be among them (the occurs check;
+    returns False if it is)."""
+    for _ in range(1 << 30):
+        # a soft variable on the way (a dict's entry): where the type would
+        # contain itself through it (a tree of dicts whose entries hold
+        # such dicts), it is Any there instead
+        if t["kind"] != "tvar":
+            break
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        if t.get("soft", False):
+            if t["id"] == v["id"]:
+                return False
+            if not lower(st, r, v):
+                t["ref"] = _soft_any(st, r, r, t.get("at"))
+            return True
+        t = r
+    t = resolve(t) if t["kind"] != "trow" else t
+    k = t["kind"]
+    if k == "tvar":
+        if t["id"] == v["id"]:
+            return False
+        if t["level"] > v["level"] and t["level"] != GENERIC:
+            t["level"] = v["level"]
+            for p in t["preds"]:
+                for x in _pred_types(p):
+                    if not lower(st, x, v):
+                        return False
+        return True
+    if k == "tcon":
+        for a in t["args"]:
+            if not lower(st, a, v):
+                return False
+    elif k == "tfn":
+        for pm in t["params"]:
+            if not lower(st, pm["type"], v):
+                return False
+        return lower(st, t["ret"], v)
+    elif k == "trec":
+        return lower(st, t["row"], v)
+    elif k == "trow":
+        for it in flatten(t):
+            if it["kind"] == "tf":
+                if not lower(st, resolve_label(it["label"]), v) or not lower(st, it["type"], v):
+                    return False
+            elif not lower(st, it, v):
+                return False
+    elif k == "tlab":
+        return lower(st, resolve_label(t["label"]), v)
+    return True
+
+def _fn_results(t, v, out):
+    """The results of the function types in t whose parameters or result
+    have variable v in them: into out."""
+    t = resolve(t) if t["kind"] != "trow" else t
+    k = t["kind"]
+    if k == "tcon":
+        for a in t["args"]:
+            _fn_results(a, v, out)
+    elif k == "tfn":
+        if _in_function(t, v, False, {}):
+            out.append(t["ret"])
+        for p in t["params"]:
+            _fn_results(p["type"], v, out)
+        _fn_results(t["ret"], v, out)
+    elif k == "trec":
+        _fn_results(t["row"], v, out)
+    elif k == "trow":
+        for it in flatten(t):
+            _fn_results(it["type"] if it["kind"] == "tf" else it, v, out)
+
+def _in_function(t, v, inside, seen):
+    """Does variable v occur in type t inside a function type's parameters
+    or result (inside: t is already in one)?"""
+    t = resolve(t) if t["kind"] != "trow" else t
+    k = t["kind"]
+    if k == "tvar":
+        return inside and t["id"] == v["id"]
+    if k == "tcon":
+        return len([a for a in t["args"] if _in_function(a, v, inside, seen)]) > 0
+    if k == "tfn":
+        if _in_function(t["ret"], v, True, seen):
+            return True
+        return len([p for p in t["params"] if _in_function(p["type"], v, True, seen)]) > 0
+    if k == "trec":
+        return _in_function(t["row"], v, inside, seen)
+    if k == "trow":
+        for it in flatten(t):
+            if it["kind"] == "tf":
+                if _in_function(it["type"], v, inside, seen):
+                    return True
+            elif _in_function(it, v, inside, seen):
+                return True
+    return False
+
+def _pred_types(p):
+    if p["kind"] in ("lbinop", "rbinop"):
+        return [p["l"], p["r"], p["res"]]
+    return [p["subj"]] + p["args"]
+
+def bind(st, v, t, ctx):
+    """Solve the unsolved variable v (of any kind) to t, then wake the
+    constraints that were waiting for it."""
+    if v["kind"] != "tvar":
+        fail("typecheck: not a variable: a " + v["kind"])
+    r = resolve(t)
+    if v["sort"] == "type" and type(v["lit"]) == "NoneType" and not v["num"] and r["kind"] == "tcon" and r["name"] == "opt":
+        x = resolve(r["args"][0])
+        if x["kind"] == "tvar" and x["id"] == v["id"]:
+            # v is v | None: v may be None, w | None (not a type that
+            # contains itself, below)
+            t = con("opt", [new_var(st, "type", v["level"])], r.get("at"))
+    rets = []  # (the results of functions that are given themselves)
+    if not lower(st, t, v):
+        if v["sort"] != "type" or type(v["lit"]) != "NoneType" or v["num"]:
+            return failure(v, t, "the type would contain itself")
+        # a function that is given itself (`f(f)`, or in a struct or list it
+        # is given): Any too. What its calls give, typed before it was known
+        # to be one (an unknown function's result), is then Any as well;
+        # left as it is, it would be taken for what the def returns
+        # otherwise, and the def would claim a result it doesn't give
+        # (tests/types/self_apply.ray)
+        _fn_results(t, v, rets)
+        # a recursive type (a tree's nodes hold nodes): there are none, so
+        # where the type would contain itself it is Any. It stands for t,
+        # which isn't None unless t is optional: an Any that may be None
+        # (`Any | None` with contagious None) would not take back the
+        # values it stands for (a tree's kids, structs), so that the
+        # inferred types, as annotations, would reject the program
+        t = _none_any(ctx) if r["kind"] == "tcon" and r["name"] == "opt" else some_any(ctx)
+    v["ref"] = t
+    v["at"] = ctx
+    preds = v["preds"]
+    v["preds"] = []
+    for p in preds:
+        add_pred(st, p, ctx)
+    for x in rets:
+        unify(st, x, con("Any", [], ctx), ctx)
+    return None
+
+def attach(st, v, p):
+    """Make constraint p wait for variable v."""
+    if v["kind"] != "tvar":
+        fail("typecheck: a constraint waits on a " + v["kind"] + ", not a variable")
+    if p["id"] == 0:
+        p["id"] = next_id(st)
+    if p["kind"] in MERGED:
+        # a second constraint of the same kind says the same of v
+        for q in list(v["preds"]):
+            if q["kind"] == p["kind"] and q["op"] == p["op"]:
+                for i in range(len(p["args"])):
+                    unify_report(st, p["args"][i], q["args"][i], p["ctx"])
+                return
+    if p["kind"] == "among":
+        for q in v["preds"]:
+            if q["kind"] == "among" and sorted(q["names"]) == sorted(p["names"]):
+                return  # (said already)
+    if p["kind"] == "setitem" and type(p["key"]) == "NoneType" and type(p["index"]) == "NoneType":
+        # (stored in twice by keys not written out, as a dict is: of one
+        # key type and one value type, as when indexed twice, below)
+        for q in list(v["preds"]):
+            if q["kind"] == "setitem" and type(q["key"]) == "NoneType" and type(q["index"]) == "NoneType":
+                unify(st, p["args"][0], q["args"][0], p["ctx"])
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                return
+    if p["kind"] == "getitem" and type(p["key"]) == "NoneType" and type(p["index"]) == "NoneType":
+        # (indexed twice by keys not written out: a list's, a dict's or a
+        # string's elements are of one type)
+        for q in list(v["preds"]):
+            if q["kind"] == "getitem" and type(q["key"]) == "NoneType" and type(q["index"]) == "NoneType":
+                unify(st, p["args"][0], q["args"][0], p["ctx"])
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                return
+    key = p["key"]
+    if type(key) != "NoneType":
+        # an entry of a dict used as a record, read or assigned twice: one
+        # type (and said once)
+        for q in list(v["preds"]):
+            if q["key"] == key and q["kind"] in ("getitem", "setitem"):
+                unify(st, p["args"][1], q["args"][1], p["ctx"])
+                if q["kind"] == p["kind"]:
+                    return
+    if p["kind"] == "notnone" and _excludes_none(v):
+        return
+    if p["kind"] == "nonefree" and len([q for q in v["preds"] if q["kind"] == "among"]) > 0:
+        return  # (a number, or a string: nothing in it, and never None)
+    if p["kind"] == "among":
+        v["preds"] = [q for q in v["preds"] if q["kind"] != "nonefree"]
+    if p["kind"] in EXCLUDE_NONE:
+        # (NotNone says no more: Iterable and (int, float) don't take a None)
+        v["preds"] = [q for q in v["preds"] if q["kind"] != "notnone"]
+    v["preds"].append(p)
+    for x in _pred_types(p):
+        lower(st, x, v)
+    if p["kind"] in ("lbinop", "rbinop", "watch"):
+        st["pending"].append(p)
+
+EXCLUDE_NONE = {"iter": True, "among": True}
+
+def _excludes_none(v):
+    """Does a bound of variable v already exclude None (EXCLUDE_NONE)?"""
+    for q in v["preds"]:
+        if q["kind"] in EXCLUDE_NONE:
+            return True
+    return False
+
+# ---- watch: with contagious None, what happens if a type that isn't known
+# yet turns out to be T | None. A watch is {"kind": "watch", "subj": the
+# variable it waits on, "args": the types watched, "then": what then
+# happens: "res": result is bool | None (else bool: a comparison's
+# result), "lift": result is lift | None (else lift: a builtin that looks
+# inside), or
+# "fails": def, the def, may fail (a statement's test)}. It is dropped,
+# as if the types weren't optional, where they are generalized.
+
+def watch(st, ts, then, ctx, deep = False, res = None, lift = None, d = None):
+    """Watch types ts (see above): then is "res" (with res), "lift" (with
+    res and lift) or "fails" (with d). deep: the types they contain too (a
+    comparison looks inside lists, tuples, dicts and structs: [x] == [1]
+    is None if x is)."""
+    p = node("watch", None, ts, None, ctx, None)
+    p["deep"] = deep
+    p["then"] = then
+    p["result"] = term(res) if type(res) != "NoneType" else None
+    p["lift"] = term(lift) if type(lift) != "NoneType" else None
+    if type(d) != "NoneType":
+        p["def"] = d  # (only a "fails" watch has one)
+    _solve_watch(st, p)
+
+# ---- Contagious: a type parameter of a def whose None (in it, or inside it)
+# would make what the def does None, as a watch the def couldn't decide
+# found (default_pending): `def n_true[X: Iterable[T], T: Contagious](xs: X)
+# -> int`. Where the def is called with a T that may have a None in it, the
+# call is T | None (apply_contagious).
+
+def _has_mark(v):
+    for q in v["preds"]:
+        if q["kind"] == "contagious":
+            return True
+    return False
+
+def mark_contagious(st, v, ctx):
+    """Mark variable v Contagious (see above)."""
+    if not _has_mark(v):
+        attach(st, v, node("contagious", v, [], None, ctx, None))
+
+def contagious_vars(t):
+    """The variables of t (a def's type, instantiated where it is called)
+    that are marked Contagious."""
+    out = []
+    _marked(resolve(t), out, {})
+    return out
+
+def _marked(t, out, seen):
+    k = t["kind"]
+    if k == "tvar":
+        if t["id"] in seen:
+            return
+        seen[t["id"]] = True
+        if _has_mark(t):
+            out.append(t)
+        for p in t["preds"]:
+            for a in p["args"]:
+                _marked(resolve(a), out, seen)
+    elif k == "tcon":
+        for a in t["args"]:
+            _marked(resolve(a), out, seen)
+    elif k == "tfn":
+        for pm in t["params"]:
+            _marked(resolve(pm["type"]), out, seen)
+        _marked(resolve(t["ret"]), out, seen)
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _marked(resolve(it["type"]), out, seen)
+
+def _parts(t, deep, out):
+    """Append to out t resolved and, if deep, the types it contains."""
+    t = resolve(t)
+    out.append(t)
+    if not deep or len(out) > 1000:
+        return
+    if t["kind"] == "tcon" and t["name"] != "opt":
+        for a in t["args"]:
+            _parts(a, deep, out)
+    elif t["kind"] == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _parts(it["type"], deep, out)
+
+def maybe_any(st, t):
+    """With contagious None: is t (resolved) an Any that may be None (not
+    the Any of `x ?? y`: types.ray, ANY_SOME)?"""
+    if not st["contagious"] or not is_con(t, "Any") or is_some_any(t):
+        return False
+    if t["kind"] != "tcon":
+        return False
+    # (--lax_any: only an Any that a None was lost into may be None; one the
+    # checker made where it can't say the type isn't)
+    return not st["lax_any"] or t.get("none", False)
+
+def _solve_watch(st, p):
+    if p["kind"] != "watch":
+        fail("typecheck: not a watch constraint: " + p["kind"])
+    parts = []
+    for t in p["args"]:
+        _parts(t, p["deep"], parts)
+    for r in parts:
+        if is_con(r, "opt") or maybe_any(st, r):
+            _watch_fire(st, p, True)
+            return
+    for r in parts:
+        if r["kind"] == "tvar" and r["sort"] == "type" and not r["rigid"]:
+            p["subj"] = r
+            attach(st, r, p)
+            return
+    for r in parts:
+        if r["kind"] == "tvar" and r["rigid"] and r["sort"] == "type" and not _has_mark(r) and not _none_free_bound(r):
+            # a type parameter of an annotation: whether it may be None is
+            # the caller's, which the bound says
+            report(st, p["ctx"], "type parameter '" + _shown_name(r) + "' may stand for a type with a None in it, " +
+                                 "which would make this None: give it the bound Contagious")
+            r["preds"].append(node("contagious", r, [], None, p["ctx"], None))
+    _watch_fire(st, p, False)
+
+def _none_free_bound(v):
+    """Has type parameter v the bound NoneFree (no None anywhere in it)?"""
+    return len([q for q in v["preds"] if q["kind"] == "nonefree"]) > 0
+
+def _watch_fire(st, p, opt):
+    if p["kind"] != "watch":
+        fail("typecheck: not a watch constraint: " + p["kind"])
+    then = p["then"]
+    res = p["result"]
+    if then == "lift":
+        # res is lift | None, else lift
+        t = p["lift"]
+        if type(res) == "NoneType" or type(t) == "NoneType":
+            fail("typecheck: a lift watch without its types")
+        unify(st, res, mk_opt(t) if opt else t, p["ctx"])
+    elif then == "res":
+        if type(res) == "NoneType":
+            fail("typecheck: a comparison's watch without its result")
+        unify(st, res, mk_opt(con("bool", [], p["ctx"])) if opt else con("bool", [], p["ctx"]), p["ctx"])
+    elif opt:
+        d = p["def"]
+        if type(d) == "NoneType":
+            fail("typecheck: a test's watch without its def")
+        d["fails"] = True
+        d["fails_why"] = ""
+
+MERGED = {"iter": True, "contains": True, "sized": True, "ordered": True, "sliceable": True, "hasattr": True, "hashable": True, "data": True, "notnone": True, "nonefree": True}
+
+def head(st, t):
+    """t resolved, for code about to look at what kind of type it is: a
+    string literal's type is str here, and so is a field name's."""
+    t = resolve(t)
+    if t["kind"] == "tvar" and t["num"]:
+        return settle(st, t, con("int", [], t["at"]))
+    return _nhead(st, t)
+
+def settle(st, v, t):
+    """Solve the variable of a literal, v, to its own type t (a string
+    literal's str, an int literal's int) and return t: as bind, waking
+    what waits on v. (A comparison's watch on an int literal's type that
+    was settled without waking it would never decide the comparison's
+    result, which would stay a free variable: `(x + y, x in xs + [1])`.)"""
+    if v["kind"] != "tvar":
+        fail("typecheck: settling a " + v["kind"] + ", not a variable")
+    v["ref"] = t
+    preds = v["preds"]
+    v["preds"] = []
+    at = v["at"]
+    for p in preds:
+        # (being checked now: where the literal is, else where p comes from)
+        add_pred(st, p, at if type(at) != "NoneType" else p["ctx"])
+    return t
+
+def _nhead(st, t):
+    """As head, but an int literal's type stays as it is."""
+    if t["kind"] == "tvar" and type(t["lit"]) != "NoneType":
+        return settle(st, t, con("str", [], t["at"]))
+    if t["kind"] == "tlab":
+        return con("str", [], t.get("at"))
+    return t
+
+def _is_num(t):
+    return t["kind"] == "tvar" and t["num"]
+
+# ---------------------------------------------------------------- unification
+
+def _first_soft(t):
+    """The first soft variable on t's way to what it stands for, or None."""
+    for _ in range(1 << 30):
+        if t["kind"] != "tvar":
+            return None
+        if t.get("soft", False):
+            return t
+        r = t["ref"]
+        if type(r) == "NoneType":
+            return None
+        t = r
+    return None
+
+def _none_any(at):
+    """An Any that may be None even under --lax_any (maybe_any): a None
+    went into it."""
+    t = con("Any", [], at)
+    t["none"] = True
+    return t
+
+def _soft_any(st, a, b, ctx):
+    """What a soft variable becomes where it would be both a and b: Any,
+    which with contagious None may be None only if one of them may be."""
+    for t in [a, b]:
+        r = resolve(t)
+        if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
+            # (none: it may be None even under --lax_any, maybe_any, if a
+            # None went into it, or an Any that may be one)
+            none = not is_con(r, "Any") or r.get("none", False)
+            return _none_any(ctx) if none else con("Any", [], ctx)
+    return some_any(ctx)
+
+def soften(st, v, a, b, ctx):
+    """Make soft variable v, which can't be both a and b, Any. (Or, for
+    an entry that is None in one place and something else in another, a
+    `T | None` (_none_or): an entry of a family's nodes, or one whose T
+    holds no record, so that it can't contain itself, _no_record.)"""
+    if v["kind"] != "tvar":
+        fail("typecheck: not a soft variable: a " + v["kind"])
+    if v.get("fam_entry", False) and resolve(v)["kind"] != "tvar" and not is_con(resolve(v), "Any") and (is_con(resolve(a), "Any") or is_con(resolve(b), "Any")):
+        return  # (an Any met: a node's entry keeps the type its nodes store, _any_to_soft)
+    t = _none_or(a, b)
+    if type(t) != "NoneType" and (v.get("fam_entry", False) or _no_record(t)):
+        if type(v["ref"]) == "NoneType":
+            bind(st, v, t, ctx)
+        else:
+            v["ref"] = t
+        return
+    t = _soft_any(st, a, b, ctx)
+    if type(v["ref"]) == "NoneType":
+        bind(st, v, t, ctx)
+    else:
+        v["ref"] = t
+
+def _no_record(t):
+    """Does type t hold no record (a dict used as one) and nothing not
+    known yet? (A node is no record: its entries are its family's.)"""
+    r = resolve(t)
+    if r["kind"] != "tcon":
+        return False
+    if is_fam(r):
+        return True
+    if r["name"] == "dict" and len(r["args"]) == 3:
+        return False
+    for x in r["args"]:
+        if not _no_record(x):
+            return False
+    return True
+
+def _last_soft(t):
+    """The last soft variable on t's way to what it stands for, or None:
+    the one that the records sharing an entry share."""
+    out = None
+    for _ in range(1 << 30):
+        if t["kind"] != "tvar":
+            break
+        if t.get("soft", False):
+            out = t
+        r = t["ref"]
+        if type(r) == "NoneType":
+            break
+        t = r
+    return out
+
+def _soften_failed(st, a0, b0, ctx):
+    """a0 and b0 failed to unify (or flow): if a soft variable is on the way
+    of either, it is Any (both, if both have one), and the failure is
+    forgiven: returns True."""
+    sa = _last_soft(a0)
+    sb = _last_soft(b0)
+    if type(sa) == "NoneType" and type(sb) == "NoneType":
+        return False
+    for v in [sa, sb]:
+        if type(v) != "NoneType":
+            soften(st, v, a0, b0, ctx)
+    return True
+
+def soft_from(st, level, t, ctx):
+    """A soft variable for an entry of a dict that a value of type t is
+    stored in. A t not known yet (a parameter's type) isn't tied to the
+    entry: it flows into it once known (constraint flows), so that the
+    entry may become Any without changing what t is."""
+    v = soft_var(st, level)
+    flow_soft(st, t, v, ctx)
+    return v
+
+def flow_soft(st, t, entry, ctx):
+    """A value of type t is stored in a dict's entry (a soft type)."""
+    r = resolve(t)
+    if r["kind"] == "tvar" and not r["rigid"] and type(r["lit"]) == "NoneType" and not r["num"] and r["sort"] == "type":
+        attach(st, r, node("flows", r, [entry], None, ctx, None))
+        return
+    flow(st, t, entry, ctx)
+
+def _none_or(a, b):
+    """If one of a and b is None (or a `T | None`) and the other is
+    neither None nor Any nor unknown (nor a `T | None` of another T):
+    their `T | None`, else None."""
+    a = resolve(a)
+    b = resolve(b)
+    if is_con(b, "None") or is_con(b, "opt"):
+        a, b = b, a
+    if not (is_con(a, "None") or is_con(a, "opt")):
+        return None
+    if is_con(b, "None") or is_con(b, "opt") or is_con(b, "Any") or b["kind"] == "tvar":
+        return None
+    if is_con(a, "opt") and not _same_head(resolve(a["args"][0]), b):
+        return None
+    return mk_opt(b)
+
+def _same_head(a, b):
+    """Are a and b the same kind of type, as far as their heads go (two
+    nodes of one family, two records)?"""
+    if a["kind"] == "tcon":
+        if b["kind"] != "tcon":
+            return False
+        return a["name"] == b["name"] and (a["name"] != "fam" or fam_id(a) == fam_id(b))
+    return a["kind"] == b["kind"]
+
+def _plain_unknown(t):
+    """Is t (resolved) an unsolved variable of a type, not a literal's nor
+    a type parameter?"""
+    return t["kind"] == "tvar" and t["sort"] == "type" and not t["rigid"] and type(t["lit"]) == "NoneType" and not t["num"]
+
+def _to_soft(st, a0, b0, ctx):
+    """If one of a0, b0 is an unknown and the other has a soft variable on
+    its way (a dict's entry), the unknown becomes that variable, so that it
+    is whatever the entry turns out to be (Any, if it does): returns True."""
+    sa = _last_soft(a0)
+    sb = _last_soft(b0)
+    if type(sa) == "NoneType" and type(sb) == "NoneType":
+        return False
+    a = resolve(a0)
+    b = resolve(b0)
+    if a["kind"] == "tvar" and b["kind"] == "tvar" and a["id"] == b["id"]:
+        return True
+    if type(sb) != "NoneType" and _plain_unknown(a) and a["id"] != sb["id"] and lower(st, sb, a):
+        bind(st, a, sb, ctx)
+        return True
+    if type(sa) != "NoneType" and _plain_unknown(b) and b["id"] != sa["id"] and lower(st, sa, b):
+        bind(st, b, sa, ctx)
+        return True
+    return False
+
+def _any_to_soft(st, a0, b0, ctx):
+    """If one of a0, b0 is Any and the other has a soft variable on its
+    way (a dict's entry) that is something else, the entry is Any: a value
+    whose type isn't known is stored in it (or read from it as one). Not
+    a family's entry: it is of the types its nodes store (an Any fits
+    any), since one Any (a walk over any value, a parameter given one)
+    would make it Any for every module of the run."""
+    for x, y in [(a0, b0), (b0, a0)]:
+        r = resolve(x)
+        if is_con(r, "Any") and not made_from_nothing(r) and not is_data_any(r):  # (not Data, which is checked)
+            sv = _last_soft(y)
+            if type(sv) != "NoneType" and not is_con(resolve(y), "Any") and not sv.get("fam_entry", False):
+                soften(st, sv, x, y, ctx)
+
+def unify(st, a0, b0, ctx):
+    if _to_soft(st, a0, b0, ctx):
+        return None
+    _any_to_soft(st, a0, b0, ctx)
+    err = _unify(st, a0, b0, ctx)
+    if type(err) == "NoneType":
+        return None
+    if not _hard(err["hard"]) and _soften_failed(st, a0, b0, ctx):
+        return None
+    return err
+
+def _unify(st, a0, b0, ctx):
+    a = resolve(a0)
+    b = resolve(b0)
+    ak = a["kind"]
+    bk = b["kind"]
+    if ak == "tvar" and bk == "tvar":
+        if a["id"] == b["id"]:
+            return None
+        if a["rigid"] and b["rigid"]:
+            return failure(a0, b0, "they are different type parameters")
+        if a["rigid"]:
+            return _bind_var(st, b, a, a0, b0, ctx)
+        if b["rigid"]:
+            return _bind_var(st, a, b, a0, b0, ctx)
+        la = a["lit"]
+        lb = b["lit"]
+        if type(la) != "NoneType" and type(lb) != "NoneType" and la != lb:
+            # two different string literals: both are just str
+            s = con("str", [], origin_of(a0))
+            bind(st, a, s, ctx)
+            return bind(st, b, s, ctx)
+        if (a["num"] and type(b["lit"]) != "NoneType") or (b["num"] and type(a["lit"]) != "NoneType"):
+            return failure(a0, b0)
+        if type(a["lit"]) != "NoneType" or a["num"]:
+            return bind(st, b, a, ctx)
+        return bind(st, a, b, ctx)
+    if ak == "tvar":
+        return _bind_var(st, a, b, a0, b0, ctx)
+    if bk == "tvar":
+        return _bind_var(st, b, a, a0, b0, ctx)
+    if ak == "tcon" and a["name"] == "Any" or bk == "tcon" and b["name"] == "Any":
+        _demand_data(st, a, b, ctx)
+        _demand_data(st, b, a, ctx)
+        return None
+    if ak == "tcon" and bk == "tcon":
+        an = a["name"]
+        bn = b["name"]
+        if an == bn and len(a["args"]) == len(b["args"]):
+            for i in range(len(a["args"])):
+                err = unify(st, a["args"][i], b["args"][i], ctx)
+                if type(err) != "NoneType":
+                    return err
+            return None
+        if an == "fam" and bn == "dict" or an == "dict" and bn == "fam":
+            return _fam_as_dict(st, a if an == "fam" else b, b if an == "fam" else a, a0, b0, ctx)
+        if an == "dict" and bn == "dict":
+            # (a dict used as a record, and one that isn't: as dicts)
+            for i in range(2):
+                err = unify(st, a["args"][i], b["args"][i], ctx)
+                if type(err) != "NoneType":
+                    return err
+            return None
+        if an == "tuple" and bn == "vtuple" or an == "vtuple" and bn == "tuple":
+            t, v = (a, b) if an == "tuple" else (b, a)
+            for x in t["args"]:
+                err = unify(st, x, v["args"][0], ctx) if an == "tuple" else unify(st, v["args"][0], x, ctx)
+                if type(err) != "NoneType":
+                    return err
+            return None
+        if an == "opt" or bn == "opt":
+            if an == "None" or bn == "None":
+                return None
+            return failure(a0, b0, "only one of them may be None")
+        if an == "tuple" and bn == "tuple":
+            return failure(a0, b0, "tuples of " + str(len(a["args"])) + " and " + str(len(b["args"])) + " elements")
+        return failure(a0, b0)
+    if ak == "tlab" and bk == "tlab":
+        return unify_label(st, a["label"], b["label"], a0, b0, ctx)
+    if ak == "tlab" and is_con(b, "str") or bk == "tlab" and is_con(a, "str"):
+        l = resolve_label(_label_of(a if ak == "tlab" else b))
+        if l["kind"] == "tlit":
+            return None  # a field name is a string
+        return failure(a0, b0, "a field name must be a string literal, so that it can be checked against the struct's " +
+                               "fields; to take a name computed, annotate the parameter as str in a .ray_t, and the struct " +
+                               "too, with its type (def get(r: struct[x: int, y: int], m: str) -> int)")
+    if ak == "trec" and bk == "trec":
+        return unify_rows(st, a["row"], b["row"], ctx)
+    if ak == "tfn" and bk == "tfn":
+        return unify_fn(st, a, b, a0, b0, ctx)
+    return failure(a0, b0)
+
+def _demand_data(st, d, t, ctx):
+    """If d is an annotation's Data (stubs.ray), t, which flows into it or
+    is unified with it, must be data: it is not taken on trust."""
+    if not demands_data(d):
+        return
+    if is_con(t, "Any") and (made_from_nothing(t) or demands_data(t)):
+        return
+    p = data_pred(t, ctx, "the value annotated as Data")
+    p["why"] = "Data is data, which can't hold one (a .ray_t annotation: give the value's own type, or Any)"
+    add_pred(st, p, ctx)
+
+def _any_with(a, t):
+    """Any a (in a join), which may now be a t as well: if t may hold a
+    function, an Any made from it too (types.ray, any_of)."""
+    if a["kind"] != "tcon":
+        fail("typecheck: not an Any: a " + a["kind"])
+    r = resolve(t)
+    if is_con(r, "Any") and "of" not in r:
+        return some_any(a.get("at")) if a.get("some", False) else T_ANY  # (nothing known)
+    if "of" not in a:
+        return a
+    if is_con(r, "Any"):
+        return any_of(a["of"] + r["of"], some = a.get("some", False), at = a.get("at"))
+    if r["kind"] == "tcon" and r["name"] in ["int", "float", "str", "bytes", "bool", "None", "range"]:
+        return a
+    out = any_of(a.get("of", []) + [t], some = a.get("some", False), at = a.get("at"))
+    return out
+
+def _bind_var(st, v, t, a0, b0, ctx):
+    """Unify the unsolved variable v with t (a rigid variable, or not a
+    variable); a0, b0: the types being unified, for the failure."""
+    if v["rigid"]:
+        if t["kind"] == "tcon" and t["name"] == "Any":
+            return None
+        return failure(a0, b0, "'" + _shown_name(v) + "' is a type parameter: it stands for any type")
+    if v["sort"] != "type":
+        return failure(a0, b0)
+    if v["num"]:
+        if is_con(t, "int") or is_con(t, "float"):
+            return bind(st, v, t, ctx)
+        if is_con(t, "Any"):
+            return None
+        return failure(a0, b0)
+    vlit = v["lit"]
+    if type(vlit) != "NoneType":
+        if t["kind"] == "tlab":
+            err = unify_label(st, t["label"], lit(vlit), a0, b0, ctx)
+            if type(err) != "NoneType":
+                return err
+            return bind(st, v, t, ctx)
+        if is_con(t, "str"):
+            return bind(st, v, t, ctx)
+        if is_con(t, "Any"):
+            return None
+        if t["kind"] == "tvar":  # a rigid variable
+            return failure(a0, b0, "'" + _shown_name(t) + "' is a type parameter: it stands for any type")
+        return failure(a0, b0)
+    return bind(st, v, t, ctx)
+
+def unify_label(st, a, b, a0, b0, ctx):
+    a = resolve_label(a)
+    b = resolve_label(b)
+    if a["kind"] == "tlit" and b["kind"] == "tlit":
+        if a["name"] == b["name"]:
+            return None
+        return failure(a0, b0, "field names '" + a["name"] + "' and '" + b["name"] + "'")
+    if a["kind"] == "tvar" and b["kind"] == "tvar":
+        if a["id"] == b["id"]:
+            return None
+        if a["rigid"] and b["rigid"]:
+            return failure(a0, b0, "they are different field name parameters")
+        if a["rigid"]:
+            return bind(st, b, a, ctx)
+        return bind(st, a, b, ctx)
+    v, l = (a, b) if a["kind"] == "tvar" else (b, a)
+    if v["rigid"]:
+        return failure(a0, b0, "'" + _shown_name(v) + "' is a type parameter: it stands for any field name")
+    return bind(st, v, l, ctx)
+
+def _shape_free(t):
+    """Is t the shape of the calls of an unknown function (infer.ray,
+    apply) that none of them made with *args or **kwargs?"""
+    if t["kind"] != "tfn":
+        fail("typecheck: not a function type: a " + t["kind"])
+    return t.get("shape", False) and len([p for p in t["params"] if p["star"] != ""]) == 0
+
+def unify_fn(st, a, b, a0, b0, ctx):
+    """Unify function types a and b (a0, b0: as given, for a failure)."""
+    if a["kind"] != "tfn":
+        fail("typecheck: not a function type: a " + a["kind"])
+    if b["kind"] != "tfn":
+        fail("typecheck: not a function type: a " + b["kind"])
+    if a.get("shape", False) != b.get("shape", False) and (_shape_free(a) or _shape_free(b)):
+        # what a function was called with, and a function: the function
+        # must take those calls, as Starlark binds their arguments
+        shape_first = a.get("shape", False)
+        s, f = (a, b) if shape_first else (b, a)
+        s["shape"] = False  # (settled: later calls must fit what it is now)
+        return _unify_calls(st, s, f, a0, b0, ctx, shape_first)
+    if a.get("shape", False) or b.get("shape", False):
+        a["shape"] = False
+        b["shape"] = False
+    pa = [p for p in a["params"] if p["star"] == "" and not p["kw"]]
+    pb = [p for p in b["params"] if p["star"] == "" and not p["kw"]]
+    n = min(len(pa), len(pb))
+    for i in range(n):
+        err = unify(st, pa[i]["type"], pb[i]["type"], ctx)
+        if type(err) != "NoneType":
+            return err
+    sa = [p for p in a["params"] if p["star"] == "*"]
+    sb = [p for p in b["params"] if p["star"] == "*"]
+    kwonly_a = {p["name"]: p for p in a["params"] if p["kw"] and p["star"] == ""}
+    kwonly_b = {p["name"]: p for p in b["params"] if p["kw"] and p["star"] == ""}
+    for longer, shorter_star, other_kw in [(pa, sb, kwonly_b), (pb, sa, kwonly_a)]:
+        for p in longer[n:]:
+            q = other_kw.get(p["name"]) if type(p["name"]) != "NoneType" else None
+            if type(q) != "NoneType":
+                # (a parameter that may be given by name: the other's
+                # keyword-only parameter of that name, `(*, x: T)`)
+                err = unify(st, p["type"], q["type"], ctx)
+                if type(err) != "NoneType":
+                    return err
+                continue
+            if (not p["opt"] or p["demand"]) and not shorter_star:
+                return failure(a0, b0, "functions of " + str(len(pa)) + " and " + str(len(pb)) + " parameters")
+            if shorter_star:
+                # (a positional parameter that the other's *args takes)
+                err = unify(st, p["type"], shorter_star[0]["type"], ctx)
+                if type(err) != "NoneType":
+                    return err
+    if sa and sb:
+        err = unify(st, sa[0]["type"], sb[0]["type"], ctx)
+        if type(err) != "NoneType":
+            return err
+    ka = {p["name"]: p for p in a["params"] if p["kw"] or p["star"] == "**"}
+    kb = {p["name"]: p for p in b["params"] if p["kw"] or p["star"] == "**"}
+    for name, p in ka.items():
+        q = kb.get(name)
+        if type(q) != "NoneType" and q["star"] == p["star"]:
+            err = unify(st, p["type"], q["type"], ctx)
+            if type(err) != "NoneType":
+                return err
+    err = unify(st, a["ret"], b["ret"], ctx)
+    if type(err) != "NoneType":
+        return err
+    return None
+
+def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
+    """s: the shape of the calls made of an unknown function (positional
+    arguments, then named ones; a parameter that some call leaves out is
+    opt), f: a function that is to be that function. Each argument goes
+    to the parameter of f that Starlark binds it to: a positional one to
+    f's parameter in that place (else its *args), a named one to f's
+    parameter of that name, positional or keyword-only (else its
+    **kwargs). Every argument must have somewhere to go, and every
+    parameter of f without a default must be given by every call."""
+    fparams = [p for p in f["params"] if p["star"] == ""]
+    fpos = [p for p in fparams if not p["kw"]]
+    fstar = [p for p in f["params"] if p["star"] == "*"]
+    fkw = [p for p in f["params"] if p["star"] == "**"]
+    spos = [p for p in s["params"] if type(p["name"]) == "NoneType"]
+    snamed = [p for p in s["params"] if type(p["name"]) != "NoneType"]
+    given = {}  # name of f's parameter -> always given (by every call)
+    for i, p in enumerate(spos):
+        if i < len(fpos):
+            q = fpos[i]
+            err = _unify_in(st, p["type"], q["type"], ctx, shape_first)
+            if type(err) != "NoneType":
+                return err
+            given[q["name"]] = not p["opt"]
+        elif fstar:
+            err = _unify_in(st, p["type"], fstar[0]["type"], ctx, shape_first)
+            if type(err) != "NoneType":
+                return err
+        else:
+            n = len(fpos)
+            return failure(a0, b0, "it is called with " + str(i + 1) + " positional argument" + ("" if i == 0 else "s") +
+                                   ", but takes " + ("none" if n == 0 else "at most " + str(n)))
+    for p in snamed:
+        name = p["name"] or ""
+        qs = [x for x in fparams if x["name"] == name]
+        if qs:
+            if qs[0]["name"] in given:
+                return failure(a0, b0, "it is called with argument '" + name + "' both by position and by name")
+            err = _unify_in(st, p["type"], qs[0]["type"], ctx, shape_first)
+            if type(err) != "NoneType":
+                return err
+            given[name] = not p["opt"]
+        elif fkw:
+            err = _unify_in(st, p["type"], fkw[0]["type"], ctx, shape_first)
+            if type(err) != "NoneType":
+                return err
+        else:
+            return failure(a0, b0, "it is called with argument '" + name + "', but has no parameter of that name" + hint(name, [x["name"] for x in fparams if type(x["name"]) != "NoneType"]))
+    for q in fparams:
+        if not q["opt"] and not given.get(q["name"], False):
+            why = "some call leaves it out" if q["name"] in given else "no call gives it"
+            return failure(a0, b0, "its parameter '" + _shown_name(q) + "' has no default, but " + why)
+    err = _unify_in(st, s["ret"], f["ret"], ctx, shape_first)
+    if type(err) != "NoneType":
+        return err
+    return None
+
+def _unify_in(st, x, y, ctx, x_first):
+    """unify x and y, in the order of the types they come from."""
+    return unify(st, x, y, ctx) if x_first else unify(st, y, x, ctx)
+
+# ---------------------------------------------------------------- rows
+#
+# Rows are equal up to: associativity of concatenation, the empty row as
+# its unit, and swapping two adjacent fields with *different literal*
+# labels (the paper's Fig. 3). A field never moves across a row variable,
+# a field whose label is a variable, or a field of the same label (scoped
+# labels: the first of two fields with one label shadows the other).
+
+def _lit_name(it):
+    """The label of a field item if it is a literal, else None."""
+    if it["kind"] != "tf":
+        return None
+    l = resolve_label(it["label"])
+    return l["name"] if l["kind"] == "tlit" else None
+
+def _same_item(x, y):
+    """Are x and y items that must be unified with each other when both
+    are first (or both last) in their rows? Equal row variables, or fields
+    with the same label."""
+    if x["kind"] == "tf" and y["kind"] == "tf":
+        lx = resolve_label(x["label"])
+        ly = resolve_label(y["label"])
+        if lx["kind"] == "tlit" and ly["kind"] == "tlit":
+            return lx["name"] == ly["name"]
+        return lx["kind"] == "tvar" and ly["kind"] == "tvar" and lx["id"] == ly["id"]
+    return x["kind"] == "tvar" and y["kind"] == "tvar" and x["id"] == y["id"]
+
+def _occurs_in(v, items):
+    for it in items:
+        if it["kind"] == "tvar" and it["id"] == v["id"]:
+            return True
+    return False
+
+def _lookup(items, name, others, backwards):
+    """The paper's lookup judgment: find the field `name` that row `items`
+    must have first (last, if backwards) once fields are reordered.
+    Returns (status, index, blocker):
+      "found"   items[index] is the field
+      "extend"  the row variable items[index] must provide it (LUtail)
+      "missing" the row has no such field and cannot grow one
+      "stuck"   it depends on how the variable `blocker` is solved
+      "loop"    it would take a row that contains itself (the side condition
+                of Rfield: the variable is also in `others`, the rest of the
+                other row)"""
+    if type(name) != "string":
+        fail("typecheck: a field name that isn't a string: " + repr(name))
+    n = len(items)
+    order = range(n - 1, -1, -1) if backwards else range(n)
+    for j in order:
+        it = items[j]
+        if it["kind"] == "tf":
+            l = resolve_label(it["label"])
+            if l["kind"] != "tlit":
+                return ("stuck", j, l)
+            if l["name"] == name:
+                return ("found", j, None)
+            continue
+        # a row variable: it provides the field if nothing beyond it can
+        # (the paper's LUtail is the case where nothing is beyond it)
+        rest = items[:j] if backwards else items[j + 1:]
+        for r in rest:
+            if r["kind"] != "tf":
+                return ("stuck", j, it)  # (a row variable)
+            rl = resolve_label(r["label"])
+            if rl["kind"] != "tlit":
+                return ("stuck", j, rl)
+            if rl["name"] == name:
+                return ("stuck", j, it)
+        if it["rigid"]:
+            return ("missing", j, None)
+        if _occurs_in(it, others):
+            return ("loop", j, it)
+        return ("extend", j, None)
+    return ("missing", -1, None)
+
+def _field_names(items):
+    return [n for n in [_lit_name(it) for it in items] if type(n) != "NoneType"]
+
+def _same_fields(st, same, x, y, ctx):
+    """Unify (or flow, by `same`) items x and y of two rows that
+    _same_item matched: the types of two fields (two row variables are
+    the same one already)."""
+    if x["kind"] == "tf" and y["kind"] == "tf":
+        return same(st, x["type"], y["type"], ctx)
+    return None
+
+def unify_rows(st, r1, r2, ctx, flowing = False):
+    """Make rows r1 and r2 equal. flowing: a struct with row r1 is used
+    where one with r2 is wanted, so (structs being immutable) a field of
+    r1 need only flow into the field of r2."""
+    same = flow if flowing else unify
+    a = flatten(r1)
+    b = flatten(r2)
+    all_a = _field_names(a)
+    all_b = _field_names(b)
+
+    # a row with nothing unknown must have every field the other names:
+    # said before anything is solved, so that the types read well
+    for x, y, x_is_a in [(a, b, True), (b, a, False)]:
+        if len(_field_names(x)) != len(x):
+            continue
+        have = all_a if x_is_a else all_b
+        for it in y:
+            name = _lit_name(it)
+            if type(name) != "NoneType" and name not in have:
+                return missing_field(rec(r1), rec(r2), name, "a" if x_is_a else "b", have, it.get("at"))
+    for _ in range(1 << 30):
+        # the same item at the same end of both rows: unify and drop it
+        if a and b and _same_item(a[0], b[0]):
+            err = _same_fields(st, same, a[0], b[0], ctx)
+            if type(err) != "NoneType":
+                return err
+            a = a[1:]
+            b = b[1:]
+            continue
+        if a and b and _same_item(a[-1], b[-1]):
+            err = _same_fields(st, same, a[-1], b[-1], ctx)
+            if type(err) != "NoneType":
+                return err
+            a = a[:-1]
+            b = b[:-1]
+            continue
+        if not a and not b:
+            return None
+
+        # a row variable against a whole row (Rsolve)
+        done = False
+        for x, y, x_is_a in [(a, b, True), (b, a, False)]:
+            x0 = x[0] if len(x) == 1 else None
+            if type(x0) != "NoneType" and x0["kind"] == "tvar" and not x0["rigid"]:
+                if _occurs_in(x0, y):
+                    return failure(rec(r1), rec(r2), "a struct type would contain itself")
+                err = bind(st, x0, row(y), ctx)
+                if type(err) != "NoneType":
+                    return err
+                done = True
+                break
+        if done:
+            return None
+
+        # one row is used up: the other must be empty too
+        if not a or not b:
+            rest = b if not a else a
+            for it in rest:
+                if it["kind"] == "tf":
+                    name = show_label(it["label"], new_namer(False))
+                elif it["kind"] == "tvar" and it["rigid"]:
+                    name = "**" + _shown_name(it)
+                else:
+                    continue
+                return missing_field(rec(r1), rec(r2), name, "a" if not a else "b", all_a if not a else all_b, it.get("at"))
+            for it in rest:
+                if it["kind"] == "tvar" and type(it["ref"]) == "NoneType":
+                    bind(st, it, row([]), ctx)
+            return None
+
+        # a field with a literal label at an end of one row: look it up in
+        # the other row (Rfield), from the same end
+        progress = False
+        blocker = None
+        for x, y, x_is_a, backwards in [(a, b, True, False), (b, a, False, False), (a, b, True, True), (b, a, False, True)]:
+            f = x[-1] if backwards else x[0]
+            if f["kind"] != "tf":
+                continue
+            name = _lit_name(f)
+            if type(name) == "NoneType":
+                continue
+            others = x[:-1] if backwards else x[1:]
+            status, j, blk = _lookup(y, name, others, backwards)
+            if status == "stuck":
+                if type(blocker) == "NoneType":
+                    blocker = blk
+                continue
+            if status == "missing":
+                return missing_field(rec(r1), rec(r2), name, "b" if x_is_a else "a", all_b if x_is_a else all_a, f.get("at"))
+            if status == "loop":
+                return failure(rec(r1), rec(r2), "a struct type would contain itself")
+            yj = y[j]
+            if status == "found":
+                if yj["kind"] != "tf":
+                    fail("typecheck: found a " + yj["kind"] + ", not a field")
+                err = same(st, f["type"], yj["type"], ctx) if x_is_a else same(st, yj["type"], f["type"], ctx)
+                if type(err) != "NoneType":
+                    return err
+                y2 = y[:j] + y[j + 1:]
+            else:  # extend: the row variable y[j] is (name: type | fresh)
+                if yj["kind"] != "tvar":
+                    fail("typecheck: a row extended by a " + yj["kind"] + ", not a variable")
+                fresh = new_var(st, "row", yj["level"])
+                nf = field(lit(name), f["type"], f.get("at"))
+                err = bind(st, yj, row([fresh, nf] if backwards else [nf, fresh]), ctx)
+                if type(err) != "NoneType":
+                    return err
+                y2 = y[:j] + [fresh] + y[j + 1:]
+            # solving a variable may have changed both rows: flatten again
+            x2 = flatten(row(others))
+            y2 = flatten(row(y2))
+            a, b = (x2, y2) if x_is_a else (y2, x2)
+            progress = True
+            break
+        if progress:
+            continue
+
+        # neither end of either row can be matched until a variable is
+        # solved (e.g. (L: int | R) against (x: int, y: int), where the
+        # field name L is not known yet): wait for it
+        if type(blocker) == "NoneType":
+            for it in a + b:
+                if it["kind"] == "tvar" and not it["rigid"]:
+                    blocker = it
+                    break
+                if it["kind"] == "tf":
+                    l = resolve_label(it["label"])
+                    if l["kind"] == "tvar" and not l["rigid"]:
+                        blocker = l
+                        break
+        if type(blocker) != "NoneType" and blocker["kind"] == "tvar" and not blocker["rigid"]:
+            attach(st, blocker, node("rows", blocker, [rec(row(a)), rec(row(b))], "flow" if flowing else "unify", ctx, None))
+            return None
+        return failure(rec(r1), rec(r2), "it is not known whether their fields line up (they depend on type parameters)")
+    return None
+
+# ---------------------------------------------------------------- flow, join
+
+def flow(st, actual, expected, ctx):
+    """A value of type `actual` is used where `expected` is wanted: as
+    unify, except that a T is fine where T | None is wanted, an int where a
+    float is, and tuples are compared element by element."""
+    if _to_soft(st, actual, expected, ctx):
+        return None
+    if is_con(resolve(actual), "Any"):
+        _any_to_soft(st, actual, expected, ctx)
+    err = _flow(st, actual, expected, ctx)
+    if type(err) == "NoneType":
+        return None
+    if not _hard(err["hard"]) and _soften_failed(st, actual, expected, ctx):
+        return None
+    return err
+
+def _is_msg(st, t):
+    """Is t a proto message's type (proto.ray)?"""
+    return _pb_kind(st, t) == "msg"
+
+def _pb_kind(st, t):
+    """What resolved type t is in the proto schema (proto.ray): "msg",
+    "enum", or ""."""
+    k = pb_kind(st["pb"], t)
+    if type(k) == "NoneType":
+        return ""
+    return k
+
+def _flow(st, actual, expected, ctx):
+    a = resolve(actual)
+    e = resolve(expected)
+    ka = fam_kinds(a) if is_fam(a) else None
+    ke = fam_kinds(e) if is_fam(e) else None
+    if a["kind"] == "tcon" and type(ka) != "NoneType" and not (type(ke) != "NoneType" and ke == ka):
+        # a node of a known kind used where a node of other kinds may be
+        # wanted (x = node("call", t) where x elsewhere holds a "name"):
+        # the kind it has stays its own; what is wanted is joined
+        kt = resolve(a["args"][1])
+        if kt["kind"] != "tvar":
+            fail("typecheck: a node's kind that is a " + kt["kind"])
+        kv = new_var(st, "type", kt["level"])
+        kv["lit"] = kt["lit"]
+        a = fam_type(fam_id(a), kv, a["args"][0].get("at"))
+        actual = a
+    if maybe_any(st, a) and not is_con(e, "opt") and not is_con(e, "None") and not maybe_any(st, e):
+        # with contagious None, an Any may be None: it is used as a T | None
+        if e["kind"] == "tvar" and not e["rigid"]:
+            if type(e["lit"]) == "NoneType" and not e["num"]:
+                return bind(st, e, a, ctx)
+            k = new_var(st, "type", e["level"])
+            k["num"] = e["num"]
+            k["lit"] = e["lit"]
+            return bind(st, e, con("opt", [k], ctx), ctx)
+        return failure(actual, expected, "the value may be None (it is Any: nothing is known about it, None included)")
+    if is_some_any(e) and st["contagious"] and (is_con(a, "opt") or is_con(a, "None")):
+        # (an Any of a .ray_t file, with contagious None: not None)
+        return failure(actual, expected, "the value may be None")
+    if is_con(e, "Any"):
+        _demand_data(st, e, a, ctx)
+        return None  # used as Any: nothing is learned about the value
+    if is_con(a, "Any"):
+        if e["kind"] == "tvar" and not e["rigid"] and type(e["lit"]) == "NoneType" and not e["num"]:
+            return bind(st, e, a, ctx)
+        return None
+    if is_con(e, "opt"):
+        if is_con(a, "None"):
+            return None
+        if is_con(a, "opt"):
+            return flow(st, a["args"][0], e["args"][0], ctx)
+        if _plain_unknown(a) and _passed(ctx):
+            # a value not known yet where a T | None is wanted (a parameter
+            # passed on to a def that takes None too): it may be None, or
+            # not; once known, it must fit. Still not known when its def
+            # is generalized, it is a T | None (_settle_opt_flows)
+            q = node("flows", a, [e], None, ctx, None)
+            q["pass"] = True
+            attach(st, a, q)
+            st["passes"].append(a)
+            return None
+        return flow(st, a, con_args(e)[0], ctx)
+    if is_con(a, "opt"):
+        if e["kind"] == "tvar" and not e["rigid"]:
+            if e["num"] or type(e["lit"]) != "NoneType":
+                # e is a literal's type (x = 0, then x = <T | None>): T is
+                # of that kind (a number, a string), as e would have been
+                k = new_var(st, "type", e["level"])
+                k["num"] = e["num"]
+                k["lit"] = e["lit"]
+                err = unify(st, a["args"][0], k, ctx)
+                if type(err) != "NoneType":
+                    return err
+            return bind(st, e, a, ctx)
+        return failure(actual, expected, "the value may be None")
+    if (is_con(a, "int") or _is_num(a)) and is_con(e, "float"):
+        return None  # (an int literal stays an int when used as a float)
+    if is_con(a, "tuple") and is_con(e, "tuple") and len(a["args"]) == len(e["args"]):
+        for i in range(len(a["args"])):
+            err = flow(st, a["args"][i], e["args"][i], ctx)
+            if type(err) != "NoneType":
+                return err
+        return None
+    if a["kind"] == "tlab" and is_con(e, "str"):
+        return None
+    if a["kind"] == "trec" and e["kind"] == "trec":
+        return unify_rows(st, a["row"], e["row"], ctx, True)
+    pb = st["pb"]
+    if e["kind"] == "trec" and type(pb) != "NoneType" and _is_msg(st, a):
+        # a message is read like a struct of its fields
+        return unify_rows(st, pb_rec(pb, a)["row"], e["row"], ctx, True)
+    if _literal_widens(st, a, e, ctx):
+        return None
+    if _any_inside(st, a, e):
+        return failure(actual, expected, "its result or a parameter may be None" if a["kind"] == "tfn" else "an element may be None")
+    return unify(st, actual, expected, ctx)
+
+def _none_into(st, x, y):
+    """With contagious None: does a value of type x, which may be None (an
+    Any that may be, or a T | None), go where a y is wanted, y not optional
+    (an Any of a .ray_t file isn't)?"""
+    if maybe_any(st, x) and not is_con(y, "opt") and not is_con(y, "Any") and y["kind"] != "tvar":
+        return True
+    return is_some_any(y) and (is_con(x, "opt") or is_con(x, "None") or maybe_any(st, x))
+
+def _any_inside(st, a, e):
+    """With contagious None: does a, a list, dict or set, have elements (or
+    keys, values) that may be None (an Any, which may be, included) where
+    e's are of a type that isn't optional? Or a, a function, a result that
+    may be None where e's isn't, or e a parameter that may be given None
+    where a's can't be? (Unification would take an Any for anything.)"""
+    if not st["contagious"]:
+        return False
+    if a["kind"] == "tfn" and e["kind"] == "tfn":
+        ra = resolve(a["ret"])
+        re = resolve(e["ret"])
+        if _none_into(st, ra, re) or _any_inside(st, ra, re):
+            return True
+        for i in range(min(len(a["params"]), len(e["params"]))):
+            pa = resolve(a["params"][i]["type"])
+            pe = resolve(e["params"][i]["type"])
+            if _none_into(st, pe, pa) or _any_inside(st, pe, pa):
+                return True
+        return False
+    if a["kind"] != "tcon" or e["kind"] != "tcon" or a["name"] != e["name"]:
+        return False
+    if a["name"] not in ["list", "dict", "set"] or len(a["args"]) != len(e["args"]):
+        return False
+    for i in range(len(a["args"])):
+        if i == 1 and len(a["args"]) == 3 and st["lax_any"]:
+            # (--lax_any: dicts used as records: their entries are checked
+            # one by one, as their rows unify; the values view, what a
+            # record's stores made it, isn't all that a record passed may
+            # hold)
+            continue
+        x = resolve(a["args"][i])
+        y = resolve(e["args"][i])
+        if _none_into(st, x, y) or _any_inside(st, x, y):
+            return True
+    return False
+
+# the list and dict literals (and comprehensions) whose elements may be
+# made optional from the start (infer.ray, _widen_elements)
+WIDENABLE = {"a list": True, "a dict": True, "a list comprehension": True, "a dict comprehension": True}
+
+def _literal_widens(st, a, e, ctx):
+    """With contagious None: is a, a list or dict made by a literal, used
+    where one with optional elements (values) is wanted, its own being
+    known not to be? Then the literal is noted, to have optional elements
+    from the start when the module is checked again (a fresh list may
+    hold what it is to hold), and the use is taken to be right until
+    then."""
+    if not st["contagious"]:
+        return False
+    for name, i in [("list", 0), ("dict", 1)]:
+        if is_con(a, name) and is_con(e, name) and len(a["args"]) > i and len(e["args"]) > i:
+            ae = resolve(a["args"][i])
+            ee = resolve(e["args"][i])
+            at = a.get("at")
+            if is_con(ee, "opt") and not is_con(ae, "opt") and (ae["kind"] != "tvar" or ae["num"] or type(ae["lit"]) != "NoneType") and \
+               type(at) != "NoneType" and WIDENABLE.get(_role_of(at), False) and type(flow(st, ae, ee, ctx)) == "NoneType":
+                if i == 1 and type(unify(st, a["args"][0], e["args"][0], ctx)) != "NoneType":
+                    return False
+                st["widen"][at["file"] + ":" + str(at["pos"])] = True
+                return True
+    return False
+
+def _field_type(it):
+    """The type of field it of a flattened row."""
+    if it["kind"] != "tf":
+        fail("typecheck: a " + it["kind"] + " among a record's fields")
+    return it["type"]
+
+def _joined_field(st, it, other, ctx):
+    """Field it of a flattened row, its type joined with other."""
+    if it["kind"] != "tf":
+        fail("typecheck: a " + it["kind"] + " among a record's fields")
+    return field(it["label"], join(st, it["type"], other, ctx), it["at"])
+
+def join(st, a, b, ctx):
+    """The type of a value that is either an `a` or a `b` (the branches of
+    a conditional, the elements of a list): None joins T as T | None, int
+    joins float as float, anything else must unify."""
+    ra = resolve(a)
+    rb = resolve(b)
+    an = is_con(ra, "None")
+    bn = is_con(rb, "None")
+    if an and bn:
+        return ra
+    if an:
+        return mk_opt(b)
+    if bn:
+        return mk_opt(a)
+    if is_con(ra, "opt") or is_con(rb, "opt"):
+        x = ra["args"][0] if is_con(ra, "opt") else ra
+        y = rb["args"][0] if is_con(rb, "opt") else rb
+        return mk_opt(join(st, x, y, ctx))
+    if is_con(ra, "int") and is_con(rb, "float"):
+        return rb
+    if is_con(ra, "float") and is_con(rb, "int"):
+        return ra
+    if is_con(ra, "Any"):
+        return _any_with(ra, b)
+    if is_con(rb, "Any"):
+        return _any_with(rb, a)
+    if is_con(ra, "tuple") and is_con(rb, "tuple") and len(ra["args"]) == len(rb["args"]):
+        return con("tuple", [join(st, ra["args"][i], rb["args"][i], ctx) for i in range(len(ra["args"]))], ra["at"])
+    if ra["kind"] == "trec" and rb["kind"] == "trec":
+        # structs are immutable: join field by field when both list the
+        # same fields
+        fa = flatten(ra["row"])
+        fb = flatten(rb["row"])
+        na = _field_names(fa)
+        if len(na) == len(fa) and sorted(na) == sorted(_field_names(fb)) and len(fb) == len(fa) and len({n: 1 for n in na}) == len(na):
+            tb = {_lit_name(it): _field_type(it) for it in fb}
+            return rec(row([_joined_field(st, it, tb[_lit_name(it)], ctx) for it in fa]), ra["at"])
+    if not unify_report(st, a, b, ctx):
+        return T_ANY
+    return a
+
+# ---------------------------------------------------------------- constraints
+#
+# A constraint (pred) waits on a variable until it is solved:
+#   {kind, subj, args, op, ctx}
+#     iter      subj is iterable, with elements args[0]
+#     getitem   subj[args[0]] is an args[1]
+#     setitem   subj[args[0]] = an args[1]
+#     sized     len(subj)
+#     contains  args[0] in subj
+#     slice     subj[i:j] is an args[0]
+#     ordered   subj < subj
+#     among     subj is one of the types named in op
+#     hasattr   subj.<op> is an args[0]  (for the names of builtin methods)
+#     setattr   subj.<op> = an args[0]: subj is a proto message with that
+#               field (proto.ray), the value what it may hold
+#     rows      the rows of the records args[0] and args[1] are equal: they
+#               could not be unified until subj (a row or label variable)
+#               is solved; op: "flow" if args[0]'s fields need only flow
+#               into args[1]'s (unify_rows' flowing), else "unify"
+#   {kind: "lbinop" | "rbinop", op, l, r, res, subj, args, ctx}
+#     l <op> r is a res; it waits on l (binop: subj = l, args = [r, res]) or,
+#     when l is known, on r (rbinop: subj = r, args = [l, res])
+#
+# A def generalizes the constraints on its quantified variables with them:
+# they are the variables' bounds ("X: Iterable[T]"), checked where the def
+# is used.
+
+def pred(kind, subj, args, ctx, op = None, names = []):
+    """A constraint; names: an "among"'s types' names (none for the others)."""
+    return node(kind, subj, args, op, ctx, names)
+
+def getitem_pred(t, k, v, ctx, index = None):
+    """The constraint t[k] is a v; index: k, if it is an int literal."""
+    return node("getitem", t, [k, v], None, ctx, None, _literal_index(index) if type(index) != "NoneType" else None)
+
+def _literal_index(i):
+    """i, an int literal's value (from the program: Any to the checker),
+    as an int."""
+    if type(i) != "int":
+        fail("typecheck: an index that isn't an int: " + repr(i))
+    return i
+
+def binop_pred(op, l, r, res, ctx):
+    """The constraint l <op> r is a res, waiting on l (above)."""
+    l = term(l)
+    r = term(r)
+    res = term(res)
+    p = node("lbinop", l, [r, res], op, ctx, None)
+    p["l"] = l
+    p["r"] = r
+    p["res"] = res
+    return p
+
+def rbinop_pred(op, l, r, res, ctx):
+    """The constraint l <op> r is a res, waiting on r (above)."""
+    l = term(l)
+    r = term(r)
+    res = term(res)
+    p = node("rbinop", r, [l, res], op, ctx, None)
+    p["l"] = l
+    p["r"] = r
+    p["res"] = res
+    return p
+
+def term(t):
+    """t, a type (made by the checker's callers, which give it as data
+    whose type the checker can't see here), as one."""
+    if t["kind"] not in ("tvar", "tcon", "tfn", "trec", "trow", "tf", "tlit", "tlab"):
+        fail("typecheck: not a type: a " + t["kind"])
+    return t
+
+def add_pred(st, p, ctx):
+    """Solve constraint p now if its subject is known, else make it wait.
+    ctx: what is being checked now (p["ctx"]: where p comes from)."""
+    k = p["kind"]
+    if k == "lbinop" or k == "rbinop":
+        solve_binop(st, p, ctx)
+        return
+    if k == "watch":
+        _solve_watch(st, p)
+        return
+    if k == "contagious":
+        # (a mark, not a constraint: what it marks is a variable, or no
+        # longer matters: apply_contagious looks at it where a def is called)
+        s = resolve(p["subj"])
+        if s["kind"] == "tvar" and s["sort"] == "type" and not s["rigid"] and not _has_mark(s):
+            attach(st, s, p)
+        return
+    if k == "rows":
+        ra = p["args"][0]
+        rb = p["args"][1]
+        if ra["kind"] != "trec":
+            fail("typecheck: rows of a " + ra["kind"])
+        if rb["kind"] != "trec":
+            fail("typecheck: rows of a " + rb["kind"])
+        pctx = p["ctx"]
+        flowing = p["op"] == "flow"
+        err = unify_rows(st, ra["row"], rb["row"], pctx, flowing)
+        if type(err) == "NoneType":
+            return
+        if not _same_place(pctx, ctx) and _role_of(ctx):
+            role = _role_of(pctx)
+            msg, notes = describe_failure(st, ctx, ra, rb, err, flowing)
+            report(st, ctx, msg, [note_at(pctx, "required here" + (" (" + role + ")" if role else ""))] + notes)
+        else:
+            msg, notes = describe_failure(st, pctx, ra, rb, err, flowing)
+            report(st, pctx, msg, notes)
+        return
+    if p["kind"] in ("data", "notnone", "nonefree"):
+        r = resolve(_subject(p))
+        if r["kind"] == "tvar" and r["num"]:
+            return  # (a number's: data, not None, and head would settle its type too soon)
+        if r["kind"] == "tvar" and type(r["lit"]) != "NoneType" and not (k == "data" and p["op"] == ATTRS):
+            return  # (a string's: data, not None)
+    s = head(st, p["subj"])
+    if s["kind"] == "tvar":
+        if s["rigid"] and k == "data" and p["op"] == ATTRS:
+            _data(st, s, p, ctx)
+            return
+        if s["rigid"] and k == "data":
+            return  # (a type parameter: what it stands for is checked where it is used)
+        if s["rigid"] and k == "nonefree" and len([q for q in s["preds"] if q["kind"] == "among"]) > 0:
+            return  # (a number, or a string: nothing in it, and never None)
+        if s["rigid"] and k == "notnone":
+            if not _excludes_none(s) and len([q for q in s["preds"] if q["kind"] in ("notnone", "nonefree")]) == 0:
+                # (a type parameter of an annotation: what it stands for may
+                # be None, unless a bound says it can't)
+                role = _role_of(p["ctx"])
+                _pred_error(st, p, ctx, "type parameter '" + _shown_name(s) + "' may stand for a type with None" +
+                                        (", which " + role + " can't be" if role else "") + ": give it the bound NotNone")
+            return
+        if s["rigid"]:
+            _rigid_pred(st, s, p, ctx)
+        else:
+            attach(st, s, p)
+        return
+    outermost = len(st["outer"]) == 0
+    if outermost:
+        # (the outermost constraint being solved: where a NotNone that it
+        # leads to, a bound of a def's type parameter, is reported)
+        st["outer"].append(ctx)
+    dispatch(st, s, p, ctx)
+    if outermost:
+        st["outer"].pop()
+
+def _subject(p):
+    """The type that constraint p is about (p["subj"]: None only for a
+    watch, which has types instead)."""
+    t = p["subj"]
+    if type(t) == "NoneType":
+        fail("typecheck: a " + p["kind"] + " constraint without a subject")
+    return t
+
+def _number_hint(p):
+    """For constraint among p, int or float that a def's operator asked
+    of what it is given: how to write the def for other types too."""
+    role = _role_of(p["ctx"])
+    op = role.partition("operand of ")[2]
+    names = p["names"]
+    if not p["inst"] or op not in BINOP_NAMES or type(names) == "NoneType":
+        return ""
+    if names != ["int", "float"]:
+        return ""
+    return ("; the def takes it to be a number, as an operand of " + op + ": if it is meant for other types too, " +
+            "annotate the def in a .ray_t with a type parameter bounded by the operator, " + BINOP_NAMES[op] +
+            "[Other, Result] (as in def double[T: Mul[int, T]](x: T) -> T, for x * 2)")
+
+def _pred_error(st, p, ctx, msg):
+    """A constraint failed while checking ctx."""
+    notes = []
+    if not _same_place(p["ctx"], ctx):
+        r = _role_of(p["ctx"])
+        notes.append(note_at(p["ctx"], "required here" + (" (" + r + ")" if r else "")))
+        role = _role_of(ctx)
+        if role:
+            msg = role + ": " + msg
+    report(st, ctx, msg, notes)
+
+def _not_none(st, s, p, ctx):
+    """Solve constraint notnone (NotNone: with contagious None, a value
+    that may not be None: a builtin's argument, a value tested for its
+    truth) for s, now known."""
+    if not (is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s)):
+        return
+    it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
+    if p["inst"]:
+        # (a def's bound: reported where the def is used, not inside it)
+        ctx = st["outer"][0] if st["outer"] else ctx
+    else:
+        ctx = p["ctx"]
+    role = _role_of(p["ctx"])
+    what = role if role and _same_place(p["ctx"], ctx) else "the value"
+    _pred_error(st, p, ctx, what + " may be None (it is " + it + "): give a value that isn't None (x ?? default)")
+
+def _none_free(st, s, p, ctx):
+    """Solve constraint nonefree (NoneFree: with contagious None, no None
+    anywhere in the value: an operand of a comparison that is tested, which
+    a None inside would make None) for s, now known: s may not be None,
+    nor may the types it contains (but a function's, which a comparison
+    doesn't look inside)."""
+    if p["kind"] != "nonefree":
+        fail("typecheck: not a nonefree constraint: " + p["kind"])
+    if (is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s)) and not p["inside"]:
+        _not_none(st, s, p, ctx)  # (the value itself: as NotNone says it)
+        return
+    if is_con(s, "opt") or is_con(s, "None") or maybe_any(st, s):
+        it = show(s) + (": nothing is known about it, None included" if maybe_any(st, s) else "")
+        if p["inst"]:
+            ctx = st["outer"][0] if st["outer"] else ctx
+        else:
+            ctx = p["ctx"]
+        role = _role_of(p["ctx"])
+        what = role if role and _same_place(p["ctx"], ctx) else "a value compared"
+        it = "it holds " + it
+        _pred_error(st, p, ctx, what + " may have a None in it (" + it + "), which would make the comparison None, " +
+                                "and a test of None fails: replace the None first (x ?? default)")
+        return
+    inner = []
+    if s["kind"] == "tcon":
+        inner = list(s["args"])
+    elif s["kind"] == "trec":
+        inner = [it["type"] for it in flatten(s["row"]) if it["kind"] == "tf"]
+    for t in inner:
+        q = pred("nonefree", t, [], p["ctx"])
+        if p["inst"]:
+            q["inst"] = True
+        q["inside"] = True
+        add_pred(st, q, ctx)
+
+def data_pred(t, ctx, where):
+    """The constraint that a value of type t (where, e.g. "x": what the
+    message calls it) has no function in it: a reactive variable's value
+    (it is kept, in a snapshot, as its repr, which a function has none
+    of). An Any is taken to be data, except for what it is made from
+    (types.ray, any_of)."""
+    p = pred("data", t, [], ctx)
+    p["where"] = where
+    p["via"] = ""  # (inside an Any made from t: what holds that Any, else "")
+    return p
+
+def _why_data(p):
+    """Why the value of constraint data p can't hold a function."""
+    if type(p.get("why")) != "NoneType":
+        return p["why"]
+    return "a reactive variable's value can't hold one (it is kept in snapshots, as its repr)"
+
+def _data(st, s, p, ctx):
+    """Solve constraint data (data_pred) for s, now known."""
+    if p["kind"] != "data":
+        fail("typecheck: not a data constraint: " + p["kind"])
+    said = p["where"]
+    if type(said) != "string":
+        fail("typecheck: a data constraint that doesn't say where")
+    where = said
+    via = p["via"]
+    k = s["kind"]
+    inner = []  # (type, where)
+    attrs = p["op"] == ATTRS  # (s is what getattr took a field or method of)
+    if attrs and not (k in ("trec", "trow", "tfn") or is_con(s, TYPE) or (k == "tcon" and s["name"] in ("Any", "opt"))):
+        if k == "tvar" or (k == "tcon" and s["name"] in ("list", "dict", "set", "str", "bytes")):
+            msg = (via if via != "" else where) + " may hold a method of " + ("a value of type parameter '" + _shown_name(s) + "'" if k == "tvar" else show(s))
+            _pred_error(st, p, ctx, msg + " (got with getattr, by a name it computes): " + _why_data(p) + "; give getattr a struct, or a literal name")
+        return  # (a number, a tuple, None, ...: no methods; getattr of a field fails)
+    if k == "tfn" or is_con(s, TYPE):
+        what = ("a function, " if k == "tfn" else "a type, ") + show(s)
+        if via == "":
+            msg = where + " would hold " + what
+        elif where == "it":
+            msg = via + " may hold " + what + " (it is Any, which may be one)"
+        else:
+            msg = via + " may hold " + what + " (it is Any, made from a value that holds one: " + where + ")"
+        _pred_error(st, p, ctx, msg + ": " + _why_data(p) +
+                                ("; keep a name instead, and look the function up where it is called" if k == "tfn" else ""))
+        return
+    if k == "trec" or k == "trow":
+        for it in flatten(s["row"] if k == "trec" else s):
+            if it["kind"] == "tf":
+                l = resolve_label(it["label"])
+                inner.append((it["type"], "field " + (l["name"] if l["kind"] == "tlit" else "?") + " of " + where))
+            elif it["kind"] == "tvar" and not it["rigid"]:
+                inner.append((it, where))
+    elif k == "tcon":
+        n = s["name"]
+        if n == "Any":
+            if "of" not in s:
+                # (nothing is known about it: it may be anything, a
+                # function too. Reported only if there is no other error,
+                # whose Any this may well be: st["later"], main.ray's check)
+                msg = (via + " may hold " + where + ", which" if via != "" and where != "it" else
+                       (via if via != "" else where))
+                errors = st["errors"]
+                st["errors"] = st["later"]
+                _pred_error(st, p, ctx, msg + " is Any, which may be anything, a function too (nothing is known " +
+                                        "about it): " + _why_data(p) + "; give it a type (a .ray_t annotation: Data, for any data), or make " +
+                                        "it from values that are data")
+                st["errors"] = errors
+                return
+            if via == "":
+                via = where
+                where = "it"
+            inner = [(t, where) for t in s["of"]]
+            if attrs:
+                inner = [(con(ATTRS, [t]), where) for t in s["of"]]
+            mark_data(s)  # (shown as Data: if one of them isn't, that is an error)
+        elif n == "opt":
+            inner = [(con(ATTRS, [s["args"][0]]) if attrs else s["args"][0], where)]
+        elif n == ATTRS:
+            q = data_pred(s["args"][0], p["ctx"], where)
+            q["via"] = via
+            q["why"] = p.get("why")
+            q["op"] = ATTRS
+            add_pred(st, q, ctx)
+            return
+        elif n == "tuple":
+            inner = [(t, "element " + str(i) + " of " + where) for i, t in enumerate(s["args"])]
+        elif n in ["list", "set", "vtuple", REPEATED]:
+            inner = [(s["args"][0], "an element of " + where)]
+        elif n in ["dict", MAP]:
+            inner = [(s["args"][0], "a key of " + where), (s["args"][1], "a value in " + where)]
+            if len(s["args"]) == 3 and is_con(resolve(s["args"][1]), "Any") and rdict_fields(s):
+                # (a dict used as a record, whose values together are Any:
+                # its entries, each of its own type)
+                inner = [inner[0]]
+                for it in rdict_fields(s):
+                    l = resolve_label(it["label"])
+                    inner.append((it["type"], "entry " + (repr(l["name"]) if l["kind"] == "tlit" else "?") + " of " + where))
+    for t, place in inner:
+        q = data_pred(t, p["ctx"], place)
+        q["via"] = via
+        q["why"] = p.get("why")
+        add_pred(st, q, ctx)
+
+def _rigid_pred(st, v, p, ctx):
+    """Constraint p on a type parameter of an annotation: it must be one
+    of the parameter's declared bounds."""
+    if v["kind"] != "tvar":
+        fail("typecheck: a bound of a " + v["kind"] + ", not a type parameter")
+    if p["kind"] == "flows":
+        flow(st, v, p["args"][0], p["ctx"])  # (stored in a dict's entry: the entry is it)
+        return
+    for q in v["preds"]:
+        if q["kind"] != p["kind"]:
+            if not (q["kind"] == "among" and p["kind"] == "ordered"):
+                continue
+            if len([n for n in q["names"] if n not in ORDERED]) == 0:
+                return
+            continue
+        if p["kind"] == "among":
+            if len([n for n in q["names"] if n not in p["names"]]) == 0:
+                return
+            continue
+        if q["op"] != p["op"] and p["kind"] != "getitem":
+            continue
+        pa = p["args"]
+        if p["kind"] == "lbinop":
+            pa = [p["r"], p["res"]]
+        elif p["kind"] == "rbinop":
+            pa = [p["l"], p["res"]]
+        for i in range(min(len(pa), len(q["args"]))):  # (not updates' copy, dict(x)'s: _sp_dict)
+            unify_report(st, pa[i], q["args"][i], p["ctx"])
+        return
+    name = _shown_name(v)
+    _pred_error(st, p, ctx, "type parameter '" + name + "' stands for any type, but must be " + describe_pred(p) +
+                            " here (give it a bound, or a more specific type)")
+
+ORDERED = {"int": True, "float": True, "str": True, "bytes": True, "bool": True, "list": True, "tuple": True, "vtuple": True, "set": True}
+
+def _check(st, p, ctx, actual, expected, role, flowing):
+    """A step of solving constraint p while checking ctx: `actual` flows
+    into (or is) `expected`. A failure is reported at ctx (with a note at
+    p's origin if that is elsewhere)."""
+    pctx = p["ctx"]
+    err = flow(st, actual, expected, pctx) if flowing else unify(st, actual, expected, pctx)
+    if type(err) == "NoneType":
+        return True
+    r = role if type(role) == "string" and role != "" else _role_of(pctx)
+    if _same_place(pctx, ctx):
+        msg, notes = describe_failure(st, _role(pctx, r), actual, expected, err, flowing)
+        report(st, _role(pctx, r), msg, notes)
+    else:
+        msg, notes = describe_failure(st, ctx, actual, expected, err, flowing)
+        report(st, ctx, msg, [note_at(pctx, "required here" + (" (" + r + ")" if r else ""))] + notes)
+    return False
+
+def dispatch(st, s, p, ctx):
+    """Solve constraint p, whose subject is now known to be s. If it fails
+    and its subject is a dict's entry holding a dict, list, tuple or
+    function, or None (a placeholder, as in {"memory": None} until a
+    memory is added), or found to be a dict by a use (infer.ray, _by_use), the
+    entry is used as two things: it is Any (as one storing values of two
+    types is), and p is solved for that. (An entry of a type such as int
+    or str used as another is an error.)"""
+    sv = _last_soft(p["subj"])
+    if type(sv) == "NoneType" or p["kind"] == "data" or not (sv.get("by_use", False) or _structured(resolve(sv)) or is_con(resolve(sv), "None")):
+        _dispatch(st, s, p, ctx)
+        return
+    if sv.get("fam_entry", False):
+        # (an entry of a family's nodes, shared by every module of the run:
+        # Any there would hide its uses everywhere, so a use that fails is
+        # an error, not two uses of the entry)
+        _dispatch(st, s, p, ctx)
+        return
+    n = len(st["errors"])
+    _dispatch(st, s, p, ctx)
+    if len(st["errors"]) > n:
+        st["errors"] = st["errors"][:n]
+        sv["by_use"] = False
+        soften(st, sv, sv, sv, ctx)
+        _dispatch(st, resolve(p["subj"]), p, ctx)
+
+# ---------------------------------------------------------------- families
+#
+# A family is the syntax tree's nodes: dicts told apart by a "kind" entry,
+# each kind with entries of its own (a call's fn and args, a name's id).
+# Its nodes are of type fam_type (types.ray): the family, named, and the
+# kind as the type of a string literal, "call" (or kinds joined by "|"),
+# or str when not known. Two nodes of different kinds meet as the
+# family's (two string literals unify to str), so a function that returns
+# a call or a name returns a node. The family is a name: its entries are
+# kept apart, in st["fams"], not in the type, so a node that holds nodes
+# (a call's args) is no infinite type, and unification stops at the name.
+#
+# Its entries, at level 0 (a node made in one def is the same family as
+# one made in another): "shared", those of the dict the family's def
+# makes (kind, pos), which every node has, and those stored into a node
+# whose kind isn't known (x["paren"] = True); and for each kind, the
+# entries stored into nodes of that kind, as a record (rdict). A node's
+# entry is read from shared, or from its kind's when its kind is known (a
+# test of x["kind"] narrows x: infer.ray, _kind_narrow); else it is an
+# error, as a typo of an entry's name is (fam_check).
+#
+# The family is made by convention (infer.ray, _family_of): the dicts
+# made by a def named `node` whose "kind" entry is one of its parameters
+# (compiler/parser.ray's node(kind, t)).
+
+def kinds_on(st):
+    """Are families made (with contagious None, not under --lax_any: that
+    mode passes code as it is, where a node is a dict)?"""
+    return st["contagious"] and not st["lax_any"]
+
+def kinds_known(st):
+    """Is there a family (whose nodes a test of a kind may be about)?"""
+    return len(st["fams"]) > 0
+
+def _fams(st):
+    return st["fams"]
+
+def fam_shared(st, fid):
+    """The entries every node of family fid has, as a record."""
+    fams = _fams(st)
+    if fid not in fams:
+        fams[fid] = {"shared": rdict(st, 0, con("str"), soft_var(st, 0), []), "kinds": {}, "reads": [], "written": {}}
+    shared = fams[fid]["shared"]
+    if shared["kind"] != "tcon":
+        fail("typecheck: a family's shared entries in a " + shared["kind"])
+    return shared
+
+def fam_kind(st, fid, kind):
+    """The entries of family fid's nodes of kind `kind`, as a record."""
+    fam_shared(st, fid)
+    kinds = st["fams"][fid]["kinds"]
+    if kind not in kinds:
+        kinds[kind] = rdict(st, 0, con("str"), soft_var(st, 0), [])
+    return kinds[kind]
+
+def has_entry(d, name):
+    """Does record d (rdict) have an entry name?"""
+    for it in rdict_fields(d):
+        l = resolve_label(it["label"])
+        if l["kind"] == "tlit" and l["name"] == name:
+            return True
+    return False
+
+def fam_view(st, s):
+    """Node type s as a plain dict, for what isn't an entry written out
+    (its items, `"k" in x`, len): its values are Any."""
+    return con("dict", [con("str"), T_ANY], s["at"])
+
+def fam_entry(st, s, name, ctx, level, value = None):
+    """The type of entry `name` of a node of type s (being stored: of type
+    value), or None if it can't be told which: its kind isn't known and
+    the entry isn't one every node has."""
+    fid = fam_id(s)
+    sh = fam_shared(st, fid)
+    if has_entry(sh, name):
+        return _fam_mark(dict_field(st, sh, name, level, ctx, value)[0])
+    kinds = fam_kinds(s)
+    if type(kinds) == "NoneType":
+        if type(value) != "NoneType":
+            return _fam_mark(dict_field(st, sh, name, level, ctx, value)[0])  # (an entry any node may have)
+        return None
+    if type(value) != "NoneType":
+        w = st["fams"][fid]["written"]
+        for kd in kinds:
+            if kd not in w:
+                w[kd] = {}
+            w[kd][name] = True
+    if len(kinds) == 1:
+        d = fam_kind(st, fid, kinds[0])
+        if type(value) == "NoneType" and not has_entry(d, name):
+            st["fams"][fid]["reads"].append((kinds[0], name, ctx))
+        return _fam_mark(dict_field(st, d, name, level, ctx, value)[0])
+    out = soft_var(st, level)
+    for kd in kinds:
+        d = fam_kind(st, fid, kd)
+        if type(value) == "NoneType" and not has_entry(d, name):
+            st["fams"][fid]["reads"].append((kd, name, ctx))
+        ft, added = dict_field(st, d, name, level, ctx, value)
+        _fam_mark(ft)
+        if type(value) == "NoneType":
+            flow_soft(st, ft, out, ctx)
+    return _fam_mark(out)
+
+def _fam_mark(t):
+    """t, an entry of a family's nodes: its soft variable is marked as
+    one (dispatch)."""
+    sv = _last_soft(t)
+    if type(sv) != "NoneType":
+        sv["fam_entry"] = True
+    return t
+
+def fam_any_entry(st, s, name, ctx, level):
+    """The type of entry `name` of a node of type s whatever its kind (as
+    x.get("name") reads it: None where it has none): of every kind that has
+    it (where none has it yet, fam_check tells at the end whether one is
+    stored)."""
+    if type(fam_kinds(s)) != "NoneType" or has_entry(fam_shared(st, fam_id(s)), name):
+        ft = fam_entry(st, s, name, ctx, level)
+        if type(ft) != "NoneType":
+            return ft
+    out = None
+    for kd, d in _fams(st)[fam_id(s)]["kinds"].items():
+        if has_entry(d, name):
+            if type(out) == "NoneType":
+                out = soft_var(st, level)
+            flow_soft(st, dict_field(st, d, name, level, ctx)[0], out, ctx)
+    if type(out) == "NoneType":
+        # (no node has it yet: one stored later into a node whose kind
+        # isn't known may, fam_check)
+        _fams(st)[fam_id(s)]["reads"].append(("", name, ctx))  # ("": of any kind)
+        out = soft_var(st, level)
+    return out
+
+def _fam_dispatch(st, s, p, ctx):
+    """Solve constraint p on a node of type s (families, above)."""
+    k = p["kind"]
+    if p["kind"] in ("data", "notnone", "nonefree"):
+        return  # (a node holds data; it isn't None; nor is its kind)
+    key = p["key"]
+    if p["kind"] in ("getitem", "setitem") and type(key) != "NoneType":
+        _check(st, p, ctx, p["args"][0], con("str"), "dict key", True)
+        level = _level_of(p["args"][1])
+        if k == "setitem":
+            ft = fam_entry(st, s, key, p["ctx"], level, p["args"][1])
+            if type(ft) != "NoneType":
+                flow_soft(st, p["args"][1], ft, p["ctx"])
+            return
+        ft = fam_entry(st, s, key, p["ctx"], level)
+        if type(ft) == "NoneType":
+            _pred_error(st, p, ctx, "entry '" + key + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first " +
+                                    "(only " + ", ".join(sorted([repr(n) for n in _shared_names(st, fam_id(s))])) + " are entries every " + fam_name(s) + " has)")
+            unify(st, p["args"][1], ANY_SOME, p["ctx"])
+            return
+        _check(st, p, ctx, ft, p["args"][1], None, True)
+        return
+    _dispatch(st, fam_view(st, s), p, ctx)
+
+def _fam_as_dict(st, s, d, a0, b0, ctx):
+    """A node of type s where a dict d is wanted, or the other way round
+    (a def that reads entries of its parameter, a node, without testing
+    its kind: def _var(s): ... s["value"] ...): each entry d is known to
+    have is the node's (read as x[name] would read it)."""
+    err = unify(st, d["args"][0], con("str"), ctx)
+    if type(err) != "NoneType":
+        return err
+    if len(d["args"]) != 3:
+        return None
+    for it in rdict_fields(d):
+        name = label_name(it["label"])
+        ft = fam_entry(st, s, name, ctx, _level_of(it["type"]))
+        if type(ft) == "NoneType":
+            # (hard: not forgiven where a soft variable is on the way, as
+            # unify does, since the one on the way may be the family's own
+            # entry, a def's body, which would then be Any for every module
+            # of the run)
+            return failure(a0, b0, "entry '" + name + "' of a " + fam_name(s) + " is read before its kind is known: test x[\"kind\"] first", hard = True)
+        err = unify(st, ft, it["type"], ctx)
+        if type(err) != "NoneType":
+            return err
+    return None
+
+def _shared_names(st, fid):
+    out = []
+    for it in rdict_fields(fam_shared(st, fid)):
+        l = resolve_label(it["label"])
+        if l["kind"] == "tlit":
+            out.append(l["name"])
+    return out
+
+def fam_check(st):
+    """At the end: an entry read from nodes of a kind that no node of that
+    kind is ever given (a typo of its name, or a test of the wrong kind);
+    or, by x.get, from any node, that no node is given. An entry stored,
+    anywhere in the module, into a node whose kind isn't known is one
+    every node may have, read before the store or after."""
+    for fid, f in _fams(st).items():
+        for kind, name, ctx in f["reads"]:
+            if has_entry(f["shared"], name):
+                d = f["kinds"].get(kind) if kind != "" else None
+                if type(d) != "NoneType" and has_entry(d, name):
+                    # (read before the store: the entry read is the one stored)
+                    unify_report(st, dict_field(st, d, name, 0, ctx)[0], dict_field(st, f["shared"], name, 0, ctx)[0], ctx)
+                continue
+            if kind == "":
+                if len([1 for kd in f["written"] if _written(st, f, kd, name)]) == 0:
+                    report(st, ctx, "no " + fid.split(" ")[0] + " has an entry '" + name + "'")
+                continue
+            if not _written(st, f, kind, name):
+                d = f["kinds"].get(kind)
+                names = [label_name(it["label"]) for it in rdict_fields(d) if _written(st, f, kind, label_name(it["label"]))] if type(d) != "NoneType" else []
+                report(st, ctx, "a " + fid.split(" ")[0] + " of kind " + repr(kind) + " has no entry '" + name + "'" + hint(name, names + _shared_names(st, fid)))
+        f["reads"] = []
+
+def _written(st, f, kind, name):
+    return name in f["written"].get(kind, {})
+
+def _structured(t):
+    return (t["kind"] == "tcon" and t["name"] in ["dict", "list", "tuple", "vtuple", "set"]) or t["kind"] == "tfn"
+
+def _dispatch(st, s, p, ctx):
+    k = p["kind"]
+    pctx = p["ctx"]
+    name = s["name"] if s["kind"] == "tcon" else s["kind"]
+    args = p["args"]
+    if k == "flows":
+        # (a value stored in a dict's entry, now known: soft_from)
+        flow(st, s, args[0], pctx)
+        return
+    if p["kind"] == "kindof":
+        # (a variable whose kind was tested, of a type then not known:
+        # infer.ray's _kind_narrow) where it holds, a node of that kind
+        if s["kind"] == "tcon" and name == "fam":
+            kv = new_var(st, "type", _level_of(args[0]))
+            kv["lit"] = p["op"]
+            unify(st, args[0], fam_type(fam_id(s), kv, pctx), pctx)
+        else:
+            unify(st, args[0], s, pctx)
+        return
+    if k == "updates" and len(args) == 4 and name != "opt":
+        # (dict(x) for an x not known then, args[3] the copy: x's node,
+        # else the record args[2], infer.ray's _sp_dict)
+        if s["kind"] == "tcon" and name == "fam":
+            unify(st, args[3], s, pctx)
+            return
+        unify(st, args[3], args[2], pctx)
+    if s["kind"] == "tcon" and name == "fam":
+        _fam_dispatch(st, s, p, ctx)
+        return
+    if k == "data":
+        _data(st, s, p, ctx)
+        return
+    if k == "notnone":
+        _not_none(st, s, p, ctx)
+        return
+    if k == "nonefree":
+        _none_free(st, s, p, ctx)
+        return
+    if s["kind"] == "tcon" and name == "Any":
+        # (what comes out of an Any, its elements, items, slices, methods,
+        # is an Any, which with contagious None may be None; of one made
+        # from types that may hold a function, one made from them too)
+        out = {"iter": 0, "getitem": 1, "sliceable": 0, "hasattr": 0}.get(k)
+        if type(out) != "NoneType" and resolve(args[out])["kind"] == "tvar":
+            if "of" in s:
+                unify(st, args[out], any_of(s["of"], at = pctx), pctx)
+            else:
+                unify(st, args[out], T_ANY, pctx)
+        return
+    if name == "opt" and k in ["among", "ordered"] and st["contagious"]:
+        # contagious None: checked on what the value is otherwise
+        inner = head(st, con_args(s)[0])
+        q = dict(p)
+        q["subj"] = inner
+        if inner["kind"] == "tvar":
+            attach(st, inner, q)
+        else:
+            dispatch(st, inner, q, ctx)
+        return
+    if name == "opt" and k != "among":
+        if st["contagious"] and k in ["getitem", "sliceable", "sized", "contains", "hasattr", "hashable", "updates"]:
+            # contagious None: on None, the operation gives None; else it is
+            # checked on what the value is otherwise
+            inner = head(st, con_args(s)[0])
+            q = dict(p)
+            if k == "getitem":
+                res = new_var(st, "type", _level_of(p["args"][1]))
+                q["args"] = [p["args"][0], res]
+                unify(st, p["args"][1], mk_opt(res), p["ctx"])
+            elif k == "sliceable":
+                res = new_var(st, "type", _level_of(p["args"][0]))
+                q["args"] = [res]
+                unify(st, p["args"][0], mk_opt(res), p["ctx"])
+            q["subj"] = inner
+            if inner["kind"] == "tvar":
+                attach(st, inner, q)
+            else:
+                dispatch(st, inner, q, ctx)
+            return
+        advice = "give a value that isn't None (x ?? default)" if st["contagious"] else "test it against None first"
+        _pred_error(st, p, ctx, "the value may be None (it is " + show(s) + "): " + advice)
+        return
+    if k == "iter":
+        if name == "list" or name == "set" or name == "vtuple" or name == "dict":
+            _check(st, p, ctx, con_args(s)[0], args[0], None, True)
+        elif name == "tuple":
+            for x in con_args(s):
+                if type(flow(st, x, args[0], pctx)) != "NoneType":
+                    break  # mixed element types: the loop variable is not checked
+        elif name == "range":
+            _check(st, p, ctx, con("int"), args[0], None, True)
+        elif name == REPEATED or name == MAP:
+            _check(st, p, ctx, con_args(s)[0], args[0], None, True)
+        elif name == "str":
+            _pred_error(st, p, ctx, "str is not iterable (use .elems() or .codepoints())")
+        elif name == "bytes":
+            _pred_error(st, p, ctx, "bytes is not iterable (use .elems())")
+        else:
+            _pred_error(st, p, ctx, show(s) + " is not iterable")
+    elif p["kind"] == "getitem":
+        if name == "list" or name == "vtuple":
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, con_args(s)[0], args[1], None, True)
+        elif name == "tuple":
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            i = p["index"]  # (if it is an int literal)
+            n = len(con_args(s))
+            if type(i) == "NoneType":
+                for x in con_args(s):
+                    if type(flow(st, x, args[1], pctx)) != "NoneType":
+                        break
+            elif i < n and i >= -n:
+                _check(st, p, ctx, con_args(s)[i], args[1], None, True)
+            else:
+                _pred_error(st, p, ctx, "index " + str(i) + " is out of range for " + show(s))
+        elif name == "dict" and s["kind"] == "tcon" and type(p["key"]) != "NoneType" and len(con_args(s)) == 3:
+            # a dict used as a record, read by a key written out: its entry
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            _check(st, p, ctx, dict_field(st, s, p["key"], _level_of(args[1]), pctx)[0], args[1], None, True)
+        elif name == "dict" or name == MAP:
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key" if name == "dict" else "map key", True)
+            _check(st, p, ctx, con_args(s)[1], args[1], None, True)
+        elif name == REPEATED:
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, con_args(s)[0], args[1], None, True)
+        elif name == "str":
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, con("str"), args[1], None, True)
+        elif name == "bytes" or name == "range":
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, con("int"), args[1], None, True)
+        elif name == "trec":
+            _pred_error(st, p, ctx, "a struct is not indexable: use .name, or getattr(x, \"name\")")
+        else:
+            _pred_error(st, p, ctx, show(s) + " is not indexable")
+    elif p["kind"] == "setitem":
+        if name == "list":
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, args[1], con_args(s)[0], "list element", True)
+        elif name == "dict" and s["kind"] == "tcon" and type(p["key"]) != "NoneType" and len(con_args(s)) == 3:
+            # a dict used as a record, by a key written out: its entry
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            ft, added = dict_field(st, s, p["key"], _level_of(args[1]), pctx, args[1])
+            if not added:
+                flow_soft(st, args[1], ft, pctx)
+            view_add(st, con_args(s)[1], args[1], pctx)
+        elif name == "dict" and len(con_args(s)) == 3:
+            # a dict used as a record, by a key not written out: its
+            # values are of the type stored if they can be (else Any)
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            view_add(st, con_args(s)[1], args[1], pctx)
+        elif name == "dict":
+            _check(st, p, ctx, args[0], con_args(s)[0], "dict key", True)
+            _check(st, p, ctx, args[1], con_args(s)[1], "dict value", True)
+        elif name == REPEATED:
+            _check(st, p, ctx, args[0], con("int"), "index of " + show(s), True)
+            _check(st, p, ctx, args[1], setter(st, con_args(s)[0], _level_of(args[1]), pctx), "element of " + show(s), True)
+        elif name == MAP:
+            _check(st, p, ctx, args[0], setter(st, con_args(s)[0], _level_of(args[0]), pctx), "map key", True)
+            _check(st, p, ctx, args[1], setter(st, con_args(s)[1], _level_of(args[1]), pctx), "map value", True)
+        else:
+            _pred_error(st, p, ctx, show(s) + " does not support item assignment")
+    elif k == "sized":
+        if name not in ["list", "dict", "set", "tuple", "vtuple", "str", "bytes", "range", REPEATED, MAP]:
+            _pred_error(st, p, ctx, show(s) + " has no len()")
+    elif k == "updates":
+        # (dict.update's or dict()'s argument: a dict, or pairs, of keys args[0] and
+        # values args[1])
+        if len(args) >= 3 and (name == "dict" or name == MAP):
+            # (dict(d) for a d not known then: args[2] is the copy, a record)
+            _check(st, p, ctx, con_args(s)[0], args[0], "key of the dict given", True)
+            if is_rdict(s):
+                for f in rdict_fields(s):
+                    l = resolve_label(f["label"])
+                    if l["kind"] == "tlit":
+                        dict_field(st, args[2], l["name"], _level_of(args[1]), pctx, f["type"])
+            view_add(st, args[1], con_args(s)[1], pctx)
+        elif name == "dict" or name == MAP:
+            _check(st, p, ctx, con_args(s)[0], args[0], "key of the dict given", True)
+            _check(st, p, ctx, con_args(s)[1], args[1], "value of the dict given", True)
+        elif name in ["list", "set", "vtuple", "tuple"]:
+            elems = con_args(s) if name == "tuple" else [con_args(s)[0]]
+            for el in elems:
+                kv = new_var(st, "type", _level_of(args[0]))
+                vv = new_var(st, "type", _level_of(args[1]))
+                _check(st, p, ctx, el, con("tuple", [kv, vv]), "pair given", True)
+                _check(st, p, ctx, kv, args[0], "key given", True)
+                _check(st, p, ctx, vv, args[1], "value given", True)
+        else:
+            _pred_error(st, p, ctx, "a dict can't be made or updated from " + show(s) + ": a dict or pairs (key, value) are wanted")
+    elif k == "hashable":
+        # (with contagious None: a dict key or set element, which fails at
+        # run time, and so gives None, if it can't be hashed)
+        if name in ["list", "dict", "set", REPEATED, MAP]:
+            _pred_error(st, p, ctx, show(s) + " is not hashable: it can't be a dict key or a set element")
+        elif name in ["tuple", "vtuple"]:
+            for x in con_args(s):
+                add_pred(st, pred("hashable", x, [], pctx), ctx)
+        elif name == "trec" or name == "trow":
+            # (the fields of a struct, and of what its row variable turns
+            # out to stand for: the constraint waits on it; not on a rigid
+            # one, an annotation's, which can't be given the bound)
+            for it in flatten(s["row"] if s["kind"] == "trec" else s):
+                if it["kind"] == "tf":
+                    add_pred(st, pred("hashable", it["type"], [], pctx), ctx)
+                elif it["kind"] == "tvar" and not it["rigid"]:
+                    add_pred(st, pred("hashable", it, [], pctx), ctx)
+    elif k == "contains":
+        if name == "list" or name == "set" or name == "vtuple" or name == "dict":
+            # (an int is looked for among T | None, or floats, as well)
+            _check(st, p, ctx, args[0], con_args(s)[0], None, True)
+        elif name == "str":
+            _check(st, p, ctx, args[0], con("str"), None, False)
+        elif name == "range":
+            _check(st, p, ctx, args[0], con("int"), None, False)
+        elif name == MAP:
+            _check(st, p, ctx, args[0], con_args(s)[0], "map key", True)
+        elif name == REPEATED:
+            _pred_error(st, p, ctx, "'in' does not work on " + show(s) + " (use list(...) first)")
+        elif name != "tuple" and name != "bytes":
+            _pred_error(st, p, ctx, "'in' needs a list, tuple, dict, set, string or range, not " + show(s))
+    elif k == "sliceable":
+        if name == "tuple":
+            _check(st, p, ctx, con("vtuple", [T_ANY]), args[0], None, True)
+        elif name in ["list", "vtuple", "str", "bytes", "range"]:
+            _check(st, p, ctx, s, args[0], None, True)
+        else:
+            _pred_error(st, p, ctx, show(s) + " cannot be sliced")
+    elif k == "ordered":
+        if name not in ORDERED:
+            _pred_error(st, p, ctx, show(s) + " values cannot be ordered with < or >")
+    elif k == "among":
+        if name not in p["names"]:
+            _pred_error(st, p, ctx, "expected " + " or ".join(p["names"]) + ", got " + show(s) + (": the value may be None" if name == "opt" else "") +
+                                    ("" if name in ("opt", "None") else _number_hint(p)))
+    elif k == "hasattr":
+        t = attr_type(st, s, _name(p["op"]), pctx, _level_of(args[0]))
+        _check(st, p, ctx, args[0], t, None, False)
+    elif k == "setattr":
+        fname = _name(p["op"])
+        pool = st["pb"]
+        if _is_msg(st, s) and type(pool) != "NoneType":
+            pf = pb_field(pool, s, fname)
+            if type(pf) != "NoneType":
+                _check(st, p, ctx, args[0], mk_opt(setter(st, pb_field_type(pool, pf), _level_of(args[0]), pctx)), "assignment to ." + fname + " of " + name, True)
+            else:
+                _pred_error(st, p, ctx, name + " has no ." + fname + " field" + pb_hint(fname, [x["name"] for x in pool["msgs"][name]["fields"]]))
+        elif name == "trec":
+            _pred_error(st, p, ctx, "cannot assign to field '" + fname + "' of " + show(s) + ": structs are immutable (make a new one: s + struct(" + fname + " = ...))")
+        else:
+            _pred_error(st, p, ctx, "cannot assign to ." + fname + " of " + show(s) + ": only a message's fields can be assigned")
+
+def _name(x):
+    """x, a name (a field's or method's from the program, a type's from
+    the builtins: Any to the checker), as a string."""
+    if type(x) != "string":
+        fail("typecheck: a name that isn't a string: " + repr(x))
+    return x
+
+def _shown_name(x):
+    """The name of x (a type parameter, a function type's parameter) as an
+    error shows it: "?" if it has none."""
+    n = x["name"]
+    return n if type(n) == "string" and n != "" else "?"
+
+def _role_of(ctx):
+    """The role ctx says the value it points at has ("argument 'x' of f()"),
+    or "" if it says none."""
+    r = ctx.get("role")
+    if type(r) != "string":
+        return ""
+    return r
+
+def _hint_of(ctx):
+    """The hint ctx carries for the end of a message (infer.ray,
+    _rank2_hint), or ""."""
+    h = ctx.get("hint")
+    if type(h) != "string":
+        return ""
+    return h
+
+def _line(pos):
+    """The line of position pos (from the program: Any to the checker)."""
+    if type(pos) != "tuple":
+        fail("typecheck: not a position: " + repr(pos))
+    return _number(pos[0])
+
+def _number(x):
+    """x, an int (from the program: Any to the checker), as an int."""
+    if type(x) != "int":
+        fail("typecheck: not an int: " + repr(x))
+    return x
+
+def _role(ctx, role):
+    return {"file": ctx["file"], "pos": ctx["pos"], "role": role}
+
+def _level_of(t):
+    t = resolve(t)
+    return t["level"] if t["kind"] == "tvar" and t["level"] != GENERIC else 0
+
+NUMERIC_OPS = {"+": True, "-": True, "*": True, "/": True, "//": True, "%": True}
+INT_OPS = {"|": True, "&": True, "^": True, "<<": True, ">>": True}
+SET_OPS = {"|": True, "&": True, "^": True, "-": True}
+
+# The operators that some left operand has with a right operand of each
+# type (the keys: type names); with any other type, only str % x.
+FEASIBLE = {
+    "int": ["+", "-", "*", "/", "//", "%", "|", "&", "^", "<<", ">>"],
+    "float": ["+", "-", "*", "/", "//", "%"],
+    "str": ["+", "*", "%"],
+    "bytes": ["+", "*", "%"],
+    "list": ["+", "*", "%"],
+    "tuple": ["+", "*", "%"],
+    "vtuple": ["+", "*", "%"],
+    "dict": ["|", "%"],
+    "set": ["|", "&", "^", "-", "%"],
+    "trec": ["+", "%"],
+}
+
+def _binop_error(st, p, ctx, l, r):
+    nm = new_namer(False)
+    _pred_error(st, p, ctx, "cannot apply " + p["op"] + " to " + show(l, nm) + " and " + show(r, nm))
+
+def _result(st, p, t, ctx):
+    _check(st, p, ctx, t, p["res"], "result of " + p["op"], True)
+
+def _numeric_param(t):
+    """Is t a type parameter whose bound is (int, float), or a part of it?"""
+    if t["kind"] != "tvar" or not t["rigid"]:
+        return False
+    for q in t["preds"]:
+        if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float"]]) == 0:
+            return True
+    return False
+
+def _number_type(t):
+    """Is t an int or a float (or an int literal's type)?"""
+    return _is_num(t) or is_con(t, "int") or is_con(t, "float")
+
+def _without_none(t):
+    """t resolved, without its None (all of them: T | None may be (T |
+    None) | None while its variables are being solved)."""
+    t = resolve(t)
+    for _ in range(64):
+        if not is_con(t, "opt"):
+            break
+        t = resolve(t["args"][0])
+    return t
+
+def _wait_binop(st, p, v, on_r):
+    """Binop constraint p waits for variable v: its right operand (rbinop)
+    if on_r, else its left one (lbinop), as a constraint of its own (what
+    still holds p moved on: default_pending, _waits_on)."""
+    if on_r:
+        q = rbinop_pred(p["op"], p["l"], p["r"], p["res"], p["ctx"])
+    else:
+        q = binop_pred(p["op"], p["l"], p["r"], p["res"], p["ctx"])
+    q["inst"] = p["inst"]
+    attach(st, v, q)
+
+def solve_binop(st, p, ctx):
+    """l <op> r is a res: decide from l's type, or else r's; wait if
+    neither says enough."""
+    if p["kind"] not in ("lbinop", "rbinop"):
+        fail("typecheck: not a binop constraint: " + p["kind"])
+    op = p["op"]
+    if type(op) != "string":
+        fail("typecheck: an operator constraint without its operator")
+    l = _nhead(st, resolve(p["l"]))
+    r = _nhead(st, resolve(p["r"]))
+    pctx = p["ctx"]
+    if op == "%" and is_con(l, "str") and is_con(r, "Any"):
+        # (a format: text, whatever it formats)
+        unify(st, p["res"], con("str", [], pctx), pctx)
+        return
+    if is_con(l, "Any") or is_con(r, "Any"):
+        unify(st, p["res"], T_ANY, pctx)
+        return
+    lp = _numeric_param(l)
+    rp = _numeric_param(r)
+    if op in NUMERIC_OPS and (lp or rp) and (lp or _number_type(l)) and (rp or _number_type(r)):
+        # an operand is a number type parameter N (_numeric_param), the
+        # other N, an int or a float: N, or float for / or a float operand
+        if op == "/" or is_con(l, "float") or is_con(r, "float"):
+            _result(st, p, con("float", [], pctx), ctx)
+            return
+        if not (lp and rp and not _same_var(l, r)):
+            _result(st, p, l if lp else r, ctx)
+            return
+    if op in NUMERIC_OPS and (_is_num(l) or _is_num(r)):
+        # an operand is an int literal (or a variable that so far only
+        # held one): the result is a float if the other operand is, and
+        # otherwise whatever the literal's type turns out to be
+        me, other = (l, r) if _is_num(l) else (r, l)
+        if _is_num(other):
+            if op == "/":
+                _result(st, p, con("float", [], pctx), ctx)
+            elif type(unify(st, l, r, pctx)) == "NoneType":
+                _result(st, p, l, ctx)
+            return
+        if is_con(other, "float") or (op == "/" and is_con(other, "int")):
+            _result(st, p, con("float", [], pctx), ctx)
+            return
+        if is_con(other, "int"):
+            _result(st, p, me, ctx)
+            return
+        if other["kind"] == "tvar" and not other["rigid"]:
+            _wait_binop(st, p, other, _is_num(l))
+            return
+    l = head(st, l)
+    r = head(st, r)
+    if op in NUMERIC_OPS:
+        # a number type parameter and what isn't known yet (the result of
+        # another operation still waiting, `x + 9 % 7`): wait for it
+        for me, other, waits_on_r in [(l, r, True), (r, l, False)]:
+            if _numeric_param(me) and other["kind"] == "tvar" and not other["rigid"] and not other["num"] and type(other["lit"]) == "NoneType":
+                _wait_binop(st, p, other, waits_on_r)
+                return
+    if l["kind"] == "tvar":
+        if l["rigid"]:
+            p["kind"] = "lbinop"
+            _rigid_pred(st, l, p, ctx)
+            return
+        # the right operand decides the left one where only one type fits
+        decided = False
+        if r["kind"] == "trec" and op == "+":
+            decided = unify_report(st, l, rec(row([new_var(st, "row", l["level"])])), pctx)
+        elif r["kind"] == "tcon":
+            rn = r["name"]
+            if (op == "+" and rn in ["str", "bytes", "list"]) or (op == "|" and rn in ["dict", "set"]) or (
+                rn == "set" and op in SET_OPS
+            ):
+                decided = unify_report(st, l, r, pctx)
+        if not decided:
+            # (with contagious None, a right operand that may be None is
+            # checked on what it is otherwise)
+            rr = _without_none(r) if st["contagious"] else r
+            if rr["kind"] != "tvar" and op not in FEASIBLE.get(rr["name"] if rr["kind"] == "tcon" else rr["kind"], ["%"]):
+                # nothing has this operator with such a right operand
+                _binop_error(st, p, ctx, l, r)
+                return
+            _wait_binop(st, p, l, False)
+            return
+        l = head(st, p["l"])
+    if l["kind"] == "trec":
+        if op != "+":
+            _binop_error(st, p, ctx, l, r)
+            return
+        if r["kind"] == "tvar" and not r["rigid"]:
+            unify_report(st, r, rec(row([new_var(st, "row", r["level"])])), pctx)
+            r = resolve(r)
+        if r["kind"] != "trec":
+            _binop_error(st, p, ctx, l, r)
+            return
+        # struct + struct: the right operand's fields come first, so that
+        # they shadow the left operand's fields of the same name
+        _result(st, p, rec(row([r["row"], l["row"]]), pctx), ctx)
+        return
+    if l["kind"] != "tcon":
+        _binop_error(st, p, ctx, l, r)
+        return
+    ln = l["name"]
+    if (ln == "opt" or is_con(r, "opt")) and st["contagious"]:
+        # contagious None: the result may be None; the operation is checked
+        # on what the operands are otherwise
+        # (the operands are taken after the result is bound, without their
+        # Nones: in `n = n // k` the left operand is the result)
+        res = new_var(st, "type", _level_of(p["res"]))
+        unify(st, p["res"], mk_opt(res), pctx)
+        q = binop_pred(op, _without_none(p["l"]), _without_none(p["r"]), res, pctx)
+        solve_binop(st, q, ctx)
+        return
+    if ln == "opt" or is_con(r, "opt"):
+        _pred_error(st, p, ctx, ("left" if ln == "opt" else "right") + " operand of " + op + " may be None (it is " +
+                                show(l if ln == "opt" else r) + "): test it against None first")
+        return
+    if ln == "int" or ln == "float":
+        if op in NUMERIC_OPS:
+            if r["kind"] == "tvar":
+                if r["rigid"]:
+                    p["kind"] = "rbinop"
+                    _rigid_pred(st, r, p, ctx)
+                    return
+                _wait_binop(st, p, r, True)
+                return
+            rn = r["name"] if r["kind"] == "tcon" else ""
+            if rn == "int" or rn == "float":
+                _result(st, p, con("float" if op == "/" or ln == "float" or rn == "float" else "int", [], pctx), ctx)
+                return
+            if op == "*" and ln == "int" and rn in ["str", "bytes", "list", "vtuple"]:
+                _result(st, p, r, ctx)
+                return
+            if op == "*" and ln == "int" and rn == "tuple":
+                _result(st, p, con("vtuple", [T_ANY], pctx), ctx)
+                return
+        elif op in INT_OPS and ln == "int":
+            if type(unify(st, r, con("int"), pctx)) == "NoneType":
+                _result(st, p, con("int", [], pctx), ctx)
+                return
+        _binop_error(st, p, ctx, l, r)
+        return
+    if ln == "str":
+        if op == "%":
+            _result(st, p, con("str", [], pctx), ctx)
+            return
+        if op == "+" and type(flow(st, r, con("str"), pctx)) == "NoneType":
+            _result(st, p, con("str", [], pctx), ctx)
+            return
+        if op == "*" and type(unify(st, r, con("int"), pctx)) == "NoneType":
+            _result(st, p, con("str", [], pctx), ctx)
+            return
+        _binop_error(st, p, ctx, l, r)
+        return
+    if ln == "bytes" or ln == "list" or ln == "vtuple":
+        if op == "+":
+            err = unify(st, r, l, pctx)
+            if type(err) != "NoneType":
+                if ln == "list" and is_con(resolve(r), "list"):
+                    msg, notes = describe_failure(st, pctx, r, l, err, False)
+                    report(st, pctx, "cannot add lists of different types: " + show(l) + " + " + show(r), notes)
+                else:
+                    _binop_error(st, p, ctx, l, r)
+                return
+            _result(st, p, l, ctx)
+            return
+        if op == "*" and type(unify(st, r, con("int"), pctx)) == "NoneType":
+            _result(st, p, l, ctx)
+            return
+        _binop_error(st, p, ctx, l, r)
+        return
+    if ln == "tuple":
+        if op == "+":
+            if r["kind"] == "tvar" and not r["rigid"]:
+                _wait_binop(st, p, r, True)
+                return
+            if is_con(r, "tuple"):
+                _result(st, p, con("tuple", con_args(l) + r["args"], pctx), ctx)
+                return
+            if is_con(r, "vtuple"):
+                _result(st, p, con("vtuple", [T_ANY], pctx), ctx)
+                return
+        elif op == "*" and type(unify(st, r, con("int"), pctx)) == "NoneType":
+            _result(st, p, con("vtuple", [T_ANY], pctx), ctx)
+            return
+        _binop_error(st, p, ctx, l, r)
+        return
+    if (ln == "dict" and op == "|") or (ln == "set" and op in SET_OPS):
+        if type(unify(st, r, l, pctx)) == "NoneType":
+            _result(st, p, l, ctx)
+            return
+    _binop_error(st, p, ctx, l, r)
+
+def _default_watch(st, p, level):
+    """Watch p, still waiting where its def is about to be generalized
+    (default_pending): dropped, as if what it watches weren't None."""
+    if p["kind"] != "watch":
+        fail("typecheck: not a watch constraint: " + p["kind"])
+    # a comparison whose result may not be None (it is tested:
+    # NotNone): nor may its operands have a None anywhere in
+    # them (NoneFree: a None inside would make it None, and
+    # the test fail, not the call give None)
+    r0 = p["result"]
+    res = resolve(r0) if p["then"] == "res" and type(r0) != "NoneType" else None
+    nn = [q for q in res["preds"] if q["kind"] == "notnone"] if type(res) != "NoneType" and res["kind"] == "tvar" else []
+    if nn:
+        for t in p["args"]:
+            add_pred(st, pred("nonefree", t, [], nn[0]["ctx"]), nn[0]["ctx"])
+    else:
+        # the def about to be generalized can't tell if what it
+        # watches will be None: it is marked Contagious, so that a
+        # call where it may be makes the call None (apply_contagious)
+        parts = []
+        for t in p["args"]:
+            _parts(t, True, parts)
+        for r in parts:
+            if r["kind"] == "tvar" and r["sort"] == "type" and not r["rigid"] and r["level"] > level and r["level"] != GENERIC:
+                mark_contagious(st, r, p["ctx"])
+    _watch_fire(st, p, False)
+
+def _default_binop(st, p, s, level):
+    """Operator constraint p, waiting on s where its def is about to be
+    generalized (default_pending): settled if the other operand is a
+    number (returns True)."""
+    if s["kind"] != "tvar":
+        fail("typecheck: an operator constraint waiting on a " + s["kind"])
+    if p["kind"] not in ("lbinop", "rbinop"):
+        fail("typecheck: a pending " + p["kind"] + " constraint")
+    op = p["op"]
+    if type(op) != "string":
+        fail("typecheck: an operator constraint without its operator")
+    if p["kind"] == "rbinop":
+        other = head(st, p["l"])
+    else:
+        other = head(st, p["r"])
+    conv = _conv_entry(st, other)
+    if level >= 0 and op in ["+", "-", "*", "//", "%"] and (is_con(other, "int") or type(conv) != "NoneType"):
+        # x <op> int, in a def about to generalize x: x is a number
+        # of either kind, and so is the result, of x's kind (also
+        # where the int is int(y) for a y not known yet, which may
+        # then be a number: x - int(x))
+        s["preds"] = [q for q in s["preds"] if q["id"] != p["id"]]
+        if len([q for q in s["preds"] if q["kind"] == "among"]) == 0:
+            attach(st, s, pred("among", s, [], p["ctx"], None, ["int", "float"]))
+        opt = False
+        if type(conv) != "NoneType":
+            opt = not _decide_conv(st, conv)
+        if opt:
+            unify_report(st, p["res"], mk_opt(s), p["ctx"])
+        else:
+            unify_report(st, p["res"], s, p["ctx"])
+        return True
+    if level >= 0 and op in NUMERIC_OPS and other["kind"] == "tvar" and other["id"] == s["id"] and _numbers_only(s):
+        # x <op> x, of a number x (`x + x * 2`): of x's kind, a
+        # float for /
+        s["preds"] = [q for q in s["preds"] if q["id"] != p["id"]]
+        unify_report(st, p["res"], con("float") if op == "/" else s, p["ctx"])
+        return True
+    if other["kind"] == "tcon" and other["name"] in ["int", "float"]:
+        # (x / 2 is as good for a float x, and an int is fine where
+        # a float is wanted)
+        if type(unify(st, s, con("float") if op == "/" else other, p["ctx"])) == "NoneType":
+            return True
+    return False
+
+def default_pending(st, level):
+    """Operator constraints still waiting on variables deeper than level
+    (those a def is about to generalize; level -1: all, at the end of a
+    module): where the other operand is a number, the unknown operand is
+    one too. Next to an int, in a def, it gets the bound (int, float) and
+    the result is of its type: `def inc(x): return x + 1` is
+    def inc[T: (int, float)](x: T) -> T. Otherwise (a float, /, or at the
+    top level) it gets the known operand's type, or float for /."""
+    for _ in range(4):
+        again = False
+        todo = st["pending"]
+        st["pending"] = []
+        keep = []
+        for p in todo:
+            s = resolve(p["subj"])
+            if s["kind"] != "tvar":
+                continue  # solved since
+            if s["rigid"] or not _waits_on(s, p):
+                continue  # moved since
+            if s["level"] <= level or s["level"] == GENERIC:
+                keep.append(p)
+                continue
+            if p["kind"] == "watch":
+                s["preds"] = [q for q in s["preds"] if q["id"] != p["id"]]
+                _default_watch(st, p, level)
+                again = True
+                continue
+            if _default_binop(st, p, s, level):
+                again = True
+            else:
+                keep.append(p)
+        st["pending"] = keep + st["pending"]
+        if not again:
+            break
+    # int(x) or float(x) of an x whose type wasn't known (infer_call): a
+    # string makes it fallible (T | None), a number doesn't
+    for e in list(st["later_conv"]):
+        h = resolve(e["x"])
+        if is_con(h, "opt"):
+            h = resolve(h["args"][0])
+        if h["kind"] == "tvar" and not h["rigid"] and (h["level"] <= level or h["level"] == GENERIC) and not h["num"] and not _numbers_only(h):
+            continue
+        _decide_conv(st, e)
+
+def _conv_entry(st, t):
+    """The pending int(x) or float(x) (st["later_conv"]) whose result is
+    type variable t, or None."""
+    if t["kind"] != "tvar":
+        return None
+    for e in st["later_conv"]:
+        r = resolve(e["r"])
+        if r["kind"] == "tvar" and r["id"] == t["id"]:
+            return e
+    return None
+
+def _decide_conv(st, e):
+    """Decide pending conversion e = {x, t, r, ctx, n}: r is t if x is a
+    number, else t | None (x may be a string). Returns whether x is a
+    number."""
+    x, t, r, ctx = e["x"], e["t"], e["r"], e["ctx"]
+    st["later_conv"] = [o for o in st["later_conv"] if o["n"] != e["n"]]
+    h = resolve(x)
+    if is_con(h, "opt"):
+        h = resolve(h["args"][0])
+    number = (h["kind"] == "tvar" and (h["num"] or _numbers_only(h))) or is_con(h, "int") or is_con(h, "float") or is_con(h, "bool")
+    unify(st, r, t if number else mk_opt(t), ctx)
+    return number
+
+def _numbers_only(v):
+    """Does type variable v have the bound (int, float) (or one of them)?"""
+    for q in v["preds"]:
+        if q["kind"] == "among" and len([n for n in q["names"] if n not in ["int", "float"]]) == 0:
+            return True
+    return False
+
+def _waits_on(v, p):
+    for q in v["preds"]:
+        if q["id"] == p["id"]:
+            return True
+    return False
+
+# ---------------------------------------------------------------- attributes
+
+def pattern(st, name, level):
+    """The type `name` with fresh arguments."""
+    if name == "list" or name == "set":
+        return con(name, [new_var(st, "type", level)])
+    if name == "dict":
+        return con(name, [new_var(st, "type", level), soft_var(st, level), rec(row([new_var(st, "row", level)]))])
+    return con(name)
+
+def dict_field(st, d, name, level, ctx, value = None):
+    """The type of entry `name` (a string key written out) of d, a dict
+    used as a record. One it isn't known to have yet is added to its row:
+    of type `value` if given (it is being assigned), else of what the
+    dict's values are if it has no such entries yet (a dict of ints read by
+    a key written out), else of a type to be found. Returns (type, added)."""
+    r = resolve(d["args"][2])
+    items = flatten(r["row"]) if r["kind"] == "trec" else []
+    tail = None
+    for it in items:
+        if it["kind"] == "tf":
+            l = resolve_label(it["label"])
+            if l["kind"] == "tlit" and l["name"] == name:
+                return it["type"], False
+        elif it["kind"] == "tvar" and not it["rigid"]:
+            tail = it
+    if type(tail) == "NoneType":
+        return d["args"][1], False  # (not open: what the dict's values are)
+    if type(value) != "NoneType":
+        t = soft_from(st, tail["level"], value, ctx)
+    else:
+        t = soft_var(st, tail["level"])
+        t["read"] = True  # (read, not stored to: _settle_opt_flows)
+        vt = resolve(d["args"][1])
+        if vt["kind"] != "tvar" and not is_con(vt, "Any") and len([it for it in items if it["kind"] == "tf"]) == 0:
+            bind(st, t, vt, ctx)  # (a dict used as a map, read by a key written out)
+        elif not is_con(vt, "Any"):
+            # (an entry of a type not known: the values together are Any)
+            sv = _last_soft(d["args"][1])
+            if type(sv) != "NoneType":
+                soften(st, sv, vt, vt, ctx)
+    bind(st, tail, row([field(lit(name), t, ctx), new_var(st, "row", tail["level"])]), ctx)
+    return t, True
+
+def ground(t):
+    """Does t have no unknown in it?"""
+    t = resolve(t) if t["kind"] != "trow" else t
+    k = t["kind"]
+    if k == "tvar":
+        return type(t["lit"]) != "NoneType" or t["num"]
+    if k == "tcon":
+        return len([a for a in t["args"] if not ground(a)]) == 0
+    if k == "tfn":
+        return len([p for p in t["params"] if not ground(p["type"])]) == 0 and ground(t["ret"])
+    if k == "trec":
+        return ground(t["row"])
+    if k == "trow":
+        for it in flatten(t):
+            if it["kind"] != "tf":
+                return False  # (a row variable)
+            if not ground(it["type"]):
+                return False
+    return True
+
+def view_add(st, vt, t, ctx):
+    """A value of type t is stored in a dict whose values are of type vt
+    (soft) under a key written out: vt is t too if it can be (a dict of
+    ints), else Any (a record, whose entries differ). A t not known yet
+    makes it Any: its entries are kept apart."""
+    sv = _first_soft(vt)
+    if type(sv) == "NoneType":
+        flow(st, t, vt, ctx)
+        return
+    r = resolve(vt)
+    if is_con(r, "Any"):
+        return
+    if not ground(t):
+        t = _copy_flows(st, t, sv["level"], {}, ctx)
+    else:
+        # (what t stands for, not its way there: an entry of another
+        # record, a soft variable, that a values' Any mustn't reach)
+        t = resolve(t)
+    unify(st, vt, t, ctx)
+
+def _copy_flows(st, t, level, memo, ctx):
+    """t with each of its unknowns replaced by a soft variable that it
+    flows into (soft_from): the shape of a value stored in a dict's values,
+    whose unknowns aren't tied to the other values' (an entry that can't
+    be both becomes Any, not the unknown)."""
+    t = resolve(t)
+    k = t["kind"]
+    if k == "tvar":
+        if not _plain_unknown(t):
+            return t
+        v = memo.get(t["id"])
+        if type(v) == "NoneType":
+            v = soft_from(st, level, t, ctx)
+            memo[t["id"]] = v
+        return v
+    if k == "tcon":
+        if not t["args"]:
+            return t
+        return con(t["name"], [_copy_flows(st, a, level, memo, ctx) for a in t["args"]], t["at"])
+    if k == "tfn":
+        ps = [param(p["name"], _copy_flows(st, p["type"], level, memo, ctx), p["opt"], p["star"], p["kw"]) for p in t["params"]]
+        return fn(ps, _copy_flows(st, t["ret"], level, memo, ctx), t["at"])
+    if k == "trec":
+        items = []
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                items.append(field(it["label"], _copy_flows(st, it["type"], level, memo, ctx), it.get("at")))
+            else:
+                items.append(new_var(st, "row", level) if it["kind"] == "tvar" and not it["rigid"] else it)
+        return rec(row(items), t["at"])
+    return t
+
+def _fn_term(t):
+    """t, a function type from the checker's state (st["methods"]: data
+    whose type the checker can't see), as one."""
+    if t["kind"] != "tfn":
+        fail("typecheck: not a function type: a " + t["kind"])
+    return t
+
+def method_type(st, s, tyname, name, ctx, level):
+    """The type of s.name for the builtin method `name` of type tyname: the
+    method's scheme with its receiver unified with s."""
+    f = instantiate(st, _fn_term(st["methods"][tyname][name]), level)
+    if f["kind"] != "tfn":
+        fail("typecheck: a method's type that isn't a function: a " + f["kind"])
+    unify(st, f["params"][0]["type"], s, ctx)
+    return fn(f["params"][1:], f["ret"], ctx)
+
+def _owners(by_name, name):
+    """The builtin types with a method `name`, or None (by_name: st["owners"],
+    which builtins.ray fills: type names by method name)."""
+    if type(by_name) != "dict":
+        fail("typecheck: builtin methods' owners not known")
+    return by_name.get(name)
+
+def attr_type(st, t, name, ctx, level):
+    """The type of x.name for an x of type t."""
+    s = head(st, t)
+    k = s["kind"]
+    if k == "tvar":
+        if s["rigid"]:
+            for q in s["preds"]:
+                if q["kind"] == "hasattr" and _name(q["op"]) == name:
+                    return q["args"][0]
+            report(st, ctx, "type parameter '" + _shown_name(s) + "' stands for any type, which may have no ." + name)
+            return T_ANY
+        owners = _owners(st["owners"], name)
+        if type(owners) == "NoneType":
+            # not a builtin method: x is a struct with (at least) this field
+            ft = new_var(st, "type", s["level"])
+            r = row([field(lit(name), ft, ctx), new_var(st, "row", s["level"])])
+            bind(st, s, rec(r, ctx), ctx)
+            return ft
+        if len(owners) == 1:
+            owner = _name(owners[0])
+            unify(st, s, pattern(st, owner, s["level"]), ctx)
+            return method_type(st, resolve(s), owner, name, ctx, level)
+        res = new_var(st, "type", s["level"])
+        attach(st, s, pred("hasattr", s, [res], ctx, name))
+        return res
+    if k == "trec":
+        return row_get(st, s, name, ctx, level)
+    if k == "tcon":
+        n = s["name"]
+        if n == "Any":
+            # (a field of a value made from types that may hold a function
+            # may be one: _data)
+            if "of" not in s:
+                return T_ANY
+            # (a module's member that isn't a function, math.pi: data)
+            return any_of([] if name in plain_names(s) else s["of"], at = ctx)
+        if n == "opt":
+            if st["contagious"]:
+                # contagious None: None.name is None
+                return mk_opt(attr_type(st, s["args"][0], name, ctx, level))
+            report(st, ctx, "the value may be None (it is " + show(s) + "): test it against None before using ." + name)
+            return T_ANY
+        if type(st["pb"]) != "NoneType":
+            t2 = _pb_attr(st, s, name, ctx, level)
+            if type(t2) != "NoneType":
+                return t2
+        if n == "fam" and name in st["methods"]["dict"]:
+            # (a node's methods: a dict's, of Any values; x.get("k") of a
+            # key written out is its entry, infer.ray)
+            return method_type(st, fam_view(st, s), "dict", name, ctx, level)
+        if n == "math.Module" and (name == "pi" or name == "e"):
+            return con("float", [], ctx)
+        ms = st["methods"].get(n)
+        if type(ms) != "NoneType" and name in ms:
+            return method_type(st, s, n, name, ctx, level)
+        if type(ms) != "NoneType":
+            report(st, ctx, show(s) + " has no method '" + name + "'" + hint(name, ms.keys()))
+            return T_ANY
+    report(st, ctx, show(s) + " has no field or method '" + name + "'", _origin_note(ctx, t, "comes from here", show(s)))
+    return T_ANY
+
+def _pb_attr(st, s, name, ctx, level):
+    """x.name for an x of the proto type s (proto.ray), or None if s is
+    no proto type."""
+    if s["kind"] != "tcon":
+        fail("typecheck: proto members of a " + s["kind"])
+    n = s["name"]
+    if n == MODULE:
+        return None  # (its members are methods: builtins.ray)
+    if n == REPEATED:
+        if name == "append":
+            return fn([param("x", setter(st, s["args"][0], level, ctx))], con("None"), ctx)
+        report(st, ctx, show(s) + " has no method '" + name + "' (only append)")
+        return T_ANY
+    if n == MAP:
+        report(st, ctx, show(s) + " has no methods (use m[k], k in m, len(m), dict(m))")
+        return T_ANY
+    t, err = pb_member(st["pb"], s, name)
+    if type(err) != "NoneType":
+        report(st, ctx, err, _origin_note(ctx, s, "comes from here", show(s)))
+        return T_ANY
+    if type(t) == "NoneType" and n.startswith("proto."):
+        return T_ANY  # (a file not known statically)
+    return t
+
+def _among(st, names, level, ctx):
+    v = new_var(st, "type", level)
+    attach(st, v, pred("among", v, [], ctx, None, names))
+    return v
+
+def setter(st, t, level, ctx):
+    """What may be stored where a value of the proto field type t is read
+    (an element of a repeated field, a map value): an int for a float, a
+    string for bytes, an int, name or value of an enum, a dict for a
+    message, any iterable for a repeated field, a dict for a map. (A whole
+    field may also be set to None, which clears it: mk_opt of this.)"""
+    r = resolve(t)
+    if r["kind"] != "tcon":
+        return t
+    n = r["name"]
+    if n == "bytes":
+        return _among(st, ["str", "bytes"], level, ctx)
+    if n == REPEATED:
+        v = new_var(st, "type", level)
+        attach(st, v, pred("iter", v, [setter(st, r["args"][0], level, ctx)], ctx))
+        return v
+    if n == MAP:
+        return con("dict", [setter(st, r["args"][0], level, ctx), setter(st, r["args"][1], level, ctx)])
+    k = _pb_kind(st, r)
+    if k == "enum":
+        return _among(st, ["int", "str", n], level, ctx)
+    if k == "msg":
+        return _among(st, [n, "dict"], level, ctx)
+    return t
+
+def row_get(st, s, name, ctx, level):
+    """The type of field `name` of the record type s: the first field of
+    that name (scoped labels), looked up as the paper's lookup judgment."""
+    if s["kind"] != "trec":
+        fail("typecheck: a field of a " + s["kind"] + ", not a record")
+    items = flatten(s["row"])
+    status, j, blocker = _lookup(items, name, [], False)
+    if status == "found":
+        f = items[j]
+        if f["kind"] != "tf":
+            fail("typecheck: found a " + f["kind"] + ", not a field")
+        return f["type"]
+    if status == "extend":
+        v = items[j]
+        if v["kind"] != "tvar":
+            fail("typecheck: a row extended by a " + v["kind"] + ", not a variable")
+        ft = new_var(st, "type", v["level"])
+        bind(st, v, row([field(lit(name), ft, ctx), new_var(st, "row", v["level"])]), ctx)
+        return ft
+    nm = new_namer(False)
+    if status == "missing":
+        have = _field_names(items)
+        msg = "struct has no field '" + name + "'" + hint(name, have)
+        if have:
+            msg += "; it has " + ", ".join(["'" + h + "'" for h in have])
+        if j >= 0:
+            rv = items[j]
+            if rv["kind"] != "tvar":
+                fail("typecheck: a row extended by a " + rv["kind"] + ", not a variable")
+            msg += " and whatever '" + _shown_name(rv) + "' stands for"
+        notes = []
+        o = origin_of(s)
+        if type(o) != "NoneType" and not _same_place(o, ctx):
+            r = _role_of(o)
+            notes.append(note_at(o, "the struct is " + show(s, nm) + (" (" + r + ")" if r else "")))
+        report(st, ctx, msg, notes)
+        return T_ANY
+    # stuck: something before the field may shadow it
+    label = type(blocker) != "NoneType" and blocker["kind"] == "tvar" and blocker["sort"] == "label"
+    what = "a field whose name is not known yet" if label else "other fields, which may include one named '" + name + "'"
+    report(st, ctx, "cannot tell which field '" + name + "' of " + show(s, nm) + " this is: before it come " + what +
+                    ", and the first field of a name is the one that counts")
+    return T_ANY
+
+# ---------------------------------------------------------------- schemes
+
+def generalize(st, t, level, ctx):
+    """Quantify the variables of t that belong to a def at nesting depth
+    level + 1 (or deeper): they become GENERIC, and instantiate gives each
+    use of the def its own copy. A string literal's type settles as str."""
+    default_pending(st, level)
+    _merge_flows(st, t, level)
+    _settle_opt_flows(st, t, level)
+    _own_softs(t, level)
+    _generalize(st, resolve(t), level, ctx)
+    return t
+
+def _merge_flows(st, t, level):
+    """A dict's entry (a soft variable, soft_from) of the def's that only
+    one unknown of the def's flows into is that unknown: the def is done,
+    nothing else is stored in it (each use stores in its own copy)."""
+    vars = []
+    _def_vars(resolve(t), level, {}, vars)
+    sources = {}  # entry id -> [(var, pred)]
+    for v in vars:
+        if v["kind"] != "tvar":
+            fail("typecheck: a " + v["kind"] + " among a def's variables")
+        for i, p in enumerate(v["preds"]):
+            if p["kind"] == "flows":
+                e = resolve(p["args"][0])
+                if e["kind"] == "tvar" and e.get("soft", False) and e["level"] > level:
+                    sources.setdefault(e["id"], []).append((v, i, e))
+    done = {}
+    for pairs in sources.values():
+        if len(pairs) != 1:
+            continue
+        v, i, e = pairs[0]
+        if v["kind"] != "tvar":
+            fail("typecheck: an entry's flow from a " + v["kind"])
+        if e["kind"] != "tvar":
+            fail("typecheck: an entry's flow into a " + e["kind"])
+        if type(e["ref"]) != "NoneType" or type(v["ref"]) != "NoneType" or e["id"] == v["id"] or v["id"] in done:
+            continue
+        done[v["id"]] = True  # (one entry for each: i is where its flows is)
+        v["preds"] = v["preds"][:i] + v["preds"][i + 1:] + e["preds"]  # (what the entry must be, v must be)
+        e["preds"] = []
+        e["ref"] = v
+
+def _passed(ctx):
+    """Is ctx an argument of a call (not, say, a dict's value: the dict
+    literal's values flow to one type, from which a record is made)?"""
+    r = ctx.get("role") if type(ctx) != "NoneType" else None
+    return type(r) == "string" and r.startswith("argument ")
+
+def mark_param(t):
+    """t, the type of a def's parameter: if it is a variable (the
+    parameter's own type, not a part of one's), passed on where None is
+    fine it may be None (_flow, _settle_opt_flows)."""
+    if t["kind"] == "tvar":
+        t["param"] = True
+
+def _settle_opt_flows(st, t, level):
+    """A parameter of the def's (or of the defs generalized with it), not
+    known, that only flowed where a T | None is wanted (_flow) is that T |
+    None: the def passes it on, and may be given None. Another unknown (a
+    part of a parameter's type, a dict's entry, a local), or one also used
+    otherwise (a bound: indexed, called, ...), isn't None: it is that T."""
+    vars = []
+    _def_vars(resolve(t), level, {}, vars)
+    left = []
+    for v in st["passes"]:
+        if v["kind"] != "tvar":
+            fail("typecheck: a " + v["kind"] + " among the variables passed on")
+        if type(v["ref"]) != "NoneType":
+            continue
+        if v["level"] != GENERIC and v["level"] > level:
+            vars.append(v)
+        else:
+            left.append(v)  # (an outer def's, settled with it)
+    st["passes"] = left
+    for v in vars:
+        if v["kind"] != "tvar":
+            fail("typecheck: a " + v["kind"] + " among a def's variables")
+        if type(v["ref"]) != "NoneType":
+            continue
+        flows = [p for p in v["preds"] if p.get("pass", False)]
+        if not flows:
+            continue
+        v["preds"] = [p for p in v["preds"] if not p.get("pass", False)]
+        if not v["preds"] and (v.get("param", False) or v.get("read", False)):  # (a def's parameter itself, or an entry read of one, not a part of one's type)
+            bind(st, v, resolve(flows[0]["args"][0]), flows[0]["ctx"])
+            flows = flows[1:]
+        for p in flows:
+            # (its T, unless the T | None it flowed to is Any by now: a soft
+            # variable's, softened since, _soften_failed)
+            target = p["args"][0]
+            want = resolve(target)
+            if resolve(v)["kind"] == "tvar" and want["kind"] == "tcon" and want["name"] == "opt":
+                target = want["args"][0]
+            flow(st, v, target, p["ctx"])
+
+def _def_vars(t, level, seen, out):
+    """The unsolved variables of a def's (deeper than level) in t."""
+    k = t["kind"]
+    if k == "tvar":
+        if t["level"] == GENERIC or t["level"] <= level or t["id"] in seen:
+            return
+        seen[t["id"]] = True
+        out.append(t)
+        for p in t["preds"]:
+            for x in _pred_types(p):
+                _def_vars(resolve(x), level, seen, out)
+    elif k == "tcon":
+        for a in t["args"]:
+            _def_vars(resolve(a), level, seen, out)
+    elif k == "tfn":
+        for pm in t["params"]:
+            _def_vars(resolve(pm["type"]), level, seen, out)
+        _def_vars(resolve(t["ret"]), level, seen, out)
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _def_vars(resolve(it["type"]), level, seen, out)
+            else:
+                _def_vars(it, level, seen, out)
+
+def _generalize(st, t, level, ctx):
+    k = t["kind"]
+    if k == "tvar":
+        if t["level"] == GENERIC or t["level"] <= level:
+            return
+        if type(t["lit"]) != "NoneType":
+            settle(st, t, con("str", [], t["at"]))
+            return
+        if t["num"]:
+            settle(st, t, con("int", [], t["at"]))
+            return
+        t["level"] = GENERIC
+        t["rigid"] = False
+        keep = []
+        for p in t["preds"]:
+            if p["kind"] == "rows":
+                nm = new_namer(False)
+                report(st, p["ctx"], "cannot decide whether " + show(p["args"][0], nm) + " and " + show(p["args"][1], nm) +
+                                     " are the same struct type: it depends on fields that are not known here")
+                continue
+            keep.append(p)
+            for x in _pred_types(p):
+                _generalize(st, resolve(x), level, ctx)
+        t["preds"] = keep
+    elif k == "tcon":
+        if t["name"] == "fam":
+            kk = resolve(t["args"][1])
+            if kk["kind"] == "tvar" and type(kk["lit"]) != "NoneType" and kk["level"] != GENERIC and kk["level"] > level:
+                # a node's kind: a string literal's type stays one in the
+                # scheme (instantiate copies it), so a def that makes a
+                # call returns a call (other literals' are str here)
+                kk["level"] = GENERIC
+                return
+        for a in t["args"]:
+            _generalize(st, resolve(a), level, ctx)
+    elif k == "tfn":
+        for pm in t["params"]:
+            _generalize(st, resolve(pm["type"]), level, ctx)
+        _generalize(st, resolve(t["ret"]), level, ctx)
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _generalize(st, resolve_label(it["label"]), level, ctx)
+                _generalize(st, resolve(it["type"]), level, ctx)
+            else:
+                _generalize(st, it, level, ctx)
+    elif k == "tlab":
+        _generalize(st, resolve_label(t["label"]), level, ctx)
+
+def _own_softs(t, level):
+    """Mark the soft variables of what a def returns that the def made (a
+    dict's entry, known: "own") and that no parameter's type reaches, so
+    that each use of the def gets its own (_inst_soft): one use that makes
+    it Any mustn't make the def's Any too, nor its other uses'. (An entry
+    a parameter's type reaches is the caller's: shared.)"""
+    t = resolve(t)
+    if t["kind"] != "tfn":
+        return
+    params = {}
+    for p in t["params"]:
+        _softs(p["type"], level, params, {})
+    mine = {}
+    _softs(t["ret"], level, mine, {})
+    for vid, v in mine.items():
+        if vid not in params:
+            v["own"] = True
+
+def _softs(t, level, out, seen):
+    """The soft variables (of a def deeper than level) on t's way and in
+    its parts, by id, into out."""
+    vs, end = way(t)
+    for v in vs:
+        if v["kind"] != "tvar":
+            fail("typecheck: a " + v["kind"] + " on a type's way")
+        if v["id"] in seen:
+            return  # (its parts are counted)
+        seen[v["id"]] = True
+        if v.get("soft", False) and v["level"] != GENERIC and v["level"] > level:
+            out[v["id"]] = v
+    t = end
+    k = t["kind"]
+    if k == "tvar" or (k == "tcon" and not t["args"]):
+        return
+    if k == "tcon":
+        for a in t["args"]:
+            _softs(a, level, out, seen)
+    elif k == "tfn":
+        for p in t["params"]:
+            _softs(p["type"], level, out, seen)
+        _softs(t["ret"], level, out, seen)
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                _softs(it["type"], level, out, seen)
+
+def has_generic(t):
+    return _has_generic(resolve(t))
+
+def _has_generic(t):
+    k = t["kind"]
+    if k == "tvar":
+        return t["level"] == GENERIC
+    if k == "tcon":
+        for a in t["args"]:
+            if _has_generic(resolve(a)):
+                return True
+    elif k == "tfn":
+        for p in t["params"]:
+            if _has_generic(resolve(p["type"])):
+                return True
+        return _has_generic(resolve(t["ret"]))
+    elif k == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                if _has_generic(resolve_label(it["label"])) or _has_generic(resolve(it["type"])):
+                    return True
+            elif it["kind"] == "tvar" and it["level"] == GENERIC:
+                return True
+    elif k == "tlab":
+        return _has_generic(resolve_label(t["label"]))
+    return False
+
+def instantiate(st, t, level, memo = None):
+    """A copy of scheme t with fresh variables (at level) for its
+    quantified ones, constraints included. memo: the copies so far, by the
+    quantified variable's id (to instantiate several types together)."""
+    if type(memo) == "NoneType":
+        if not has_generic(t):
+            return t
+        memo = {}
+    return _inst(st, resolve(t), level, memo)
+
+def _inst(st, t, level, memo):
+    k = t["kind"]
+    if k == "tvar":
+        if t["level"] != GENERIC:
+            return t
+        v = memo.get(t["id"])
+        if type(v) != "NoneType":
+            return v
+        v = new_var(st, t["sort"], level)
+        v["name"] = t["name"]
+        v["lit"] = t["lit"]  # (a node's kind: _generalize)
+        if t.get("soft", False):
+            v["soft"] = True
+        memo[t["id"]] = v
+        for p in t["preds"]:
+            if type(p) != "dict":
+                fail("typecheck: a bound that isn't a constraint")
+            q = dict(p)
+            q["id"] = next_id(st)
+            q["subj"] = _inst(st, resolve(p["subj"]), level, memo)
+            q["args"] = [_inst(st, resolve(x), level, memo) for x in p["args"]]
+            q["inst"] = True  # (a bound of a def, where it is used)
+            if p["kind"] in ("lbinop", "rbinop"):
+                q["l"] = _inst(st, resolve(p["l"]), level, memo)
+                q["r"] = _inst(st, resolve(p["r"]), level, memo)
+                q["res"] = _inst(st, resolve(p["res"]), level, memo)
+                st["pending"].append(q)
+            v["preds"].append(q)
+        return v
+    if k == "tcon":
+        if not t["args"]:
+            return t
+        return con(t["name"], [_inst_soft(st, a, level, memo) for a in t["args"]], t["at"])
+    if k == "tfn":
+        ps = []
+        for pm in t["params"]:
+            np = param(pm["name"], _inst(st, resolve(pm["type"]), level, memo), pm["opt"], pm["star"], pm["kw"])
+            if pm["demand"]:
+                np["demand"] = True
+            ps.append(np)
+        f = fn(ps, _inst(st, resolve(t["ret"]), level, memo), t["at"])
+        if t.get("shape", False):
+            f["shape"] = True
+            f["level"] = level
+        return f
+    if k == "trec":
+        items = []
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                items.append(field(_inst(st, resolve_label(it["label"]), level, memo), _inst_soft(st, it["type"], level, memo), it.get("at")))
+            else:
+                items.append(_inst(st, it, level, memo))
+        return rec(row(items), t["at"])
+    if k == "tlab":
+        return lab(_inst(st, resolve_label(t["label"]), level, memo), t.get("at"))
+    return t
+
+def _inst_soft(st, t, level, memo):
+    """_inst of t, where a soft variable on t's way stays one (a dict's
+    entry: in each use of a def that makes the dict, it may become Any)."""
+    sv = _first_soft(t)
+    if type(sv) == "NoneType" or type(sv["ref"]) == "NoneType":
+        return _inst(st, resolve(t), level, memo)
+    r = resolve(t)
+    if not _has_generic(r):
+        if not sv.get("own", False):
+            return t
+        out = soft_var(st, level)
+        out["ref"] = r
+        return out
+    out = soft_var(st, level)
+    out["ref"] = _inst(st, r, level, memo)
+    return out

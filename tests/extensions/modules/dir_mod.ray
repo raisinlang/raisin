@@ -1,0 +1,8 @@
+# Loaded by tests/extensions/dir_scope.ray: dir() at a loaded module's top level.
+load("../../compile/modules/util.ray", "helper")
+print("dirmod", dir())
+_private = 1
+public = [dir()]
+
+def fn():
+    return dir()

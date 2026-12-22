@@ -1,0 +1,277 @@
+// serve.ray, compiled to Wasm, run by Node (host/serve_node.mjs), and the
+// questions it asks of this process (serve/host.ray): the time, the
+// reactive program as a child process, and the keys (auth.go).
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"encoding/base64"
+	"encoding/json"
+	"fmt"
+	"io"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// serveRay is serve/main.ray running in Node: call() calls one of its
+// functions (FUNCTIONS), one call at a time.
+type serveRay struct {
+	mu  sync.Mutex
+	cmd *exec.Cmd
+	in  io.WriteCloser // fd 3 of node's
+	out *bufio.Reader  // fd 4 of node's
+	ask func(q, arg string) (*string, error)
+}
+
+// message is a line from host/serve_node.mjs.
+type message struct {
+	Ready bool            `json:"ready"`
+	Ask   *string         `json:"ask"`
+	Arg   string          `json:"arg"`
+	Print *string         `json:"print"`
+	Value json.RawMessage `json:"value"`
+	Body  *string         `json:"body"`
+	Error *string         `json:"error"`
+}
+
+func startServeRay(root string, ask func(q, arg string) (*string, error)) (*serveRay, error) {
+	toNode, inW, err := os.Pipe() // (node reads toNode, we write inW)
+	if err != nil {
+		return nil, err
+	}
+	outR, fromNode, err := os.Pipe() // (we read outR, node writes fromNode)
+	if err != nil {
+		return nil, err
+	}
+	cmd := exec.Command("node", filepath.Join(root, "host", "serve_node.mjs"))
+	cmd.ExtraFiles = []*os.File{toNode, fromNode} // fds 3 and 4
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Start(); err != nil {
+		return nil, err
+	}
+	toNode.Close()
+	fromNode.Close()
+	s := &serveRay{cmd: cmd, in: inW, out: bufio.NewReaderSize(outR, 1<<16), ask: ask}
+	m, err := s.next()
+	if err != nil {
+		return nil, err
+	}
+	if !m.Ready {
+		return nil, fmt.Errorf("serve.ray: %s", errorText(m))
+	}
+	return s, nil
+}
+
+func errorText(m *message) string {
+	if m.Error != nil {
+		return *m.Error
+	}
+	return "an unexpected answer from host/serve_node.mjs"
+}
+
+func (s *serveRay) next() (*message, error) {
+	line, err := s.out.ReadBytes('\n')
+	if err != nil {
+		return nil, fmt.Errorf("serve.ray (host/serve_node.mjs) ended: %v", err)
+	}
+	var m message
+	if err := json.Unmarshal(line, &m); err != nil {
+		return nil, fmt.Errorf("host/serve_node.mjs: %v: %s", err, line)
+	}
+	return &m, nil
+}
+
+func (s *serveRay) write(x any) error {
+	data, err := json.Marshal(x)
+	if err != nil {
+		return err
+	}
+	_, err = s.in.Write(append(data, '\n'))
+	return err
+}
+
+// call calls serve/main.ray's function fn: its value (decoded from JSON,
+// numbers as json.Number), and the body it gave.
+func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if args == nil {
+		args = []any{}
+	}
+	if err := s.write(map[string]any{"fn": fn, "args": args}); err != nil {
+		return nil, nil, err
+	}
+	for {
+		m, err := s.next()
+		if err != nil {
+			return nil, nil, err
+		}
+		switch {
+		case m.Ask != nil:
+			a, err := s.ask(*m.Ask, m.Arg)
+			if err != nil {
+				err = s.write(map[string]any{"error": err.Error()})
+			} else {
+				err = s.write(map[string]any{"answer": a})
+			}
+			if err != nil {
+				return nil, nil, err
+			}
+		case m.Print != nil:
+			io.WriteString(os.Stdout, *m.Print)
+		case m.Error != nil:
+			return nil, nil, fmt.Errorf("%s", *m.Error)
+		case m.Body != nil:
+			body, err := base64.StdEncoding.DecodeString(*m.Body)
+			if err != nil {
+				return nil, nil, err
+			}
+			v, err := decode(m.Value)
+			return v, body, err
+		default:
+			return nil, nil, fmt.Errorf("host/serve_node.mjs: an unexpected message")
+		}
+	}
+}
+
+// decode is JSON's value, its numbers as json.Number (an int's text has
+// no "." or exponent).
+func decode(data []byte) (any, error) {
+	d := json.NewDecoder(bytes.NewReader(data))
+	d.UseNumber()
+	var v any
+	err := d.Decode(&v)
+	return v, err
+}
+
+func (s *serveRay) stop() {
+	s.in.Close()
+	done := make(chan struct{})
+	go func() { s.cmd.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		s.cmd.Process.Kill()
+	}
+}
+
+// child is the reactive program.
+type child struct {
+	cmd *exec.Cmd
+	in  io.WriteCloser
+	out *bufio.Reader
+}
+
+func (c *child) spawn(words []string) error {
+	if c.cmd != nil {
+		return fmt.Errorf("spawn: the program is already running")
+	}
+	if len(words) == 0 || words[0] == "" {
+		return fmt.Errorf("spawn: empty command")
+	}
+	cmd := exec.Command(words[0], words[1:]...)
+	in, err := cmd.StdinPipe()
+	if err != nil {
+		return err
+	}
+	out, err := cmd.StdoutPipe()
+	if err != nil {
+		return err
+	}
+	cmd.Stderr = cmd.Stdout // one pipe, so that errors come in order with the output
+	if err := cmd.Start(); err != nil {
+		return err
+	}
+	c.cmd, c.in, c.out = cmd, in, bufio.NewReader(out)
+	return nil
+}
+
+func (c *child) send(line string) error {
+	if c.cmd == nil || strings.Contains(line, "\n") {
+		return fmt.Errorf("send: want one line, for a running program")
+	}
+	if _, err := io.WriteString(c.in, line+"\n"); err != nil {
+		return fmt.Errorf("send: %v", err)
+	}
+	return nil
+}
+
+// recv: the program's next line of output, or nil at its end.
+func (c *child) recv() (*string, error) {
+	if c.cmd == nil {
+		return nil, fmt.Errorf("recv: no program is running")
+	}
+	line, err := c.out.ReadString('\n')
+	if err != nil && line == "" {
+		return nil, nil
+	}
+	line = strings.TrimRight(line, "\r\n")
+	return &line, nil
+}
+
+// stop ends the program by ending its input, as it ends normally.
+func (c *child) stop() {
+	if c.cmd == nil {
+		return
+	}
+	c.in.Close()
+	done := make(chan struct{})
+	go func() { c.cmd.Wait(); close(done) }()
+	select {
+	case <-done:
+	case <-time.After(5 * time.Second):
+		c.cmd.Process.Kill()
+	}
+}
+
+// answers is what serve/host.ray asks of this process.
+func answers(prog *child, now func() float64, sig *signer) func(q, arg string) (*string, error) {
+	str := func(s string) (*string, error) { return &s, nil }
+	yes := func(b bool) (*string, error) {
+		if b {
+			return str("1")
+		}
+		return str("0")
+	}
+	return func(q, arg string) (*string, error) {
+		switch q {
+		case "now":
+			return str(strconv.FormatFloat(now(), 'f', -1, 64))
+		case "spawn":
+			if err := prog.spawn(strings.Split(arg, "\n")); err != nil {
+				return nil, err
+			}
+			return str("")
+		case "send":
+			if err := prog.send(arg); err != nil {
+				return nil, err
+			}
+			return str("")
+		case "recv":
+			return prog.recv()
+		case "hash_password":
+			h, err := hashPassword(arg)
+			if err != nil {
+				return nil, err
+			}
+			return str(h)
+		case "check_password":
+			encoded, pw, _ := strings.Cut(arg, "\n")
+			return yes(checkPassword(pw, encoded))
+		case "sign":
+			return str(sig.sign(arg))
+		case "unsign":
+			if text, ok := sig.unsign(arg); ok {
+				return str(text)
+			}
+			return nil, nil
+		}
+		return nil, fmt.Errorf("serve/host.ray asked %s, which raisinserve doesn't answer", q)
+	}
+}

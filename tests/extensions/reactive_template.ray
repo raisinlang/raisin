@@ -1,0 +1,48 @@
+# Field templates (compiler/ext/field_template.ray): `*f: value` in a
+# struct block is a field per name, f standing for it: `x.f` is x's field
+# of that name, a bare f the block's own (a self-reference). The names are
+# the fields every variable read as x.f has in common (but id, del, new, the relation's key and the
+# block's own fields), or those listed: `*f in a, b: value`. Each field is
+# what it would be written out by hand (partial updates included).
+# option:changes
+
+replace_request : struct(clordid = "", quantity = 0)
+execution_report : struct(clordid = "")
+
+new:
+    clordid: "n1"
+    quantity: 10
+    side: "buy"
+
+replace:
+    clordid: replace_request.clordid
+    quantity: replace_request.quantity
+    acked: (clordid == execution_report.clordid) ?? False
+
+# clordid and quantity (replace and new have both); side is the block's own
+order:
+    *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
+    side: new.side
+
+# a bare f is the block's own field: here, each field is set once
+first:
+    *f: f ?? replace.f
+
+# the fields listed; x.f of a name that isn't a reactive variable (m) is
+# substituted too, but has no say in which fields
+picked:
+    *f in quantity, side: new.f
+    *f in clordid: [m.f for m in [new]] + [replace.f]
+
+# in a nested block, a bare f is the nested block's field
+nested:
+    n: 1
+    inner:
+        *f: f ?? replace.f
+
+# in a relation's block
+a fill on execution_report:
+    *g: execution_report.g
+    seen: True
+    new: True
+

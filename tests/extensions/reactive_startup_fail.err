@@ -1,12 +1,12 @@
-tests/extensions/reactive_startup_fail.rey:16: startup failed: sale would be None: it reads its own previous value, and there is none on startup
+tests/extensions/reactive_startup_fail.ray:16: startup failed: sale would be None: it reads its own previous value, and there is none on startup
 Traceback (most recent call last):
-  tests/extensions/reactive_startup_fail.rey:18:13: in <toplevel>
-  tests/extensions/reactive_startup_fail.rey:13:14: in ratio
+  tests/extensions/reactive_startup_fail.ray:18:13: in <toplevel>
+  tests/extensions/reactive_startup_fail.ray:13:14: in ratio
 Error: floored division by zero
-  via function ratio at tests/extensions/reactive_startup_fail.rey:13:5
-tests/extensions/reactive_startup_fail.rey: startup failed: write_file got None: builtin get at tests/extensions/reactive_startup_fail.rey:30:45
-tests/extensions/reactive_startup_fail.rey: startup failed: global table holds a None:
+  via function ratio at tests/extensions/reactive_startup_fail.ray:13:5
+tests/extensions/reactive_startup_fail.ray: startup failed: write_file got None: builtin get at tests/extensions/reactive_startup_fail.ray:30:45
+tests/extensions/reactive_startup_fail.ray: startup failed: global table holds a None:
 Traceback (most recent call last):
-  tests/extensions/reactive_startup_fail.rey:25:17: in <toplevel>
+  tests/extensions/reactive_startup_fail.ray:25:17: in <toplevel>
 Error: floored division by zero
-tests/extensions/reactive_startup_fail.rey: startup failed: global found holds a None: builtin get at tests/extensions/reactive_startup_fail.rey:27:9
+tests/extensions/reactive_startup_fail.ray: startup failed: global found holds a None: builtin get at tests/extensions/reactive_startup_fail.ray:27:9

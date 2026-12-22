@@ -1,11 +1,11 @@
 #!/bin/sh
 # Test of gRPC in bin/raisinserve (EXTENSIONS.md, "gRPC"): runs
-# examples/grpc/prices.rey (a server), examples/grpc/shop.rey (a server
-# that calls prices) and tests/grpc/caller.rey (a client, driven by
+# examples/grpc/prices.ray (a server), examples/grpc/shop.ray (a server
+# that calls prices) and tests/grpc/caller.ray (a client, driven by
 # posting forms to it with curl), and compares the caller's page, which
 # shows the replies and failures, with tests/grpc/caller.out. Then stops
 # the price server, and the shop, and checks the failures; and last,
-# serves prices with tests/grpc/quotes.rey, which answers a request whose
+# serves prices with tests/grpc/quotes.ray, which answers a request whose
 # update fails with a response made from `transaction`.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
@@ -16,13 +16,13 @@ base=${GRPC_PORT:-18560}
 p1=$((base + 1)); p2=$((base + 2)); http=$((base + 3))
 u=http://localhost:$http
 ds=--descriptor_set=examples/grpc/shop.binpb
-bin/raisinserve --addr=none $ds --grpc=localhost:$p1 examples/grpc/prices.rey > out/grpc_prices.log 2>&1 &
+bin/raisinserve --addr=none $ds --grpc=localhost:$p1 examples/grpc/prices.ray > out/grpc_prices.log 2>&1 &
 prices=$!
 bin/raisinserve --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
-  examples/grpc/shop.rey > out/grpc_shop.log 2>&1 &
+  examples/grpc/shop.ray > out/grpc_shop.log 2>&1 &
 shop=$!
 bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 \
-  --grpc_timeout=3s tests/grpc/caller.rey > out/grpc_caller.log 2>&1 &
+  --grpc_timeout=3s tests/grpc/caller.ray > out/grpc_caller.log 2>&1 &
 caller=$!
 # (and wait for them to end: the next run listens on the same ports)
 trap 'kill $prices $shop $caller 2> /dev/null; wait $prices $shop $caller 2> /dev/null' EXIT
@@ -51,8 +51,8 @@ post order 'customer=ed&sku=pear' 5    # the shop gets no price: no answer in ti
 kill $shop; wait $shop 2> /dev/null
 post order 'customer=fay' 6            # no shop
 # a price server whose answer to a request that fails is made from
-# `transaction` (tests/grpc/quotes.rey), where prices.rey was
-bin/raisinserve --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.rey > out/grpc_quotes.log 2>&1 &
+# `transaction` (tests/grpc/quotes.ray), where prices.ray was
+bin/raisinserve --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.ray > out/grpc_quotes.log 2>&1 &
 quotes=$!
 trap 'kill $prices $shop $caller $quotes 2> /dev/null; wait $prices $shop $caller $quotes 2> /dev/null' EXIT
 for _ in $(seq 150); do

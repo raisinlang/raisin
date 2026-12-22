@@ -1,9 +1,9 @@
 #!/bin/sh
 # Test of bin/raisinserve (EXTENSIONS.md, "Serving reactive programs"): serves
-# examples/order/order.rey, sends it the requests below with curl, and
+# examples/order/order.ray, sends it the requests below with curl, and
 # compares the responses (status line, Location, body) with
 # tests/serve/order.out. Then restarts it on the same journal, and checks
-# that the orders are back. Then the same for tests/serve/forms/forms.rey,
+# that the orders are back. Then the same for tests/serve/forms/forms.ray,
 # whose input is typed by its form (tests/serve/forms.out), and
 # examples/payment/, a relation made by either of two forms' relations,
 # which the page chooses between (tests/serve/payment.out).
@@ -17,7 +17,7 @@ u=http://localhost:$port
 journal=out/serve_order.journal
 rm -f "$journal" "$journal.history"
 pid=
-program=examples/order/order.rey
+program=examples/order/order.ray
 start() {
   bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --journal="$journal" $program > out/serve.log 2>&1 &
   pid=$!
@@ -84,7 +84,7 @@ else
 fi
 
 # a form's types: an int, a float that may be left empty (None), a checkbox
-program=tests/serve/forms/forms.rey
+program=tests/serve/forms/forms.ray
 journal=out/serve_forms.journal
 rm -f "$journal" "$journal.history"
 start
@@ -108,7 +108,7 @@ fi
 # `transaction`: what a POST did, on the page it answers with (a failed
 # one's page) or redirects to (a cookie hands it on, once); POST
 # /transaction is 405, and an API answer has its own
-program=tests/serve/txn/shop.rey
+program=tests/serve/txn/shop.ray
 journal=out/serve_txn.journal
 rm -f "$journal" "$journal.history" out/serve_txn.jar
 start
@@ -135,7 +135,7 @@ fi
 
 # one relation made by two forms' relations (a field template over both);
 # the page shows the form `method` names
-program=examples/payment/payment.rey
+program=examples/payment/payment.ray
 journal=out/serve_payment.journal
 rm -f "$journal" "$journal.history"
 start
@@ -160,7 +160,7 @@ fi
 
 # users (examples/tasks/): signing up, logging in and out, `me`, the field
 # `user`, what only a task's owner may do, and a post from another site
-program=examples/tasks/tasks.rey
+program=examples/tasks/tasks.ray
 journal=out/serve_tasks.journal
 rm -f "$journal" "$journal.history" out/serve_tasks_*.jar
 echo 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f > "$journal.secret"
@@ -217,7 +217,7 @@ fi
 sock=$PWD/out/serve_proxy.sock
 journal=out/serve_proxy.journal
 rm -f "$journal" "$journal.history" "$sock" out/serve_proxy.jar
-bin/raisinserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.rey > out/serve.log 2>&1 &
+bin/raisinserve --addr=unix:$sock --proxy --now=2026-11-13T12:00:00Z --journal="$journal" examples/tasks/tasks.ray > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do
   curl -s -o /dev/null --unix-socket "$sock" http://x/ && break
@@ -243,7 +243,7 @@ fi
 # filtered, searched, sorted and exported, the forms (with the site's
 # forms' widgets and checks), what an admin's post says, deleting (one,
 # then several: the program's del), the history, lone variables' forms
-program=tests/serve/admin/shop.rey
+program=tests/serve/admin/shop.ray
 journal=out/serve_admin.journal
 rm -f "$journal" "$journal.history" out/serve_admin.jar
 start
@@ -296,12 +296,12 @@ else
 fi
 
 # examples/spa/ (a port of an appointment app): the day's times from the
-# sunset (calendar.rey), booking one, taking it again (another contact:
+# sunset (calendar.ray), booking one, taking it again (another contact:
 # refused; the same: moved), the attendants' list, the admin's form (the
 # widgets of the fields pick_pay.html posts hidden), and the day's hours
 journal=out/serve_spa.journal
 rm -f "$journal" "$journal.history" "$journal.secret" out/serve_spa_*.jar
-bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
+bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
 pid=$!
 for _ in $(seq 100); do
   curl -s -o /dev/null $u/ && break
@@ -331,7 +331,7 @@ book() { # book <contact> <day> <at>
   # a restart replays the journal: the program prints long values (slots)
   # faster than the server reads them, and they must still come whole
   stop
-  bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.rey > out/serve.log 2>&1 &
+  bin/raisinserve --addr=localhost:$port --now=2026-12-10T20:00:00Z --journal="$journal" examples/spa/spa.ray > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && break

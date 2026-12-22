@@ -1,7 +1,7 @@
 // shards.mjs — run a reactive program partitioned by key (host/run.mjs's
 // --shards=N; EXTENSIONS.md, "Partitions").
 //
-// partition/partition.rey finds the relations that can run apart: each a
+// partition/partition.ray finds the relations that can run apart: each a
 // set made from an input relation (a root) by its key, which nothing else
 // reads. The program then runs N + 1 times, each copy in a worker thread
 // of its own: copy 0 (the global one) gets every line of standard input
@@ -29,7 +29,7 @@
 // copy's members.
 //
 // transaction (plan.transaction) and time (plan.time) are copy 0's: a
-// shard says (the host command \0report: ext/reactive.rey) what
+// shard says (the host command \0report: ext/reactive.ray) what
 // transaction each of its events gives, and whether the event stood;
 // copy 0 then gets the line (only its time, if it gives one with the
 // event, and only if the event stood, after the alarms due by then), and
@@ -102,7 +102,7 @@ if (!isMainThread && workerData?.role === "shard") shardWorker();
 const IDSTART = /[A-Za-z_]/;
 const IDCHAR = /[A-Za-z0-9_]/;
 
-// The tokens of a line of standard input (as compiler/ext/reactive.rey's
+// The tokens of a line of standard input (as compiler/ext/reactive.ray's
 // _r_tokens): {k: "num" | "str" | "name" | "op", v, text, at, end}; null
 // if there is one it doesn't know (the program then says what is wrong).
 function tokens(s) {

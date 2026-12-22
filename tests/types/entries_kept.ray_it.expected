@@ -1,0 +1,16 @@
+# Types inferred from entries_kept.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in entries_kept.ray_t instead.
+
+def copied() -> str:
+    r: dict[path: list[str], line: int]
+    x: dict[path: list[str], item: int]
+def made[**R]() -> dict[value: None, name: str, **R]
+def filled[**R]() -> dict[value: Any | None, name: str, **R]:
+    n: dict[value: Any | None, name: str, **R]
+def unfilled[**R]() -> dict[value: None, name: str, **R]
+def either[T: NoneFree, U: Iterable[T]](a: list[T] | None, b: U | None) -> list[T] | None
+def both[T: GetItem[Literal["options"], list[U] | None], U: NoneFree, V: GetItem[Literal["options"], W | None], W: Iterable[U]](r: T, s: V) -> dict[str, list[U] | None]
+def uses() -> tuple[dict[str, list[str] | None], dict[str, list[str] | None]]
+PREC: dict[str, int]
+def prec(op: str) -> int
+def binds(op: str) -> bool

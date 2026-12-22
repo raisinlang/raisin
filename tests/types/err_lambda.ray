@@ -1,0 +1,6 @@
+# A variable that a lambda is assigned may be declared with type
+# parameters (err_lambda.ray_t); the lambda is checked against them.
+add1 = lambda x: x + 1
+ident = lambda x: x
+one = 1
+r = ident(1) + ident("s")

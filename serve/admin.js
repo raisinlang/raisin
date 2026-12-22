@@ -1,4 +1,4 @@
-// The admin's script (serve.rey's /admin): conveniences only; every page
+// The admin's script (serve.ray's /admin): conveniences only; every page
 // works without it. The theme toggle (auto, light, dark), filtering the
 // list of variables, choosing all the rows of a table for an action (and
 // counting them), dates and times chosen from a calendar and a clock (as

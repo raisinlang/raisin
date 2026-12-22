@@ -1,2 +1,0 @@
-load("modules/proto_mod.rey", "M")
-M.i32 = 2

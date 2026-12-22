@@ -1,7 +1,7 @@
 // Command upstreamhost is the oracle for tests/upstream/: it runs one chunk
 // of a starlark-go test file under starlark-go, with the test builtins that
-// programs compiled with `compiler/main.rey --test` get (see
-// add_test_builtins in lib/builtins.rey), printing the same reports.
+// programs compiled with `compiler/main.ray --test` get (see
+// add_test_builtins in lib/builtins.ray), printing the same reports.
 //
 // Usage: upstreamhost [-options=raisin|file] [-mode=exec|resolve|parse] [-descriptor_set=FILE] file.star
 //

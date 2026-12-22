@@ -1,7 +1,0 @@
-# Loaded by tests/extensions/reactive_*.rey: ordinary functions that the
-# main file calls with reactive values.
-def area(w, h):
-    return w * h
-
-def describe(label, value):
-    return "%s: %r" % (label, value)

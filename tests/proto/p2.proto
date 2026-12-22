@@ -1,4 +1,4 @@
-// proto2 test schema (tests/compile/proto_*.rey).
+// proto2 test schema (tests/compile/proto_*.ray).
 syntax = "proto2";
 
 package sw.p2;

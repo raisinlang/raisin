@@ -1,5 +1,5 @@
-// wasmcache.mjs — compile a .rey program to .wasm only when needed, the
-// way CPython caches bytecode: prog.rey's Wasm is kept in
+// wasmcache.mjs — compile a .ray program to .wasm only when needed, the
+// way CPython caches bytecode: prog.ray's Wasm is kept in
 // __wasmcache__/prog[.<options>].wasm next to it (as foo.py's bytecode in
 // __pycache__/foo.cpython-312[.opt-1].pyc), and a header inside the cached
 // file says what it was compiled from. It is reused only while all of that
@@ -19,10 +19,10 @@
 //             the one module, unlike Python's one .pyc per module) and the
 //             descriptor set
 //
-// The compiler is a .rey program too: by default it is
+// The compiler is a .ray program too: by default it is
 // compiler/__wasmcache__/main.recursion.wasm, compiled from
-// compiler/main.rey by the interpreted compiler (bin/raisinhost) when any
-// .rey file under compiler/ or lib/ changed (or was added or removed).
+// compiler/main.ray by the interpreted compiler (bin/raisinhost) when any
+// .ray file under compiler/ or lib/ changed (or was added or removed).
 import { createHash } from "node:crypto";
 import { closeSync, mkdirSync, openSync, readdirSync, readFileSync, renameSync, statSync, unlinkSync, writeFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -133,7 +133,7 @@ function store(path, bytes) {
 /** The cache file for src compiled with flags (paths in flags left out). */
 export function cachePath(src, flags = []) {
   const tag = flags.map((f) => f.replace(/^--/, "").replace(/=.*/, "")).sort().join("-");
-  return join(dirname(resolve(src)), CACHE_DIR, basename(src, ".rey") + (tag ? `.${tag}` : "") + ".wasm");
+  return join(dirname(resolve(src)), CACHE_DIR, basename(src, ".ray") + (tag ? `.${tag}` : "") + ".wasm");
 }
 
 // ---- the compiler
@@ -141,7 +141,7 @@ export function cachePath(src, flags = []) {
 function starFiles(dir, out = []) {
   for (const e of readdirSync(dir, { withFileTypes: true }).sort((a, b) => (a.name < b.name ? -1 : 1))) {
     if (e.isDirectory() && e.name !== CACHE_DIR) starFiles(join(dir, e.name), out);
-    else if (e.isFile() && e.name.endsWith(".rey")) out.push(join(dir, e.name));
+    else if (e.isFile() && e.name.endsWith(".ray")) out.push(join(dir, e.name));
   }
   return out;
 }
@@ -156,7 +156,7 @@ const sleep = (ms) => Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 
 export const TOOL_FLAGS = ["--recursion", "--starlarkcompat"];
 
 /**
- * The default compiler's Wasm bytes: compiler/main.rey compiled with
+ * The default compiler's Wasm bytes: compiler/main.ray compiled with
  * TOOL_FLAGS by bin/raisinhost, cached as above. Concurrent callers (tests
  * run in parallel) wait for one of them to build it.
  */
@@ -164,7 +164,7 @@ export function defaultCompiler() {
   const path = join(ROOT, "compiler", CACHE_DIR, "main.recursion.starlarkcompat.wasm");
   const want = () => ({
     compiler: "bin/raisinhost",
-    name: "compiler/main.rey",
+    name: "compiler/main.ray",
     flags: TOOL_FLAGS,
     deps: [...starFiles(join(ROOT, "compiler")), ...starFiles(join(ROOT, "lib"))].map(stamp),
   });
@@ -197,7 +197,7 @@ export function defaultCompiler() {
     }
     const tmp = `${path}.${process.pid}.build`;
     try {
-      execFileSync(raisinhost, ["--recursion", "compiler/main.rey", ...TOOL_FLAGS, "compiler/main.rey", tmp],
+      execFileSync(raisinhost, ["--recursion", "compiler/main.ray", ...TOOL_FLAGS, "compiler/main.ray", tmp],
         { cwd: ROOT, stdio: ["ignore", "inherit", "inherit"] });
       bytes = withHeader(readFileSync(tmp), { version: VERSION, ...w });
     } catch (e) {
@@ -217,7 +217,7 @@ export function defaultCompiler() {
 const compilers = new Map(); // compiler bytes' hash -> WebAssembly.Module
 
 /**
- * The Wasm bytes of src (a .rey path, as the user gave it) compiled with
+ * The Wasm bytes of src (a .ray path, as the user gave it) compiled with
  * the compiler options flags (--test, --globalreassign, --globalredefine, --recursion,
  * --starlarkcompat, --descriptor_set=FILE): from the cache if fresh, else compiled (by the
  * compiler Wasm compilerBytes, default defaultCompiler()) and cached.
@@ -259,12 +259,12 @@ export function compileStar(src, flags = [], compilerBytes = null) {
 }
 
 /**
- * The Wasm of serve/main.rey (serve/serve.rey and serve/grpc.rey, called
- * by name: serve/host.rey's entry), which bin/raisinserve runs
+ * The Wasm of serve/main.ray (serve/serve.ray and serve/grpc.ray, called
+ * by name: serve/host.ray's entry), which bin/raisinserve runs
  * (host/serve_node.mjs), and a browser (host/serve_web.mjs). In raisin's
  * own dialect, with --test for test_catch, which hands the host the entry.
  */
 export const SERVE_FLAGS = ["--test", "--recursion"];
 export function compileServe() {
-  return compileStar(join(ROOT, "serve", "main.rey"), SERVE_FLAGS);
+  return compileStar(join(ROOT, "serve", "main.ray"), SERVE_FLAGS);
 }

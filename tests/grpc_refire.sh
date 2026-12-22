@@ -1,11 +1,11 @@
 #!/bin/sh
 # Test that a state change doesn't re-send an outgoing event: runs
-# examples/grpc/prices.rey (a server) and tests/grpc_refire/refire.rey (a
+# examples/grpc/prices.ray (a server) and tests/grpc_refire/refire.ray (a
 # client, driven by posting forms to it with curl). Asking for a quote
 # (the incoming event ask) makes one Quote call. Then changing note, state
 # that Quote_call also reads, must make no other call: nothing new came
 # in: Quote_call is re-evaluated, but its member has the same id, which
-# serve/grpc.rey has called already.
+# serve/grpc.ray has called already.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "grpc refire: skipped (no curl)"; exit 0
@@ -17,10 +17,10 @@ u=http://localhost:$http
 s=http://localhost:$shttp   # the server's page: the requests it got
 ds=--descriptor_set=examples/grpc/shop.binpb
 bin/raisinserve --addr=localhost:$shttp --templates=tests/grpc_refire/server $ds --grpc=localhost:$p1 \
-  examples/grpc/prices.rey > out/grpc_refire_prices.log 2>&1 &
+  examples/grpc/prices.ray > out/grpc_refire_prices.log 2>&1 &
 prices=$!
 bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
-  tests/grpc_refire/refire.rey > out/grpc_refire_client.log 2>&1 &
+  tests/grpc_refire/refire.ray > out/grpc_refire_client.log 2>&1 &
 client=$!
 trap 'kill $prices $client 2> /dev/null; wait $prices $client 2> /dev/null' EXIT
 up=0

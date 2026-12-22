@@ -7,7 +7,7 @@ import { loadModule, runModule } from "./wasmhost.mjs";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 // The program's stderr, split into what makes an input fail and warnings
-// that don't (lines "prog.rey:4: x is unset: ...", which no program
+// that don't (lines "prog.ray:4: x is unset: ...", which no program
 // writes any more: a None left on startup now makes it fail, and with it
 // the input).
 function splitWarnings(err) {
@@ -141,7 +141,7 @@ function checkedCode(src, num) {
 // An expression input that is a statement as typed: a call of print,
 // write_file or fail (or one in a conditional, `print(x) if x else None`,
 // or after `or`/`and`, `ok or fail("...")`), which is all an expression
-// statement at the top level may be (compiler/codegen.rey, check_effects).
+// statement at the top level may be (compiler/codegen.ray, check_effects).
 // A rough look, as the compiler checks.
 function isEffect(src) {
   return /^\s*(print|write_file|fail)\s*\(/.test(src) || /\b(or|and)\s+(print|write_file|fail)\s*\(/.test(src);
@@ -222,7 +222,7 @@ function reactiveDefs(text) {
 // A definition with a condition in its header: `name if cond: ...`,
 // `name on t1, t2 if cond: ...` or `a name [on t] if cond:` (a ":" at the
 // top level of the statement, after the if: not a lambda's, not in
-// brackets or strings, as compiler/parser.rey's starts_guarded_def).
+// brackets or strings, as compiler/parser.ray's starts_guarded_def).
 // Returns [match, article or undefined, name], or null.
 function guardedDef(stmt) {
   const h = /^(an?[ \t]+)?([A-Za-z_]\w*)(?:[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)?[ \t]+if\b/.exec(stmt);
@@ -295,7 +295,7 @@ function statementCode(src, num, names, echoed = new Set(), why = true) {
       // shows it already)
       if (echoed.has(shownName)) continue;
       echoed.add(shownName);
-      // (dir() leaves these names out: compiler/ext/dir.rey, _repl_echo)
+      // (dir() leaves these names out: compiler/ext/dir.ray, _repl_echo)
       code += `\n_shown${num}_${shownName} = []`;
       if (shownName === name + "_error" && why) {
         const e = shownName;
@@ -689,7 +689,7 @@ function dictEntries(text) {
   return out;
 }
 
-// The reactive values in a snapshot's state (compiler/ext/reactive.rey,
+// The reactive values in a snapshot's state (compiler/ext/reactive.ray,
 // "snapshots"), as lines "name = value": a relation as its list of members,
 // its errors (x_error) only if it has some, not the runtime's own entries. (A value a link stands for in a
 // second place, a list shared, shows as None there.)
@@ -890,7 +890,7 @@ function callAt(s, at) {
  *                 `x`, runs as `print(x)`), to show that instead
  *   onChange()    (optional): called when the inputs accepted change, e.g.
  *                 to save journal() (web/: in the browser's localStorage)
- *   checker()     (optional): the type checker (typecheck/main.rey
+ *   checker()     (optional): the type checker (typecheck/main.ray
  *                 compiled; a WebAssembly.Module, or a promise of one), for
  *                 .type, .types and .check; loaded when first needed
  */
@@ -947,7 +947,7 @@ export class Session {
     const typed = typedEntries(entries);
     if (extra) typed.push(extra);
     // the checker reads the session from a file that only it sees
-    const path = this.sessionPath.replace(/(\.rey)?$/, ".types.rey");
+    const path = this.sessionPath.replace(/(\.ray)?$/, ".types.ray");
     const code = encoder.encode(typed.map((c) => c.code).join("\n") + "\n");
     const out = [];
     let err = "";
@@ -962,7 +962,7 @@ export class Session {
         try {
           return this.readFile(p);
         } catch (e) {
-          if (p.endsWith(".reytx")) return new Uint8Array(0); // no annotations for that module
+          if (p.endsWith(".ray_t")) return new Uint8Array(0); // no annotations for that module
           throw e;
         }
       },
@@ -1124,7 +1124,7 @@ export class Session {
   // {src: the line sent as standard input, typed: as typed, update: true},
   // or snapshots, which replace the updates before them back to the last
   // input of code {snapshot: the state after them, as the program printed
-  // it (compiler/ext/reactive.rey, "snapshots"), lines: how many lines of
+  // it (compiler/ext/reactive.ray, "snapshots"), lines: how many lines of
   // standard input it stands for, names: the reactive variables they
   // updated, num: the last one's number} (see snapshot()).
 
@@ -1272,7 +1272,7 @@ export class Session {
    * last input of code) with the state they leave, a snapshot, so that
    * replaying the session no longer replays them (nor what they printed),
    * and journal() (the browser's localStorage) holds it instead of them.
-   * The state is the program's own (compiler/ext/reactive.rey,
+   * The state is the program's own (compiler/ext/reactive.ray,
    * "snapshots"): the session up to here is run apart (runDetached, in
    * another thread), meanwhile the session goes on; then the snapshot
    * takes the place of those updates, unless the session before it

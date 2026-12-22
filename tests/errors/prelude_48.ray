@@ -1,0 +1,2 @@
+load("modules/frozen.ray", "L", "D")
+D.update(b = 1)

@@ -1,0 +1,32 @@
+# A *parts parameter whose elements a loop asks only whether they are
+# None takes None among them (typecheck/infer.ray, _def_type), as a
+# parameter asked only that takes None: lib/dsl.ray's seq, where None
+# is no code. So does a list that a loop goes over that way (the loop
+# variable's type, None among it, is its elements': infer_stmt's for):
+# lib/dsl.ray's seq_of.
+def seq(*parts):
+    def emit(out):
+        for p in parts:
+            if type(p) != "NoneType":
+                p(out)
+    return emit
+
+def seq_of(parts):
+    def emit(out):
+        for p in parts:
+            if type(p) != "NoneType":
+                p(out)
+    return emit
+
+def code(n):
+    return seq(lambda out: out.append(n), (lambda out: out.append(-n)) if n > 0 else None)
+
+def code_of(n):
+    return seq_of([lambda out: out.append(n), (lambda out: out.append(-n)) if n > 0 else None])
+
+def run():
+    out = []
+    code(2)(out)
+    code(0)(out)
+    code_of(3)(out)
+    return out

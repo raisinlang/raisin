@@ -1,0 +1,916 @@
+# stubs.ray — the type language of .ray_t (annotations written by the
+# programmer) and .ray_it (types inferred by the checker) files: parsing,
+# and conversion of the parsed types to the checker's types (types.ray).
+# EXTENSIONS.md ("Static types") documents the language.
+#
+#   file    = { decl }
+#   decl    = NAME ":" [tparams] type                        a variable
+#             (type parameters: only of a variable that a lambda is
+#             assigned, whose type is then generic: `k: [T](x: T) -> T`)
+#           | "def" NAME [tparams] "(" [params] ")" ["->" type] [":" body]
+#           | "type" NAME [tparams] "=" type                 an alias
+#   body    = "..." | "pass" | NEWLINE INDENT { decl } DEDENT
+#             (the declarations of the def's locals and nested defs)
+#   tparams = "[" tparam { "," tparam } "]"
+#   tparam  = NAME [":" bounds] | "**" NAME
+#   bounds  = "str"                                          a field name
+#           | bound { "&" bound }
+#   bound   = NAME ["[" (STRING | type) { "," type } "]"]    Iterable[T], ...
+#           | "(" NAME { "," NAME } ")"                      one of these types
+#   params  = param { "," param }
+#   param   = NAME [":" type] ["=" "..."] | "*" [NAME [":" type]]
+#           | "**" NAME [":" type]
+#   type    = prim { "|" prim }                              only T | None
+#   prim    = NAME ["[" type { "," type } ["," "..."] "]"]   int, list[T], ...
+#           | "tuple" "[" "(" ")" "]"
+#           | "struct" "[" [ field { "," field } ] "]"
+#           | "dict" "[" field { "," field } "]"            a dict used as a record
+#           | "Literal" "[" STRING "]"
+#           | "(" [fparams] ")" "->" type                    a function
+#           | "(" type ")"
+#   field   = (NAME | STRING) ":" type | "**" NAME
+#   fparams = as params, but a parameter may be just a type (positional)
+#
+# The tokens are Starlark's (compiler/lexer.ray), so comments, strings and
+# indentation are as in the program. A syntax error stops the checker
+# (fail), as a syntax error in the program does.
+#
+# Parsed types ("type ASTs") are nodes (annots.ray) with "kind" and "pos":
+#   named {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields:
+#   {kind: "f", name, type, pos, quoted} | {kind: "row", name, pos}}
+#   literal {val}   fn {params, ret}   opt {arg}
+#   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
+# Declarations, nodes too (decls.ray): {kind: "var", name, tparams, type, pos}
+#   {kind: "def", name, tparams, params, ret (or None), body (declarations), pos}
+#   {kind: "alias", name, tparams, type, pos}
+#   tparam: {name, sort: "type" | "row" | "label", bounds: [...], pos}
+#   bound, a node too: among {names} | proto {name, args: [type ASTs, or a
+#     quoted {val}]}
+# (A kind names one family: named and quoted, not compiler/parser.ray's
+# name and string, so that a test of a syntax tree's kind isn't one of an
+# annotation's too.)
+#   param: {name (or None), type (or None), opt, star, kw, pos}
+
+load("../compiler/lexer.ray", "lex")
+load("../compiler/parser.ray", "token_name")
+load("../compiler/spell.ray", "nearest")
+load(
+    "types.ray",
+    "BINOP_NAMES",
+    "ANY_SOME",
+    "T_ANY",
+    "any_of",
+    "con",
+    "field",
+    "flatten",
+    "fn",
+    "lab",
+    "lit",
+    "mk_opt",
+    "new_var",
+    "param",
+    "rec",
+    "resolve",
+    "resolve_label",
+    "row",
+    "soft_var",
+)
+load("unify.ray", "binop_pred", "rbinop_pred", "report")
+load("proto.ray", pb = "PB")
+load("preds.ray", "node")
+load("annots.ray", ann = "node")
+load("decls.ray", decl = "node")
+load("scopes.ray", scope = "node")
+
+# ---------------------------------------------------------------- parsing
+
+def _tok(p):
+    return p["toks"][p["i"]]["kind"]
+
+def _peek(p, k = 0):
+    i = p["i"] + k
+    toks = p["toks"]
+    return toks[i] if i < len(toks) else toks[-1]
+
+def _advance(p):
+    t = p["toks"][p["i"]]
+    if t["kind"] != "eof":
+        p["i"] += 1
+    return t
+
+def _pos(t):
+    return (t["line"], t["col"])
+
+def _error(p, t, msg):
+    fail(p["file"] + ":" + str(t["line"]) + ":" + str(t["col"]) + ": " + msg)
+
+def _want(p, kind):
+    if _tok(p) != kind:
+        _error(p, _peek(p), "got " + token_name(_tok(p)) + ", want " + token_name(kind))
+    return _advance(p)
+
+def _is_name(p, name, k = 0):
+    t = _peek(p, k)
+    # (its name first: a test of t's kind, made first, would narrow t as if
+    # it were a node, an annotation's name, for the rest)
+    return t["val"] == name and t["kind"] == "name"
+
+def parse_stubs(src, filename):
+    """The declarations of a .ray_t or .ray_it file."""
+    p = {"toks": lex(src, filename), "i": 0, "file": filename}
+    decls = []
+    for _ in range(len(p["toks"]) + 1):
+        if _tok(p) == "eof":
+            break
+        if _tok(p) == "newline":
+            _advance(p)
+            continue
+        decls.append(_parse_decl(p))
+    return decls
+
+def _end_line(p):
+    if _tok(p) != "eof" and _tok(p) != "dedent":
+        _want(p, "newline")
+
+def _parse_decl(p):
+    t = _peek(p)
+    if t["kind"] == "def":
+        return _parse_def(p)
+    if t["kind"] != "name":
+        _error(p, t, "got " + token_name(t["kind"]) + ", want a declaration: `name: type`, `def name(...) -> type` or `type Name = type`")
+    if t["val"] == "type" and _peek(p, 1)["kind"] == "name":
+        _advance(p)
+        nt = _advance(p)
+        d = decl("alias", nt["val"], _pos(nt), _parse_tparams(p))
+        _want(p, "=")
+        d["type"] = _parse_type(p)
+        _end_line(p)
+        return d
+    _advance(p)
+    if _tok(p) != ":":
+        _error(p, _peek(p), "got " + token_name(_tok(p)) + " after " + t["val"] + ", want ':' and its type (`" + t["val"] + ": type`)")
+    _advance(p)
+    tparams = _parse_tparams(p) if _tparams_ahead(p) else []
+    d = decl("var", t["val"], _pos(t), tparams)
+    d["type"] = _parse_type(p)
+    _end_line(p)
+    return d
+
+def _tparams_ahead(p):
+    """Does a type parameter list start here, `[T](x: T) -> T`? (A type
+    can start with "[" too, [A, B] in Callable, but isn't followed by
+    "(".)"""
+    if _tok(p) != "[":
+        return False
+    depth = 0
+    for k in range(len(p["toks"])):
+        t = _peek(p, k)["kind"]
+        if t == "eof" or t == "newline":
+            return False
+        if t == "[":
+            depth += 1
+        elif t == "]":
+            depth -= 1
+            if depth == 0:
+                return _peek(p, k + 1)["kind"] == "("
+    return False
+
+def _parse_def(p):
+    _advance(p)
+    nt = _want(p, "name")
+    d = decl("def", nt["val"], _pos(nt), _parse_tparams(p))
+    d["ret"] = None
+    d["body"] = []
+    _want(p, "(")
+    d["params"] = _parse_params(p, False)
+    _want(p, ")")
+    if _tok(p) == "-":
+        _advance(p)
+        _want(p, ">")
+        d["ret"] = _parse_type(p)
+    if _tok(p) == ":":
+        _advance(p)
+        if _tok(p) == "pass":
+            _advance(p)
+        elif _tok(p) == ".":
+            _ellipsis(p)
+        else:
+            _want(p, "newline")
+            _want(p, "indent")
+            body = []
+            for _ in range(len(p["toks"])):
+                if _tok(p) == "dedent" or _tok(p) == "eof":
+                    break
+                if _tok(p) == "pass":
+                    _advance(p)
+                    _end_line(p)
+                    continue
+                if _tok(p) == ".":
+                    _ellipsis(p)
+                    _end_line(p)
+                    continue
+                body.append(_parse_decl(p))
+            _want(p, "dedent")
+            d["body"] = body
+            return d
+    _end_line(p)
+    return d
+
+def _ellipsis(p):
+    _want(p, ".")
+    _want(p, ".")
+    _want(p, ".")
+
+def _parse_tparams(p):
+    out = []
+    if _tok(p) != "[":
+        return out
+    _advance(p)
+    for _ in range(len(p["toks"])):
+        if _tok(p) == "]":
+            break
+        if out:
+            _want(p, ",")
+            if _tok(p) == "]":
+                break
+        if _tok(p) == "**":
+            _advance(p)
+            nt = _want(p, "name")
+            out.append({"name": nt["val"], "sort": "row", "bounds": [], "pos": _pos(nt)})
+            continue
+        nt = _want(p, "name")
+        sort = "type"
+        bounds = []
+        if _tok(p) == ":":
+            _advance(p)
+            if _is_name(p, "str") and _peek(p, 1)["kind"] != "&":
+                _advance(p)
+                sort = "label"
+            else:
+                for _ in range(len(p["toks"])):
+                    if _tok(p) == "(":
+                        bt = _advance(p)
+                        names = [_dotted(p)]
+                        for _ in range(len(p["toks"])):
+                            if _tok(p) != ",":
+                                break
+                            _advance(p)
+                            names.append(_dotted(p))
+                        _want(p, ")")
+                        b = ann("among", _pos(bt))
+                        b["names"] = names
+                        bounds.append(b)
+                    else:
+                        bt = _want(p, "name")
+                        args = []
+                        if _tok(p) == "[":
+                            _advance(p)
+                            for _ in range(len(p["toks"])):
+                                if _tok(p) == "]":
+                                    break
+                                if args:
+                                    _want(p, ",")
+                                if _tok(p) == "string":
+                                    st = _advance(p)
+                                    a = ann("quoted", _pos(st))
+                                    a["val"] = st["val"]
+                                    args.append(a)
+                                else:
+                                    args.append(_parse_type(p))
+                            _want(p, "]")
+                        b = ann("proto", _pos(bt))
+                        b["name"] = bt["val"]
+                        b["args"] = args
+                        bounds.append(b)
+                    if _tok(p) != "&":
+                        break
+                    _advance(p)
+        out.append({"name": nt["val"], "sort": sort, "bounds": bounds, "pos": _pos(nt)})
+    _want(p, "]")
+    return out
+
+def _dotted(p):
+    """A name, or a dotted one (pkg.Enum)."""
+    name = _want(p, "name")["val"]
+    for _ in range(len(p["toks"])):
+        if _tok(p) != "." or _peek(p, 1)["kind"] != "name":
+            break
+        _advance(p)
+        name += "." + _advance(p)["val"]
+    return name
+
+def _parse_params(p, in_type):
+    """Parameters up to the ")". in_type: of a function type, where a
+    parameter may be just its type."""
+    out = []
+    kw = False
+    for _ in range(len(p["toks"])):
+        if _tok(p) == ")":
+            break
+        if out or kw:
+            _want(p, ",")
+            if _tok(p) == ")":
+                break
+        t = _peek(p)
+        if t["kind"] == "*" or t["kind"] == "**":
+            _advance(p)
+            if t["kind"] == "*" and _tok(p) != "name":
+                kw = True  # a bare "*": the parameters after it are keyword-only
+                continue
+            nt = _want(p, "name")
+            ty = None
+            if _tok(p) == ":":
+                _advance(p)
+                ty = _parse_type(p)
+            out.append({"name": nt["val"], "type": ty, "opt": False, "star": t["kind"], "kw": False, "pos": _pos(nt)})
+            if t["kind"] == "*":
+                kw = True
+            continue
+        name = None
+        ty = None
+        if t["kind"] == "name" and (not in_type or _peek(p, 1)["kind"] == ":"):
+            name = _advance(p)["val"]
+            if _tok(p) == ":":
+                _advance(p)
+                ty = _parse_type(p)
+        else:
+            ty = _parse_type(p)
+        opt = False
+        if _tok(p) == "=":
+            _advance(p)
+            _ellipsis(p)
+            opt = True
+        out.append({"name": name, "type": ty, "opt": opt, "star": "", "kw": kw, "pos": _pos(t)})
+    return out
+
+def _parse_type(p):
+    t = _peek(p)
+    x = _parse_prim(p)
+    for _ in range(len(p["toks"])):
+        if _tok(p) != "|":
+            break
+        bar = _advance(p)
+        y = _parse_prim(p)
+        xn = x["kind"] == "named" and x["name"] == "None" and type(x["args"]) == "NoneType"
+        yn = y["kind"] == "named" and y["name"] == "None" and type(y["args"]) == "NoneType"
+        if not xn and not yn:
+            _error(p, bar, "the only union types are `T | None`: a value that may be None")
+        o = ann("opt", _pos(t))
+        o["arg"] = y if xn else x
+        x = o
+    return x
+
+def _parse_prim(p):
+    t = _peek(p)
+    k = t["kind"]
+    if k == "(":
+        # a function type "(params) -> type", or a parenthesized type
+        depth = 0
+        j = p["i"]
+        toks = p["toks"]
+        for _ in range(len(toks)):
+            kk = toks[j]["kind"]
+            if kk == "(" or kk == "[" or kk == "{":
+                depth += 1
+            elif kk == ")" or kk == "]" or kk == "}":
+                depth -= 1
+                if depth == 0:
+                    break
+            elif kk == "eof":
+                break
+            j += 1
+        is_fn = j + 2 < len(toks) and toks[j + 1]["kind"] == "-" and toks[j + 2]["kind"] == ">"
+        _advance(p)
+        if is_fn:
+            params = _parse_params(p, True)
+            _want(p, ")")
+            _want(p, "-")
+            _want(p, ">")
+            f = ann("fn", _pos(t))
+            f["params"] = params
+            f["ret"] = _parse_type(p)
+            return f
+        if _tok(p) == ")":
+            _advance(p)
+            return ann("unit", _pos(t))
+        x = _parse_type(p)
+        _want(p, ")")
+        return x
+    if k == "[":
+        _advance(p)
+        types = []
+        for _ in range(len(p["toks"])):
+            if _tok(p) == "]":
+                break
+            if types:
+                _want(p, ",")
+            types.append(_parse_type(p))
+        _want(p, "]")
+        g = ann("group", _pos(t))
+        g["types"] = types
+        return g
+    if k == ".":
+        _ellipsis(p)
+        return ann("ellipsis", _pos(t))
+    if k != "name":
+        _error(p, t, "got " + token_name(k) + ", want a type")
+    _advance(p)
+    name = t["val"]
+    for _ in range(len(p["toks"])):
+        # a dotted name: a protocol buffer type (pkg.Msg, proto.MapField)
+        if _tok(p) != "." or _peek(p, 1)["kind"] != "name":
+            break
+        _advance(p)
+        name += "." + _advance(p)["val"]
+    record = name == "dict" and _tok(p) == "[" and (_peek(p, 1)["kind"] == "**" or
+                                                  (_peek(p, 1)["kind"] in ["name", "string"] and _peek(p, 2)["kind"] == ":"))
+    if (name == "struct" or record) and _tok(p) == "[":
+        _advance(p)
+        fields = []
+        for _ in range(len(p["toks"])):
+            if _tok(p) == "]":
+                break
+            if fields:
+                _want(p, ",")
+                if _tok(p) == "]":
+                    break
+            ft = _peek(p)
+            if ft["kind"] == "**":
+                _advance(p)
+                nt = _want(p, "name")
+                fields.append({"kind": "row", "name": nt["val"], "type": None, "pos": _pos(nt), "quoted": False})
+                continue
+            if ft["kind"] != "name" and ft["kind"] != "string":
+                _error(p, ft, "got " + token_name(ft["kind"]) + ", want a field `name: type` or `**R`")
+            _advance(p)
+            _want(p, ":")
+            fields.append({"kind": "f", "name": ft["val"], "type": _parse_type(p), "pos": _pos(ft), "quoted": ft["kind"] == "string"})
+        _want(p, "]")
+        r = ann("rdict" if record else "struct", _pos(t))
+        r["fields"] = fields
+        return r
+    if name == "Literal" and _tok(p) == "[":
+        _advance(p)
+        s = _want(p, "string")
+        _want(p, "]")
+        l = ann("literal", _pos(t))
+        l["val"] = s["val"]
+        return l
+    args = None
+    if _tok(p) == "[":
+        _advance(p)
+        args = []
+        for _ in range(len(p["toks"])):
+            if _tok(p) == "]":
+                break
+            if args:
+                _want(p, ",")
+                if _tok(p) == "]":
+                    break
+            if _tok(p) == "string":
+                st = _advance(p)  # proto.FileDescriptor["f.proto"]
+                l = ann("literal", _pos(st))
+                l["val"] = st["val"]
+                args.append(l)
+                continue
+            args.append(_parse_type(p))
+        _want(p, "]")
+    n = ann("named", _pos(t))
+    n["name"] = name
+    n["args"] = args
+    return n
+
+# ---------------------------------------------------------------- conversion
+
+SIMPLE = {"int": True, "float": True, "str": True, "bytes": True, "bool": True, "None": True, "Any": True, "range": True}
+ARITY = {"list": 1, "set": 1, "dict": 2}
+KNOWN = ["int", "float", "str", "bytes", "bool", "None", "Any", "Data", "range", "list", "set", "dict", "tuple", "struct", "Literal", "Optional", "Callable",
+         "type", "NonZero", "math.Module", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.RepeatedField", "proto.MapField"]
+# PEP 484's capitalized names for the builtin generic types
+SYNONYMS = {"List": "list", "Dict": "dict", "Set": "set", "Tuple": "tuple"}
+MISNOMERS = {
+    "string": "str",
+    "integer": "int",
+    "boolean": "bool",
+    "number": "float",
+    "double": "float",
+    "NoneType": "None",
+    "object": "Any",
+    "any": "Any",
+    "function": "(...) -> ...",
+}
+PROTOS = {
+    "Iterable": ("iter", 1),
+    "GetItem": ("getitem", 2),
+    "SetItem": ("setitem", 2),
+    "Sized": ("sized", 0),
+    "Hashable": ("hashable", 0),
+    "Data": ("data", 0),
+    "NotNone": ("notnone", 0),
+    "NoneFree": ("nonefree", 0),
+    "Updates": ("updates", 2),
+    "Container": ("contains", 1),
+    "Sliceable": ("sliceable", 1),
+    "Ordered": ("ordered", 0),
+}
+BINOP_BY_NAME = {name: op for op, name in BINOP_NAMES.items()}
+
+def new_scope(st, file, level):
+    """What type names mean while converting: a scope (scopes.ray) with no
+    type aliases yet (the file's are stored in it once declared:
+    infer.ray)."""
+    return scope("scope", st, file, level)
+
+def child_scope(cv):
+    c = dict(cv)
+    c["tvars"] = dict(cv["tvars"])
+    return c
+
+def _at(cv, pos, role = "declared here"):
+    return {"file": cv["file"], "pos": pos, "role": role}
+
+def _some_any(cv):
+    """Is Any here, with contagious None, a value that isn't None: in a
+    .ray_t file (not in the builtins' signatures, whose Any takes
+    anything, None included)?"""
+    return cv["st"]["contagious"] and not cv["file"].startswith("<builtins")
+
+def _pool(cv):
+    """The protocol buffer schema (proto.ray), or None."""
+    return cv["st"]["pb"]
+
+def _err(cv, pos, msg):
+    report(cv["st"], _at(cv, pos, ""), msg)
+
+def declare_tparams(cv, tparams, level):
+    """Bind a def's type parameters in cv as fresh variables at level
+    (GENERIC: the variables of a type scheme). Returns them."""
+    out = []
+    for tp in tparams:
+        if tp["name"] in SIMPLE or tp["name"] in ARITY or tp["name"] in ["tuple", "struct"]:
+            _err(cv, tp["pos"], "type parameter '" + tp["name"] + "' has the name of a type")
+        v = new_var(cv["st"], tp["sort"], level)
+        v["name"] = tp["name"]
+        cv["tvars"][tp["name"]] = {"sort": tp["sort"], "val": v}
+        out.append(v)
+    for i, tp in enumerate(tparams):
+        v = out[i]
+        for b in tp["bounds"]:
+            if b["kind"] == "among":
+                pool = _pool(cv)
+                for n in b["names"]:
+                    if n not in SIMPLE and n not in ARITY and n != "tuple" and not (type(pool) != "NoneType" and (n in pool["msgs"] or n in pool["enums"])):
+                        _err(cv, b["pos"], "unknown type '" + n + "' in the bound of " + tp["name"])
+                v["preds"].append(node("among", v, [], None, _at(cv, b["pos"]), b["names"]))
+                continue
+            name, args, pos = b["name"], b["args"], b["pos"]
+            ctx = _at(cv, pos, "bound of " + tp["name"])
+            if name == "Contagious":
+                # (typecheck/unify.ray, mark_contagious)
+                if args:
+                    _err(cv, pos, "Contagious takes no type arguments")
+                v["preds"].append(node("contagious", v, [], None, ctx, None))
+                continue
+            if name == "HasAttr" or name == "SetAttr":
+                if len(args) != 2 or args[0]["kind"] != "quoted" or args[1]["kind"] == "quoted":
+                    _err(cv, pos, name + " takes a field name and a type: " + name + "[\"name\", T]")
+                    continue
+                v["preds"].append(node(name.lower(), v, [to_type(cv, args[1])], args[0]["val"], ctx, None))
+                continue
+            if len([a for a in args if a["kind"] == "quoted"]) > 0:
+                _err(cv, pos, "unexpected string in the bound " + name)
+                continue
+            proto = PROTOS.get(name)
+            rname = name[1:] if name.startswith("R") else ""
+            if type(proto) != "NoneType":
+                if len(args) != proto[1]:
+                    _err(cv, pos, name + " takes " + str(proto[1]) + " type argument" + ("" if proto[1] == 1 else "s"))
+                    continue
+                q = node(proto[0], v, [to_type(cv, a) for a in args], None, ctx, None)
+                if proto[0] in ("getitem", "setitem") and args[0]["kind"] == "literal":
+                    # GetItem[Literal["name"], T]: entry "name" of a dict
+                    # used as a record (types.ray, rdict)
+                    q["key"] = args[0]["val"]
+                    q["args"][0] = con("str", [], ctx)
+                v["preds"].append(q)
+            elif name in BINOP_BY_NAME or rname in BINOP_BY_NAME:
+                if len(args) != 2:
+                    _err(cv, pos, name + " takes 2 type arguments: the other operand and the result")
+                    continue
+                a = [to_type(cv, x) for x in args]
+                if name in BINOP_BY_NAME:
+                    v["preds"].append(binop_pred(BINOP_BY_NAME[name], v, a[0], a[1], ctx))
+                else:
+                    v["preds"].append(rbinop_pred(BINOP_BY_NAME[rname], a[0], v, a[1], ctx))
+            else:
+                cands = list(PROTOS.keys()) + list(BINOP_BY_NAME.keys()) + ["R" + n for n in BINOP_BY_NAME.keys()] + ["HasAttr", "SetAttr"]
+                n = nearest(name, cands)
+                _err(cv, pos, "unknown bound '" + name + "'" + (" (did you mean '" + n + "'?)" if n else "") +
+                              "; the bounds are " + ", ".join(sorted(PROTOS.keys())) + ", HasAttr, SetAttr, the operators (Add, Sub, Mul, ...) and `(type, type, ...)`")
+    return out
+
+def to_type(cv, a):
+    """The checker's type for type AST a. Errors are reported (the result
+    is then Any where it went wrong)."""
+    st = cv["st"]
+    pos = a["pos"]
+    if a["kind"] == "opt":
+        return mk_opt(to_type(cv, a["arg"]), _at(cv, pos))
+    if a["kind"] == "literal":
+        return lab(lit(a["val"]), _at(cv, pos))
+    if a["kind"] == "fn":
+        return fn(to_params(cv, a["params"], None), to_type(cv, a["ret"]), _at(cv, pos))
+    if a["kind"] == "rdict":
+        # (dict[name: T, **R]: a dict used as a record, of entries of
+        # their own types, and str keys; its values together are what its
+        # entries make them, Any if they differ)
+        sa = ann("struct", pos)
+        sa["fields"] = a["fields"]
+        r = to_type(cv, sa)
+        return con("dict", [con("str", [], _at(cv, pos)), soft_var(st, cv["level"]), r], _at(cv, pos))
+    if a["kind"] == "struct":
+        items = []
+        for f in a["fields"]:
+            name, ft, fpos, quoted = f["name"], f["type"], f["pos"], f["quoted"]
+            if f["kind"] == "row" or type(ft) == "NoneType":
+                tv = cv["tvars"].get(name)
+                if type(tv) == "NoneType" or tv["sort"] != "row":
+                    _err(cv, fpos, "'" + name + "' is not a row parameter: declare it as `**" + name + "` in the def's type parameters, e.g. def f[**" + name + "](...)")
+                    items.append(new_var(st, "row", cv["level"]))
+                else:
+                    items.append(tv["val"])
+                continue
+            tv = cv["tvars"].get(name)
+            if type(tv) != "NoneType" and tv["sort"] == "label" and not quoted:
+                label = tv["val"]
+            else:
+                label = lit(name)
+                for it in items:
+                    if it["kind"] == "tf" and it["label"]["kind"] == "tlit" and it["label"]["name"] == name:
+                        _err(cv, fpos, "field '" + name + "' is repeated")
+            items.append(field(label, to_type(cv, ft), _at(cv, fpos)))
+        return rec(row(items), _at(cv, pos))
+    if a["kind"] == "unit":
+        _err(cv, pos, "`()` is not a type (the empty tuple type is tuple[()])")
+        return T_ANY
+    if a["kind"] == "ellipsis":
+        _err(cv, pos, "`...` is not a type here (it goes last in tuple[T, ...])")
+        return T_ANY
+    if a["kind"] == "group":
+        _err(cv, pos, "a bracketed list of types is only for Callable[[A, B], R]")
+        return T_ANY
+    if a["kind"] != "named":
+        fail("typecheck: a parsed type of kind " + a["kind"])
+    name = SYNONYMS.get(a["name"], a["name"])
+    args = a["args"]
+    tv = cv["tvars"].get(a["name"])
+    if type(tv) != "NoneType":
+        name = a["name"]
+    if type(tv) != "NoneType":
+        if type(args) != "NoneType":
+            _err(cv, pos, "type parameter '" + name + "' takes no arguments")
+        if tv["sort"] == "row":
+            _err(cv, pos, "'" + name + "' is a row parameter: it stands for fields, so it goes in a struct type as struct[**" + name + "]")
+            return T_ANY
+        if tv["sort"] == "label":
+            return lab(tv["val"], _at(cv, pos))
+        return tv["val"]
+    alias = cv["aliases"].get(name)
+    if type(alias) != "NoneType":
+        return _expand(cv, alias, args, pos)
+    if name == "Data" and type(args) == "NoneType":
+        # data: an Any with no function in it (types.ray, any_of)
+        # (what flows into it, or is unified with it, must be data:
+        # unify.ray, _demand_data)
+        out = any_of([], some = _some_any(cv), at = _at(cv, pos))
+        out["demand"] = True
+        return out
+    if name in SIMPLE:
+        if type(args) != "NoneType":
+            _err(cv, pos, name + " takes no type arguments")
+        if name == "Any" and _some_any(cv):
+            return ANY_SOME  # (with contagious None, `Any | None` may be None, Any not)
+        return con(name, [], _at(cv, pos))
+    if name in ARITY:
+        n = ARITY[name]
+        if type(args) == "NoneType":
+            # (list: list[Any], with contagious None an Any that isn't None)
+            some = _some_any(cv)
+            return con(name, [ANY_SOME if some else T_ANY] * n, _at(cv, pos))
+        if len(args) != n:
+            _err(cv, pos, name + " takes " + str(n) + " type argument" + ("" if n == 1 else "s") + ": " + ("dict[K, V]" if n == 2 else name + "[T]"))
+            return T_ANY
+        return con(name, [to_type(cv, x) for x in args], _at(cv, pos))
+    if name == "tuple":
+        if type(args) == "NoneType":
+            some = _some_any(cv)
+            return con("vtuple", [ANY_SOME if some else T_ANY], _at(cv, pos))
+        if len(args) == 1 and args[0]["kind"] == "unit":
+            return con("tuple", [], _at(cv, pos))
+        if len(args) == 2 and args[1]["kind"] == "ellipsis":
+            return con("vtuple", [to_type(cv, args[0])], _at(cv, pos))
+        return con("tuple", [to_type(cv, x) for x in args], _at(cv, pos))
+    if name == "struct":
+        return _bare_struct(cv, pos)
+    if name == "NonZero":
+        _err(cv, pos, "NonZero[T] is the type of a def's parameter (one it divides by), not of a value elsewhere")
+        return to_type(cv, args[0]) if type(args) != "NoneType" and len(args) == 1 else T_ANY
+    if name == "math.Module" and type(args) == "NoneType":
+        return con(name, [], _at(cv, pos))
+    pt = _proto_type(cv, name, args, pos)
+    if type(pt) != "NoneType":
+        return pt
+    if name == "Optional":
+        if type(args) == "NoneType" or len(args) != 1:
+            _err(cv, pos, "Optional takes 1 type argument: Optional[T], which is T | None")
+            return T_ANY
+        return mk_opt(to_type(cv, args[0]), _at(cv, pos))
+    if name == "Callable":
+        if type(args) == "NoneType" or len(args) != 2 or args[0]["kind"] != "group":
+            _err(cv, pos, "Callable is written Callable[[A, B], R], which is (A, B) -> R")
+            return T_ANY
+        ps = [param(None, to_type(cv, x)) for x in args[0]["types"]]
+        return fn(ps, to_type(cv, args[1]), _at(cv, pos))
+    cands = KNOWN + list(cv["tvars"].keys()) + list(cv["aliases"].keys())
+    near = nearest(name, cands)
+    msg = "unknown type '" + name + "'"
+    if name in MISNOMERS:
+        msg += " (did you mean '" + MISNOMERS[name] + "'?)"
+    elif near != "":
+        msg += " (did you mean '" + near + "'?)"
+    elif len(name) <= 2 and name.upper() == name:
+        msg += " (a type parameter must be declared in brackets after the def's name: def f[" + name + "](...))"
+    _err(cv, pos, msg)
+    return T_ANY
+
+PROTO_ARITY = {pb.REPEATED: 1, pb.MAP: 2, pb.FIELD: 2}
+
+def _expand(cv, alias, args, pos):
+    """The type that type alias `alias` (a declaration) stands for, with
+    type arguments args (or None), used at pos."""
+    if alias["kind"] != "alias":
+        fail("typecheck: a type alias declared as a " + alias["kind"])
+    name = alias["name"]
+    want = len(alias["tparams"])
+    given = []
+    if type(args) != "NoneType":
+        given = args
+    if len(given) != want:
+        _err(cv, pos, "'" + name + "' takes " + str(want) + " type argument" + ("" if want == 1 else "s"))
+        return T_ANY
+    if cv["expanding"].get(name, False):
+        _err(cv, pos, "type alias '" + name + "' is defined in terms of itself")
+        return T_ANY
+    inner = dict(cv)
+    inner["tvars"] = {}
+    inner["expanding"] = dict(cv["expanding"])
+    inner["expanding"][name] = True
+    for i, tp in enumerate(alias["tparams"]):
+        if tp["sort"] != "type" or tp["bounds"]:
+            _err(cv, tp["pos"], "the parameters of a type alias are plain type parameters")
+        inner["tvars"][tp["name"]] = {"sort": "type", "val": to_type(cv, given[i])}
+    return to_type(inner, alias["type"])
+
+def _proto_type(cv, name, args, pos):
+    """The protocol buffer type `name[args]` (proto.ray), or None if it
+    names none."""
+    pool = _pool(cv)
+    at = _at(cv, pos)
+    if name == pb.MODULE or name == pb.FILE:
+        if type(args) == "NoneType":
+            return con(name, [], at)
+        if name == pb.FILE and len(args) == 1 and args[0]["kind"] == "literal":
+            f = args[0]["val"]
+            if type(pool) != "NoneType" and f not in pool["files"]:
+                _err(cv, pos, "no file '" + f + "' in the descriptor set" + pb.hint(f, pool["files"].keys()))
+                return T_ANY
+            return pb.file_type(f)
+        _err(cv, pos, name + " takes " + ("no type arguments" if name == pb.MODULE else "a file name: " + name + "[\"f.proto\"]"))
+        return T_ANY
+    if name in PROTO_ARITY:
+        n = PROTO_ARITY[name]
+        if type(args) == "NoneType" or len(args) != n:
+            _err(cv, pos, name + " takes " + str(n) + " type argument" + ("" if n == 1 else "s"))
+            return T_ANY
+        return con(name, [to_type(cv, x) for x in args], at)
+    if name == pb.TYPE:
+        if type(args) == "NoneType" or len(args) != 1:
+            _err(cv, pos, "type takes 1 type argument: type[pkg.Msg], a message or enum descriptor")
+            return T_ANY
+        x = to_type(cv, args[0])
+        r = resolve(x)
+        if r["kind"] != "tvar" and not (r["kind"] == "tcon" and r["name"] == "Any") and type(pb.kind(pool, r)) == "NoneType":
+            _err(cv, pos, "type[...] is the type of a message or enum descriptor: type[pkg.Msg]")
+            return T_ANY
+        return con(pb.TYPE, [x], at)
+    if type(pool) != "NoneType" and (name in pool["msgs"] or name in pool["enums"]):
+        if type(args) != "NoneType":
+            _err(cv, pos, name + " takes no type arguments")
+        return con(name, [], at)
+    if type(pool) != "NoneType" and "." in name:
+        cands = list(pool["msgs"].keys()) + list(pool["enums"].keys())
+        _err(cv, pos, "no message or enum '" + name + "' in the descriptor set" + pb.hint(name, cands))
+        return T_ANY
+    return None
+
+def _bare_struct(cv, pos):
+    _err(cv, pos, "struct needs its fields: struct[name: type, ...] (struct[] has none; struct[**R] has any, in a def with type parameter **R)")
+    return T_ANY
+
+def to_params(cv, params, missing):
+    """The checker's parameters for parsed ones. A parameter with no type
+    gets the type `missing` (None: it is then an error, for function types)."""
+    out = []
+    for q in params:
+        nonzero = False
+        qt = q["type"]
+        nz_args = []
+        if type(qt) != "NoneType" and qt["kind"] == "named" and qt["name"] == "NonZero":
+            given = qt["args"]
+            if type(given) != "NoneType":
+                nz_args = given
+        if len(nz_args) == 1:
+            # NonZero[T]: a T that isn't 0, a def's parameter it divides by
+            # (infer.ray, _check_divisor)
+            nonzero = True
+            t = to_type(cv, nz_args[0])
+        elif type(qt) != "NoneType":
+            t = to_type(cv, qt)
+        elif type(missing) == "NoneType":
+            _err(cv, q["pos"], "parameter '" + (q["name"] or "?") + "' of a function type needs a type")
+            t = T_ANY
+        else:
+            t = missing
+        p = param(q["name"], t, q["opt"], q["star"], q["kw"])
+        if nonzero and type(qt) != "NoneType":
+            p["nonzero"] = (qt["pos"] if "pos" in qt else None)
+        out.append(p)
+    return out
+
+def tail_check(cv, tparams, vars, t):
+    """The paper's tail check (Fig. 7), for a declared signature t: a row
+    parameter must end some struct type, and a field-name parameter must be
+    the type of some value or name the last field of some struct type, or
+    how they are instantiated would not decide the types of the fields
+    after them."""
+    ok = {}
+    used = {}
+    _tails(resolve(t), ok, used)
+    for i, tp in enumerate(tparams):
+        v = vars[i]
+        if v["id"] in used and v["id"] not in ok:
+            if tp["sort"] == "row":
+                _err(cv, tp["pos"], "row parameter '" + tp["name"] + "' never ends a struct type (as in struct[x: int, **" + tp["name"] +
+                                    "]): where it is used, fields follow it, and it may hide them")
+            elif tp["sort"] == "label":
+                _err(cv, tp["pos"], "field name parameter '" + tp["name"] + "' is neither the type of a parameter (name: " + tp["name"] +
+                                    ") nor the last field of a struct type: nothing says which field it is")
+
+def _tails(t, ok, used):
+    k = t["kind"]
+    if k == "tcon":
+        for a in t["args"]:
+            _tails(resolve(a), ok, used)
+    elif k == "tfn":
+        for p in t["params"]:
+            _tails(resolve(p["type"]), ok, used)
+        _tails(resolve(t["ret"]), ok, used)
+    elif k == "tlab":
+        l = resolve_label(t["label"])
+        if l["kind"] == "tvar":
+            ok[l["id"]] = True
+            used[l["id"]] = True
+    elif k == "trec":
+        items = flatten(t["row"])
+        for i, it in enumerate(items):
+            last = i == len(items) - 1
+            if it["kind"] == "tvar":
+                used[it["id"]] = True
+                if last:
+                    ok[it["id"]] = True
+            elif it["kind"] == "tf":
+                l = resolve_label(it["label"])
+                if l["kind"] == "tvar":
+                    used[l["id"]] = True
+                    if last:
+                        ok[l["id"]] = True
+                _tails(resolve(it["type"]), ok, used)
+
+def split_decls(cv, decls, where):
+    """Sort declarations into (vars, defs, aliases) by name, reporting
+    names declared twice. where: "" or the enclosing def's name."""
+    vars = {}
+    defs = {}
+    aliases = {}
+    for d in decls:
+        name = d["name"]
+        if name in vars or name in defs or name in aliases:
+            _err(cv, d["pos"], "'" + name + "' is declared twice" + (" in " + where if where else ""))
+            continue
+        if d["kind"] == "var":
+            vars[name] = d
+        elif d["kind"] == "def":
+            defs[name] = d
+        else:
+            aliases[name] = d
+    return vars, defs, aliases

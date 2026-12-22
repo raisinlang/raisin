@@ -1,3 +1,3 @@
-<stdin>:2: update not applied: order.cost would be None (after a change of request): builtin get at tests/extensions/reactive_transaction.rey:22:11
-<stdin>:3: update not applied: view would be None (after a change of closed): builtin get at tests/extensions/reactive_transaction.rey:17:8
+<stdin>:2: update not applied: order.cost would be None (after a change of request): builtin get at tests/extensions/reactive_transaction.ray:22:11
+<stdin>:3: update not applied: view would be None (after a change of closed): builtin get at tests/extensions/reactive_transaction.ray:17:8
 <stdin>:5:1: transaction is given its value after each event, by raisin: it can't be given one

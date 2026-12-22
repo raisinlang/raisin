@@ -1,0 +1,25 @@
+# A family of nodes made in a module of its own (for
+# tests/types/err_family_params.ray and err_family_or.ray).
+
+def node(kind, t):
+    return {"kind": kind, "pos": (t, 0)}
+
+def call(t, f):
+    n = node("call", t)
+    n["fn"] = f
+    return n
+
+def name(t, s):
+    n = node("name", t)
+    n["id"] = s
+    return n
+
+def expr(t):
+    if t > 3:
+        return call(t, name(t, "f"))
+    return name(t, "x")
+
+def attr(t, s):
+    n = node("attr", t)
+    n["id"] = s
+    return n

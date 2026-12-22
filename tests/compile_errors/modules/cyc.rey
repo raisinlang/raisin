@@ -1,2 +1,0 @@
-load("../cycle.rey", "y")
-x = 1

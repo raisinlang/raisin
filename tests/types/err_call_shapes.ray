@@ -1,0 +1,23 @@
+# What a function is called with, against the function passed
+# (call_shapes.ray): each call must fit it.
+
+def call2(f):
+    return f(3) + f(3, 4)
+
+r = call2(lambda x: x)
+
+def call_kw(f):
+    return f(x = 1)
+
+a = call_kw(lambda y: y)
+b = call_kw(lambda x: x + "s")
+
+def both_ways(f):
+    return (f(1, 2), f(1))
+
+t = both_ways(lambda a, b: a + b)
+
+def twice(f):
+    return f(1, x = 2)
+
+w = twice(lambda x: x)

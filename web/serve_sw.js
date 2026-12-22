@@ -2,7 +2,7 @@
 // (NOTES.md, "Serving in a browser"): a module service worker whose scope
 // is serve/ (registered by serve/<name>/index.html, web/serve_start.html),
 // answering every request under serve/<name>/ with host/serve_web.mjs's
-// WebServer: serve/serve.rey compiled to Wasm (serve.wasm), running
+// WebServer: serve/serve.ray compiled to Wasm (serve.wasm), running
 // examples/<name>/ (its files under apps/<name>/, listed in
 // apps/<name>.json) compiled by compiler.wasm, checked by typecheck.wasm.
 //
@@ -151,7 +151,7 @@ async function answer(request, url, name, base) {
     await forget(name);
     return Response.redirect(url.origin + base + "/", 303);
   }
-  // the request, as host/serve/main.go gives it to serve.rey
+  // the request, as host/serve/main.go gives it to serve.ray
   const query = {};
   for (const [k, v] of url.searchParams) if (!(k in query)) query[k] = v;
   const form = {};
