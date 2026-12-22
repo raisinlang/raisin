@@ -162,7 +162,7 @@ def def_binding(node, scope, cv, pos):
     b = binding("def", pos)
     b["node"] = node
     b["state"] = "todo"
-    b["type"] = None
+    b["type"] = T_ANY  # (a stand-in till it is inferred: its state says when)
     b["declared"] = None
     b["complete"] = False
     b["scope"] = scope
