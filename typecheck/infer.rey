@@ -162,7 +162,7 @@ def def_binding(node, scope, cv, pos):
     b = binding("def", pos)
     b["node"] = node
     b["state"] = "todo"
-    b["type"] = None
+    b["type"] = T_ANY  # (a stand-in till it is inferred: its state says when)
     b["declared"] = None
     b["complete"] = False
     b["scope"] = scope
@@ -331,9 +331,9 @@ def check_module(st, path, from_ctx = None):
             b = scope["vars"].get(s["name"])
             marked = [a["name"] for a in s["value"]["args"] if type(a["name"]) != "NoneType" and a["name"] != "id" and _marked_none(a["value"])]
             if type(b) != "NoneType" and b["kind"] == "var" and marked:
-                at = _ctx(fc, s["pos"], "a field of '" + s["name"] + "' that allows None (?? None)")
-                items = [field(lit(f), mk_opt(_fresh(st, fc)), at) for f in marked]
-                unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), at), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+                fctx = _ctx(fc, s["pos"], "a field of '" + s["name"] + "' that allows None (?? None)")
+                items = [field(lit(f), mk_opt(_fresh(st, fc)), fctx) for f in marked]
+                unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), fctx), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
         if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("spread")) != "NoneType" or (type(s.get("cond")) != "NoneType" and not s.get("relation", False))):
             b = scope["vars"].get(s["name"])
@@ -2846,10 +2846,10 @@ def _infer_stmt(st, fc, s):
             # type (not generalized) must be the variable's
             tmp = def_binding(s, fc["scope"], new_conv(st, "", 0), s["namepos"])
             tmp["name"] = s["name"]
-            saved = st["stack"]
+            stack = st["stack"]
             st["stack"] = []
             _infer_as_value(st, fc, tmp)
-            st["stack"] = saved
+            st["stack"] = stack
             flow_report(st, tmp["type"], b["type"], _ctx(fc, s["namepos"], "definition of '" + s["name"] + "'"))
     elif k == "reactive":
         _infer_reactive(st, fc, s)
@@ -4152,14 +4152,14 @@ def _infer_binop(st, fc, e):
         # x ?? y: x unless it is None, else y (a trigger that may not have
         # fired, read through in x: its None is replaced, which hides the
         # error: a warning, _unfired_read)
-        saved = fc["coalesce"]
+        was = fc["coalesce"]
         fc["coalesce"] = "hide"
         a = infer_expr(st, fc, e["x"])
         # (in y, read when x is None, it is no error: `card.amount ??
         # bank.amount`, card and bank exclusive)
         fc["coalesce"] = "fallback"
         b = infer_expr(st, fc, e["y"])
-        fc["coalesce"] = saved
+        fc["coalesce"] = was
         s = maybe_none(st, a) if st["contagious"] else _strip_opt(a)
         if type(s) != "NoneType":
             a = s
@@ -4443,15 +4443,15 @@ def _infer_binop_on(st, fc, e, a, b):
                 unify(st, r, mk_opt(new_var(st, "type", r["level"])), _ctx(fc, pos, "comparison with None"))
         return con("bool", [], _ctx(fc, pos, "a comparison"))
     if op in ["<", "<=", ">", ">="]:
-        for x, y in [(a, b), (b, a)]:
-            r = resolve(y)
-            if _numeric(x) and r["kind"] == "tvar" and not r["num"] and type(r["lit"]) == "NoneType":
+        for one, other in [(a, b), (b, a)]:
+            r = resolve(other)
+            if _numeric(one) and r["kind"] == "tvar" and not r["num"] and type(r["lit"]) == "NoneType":
                 # a number compared with what isn't known yet (`a * b > 1`):
                 # an int or a float, whichever it turns out to be (not
                 # unified with the int literal's type, which would make
                 # it an int)
                 ctx = _ctx(fc, pos, "operand of " + op)
-                add_pred(st, pred("among", y, [], ctx, None, ["int", "float"]), ctx)
+                add_pred(st, pred("among", other, [], ctx, None, ["int", "float"]), ctx)
                 return con("bool", [], _ctx(fc, pos, "a comparison"))
         if not (_numeric(a) and _numeric(b)):
             ctx = _ctx(fc, pos, "operands of " + op + " have different types")
