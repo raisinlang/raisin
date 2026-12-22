@@ -4474,6 +4474,15 @@ LOOKS_INSIDE = {
     "endswith": (0,),
 }
 
+def _takes_none(st, t):
+    """Is t a function whose first parameter may be given None (it is
+    optional, or an Any)?"""
+    r = resolve(t)
+    if r["kind"] != "tfn" or len(r["params"]) == 0:
+        return False
+    pt = r["params"][0]["type"]
+    return type(maybe_none(st, pt)) != "NoneType" or maybe_any(st, resolve(pt))
+
 def _inner_nones(st, t):
     """(Is a type that t contains (not t itself) optional (or an Any, which
     may be None)?, the types it contains that aren't known yet, t itself
@@ -4680,10 +4689,10 @@ def infer_call(st, fc, e):
         # a None inside an argument it looks inside makes the result None;
         # the call is checked on what it is otherwise
         inside = LOOKS_INSIDE[callee]
-        # (with a key, what is compared is what the key returns, not the
-        # elements: sorted(xs, key = f) with a None among xs is a list if
-        # f gives a value for it that compares)
-        keyed = len([a for a in args if type(a["name"]) == "string" and a["name"] == "key"]) > 0
+        # (with a key that takes a None, what is compared is what the key
+        # returns, not the elements: sorted(xs, key = f) with a None among
+        # xs is a list if f gives a value for it that compares)
+        keyed = len([a for a in args if type(a["name"]) == "string" and a["name"] == "key" and _takes_none(st, a["type"])]) > 0
         i = 0
         for a in args:
             positional = type(a["name"]) == "NoneType" and a["star"] == ""

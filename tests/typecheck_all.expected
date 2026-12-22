@@ -1115,6 +1115,7 @@ tests/types/contagious_notnone.rey: ok
 tests/types/contagious_ops.rey: ok
 tests/types/contagious_sources.rey: ok
 tests/types/contagious_stores.rey: ok
+tests/types/contagious_told_apart.rey: ok
 tests/types/contagious_unknown.rey: ok
 tests/types/entries_kept.rey: ok
 tests/types/err_annotated.rey: 9 type errors
