@@ -1,0 +1,13 @@
+# A comprehension's loop variable that the comprehension tells apart by
+# type (but None) takes values of several types, as a for loop's variable
+# does: it is Any, which the test narrows, and what the comprehension
+# iterates over isn't made a list of that type (a list of data, with a
+# None among them, can be given).
+def entries(xs):
+    return [x.get("k") for x in xs if type(x) == "dict"]
+def lengths(xs):
+    return [len(x) for x in xs if type(x) in ("list", "string")]
+def use(s):
+    data = [unrepr(s), None]
+    return entries(data), lengths(data)
+tick : 1

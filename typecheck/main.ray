@@ -50,8 +50,7 @@
 
 load("../template/template.ray", "form_types")
 load("builtins.ray", "load_builtins")
-load("bindings.ray", binding = "node")
-load("infer.ray", "check_module", "new_module", "new_scope", "var_binding")
+load("infer.ray", "builtin_binding", "check_module", "new_module", "new_scope", "var_binding")
 load("proto.ray", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
 load("unify.ray", "method_type", "new_state")
 load("types.ray", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
@@ -297,8 +296,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
     st = new_state(contagious, lax_any, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
     builtins = new_scope(None, 0, new_module("<builtins>", contagious))
     for name, (kind, t) in load_builtins(st).items():
-        b = binding("builtin", (0, 0)) if kind == "def" else var_binding(t, (0, 0))
-        b["type"] = t
+        b = builtin_binding(t, (0, 0)) if kind == "def" else var_binding(t, (0, 0))
         b["name"] = name
         builtins["vars"][name] = b
     st["builtins"] = builtins

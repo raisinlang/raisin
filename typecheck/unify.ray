@@ -463,7 +463,8 @@ def attach(st, v, p):
         # an entry of a dict used as a record, read or assigned twice: one
         # type (and said once)
         for q in list(v["preds"]):
-            if q["key"] == key and q["kind"] in ("getitem", "setitem"):
+            qkey = q["key"]
+            if type(qkey) != "NoneType" and qkey == key and q["kind"] in ("getitem", "setitem"):
                 unify(st, p["args"][1], q["args"][1], p["ctx"])
                 if q["kind"] == p["kind"]:
                     return
@@ -2255,10 +2256,21 @@ def _dispatch(st, s, p, ctx):
     if p["kind"] == "kindof":
         # (a variable whose kind was tested, of a type then not known:
         # infer.ray's _kind_narrow) where it holds, a node of that kind
-        if s["kind"] == "tcon" and name == "fam":
+        f = s
+        if s["kind"] == "tcon" and name == "None":
+            return  # (None: the test never holds, so it tells nothing)
+        if s["kind"] == "tcon" and name == "opt":
+            # (a node or None: where its kind is a node's, it isn't None;
+            # the constraint goes on to what it is otherwise, when known)
+            inner = resolve(s["args"][0])
+            if inner["kind"] == "tvar":
+                add_pred(st, pred("kindof", inner, args, pctx, p["op"]), pctx)
+                return
+            f = inner
+        if f["kind"] == "tcon" and f["name"] == "fam":
             kv = new_var(st, "type", _level_of(args[0]))
             kv["lit"] = p["op"]
-            unify(st, args[0], fam_type(fam_id(s), kv, pctx), pctx)
+            unify(st, args[0], fam_type(fam_id(f), kv, pctx), pctx)
         else:
             unify(st, args[0], s, pctx)
         return

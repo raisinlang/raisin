@@ -10,11 +10,12 @@ def node(kind, scope, mod, d, ret):
     """A context of kind `kind` ("fc"): the scope names are looked up in;
     the module; d, the binding of the def being checked (None at the top
     level); ret, what its returns must be (None outside a def); narrow,
-    what tests have told (name -> type; "#..." -> a fact); and, in a
+    facts and aliases, what tests and assignments have told (infer.ray's
+    _flow: name -> type; "#..." -> a fact; "@x" or "%x" -> a name); and, in a
     reactive definition, how its triggers read (reactive, coalesce: "",
     "hide" or "fallback" in x ?? y; exclusive: a relation's two exclusive
     triggers; self_full; unfired: the triggers that may not have fired),
     setitems (statements whose d[k] = v can't fail: infer.ray) and
     pred_depth (how deep predicate calls are followed)."""
-    return {"kind": kind, "scope": scope, "mod": mod, "def": d, "ret": ret, "narrow": {}, "reactive": False, "coalesce": "",
+    return {"kind": kind, "scope": scope, "mod": mod, "def": d, "ret": ret, "narrow": {}, "facts": {}, "aliases": {}, "reactive": False, "coalesce": "",
             "exclusive": [], "self_full": None, "unfired": {}, "setitems": {}, "pred_depth": 0}

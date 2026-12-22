@@ -128,6 +128,11 @@ def setup(server, plan):
     }
     server["changed"] = {}
 
+def _ready(m, id = None, value = None, error = None):
+    """An answer found, as after() gives them: (method, request id, value,
+    error); each but the method may be None."""
+    return (m, id, value, error)
+
 def _struct(fields):
     return "struct(" + ", ".join(["%s = %s" % (n, v) for n, v in fields]) + ")"
 
@@ -160,7 +165,7 @@ def request(server, m, fields):
             # the update failed, that names it, transaction.event.id)
             for v in _members(server["values"][resp]):
                 if type(v) == "dict" and same(v.get(g["keys"][m]), rid):
-                    g["ready"].append((m, rid, v, None))
+                    g["ready"].append(_ready(m, rid, v))
                     return rid
         why = errors[-1] if errors else "the program didn't take the request"
         code = "INVALID_ARGUMENT"
@@ -168,21 +173,23 @@ def request(server, m, fields):
             # (an update that fails gives a member to the relation of
             # errors of the variable that would have been None)
             e = _members(server["values"].get(x)) if x.endswith("_error") else []
-            if e and type(e[-1]) == "dict" and not errors:
-                f = e[-1].get("field")
+            last = e[-1] if e else None
+            if type(last) == "dict" and not errors:
+                f = last.get("field")
                 why = "%s would be None" % (x[:-len("_error")] + ("." + f if f ?? "" else ""))
                 if x == m + "_response_error":
                     code = "INTERNAL"  # (the answer, not the request)
         return (code, why)
     members = _members(server["values"][rel])
-    id = members[-1].get("id") if members and type(members[-1]) == "dict" else None
+    last = members[-1] if members else None
+    id = last.get("id") if type(last) == "dict" else None
     g["waiting"][repr((m, id))] = True
     resp = m + "_response"
     if resp in changed:
         vals = _members(server["values"][resp])
         if vals and not [v for v in vals if type(v) == "dict" and same(v.get(g["keys"][m]), id)]:
             # (an explicit key: the member this update added)
-            g["ready"].append((m, id, vals[-1], None))
+            g["ready"].append(_ready(m, id, vals[-1]))
             g["waiting"].pop(repr((m, id)))
     return id
 
@@ -229,7 +236,7 @@ def reply(server, m, id, fields, failure, call):
     if name not in g["reads"]:
         return
     given = {f: True for f, _ in fields}
-    context = [(k, source(v)) for k, v in call.items() if k != "id" and k not in given] if type(call) == "dict" else []
+    context = [(k, source(v)) for k, v in call.items() if type(k) == "string" and k != "id" and k not in given] if type(call) == "dict" else []
     given.update({k: True for k, _ in context})
     extra = [(m + "_call_id", repr(id))] + ([("id", repr(id))] if "id" not in given and id is not None else [])
     exchange(server, ["%s : %s" % (name, _struct(context + list(fields) + extra))])
@@ -249,13 +256,14 @@ def after(server):
                 key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
-                    g["ready"].append((m, key[1], v, None))
+                    g["ready"].append(_ready(m, key[1], v))
         if resp + "_error" in changed:
             for e in _members(server["values"][resp + "_error"]):
                 key = (m, _answered(server, m, e.get(resp + "_id")) if type(e) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
-                    g["ready"].append((m, key[1], None, ("INTERNAL", "%s.%s would be None" % (resp, e.get("field")) if e.get("field") ?? "" else "%s couldn't be computed" % resp)))
+                    field = e.get("field") if type(e) == "dict" else None
+                    g["ready"].append(_ready(m, key[1], error = ("INTERNAL", "%s.%s would be None" % (resp, field) if field ?? "" else "%s couldn't be computed" % resp)))
     calls = []
     for m in g["called"]:
         name = m + "_call"

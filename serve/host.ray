@@ -313,7 +313,10 @@ def entry(functions):
 
     def serve():
         req = json_decode(read_file(HOST + "request"))
-        value, body = functions[req["fn"]](state, *req["args"])
+        fn = req["fn"]
+        if type(fn) != "string":  # (the host's request names a function: a str)
+            fail("serve: the host's request names no function: %r" % (fn,))
+        value, body = functions[fn](state, *req["args"])
         write_file(HOST + "response", json_encode(value))
         write_file(HOST + "body", body)
 

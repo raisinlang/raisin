@@ -12,5 +12,6 @@ def node(kind, parent, level, mod):
     builtins'), at level, of module mod (None for the builtins'): vars,
     name -> binding; order, the names in the order they were declared;
     records, the variables that are mutable records (infer.ray,
-    _records)."""
-    return {"kind": kind, "parent": parent, "level": level, "mod": mod, "vars": {}, "order": [], "records": {}}
+    _records); superseded, the positions of reactive definitions that a
+    later one of the same name replaces (--globalreassign)."""
+    return {"kind": kind, "parent": parent, "level": level, "mod": mod, "vars": {}, "order": [], "records": {}, "superseded": {}}
