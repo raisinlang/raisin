@@ -447,7 +447,8 @@ compiler as compiler.wasm. Differences from the terminal REPL:
 - Stop terminates the worker (a long computation) and restores the session
   without that input; Stop during a restore drops the saved session. A
   change of dialect (--globalreassign with --globalredefine, one toggle;
-  --recursion) starts over.
+  --starlarkcompat) starts over. Then too, as after .reset, the inputs on
+  the screen can't be edited any more.
 
 Locally: `node web/build.mjs` (into out/site; builds the compiler if
 needed), then `python3 -m http.server -d out/site`.
