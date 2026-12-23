@@ -1,4 +1,4 @@
 # option:starlarkcompat
 # cast(x, t) without contagious None: a None is not of type t, and fails
 # like any other value that isn't (tests/extensions/cast_err.ray).
-print(cast([1], list), cast(2, float), cast(struct(a = 1), struct))
+print(cast(unrepr("[1]"), list), cast(unrepr("2"), float), cast(unrepr("struct(a = 1)"), struct))

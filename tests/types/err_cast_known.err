@@ -1,0 +1,58 @@
+tests/types/err_cast_known.ray:7:17: error: this cast can't succeed: the value's type is int or float, which is never a str
+    7 |     return cast(x, str), cast(x, float), y
+      |                 ^
+tests/types/err_cast_known.ray:7:31: error: a cast only narrows a type, and float says less than int or float: convert the value with float(x)
+    7 |     return cast(x, str), cast(x, float), y
+      |                               ^
+tests/types/err_cast_known.ray:11:14: error: this cast isn't needed: the value is known to be a str already (its type is str)
+   11 |     s = cast(x, str)
+      |              ^
+tests/types/err_cast_known.ray:16:18: error: this cast isn't needed: the value is known to be an int already (its type is int)
+   16 |     return cast(d["a"], int)
+      |                  ^
+tests/types/err_cast_known.ray:20:21: error: this cast isn't needed: the value is known to be a str already (its type is str)
+   20 |         return cast(x, str)
+      |                     ^
+tests/types/err_cast_known.ray:24:10: error: this cast can't succeed: the value's type is int, which is never a str
+   24 | a = cast(3, str)
+      |          ^
+tests/types/err_cast_known.ray:25:10: error: this cast can't succeed: the value's type is (x: _) -> int, which is never a struct
+   25 | b = cast(len, struct)
+      |          ^
+tests/types/err_cast_known.ray:26:10: error: this cast can't succeed: the value's type is range, which is never a list
+   26 | c = cast(range(3), list)
+      |          ^
+tests/types/err_cast_known.ray:27:10: error: this cast can't succeed: the value's type is bool, which is never an int
+   27 | d = cast(True, int)
+      |          ^
+tests/types/err_cast_known.ray:28:18: error: this cast can't succeed: the value's type is int | None, which is never a str
+   28 | e = cast({"a": 1}.get("a"), str)
+      |                  ^
+tests/types/err_cast_known.ray:31:10: error: this cast isn't needed: the value is known to be a str already (its type is str)
+   31 | f = cast("s", str)
+      |          ^
+tests/types/err_cast_known.ray:32:10: error: this cast isn't needed: the value is known to be a list already (its type is list[Data])
+   32 | g = cast([unrepr("1")], list)
+      |          ^
+tests/types/err_cast_known.ray:33:10: error: this cast isn't needed: the value is known to be a tuple already (its type is tuple[int, int])
+   33 | h = cast((1, 2), tuple)
+      |          ^
+tests/types/err_cast_known.ray:34:10: error: this cast isn't needed: the value is known to be a dict already (its type is dict[str, int])
+   34 | i = cast({"k": 1}, dict)
+      |          ^
+tests/types/err_cast_known.ray:35:10: error: this cast isn't needed: the value is known to be a struct already (its type is struct[a: int])
+   35 | j = cast(struct(a = 1), struct)
+      |          ^
+tests/types/err_cast_known.ray:36:10: error: this cast isn't needed: the value is known to be an int already (its type is int)
+   36 | k = cast(1, int)
+      |          ^
+tests/types/err_cast_known.ray:39:18: error: this cast does nothing: the value's type is int | None, and a cast keeps a None: replace the None (x ?? default), or test for it (x is not None)
+   39 | l = cast({"a": 1}.get("a"), int)
+      |                  ^
+tests/types/err_cast_known.ray:40:10: error: this cast does nothing: the value's type is None, and a cast keeps a None: replace the None (x ?? default), or test for it (x is not None)
+   40 | m = cast(None, str)
+      |          ^
+tests/types/err_cast_known.ray:43:10: error: a cast only narrows a type, and float says less than int: convert the value with float(x)
+   43 | n = cast(3, float)
+      |          ^
+19 type errors in tests/types/err_cast_known.ray
