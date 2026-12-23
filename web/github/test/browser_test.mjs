@@ -20,6 +20,8 @@ hub.addRepo(repo, ["ann"], {
   "lib/util.ray": "load(\"deep/more.ray\", \"two\")\ndef twice(x):\n    return x * two\n",
   "lib/deep/more.ray": "two = 2\n",
   "repl/merged.ray": "# My program.\n\nload(\"../lib/util.ray\", \"twice\")\n\n\ndef f(x):\n    # doubles\n    return twice(x)\n\nprint(f(21))\n",
+  ...Object.fromEntries(["lib/prelude.ray", "lib/builtins.ray", "lib/runtime.ray", "lib/math.ray", "README.md", "SPECIFICATION.md", "examples/spa/index.html", "examples/spa/pick_time.html", "examples/spa/spa.ray", "examples/spa/header.html"]
+    .map((p) => [p, readFileSync(new URL(`../../../${p}`, import.meta.url), "utf8")])),
   "repl/bad.ray": "x = 1\ny = nope\n",
   "repl/redef.ray": "x = 1\nx = 2\nprint(x)\n",
 });
@@ -215,7 +217,127 @@ async function testLink() {
   step("links opened without signing in");
 }
 
-await Promise.all([testAnn(), testBob(), testLink()]);
+// ---- control-click: definitions, links; what is changed there
+
+// Control-click the text `find` in an element: on the middle of it (the
+// last such text, of an element's lines).
+async function follow(page, selector, find) {
+  const at = await page.evaluate(([selector, find]) => {
+    const e = document.querySelector(selector);
+    if (e.matches("input, textarea")) {
+      // (its lines don't wrap, and its font is monospace)
+      const i = e.value.lastIndexOf(find) + find.length / 2, before = e.value.slice(0, i).split("\n");
+      const s = getComputedStyle(e), r = e.getBoundingClientRect(), c = document.createElement("canvas").getContext("2d");
+      c.font = s.font;
+      const lh = e.matches("textarea") ? parseFloat(s.lineHeight) : r.height;
+      if (e.id === "viewer-text") e.scrollTop = (before.length - 5) * lh;
+      return [r.left + parseFloat(s.paddingLeft) + c.measureText(before.at(-1)).width, r.top + parseFloat(s.paddingTop) + (before.length - 0.5) * lh - e.scrollTop];
+    }
+    const walk = document.createTreeWalker(e, NodeFilter.SHOW_TEXT);
+    let found = null;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) if (t.data.includes(find)) found = t;
+    const r = document.createRange(), i = found.data.lastIndexOf(find);
+    r.setStart(found, i);
+    r.setEnd(found, i + find.length);
+    const b = r.getBoundingClientRect();
+    return [b.left + b.width / 2, b.top + b.height / 2];
+  }, [selector, find]);
+  await page.keyboard.down("Control");
+  await page.mouse.click(...at);
+  await page.keyboard.up("Control");
+}
+// Wait until the file at path is shown, with the line that has the cursor
+// (and is in view) matching.
+const shows = (page, path, line) => page.waitForFunction(([path, line]) => {
+  const a = document.getElementById("viewer-text");
+  // (a path just typed isn't the file's shown yet: then the text has the focus)
+  if (document.getElementById("viewer").hidden || document.activeElement !== a || document.getElementById("viewer-path").value !== path) return false;
+  const n = a.value.slice(0, a.selectionStart).split("\n").length, y = (n - 1) * 20 - a.scrollTop;
+  return new RegExp(line).test(a.value.split("\n")[n - 1]) && y >= -6 && y < a.clientHeight;
+}, [path, line]);
+
+async function testFollow() {
+  const cat = await visitor(); // (signed out)
+  await enter(cat, "def add(a, b):", "    return a + b", "", "xs = zip([1], [add(1, 2)])", "print(xs, len(xs))");
+  await follow(cat, "#out", "zip");
+  await shows(cat, "lib/prelude.ray", "^def zip\\(");
+  await shot(cat, "prelude");
+  assert.equal(await cat.evaluate(() => getSelection().toString() || document.getElementById("viewer-text").value.slice(...["selectionStart", "selectionEnd"].map((k) => document.getElementById("viewer-text")[k]))), "zip");
+  await follow(cat, "#out", "len");
+  await shows(cat, "lib/runtime.ray", '"rt_len"');
+  await cat.click("text=←");
+  await cat.waitForFunction(() => document.getElementById("viewer-path").value === "lib/prelude.ray");
+  await cat.press("#viewer-text", "Escape");
+  assert.equal(await cat.isVisible("#viewer"), false);
+  // one of the session's
+  await follow(cat, "#out", "add(1");
+  await cat.waitForFunction(() => getSelection().toString() === "add");
+  await cat.fill("#input", "math.sqrt(xs)");
+  await follow(cat, "#input", "sqrt");
+  await shows(cat, "lib/math.ray", "_mod_math__sqrt");
+  await cat.fill("#input", "");
+  assert.equal(await cat.isVisible(".editor"), false); // (a click with control opens no input)
+  // in the file itself, and links
+  await follow(cat, "#viewer-text", "_mt_unary(");
+  await shows(cat, "lib/math.ray", "def _mt_unary");
+  await cat.fill("#viewer-path", "README.md");
+  await cat.press("#viewer-path", "Enter");
+  await shows(cat, "README.md", "");
+  await follow(cat, "#viewer-text", "](SPECIFICATION.md");
+  await shows(cat, "SPECIFICATION.md", "");
+  await cat.fill("#viewer-path", "examples/spa/index.html");
+  await cat.press("#viewer-path", "Enter");
+  await shows(cat, "examples/spa/index.html", "");
+  await follow(cat, "#viewer-text", "/pick_time");
+  await shows(cat, "examples/spa/pick_time.html", "");
+  step("control-click, in the session and in files");
+
+  // changed while signed out, then in a pull request
+  await cat.fill("#viewer-path", "lib/prelude.ray");
+  await cat.press("#viewer-path", "Enter");
+  await shows(cat, "lib/prelude.ray", "");
+  const prelude = hub.text(repo, "main", "lib/prelude.ray");
+  await cat.evaluate(() => document.getElementById("viewer-text").setSelectionRange(0, 0));
+  await cat.focus("#viewer-text");
+  await cat.keyboard.type("# mine");
+  assert.match(await cat.textContent("#viewer-status"), /sign in/);
+  assert.match(await cat.textContent("#github-status"), /lib\/prelude\.ray changed/);
+  hub.users.set("T-cat", "cat");
+  await signIn(cat, "T-cat");
+  await ready(cat);
+  await saved(cat);
+  const [p] = hub.pulls.filter((p) => p.user === "cat");
+  const there = (path) => hub.text("cat/raisin", p.head.ref, path);
+  assert.equal(there("lib/prelude.ray"), "# mine" + prelude);
+  assert.match(mine("cat", cat), /def add/);
+  assert.equal(hub.text(repo, "main", "lib/prelude.ray"), prelude);
+  await cat.reload();
+  await ready(cat);
+  await follow(cat, "#out", "zip");
+  await shows(cat, "lib/prelude.ray", "^def zip\\(");
+  assert.match(await cat.inputValue("#viewer-text"), /^# mine/);
+  assert.match(await cat.textContent("#viewer-status"), /in pull request #/);
+  await shot(cat, "prelude-changed");
+  await cat.click("text=revert");
+  await save(cat);
+  assert.equal(there("lib/prelude.ray"), prelude);
+  assert.equal(hub.pulls.filter((p) => p.user === "cat").length, 1);
+  step("a file changed, in the pull request");
+
+  // the session reads what is changed
+  const dan = await visitor();
+  await dan.goto(`${home}?file=merged`);
+  await ready(dan);
+  await follow(dan, "#out", "twice(x)");
+  await shows(dan, "lib/util.ray", "def twice");
+  await dan.fill("#viewer-text", 'load("deep/more.ray", "two")\ndef twice(x):\n    return x * two + 100\n');
+  await enter(dan, "twice(1)");
+  assert.match(await screen(dan), /\n102\n$/);
+  await shot(dan, "session-reads-it");
+  step("... and read by the session");
+}
+
+await Promise.all([testAnn(), testBob(), testLink(), testFollow()]);
 await browser.close();
 server.close();
 hub.stop();

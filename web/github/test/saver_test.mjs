@@ -67,7 +67,7 @@ hub.missing.clear();
   s.paused = true;
   assert.equal(await change(s, "x\n"), false);
   s.paused = false;
-  assert.equal(await change(s, ""), false);
+  assert.equal(await change(s, ""), true); // (nothing to save)
   s.state.origin = "theirs\n";
   assert.equal(await change(s, "theirs\n"), true);
   assert.equal(hub.requests.length, n);
@@ -101,6 +101,61 @@ for (const lost of ["/git/refs", "/contents/", "/pulls"]) {
   assert.equal(on(s), "z\n");
   assert.ok(s.state.pull.number > before);
   assert.equal(hub.pulls.length, before + 1, lost);
+}
+
+// the repository's own files changed: in the same pull request, each at its
+// own path; alone, if the session is empty
+{
+  hub.put(repo, "main", "lib/a.ray", "a = 1\n", "a");
+  hub.put(repo, "main", "lib/b.ray", "b = 1\n", "b");
+  const api = new Api("T-bob", base);
+  const { sha } = await api.read(repo, "main", "lib/a.ray");
+  const { sha: shaB } = await api.read(repo, "main", "lib/b.ray");
+  assert.ok((await api.paths(repo, "main")).includes("lib/a.ray"));
+  const s = make("bob", "files");
+  s.paused = true; // (nor does the session have to run)
+  const a = s.state.files["lib/a.ray"] = { text: "a = 2\n", saved: "a = 1\n", sha, base: sha };
+  assert.equal(await s.save(), true);
+  const { branch } = s.state.work;
+  const p = hub.pulls.at(-1);
+  assert.equal(p.title, "Edit lib/a.ray in the web REPL");
+  assert.equal(hub.text("bob/raisin", branch, "lib/a.ray"), "a = 2\n");
+  assert.equal(hub.text("bob/raisin", branch, "repl/files.ray"), null);
+  assert.equal(hub.text(repo, "main", "lib/a.ray"), "a = 1\n");
+  s.paused = false;
+  s.state.files["lib/b.ray"] = { text: "b = 2\n", saved: "b = 1\n", sha: shaB, base: shaB };
+  assert.equal(await change(s, "x = 1\n"), true);
+  assert.equal(hub.pulls.at(-1), p);
+  assert.equal(on(s), "x = 1\n");
+  assert.equal(hub.text("bob/raisin", branch, "lib/b.ray"), "b = 2\n");
+
+  // changed there meanwhile: only that file's
+  hub.put("bob/raisin", branch, "lib/a.ray", "theirs\n", "someone");
+  a.text = "a = 3\n";
+  assert.equal(await s.save(), false);
+  assert.equal(s.error.path, "lib/a.ray");
+  assert.match(s.error.message, /^lib\/a\.ray changed/);
+  assert.equal(await s.overwrite(), true);
+  assert.equal(hub.text("bob/raisin", branch, "lib/a.ray"), "a = 3\n");
+
+  // closed: all of it goes in a new one
+  hub.close(p.number);
+  a.text = "a = 4\n";
+  assert.equal(await s.save(), false);
+  s.renew("files2");
+  assert.equal(await s.save(), true);
+  assert.notEqual(s.state.pull.number, p.number);
+  for (const [path, text] of [["lib/a.ray", "a = 4\n"], ["lib/b.ray", "b = 2\n"], ["repl/files2.ray", "x = 1\n"]]) assert.equal(hub.text("bob/raisin", s.state.work.branch, path), text);
+
+  // merged: the real files are changed; only what is changed after goes on
+  hub.close(s.state.pull.number, true);
+  assert.equal(hub.text(repo, "main", "lib/a.ray"), "a = 4\n");
+  a.text = "a = 5\n";
+  assert.equal(await s.save(), false);
+  s.renew("files3");
+  assert.deepEqual(Object.keys(s.state.files), ["lib/a.ray"]);
+  assert.equal(await s.save(), true);
+  assert.equal(hub.text("bob/raisin", s.state.work.branch, "lib/a.ray"), "a = 5\n");
 }
 
 // GitHub away: tried again

@@ -455,6 +455,11 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   pull request, repl/<a random name>.ray: committed there as it changes, and
   opened again by running it (Session.start). web/github/, with
   its own README.md; web/repl.js and web/repl_worker.js call it.
+- Control-click on a name shows its definition, a builtin's in lib/ as it is
+  on GitHub, in a pane where it can be changed: that goes in the same pull
+  request (web/github/definitions.js, viewer.js). definitions.js finds
+  builtins by how lib/ writes them (`add_func(m, "rt_len"`, `method("append"`,
+  `def _m_split`, `_mod_math__sqrt`): keep it in step.
 
 Locally: `node web/build.mjs` (into out/site; builds the compiler if
 needed), then `python3 -m http.server -d out/site`.
