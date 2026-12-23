@@ -133,6 +133,47 @@ checker what a value is when it can't know, as a cast does in Java.
   Tests: tests/extensions/cast.ray, cast_starlarkcompat.ray, cast_err.ray,
   tests/cast_test.ray (starlark-go), tests/types/cast.ray, err_cast.ray.
 
+## Functions called as methods
+
+`x.f(y)` is `f(x, y)` where f is a function that the module defines at
+top level with exactly two parameters:
+
+    def f(x, y):
+        return x, y
+
+    print("foo".f("bar"))     # ("foo", "bar")
+
+- The name alone decides, at compile time: f wins over a method or a
+  field of x called f, whatever x turns out to be, and whatever the
+  arguments are (`x.f(1, 2)` is a call of f with three). In f's own body
+  too, so `def append(l, x): l.append(x)` calls itself ("function append
+  called recursively"): give such a wrapper another name.
+- Two parameters that can be given by position, with defaults or not; no
+  `*args`, `**kwargs` or keyword-only ones. Not a component (it is no
+  function at run time), a loaded function, a nested def or a variable
+  holding a function.
+- `.f` isn't a use of the name f, so a local variable f doesn't hide the
+  function (`area = shape.area(2)` in a def). In a field template
+  (`*f: x.f(y)`), `.f` is the field that f stands for.
+- Only calls: `x.f` without one, and `getattr(x, "f")`, are x's own.
+  `math.f(y)`, `time.f(y)` and `proto.f(y)` are the library's, unless
+  the module binds that name.
+- With `--globalredefine`, code at the top level calls the def before it,
+  and functions the last one.
+- A None receiver is an argument like any other: f is called with it.
+- Off with `--starlarkcompat`.
+- How: compiler/ext/method.ray rewrites the calls in each module's syntax
+  tree as soon as it is parsed (`discover` in codegen.ray), so everything
+  after it, reactive definitions included, sees an ordinary call. The
+  type checker (`check_module` in typecheck/infer.ray) and the
+  partitioner run the same pass, so types and errors are those of
+  `f(x, y)`. Where a local variable may have the function's name, the
+  rewritten call names it `%module.f` (`MODULE_NAME` in resolve.ray).
+- Not covered: the REPL's tab completion after `x.` doesn't list such
+  functions.
+- Tests: tests/extensions/method_*.ray, tests/types/method_calls.ray and
+  err_method_calls.ray, tests/repl/session.in.
+
 ## Expression statements with no effect
 
 starlark-go accepts an expression statement whatever it is; here one must

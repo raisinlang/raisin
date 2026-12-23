@@ -46,8 +46,9 @@
 # (`time : t; x : ...`, bin/raisinserve's) goes to the global copy, and
 # the event to its shard.
 
+load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/parser.ray", "parse_file")
-load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names")
+load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name")
 
 # names that aren't reactive variables wherever a program reads them
 UNIVERSE = {n: True for n in [
@@ -87,7 +88,7 @@ def _names(x, out):
             free_names(x, {}, found)
             for n in found:
                 if n["kind"] == "name":  # (each is)
-                    out[n["id"]] = True
+                    out[plain_name(n["id"])] = True
             return
         if type(x.get("kind")) == "NoneType" and "id" in x and "pos" in x and type(x["id"]) == "string":
             out[x["id"]] = True  # (a trigger: `on t`)
@@ -109,6 +110,7 @@ def _is_block(v):
 def plan(src, path):
     """The partitions of the program src: (lines of the plan, as above)."""
     stmts = parse_file(src, path)
+    method_calls(stmts)  # x.f(y): f(x, y), as the compiler has it
     reactive = {}
     for s in stmts:
         if s["kind"] == "reactive":

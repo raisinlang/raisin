@@ -1,0 +1,237 @@
+# ext/method.ray — a function called as a method (EXTENSIONS.md,
+# "Functions called as methods").
+#
+#   def f(x, y):
+#       return x, y
+#
+#   "foo".f("bar")        # f("foo", "bar")
+#
+# An AST pass on each module, right after parsing it (and in the type
+# checker, before its inference): a call `x.f(...)`, where f is a function
+# that the module defines at top level with exactly two parameters, is
+# rewritten in place to `f(x, ...)`, an ordinary call from then on. The
+# name alone decides, whatever x is: the function wins over a method or a
+# field of x. Not with --starlarkcompat, where a program means what it does
+# in starlark-go.
+
+load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../resolve.ray", "MODULE_NAME", "start_of", "target_names")
+
+# the library modules: `math.pow(x, y)` is no method call
+LIBRARIES = ("math", "proto", "time")
+
+def method_calls(stmts):
+    """Rewrite the method-style calls of module stmts, in place."""
+    bound = {}
+    _top_names(stmts, bound)
+    # What `.name(...)` calls in a function: the last top-level binding of
+    # name, if that is a def of two parameters. So too in top-level code,
+    # but after an earlier binding (--globalredefine) it calls that one.
+    last = {}
+    some = {}
+    _definitions(stmts, last, some)
+    if some:
+        cx = {"now": dict(last), "last": last, "libs": {n: True for n in LIBRARIES if n not in bound}}
+        _top(stmts, cx)
+
+def _two_params(d):
+    """Does def d take exactly two parameters, both of which may be given
+    by position? (Not a component, which isn't a function at run time.)"""
+    if d["kind"] != "def":
+        fail("method: not a def: " + d["kind"])
+    if len(d["params"]) != 2 or len([p for p in d["params"] if p["star"] != ""]) > 0:
+        return False
+    body = d["body"]
+    return not (len(body) > 0 and body[-1].get("block_return", False))
+
+def _top_names(stmts, out):
+    """out[name] = True for the names that top-level statements bind."""
+    for s in stmts:
+        for n in _bound_by(s):
+            out[n] = True
+        for part in _blocks(s):
+            _top_names(part, out)
+
+def _bound_by(s):
+    """The names that statement s itself binds (not those of its blocks)."""
+    k = s["kind"]
+    names = []
+    if k == "assign":
+        target_names(s["lhs"], names)
+    elif k == "for":
+        target_names(s["target"], names)
+    elif k == "def" or k == "reactive":
+        names.append(s["name"])
+    elif k == "load":
+        names.extend([local for local, _ in s["names"]])
+    return names
+
+def _blocks(s):
+    """The blocks of statement s that run in its own scope."""
+    k = s["kind"]
+    if k == "if":
+        return [s["body"], s["else_"]]
+    if k == "for" or k == "while":
+        return [s["body"]]
+    return []
+
+def _definitions(stmts, last, some):
+    """last[name]: is the last binding of name in stmts a def of two
+    parameters? some[name] = True: one of them is."""
+    for s in stmts:
+        for n in _bound_by(s):
+            last[n] = s["kind"] == "def" and _two_params(s)
+            if last[n]:
+                some[n] = True
+        for part in _blocks(s):
+            _definitions(part, last, some)
+
+def _top(stmts, cx):
+    """Rewrite top-level statements, in order (cx["now"]: what each name
+    is at this one)."""
+    for s in stmts:
+        _parts(s, cx, {})
+        for n in _bound_by(s):
+            cx["now"][n] = s["kind"] == "def" and _two_params(s)
+        for part in _blocks(s):
+            _top(part, cx)
+
+def _stmts(stmts, cx, shadow):
+    """Rewrite the statements of a function."""
+    for s in stmts:
+        _parts(s, cx, shadow)
+        for part in _blocks(s):
+            _stmts(part, cx, shadow)
+
+def _parts(s, cx, shadow):
+    """Rewrite the calls in statement s, but for its blocks. shadow: the
+    names bound around it other than at top level (perhaps some that
+    aren't in scope just here, which does no harm: see _rewrite)."""
+    k = s["kind"]
+    if k == "def":
+        inner = _function(s["params"], cx, shadow)
+        _top_names(s["body"], inner)
+        _stmts(s["body"], _in_function(cx), inner)
+    elif k == "assign":
+        _walk(s["lhs"], cx, shadow)
+        _walk(s["rhs"], cx, shadow)
+    elif k == "expr":
+        _walk(s["x"], cx, shadow)
+    elif k == "return":
+        _walk(s["value"], cx, shadow)
+    elif k == "if" or k == "while":
+        _walk(s["test"], cx, shadow)
+    elif k == "for":
+        _walk(s["target"], cx, shadow)
+        _walk(s["iter"], cx, shadow)
+    elif k == "reactive":
+        _walk(s["value"], cx, shadow)
+        # (the condition reads the block's fields too, but no field is
+        # named as a function is: resolve_fields)
+        _walk(s.get("cond"), cx, shadow)
+
+def _function(params, cx, shadow):
+    """Rewrite the defaults of a def or lambda; the names shadowed in it."""
+    inner = dict(shadow)
+    for p in params:
+        _walk(p["default"], cx, shadow)
+        n = p["name"]
+        if type(n) != "NoneType":
+            inner[n] = True
+    return inner
+
+def _in_function(cx):
+    """cx for code in a function: it runs later."""
+    return {"now": cx["last"], "last": cx["last"], "libs": cx["libs"]}
+
+def _walk(e, cx, shadow):
+    """Rewrite the calls in expression e (None: a part left out)."""
+    if type(e) == "NoneType":
+        return
+    k = e["kind"]
+    if k == "list" or k == "tuple":
+        for x in e["elems"]:
+            _walk(x, cx, shadow)
+    elif k == "dict":
+        for key, val in e["entries"]:
+            _walk(key, cx, shadow)
+            _walk(val, cx, shadow)
+    elif k == "binop":
+        _walk(e["x"], cx, shadow)
+        _walk(e["y"], cx, shadow)
+    elif k == "unop" or k == "dot":
+        _walk(e["x"], cx, shadow)
+    elif k == "cond":
+        for part in [e["test"], e["then"], e["else_"]]:
+            _walk(part, cx, shadow)
+    elif k == "index":
+        _walk(e["x"], cx, shadow)
+        _walk(e["i"], cx, shadow)
+    elif k == "slice":
+        for part in [e["x"], e["lo"], e["hi"], e["step"]]:
+            _walk(part, cx, shadow)
+    elif k == "lambda":
+        _walk(e["body"], _in_function(cx), _function(e["params"], cx, shadow))
+    elif k == "comp":
+        inner = dict(shadow)
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                names = []
+                target_names(c["target"], names)
+                for n in names:
+                    inner[n] = True
+        for c in e["clauses"]:
+            if c["kind"] == "for":
+                _walk(c["target"], cx, inner)
+                _walk(c["iter"], cx, inner)
+            else:
+                _walk(c["test"], cx, inner)
+        for x in (e["body"] if e["comp"] == "dict" else [e["body"]]):
+            _walk(x, cx, inner)
+    elif k == "call":
+        _walk(e["fn"], cx, shadow)
+        if e.get("block", False):
+            _walk_block(e, cx, shadow)
+        else:
+            for a in e["args"]:
+                _walk(a["value"], cx, shadow)
+        if e["fn"]["kind"] == "dot":
+            _rewrite(e, cx, shadow)
+
+def _walk_block(e, cx, shadow):
+    """The fields of struct block e: their names are names in it, if it is
+    a component's."""
+    if e["kind"] != "call":
+        fail("method: a struct block that isn't a call: " + e["kind"])
+    inner = dict(shadow)
+    for a in e["args"]:
+        n = a["name"]
+        if type(n) != "NoneType":
+            inner[n] = True
+    for a in e["args"]:
+        template = a.get("template")
+        if type(template) == "NoneType":
+            _walk(a["value"], cx, inner)
+        else:
+            # `*f: x.f(y)`: f stands for a field's name, in .f too
+            now = dict(cx["now"])
+            now[template["var"]] = False
+            _walk(a["value"], {"now": now, "last": cx["last"], "libs": cx["libs"]}, inner)
+
+def _rewrite(e, cx, shadow):
+    """Call e, `x.f(...)`: `f(x, ...)`, if f is such a function. Where a
+    local variable may have that name (`area = shape.area(2)` in a
+    function), the module's is written MODULE_NAME + f."""
+    if e["kind"] != "call":
+        fail("method: not a call: " + e["kind"])
+    fn = e["fn"]
+    if fn["kind"] != "dot":
+        fail("method: not a method call: " + fn["kind"])
+    name = fn["name"]
+    recv = fn["x"]
+    if not cx["now"].get(name, False):
+        return
+    if recv["kind"] == "name" and recv["id"] in cx["libs"] and recv["id"] not in shadow:
+        return
+    e["fn"] = {"kind": "name", "id": MODULE_NAME + name if name in shadow else name, "pos": fn["pos"]}
+    e["args"] = [{"name": None, "star": "", "value": recv, "pos": start_of(recv)}] + e["args"]

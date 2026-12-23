@@ -30,7 +30,8 @@
 
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
-load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "read_fields", "resolve_fields")
+load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
 load("contexts.ray", context = "node")
 load("envs.ray", env = "node")
@@ -255,6 +256,9 @@ def check_module(st, path, from_ctx = None):
         # written, before components are expanded (an argument substituted
         # into a component's body isn't parenthesized there)
         report(st, {"file": path, "pos": at, "role": ""}, msg)
+    if st["contagious"]:
+        # x.f(y), f a function of the module: f(x, y), as the compiler has it
+        method_calls(stmts)
     # components (compiler/ext/component.ray): instances expanded
     stmts, errors = expand_components(stmts, _form_fields(st) if type(from_ctx) == "NoneType" else {})
     for at, msg in errors:
@@ -1283,13 +1287,20 @@ def _def_type(st, fc, b, pos):
 # ---------------------------------------------------------------- names
 
 def _find(scope, name):
+    own = module_name(name)
     for _ in range(1 << 30):
         if type(scope) == "NoneType":
             return None
-        b = scope["vars"].get(name)
-        if type(b) != "NoneType":
-            return b
-        scope = scope["parent"]
+        up = scope["parent"]
+        if type(own) == "NoneType":
+            b = scope["vars"].get(name)
+            if type(b) != "NoneType":
+                return b
+        elif type(up) != "NoneType" and type(up["parent"]) == "NoneType":
+            # (MODULE_NAME + name: the module's, whose scope's parent is
+            # the builtins', whatever local variable has the name)
+            return scope["vars"].get(own)
+        scope = up
     return None
 
 def _all_names(scope):
@@ -2382,7 +2393,7 @@ def _record_call(st, fc, e):
         return
     params = _node_params(b["node"])
     positional = [p for p in params if p[1] == "" and not p[3]]
-    name = f["id"]
+    name = plain_name(f["id"])
     given = {}
     out = []
     i = 0
@@ -4581,7 +4592,7 @@ def _infer_lambda(st, fc, e):
 
 def _callee_name(f):
     if f["kind"] == "name":
-        return f["id"] + "()"
+        return plain_name(f["id"]) + "()"
     if f["kind"] == "dot":
         return "." + f["name"] + "()"
     return "this"

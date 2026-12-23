@@ -30,7 +30,7 @@
 # may be called with anything; and a top-level variable that holds such a
 # function (`bump = make_counter()`) is one too.
 
-load("../compiler/resolve.ray", "target_names")
+load("../compiler/resolve.ray", "module_name", "plain_name", "target_names")
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("frames.ray", "new_frame", "witness")
 load("types.ray", "con_args", "resolve")
@@ -354,6 +354,8 @@ def _function_value(cx, fr, f, pos, what):
 
 def _resolve(cx, fr, name):
     """("param", frame) | ("local", frame) | ("def", frame) | ("module", None)."""
+    if type(module_name(name)) != "NoneType":
+        return ("module", None)
     for f in _within(fr):
         if f["sort"] in ("reactive", "module"):
             return ("module", None)
@@ -406,6 +408,7 @@ def _name(cx, fr, e, cenv):
     if name in cenv:
         return cenv[name]
     kind, f = _resolve(cx, fr, name)
+    name = plain_name(name)
     if kind == "module":
         f = _module_function(cx, name)
     if type(f) != "NoneType":
@@ -581,6 +584,7 @@ def _call(cx, fr, e, cenv):
     if fn["kind"] == "name" and fn["id"] not in cenv:
         name = fn["id"]
         kind, f = _resolve(cx, fr, name)
+        name = plain_name(name)
         callee = None
         if kind == "def":
             callee = f

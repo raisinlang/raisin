@@ -1,0 +1,30 @@
+# option:changes
+# method-style calls in reactive definitions, blocks and components
+def scaled(p, k):
+    return p.w * k
+
+def plus(a, b):
+    return a + b
+
+def label(s, t):
+    return "%s=%s" % (t, s)
+
+size: 3
+box:
+    w: size.plus(1)
+    scaled: "field"
+twice: box.scaled(2)
+text: twice.label("twice")
+count: (count ?? 0).plus(size)
+
+def pane(value, plus):
+    return:
+        label: value.label("v")
+        w: value.plus(plus)
+        area: w.plus(1)
+
+p: pane(size, 100)
+
+an order:
+    qty: item.qty.plus(1)
+    label: item.name.label("item")

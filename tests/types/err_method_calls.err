@@ -1,0 +1,22 @@
+tests/types/err_method_calls.ray:8:5: error: argument 'p' of scale(): expected struct[w: _, ...], got struct[h: int]: no field 'w'
+    8 | a = struct(h = 2).scale(3)
+      |     ^
+tests/types/err_method_calls.ray:3:13: note: field 'w' comes from here (.w is used here)
+    3 |     return p.w * k
+      |             ^
+tests/types/err_method_calls.ray:9:24: error: replace() takes at most 2 positional arguments, but 3 are given
+    9 | b = "abc".replace("a", "b")
+      |                        ^
+tests/types/err_method_calls.ray:5:5: note: replace() is defined here
+    5 | def replace(s, t):
+      |     ^
+tests/types/err_method_calls.ray:10:19: error: argument 't' of replace(): expected str, got int
+   10 | c = "abc".replace(1)
+      |                   ^
+tests/types/err_method_calls.ray:6:14: note: str is expected because of this (operand of +)
+    6 |     return s + t
+      |              ^
+tests/types/err_method_calls.ray:11:10: error: str has no method 'scales'
+   11 | d = "abc".scales(1)
+      |          ^
+4 type errors in tests/types/err_method_calls.ray

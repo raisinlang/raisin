@@ -1,0 +1,13 @@
+# Types inferred from method_calls.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in method_calls.ray_t instead.
+
+def pair[T, U](x: T, y: U) -> tuple[T, U]
+def scale[T: Mul[U, V], U, V, **R](p: struct[w: T, **R], k: U) -> V
+def append[T](l: list[T], x: T) -> list[T]
+def bigger[T: Mul[U, V], U, V, **R](p: struct[w: T, **R], scale: U) -> V:
+    n: V
+p: tuple[str, int]
+q: int
+r: list[int]
+b: int
+own: str

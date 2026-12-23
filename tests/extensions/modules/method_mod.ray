@@ -1,0 +1,9 @@
+# (loaded by method_basic.ray)
+def twice(s, sep):
+    return s + sep + s
+
+def own(s):
+    return s.twice("-")
+
+def tag(s, t):
+    return "<%s>%s" % (t, s)

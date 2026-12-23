@@ -1,0 +1,9 @@
+# status: 1
+# a wrong number of arguments: the function's error, not the method's
+def replace(s, t):
+    return s + t
+
+def run():
+    return "abc".replace("a", "b")
+
+print(run() ?? fail("no result", provenance(run())))

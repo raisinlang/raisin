@@ -1,0 +1,5 @@
+# error: function append called recursively
+# (the function wins, in its own body too)
+def append(l, x):
+    l.append(x)
+    return l

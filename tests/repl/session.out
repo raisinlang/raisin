@@ -181,3 +181,6 @@ l.pop()
 l.append(7)
 # <input 6>
 print(l)
+session cleared
+("foo", "bar")
+("foo", 3)
