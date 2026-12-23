@@ -39,6 +39,13 @@
 //	                   (without SERVICE: any service's); repeatable
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
+//	--rollback         with --journal=FILE, and no program: go back to the
+//	                   program's last release, which must be stopped, and end;
+//	                   --rollback=check only says what it would do, and
+//	                   --rollback=accept:LIST does it despite the problems of
+//	                   that list (EXTENSIONS.md, "Rolling back")
+//	--release          serve the program though it is the release that was
+//	                   rolled back
 //	--addr=none        serve no HTTP (gRPC only)
 //	--shards=N         host/run.mjs's: run the program partitioned by key,
 //	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions")
@@ -47,6 +54,7 @@
 package main
 
 import (
+	"encoding/json"
 	"fmt"
 	"io"
 	"net"
@@ -70,7 +78,9 @@ func main() {
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
 	shards := false
-	proxy := false // behind a reverse proxy: trust its X-Forwarded-* headers
+	rollback := ""   // --rollback[=...]: go back to the last release, and end
+	release := false // run the program given, though it was rolled back
+	proxy := false   // behind a reverse proxy: trust its X-Forwarded-* headers
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []any{}
@@ -112,6 +122,11 @@ func main() {
 		case strings.HasPrefix(a, "--journal="):
 			journal = strings.TrimPrefix(a, "--journal=")
 			run = append(run, a, "--savestate") // (a restart needn't replay it all)
+		case a == "--rollback", strings.HasPrefix(a, "--rollback="):
+			rollback = a
+		case a == "--release":
+			release = true
+			run = append(run, a)
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
@@ -122,14 +137,6 @@ func main() {
 			os.Exit(2)
 		}
 	}
-	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [compiler options] <program.ray>")
-		os.Exit(2)
-	}
-	program := args[0]
-	if templates == "" {
-		templates = filepath.Dir(program)
-	}
 	if root == "" {
 		exe, err := os.Executable()
 		if err != nil {
@@ -137,6 +144,36 @@ func main() {
 			os.Exit(2)
 		}
 		root = filepath.Dir(filepath.Dir(exe))
+	}
+	runMjs := filepath.Join(root, "host", "run.mjs")
+	if rollback != "" {
+		if journal == "" {
+			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs --journal=FILE")
+			os.Exit(2)
+		}
+		if shards {
+			fmt.Fprintln(os.Stderr, "raisinserve: --rollback doesn't work with --shards")
+			os.Exit(2)
+		}
+		cmd := exec.Command("node", runMjs, "--journal="+journal, rollback)
+		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+		if err := cmd.Run(); err != nil {
+			if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
+				os.Exit(e.ExitCode())
+			}
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+			os.Exit(1)
+		}
+		return
+	}
+	if len(args) != 1 {
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--release] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
+		os.Exit(2)
+	}
+	program := args[0]
+	if templates == "" {
+		templates = filepath.Dir(program)
 	}
 	// The program is type checked first (node host/typecheck.mjs, with
 	// the templates' forms and the descriptor set), and not served if it
@@ -194,6 +231,52 @@ func main() {
 		prog.stop()
 		sv.stop()
 		os.Exit(1)
+	}
+
+	// What a rollback needs is recorded beside the journal, for each release
+	// of the program (host/run.mjs's --releases; not with --shards yet).
+	// After one, this program may be the release that was rolled back: the
+	// one that was gone back to is served then, from the files recorded.
+	config := map[string]any{
+		"id":   fmt.Sprintf("%x", time.Now().UnixNano()),
+		"data": templates,
+		"run":  append([]any{"node", runMjs}, run...),
+	}
+	recording := journal != "" && !shards
+	if recording {
+		files := []any{}
+		if descriptorSet != "" {
+			files = append(files, descriptorSet)
+		}
+		config["releases"] = files
+	}
+	if recording && !release && rolledBack(journal) {
+		config["program"], config["templates"], config["journal"] = program, templates, journal
+		res, _, err := sv.call("release_args", config)
+		if err != nil {
+			die(err)
+		}
+		argv := []string{runMjs, "--which"}
+		for _, a := range append(run, listOf(res)...) {
+			argv = append(argv, fmt.Sprint(a))
+		}
+		cmd := exec.Command("node", argv...)
+		cmd.Stderr = os.Stderr
+		out, err := cmd.Output()
+		if err != nil {
+			die(fmt.Errorf("host/run.mjs --which: %v", err))
+		}
+		var site struct{ Program, Templates, Descriptor string }
+		if len(out) > 0 {
+			if err := json.Unmarshal(out, &site); err != nil {
+				die(fmt.Errorf("host/run.mjs --which: %v", err))
+			}
+		}
+		if site.Program != "" {
+			program, templates, descriptorSet = site.Program, site.Templates, site.Descriptor
+			config["resume"] = true
+			config["run"] = []any{"node", runMjs, "--journal=" + journal, "--savestate"}
+		}
 	}
 
 	// gRPC: the methods of the descriptor set's services that the program
@@ -267,23 +350,24 @@ func main() {
 			die(err)
 		}
 	}
-	config := map[string]any{
-		"extra":     extra,
-		"id":        fmt.Sprintf("%x", time.Now().UnixNano()),
-		"program":   program,
-		"templates": templates,
-		"journal":   journal,
-		"run":       append([]any{"node", filepath.Join(root, "host", "run.mjs")}, run...),
-	}
-	if journal != "" && !shards {
-		// what a rollback needs is recorded beside the journal, for each
-		// release of the program (host/run.mjs's --releases; not with
-		// --shards yet)
-		files := []any{}
-		if descriptorSet != "" {
-			files = append(files, descriptorSet)
+	config["extra"], config["program"], config["templates"], config["journal"] = extra, program, templates, journal
+	if recording && config["resume"] == nil {
+		// what it is served from, and what it sends to other systems
+		site, err := json.Marshal(map[string]string{"program": program, "templates": templates, "descriptor": descriptorSet})
+		if err != nil {
+			die(err)
 		}
-		config["releases"] = files
+		argv := append(config["run"].([]any), "--release_site="+string(site))
+		pd, _ := grpcPlan.(map[string]any)
+		keys, _ := pd["keys"].(map[string]any)
+		for _, m := range listOf(pd["served"]) {
+			name := fmt.Sprint(m.(map[string]any)["name"])
+			argv = append(argv, fmt.Sprintf("--publishes=%s_response:%v", name, keys[name]))
+		}
+		for _, m := range listOf(pd["called"]) {
+			argv = append(argv, fmt.Sprintf("--publishes=%s_call", m.(map[string]any)["name"]))
+		}
+		config["run"] = argv
 	}
 	if _, _, err := sv.call("start", config); err != nil {
 		die(err)
@@ -432,4 +516,16 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	die(srv.Serve(listener))
+}
+
+// rolledBack says whether the current release of the journal is one that a
+// rollback began (host/release.mjs).
+func rolledBack(journal string) bool {
+	n, err := os.ReadFile(filepath.Join(journal+".releases", "current"))
+	if err != nil {
+		return false
+	}
+	data, err := os.ReadFile(filepath.Join(journal+".releases", strings.TrimSpace(string(n)), "release.json"))
+	var rec struct{ RolledBack *struct{ ID string } }
+	return err == nil && json.Unmarshal(data, &rec) == nil && rec.RolledBack != nil
 }

@@ -77,5 +77,23 @@ rm -f $d/j $d/j.*
 (cat $d/in; sleep 4) | run --savestate=500 $d/clock.ray > /dev/null 2> $d/err
 [ -e $d/j.state ] && bad "a program that reads the clock has a saved state"
 [ -s $d/err ] && grep -q "wasn't saved" $d/err && bad "$(cat $d/err)"
+# the files that the program wrote stay as it left them: startup's values
+# aren't those of the state restored
+cat > $d/files.ray <<'P'
+def put(n):
+    write_file("out/savestate/total", str(n))
+    return n
+
+total : put((total ?? 0) + (fill.qty ?? 0))
+an old_fill:
+    id id: fill.id
+P
+rm -f $d/j $d/j.*
+echo "fill : struct(id = 1, qty = 6)" > $d/in3
+saving $d/in3 "" 1 $d/files.ray
+[ "$(cat $d/total)" = 6 ] || bad "the file: $(cat $d/total)"
+run --savestate=1000000 $d/files.ray < /dev/null > $d/got 2>&1
+grep -q '%total = 6' $d/got && ! grep -q '%fill +' $d/got || bad "the state wasn't used: $(cat $d/got)"
+[ "$(cat $d/total)" = 6 ] || bad "the file after a restart: $(cat $d/total)"
 [ $fail = 0 ] && echo "savestate: ok"
 exit $fail

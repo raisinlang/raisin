@@ -1662,7 +1662,9 @@ diagnostics.
     a restart replays the whole journal. A program whose top level reads
     the clock has no saved states.
   - What the lines it holds printed isn't printed again, nor the files they
-    wrote written again.
+    wrote written again. Nor are those that reactive variables' values at
+    startup write, which the restored state supersedes: the files stay as
+    the program left them.
   - One is made when the lines after the last take more bytes than it did,
     and at least 1 MiB (`--savestate=BYTES`: at least BYTES), by a worker
     that runs the program apart, as for a snapshot. One that fails is
@@ -1672,8 +1674,8 @@ diagnostics.
   `takeState`); test: tests/savestate.sh.
 - Releases: with `--journal=FILE --releases` (bin/raisinserve gives it),
   running a changed program on a journal is a new release, and
-  FILE.releases keeps what going back to the one before it takes. (Only
-  the record so far: nothing reads it yet.)
+  FILE.releases keeps what going back to the one before it takes ("Rolling
+  back", below).
   - A release is the program as compiled, its arguments, and the files
     given with `--release_with=FILE`: bin/raisinserve gives the program's
     source, its templates, the files served as they are (but .txt, .json
@@ -1701,13 +1703,58 @@ diagnostics.
     the values of `M_call` and `M_response` it sends (or the failure it
     answers) are written to FILE.releases/<n>/sent, with the place in the
     journal, and synced to disk. The line `.sent {"NAME": ["VALUE"]}` of
-    standard input does it. Pages, `/api`, the change feed, printed output
-    and files written aren't recorded.
+    standard input does it. Pages, `/api`, the change feed and printed
+    output aren't recorded.
+  - What each file held before the release first wrote it is recorded too.
   - The current release and the one before it are kept. If FILE is replaced
     by another journal, or removed, they are forgotten, with a message.
   - Not with `--shards`, where it is ignored.
   Code: "Releases" in host/run.mjs, host/release.mjs, `sending` in
   serve/serve.ray; tests: tests/releases.sh, tests/grpc_refire.sh.
+- Rolling back: `bin/raisinserve --journal=FILE --rollback` (or node
+  host/run.mjs, the same) goes back to the release before the current one,
+  and keeps the events received since. Stop the program first; start it
+  again afterwards.
+  - The old release's program goes on from its own state, as saved when the
+    current one began, and is given the events since then that the current
+    one accepted, with the keys it gave them. The current one's state is
+    never converted.
+  - It is all worked out apart first, with nothing written, sent or
+    printed, and nothing is changed if there is a problem:
+    - an event that the current release accepted and the old one doesn't,
+      or only in part, or whose outcome isn't known, as it ended the
+      program;
+    - something sent to another system (a gRPC call or answer) that the old
+      release would have sent otherwise or not at all, or that doesn't fit
+      its variable; or something that it would have sent besides.
+    `--rollback=check` only does this. It may be given while the program
+    runs, and then says up to which event it holds.
+  - Problems get a list id. `--rollback=accept:LIST` goes ahead all the same,
+    if the problems are still exactly those. Events that can't be applied
+    are then set aside, in FILE.releases/<n>/aside.
+  - A value that was sent stays as it was sent: it takes the place of the
+    old release's own, in the update that computes it, so that what is
+    computed from it agrees with what the other system was told. Nothing is
+    sent again.
+  - Differences in the variables are listed, and are no problem.
+  - A file that the old release writes gets what it would have written; one
+    that something else has changed since is left alone, and one that only
+    the current release wrote stays. Both are listed.
+  - The rollback is a new release, that runs the old program. While the
+    program given at a start is still the one rolled back, that one runs
+    instead, from what was recorded (its pages too, with bin/raisinserve),
+    and says so. A changed program is a release as ever; `--release` runs
+    the program given though it was rolled back.
+  - Nothing is lost: the journal up to then is in FILE.releases/events-<n>-<date>,
+    and another `--rollback` undoes the rollback. Only one release back can
+    be gone to.
+  - A field of an event that the old release doesn't read isn't pointed out.
+  - A release recorded by a version of raisin before this can't be gone back
+    to: its program doesn't have the commands that this takes.
+  - Exit status: 0 if there is no problem, or the list was accepted; else 1.
+  Code: host/rollback.mjs, `finishRollback` in host/release.mjs,
+  `\0results`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
+  tests: tests/rollback.sh, tests/rollback_grpc.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -3794,7 +3841,8 @@ reads no other becomes a line of the program's standard input.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
   (host/run.mjs's: the data is back after a restart; what a rollback
-  needs is kept in FILE.releases: "Releases"), `--shards=N`
+  needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
+  back"), `--shards=N`
   (host/run.mjs's: "Partitions"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
