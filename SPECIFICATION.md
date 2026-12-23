@@ -80,7 +80,7 @@ There are smaller changes from Starlark too, e.g.: `unrepr()` deserializes a str
    `dir()` can be run without argumnents like in python.
 
 The language also enables additional features like transparent persistence:
-since raisin programs are deterministic, program state can be reconstructed from a persistent
+since a reactive program's updates are deterministic, program state can be reconstructed from a persistent
 journal of events.
 
 ## Dialects and options
@@ -1104,6 +1104,12 @@ functions it calls, transitively, and through collections it passes to
 a function that mutates them. A definition may build and fill new
 collections of its own.
 
+**Reading the clock or a file.** A reactive definition may not call
+`time.now()` or `read_file()`, directly or through the functions it calls:
+its value depends only on the program's inputs and on what startup
+computed. The time is an input, the source [`time`](#time), and so are the
+contents of a file that an event brings. Startup may read both.
+
 **Precedence.** The checker enforces the
 [operator precedence rules](#operator-precedence).
 
@@ -1135,7 +1141,7 @@ These are added to Starlark's built-ins:
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
 | `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)` and `range(...)`. The result is new and not frozen. Anything else is an error. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
-| `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). |
+| `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). A reactive definition can't read one (see [Static types](#static-types)). |
 | `argv` | The program's command-line arguments. |
 | `math`, `time`, `proto` | Predeclared modules, as starlark-go's `lib/math`, `lib/time` and `lib/proto`. |
 
