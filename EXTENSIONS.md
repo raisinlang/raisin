@@ -1015,6 +1015,38 @@ diagnostics.
   Code: typecheck/mutation.ray (run by `check_module` in
   typecheck/infer.ray). Tests: tests/types/mutation.ray,
   err_mutation.ray, modules/journal.ray.
+- Reading the clock or a file: the type checker also requires that a
+  reactive definition never call `time.now()` or `read_file()`, directly
+  or through a function it calls. Its value would depend on when it was
+  computed, and a journal's replay would compute another. What to do
+  instead:
+  - for the time, a source named `time` ("Time", below), which the host
+    moves and the journal records. It hides the `time` module in the main
+    file; a loaded module's functions still have it, to format a time, say;
+  - for a file, `text = read_file(path)` at the top level, if startup can
+    read it; else its contents, given as an input.
+
+  Top-level statements may read both, as they run once, at startup. A
+  restart runs them again, before it replays the journal or restores a
+  snapshot: a program whose startup reads the clock, or a file that has
+  changed, may not get the same state back (nor does one whose source or
+  arguments have changed).
+
+  It is the mutation analysis's summaries again: a function that reads is
+  followed through calls, and passing, storing or returning it (or
+  `read_file`, `time.now` or the module `time` itself) counts as calling
+  it. A top-level variable that may hold one (`now = time.now`) counts
+  too, unless its inferred type says that it holds no function
+  (`page = render(name, vars, read_file)`, a string).
+
+  Not covered: a function that reads, put in a global collection at the
+  top level by a function that names the collection itself
+  (`register(time.now)`, where `register` does `hooks.append(f)`); and the
+  host's time zone, which `time.from_timestamp` and the location "Local"
+  use (`.in_location("UTC")` doesn't depend on it).
+
+  Code: typecheck/mutation.ray (`READERS`). Tests: tests/types/reads.ray,
+  err_reads.ray, modules/clock.ray.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one

@@ -1,0 +1,12 @@
+# A module that reads the clock (for tests/types/reads.ray and
+# err_reads.ray).
+
+STARTED = time.now().unix
+
+TICK = lambda: time.now().unix
+
+def seconds(n):
+    return cast(time.now().unix, int) + n
+
+def stamp(t):
+    return str(time.from_timestamp(t) - time.from_timestamp(0))

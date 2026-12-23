@@ -1,0 +1,28 @@
+# Types inferred from reads.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in reads.ray_t instead.
+
+def load_config[T](path: T, read: (T) -> str) -> dict[str, int]
+def lines(path: str) -> list[str]
+def later[T: (int, float)](now: T) -> T
+def call[T, U](read_file: (T) -> U, x: T) -> U | None
+text: str | None
+config: dict[str, int]
+first: str
+n: int
+a: str
+b: int
+c: str
+d: str
+e: int
+f: int
+g: list[int]
+h: int
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+a_error: list[struct[id: int, a_id: int | None, trigger: str, field: str, value: None]]
+b_error: list[struct[id: int, b_id: int | None, trigger: str, field: str, value: None]]
+c_error: list[struct[id: int, c_id: int | None, trigger: str, field: str, value: None]]
+d_error: list[struct[id: int, d_id: int | None, trigger: str, field: str, value: None]]
+e_error: list[struct[id: int, e_id: int | None, trigger: str, field: str, value: None]]
+f_error: list[struct[id: int, f_id: int | None, trigger: str, field: str, value: None]]
+g_error: list[struct[id: int, g_id: int | None, trigger: str, field: str, value: None]]
+h_error: list[struct[id: int, h_id: int | None, trigger: str, field: str, value: None]]

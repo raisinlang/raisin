@@ -1,0 +1,51 @@
+# Reactive definitions may not read the clock or a file, directly or
+# through the functions they call (EXTENSIONS.md, "Reactive variables",
+# "Reading the clock or a file").
+load("modules/clock.ray", "TICK", "seconds", "stamp")
+
+def size(path):
+    return len(read_file(path) ?? "")
+
+def via(path):
+    return size(path) + 1
+
+def apply(f, x):
+    return f(x)
+
+def reader(path):
+    return lambda: read_file(path)
+
+def with_default(x, get = read_file):
+    return get(x)
+
+now = time.now
+clocks = [time]
+later = reader("a.txt")
+table = {}
+table["now"] = time.now
+pending = []
+pending.append(time.now)
+
+n : 1
+path : "a.txt"
+a : read_file(path)                   # directly
+b : time.now().unix + n
+c : via(path)                         # transitively
+d : apply(read_file, path)            # as a value
+e : [f(path) for f in [size]]         # a function that reads, as a value
+f : cast(now().unix, int) + n         # a variable that holds one
+g : cast(clocks[0].now().unix, int)   # the module, as a value
+h : later()                           # a closure
+i : seconds(n)                        # a loaded module's function
+j : cast(TICK(), int) + n             # ... and its variable
+k : with_default(path)                # a parameter's default
+l : cast(table["now"]().unix, int)    # put in a dict, or a list
+m : cast(pending[0]().unix, int)
+o : cast(getattr(time, "now")().unix, int)
+p on n: len(read_file(path) ?? "")   # with triggers
+q:
+    size: len(read_file(path) ?? "") + n   # in a block
+a row on n > 0:
+    id: n
+    text: read_file(path)             # in a relation
+r : sorted([path], key = lambda x: read_file(x))
