@@ -9,11 +9,14 @@
 
 load("host.ray", "entry")
 load("serve.ray", "handle", "release_args", "start", "tick")
-load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup")
+load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
-    """start(config): the server's state, kept."""
+    """start(config): the server's state, kept. (Another program in place
+    of one that ran: the requests that wait for an answer go on waiting.)"""
+    kept = waiting(state["server"]) if "server" in state else {}
     state["server"] = start(config)
+    state["waiting"] = kept
     return None, ""
 
 def _release_args(state, config):
@@ -33,7 +36,7 @@ def _plan(state, path, methods, targets):
     return plan(path, methods, targets), ""
 
 def _setup(state, p):
-    setup(state["server"], p)
+    setup(state["server"], p, state["waiting"])
     return None, ""
 
 def _request(state, m, fields):
