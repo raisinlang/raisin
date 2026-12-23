@@ -227,7 +227,9 @@ func (c *child) stop() {
 	case <-done:
 	case <-time.After(5 * time.Second):
 		c.cmd.Process.Kill()
+		<-done
 	}
+	c.cmd = nil // (another may be spawned: a rollback)
 }
 
 // answers is what serve/host.ray asks of this process.

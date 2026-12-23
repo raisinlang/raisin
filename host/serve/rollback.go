@@ -1,0 +1,225 @@
+// Rolling back the program while it is served (EXTENSIONS.md, "Rolling
+// back"): `raisinserve --journal=FILE --rollback`, run beside the server,
+// asks it to, over a Unix socket. The work is host/rollback.mjs's: a
+// process that this one starts, which works out the rollback while the
+// program goes on, then asks for it to be paused, and stopped, and makes
+// the switch. This process then serves the release that is current.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"os/exec"
+	"path/filepath"
+	"regexp"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+)
+
+// serverFile names the socket of the server that runs the journal's program.
+func serverFile(journal string) string { return filepath.Join(journal+".releases", "server") }
+
+type rollbacks struct {
+	runMjs, journal string
+	mu              *sync.Mutex  // held while the program takes an update
+	stop            func()       // ends the program
+	relaunch        func() error // serves the journal's current release
+	die             func(error)
+	busy            sync.Mutex
+	dir             string // the socket's
+}
+
+// listen takes requests, until the server ends (close).
+func (r *rollbacks) listen() error {
+	// (in a directory of its own: a socket's path is short, and only this
+	// user may use it)
+	dir, err := os.MkdirTemp("", "raisinserve")
+	if err != nil {
+		return err
+	}
+	r.dir = dir
+	path := filepath.Join(dir, "rollback")
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return err
+	}
+	if err := os.WriteFile(serverFile(r.journal), []byte(path+"\n"), 0600); err != nil {
+		return err
+	}
+	go func() {
+		for {
+			conn, err := l.Accept()
+			if err != nil {
+				return
+			}
+			go func() {
+				status := r.serve(conn)
+				fmt.Fprintf(conn, "\x00%d\n", status)
+				conn.Close()
+			}()
+		}
+	}()
+	return nil
+}
+
+func (r *rollbacks) close() {
+	if r.dir != "" {
+		os.Remove(serverFile(r.journal))
+		os.RemoveAll(r.dir)
+	}
+}
+
+// deaf is a writer that goes on when nobody reads any more: a rollback must
+// not end halfway because of that.
+type deaf struct{ w io.Writer }
+
+func (d deaf) Write(p []byte) (int, error) {
+	d.w.Write(p)
+	return len(p), nil
+}
+
+var rollbackOption = regexp.MustCompile(`^--rollback(=accept:[0-9a-f]+)?$`)
+
+// serve answers one request: a line, the option as given. What it writes is
+// the report. Returns the exit status.
+func (r *rollbacks) serve(conn net.Conn) int {
+	in := bufio.NewReader(conn)
+	line, err := in.ReadString('\n')
+	option := strings.TrimSuffix(line, "\n")
+	if err != nil || !rollbackOption.MatchString(option) {
+		fmt.Fprintln(conn, "raisinserve: the server doesn't know what is asked: is it of another version?")
+		return 2
+	}
+	if !r.busy.TryLock() {
+		fmt.Fprintln(conn, "raisinserve: the program is being rolled back already")
+		return 1
+	}
+	defer r.busy.Unlock()
+	out := deaf{conn}
+	fail := func(err error) int {
+		fmt.Fprintln(out, "raisinserve:", err)
+		return 1
+	}
+	asks, asksW, err := os.Pipe()
+	if err != nil {
+		return fail(err)
+	}
+	defer asks.Close()
+	cmd := exec.Command("node", r.runMjs, "--journal="+r.journal, option, "--live")
+	cmd.Stdout, cmd.Stderr = out, out
+	cmd.ExtraFiles = []*os.File{asksW}
+	answers, err := cmd.StdinPipe()
+	if err != nil {
+		asksW.Close()
+		return fail(err)
+	}
+	err = cmd.Start()
+	asksW.Close()
+	if err != nil {
+		return fail(err)
+	}
+	// whoever asked may give up (Ctrl-C), until the program is stopped
+	var phase sync.Mutex
+	stopped := false
+	go func() {
+		in.ReadByte()
+		phase.Lock()
+		defer phase.Unlock()
+		if !stopped {
+			cmd.Process.Kill()
+		}
+	}()
+	paused := false
+	var since time.Time
+	for lines := bufio.NewReader(asks); ; {
+		ask, err := lines.ReadString('\n')
+		if err != nil {
+			break
+		}
+		switch strings.TrimSuffix(ask, "\n") {
+		case "pause":
+			if !paused {
+				r.mu.Lock()
+				paused, since = true, time.Now()
+			}
+		case "stop":
+			phase.Lock()
+			stopped = true
+			phase.Unlock()
+			r.stop()
+		}
+		fmt.Fprintln(answers)
+	}
+	err = cmd.Wait()
+	phase.Lock()
+	ended := stopped
+	stopped = true // (the process is gone: nothing to kill)
+	phase.Unlock()
+	if ended {
+		if err := r.relaunch(); err != nil {
+			fmt.Fprintln(out, "raisinserve:", err)
+			r.die(err)
+		}
+	}
+	if paused {
+		r.mu.Unlock()
+		fmt.Fprintf(out, "The server goes on; it was paused for %.1f s.\n", time.Since(since).Seconds())
+	}
+	if err != nil {
+		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
+			return e.ExitCode()
+		}
+		return fail(err)
+	}
+	return 0
+}
+
+// askRollback asks the server that runs the journal's program to roll it
+// back, and prints its report. Returns false if there is no server, else
+// the exit status.
+func askRollback(journal, option string) (int, bool) {
+	path, err := os.ReadFile(serverFile(journal))
+	if err != nil {
+		return 0, false
+	}
+	conn, err := net.Dial("unix", strings.TrimSpace(string(path)))
+	if err != nil {
+		return 0, false // (it was killed)
+	}
+	defer conn.Close()
+	fmt.Fprintln(conn, option)
+	buf := make([]byte, 1<<16)
+	var end []byte // the status, after a NUL
+	ending := false
+	for {
+		n, err := conn.Read(buf)
+		data := buf[:n]
+		if !ending {
+			if k := bytes.IndexByte(data, 0); k >= 0 {
+				ending = true
+				os.Stdout.Write(data[:k])
+				data = data[k+1:]
+			} else {
+				os.Stdout.Write(data)
+			}
+		}
+		if ending {
+			end = append(end, data...)
+		}
+		if err != nil {
+			break
+		}
+	}
+	status, err := strconv.Atoi(strings.TrimSpace(string(end)))
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve: the server ended before it said how it went (its log says why)")
+		return 1, true
+	}
+	return status, true
+}

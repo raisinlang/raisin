@@ -65,6 +65,10 @@
 //                   before the current one (rollback.mjs). check: only say
 //                   what it would do; accept:LIST: though the check fails with
 //                   that list of problems. Exit status 1 if the check fails
+//   --live          with --rollback, though the program runs: what runs it
+//                   (bin/raisinserve) pauses and stops it when asked to, by
+//                   a line on file descriptor 3 (`pause`, `stop`), and says
+//                   when that is done by a line on standard input
 //   --release       after a rollback, run the program given, though it is the
 //                   release that was rolled back ("Releases" below)
 //   --resume        with --journal --releases and no program: run the current
@@ -592,6 +596,16 @@ function theirRelease(path) {
   return rel && sameJournal(path, rel, readSnapshot(path)?.through ?? 0) ? rel : null;
 }
 
+// What runs the program, for --live (rollback.mjs's server).
+function caller() {
+  const answers = stdinLines();
+  const ask = (what) => {
+    writeAll(3, `${what}\n`);
+    if (answers(0) === null) throw new Error("what runs the program has gone");
+  };
+  return { pause: () => ask("pause"), stop: () => ask("stop") };
+}
+
 // Is the journal at path the one that release rel began in: does it still
 // have the bytes before the release's start? (through: the last segment in
 // its snapshot.) (At its very start there are
@@ -805,6 +819,7 @@ function main() {
   const publishes = [];
   let site = null;
   let back = null;
+  let live = false;
   let anew = false;
   let resuming = false;
   let which = false;
@@ -826,6 +841,7 @@ function main() {
     else if (a.startsWith("--release_site=")) site = JSON.parse(a.slice("--release_site=".length));
     else if (a === "--rollback") back = "";
     else if (/^--rollback=(check|accept:[0-9a-f]+)$/.test(a)) back = a.slice("--rollback=".length);
+    else if (a === "--live") live = true;
     else if (a === "--release") anew = true;
     else if (a === "--resume") resuming = true;
     else if (a === "--which") which = true;
@@ -842,7 +858,7 @@ function main() {
       return 2;
     }
     try {
-      return rollback(journal, back, (text) => writeAll(1, text));
+      return rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null);
     } catch (e) {
       writeSync(2, `run.mjs: can't roll back ${journal}: ${e.message}\n`);
       return 1;

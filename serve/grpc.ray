@@ -110,9 +110,11 @@ def _seen(v, m):
             return (v["id"], None)
     return (None, repr(v))
 
-def setup(server, plan):
+def setup(server, plan, waiting = {}):
     """Remembers the plan in server; the calls already made (startup,
-    a journal's replay) aren't made again."""
+    a journal's replay) aren't made again. waiting: the requests that wait
+    for an answer already (waiting()), when the program was rolled back
+    while it served."""
     sent = {}
     for m in plan["called"]:
         sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_call"))}
@@ -122,13 +124,27 @@ def setup(server, plan):
         "reads": {x: True for x in plan["reads"]},
         "keys": plan["keys"],
         "sent": sent,  # method -> {repr(_seen(call)): True}
-        "waiting": {},  # repr((method, request id)) -> True (repr: an id may be None, which no == compares)
+        "waiting": {},  # repr((method, request id)) -> (method, request id) (repr: an id may be None, which no == compares)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
     }
     server["changed"] = {}
     # (the variables whose values are sent: sending() wants their texts)
     server["texts"] = {n: [] for n in [m["name"] + "_call" for m in plan["called"]] + [m["name"] + "_response" for m in plan["served"]]}
+    g = server["grpc"]
+    for k, (m, rid) in waiting.items():
+        if m not in g["served"]:
+            g["ready"].append(_ready(m, rid, error = ("UNAVAILABLE", "the program was rolled back, and doesn't serve %s" % m)))
+            continue
+        found = _answers(server, m, rid)
+        if found:
+            g["ready"].append(found[-1])
+        else:
+            g["waiting"][k] = (m, rid)
+
+def waiting(server):
+    """The requests that wait for an answer, as setup takes them."""
+    return dict(server["grpc"]["waiting"]) if "grpc" in server else {}
 
 def _ready(m, id = None, value = None, error = None):
     """An answer found, as after() gives them: (method, request id, value,
@@ -173,7 +189,7 @@ def request(server, m, fields):
     if rel in server["repeated"]:
         # (ignored: its answer is the first one's, now or when it comes)
         rid = server["repeated"][rel]
-        g["waiting"][repr((m, rid))] = True
+        g["waiting"][repr((m, rid))] = (m, rid)
         found = _answers(server, m, rid)
         if found:
             g["ready"].append(found[-1])
@@ -205,7 +221,7 @@ def request(server, m, fields):
     members = _members(server["values"][rel])
     last = members[-1] if members else None
     id = last.get("id") if type(last) == "dict" else None
-    g["waiting"][repr((m, id))] = True
+    g["waiting"][repr((m, id))] = (m, id)
     resp = m + "_response"
     if resp in changed:
         vals = _members(server["values"][resp])
