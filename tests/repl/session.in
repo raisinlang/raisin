@@ -244,3 +244,15 @@ order : struct(order_id = 7, qty = 5)
 trade : struct(order_id = 7, left = 2)
 trade : struct(order_id = 8, left = 2)
 stop
+.reset
+an order:
+	id fill_id: fill.id
+	n: (order.n ?? 0) + (fill.qty ?? 0)
+
+fill : struct(id = 1, qty = 5)
+fill : struct(id = 1, qty = 5)
+once fill.id
+fill : struct(id = 1, qty = 5)
+fill : struct(id = 1, qty = 6)
+order
+once fil.id

@@ -1,0 +1,13 @@
+<!doctype html>
+<title>Fills</title>
+<p role="alert" $if="error">$error</p>
+<p $for="balance">$balance.account: $balance.filled at $balance.last</p>
+<p $for="noted">note $noted.note_id</p>
+<form method="post" action="/fill">
+  <input name="exec_id" required>
+  <input name="account" type="number" required>
+  <input name="qty" type="number" min="1" required>
+</form>
+<form method="post" action="/note">
+  <input name="account" type="number" required>
+</form>

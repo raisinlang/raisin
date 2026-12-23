@@ -1,0 +1,79 @@
+%request = []
+%request_error = []
+%fill = []
+%fill_error = []
+%report = []
+%report_error = []
+%transaction = None
+%transaction_error = []
+%order = []
+%order_error = []
+%total_error = []
+%total = None
+%status = []
+%status_error = []
+%count_error = []
+%count = None
+%request + struct(clordid = "A", id = 1)
+%order + struct(clordid = "A", filled = 0, id = 1)
+%transaction = struct(errors = [], event = struct(clordid = "A", id = 1), event_name = "request")
+%count = 1
+%fill + struct(clordid = "A", id = 7, qty = 5)
+%order + struct(clordid = "A", filled = 5, id = 1)
+%total = 5
+%transaction = struct(errors = [], event = struct(clordid = "A", id = 7, qty = 5), event_name = "fill")
+%count = 2
+%fill ~ 7
+%fill ~ 7
+%fill + struct(clordid = "A", id = 8, qty = 5)
+%order + struct(clordid = "A", filled = 10, id = 1)
+%total = 10
+%transaction = struct(errors = [], event = struct(clordid = "A", id = 8, qty = 5), event_name = "fill")
+%count = 3
+%fill_error + struct(field = "id", fill_id = 7, id = 1, trigger = "fill", value = None)
+%transaction = struct(errors = ["fill_error"], event = struct(clordid = "A", id = 7, qty = 6), event_name = "fill")
+%count = 4
+%fill_error + struct(field = "id", fill_id = 7, id = 2, trigger = "fill", value = None)
+%transaction = struct(errors = ["fill_error"], event = struct(clordid = "A", id = 7, note = "again", qty = 5), event_name = "fill")
+%count = 5
+%fill_error + struct(field = "id", fill_id = None, id = 3, trigger = "fill", value = None)
+%transaction = struct(errors = ["fill_error"], event = struct(clordid = "A", id = 9, qty = 5), event_name = "fill")
+%count = 6
+%order_error + struct(field = "filled", id = 1, order_id = 1, trigger = "fill", value = None)
+%transaction = struct(errors = ["order_error"], event = struct(clordid = "A", id = 9, qty = 500), event_name = "fill")
+%count = 7
+%fill + struct(clordid = "A", id = 9, qty = 1)
+%order + struct(clordid = "A", filled = 11, id = 1)
+%total = 11
+%transaction = struct(errors = [], event = struct(clordid = "A", id = 9, qty = 1), event_name = "fill")
+%count = 8
+%fill ~ 9
+%report + struct(clordid = "A", exec_id = "x", id = 1, text = "one")
+%status + struct(clordid = "A", id = 1, reports = 1, text = "one")
+%transaction = struct(errors = [], event = struct(clordid = "A", exec_id = "x", id = 1, text = "one"), event_name = "report")
+%count = 9
+%report ~ 1
+%report + struct(clordid = "A", exec_id = "y", id = 2, text = "two")
+%status + struct(clordid = "A", id = 1, reports = 2, text = "two")
+%transaction = struct(errors = [], event = struct(clordid = "A", exec_id = "y", id = 2, text = "two"), event_name = "report")
+%count = 10
+%report_error + struct(field = "exec_id", id = 1, report_id = 1, trigger = "report", value = None)
+%transaction = struct(errors = ["report_error"], event = struct(clordid = "A", exec_id = "z", id = 1, text = "one"), event_name = "report")
+%count = 11
+%report_error + struct(field = "exec_id", id = 2, report_id = 5, trigger = "report", value = None)
+%transaction = struct(errors = ["report_error"], event = struct(clordid = "A", exec_id = "x", id = 5, text = "one"), event_name = "report")
+%count = 12
+%report_error + struct(field = "", id = 3, report_id = 3, trigger = "report", value = None)
+%transaction = struct(errors = ["report_error"], event = struct(clordid = "A", id = 3, text = "one"), event_name = "report")
+%count = 13
+%fill ~ 7
+%request + struct(clordid = "B", id = 2)
+%order + struct(clordid = "B", filled = 0, id = 2)
+%transaction = struct(errors = [], event = struct(clordid = "B", id = 2), event_name = "request")
+%count = 14
+%report ~ 2
+%fill + struct(clordid = "B", id = 10, qty = 5)
+%order + struct(clordid = "B", filled = 5, id = 2)
+%total = 16
+%transaction = struct(errors = [], event = struct(clordid = "B", id = 10, qty = 5), event_name = "fill")
+%count = 15
