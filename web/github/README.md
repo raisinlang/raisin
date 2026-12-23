@@ -55,15 +55,11 @@ REPL until it is merged and published.
 
 ## The token
 
-The dialog links to GitHub's page for either, filled in:
-
-- For who can write to raisinlang/raisin: a fine-grained token for that
-  repository alone, with Contents and Pull requests (write). GitHub's page
-  can't be given the repository, so that is chosen there. The branch
-  (`repl/<login>/<name>`) is in the repository.
-- For anyone else: a classic token with `public_repo`, which can write to all
-  of the user's public repositories. Fine-grained ones can't contribute to a
-  repository one isn't a member of. The branch is in a fork of the user's.
+The dialog links to GitHub's page for a classic token with `public_repo`,
+filled in, which works for everyone. It can write to all of the user's public
+repositories; GitHub's narrower, fine-grained ones can't contribute to a
+repository one isn't a member of. The branch (`repl/<login>/<name>`) is in
+raisinlang/raisin if the user can write to it, else in a fork of theirs.
 
 It is kept in the page's memory (`auth.js`), and in the tab's sessionStorage
 only between one page and the next; "stay signed in" keeps it in localStorage,

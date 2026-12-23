@@ -85,6 +85,8 @@ async function testAnn() {
   await enter(ann, "a = 5", "a + 1");
   await ann.click("#github-open");
   await shot(ann, "sign-in");
+  assert.deepEqual(await ann.$$eval("#github-dialog a", (links) => links.map((a) => a.href.replace(/.*\/settings/, "/settings"))),
+    ["/settings/tokens/new?scopes=public_repo&description=raisin+REPL"]);
   await ann.fill("#github-token", "wrong");
   // (no password field, so no saved passwords offered; still not shown)
   assert.deepEqual(await ann.$eval("#github-token", (e) => [e.type, getComputedStyle(e).webkitTextSecurity]), ["text", "disc"]);
