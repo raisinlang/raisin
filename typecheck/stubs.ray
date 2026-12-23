@@ -41,7 +41,7 @@
 #   literal {val}   fn {params, ret}   opt {arg}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
 # Declarations, nodes too (decls.ray): {kind: "var", name, tparams, type, pos}
-#   {kind: "def", name, tparams, params, ret (or None), body (declarations), pos}
+#   {kind: "sig", name, tparams, params, ret (or None), body (declarations), pos}
 #   {kind: "alias", name, tparams, type, pos}
 #   tparam: {name, sort: "type" | "row" | "label", bounds: [...], pos}
 #   bound, a node too: among {names} | proto {name, args: [type ASTs, or a
@@ -178,7 +178,7 @@ def _tparams_ahead(p):
 def _parse_def(p):
     _advance(p)
     nt = _want(p, "name")
-    d = decl("def", nt["val"], _pos(nt), _parse_tparams(p))
+    d = decl("sig", nt["val"], _pos(nt), _parse_tparams(p))
     d["ret"] = None
     d["body"] = []
     _want(p, "(")
@@ -909,7 +909,7 @@ def split_decls(cv, decls, where):
             continue
         if d["kind"] == "var":
             vars[name] = d
-        elif d["kind"] == "def":
+        elif d["kind"] == "sig":
             defs[name] = d
         else:
             aliases[name] = d

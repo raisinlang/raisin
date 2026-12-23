@@ -10,6 +10,6 @@
 def node(kind, name, pos, tparams):
     """A declaration of kind `kind` named `name`, at pos (line, column),
     with its type parameters: alias (`type Name = type`, adding type),
-    var (`name: type`, adding type) or def (`def name(...) -> type`,
+    var (`name: type`, adding type) or sig (`def name(...) -> type`,
     adding params, ret and body: stubs.ray)."""
     return {"kind": kind, "name": name, "pos": pos, "tparams": tparams}

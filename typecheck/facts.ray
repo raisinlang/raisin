@@ -128,7 +128,10 @@ def sub(a, b):
     return add(a, neg(b))
 
 def _exact(f):
-    return type(f) != "NoneType" and type(f["lo"]) != "NoneType" and f["lo"] == f["hi"] and not f["los"] and not f["his"]
+    if type(f) == "NoneType" or f["los"] or f["his"]:
+        return False
+    lo, hi = f["lo"], f["hi"]
+    return type(lo) != "NoneType" and type(hi) != "NoneType" and lo == hi
 
 def _big(f):
     """Is |x| >= 1 for each x of fact f (a product with it can't underflow
@@ -198,7 +201,7 @@ def compared(op, c):
         return (fact(hi = hi, his = True) if type(hi) != "NoneType" else None), (fact(lo, los) if type(lo) != "NoneType" else None)
     if op == "<=":
         return (fact(hi = hi, his = his) if type(hi) != "NoneType" else None), (fact(lo, True) if type(lo) != "NoneType" else None)
-    zero = _exact(c) and c["lo"] == 0
+    zero = _exact(c) and type(lo) != "NoneType" and lo == 0
     if op == "==":
         return dict(c), (NONZERO if zero else None)
     if op == "!=":

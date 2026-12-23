@@ -1,0 +1,23 @@
+# Type annotations for facts.ray, for the type checker checking itself.
+
+# what is known of a number (the header's {lo, los, hi, his, nz}); an int
+# bound is a float here too: the checker only compares and combines them
+type Fact = dict[lo: float | None, los: bool, hi: float | None, his: bool, nz: bool]
+
+def fact(lo: float | None = ..., los: bool = ..., hi: float | None = ..., his: bool = ..., nz: bool = ...) -> Fact
+def point(v: float) -> Fact
+def nonzero(f: Fact | None) -> bool
+def _exact(f: Fact | None) -> bool
+def _big(f: Fact | None) -> bool
+def as_int(f: Fact | None) -> Fact | None
+def meet(a: Fact | None, b: Fact | None) -> Fact | None
+def meet_facts(a: Fact, b: Fact) -> Fact
+def join(a: Fact | None, b: Fact | None) -> Fact | None
+def neg(a: Fact | None) -> Fact | None
+def add(a: Fact | None, b: Fact | None) -> Fact | None
+def sub(a: Fact | None, b: Fact | None) -> Fact | None
+def mul(a: Fact | None, b: Fact | None, ints: bool = ...) -> Fact | None
+def abs_(a: Fact | None) -> Fact | None
+def max_(a: Fact | None, b: Fact | None) -> Fact | None
+def min_(a: Fact | None, b: Fact | None) -> Fact | None
+def compared(op: str, c: Fact | None) -> tuple[Fact | None, Fact | None]
