@@ -79,7 +79,9 @@ STR = ref("Str")
 #                  only now: its None was rejected); True, or False if it
 #                  has none. None: forget the kept tracebacks
 #   _txn(op)       effects (files written): 0 begins a transaction (they
-#                  are held), 1 commits it (done), 2 aborts it (dropped)
+#                  are held), 1 commits it (done), 2 aborts it (dropped).
+#                  None, or, if a commit couldn't write them, why, then the
+#                  paths of the files not written, separated by NULs
 #   _catch_all(on) every error becomes a None (on: 1) or not (0), as on
 #                  startup; returns the previous setting
 #   _exit(code)    end the program with that exit status
@@ -2083,32 +2085,18 @@ def imports(mc, m):
     import_func(m, "host", "try_call", [V], [I32], as_name = "host_try_call")
     # report_error(ptr, len) -> 1 after printing the kept traceback of the
     #     error with that key, else 0; len -1 forgets them
-    # txn(op): effects held (0), done (1) or dropped (2)
+    # txn(op): effects held (0), done (1) or dropped (2) -> -1, or, if they
+    #     couldn't be done, the length of the text that says so (_txn above)
     import_func(m, "host", "report_error", [I32, I32], [I32], as_name = "host_report_error")
-    import_func(m, "host", "txn", [I32], [], as_name = "host_txn")
+    import_func(m, "host", "txn", [I32], [I32], as_name = "host_txn")
 
 def runtime(mc, m):
     if not mc["ext"].get("reactive", False):
         return
-    add_func(m, "rt_read_line", [("before", V)], [V], locals = [
-        ("size", I32),
-        ("off", I32),
-        ("k", I32),
-        ("a", U8A),
-        ("i", I32),
-    ], body = seq(
+    add_func(m, "rt_read_line", [("before", V)], [V], locals = [("size", I32)], body = seq(
         set("size", call("host_read_line", op("i31.get_s", as_("i31", get("before"))))),
         if_(op("i32.lt_s", get("size"), i32(0)), ret(gget("None"))),
-        set("a", arr_new_default("U8", get("size"))),
-        set("off", i32(0)),
-        while_(op("i32.lt_s", get("off"), get("size")), seq(
-            set("k", op("i32.sub", get("size"), get("off"))),
-            if_(op("i32.gt_s", get("k"), i32(65536)), set("k", i32(65536))),
-            call("host_file_chunk", get("off"), i32(0), get("k")),
-            _copy_chunk(),
-            set("off", op("i32.add", get("off"), get("k"))),
-        )),
-        new("Str", i32(0), get("a")),
+        call("rt_loaded", get("size")),
     ))
     add_func(m, "rt_eprint", [("v", V)], [V], locals = [("b", U8A)], body = seq(
         set("b", field("Str", "b", call("rt_str", get("v")))),
@@ -2148,9 +2136,10 @@ def runtime(mc, m):
         if_(call("host_report_error", i32(0), get("n")), ret(gget("True"))),
         gget("False"),
     ))
-    add_func(m, "rt_txn", [("v", V)], [V], seq(
-        call("host_txn", op("i31.get_s", as_("i31", get("v")))),
-        gget("None"),
+    add_func(m, "rt_txn", [("v", V)], [V], locals = [("n", I32)], body = seq(
+        set("n", call("host_txn", op("i31.get_s", as_("i31", get("v"))))),
+        if_(op("i32.lt_s", get("n"), i32(0)), ret(gget("None"))),
+        call("rt_loaded", get("n")),
     ))
     add_func(m, "rt_catch_all", [("v", V)], [V], locals = [("old", I32)], body = seq(
         set("old", gget("catch_all")),
@@ -2164,16 +2153,6 @@ def runtime(mc, m):
     add_func(m, "rt_reactive_call0", [("f", V)], [], seq(
         drop(call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq"))),
     ), export = "reactive_call0")
-
-def _copy_chunk():
-    """a[off + i] = memory[i] for i in range(k)."""
-    return seq(
-        set("i", i32(0)),
-        while_(op("i32.lt_s", get("i"), get("k")), seq(
-            arr_set("U8", get("a"), op("i32.add", get("off"), get("i")), seq(get("i"), In("i32.load8_u", 0))),
-            set("i", op("i32.add", get("i"), i32(1))),
-        ), label = "copy"),
-    )
 
 def prelude(mc):
     if not mc["ext"].get("reactive", False):
@@ -2232,12 +2211,16 @@ def _reactive_input(values, nodes, state, before):
         # (_n_tag, _n_none, _n_skip: ext/none.ray; a None assigned here
         # passed through the variable, at this line)
         state["at"] = ats  # (where each value is on the line: _r_col)
-        state["quiet_event"] = quiet
+        # (write_failed, _r_unwritten, is about the event before: transaction
+        # goes on saying what that one did)
+        state["telling"] = bool([a for a in assigns if a[0] == UNWRITTEN])
+        state["quiet_event"] = quiet or (state["telling"] and len(assigns) == 1)
         _r_event(values, nodes, state, [
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], ats[i][""] + 1))
             for i in range(len(assigns))
         ])
         state["quiet_event"] = False
+        state["telling"] = False
         if state.get("report", False):
             _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
 
@@ -2516,7 +2499,8 @@ def _r_transact(values, nodes, state, assigns, depth):
     recomputed. (If that one fails as well, nothing more is done: it is
     reported on standard error.) Observers run only once an update has
     succeeded, each with the values it left; the files written are
-    written once they have run."""
+    written once they have run (if they can't be, the update stands:
+    _r_unwritten)."""
     saved = dict(values)
     state["before"] = saved  # (previous(x) reads it: _r_prev, _r_matching)
     state["earlier"] = {"index": {}}  # (its relations' indexes, as state["index"])
@@ -2565,14 +2549,32 @@ def _r_transact(values, nodes, state, assigns, depth):
                 for name, mid, trigger, f, x in aborted
             ], depth + 1)
         return False
-    _txn(1)
+    unwritten = _txn(1)
     _report_error(None)
     if state.get("feed", False):
         _r_feed(state, saved, values, changed)
+    if unwritten != None:
+        _r_unwritten(values, nodes, state, unwritten)
     if state["defer"] != None:
         state["defer"] += splits  # (_r_event applies them, once it has said what this event did)
         return True
     return _r_splits(values, nodes, state, splits)
+
+UNWRITTEN = "write_failed"  # the source that is told of files not written
+
+def _r_unwritten(values, nodes, state, text):
+    """The files that an update wrote couldn't be written (text: why, and
+    their paths, as _txn gives them). The update stands: what a disk did
+    isn't an input, and if the state depended on it, a journal's replay
+    could give another. So it is said on standard error, and, if the
+    program has a source write_failed, the host is asked to give it
+    struct(paths, message) as the next line of standard input (which it
+    journals like any other). Not if this event was itself such a line: a
+    program that writes a file about each failure would never end."""
+    parts = text.split("\x00")
+    _eprint("<stdin>:" + str(state["lineno"]) + ": files not written: " + parts[0])
+    if UNWRITTEN in values and not _r_derived(nodes, UNWRITTEN) and not state.get("telling", False):
+        _hprint(UNWRITTEN + " " + repr(struct(paths = parts[1:], message = parts[0])))
 
 # ---- the change feed
 #
@@ -3093,7 +3095,7 @@ def _r_startup(nodes, state):
     variable: _r_init; in a global: _r_globals; given to write_file:
     _r_write_file), report each, the error it came from with its
     traceback, and end the program (exit status 1); else write the files
-    it wrote."""
+    it wrote (and end the program if they can't be written)."""
     state["started"] = True
     _catch_all(0)
     failed = False
@@ -3127,7 +3129,10 @@ def _r_startup(nodes, state):
     if failed:
         _txn(2)
         _exit(1)
-    _txn(1)
+    unwritten = _txn(1)
+    if unwritten != None:
+        _eprint(state["file"] + ": startup failed: files not written: " + unwritten.split("\x00")[0])
+        _exit(1)
     _report_error(None)
 
 def _r_print_none(state, x, msg):

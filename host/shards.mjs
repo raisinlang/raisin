@@ -57,7 +57,7 @@ import { loadModule, runModule } from "./wasmhost.mjs";
 // ------------------------------------------------------------ the copies
 
 function shardWorker() {
-  const { bytes, progArgs, exportName, rawArgs, signal, port } = workerData;
+  const { k, bytes, progArgs, exportName, rawArgs, signal, port } = workerData;
   const sig = new Int32Array(signal);
   let seen = 0;
   let line = -1; // the line being applied (-1: startup)
@@ -87,6 +87,9 @@ function shardWorker() {
       host: (text) => port.postMessage({ t: "host", text, line, seq: got }),
       stderr: (s) => port.postMessage({ t: "out", fd: 2, data: Buffer.from(s), line, seq: got }),
       readLine,
+      // (every copy runs the startup; copy 0 writes its files, so that a slow
+      // shard's don't replace what an update wrote since)
+      ...(k > 0 && { writeFile: () => {} }),
     });
   } catch (e) {
     port.postMessage({ t: "out", fd: 2, data: Buffer.from(`${e.stack || e}\n`), line });
@@ -627,7 +630,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       const { port1, port2 } = new MessageChannel();
       const signal = new SharedArrayBuffer(4);
       const worker = new Worker(new URL(import.meta.url), {
-        workerData: { role: "shard", bytes, progArgs, exportName, rawArgs, signal, port: port2 },
+        workerData: { role: "shard", k, bytes, progArgs, exportName, rawArgs, signal, port: port2 },
         transferList: [port2],
         resourceLimits: { stackSizeMb: 256 },
       });
@@ -656,7 +659,11 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           const e = m.line < 0 ? null : entries[lineAt[m.line]];
           for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
             if (l.startsWith("transaction ")) e?.txns.push(l.slice("transaction ".length));
-            else if (l.startsWith("applied ")) { if (e) e.applied = l.endsWith("1"); }
+            else if (l.startsWith("write_failed ")) {
+              // (files not written, for the program to know: see run.mjs.
+              // The line comes after those already sent.)
+              if (m.line >= liveFrom) route(Buffer.from(l.replace(" ", " : ")), false);
+            } else if (l.startsWith("applied ")) { if (e) e.applied = l.endsWith("1"); }
             else if (l.startsWith("snapshot ")) {
               const snap = c.snaps.shift();
               const state = l.slice("snapshot ".length);
@@ -701,6 +708,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       });
     }
     const lineAt = []; // line number -> its entry
+    let liveFrom = 0; // the first line not replayed, or the last that is
     let n = 0;
     const route = (line, journaled) => {
       const text = line.toString();
@@ -863,6 +871,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         for (const c of copies.slice(1)) startIdx[c.k] = send(c, { n: RESTORE, text: "\0restore " + snap.states[c.k] });
         startIdx[0] = send(copies[0], { n: RESTORE, text: "\0restore " + snap.states[0] });
       }
+      liveFrom = n + Math.max(0, journalFile.lines.length - 1);
       for (const l of journalFile.lines) route(l, true);
     }
     // standard input, read as it comes (copies apply lines meanwhile)

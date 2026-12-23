@@ -83,7 +83,7 @@ import { CompileError, compileStar, withoutHeader } from "./wasmcache.mjs";
 import { checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
 import { runSharded } from "./shards.mjs";
-import { changes } from "./changes.mjs";
+import { changes, hostLines } from "./changes.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -470,6 +470,7 @@ function journaled(path, readLine, snap) {
     worker?.postMessage(null);
     saver?.terminate(); // (one not finished isn't missed: the journal has it all)
   };
+  reader.replaying = () => replay.length > 0;
   return reader;
 }
 
@@ -725,7 +726,15 @@ function main() {
     }
     stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
   }
-  const input = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
+  // Files of an update that couldn't be written: a program that wants to
+  // know asks its host ("write_failed struct(...)": _r_unwritten in
+  // compiler/ext/reactive.ray) for a line that says so, its next one,
+  // journaled as if it came on standard input. Not while the journal is
+  // replayed, which has the line already; but the journal's last line may
+  // have been cut off from it by a crash, so that one counts.
+  const told = [];
+  const stdin = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
+  const input = (before) => (before === 0 && told.length > 0 ? told.shift() : stdin(before));
   const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save }) : unjournaled(input, stderr);
   const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
   let asked = !feed;
@@ -743,7 +752,11 @@ function main() {
     stdout: out ? out.stdout : (bytes) => writeAll(1, bytes),
     stderr,
     readLine,
-    host: out ? out.host : undefined,
+    host: hostLines((line) => {
+      if (line.startsWith("write_failed ")) {
+        if (!reader.replaying?.()) told.push(Buffer.from(line.replace(" ", " : ")));
+      } else out?.line(line);
+    }),
   });
   reader.close?.();
   return status;
