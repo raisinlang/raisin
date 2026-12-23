@@ -216,7 +216,7 @@ a entry @6:4
   .at @13:5
 
 == tests/serve/txn/shop.ray
-names: STOCK n fruit qty None struct buy left
+names: STOCK n fruit qty None struct buy left COST
 a order @13:4
   reads: struct buy left | dotted: buy
   .id @14:8 key ref=buy
@@ -224,3 +224,7 @@ a order @13:4
   .fruit @16:5
   .qty @17:5
   .left @18:5
+a price @22:3
+  reads: struct buy COST | dotted: buy COST
+  .buy_id @23:8 key ref=buy
+  .total @24:5
