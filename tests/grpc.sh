@@ -46,10 +46,12 @@ post order 'customer=bob&sku=pear&qty=3' 1
 post order 'customer=cy&sku=kiwi&qty=2&n=2' 2
 post ask 'sku=plum' 3
 post order 'customer=di&n=0' 4          # no items: the shop refuses it
+post order 'customer=gil&sku=pear' 5   # neither buys nor sells: refused
+post order 'customer=hal&sku=pear' 6   # no contact
 kill $prices; wait $prices 2> /dev/null
-post order 'customer=ed&sku=pear' 5    # the shop gets no price: no answer in time
+post order 'customer=ed&sku=pear' 7    # the shop gets no price: no answer in time
 kill $shop; wait $shop 2> /dev/null
-post order 'customer=fay' 6            # no shop
+post order 'customer=fay' 8            # no shop
 # a price server whose answer to a request that fails is made from
 # `transaction` (tests/grpc/quotes.ray), where prices.ray was
 bin/raisinserve --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.ray > out/grpc_quotes.log 2>&1 &
@@ -59,8 +61,8 @@ for _ in $(seq 150); do
   grep -q '^raisinserve: grpc://' out/grpc_quotes.log && break
   sleep 0.2
 done
-post ask 'sku=kiwi' 7                  # no price: the update fails, and transaction answers it
-post ask 'sku=pear' 8
+post ask 'sku=kiwi' 9                  # no price: the update fails, and transaction answers it
+post ask 'sku=pear' 10
 curl -s $u/ | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/\[::1\]:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
 if cmp -s tests/grpc/caller.out out/grpc_caller.got; then
   echo "grpc: ok ($(wc -l < out/grpc_caller.got | tr -d ' ') answers)"

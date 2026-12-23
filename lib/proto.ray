@@ -37,6 +37,8 @@ _K_ENUMVAL = 6
 _K_MESSAGE = 7
 _K_METHOD = 8  # a bound builtin method (append): [name, receiver]
 _K_STATE = 9
+_K_ONEOF = 10  # a oneof's descriptor (not with --starlarkcompat): p.Msg.contact
+_K_ONEOFMEMBER = 11  # a field descriptor, called to make its case: p.Msg.contact.email(x)
 _K_REPEATED = 257  # _OBJ_ITERABLE: [field, list, frozen cell, iteration count cell]
 _K_MAP = 769  # _OBJ_ITERABLE | _OBJ_MAPPING: [field, dict, frozen cell, iteration count cell]
 
@@ -617,7 +619,17 @@ def _pr_enumval_obj(ed, num):
     ev = ed["by_num"].get(num)
     if ev == None:
         ev = {"k": "enumval", "name": str(num), "num": num, "index": -1, "enum": ed}
-    return _obj_new(_K_ENUMVAL, ev)
+    return _pr_enum_out(ev)
+
+def _pr_enum_out(ev):
+    """The program's value for enum value descriptor ev: a case (EXTENSIONS.md,
+    "Case values and match"), named as the first value of its number, or
+    .UNRECOGNIZED(number); with --starlarkcompat a proto.EnumValueDescriptor."""
+    if not _PR_CASES:
+        return _obj_new(_K_ENUMVAL, ev)
+    if ev["index"] < 0:
+        return _case_new("UNRECOGNIZED", ev["num"])
+    return _case_new(ev["enum"]["by_num"][ev["num"]]["name"])
 
 def _pr_default_value(f):
     """The (frozen) value of field f when it is not set."""
@@ -654,6 +666,16 @@ def _pr_enum_value_of(ed, x):
         ev = _obj_data(x)
         if not _identical(ev["enum"], ed):
             return None, "invalid value " + ev["enum"]["name"] + "." + ev["name"] + " for " + ed["name"] + " enum"
+        return ev, None
+    if _is_case(x):
+        name = _case_name(x)
+        held = _case_values(x)
+        if name == "UNRECOGNIZED" and len(held) == 1 and type(held[0]) == "int" and held[0] >= -2147483648 and held[0] <= 2147483647:
+            ev = ed["by_num"].get(held[0])
+            return ev if ev != None else {"k": "enumval", "name": str(held[0]), "num": held[0], "index": -1, "enum": ed}, None
+        ev = ed["by_name"].get(name) if not held else None
+        if ev == None:
+            return None, "invalid value " + repr(x) + " for " + ed["name"] + " enum"
         return ev, None
     return None, "cannot convert " + t + " to " + ed["name"] + " enum"
 
@@ -735,11 +757,48 @@ def _pr_set_fields(msg, items):
             return "got " + type(name) + ", want string"
         f = md["by_name"].get(name)
         if f == None:
-            return md["full"] + " has no ." + name + " field"
-        err = _pr_set_field(msg, f, item[1])
+            od = _pr_oneof(md, name)
+            if od == None:
+                return md["full"] + " has no ." + name + " field"
+            err = _pr_set_oneof(msg, od, item[1])
+        else:
+            err = _pr_set_field(msg, f, item[1])
         if err != None:
             return err
     return None
+
+def _pr_oneof(md, name):
+    """The oneof of message md that a program knows as the field name, or
+    None (as always with --starlarkcompat, and for proto3's `optional`,
+    whose oneof no one wrote)."""
+    if _PR_CASES:
+        for od in md["oneofs"]:
+            if od["name"] == name and not _pr_synthetic(od):
+                return od
+    return None
+
+def _pr_synthetic(od):
+    return len(od["fields"]) == 1 and od["fields"][0]["p3opt"]
+
+def _pr_get_oneof(msg, od, frozen):
+    """The member of od that is set, as a case holding its value, or None."""
+    for f in od["fields"]:
+        if _pr_has(msg, f):
+            return _case_new(f["name"], _pr_get(msg, f, frozen))
+    return None
+
+def _pr_set_oneof(msg, od, v):
+    """Set the member of od that the case v names (None clears them all):
+    None, or an error."""
+    if v == None:
+        for f in od["fields"]:
+            _pr_clear(msg, f)
+        return None
+    if _is_case(v) and len(_case_values(v)) == 1:
+        for f in od["fields"]:
+            if f["name"] == _case_name(v):
+                return _pr_set_field(msg, f, _case_values(v)[0])
+    return "got " + (repr(v) if _is_case(v) else type(v)) + " for oneof ." + od["name"] + ", want " + " or ".join(["." + f["name"] + "(...)" for f in od["fields"]])
 
 def _pr_mappable(v):
     return type(v) == "dict" or _obj_kind(v) == _K_MAP
@@ -874,6 +933,10 @@ def _pr_kind_type(k, d):
         return "proto.FieldDescriptor"
     if k == _K_ENUMDESC:
         return "proto.EnumDescriptor"
+    if k == _K_ONEOF:
+        return "proto.OneofDescriptor"
+    if k == _K_ONEOFMEMBER:
+        return "proto.OneofMember"
     if k == _K_ENUMVAL:
         return "proto.EnumValueDescriptor"
     if k == _K_METHOD:
@@ -889,7 +952,7 @@ def _pr_kind_str(k, d):
         return _pr_value_str(d[0], d[1])
     if k == _K_FILE:
         return d["name"]
-    if k == _K_MSGDESC or k == _K_FIELDDESC or k == _K_ENUMDESC:
+    if k == _K_MSGDESC or k == _K_FIELDDESC or k == _K_ENUMDESC or k == _K_ONEOF or k == _K_ONEOFMEMBER:
         return d["full"]
     if k == _K_ENUMVAL:
         return d["enum"]["name"] + "." + d["name"]
@@ -985,13 +1048,15 @@ def _pr_attrs(k, d):
     """AttrNames of a value of kind k (sorted)."""
     if k == _K_MESSAGE:
         md = d[0][0]
-        return sorted(["descriptor"] + [f["name"] for f in md["fields"]])
+        return sorted(["descriptor"] + [f["name"] for f in md["fields"]] + ([od["name"] for od in md["oneofs"] if not _pr_synthetic(od)] if _PR_CASES else []))
     if k == _K_FILE:
         return sorted([m["name"] for m in d["messages"]] + [f["name"] for f in d["exts"]] + [e["name"] for e in d["enums"]])
     if k == _K_MSGDESC:
         return sorted([m["name"] for m in d["messages"]] + [e["name"] for e in d["enums"]])
     if k == _K_ENUMDESC:
         return sorted([v["name"] for v in d["values"]])
+    if k == _K_ONEOF:
+        return sorted([f["name"] for f in d["fields"]])
     if k == _K_ENUMVAL:
         return ["index", "name", "number", "type"]
     if k == _K_REPEATED:
@@ -1008,6 +1073,9 @@ def _pr_attr(x, k, d, name):
             return _obj_new(_K_MSGDESC, md), None
         f = md["by_name"].get(name)
         if f == None:
+            od = _pr_oneof(md, name)
+            if od != None:
+                return _pr_get_oneof(d[0], od, d[1]), None
             return None, md["full"] + " has no ." + name + " field" + _attr_hint(_pr_attrs(k, d), name)
         return _pr_get(d[0], f, d[1]), None
     v = None
@@ -1027,9 +1095,17 @@ def _pr_attr(x, k, d, name):
             v = _obj_new(_K_FIELDDESC, d["by_name"][name])
         elif name in d["enums_by_name"]:
             v = _obj_new(_K_ENUMDESC, d["enums_by_name"][name])
+        else:
+            od = _pr_oneof(d, name)
+            if od != None:
+                v = _obj_new(_K_ONEOF, od)
+    elif k == _K_ONEOF:
+        for f in d["fields"]:
+            if f["name"] == name:
+                v = _obj_new(_K_ONEOFMEMBER, f)
     elif k == _K_ENUMDESC:
         if name in d["by_name"]:
-            v = _obj_new(_K_ENUMVAL, d["by_name"][name])
+            v = _pr_enum_out(d["by_name"][name])
     elif k == _K_ENUMVAL:
         if name == "index":
             v = d["index"]
@@ -1054,11 +1130,12 @@ def _pr_setattr(x, k, d, name, v):
     msg = d[0]
     md = msg[0]
     f = md["by_name"].get(name)
-    if f == None:
+    od = _pr_oneof(md, name) if f == None else None
+    if f == None and od == None:
         _error_plain(md["full"] + " has no ." + name + " field" + _attr_hint(_pr_attrs(k, d), name))
     if d[1][0]:
         _error_plain("cannot set ." + name + " field of frozen " + md["full"] + " message")
-    err = _pr_set_field(msg, f, v)
+    err = _pr_set_oneof(msg, od, v) if f == None else _pr_set_field(msg, f, v)
     if err != None:
         _error_plain(err)
     return None
@@ -1075,7 +1152,13 @@ def _pr_call(x, k, d, args, kwargs):
         ev, err = _pr_enum_value_of(d, args[0])
         if err != None:
             _error(name + ": " + err)
-        return _obj_new(_K_ENUMVAL, ev)
+        return _pr_enum_out(ev)
+    if k == _K_ONEOFMEMBER:
+        if kwargs:
+            _error(d["name"] + ": unexpected keyword arguments")
+        if len(args) != 1:
+            _error(d["name"] + ": got " + str(len(args)) + " arguments, want 1")
+        return _case_new(d["name"], args[0])
     if k == _K_METHOD:  # append
         if kwargs:
             _error("append: unexpected keyword arguments")
@@ -1095,7 +1178,7 @@ def _pr_call(x, k, d, args, kwargs):
 def _pr_eq(k, d, y):
     if _obj_kind(y) != k:
         return False
-    if k == _K_FILE or k == _K_MSGDESC or k == _K_FIELDDESC or k == _K_ENUMDESC or k == _K_ENUMVAL:
+    if k == _K_FILE or k == _K_MSGDESC or k == _K_FIELDDESC or k == _K_ENUMDESC or k == _K_ENUMVAL or k == _K_ONEOF or k == _K_ONEOFMEMBER:
         return _identical(d, _obj_data(y))
     return False
 
@@ -1104,7 +1187,7 @@ def _pr_hash(x, k, d):
         return _obj_id(x)
     if k == _K_FILE:
         return hash(d["name"])
-    if k == _K_MSGDESC or k == _K_FIELDDESC:
+    if k == _K_MSGDESC or k == _K_FIELDDESC or k == _K_ONEOF or k == _K_ONEOFMEMBER:
         return hash(d["full"])
     if k == _K_ENUMDESC:
         return 0
@@ -1133,7 +1216,7 @@ def _pr_dispatch(op, x, a, b):
     if op == _O_CALL:
         return _pr_call(x, k, d, a, b)
     if op == _O_CALLNAME:
-        if k == _K_MSGDESC or k == _K_ENUMDESC:
+        if k == _K_MSGDESC or k == _K_ENUMDESC or k == _K_ONEOFMEMBER:
             return d["name"]
         if k == _K_METHOD:
             return d[0]

@@ -1,23 +1,29 @@
 # Type annotations for proto.ray, for the type checker checking itself:
-# the decoded schema (decode_pool's docstring), which infer.ray and
+# the decoded schema (compiler/descriptors.ray, decode_pool), which infer.ray and
 # unify.ray read from the checker's state, a dict they can't see into.
 
-type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool]
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str]
 type Msg = dict[full: str, name: str, fields: list[Field], by_name: dict[str, Field], members: dict[str, tuple[str, str]],
-                exts: list[Field], map_entry: bool, required: bool]
-type Enum = dict[full: str, name: str, values: list[str], by_name: dict[str, int], numbers: dict[int, bool]]
+                exts: list[Field], map_entry: bool, required: bool, oneofs: list[str], oneof_fields: dict[str, Field]]
+type Enum = dict[full: str, name: str, values: list[str], by_name: dict[str, int], numbers: dict[int, str]]
 type File = dict[name: str, package: str, members: dict[str, tuple[str, str]]]
 type Method = dict[service: str, name: str, input: str, output: str, streaming: bool]
 type Schema = dict[files: dict[str, File], msgs: dict[str, Msg], enums: dict[str, Enum], exts: list[Field],
-                   ext_fields: dict[str, Field], methods: dict[str, list[Method]]]
+                   ext_fields: dict[str, Field], methods: dict[str, list[Method]], cases: bool]
 
 # (a parameter with no type is a node, a type term: inferred)
-def decode_pool(data) -> Schema
+def schema(data, cases: bool) -> Schema
+def enum_type(pool: Schema, full: str)
+def oneof_field(m: Msg, name: str) -> Field
+def has_cases(pool: Schema) -> bool
+def is_oneof(pool: Schema, full: str) -> bool
+def all_fields(m: Msg) -> list[Field]
+def _oneof_named(pool: Schema, full: str) -> Field
+def _oneof_type(pool: Schema, f: Field, member_type)
 def kind(pool: Schema | None, t) -> str
 def field_type(pool: Schema, f: Field)
 def message_field(pool: Schema, t, name: str) -> Field | None
 def _scalar(pool: Schema, f: Field)
 def _grpc_scalar(pool: Schema, f: Field, depth: int)
 def grpc_field_type(pool: Schema, f: Field, depth: int = ...)
-def grpc_role(pool: Schema | None, name: str) -> tuple[Method, str, str] | None
 def grpc_struct(pool: Schema, full: str, depth: int = ...)

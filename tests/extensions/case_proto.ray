@@ -1,0 +1,75 @@
+# option:descriptor_set=tests/proto/test.binpb
+# The proto module's enums and oneofs are case values (EXTENSIONS.md,
+# "Protocol buffers as case values"): the .proto files are the place that
+# creates them.
+p3 = proto.file("p3.proto")
+C = p3.Color
+Choice = p3.Node.choice
+
+def show(color):
+    match color:
+        case .RED:
+            return "red"
+        case .GREEN | .BLUE | .COLOR_UNSPECIFIED:
+            return "not red"
+        case .UNRECOGNIZED(n):
+            return "number %d" % n
+
+# an enum: named through the schema, as often as wanted
+s = p3.Scalars(color = C.RED)
+print(s.color, show(s.color), s.color == C.RED, s.color == .GREEN, type(s.color))
+s.color = C.GREEN
+print(s, show(s.color), show(p3.Scalars().color), C("BLUE"), C(1), C(C.RED))
+colors = p3.Repeats(colors = [C.RED, C.BLUE]).colors
+print([show(c) for c in colors], list(colors))
+
+# a number the schema has no name for: kept, and sent on
+def passed_on(data):
+    s = proto.unmarshal(p3.Scalars, data)
+    if s is None:
+        return None
+    return s.color, show(s.color), proto.marshal(p3.Scalars(color = s.color))
+
+print(passed_on(b"\x80\x01\x63"))
+
+# a oneof: one field, a case or None; its members are fields too
+def told(choice):
+    if choice is None:
+        return "nothing"
+    match choice:
+        case .num(n):
+            return "number %d" % n
+        case .text(t):
+            return "text " + t
+        case .sub(inner):
+            return "x is %d" % inner.x
+
+n = p3.Node(name = "n", choice = Choice.num(5))
+print(n, n.choice, told(n.choice), n.num)
+n.choice = Choice.text("hi")
+print(n, told(n.choice), n.num)
+n.choice = Choice.sub(p3.Node.Inner(x = 3))
+print(n, told(n.choice))
+n.choice = None
+print(n, n.choice, told(n.choice))
+print(Choice, Choice.num, dir(Choice), "choice" in dir(n))
+
+# `optional` is no oneof
+print("_opt_s" in dir(s), hasattr(s, "_opt_s"))
+
+# a program's own case may have the name of one of the schema's
+def green(shade): return .GREEN(shade)
+
+def shade(c):
+    match c:
+        case .GREEN(x):
+            return x
+
+print(shade(green(3)), green(3) == C.GREEN)
+
+# in reactive variables, and on standard input
+paint:
+    color: C.RED
+    choice: Choice.num(1)
+
+shown : show(paint.color) + ", " + told(paint.choice)

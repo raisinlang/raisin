@@ -7,8 +7,8 @@ ok: sw.p3.Scalars
 same: sw.p3.Scalars
 ranged: sw.p3.Scalars | None
 from_dict: sw.p3.Scalars | None
-red: sw.p3.Color
-by_number: sw.p3.Color | None
+red: .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)
+by_number: .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int) | None
 name: str
 wire: bytes
 text: str

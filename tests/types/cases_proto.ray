@@ -1,0 +1,59 @@
+# The proto module's enums and oneofs as case values (EXTENSIONS.md,
+# "Protocol buffers as case values"), typed from the schema.
+p3 = proto.file("p3.proto")
+C = p3.Color
+Choice = p3.Node.choice
+
+red = C.RED
+by_name = C("GREEN")
+descriptor = p3.Color
+s = p3.Scalars(color = C.RED)
+color = s.color
+s.color = C.BLUE
+colors = p3.Repeats(colors = [C.RED, C.BLUE]).colors
+swatches = p3.Maps(b2c = {True: C.RED}).b2c
+
+# every case of the enum, and the number that has no name
+def show(c):
+    match c:
+        case .RED | .GREEN | .BLUE | .COLOR_UNSPECIFIED:
+            return "known"
+        case .UNRECOGNIZED(n):
+            return "number %d" % n
+
+shown = show(s.color)
+
+# fewer cases, once those of the schema are turned into the program's own
+def side(c):
+    match c:
+        case .RED:
+            return .stop
+        case _:
+            return .go
+
+own = side(s.color)
+
+# a oneof
+def text_of(choice):
+    if choice is None:
+        return ""
+    match choice:
+        case .num(n):
+            return str(n + 1)
+        case .text(t):
+            return t.upper()
+        case .sub(inner):
+            return str(inner.x)
+
+n = p3.Node(choice = Choice.num(5))
+choice = n.choice
+made = Choice.text("a")
+text = text_of(n.choice)
+n.choice = Choice.sub(p3.Node.Inner(x = 1))
+n.choice = None
+
+def set_choice(node, c):
+    node.choice = c
+    return node
+
+stored = set_choice(p3.Node(), Choice.text("b"))

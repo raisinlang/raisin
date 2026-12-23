@@ -295,11 +295,24 @@ def reply(server, m, id, fields, failure, call):
         name = m + "_reply"
     if name not in g["reads"]:
         return
+    call = _cases(call)
     given = {f: True for f, _ in fields}
     context = [(k, source(v)) for k, v in call.items() if type(k) == "string" and k != "id" and k not in given] if type(call) == "dict" else []
     given.update({k: True for k, _ in context})
     extra = [(m + "_call_id", repr(id))] + ([("id", repr(id))] if "id" not in given and id is not None else [])
     exchange(server, ["%s : %s" % (name, _struct(context + list(fields) + extra))])
+
+def _cases(v):
+    """v, a value decoded from host.ray's JSON, with its case values as
+    serve.ray has them."""
+    if type(v) == "dict":
+        if len(v) == 2 and "" in v and "values" in v:
+            held = v["values"]
+            return struct(case = v[""], values = tuple([_cases(x) for x in held] if type(held) == "list" else []))
+        return {k: _cases(x) for k, x in v.items()}
+    if type(v) == "list":
+        return [_cases(x) for x in v]
+    return v
 
 def after(server):
     """What the updates since the last look did: {"ready": [(method,

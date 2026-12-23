@@ -85,10 +85,15 @@ func methods(files *protoregistry.Files) []*method {
 
 // ---- messages as the program's values
 
+// unrecognized is the case of an enum's number that has no name
+// (compiler/descriptors.ray).
+const unrecognized = "UNRECOGNIZED"
+
 // fields is a message as the fields of a struct: [(name, source)], each
 // value written as the program's standard input reads it. Every field is
-// there but a message that isn't set and the members of a oneof that
-// aren't; a field id that is 0 (unset) is left out too, as one the
+// there but a message and an `optional` field that isn't set; a oneof is
+// one field, a case named as the member that is set (.email("a@b.com")), or
+// None; a field id that is 0 (unset) is left out too, as one the
 // sender didn't give (top: the message is a request's or reply's, not one
 // inside it). (A member's key is its relation's name + "_id": a message's
 // id is a field like any other.)
@@ -97,6 +102,16 @@ func fields(m protoreflect.Message, top bool) [][2]string {
 	fds := m.Descriptor().Fields()
 	for i := 0; i < fds.Len(); i++ {
 		fd := fds.Get(i)
+		if od := oneof(fd); od != nil {
+			if od.Fields().Get(0) == fd {
+				v := "None"
+				if set := m.WhichOneof(od); set != nil {
+					v = "." + string(set.Name()) + "(" + source(set, m.Get(set)) + ")"
+				}
+				out = append(out, [2]string{string(od.Name()), v})
+			}
+			continue
+		}
 		if (fd.Kind() == protoreflect.MessageKind || fd.Kind() == protoreflect.GroupKind || fd.ContainingOneof() != nil) &&
 			!fd.IsList() && !fd.IsMap() && !m.Has(fd) {
 			continue
@@ -107,6 +122,15 @@ func fields(m protoreflect.Message, top bool) [][2]string {
 		out = append(out, [2]string{string(fd.Name()), source(fd, m.Get(fd))})
 	}
 	return out
+}
+
+// oneof is the oneof that fd is a member of, or nil: also for proto3's
+// `optional`, whose oneof no one wrote.
+func oneof(fd protoreflect.FieldDescriptor) protoreflect.OneofDescriptor {
+	if od := fd.ContainingOneof(); od != nil && !od.IsSynthetic() {
+		return od
+	}
+	return nil
 }
 
 func structSource(m protoreflect.Message) string {
@@ -172,9 +196,9 @@ func source1(fd protoreflect.FieldDescriptor, v protoreflect.Value) string {
 		return strconv.Quote(string(v.Bytes())) // (a string: the input has no bytes)
 	case protoreflect.EnumKind:
 		if ev := fd.Enum().Values().ByNumber(v.Enum()); ev != nil {
-			return strconv.Quote(string(ev.Name()))
+			return "." + string(ev.Name())
 		}
-		return strconv.FormatInt(int64(v.Enum()), 10)
+		return "." + unrecognized + "(" + strconv.FormatInt(int64(v.Enum()), 10) + ")"
 	case protoreflect.MessageKind, protoreflect.GroupKind:
 		return structSource(v.Message())
 	}
@@ -187,7 +211,7 @@ func source1(fd protoreflect.FieldDescriptor, v protoreflect.Value) string {
 //
 // Values are as JSON gives them (serve/host.ray's json_encode): a dict is
 // a map, a list or tuple a slice, a number a json.Number (an int's
-// without "." or exponent).
+// without "." or exponent), a case a map of "" (its name) and "values".
 func toMessage(desc protoreflect.MessageDescriptor, v any) (*dynamicpb.Message, error) {
 	m := dynamicpb.NewMessage(desc)
 	d, ok := v.(map[string]any)
@@ -203,15 +227,43 @@ func toMessage(desc protoreflect.MessageDescriptor, v any) (*dynamicpb.Message, 
 	}
 	sort.Strings(names)
 	for _, name := range names {
-		fd := desc.Fields().ByName(protoreflect.Name(name))
-		if fd == nil || d[name] == nil {
+		if d[name] == nil {
 			continue
+		}
+		if od := desc.Oneofs().ByName(protoreflect.Name(name)); od != nil && !od.IsSynthetic() {
+			c, held, _ := caseOf(d[name])
+			fd := od.Fields().ByName(protoreflect.Name(c))
+			if fd == nil || len(held) != 1 {
+				return nil, fmt.Errorf("%s: want a case of the oneof, .%s(...), got %s", od.FullName(), od.Fields().Get(0).Name(), typeName(d[name]))
+			}
+			if held[0] == nil {
+				return nil, fmt.Errorf("%s.%s: the case holds None", od.FullName(), c)
+			}
+			if err := setField(m, fd, held[0]); err != nil {
+				return nil, fmt.Errorf("%s.%s: %v", od.FullName(), c, err)
+			}
+			continue
+		}
+		fd := desc.Fields().ByName(protoreflect.Name(name))
+		if fd == nil {
+			continue
+		}
+		if od := oneof(fd); od != nil {
+			return nil, fmt.Errorf("%s.%s: a member of the oneof %s: give that, as .%s(...)", desc.FullName(), name, od.Name(), name)
 		}
 		if err := setField(m, fd, d[name]); err != nil {
 			return nil, fmt.Errorf("%s.%s: %v", desc.FullName(), name, err)
 		}
 	}
 	return m, nil
+}
+
+// caseOf is the name of the case v and the values it holds.
+func caseOf(v any) (string, []any, bool) {
+	d, _ := v.(map[string]any)
+	name, ok := d[""].(string)
+	held, isList := d["values"].([]any)
+	return name, held, ok && isList && len(d) == 2
 }
 
 // typeName is v's type, as the program names it.
@@ -231,6 +283,9 @@ func typeName(v any) string {
 	case []any:
 		return "list"
 	case map[string]any:
+		if name, _, ok := caseOf(v); ok {
+			return "." + name
+		}
 		return "dict"
 	}
 	return fmt.Sprintf("%T", v)
@@ -373,18 +428,20 @@ func value(fd protoreflect.FieldDescriptor, v any) (protoreflect.Value, error) {
 		}
 		return protoreflect.ValueOfBytes([]byte(str)), nil
 	case protoreflect.EnumKind:
-		if isStr {
-			ev := fd.Enum().Values().ByName(protoreflect.Name(str))
-			if ev == nil {
-				return protoreflect.Value{}, fmt.Errorf("no value %s in enum %s", str, fd.Enum().FullName())
-			}
+		name, held, ok := caseOf(v)
+		if !ok {
+			return protoreflect.Value{}, fmt.Errorf("want a case of enum %s, got %s", fd.Enum().FullName(), typeName(v))
+		}
+		if ev := fd.Enum().Values().ByName(protoreflect.Name(name)); ev != nil && len(held) == 0 {
 			return protoreflect.ValueOfEnum(ev.Number()), nil
 		}
-		n, err := strconv.ParseInt(string(num), 10, 32)
-		if !intOK || err != nil {
-			return bad()
+		if name == unrecognized && len(held) == 1 {
+			num, _ := held[0].(json.Number)
+			if n, err := strconv.ParseInt(string(num), 10, 32); err == nil {
+				return protoreflect.ValueOfEnum(protoreflect.EnumNumber(n)), nil
+			}
 		}
-		return protoreflect.ValueOfEnum(protoreflect.EnumNumber(n)), nil
+		return protoreflect.Value{}, fmt.Errorf("no value .%s in enum %s", name, fd.Enum().FullName())
 	case protoreflect.MessageKind, protoreflect.GroupKind:
 		m, err := toMessage(fd.Message(), v)
 		if err != nil {

@@ -50,7 +50,7 @@
 
 load("builtins.ray", "load_builtins")
 load("infer.ray", "builtin_binding", "check_casts", "check_module", "new_module", "new_scope", "var_binding")
-load("proto.ray", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
+load("proto.ray", "REPEATED", "TYPE", "schema", pb_all_fields = "all_fields", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
 load("unify.ray", "method_type", "new_state")
 # (after infer.ray: a template's tokens and the syntax tree both have kinds
 # "for" and "if", and the checker of this file must see the tree first)
@@ -224,7 +224,7 @@ def parameters(st, mod, name):
             return []
         nm = new_namer(True, st["contagious"])
         nm["all"] = True
-        return [f["name"] + "\t" + show(pb_field_type(pb, f), nm) + "\tkw" for f in msg["fields"]]
+        return [f["name"] + "\t" + show(pb_field_type(pb, f), nm) + "\tkw" for f in pb_all_fields(msg)]
     if type(t) == "NoneType" or t["kind"] != "tfn":
         return []
     at = t["at"]
@@ -378,7 +378,7 @@ def main():
         elif a == "--names":
             listing = True
         elif a.startswith("--descriptor_set="):
-            pool = decode_pool(read_file(a[len("--descriptor_set="):]))
+            pool = schema(read_file(a[len("--descriptor_set="):]), "--starlarkcompat" not in argv)
         elif a.startswith("--form="):
             forms.append(a[len("--form="):])
         elif a == "--reactive_only":

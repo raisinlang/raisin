@@ -1101,7 +1101,7 @@ programs" and "gRPC").
 An input line assigns values to reactive variables. Values are literals
 only: no expressions, names, tuples, dicts or bytes. A
 [case value](#data-types-case-values) must be of a case that the program
-creates, with as many values. Blank lines and `#`
+(or its `.proto` files) creates, with as many values. Blank lines and `#`
 comments are ignored. A line may give a lone variable at most one value,
 and a relation at most one member. A line that isn't valid is
 reported as `<stdin>:line:col: message` and ignored.
@@ -1174,7 +1174,8 @@ Record Types for Tabular Data". Types are structural. The types are:
   `NotNone`, `NoneFree`, and so on. Bounds are checked at each call. A parameter's
   type may be `NonZero[T]`: a value that isn't 0 (see below).
 - With a descriptor set, values of the `proto` module get types from the
-  schema. Message types are nominal.
+  schema. Message types are nominal. An enum's values and a `oneof` are
+  [case values](#data-types-case-values), which the `.proto` files create.
 
 **None in the types.** A value that may be None has type `T | None`. A
 `T` is accepted where a `T | None` is wanted, but not the reverse.
@@ -1294,7 +1295,7 @@ These are added to Starlark's built-ins:
 | name | description |
 | --- | --- |
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
-| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program creates. The result is new and not frozen. Anything else is an error. |
+| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program (or a `.proto` file of its descriptor set) creates. The result is new and not frozen. Anything else is an error. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
 | `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). A reactive definition can't read one (see [Static types](#static-types)). |
 | `argv` | The program's command-line arguments. |

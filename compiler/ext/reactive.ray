@@ -58,6 +58,7 @@ load("component.ray", "expand_components")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_reads", "keeps")
 load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "on_info", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
+load("../descriptors.ray", "grpc_call_of", "grpc_nones")
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "resolve_fields", "start_of", "target_names")
 
 V = EQREF
@@ -1012,7 +1013,7 @@ def transform(cg, mc):
     out = [
         _assign(_name(VALUES, first), {"kind": "dict", "entries": [], "colons": [], "pos": first}, first),
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
-        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"]), first),
+        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"], mc["ext"]["schema"]), first),
         # startup is a transaction: every error becomes a None, and files
         # written are held till it is over (_r_start, _r_startup)
         {"kind": "expr", "pos": first, "x": _prelude_call("_r_start", [_name(STATE, first)], first)},
@@ -2026,7 +2027,7 @@ def _literal_nones(x, out):
         if not _is(k, "pos"):
             _literal_nones(v, out)
 
-def _state_dict(reactive, relations, whens, need, reads, posn, path):
+def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
     """{"lineno": 0, "relations": {name: shape, ...}, "whens": {name: True,
     ...}, "tid": None, "wself": None, "trigger": None, "changed": {}}: the
     runtime's state
@@ -2042,7 +2043,9 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path):
     an implicit relation must have (_needed), "reads": those that the
     program knows of each input (_inputs_read). (A nullable "*": the
     definition writes a None somewhere in its value, _none_inside, which a
-    value from standard input may then hold anywhere: _r_input_bad.)"""
+    value from standard input may then hold anywhere: _r_input_bad. What a
+    gRPC reply or failure gives back of its call has the call's; schema: the
+    descriptor set's, for the oneofs of the messages, descriptors.ray.)"""
     def table(names, what):
         es = []
         for i, n in enumerate(sorted(names)):
@@ -2052,6 +2055,10 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path):
                 x = _shape(v, p) if _flag(v, "block") or type(v.get("kind")) == "NoneType" else {"kind": "tuple", "pos": p, "elems": []}
             elif what == "nullable":
                 x = _nullable_tuple(v, p)
+                call = grpc_call_of(n)
+                if call in reactive:
+                    x["elems"].extend(_nullable_tuple(reactive[call]["value"], p)["elems"])
+                x["elems"].extend([_str(at, p) for at in grpc_nones(schema, n)])
             elif what == "idfields":
                 fs = []
                 for a in v.get("args", []):
@@ -3447,7 +3454,8 @@ def _r_input_bad(values, state, name, v):
 def _r_inner_nones(v, path, nullable, out):
     """Append to out (path, the None) for each None inside v (not v itself)
     at a path not in nullable: "f" for a field (a nested one "f.g"), "[i]"
-    for an element, a dict's value or key."""
+    for an element, a dict's value or key. (In nullable, "[]" is any
+    element.)"""
     t = type(v)
     parts = []
     if t == "struct":
@@ -3462,10 +3470,15 @@ def _r_inner_nones(v, path, nullable, out):
             parts.append((path + "[" + repr(k) + "]", x))
     for p, x in parts:
         if _n_none(x):
-            if p not in nullable:
+            if p not in nullable and _r_any_element(p) not in nullable:
                 out.append((p, x))
         else:
             _r_inner_nones(x, p, nullable, out)
+
+def _r_any_element(path):
+    """path with "[]" for each "[i]" in it."""
+    parts = path.split("[")
+    return "[".join(parts[:1] + ["]" + p.partition("]")[2] for p in parts[1:]])
 
 def _r_col(state, path):
     """":column" (from 1) of the value at path (as _r_mismatch writes it:

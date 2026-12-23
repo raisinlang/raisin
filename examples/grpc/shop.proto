@@ -19,6 +19,10 @@ message OrderRequest {
   Side side = 2;
   repeated Item items = 3;
   map<string, string> notes = 4;
+  oneof contact {
+    string email = 5;
+    string phone = 6;
+  }
 }
 
 message OrderReply {

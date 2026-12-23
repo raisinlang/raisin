@@ -14,6 +14,19 @@
 # All three have the request's key (each says so: `id id: ...`), which is
 # how the answer is found.
 
+# An order may say how to tell the customer (the oneof `contact`: None if it
+# doesn't), and must say whether it buys or sells (the enum `side`): one that
+# doesn't is refused.
+
+def notice(contact):
+    if contact is None:
+        return "not told"
+    match contact:
+        case .email(address):
+            return "mail to " + address
+        case .phone(number):
+            return "text to " + number
+
 def total(items):
     n = 0
     for i in items:
@@ -26,9 +39,17 @@ a Quote_call:
     customer: Place_request.customer
     qty: total(Place_request.items)
     skus: [i.sku for i in Place_request.items]
+    told: notice(Place_request.contact)
+    match Place_request.side:
+        case .BUY:
+            done: "bought"
+        case .SELL:
+            done: "sold"
+        case _:
+            done: fail("an order needs a side")
 
 a Place_response:
     id id: Quote_reply.Quote_call_id # the order's id (OrderReply.id): its request's key, which the call carries
-    status: "%s: %d at %s" % (Quote_reply.customer, Quote_reply.qty, Quote_reply.price)
+    status: "%s: %d %s at %s (%s)" % (Quote_reply.customer, Quote_reply.qty, Quote_reply.done, Quote_reply.price, Quote_reply.told)
     total_qty: Quote_reply.qty
     skus: Quote_reply.skus

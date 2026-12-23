@@ -14,5 +14,5 @@ def _int_expr(st, fc, e) -> bool
 def _forms(st) -> dict[str, Form]
 
 # a field of a message (proto.ray_t's Field)
-type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool]
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str]
 def _pb_check_value(st, fc, f: Field, x, whole: bool = ...)

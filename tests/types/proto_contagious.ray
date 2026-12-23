@@ -4,7 +4,7 @@
 p3 = proto.file("p3.proto")
 qty = int("3")  # (an int not known here)
 
-ok = p3.Scalars(s = "a", i32 = 1, color = "RED", d = 2)
+ok = p3.Scalars(s = "a", i32 = 1, color = p3.Color.RED, d = 2)
 same = p3.Scalars(ok)
 ranged = p3.Scalars(i32 = qty)
 from_dict = p3.Scalars({"i32": 1})

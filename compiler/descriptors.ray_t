@@ -1,0 +1,18 @@
+# Type annotations for descriptors.ray, for the type checker checking it: the
+# decoded schema (decode_pool's docstring), as typecheck/proto.ray_t has it.
+
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool, oneof: str]
+type Msg = dict[full: str, name: str, fields: list[Field], by_name: dict[str, Field], members: dict[str, tuple[str, str]],
+                exts: list[Field], map_entry: bool, required: bool, oneofs: list[str], oneof_fields: dict[str, Field]]
+type Enum = dict[full: str, name: str, values: list[str], by_name: dict[str, int], numbers: dict[int, str]]
+type File = dict[name: str, package: str, members: dict[str, tuple[str, str]]]
+type Method = dict[service: str, name: str, input: str, output: str, streaming: bool]
+type Schema = dict[files: dict[str, File], msgs: dict[str, Msg], enums: dict[str, Enum], exts: list[Field],
+                   ext_fields: dict[str, Field], methods: dict[str, list[Method]], cases: bool]
+
+def decode_pool(data) -> Schema
+def enum_cases(e: Enum) -> list[tuple[str, int]]
+def proto_cases(pool: Schema) -> dict[str, list[int]]
+def grpc_role(pool: Schema | None, name: str) -> tuple[Method, str, str] | None
+def grpc_nones(pool: Schema, name: str) -> list[str]
+def _oneof_paths(pool: Schema, full: str, path: str, depth: int, out: list[str]) -> None

@@ -2869,6 +2869,52 @@ Why it is so: [design/enums.md](design/enums.md).
   err_cases.ray, tests/partition/cases.ray, tests/serve/cases/,
   tests/repl/cases.in.
 
+### Protocol buffers as case values
+
+    // shop.proto                               # shop.ray
+    enum Side {                                 shop = proto.file("shop.proto")
+      SIDE_UNSPECIFIED = 0;
+      BUY = 1;                                  def word(side):
+      SELL = 2;                                     match side:
+    }                                                   case .BUY: ...
+    message OrderRequest {                              case .SELL: ...
+      Side side = 2;                                    case _: ...
+      oneof contact {
+        string email = 5;                       shop.OrderRequest(
+        string phone = 6;                           side = shop.Side.BUY,
+      }                                             contact = shop.OrderRequest.contact.email("a@b.com"))
+    }
+
+With a descriptor set (`--descriptor_set=FILE`), an enum's values and the
+members of a `oneof` are case values, in the `proto` module and in what
+gRPC gives and takes ("gRPC", below).
+
+- The `.proto` files are the place that creates these cases. The program
+  names them through the schema, as often as it likes: `shop.Side.BUY`,
+  `shop.OrderRequest.contact.email(x)`. Patterns name them as any case,
+  `case .BUY:`, `x == .BUY`. A program may still create a case of its own
+  of the same name: the checker tells the sets of cases apart by their
+  types.
+- An enum's value is `.NAME`, or `.UNRECOGNIZED(number)` for a number that
+  the schema has no name for (sent by a newer program, say; it is passed
+  on as it came). This holds for closed enums too, as the protobuf library
+  of the server (Go's) hands those numbers on. Of several names for one
+  number (`allow_alias`), what is read has the first. `shop.Side("BUY")`
+  and `shop.Side(1)` convert a name or a number.
+- A `oneof` is one field of its message, named as in the `.proto` file: the
+  case of the member that is set, holding its value, or None if none is.
+  Setting it sets that member and clears the others. In the `proto`
+  module, each member is a field of the message as well (`m.email`).
+  A field that is only `optional` is no `oneof`.
+- With `--starlarkcompat` the `proto` module is as starlark-go's: an enum's
+  value is a `proto.EnumValueDescriptor` (`.name`, `.number`, `.index`),
+  and a message has no field for a `oneof`.
+- Code: compiler/descriptors.ray (the schema, for the compiler and the type
+  checker), lib/proto.ray (`_pr_enum_out`, `_pr_get_oneof`),
+  typecheck/proto.ray (`enum_type`, `_oneof_type`), host/serve/grpc.go.
+  Tests: tests/extensions/case_proto.ray, tests/types/cases_proto.ray,
+  err_cases_proto.ray, tests/grpc.sh.
+
 ## Static types
 
     node host/typecheck.mjs prog.ray          # check; writes prog.ray_it
@@ -3532,24 +3578,28 @@ types (but see None below) and no classes; types are structural.
       n.left.name                       # str
       n.kids                            # proto.RepeatedField[sw.p3.Node]
       p3.Maps().s2i                     # proto.MapField[str, int]
-      p3.Color.RED, p3.Color("GREEN")   # sw.p3.Color
+      p3.Color("GREEN")                 # .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)
+      n.choice                          # .num(int) | .text(str) | .sub(sw.p3.Node.Inner) | None (a oneof)
       p3.Node                           # type[sw.p3.Node]: what makes one
       p3.Node.name                      # proto.FieldDescriptor[sw.p3.Node, str]
       proto.unmarshal(p3.Node, data)    # sw.p3.Node
 
-  Messages and enum values are known by their full names (types are
-  nominal, so a Node is no Scalars, and messages may hold themselves).
-  Reading a field gives what the field holds (never None: an unset field
-  reads as its default); a repeated field is indexable, iterable and has
+  Messages are known by their full names (types are
+  nominal, so a Node is no Scalars, and messages may hold themselves);
+  enum values and oneofs are cases ("Protocol buffers as case values"),
+  and with `--starlarkcompat` an enum's value is of type `sw.p3.Color`.
+  Reading a field gives what the field holds (never None, but for a oneof:
+  an unset field reads as its default); a repeated field is indexable, iterable and has
   `append`; a map field is indexable by its keys, `in`, iterable over
   them, and `dict()` makes a dict of it. What may be *stored* in a field
   is checked as the proto module converts it: in a call of a message's
   descriptor (each field is a keyword parameter; or one message of that
   type, or a dict), an assignment `m.f = v`, `.append`, `x[i] = v` and
   `proto.set_field`: an int for a float, a string or bytes for bytes, an
-  enum's number, name or value for an enum (a name written out must be
-  one of its names: `invalid name "REDD" for enum sw.p3.Color (did you
-  mean 'RED'?)`), a message of the field's type or a dict for a message,
+  enum's case for an enum (with `--starlarkcompat` its number, name or
+  value; so too in a call of the enum, `p3.Color("RED")`, where a name
+  written out must be one of its names: `invalid name "REDD" for enum
+  sw.p3.Color (did you mean 'RED'?)`), a message of the field's type or a dict for a message,
   any iterable of such elements for a repeated field, a dict for a map
   field, and None to clear a field. Fields, members (`p3.Scalar`), file
   names (`proto.file("p4.proto")`) and a field descriptor of another
@@ -3561,14 +3611,13 @@ types (but see None below) and no classes; types are structural.
   fields can be assigned), checked where the def is called. With
   contagious None, what can fail on values of the right types is `T |
   None`: a descriptor's call with an int (other than one written out),
-  a dict or an enum number it lacks, `proto.unmarshal` and
+  a dict, or an enum's with a number it lacks, `proto.unmarshal` and
   `unmarshal_text`, `proto.marshal` and `marshal_text` of a message with
   required fields, `set_field`, `proto.file` of a name not written out;
   an assignment to a field that can fail makes the def fail. (Not
   checked: `.append` and `x[i] = v` out of range; mixing positional and
-  named arguments; a heterogeneous literal such as `[1, "GREEN"]` for a
-  repeated enum is an error, as any list's.) Code: typecheck/proto.ray
-  (the descriptor set decoded, the members of each type), `setter` and
+  named arguments.) Code: compiler/descriptors.ray (the descriptor set
+  decoded), typecheck/proto.ray (the members of each type), `setter` and
   the `setattr` bound in typecheck/unify.ray, `_sp_proto`,
   `_pb_callable`, `_pb_assign` in typecheck/infer.ray; tests:
   tests/types/proto*.ray, err_proto.ray.
@@ -3591,9 +3640,9 @@ Comments, strings and indentation are Starlark's.
 
 - Types: `int float str bytes bool None Any range`, `list[T]`, `dict[K,
   V]`, `set[T]`, `tuple[A, B]`, `tuple[()]`, `tuple[T, ...]`, `T | None`,
-  the protocol buffer types (`pkg.Msg`, `pkg.Enum`, `type[pkg.Msg]`,
+  the protocol buffer types (`pkg.Msg`, `pkg.Enum` (its cases), `type[pkg.Msg]`,
   `proto.RepeatedField[T]`, `proto.MapField[K, V]`,
-  `proto.FieldDescriptor[M, T]`, `proto.FileDescriptor["f.proto"]`,
+  `proto.FieldDescriptor[M, T]`, `proto.OneofDescriptor[pkg.Msg.f]`, `proto.FileDescriptor["f.proto"]`,
   `proto.Module`: above; with the descriptor set),
   `struct[name: type, ..., **R]` (`struct[]`: no fields), `dict[name:
   type, ..., **R]` (a dict used as a record: its entries), cases
@@ -3778,7 +3827,8 @@ reads as empty, and the exit status).
   lexer), and its conversion to types; the tail check.
 - `builtins.ray`: the types of the builtins and methods, in that
   language.
-- `proto.ray`: the descriptor set (`--descriptor_set=FILE`) decoded, and
+- `proto.ray`: the descriptor set (`--descriptor_set=FILE`; decoded by
+  `compiler/descriptors.ray`), and
   the types of the proto module's values from it.
 - `infer.ray`: inference over the compiler's AST: scopes, defs on demand
   (cycles of defs by Tarjan's algorithm), narrowing, calls.
@@ -4371,18 +4421,22 @@ reading these relations:
         status: "%s at %s" % (Quote_reply.customer, Quote_reply.price)
 
 - Messages are structs of their fields: a nested message is a struct, a
-  repeated field a list, an enum its value's name (a number if it has
-  none), bytes a string, a map a list of `struct(key = ..., value = ...)`
+  repeated field a list, an enum and a oneof case values (`.BUY`,
+  `.email("a@b.com")`; "Protocol buffers as case values"), bytes a string, a map a list of `struct(key = ..., value = ...)`
   (by key; standard input has no dicts), a float that isn't finite None.
-  A request has every field but a message that isn't set and the members
-  of a oneof that aren't (so a field read may be missing); its key is
+  A request has every field but a message or an `optional` field that isn't
+  set (a field read may be missing); a oneof none of whose members is set
+  is None, which the program must handle (`Place_request.contact is
+  None`); its key is
   `id`, the message's field `id` if it has one that is set, else the
   next one (outside, `M_request_id`), which raisinserve gives it (one
   more than any request's and answer's so far), so that a request whose
   update failed, which is no member, leaves its key to no other. Going the other way (`M_response`,
   `M_call`), the struct's fields named like the message's are its fields
-  (an enum by name or number; a map from a list of `struct(key, value)`
-  or a dict; None leaves a field out); its other fields (its key,
+  (an enum by its case, `shop.Side.BUY`; a oneof by the field named after
+  it, `contact: shop.OrderRequest.contact.email(x)`, not by its member's
+  name, which is an error; a map from a list of `struct(key, value)`
+  or a dict; None leaves a field or a oneof out); its other fields (its key,
   references, context) are not sent, but for a message with a field
   `id`, which is the member's key: shop.ray's `Place_response`
   (OrderReply has an `id`) sends its key, `id id:

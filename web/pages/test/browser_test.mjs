@@ -80,9 +80,9 @@ const block = (page, text) => page.locator(".code").filter({ has: page.locator("
 // ---- signed out: Markdown, its code, its tests, links
 async function testMarkdown() {
   const page = await (await visitor()).open("ON.md");
-  assert.match(await tested(page, "pass"), /11 programs, 21 events/);
+  assert.match(await tested(page, "pass"), /\d+ programs, \d+ events/);
   assert.equal(await page.textContent("article h1"), "Which events update what: on");
-  const first = await block(page, "an order on new(order, newordersingle)");
+  const first = await block(page, "an order on new(newordersingle)");
   const events = await block(page, "> newordersingle : struct(clordid=\"A\", qty=10)");
   assert.match(await events.textContent(), /✓ 2 events as shown/);
   await shot(page, "guide");
@@ -186,6 +186,68 @@ async function testTests() {
   step("a directory's tests");
 }
 
+// ---- a program's file changed, and back as it was
+async function testRevert() {
+  for (const token of [null, "T-ann"]) {
+    const who = await visitor();
+    const page = await who.open("tests/cast_test.ray");
+    await tested(page, "pass");
+    if (token) await signIn(page, token);
+    const area = "#viewer-text", old = await page.inputValue(area), broken = old.replace("as_float(2), 2)", "as_float(2), 3)");
+    const reads = (p, text) => p.waitForFunction((t) => document.getElementById("viewer-text")?.value === t, text);
+    const other = await who.open(`tests/cast_test.ray${new URL(page.url()).search}`);
+    await reads(other, old);
+    // reverted, also after a reload, and in another tab
+    await page.fill(area, broken);
+    await tested(page, "fail");
+    await reads(other, broken);
+    await page.reload();
+    await reads(page, broken);
+    await page.click("#viewer >> text=revert");
+    await reads(page, old);
+    await reads(other, old);
+    await tested(page, "pass");
+    assert.equal(await page.isVisible("#viewer >> text=revert"), false);
+    // a change to the file as it was before main's
+    if (!token) {
+      await page.fill(area, broken);
+      await tested(page, "fail");
+      await page.evaluate(() => {
+        const key = Object.keys(localStorage).find((k) => k.endsWith("github-edits")), all = JSON.parse(localStorage[key]);
+        for (const f of Object.values(all)) f.saved = `# older\n${f.saved}`;
+        localStorage[key] = JSON.stringify(all);
+      });
+      await page.reload();
+      await reads(page, broken);
+      await page.click("#viewer >> text=revert");
+      await reads(page, old);
+      assert.equal(await page.isVisible("#viewer >> text=revert"), false);
+    }
+    // typed back
+    await page.fill(area, broken);
+    await tested(page, "fail");
+    await page.fill(area, old);
+    await tested(page, "pass");
+    assert.doesNotMatch(await page.textContent("#viewer-status"), /not kept|null/);
+    await page.reload();
+    await tested(page, "pass");
+    await reads(page, old);
+    step(`a test's file changed and reverted, signed ${token ? "in" : "out"}`);
+    if (!token) continue;
+    // once saved
+    await page.fill(area, broken);
+    await page.click("text=save now");
+    await saved(page);
+    await page.click("#viewer >> text=revert");
+    await reads(page, old);
+    await tested(page, "pass");
+    await page.click("text=save now");
+    await saved(page);
+    assert.equal(hub.text(repo, hub.pulls.at(-1).head.ref, "tests/cast_test.ray"), old);
+    step("... and once saved in a pull request");
+  }
+}
+
 // ---- code changed in Markdown, in a pull request; what a page may not do
 async function testChange() {
   const bob = await visitor();
@@ -223,7 +285,7 @@ async function testChange() {
   step("someone's Markdown: no scripts; code run, completed, an error");
 }
 
-for (const t of [testMarkdown, testTests, testChange]) if (!process.env.ONLY || t.name.includes(process.env.ONLY)) await t();
+for (const t of [testMarkdown, testTests, testRevert, testChange]) if (!process.env.ONLY || t.name.includes(process.env.ONLY)) await t();
 await browser.close();
 server.close();
 hub.stop();

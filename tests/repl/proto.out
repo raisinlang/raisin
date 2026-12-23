@@ -1,6 +1,6 @@
 k
 proto.RepeatedField[sw.p3.Node] | None
-sw.p3.Node.Inner.Kind
+.LEAF
 sw.p3.Scalars | None
 str | None
 type checking of inputs is on
@@ -10,7 +10,7 @@ type checking of inputs is on
 <input 2>:1:7: note: sw.p3.Node comes from here (a message made here)
       | n = p3.Node(name = "root", kids = [{"name": "k"}])
       |       ^
-<input 5>:1:20: error: invalid name "REDD" for enum sw.p3.Color (did you mean 'RED'?)
+<input 5>:1:20: error: argument 'color' of .Scalars(): expected .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int) | None, got str (str vs .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int))
       | p3.Scalars(color = "REDD")
       |                    ^
 <input 7>:1:2: error: assignment to .i32 of sw.p3.Scalars: expected int | None, got str (str vs int)
