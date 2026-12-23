@@ -4,5 +4,5 @@
 # make startup fail). The type checker types str(n) as a str.
 # option:changes
 click : 0
-n on click: click
+n on from(click): click
 seen : seen + [str(n), repr(n)]

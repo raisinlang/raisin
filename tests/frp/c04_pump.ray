@@ -119,12 +119,12 @@ def preset(ke, lc, fl):
         active: keypad_active_of(lc.flowing, speed)
 
 # ---- the pump
-cycle on nozzle1, nozzle2, nozzle3, clear_sale: life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
+cycle on from(nozzle1) or from(nozzle2) or from(nozzle3) or from(clear_sale): life_cycle(nozzle1, nozzle2, nozzle3, clear_sale)
 lc : cycle.p ?? P0
 starts : lc.starts
-meter_ on pulses, clear_sale, starts: fill(pulses, clear_sale, starts, calibration, price1, price2, price3, lc)
+meter_ on from(pulses) or from(clear_sale) or from(starts): fill(pulses, clear_sale, starts, calibration, price1, price2, price3, lc)
 fl : meter_ ?? F0
-kp on keypad, clear_sale: keypad(keypad, clear_sale, previous(pr).active)
+kp on from(keypad) or from(clear_sale): keypad(keypad, clear_sale, previous(pr).active)
 ke : kp.k ?? K0
 pr : preset(ke, lc, fl)
 
@@ -149,9 +149,9 @@ def price_lcd(fuel, active, fill_price, idle):
 lcds : [price_lcd(1, lc.fuel, fl.price, price1), price_lcd(2, lc.fuel, fl.price, price2), price_lcd(3, lc.fuel, fl.price, price3)]
 shown1 : "delivery %s | preset %d | $%s | %sL | prices %s" % (delivery, ke.value, fmt2(fl.dollars), fmt2(fl.liters), lcds)
 
-clears on clear_sale: clears + 1
+clears on from(clear_sale): clears + 1
 beeps : ke.beeps + (clears ?? 0)  # sBeep: NotifyPointOfSale's orElse the keypad's
 
 ends : lc.ends
-sale on ends: struct(fuel = lc.fuel, price = fl.price, dollars = fl.dollars, liters = fl.liters)   # sSaleComplete
+sale on from(ends): struct(fuel = lc.fuel, price = fl.price, dollars = fl.dollars, liters = fl.liters)   # sSaleComplete
 shown2 : "sale complete: fuel %d, %sL at %s = $%s" % (sale.fuel, fmt2(sale.liters), fmt2(sale.price), fmt2(sale.dollars)) if sale is not None else None

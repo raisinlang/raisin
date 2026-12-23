@@ -15,15 +15,15 @@
 # per transaction).
 click : ""
 
-deselect on click: previous(selected) if previous(selected) else None
-select on click: click if click else None
+deselect on from(click): previous(selected) if previous(selected) else None
+select on from(click): click if click else None
 
 def apply(items, sel, desel):
     if sel:
         items = sorted(set(items + [sel]))
     return [i for i in items if i != desel]
 
-items on select, deselect: apply(items if items else [], select ?? "", deselect ?? "")
+items on from(select) or from(deselect): apply(items if items else [], select ?? "", deselect ?? "")
 shown : items ?? []
 shown1 : ("selected:", shown, "| cursor:", "arrow" if shown else "crosshair")
 

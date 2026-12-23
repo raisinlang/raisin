@@ -6,20 +6,20 @@
 # option:changes
 n: 1
 mode: "a"
-early on n: (n, previous(late), previous(label))
+early on from(n): (n, previous(late), previous(label))
 late: n * 100
 label: mode + "!"
-after on n: (n, previous(late), late, previous(label), label)
+after on from(n): (n, previous(late), late, previous(label), label)
 
 # of a trigger; in a condition; in a function (put where it is called)
 def crossed(x, limit): return x > limit and previous(x) <= limit
-rose on n if previous(n) < n: n - previous(n)
-over on n: crossed(n, 2)
+rose on from(n) and previous(n) < n: n - previous(n)
+over on from(n): crossed(n, 2)
 # (a trigger that didn't fire is None; its value before isn't)
-either on n, mode: (n, previous(n), mode, previous(mode))
+either on from(n) or from(mode): (n, previous(n), mode, previous(mode))
 
 # a block's fields, from each other's values before
-fib on n:
+fib on from(n):
     a: previous(fib).b ?? 1
     b: (previous(fib).a ?? 0) + (previous(fib).b ?? 1)
 # (in a definition without triggers, only its own)
@@ -34,7 +34,7 @@ def noted(now, before):
         x: now
         old: before
         olds: (olds ?? []) + [old]
-note on n: noted(n, previous(late))
+note on from(n): noted(n, previous(late))
 # a split: each item is an update of its own
-item on n: *[n, n + 1]
-step on item: (previous(item) ?? 0, item)
+item on from(n): *[n, n + 1]
+step on from(item): (previous(item) ?? 0, item)

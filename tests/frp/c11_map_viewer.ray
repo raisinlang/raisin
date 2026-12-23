@@ -48,7 +48,7 @@ fetch:                        # requested so far, and what this scroll adds
     new: step.new
 time : 0
 alarm : 1                     # wake at once: the first batch
-started on time: None if started else True   # (once)
+started on from(time): None if started else True   # (once)
 tile : *(fetch.new if started ?? False else [])   # each tile to fetch, one update each
 a Tiles_call:
     tile: tile

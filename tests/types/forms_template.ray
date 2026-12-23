@@ -3,7 +3,7 @@
 # (examples/payment/card.html, bank.html): their fields are the forms', so
 # *field is a field for each the two have in common (amount, time).
 
-paid on card, bank:
+paid on from(card) or from(bank):
     payment_id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
     *field: card.field if card is not None else bank.field
     account: card.number if card is not None else bank.iban

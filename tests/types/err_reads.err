@@ -82,9 +82,9 @@ tests/types/err_reads.ray:27:16: note: time.now() reads the clock, and is used a
 tests/types/err_reads.ray:44:18: error: reactive variable 'o' may depend on something that isn't an input: the time module, whose now() reads the clock, is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
    44 | o : cast(getattr(time, "now")().unix, int)
       |                  ^
-tests/types/err_reads.ray:45:13: error: reactive variable 'p' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
-   45 | p on n: len(read_file(path) ?? "")   # with triggers
-      |             ^
+tests/types/err_reads.ray:45:19: error: reactive variable 'p' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   45 | p on from(n): len(read_file(path) ?? "")   # with triggers
+      |                   ^
 tests/types/err_reads.ray:47:15: error: reactive variable 'q' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
    47 |     size: len(read_file(path) ?? "") + n   # in a block
       |               ^

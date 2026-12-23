@@ -13,5 +13,5 @@
 # calms too: it reports a value only when its repr differs.)
 sa : 1
 calmed : sa + 0
-sends on sa: (sends ?? 0) + 1
-calms on calmed: (calms ?? 0) + 1
+sends on from(sa): (sends ?? 0) + 1
+calms on from(calmed): (calms ?? 0) + 1

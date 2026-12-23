@@ -33,7 +33,7 @@ answered : max(reply_n, fail_n)
 definition : (Define_reply.text ?? "") if reply_n >= fail_n else "ERROR!"
 
 # a click: a new request, unless busy (then the same request: dropped)
-request on look_up: struct(n = request.n + 1, word = word) if request.n <= answered else request
+request on from(look_up): struct(n = request.n + 1, word = word) if request.n <= answered else request
 NONE = struct(n = 0, word = "")
 sent : request ?? NONE
 busy : sent.n > answered

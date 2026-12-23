@@ -42,7 +42,7 @@ k : with_default(path)                # a parameter's default
 l : cast(table["now"]().unix, int)    # put in a dict, or a list
 m : cast(pending[0]().unix, int)
 o : cast(getattr(time, "now")().unix, int)
-p on n: len(read_file(path) ?? "")   # with triggers
+p on from(n): len(read_file(path) ?? "")   # with triggers
 q:
     size: len(read_file(path) ?? "") + n   # in a block
 a row on n > 0:

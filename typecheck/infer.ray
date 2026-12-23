@@ -3723,6 +3723,19 @@ def _check_del(st, fc, a, t):
     ctx = _ctx(fc, a["pos"], "field 'del' (True deletes the member)")
     flow_report(st, t, con("bool", [], ctx), ctx)
 
+def _infer_lone_on(st, fc, c, name):
+    """c, what the `on` of lone variable name asks besides its from(y)s:
+    a bool, not None."""
+    ct = infer_expr(st, fc, c)
+    _not_none(st, fc, ct, c["pos"], "the `on` of '" + name + "'")
+    ch = head(st, ct)
+    if ch["kind"] == "tvar" or is_con(ch, "bool") or type(maybe_none(st, ct)) != "NoneType":
+        return
+    msg = "the `on` of " + name + " is True or False, not " + show(ct)
+    if c["kind"] == "name":
+        msg += ": to compute it when " + c["id"] + " comes, write `on from(" + c["id"] + ")`"
+    report(st, _ctx(fc, c["pos"]), msg)
+
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
     if s["kind"] != "reactive":
@@ -3757,7 +3770,7 @@ def _infer_reactive(st, fc, s):
     rfc["reactive"] = True
     own = None
     if type(s.get("on")) != "NoneType":
-        # `name on t1, t2: ...`: a trigger that didn't fire reads as None;
+        # `name on from(t1) or from(t2): ...`: a trigger that didn't fire reads as None;
         # name itself, a self-reference, reads its previous value (or the
         # identity), never that None: its type without None (own)
         _copy_flow(rfc, _flow(fc))
@@ -3766,7 +3779,7 @@ def _infer_reactive(st, fc, s):
                 tt = _event_type(st, fc, tr["id"], tr["pos"])  # (of a relation: a member's)
                 if type(tt) == "NoneType":
                     continue
-                if len(s["on"]) > 1:
+                if len(s["on"]) > 1 or s.get("maybe", False):
                     rfc["narrow"][tr["id"]] = mk_opt(tt)
                     _unfired(rfc, [tr["id"]], strict = False)
                 else:
@@ -3777,7 +3790,7 @@ def _infer_reactive(st, fc, s):
         rfc["narrow"][s["name"]] = own
         rfc["narrow"][previous_name(s["name"])] = own
     if type(s.get("cond")) != "NoneType":
-        # `name if c: ...`: an update in which c doesn't hold leaves name as
+        # `name on c: ...`: an update in which c doesn't hold leaves name as
         # it is; without triggers, it is None till c first holds (as one
         # with triggers is till one fires), and reads itself as one does
         if type(own) == "NoneType":
@@ -3785,7 +3798,7 @@ def _infer_reactive(st, fc, s):
             own = _fresh(st, fc)
             rfc["narrow"][s["name"]] = own
             rfc["narrow"][previous_name(s["name"])] = own
-        _not_none(st, rfc, infer_expr(st, rfc, s["cond"]), s["cond"]["pos"], "the condition of '" + s["name"] + "'")
+        _infer_lone_on(st, rfc, s["cond"], s["name"])
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
         _enter(rfc, _flow(rfc), yes)

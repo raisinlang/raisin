@@ -1,0 +1,10 @@
+tests/types/err_lone_on.ray:5:6: error: the `on` of x is True or False, not int: to compute it when n comes, write `on from(n)`
+    5 | x on n: n
+      |      ^
+tests/types/err_lone_on.ray:6:18: error: the `on` of y is True or False, not int: to compute it when m comes, write `on from(m)`
+    6 | y on from(n) and m: n
+      |                  ^
+tests/types/err_lone_on.ray:7:22: error: the `on` of z is True or False, not list[str]: to compute it when words comes, write `on from(words)`
+    7 | z on from(words) and words: len(words)
+      |                      ^
+3 type errors in tests/types/err_lone_on.ray

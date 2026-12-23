@@ -34,7 +34,7 @@ DOC = [struct(id = "cat", x = 50, y = 50, w = 70, h = 80), struct(id = "dog", x 
 # the document: on a release, what the drag made of it (dr: below, as it
 # was before the release)
 NO_DRAG = struct(id = 0, shape = "", doc = [])
-released on mouse: (previous(dr) ?? NO_DRAG).doc if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).shape else None
+released on from(mouse): (previous(dr) ?? NO_DRAG).doc if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).shape else None
 document : released ?? DOC
 
 # what a press is on ("" for no shape, or no press)

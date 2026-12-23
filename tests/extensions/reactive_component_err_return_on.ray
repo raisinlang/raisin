@@ -1,4 +1,4 @@
-# error: a component's block has no triggers (`return on t:`)
+# error: a component's block has no triggers (`return on from(t):`)
 a : 1
 def c(t):
     return on t:

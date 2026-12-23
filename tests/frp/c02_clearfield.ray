@@ -19,6 +19,6 @@ naive_cleared : "" if clear.clicked else ""
 naive : typed ?? naive_cleared
 shown1 : ("naive:", repr(naive))
 
-cleared on clear: ""          # sClearIt
+cleared on from(clear): ""          # sClearIt
 text : typed ?? cleared       # STextField's text: typing or clearing
 shown2 : ("text:", repr(text))

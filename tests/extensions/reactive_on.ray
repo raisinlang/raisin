@@ -11,31 +11,31 @@
 
 click:
     n: 0
-count on click: count + 1                 # a counter of events
+count on from(click): count + 1                 # a counter of events
 shown1 : ("count:", count ?? 0)
 
 english : "I like FRP"
 translate:
     go: True
-latin on translate: " ".join([w + "us" for w in english.split(" ")])   # a snapshot of english
+latin on from(translate): " ".join([w + "us" for w in english.split(" ")])   # a snapshot of english
 shown2 : ("latin:", latin ?? "")
 
-cleared on click: ""                      # an event mapped to a constant: fires each time
+cleared on from(click): ""                      # an event mapped to a constant: fires each time
 shown3 : ("cleared fired, count", count) if (cleared == "") ?? False else None
 
 price : 10
-total on click, price: count * 100 if click is not None else price   # click is None when only price changed
+total on from(click) or from(price): count * 100 if click is not None else price   # click is None when only price changed
 shown4 : ("total:", total ?? -1)
 
 a_ev:
     v: 0
 b_ev:
     v: 0
-latest on a_ev, b_ev:                     # each field keeps its own trigger's latest
+latest on from(a_ev) or from(b_ev):                     # each field keeps its own trigger's latest
     a: a_ev.v
     b: b_ev.v
 
-big on a_ev: a_ev.v if a_ev.v > 2 else None   # a filter: None written is no event
+big on from(a_ev): a_ev.v if a_ev.v > 2 else None   # a filter: None written is no event
 shown5 : ("big:", big ?? "-")
 
 doubled : count * 2                       # None (explicit, as count's) until count fires: ...

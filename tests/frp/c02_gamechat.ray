@@ -8,5 +8,5 @@ onegai:
     clicked: True
 thanks:
     clicked: True
-canned on onegai, thanks: "Onegai shimasu" if onegai ?? False else "Thank you"
+canned on from(onegai) or from(thanks): "Onegai shimasu" if onegai ?? False else "Thank you"
 shown1 : ("text:", repr(canned ?? ""))

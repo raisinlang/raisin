@@ -2,4 +2,4 @@
 tick : 0
 state:
     inner:
-        n on tick: 1
+        n on from(tick): 1

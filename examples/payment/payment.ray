@@ -23,7 +23,7 @@
 
 method : "card"    # which form the page shows (one for everyone)
 
-paid on card, bank:
+paid on from(card) or from(bank):
     key: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
     *field: card.field if card is not None else bank.field
     account: card.number if card is not None else bank.iban

@@ -16,7 +16,7 @@ cat > old.ray <<'P'
 FEE = int((read_file("fee") ?? "0").strip())
 
 time : 0
-ticks on time: (ticks ?? 0) + 1 if time >= ((ticks ?? 0) + 1) * 1000 else None
+ticks on from(time): (ticks ?? 0) + 1 if time >= ((ticks ?? 0) + 1) * 1000 else None
 alarm : ((ticks ?? 0) + 1) * 1000
 
 def report(text):
@@ -38,8 +38,8 @@ a fill_count:
     qty: fill.qty
 
 limit : 5
-events on transaction: (events ?? 0) + 1
-bad on transaction: (bad ?? 0) + (1 if transaction.errors else 0)
+events on from(transaction): (events ?? 0) + 1
+bad on from(transaction): (bad ?? 0) + (1 if transaction.errors else 0)
 said : report("%d events, %d bad, %d ticks, limit %d\n" % (events ?? 0, bad ?? 0, ticks ?? 0, limit))
 P
 sed -e 's/^    fee: .*/    fee: ask.qty * FEE + (1 if ask.qty >= 100 else 0)/' \

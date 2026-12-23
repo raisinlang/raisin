@@ -21,7 +21,7 @@ print("after total", dir())
 
 clicks:
     n: 0
-count on clicks: count + 1
+count on from(clicks): count + 1
 print("all", dir())
 
 shown1 : ("dir(order)", dir(order), "members", len(order))

@@ -1,4 +1,4 @@
 # error: reactive variable late used before its definition: it has no new value yet (write previous(late)
 n: 1
-x on n: late
+x on from(n): late
 late: n * 2

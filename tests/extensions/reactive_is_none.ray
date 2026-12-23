@@ -7,7 +7,7 @@ click:
 key:
     k: ""
 
-pressed on click, key:
+pressed on from(click) or from(key):
     which: "click" if key is None else "key " + key.k
     first: pressed.first is None
 

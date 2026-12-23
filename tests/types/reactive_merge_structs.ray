@@ -19,5 +19,5 @@ down:
 up:
     x: 0
     y: 0
-cross on down, up: down ?? up
+cross on from(down) or from(up): down ?? up
 at : (cross.x ?? 0, cross.y ?? 0)

@@ -156,7 +156,7 @@ def check_previous(info, s, errors):
         if not is_reactive(info, n) and not (n.endswith("_error") and is_reactive(info, n[:-6])):
             errors.append((u["pos"], n + " is not a reactive variable: previous(x) is the value of reactive variable x before the update"))
         elif n != own and not _flag(s, "relation") and type(_get(s, "on")) == "NoneType":
-            errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " on t: ...) or a relation: " + own +
+            errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " on from(t): ...) or a relation: " + own +
                                      " is computed on startup too, when there is no value before"))
 
 def expand_matching(stmts, errors):
@@ -166,10 +166,12 @@ def expand_matching(stmts, errors):
     errors (pos, message)s."""
     bound = _bound(stmts)
     fns = {}
+    builtin = {}
     for d in parse_file(FUNCTIONS, "<matching>"):
         n = _str(_get(d, "name"))
         if n not in bound:
             fns[n] = d
+            builtin[n] = True
     # the program's own: what calls `from` or `previous`, or a function
     # made of them
     own = {}
@@ -192,7 +194,7 @@ def expand_matching(stmts, errors):
         if not grew:
             break
     out = [s for s in stmts if not (s["kind"] == "def" and _str(_get(s, "name")) in own)]
-    cx = {"fns": fns, "errors": errors}
+    cx = {"fns": fns, "builtin": builtin, "errors": errors}
     for i, s in enumerate(out):
         if s["kind"] == "reactive":
             out[i] = _expand_def(s, cx)
@@ -211,11 +213,13 @@ def expand_matching(stmts, errors):
 
 def _expand_def(s, cx):
     """Reactive definition s with its calls of the functions made of `from`
-    replaced by what they return (cx: expand_matching's)."""
+    replaced by what they return (cx: expand_matching's; own: the relation
+    whose `on` it is, which `from(y)`, `new(y)` and `matching(y)` there
+    leave out: `from(own, y)`, ...)."""
     if s["kind"] == "reactive":
         out = dict(s, value = _sub(_expand(s["value"], cx, [])))
         if type(s.get("on_expr")) != "NoneType":
-            out["on_expr"] = _sub(_expand(s["on_expr"], cx, []))
+            out["on_expr"] = _sub(_expand(s["on_expr"], dict(cx, own = _str(s["name"])), []))
         if type(s.get("cond")) != "NoneType":
             out["cond"] = _sub(_expand(s["cond"], cx, []))
         return out
@@ -297,6 +301,10 @@ def _expand(x, cx, stack):
         return e
     n = _name_of(_get(e, "fn"))
     d = cx["fns"].get(n)
+    if "own" in cx and (n == FROM or (type(d) != "NoneType" and n in cx["builtin"])):
+        args = _list(_get(e, "args"))
+        if len(args) == 1 and type(_get(args[0], "name")) == "NoneType" and _is(_get(args[0], "star"), ""):
+            e["args"] = [dict(args[0], value = {"kind": "name", "id": cx["own"], "pos": e["pos"]})] + args
     if type(d) == "NoneType":
         return e
     if n in stack:
@@ -314,6 +322,9 @@ def _expand(x, cx, stack):
             cx["errors"].append((e["pos"], n + " takes " + str(len(params)) + " arguments (" + ", ".join(params) + ")"))
             return {"kind": "name", "id": "False", "pos": e["pos"]}
         env[an] = _get(a, "value")
+    if "own" not in cx and n in cx["builtin"] and i == 1 and len(env) == 1:
+        cx["errors"].append((e["pos"], n + "(y) is for the `on` of a relation, whose member it is asked of; in that of a lone variable, from(y) is True if y came"))
+        return {"kind": "name", "id": "False", "pos": e["pos"]}
     for p in _list(_get(d, "params")):
         pn = _get(p, "name")
         if type(pn) != "NoneType" and _str(pn) not in env and type(_get(p, "default")) != "NoneType":

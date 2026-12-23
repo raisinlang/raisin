@@ -12,4 +12,4 @@ a noted:
     id note_id: note.id
     account: note.account
 
-last_errors on transaction: transaction.errors
+last_errors on from(transaction): transaction.errors

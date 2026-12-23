@@ -6,7 +6,7 @@
 PRICES = {"small": 5, "big": 50}
 
 time : 0
-ticks on time: (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
+ticks on from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
 alarm : ((ticks ?? 0) + 1) * 1000         # a tick every 1000
 
 an order:

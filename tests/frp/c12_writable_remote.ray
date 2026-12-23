@@ -49,9 +49,9 @@ def date_field(edit, remote, current, part):
         wrote: struct(part = part, n = (wrote.n ?? 0) + 1, date = setter(current, part, parse_int(edit.text))) if edit is not None and current.known else (wrote ?? struct(part = part, n = 0, date = setter(current, part, 0)))
         text: str(getattr(current, part)) if current.known else "<empty>"    # the lens's getter
 
-year on edit_year, remote: date_field(edit_year, remote, current, "year")
-month on edit_month, remote: date_field(edit_month, remote, current, "month")
-day on edit_day, remote: date_field(edit_day, remote, current, "day")
+year on from(edit_year) or from(remote): date_field(edit_year, remote, current, "year")
+month on from(edit_month) or from(remote): date_field(edit_month, remote, current, "month")
+day on from(edit_day) or from(remote): date_field(edit_day, remote, current, "day")
 
 # the writes of the three fields, merged: each new one is a call
 wy : year.wrote

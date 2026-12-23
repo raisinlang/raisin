@@ -126,7 +126,7 @@ def _names(x, out):
                     out[plain_name(n["id"])] = True
             return
         if type(x.get("kind")) == "NoneType" and "id" in x and "pos" in x and type(x["id"]) == "string":
-            out[x["id"]] = True  # (a trigger: `on t`)
+            out[x["id"]] = True  # (a trigger: `on from(t)`)
             return
         for key, v in x.items():
             if not (type(key) == "string" and key == "pos"):

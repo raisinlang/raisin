@@ -6,11 +6,11 @@ n : 0
 plain:
     v: n
     count: plain.count + 1
-fired on n:
+fired on from(n):
     v: n
     count: count + 1
     index: fired.index + 2
-guarded if n > 0:
+guarded on n > 0:
     v: n
     count: (guarded.count ?? 0) + 1
 shown1 : (plain.count, fired ?? None, guarded ?? None)

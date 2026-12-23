@@ -20,8 +20,8 @@ minus1:
     n: 0
 plus2:
     n: 0
-s1 on plus1, minus1: spinner(plus1, minus1)
-s2 on plus2, minus1: spinner(plus2, minus1, init = 10)     # minus1 is shared: both go down
+s1 on from(plus1) or from(minus1): spinner(plus1, minus1)
+s2 on from(plus2) or from(minus1): spinner(plus2, minus1, init = 10)     # minus1 is shared: both go down
 shown1 : ("s1", s1.text ?? "[0]", "s2", s2.text ?? "[10]")
 
 # a component made of a component (a field that is an instance: a nested
@@ -34,7 +34,7 @@ def labeled(label, plus, minus, x = 3):
         sp: spinner(plus, minus, init = x)
         shown: label + " [%d] " % sp.value + str([x * 2 for x in [scale]])
 
-l1 on plus2, minus1: labeled("count:", plus2, minus1)
+l1 on from(plus2) or from(minus1): labeled("count:", plus2, minus1)
 shown2 : l1.shown ?? "count: (not yet)"
 
 # an instance's field, given to another component

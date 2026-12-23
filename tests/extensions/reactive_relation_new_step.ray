@@ -8,7 +8,7 @@
 # option:changes
 start:
     n: 0
-started on start:
+started on from(start):
     counter_id: counter_id + 1
     n: start.n
 tick : 0

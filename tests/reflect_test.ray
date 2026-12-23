@@ -27,7 +27,7 @@ an order on matching(order, cart) or (order is None and cart.ok):
     lines:
         n: 1
     hidden : -2
-    note on stamp: "a#b"  # a comment
+    note on from(stamp): "a#b"  # a comment
 
 def f():
     return transaction

@@ -12,7 +12,7 @@ def total(xs):
 tick : 0
 
 # what a request asks for, and the tick that it came at
-asked on request:
+asked on from(request):
     job_id: request.job_id ?? None
     name: request.name
     qty: request.qty

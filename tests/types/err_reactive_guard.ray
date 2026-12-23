@@ -2,7 +2,7 @@
 # may be None (until the condition first holds), where a value is needed.
 d : {"a": 1}
 n : 1
-x if d.get("a"): 1
-y if n > 1: n
+x on d.get("a"): 1
+y on n > 1: n
 z : abs(y)
 shown1 : (x ?? 0, z)

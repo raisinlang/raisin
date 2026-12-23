@@ -1,20 +1,20 @@
-# A condition in a definition's header, `x if cond: ...`: an
-# update in which cond doesn't hold leaves x as it is.
-# With triggers, `x on t if cond: ...`, that is "no event": x doesn't
-# change (until one fires, it is None). Without, x keeps its value; until
-# cond first holds, x is None, as one with triggers before it fires. A
+# A condition in a lone definition's `on`, `x on cond: ...`: an update in
+# which cond doesn't hold leaves x as it is. With from,
+# `x on from(t) and cond: ...`, it is asked only when t comes. Without, it
+# is asked when what it reads changes, and on startup. Until it first
+# holds, x is None. A
 # struct block may have one too: its id counts the updates it took. The
 # value is computed only where cond holds, which the type checker knows
 # (`100 // n` after `n != 0`).
 # option:changes
 n : 0
-value if n >= 0: n
-big on n if n > 10: n
-inverse if n != 0: 100 // n
-last if n > 0:
+value on n >= 0: n
+big on from(n) and n > 10: n
+inverse on n != 0: 100 // n
+last on n > 0:
     v: n
     double: n * 2
-rising if n > (rising ?? -100): n
+rising on n > (rising ?? -100): n
 a log:
     v: n
 shown1 : ("value", value ?? "-", "big", big ?? "-", "inverse", inverse ?? "-", "log", [e.v for e in log])
@@ -26,5 +26,5 @@ def gate(src):
     return:
         v: src
         w: src * 10
-g if n > 0: gate(n)
+g on n > 0: gate(n)
 shown3 : ("gate", g.v ?? -1, g.w ?? -1)

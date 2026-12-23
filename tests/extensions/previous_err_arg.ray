@@ -1,4 +1,4 @@
 # error: previous takes the name of a reactive variable: previous(x), or previous(x).f for its field f
 n:
     a: 1
-x on n: previous(n.a)
+x on from(n): previous(n.a)
