@@ -3,14 +3,28 @@ Traceback (most recent call last):
   tests/extensions/none_reactive_errors.ray:14:38: in ratio
 Error in fail: fail: division by zero
 Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.ray:38:12: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:17:14: in pick
+Error: list index -4 out of range [-3:2]
+  via + at tests/extensions/none_reactive_errors.ray:18:14
+  via function pick at tests/extensions/none_reactive_errors.ray:18:5
+Traceback (most recent call last):
   tests/extensions/none_reactive_errors.ray:37:14: in <toplevel>
 Error: key "zz" not in dict
   via + at tests/extensions/none_reactive_errors.ray:37:20
+Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.ray:41:13: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:27:5: in size
+Error: int value is not iterable
 Traceback (most recent call last):
   tests/extensions/none_reactive_errors.ray:38:12: in <toplevel>
   tests/extensions/none_reactive_errors.ray:17:14: in pick
 Error: list index 496 out of range [-3:2]
   via + at tests/extensions/none_reactive_errors.ray:18:14
   via function pick at tests/extensions/none_reactive_errors.ray:18:5
+Traceback (most recent call last):
+  tests/extensions/none_reactive_errors.ray:39:13: in <toplevel>
+  tests/extensions/none_reactive_errors.ray:22:13: in checked
+Error in fail: fail: too big: 500
 <stdin>:5:7: want ; or the end of the line after a value (a value is a literal: no expressions)
 <stdin>:6:15: want ; or the end of the line after a value (a value is a literal: no expressions)

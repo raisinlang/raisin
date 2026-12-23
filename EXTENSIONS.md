@@ -729,8 +729,8 @@ diagnostics.
   - Errors: each reactive variable `x` (with contagious None; else each
     relation) implicitly defines a relation, `x_error` (`order` gives
     `order_error`), right after it. Whenever an update fails because of
-    a None in x, x_error gets a new member for that None (the first one
-    met), in an update of its own:
+    a None in x, x_error gets a new member for that None, in an update of
+    its own (shared by all that failed: "Atomic updates"):
 
         struct(id = 3,              # 1, 2, 3...: each is a new member
                order_id = 7,        # the key of x's value (for a relation,
@@ -803,7 +803,7 @@ diagnostics.
   - Code: parser.ray (`starts_relation`, `parse_struct_def`; it sets
     `relation`), reactive.ray (`transform`; at run time `_r_relation`,
     `_r_upsert`, `_r_tid`, `_r_rel_id`, `_r_lone_id`, `_r_rel_self`,
-    `_r_apply`; keyed reads: `_r_read`, `_r_member`; matching: see
+    `_r_rel_do`; keyed reads: `_r_read`, `_r_member`; matching: see
     below). In a
     self-referencing definition the `_r_*` operations pass a None
     through, as any operation does. Values: `%reactive["x"]` is the
@@ -2080,18 +2080,28 @@ would be reported.
 - Atomic updates: an update (a line of standard input, or a
   redefinition with `--globalreassign`) applies as a whole or not at all.
   If a variable gets an unhandled None, or a field of its struct block
-  does (a nested block's too), the update stops there and is undone:
+  does (a nested block's too), the update fails, and is undone:
   every reactive variable gets back the value it had before the line,
   the line included (an input that leads to such a None is rejected),
   and the files written are dropped. The variable's relation of errors,
-  `<name>_error`, then gets a member for that None, as an update of its
-  own (which recomputes what reads it); see "Errors" under relations:
+  `<name>_error`, then gets a member for that None, in an update for all
+  the errors (which recomputes what reads them); see "Errors" under relations:
   every reactive variable has one. So a variable never holds an
   unhandled None, and what reads it can count on that (the type checker
   does: "Fallible operations" under "Static types"). (If the update of
   the errors fails as well, it is reported on stderr and nothing more is
   done.) An update in which every None is explicit stands, whatever
   errors made them.
+  - What else the update changes is computed all the same before it is
+    undone, so that its errors are found too: a price and an address that
+    are both wrong are both reported, whichever variables check them. But
+    what reads a variable that failed is left out, and so is what reads
+    that: whether it would fail by itself isn't known, so mending the
+    errors can bring another. (So in `a : T[n]`, `b : T[n]`, `c : a + 1`,
+    a bad n gives a and b an error, and c none.) A relation's members are
+    computed each, whatever the others do. Of a line that gives several
+    variables values, each value is checked. A failed update takes as long
+    as one that succeeds, and definitions that `print` do so after an error, too.
   - The change feed has what an update changed once it has succeeded;
     one that fails changes nothing (the error update gives the relations
     of errors their members, which the feed has).
@@ -2105,7 +2115,7 @@ would be reported.
   Code: ext/reactive.ray (`_r_transact`, `_r_bad`, `_r_reject`,
   `_r_explicit`, `_r_init`, `_nullable`), ext/none.ray (`??`). Tests:
   tests/extensions/none_reactive.ray, none_reactive_errors.ray,
-  none_reactive_relation.ray, reactive_relation_keyed.ray,
+  reactive_errors_all.ray, none_reactive_relation.ray, reactive_relation_keyed.ray,
   reactive_explicit.ray.
 - The original error, for the programmer, in two places:
   - on stderr, when its None is rejected (above);
@@ -2212,10 +2222,10 @@ done, whether they stood or failed:
   their values, `a : 1; b : 2`, which is one event, the last one: here
   `b`);
 - `errors`: the unhandled Nones that made the event's update fail, in
-  order; `[]` if the event succeeded. An update stops at the first
-  variable that would hold one ("Atomic updates"), so they are that
-  variable's: one for each field that would have been None, of each member.
-  What a variable after it would have got isn't known. Each is what the
+  order; `[]` if the event succeeded. There is one for each field that
+  would have been None, of each member, of every variable that failed by
+  itself; what reads a variable that failed isn't computed, and has none
+  ("Atomic updates"). Each is what the
   member of the variable's relation of errors, `x_error`, says, but with
   the variable as a field of its own, so that all have the same fields:
 
@@ -4016,9 +4026,9 @@ reads no other becomes a line of the program's standard input.
   that fails (`fail("an order's value is at most 1,000,000")` in a
   function a field calls, or any other error that leaves an unhandled
   None) isn't applied (see "Atomic updates"), and the answer is the form
-  again with the error's message (`fail`'s text). The field that would
-  have been None (`x_error`'s `field`) is marked as wrong, if the form has
-  it.
+  again with the error's message (`fail`'s text); if several variables
+  fail, with each one's. The fields that would have been None (`x_error`'s
+  `field`) are marked as wrong, if the form has them.
 - Errors in the form: a POST that fails renders its page again with
   `error` (every problem, separated by `;`), and with the form that
   posted showing what was typed (inputs' values, textareas, selects,
@@ -4305,8 +4315,8 @@ reads no other becomes a line of the program's standard input.
   is always there, as an implicit variable, unless the program defines
   its own). It can't be posted to (405: "transaction is given its value
   by raisin, after each event"), isn't in `GET /api` nor in the admin,
-  and a POST that fails says which field would have been None (`order.left
-  would be None`) when the program printed nothing about it.
+  and a POST that fails says which fields would have been None (`order.left
+  would be None`) when the program gave no other reason.
   tests/serve/txn/, tests/serve/txn.out.
 - Static files: `GET /<file>` of the templates' directory, or of its
   directory `static/` (`/static/img/logo.png`), with an extension the
@@ -4441,8 +4451,8 @@ reading these relations:
   answers"). In the request's own update, a member of `M_response` added
   with another key is the answer too. Errors, as gRPC
   statuses: a request the program refuses (its update fails: the message
-  names the variable that would be None) is `INVALID_ARGUMENT`, and
-  `INTERNAL` if that is `M_response` itself (an update that fails is
+  names the variables that would be None) is `INVALID_ARGUMENT`, and
+  `INTERNAL` if that is only `M_response` itself (an update that fails is
   undone as a whole, the request with it), as is a member of
   `M_response_error` for the request in a later update. Unless the
   program answers it all the same: a request whose update fails is

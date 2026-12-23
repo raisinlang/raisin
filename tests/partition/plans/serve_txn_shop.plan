@@ -1,3 +1,4 @@
-partition 1 buy order
+partition 1 buy order price
 root buy id
 key order id
+key price buy_id

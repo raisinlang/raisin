@@ -1015,6 +1015,7 @@ tests/extensions/reactive_err_redefine_kind.ray: ok
 tests/extensions/reactive_err_starlarkcompat.ray: ok
 tests/extensions/reactive_err_twice.ray: ok
 tests/extensions/reactive_err_when.ray: tests/extensions/reactive_err_when.ray:3:3: an instance that exists for a while is a member of a relation of instances: `a name on event: component(args)`, which returns `struct(..., del = cond)`
+tests/extensions/reactive_errors_all.ray: ok
 tests/extensions/reactive_explicit.ray: ok
 tests/extensions/reactive_fields.ray: ok
 tests/extensions/reactive_fields_order.ray: ok

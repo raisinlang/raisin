@@ -933,13 +933,7 @@ def _post(server, req, name, me = None):
             return 303, {"Location": _next(req, server, name, again)}, ""
         if came is not None or (member is not None and name in server["once"]) or came_other(log):
             status = 409  # (if it fails: it isn't the event that came before)
-        failed = [n for n in changed if server["reactives"][n].errors_of != ""]
-        for e in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
-            if type(e) != "dict":
-                continue
-            n = "%s_error" % (e.get("variable") ?? "")
-            if (e.get("field") ?? "") != "write_file" and n not in failed and n in server["reactives"]:  # (a None given to write_file is in no x_error)
-                failed.append(n)
+        failed = _failures(server, changed, me)
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             admin_said = _log_post(server, req, name, member, doomed, me)
             if req["api"]:
@@ -968,20 +962,30 @@ def _post(server, req, name, me = None):
                 user = (form.get("name") ?? "") or (member["name"] if member is not None else "")
                 headers["Set-Cookie"] = "\n".join(cookies + [_session(user ?? "")])  # (several: a line each)
             return 303, headers, ""
-        why = _program_error(log)
-        if why.startswith("update not applied: ") and " would be None" not in why:  # (what the runtime refused: a key that another member has, an event for none)
-            why = why[len("update not applied: "):]
         txn = _transaction(server, me)
-        for n in failed:  # (the field that would have been None: mark it, if the form has it)
-            m = server["values"][n][-1] if server["values"][n] else None
-            f = (m.get("field") ?? "") if type(m) == "dict" else ""
-            if (why == NOT_APPLIED or why.startswith("update not applied: ")) and f != "" and n.endswith("_error"):  # (and say which, when nothing else does)
-                why = "%s.%s would be None" % (n[:-len("_error")], f)
+        problems += _program_errors(log, failed)
+        for _, f in failed:  # (the fields that would have been None: mark them, if the form has them)
             if f in form and f not in invalid:
                 invalid.append(f)
-        problems.append(why)
         return _failed(server, req, name, me, problems, invalid, status, txn)
     return _failed(server, req, name, me, problems, invalid, status)
+
+def _failures(server, changed, me):
+    """What failed in the update just sent, in order: (variable, field), the
+    field "" for the whole of it. As transaction says, or, in a program
+    that has its own, the relations of errors that changed."""
+    out = []
+    for e in (_transaction(server, me) ?? {}).get("errors") ?? []:
+        if type(e) == "dict" and (e.get("field") ?? "") != "write_file":  # (a None given to write_file: the log says it)
+            x = (e.get("variable") ?? "", e.get("field") ?? "")
+            if x not in out:
+                out.append(x)
+    for n in changed:
+        of = server["reactives"][n].errors_of
+        if of != "" and of not in [v for v, _ in out]:
+            m = server["values"][n][-1] if server["values"][n] else None
+            out.append((of, (m.get("field") ?? "") if type(m) == "dict" else ""))
+    return out
 
 def _failed(server, req, name, me, problems, invalid, status, txn = None):
     """The answer to a POST to name that failed: the page it came from
@@ -1136,21 +1140,34 @@ def _same_origin(req):
         return origin == "" or origin == req["scheme"] + "://" + host
     return origin == "" or origin in ("http://" + host, "https://" + host)
 
-def _program_error(log):
-    """What the program said was wrong with an update, from what it printed
-    (log): the message of the error that failed it (`fail("...")`'s
-    text), or its `<stdin>:N: ...` report."""
-    for l in reversed(log):
-        if l.startswith("Error in fail: fail: "):
-            return l[len("Error in fail: fail: "):]
-        if l.startswith("Error: "):
-            return l[len("Error: "):]
-        if l.startswith("Error in "):
-            return l[len("Error in "):]
-    for l in reversed(log):
-        if l.startswith("<stdin>:"):
-            return l.partition(": ")[2] or l
-    return NOT_APPLIED
+def _program_errors(log, failed):
+    """What was wrong with an update, each thing once, from what the program
+    printed (log): the message of each error that failed it (`fail("...")`'s
+    text), and its `<stdin>:N: ...` reports; if it has none that says more,
+    the fields that would have been None (failed: _failures)."""
+    out = []
+    nones = []
+    for l in log:
+        why = ""
+        for start in ("Error in fail: fail: ", "Error: ", "Error in ", "<stdin>:"):
+            if l.startswith(start):
+                why = l[len(start):] if start != "<stdin>:" else l.partition(": ")[2] or l
+                break
+        if why.startswith(NOT_APPLIED_AS):
+            at = why[len(NOT_APPLIED_AS):].partition(" would be None")
+            if at[1] == "" and at[0] != "write_file got None":  # (what the runtime refused: a key that another member has, an event for none)
+                why = at[0]
+            else:
+                if at[0] in ["%s.%s" % (v, f) for v, f in failed if f != ""]:
+                    why = at[0] + at[1]
+                if why not in nones:
+                    nones.append(why)
+                continue
+        if why != "" and why not in out:
+            out.append(why)
+    return out or nones or ["%s.%s would be None" % (v, f) for v, f in failed if f != ""] or [NOT_APPLIED]
+
+NOT_APPLIED_AS = "update not applied: "
 
 NOT_APPLIED = "the update was not applied"
 
@@ -2027,7 +2044,7 @@ def _admin_post(server, req, me):
                                  "label": name, "change": "Changed %s." % name if not same(before, server["values"][name]) else "No change.", "via": "admin"})
                 said = _said(server, changed)
                 return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
-            wrong = _program_error(log)
+            wrong = "; ".join(_program_errors(log, _failures(server, changed, me)))
         else:
             wrong = "%s %s" % (name, wrong)
         status, headers, body = _value_page(server, me, name, {}, req["time"], [], wrong)

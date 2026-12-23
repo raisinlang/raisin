@@ -31,12 +31,16 @@
 %parcel + struct(cost = struct(total = 6), id = 1, item = "apple")
 %last = "apple"
 %order_error + struct(field = "price", id = 1, order_id = 1, trigger = "request", value = None)
+%parcel_error + struct(field = "cost.total", id = 1, parcel_id = 1, trigger = "request", value = None)
 %shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]"
 %shown2 = ("order ids", [1])
+%shown3 = "parcel_error 1 request \"cost.total\" [(\"error\", \"key \\\"kiwi\\\" not in dict\")]"
 %complaint = struct(about = 1, id = 1, what = "price of order, after request")
 %order_error + struct(field = "price", id = 2, order_id = 1, trigger = "request", value = None)
+%parcel_error + struct(field = "cost.total", id = 2, parcel_id = 1, trigger = "request", value = None)
 %shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]\norder_error 2 request \"price\" [(\"builtin\", \"get\")]"
 %shown2 = ("order ids", [1, 1])
+%shown3 = "parcel_error 1 request \"cost.total\" [(\"error\", \"key \\\"kiwi\\\" not in dict\")]\nparcel_error 2 request \"cost.total\" [(\"error\", \"key \\\"kiwi\\\" not in dict\")]"
 %complaint = struct(about = 1, id = 2, what = "price of order, after request")
 %request = struct(id = 1, item = "pear", order_id = 1, parcel_id = 1, qty = 4)
 %order + struct(count = 2, id = 1, item = "pear", price = 2)
