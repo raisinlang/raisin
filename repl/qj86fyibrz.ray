@@ -1,11 +1,13 @@
 print(dir())
 print(dir('cast'))
-a="foo"
 
+a="foo"
 print(type(a
 ))
-
 print(type(str(123)))
 print(type(str(123)) == 'str')
 print(type(str(123)) == 'string')
 print(type(str(123)))
+
+def f(x):
+	return(abs(x))
