@@ -1,0 +1,4 @@
+request : struct(id = 1, plain_id = 5, marked_id = 5, qty = 1)
+request : struct(id = 2, plain_id = 7, marked_id = 7, qty = 2)
+request : struct(id = 3, plain_id = 5, marked_id = 5, qty = 3)
+w : 3

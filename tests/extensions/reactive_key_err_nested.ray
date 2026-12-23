@@ -1,0 +1,5 @@
+# error: an id field (id: value) can't be a nested block
+n : 0
+a box:
+    id:
+        w: n

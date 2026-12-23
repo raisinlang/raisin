@@ -331,10 +331,9 @@ diagnostics.
   counts how many times the struct has been computed (and, as it differs
   each time, a recomputed struct always counts as changed). Only that
   field is compiled as a self-reference: the block's own fields are
-  compiled exactly as without it. The key is an *id field*, as if
-  written `id id: ...` (see "Id fields" below), and an explicit one must
-  be written so (`id id: a.id + 10`; a plain `id: ...` is an error, "the
-  key of a is an id field: write `id id: ...`"): then nothing is added
+  compiled exactly as without it. The key is an *id field* (see "Id
+  fields" below), and so is an explicit one, with or without saying so:
+  `id: a.id + 10` means `id id: a.id + 10`. Then nothing is added
   and the struct is exactly as written. Outside x, x's key is `x_id`: a
   field `x_id` in another block, or on standard input, names x's member
   with that `id` (see "Keys" below). Nested blocks get no key, nor does
@@ -488,9 +487,9 @@ diagnostics.
   - Keys: a relation x's members are keyed by their field `id`, x's
     implicit id field (as a lone struct block's implicit key is); outside
     x, x's key is called `x_id`, so `order_id` names an order. A new
-    member's key is what the block computes for `id` (`id id:
-    request.name` gives a member the name for a key: a key can be any
-    value), else the one an event names it by (its `x_id`), else the
+    member's key is what the block computes for `id` (`id:
+    request.name`, or `id id: request.name`, gives a member the name for
+    a key: a key can be any value), else the one an event names it by (its `x_id`), else the
     largest int key + 1. An `id` written so is a key like any other: a
     second member with the key of one there is fails the update.
   - Id fields: `id f: value` in a relation's block (`id` and whitespace
@@ -506,9 +505,12 @@ diagnostics.
       below). With `id sku:` in `a stock:`, `sale : struct(id = 4, sku =
       "A1", qty = 2)` belongs to the stock whose sku is "A1"; with
       several id fields, all that the event has must agree on the member.
-    Only a relation's block has id fields, but for `id id:`, which any
+    The key is an id field without the annotation: `id: value` is `id id:
+    value`. Any other field is one only if annotated.
+    Only a relation's block has id fields, but for the key, which any
     struct block may write (others in a lone block, or in a nested block,
-    are an error; `id del` too). Tests:
+    are an error; `id del` too). In a nested block, `id: value` is an
+    ordinary field. Tests: tests/extensions/reactive_key_plain.ray,
     tests/extensions/reactive_relation_idfields.ray,
     reactive_relation_idfields_disagree.ray, reactive_relation_unique.ray,
     reactive_relation_err_idfield_*.ray.

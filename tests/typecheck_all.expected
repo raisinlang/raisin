@@ -973,6 +973,8 @@ tests/extensions/reactive_guard_err_split.ray: tests/extensions/reactive_guard_e
 tests/extensions/reactive_input_ctor.ray: ok
 tests/extensions/reactive_input_twice.ray: ok
 tests/extensions/reactive_is_none.ray: ok
+tests/extensions/reactive_key_err_nested.ray: tests/extensions/reactive_key_err_nested.ray:4:7: an id field (id: value) can't be a nested block
+tests/extensions/reactive_key_plain.ray: ok
 tests/extensions/reactive_merge.ray: ok
 tests/extensions/reactive_on.ray: ok
 tests/extensions/reactive_on_err_order.ray: ok
