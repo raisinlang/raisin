@@ -82,7 +82,6 @@ message ExecutionReport {
   double price = 44;
   int64 leaves_qty = 151;      // required: still open
   int64 cum_qty = 14;          // required: traded so far
-  double avg_px = 6;
   repeated Fill fills = 1362;  // NoFills: the trades
 }
 
