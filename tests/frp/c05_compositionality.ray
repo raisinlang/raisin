@@ -8,14 +8,14 @@
 #
 # Here the select and the deselect are definitions with triggers (the
 # click), the deselect reading the selection as it was before the click
-# (a forward reference to `selected`, below), and the set of selected
+# (`previous(selected)`), and the set of selected
 # items a fold triggered by both: in a transaction where both fire, it
 # sees both, and applies them in the order it chooses (selections first,
 # as the book's append). There's no flicker either (observers run once
 # per transaction).
 click : ""
 
-deselect on click: selected if selected else None   # (selected: below, before this click)
+deselect on click: previous(selected) if previous(selected) else None
 select on click: click if click else None
 
 def apply(items, sel, desel):

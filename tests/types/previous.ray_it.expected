@@ -1,0 +1,19 @@
+# Types inferred from previous.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in previous.ray_t instead.
+
+n: int
+seen: str | None
+late: str
+order: struct[id: int, qty: int]
+line: list[struct[id: int, order_id: int, qty: int, was: int, more: int]]
+line_error: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
+count: int | None
+last: int | None
+both: int | None
+n_error: list[struct[id: int, n_id: int | None, trigger: str, field: str, value: None]]
+seen_error: list[struct[id: int, seen_id: int | None, trigger: str, field: str, value: None]]
+late_error: list[struct[id: int, late_id: int | None, trigger: str, field: str, value: None]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+count_error: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
+last_error: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]
+both_error: list[struct[id: int, both_id: int | None, trigger: str, field: str, value: None]]

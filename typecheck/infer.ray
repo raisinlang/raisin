@@ -30,9 +30,9 @@
 
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
-load("../compiler/ext/matching.ray", "check_froms", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "sure_events")
+load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "shares", "sure_events")
 load("../compiler/ext/method.ray", "method_calls")
-load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "read_fields", "resolve_fields")
+load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
 load("contexts.ray", context = "node")
 load("envs.ray", env = "node")
@@ -315,7 +315,7 @@ def check_module(st, path, from_ctx = None):
     if st["contagious"]:
         _module_consts(st, scope, stmts)
     # a variable with triggers, or part of a conditional instance, may be
-    # None: so its type says before anything reads it (a forward reference
+    # None: so its type says before anything reads it (previous(x)
     # may be inferred before the definition)
     ndefs = {}
     for s in stmts:
@@ -483,7 +483,7 @@ def _implicit_relations(stmts, scope, bound, order):
         for u in uses:
             if u["kind"] != "name":
                 continue  # (free_names gives name nodes)
-            n = _str(u["id"])
+            n = plain_name(_str(u["id"]))
             if called.get(n, False) or not (dotted.get(n, False) or n in given) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: _implicit_transaction)
             fields = {}
@@ -518,7 +518,7 @@ def _implicit_transaction(stmts, scope, bound, order):
         uses = []
         for part in parts:
             free_names(part, {}, uses)
-        reads = [u["pos"] for u in uses if u["kind"] == "name" and u["id"] == TRANSACTION] + [tr["pos"] for tr in ons if tr["id"] == TRANSACTION]
+        reads = [u["pos"] for u in uses if u["kind"] == "name" and plain_name(u["id"]) == TRANSACTION] + [tr["pos"] for tr in ons if tr["id"] == TRANSACTION]
         if reads:
             _set_implicit(_bound(bound, order, TRANSACTION, reads[0]), implicit("transaction", reads[0]))
             return
@@ -1292,6 +1292,8 @@ def _def_type(st, fc, b, pos):
 
 def _find(scope, name):
     own = module_name(name)
+    if type(own) == "NoneType" and previous_of(name) != "":
+        own = previous_of(name)  # (previous(x): x is a reactive variable, the module's)
     for _ in range(1 << 30):
         if type(scope) == "NoneType":
             return None
@@ -1329,7 +1331,7 @@ def lookup(st, fc, e):
         if type(of) == "NoneType" or of["kind"] != "relation":
             return t  # (else the list, not the member that came)
     sf = fc["self_full"]
-    if type(sf) != "NoneType" and sf[0] == name and not e.get("iter", False):
+    if type(sf) != "NoneType" and name in (sf[0], previous_name(sf[0])) and not e.get("iter", False):
         return sf[1]  # (a relation of instances, in its block: hidden fields too)
     b = _find(fc["scope"], name)
     if type(b) == "NoneType":
@@ -2614,13 +2616,13 @@ def _const_value(e, env):
 # ---------------------------------------------------------------- statements
 
 def _forward_order(stmts):
-    """stmts, in the order to infer them: a definition with triggers that
-    reads a reactive variable defined later (a forward reference: its value
-    before the update) moves to just after the last such definition, so
+    """stmts, in the order to infer them: a definition that reads
+    previous(x), x a reactive variable defined later, moves to just after the last such definition, so
     that what it reads has its type first (else `x ?? False`, x not yet
     inferred, would make x a bool)."""
     at = {}
     reads = []  # what each statement reads
+    before = []  # the x of each previous(x) in it
     for i, s in enumerate(stmts):
         if s["kind"] == "reactive":
             at[s["name"]] = i
@@ -2629,18 +2631,20 @@ def _forward_order(stmts):
             free_names(s["value"], {}, uses)
             if type(s.get("cond")) != "NoneType":
                 free_names(s["cond"], {}, uses)
+            if type(s.get("on_expr")) != "NoneType":
+                free_names(s["on_expr"], {}, uses)
         elif s["kind"] == "expr":
             free_names(s["x"], {}, uses)
-        reads.append({u["id"]: True for u in uses})
+        reads.append({plain_name(u["id"]): True for u in uses})
+        before.append([previous_of(u["id"]) for u in uses if previous_of(u["id"]) != ""])
     after = {}  # index -> the statements to infer just after it
     out = []
     for i, s in enumerate(stmts):
         last = -1
-        if s["kind"] == "reactive" and type(s.get("on")) != "NoneType":
-            for n in reads[i]:
-                j = at.get(n, -1)
-                if j > i and j > last:
-                    last = j
+        for n in before[i]:
+            j = at.get(n, -1)
+            if j > i and j > last:
+                last = j
             # (not past a statement that reads it: that one would see its
             # type unknown; in a cycle, some type must come first)
             for k in range(i + 1, last + 1):
@@ -3396,6 +3400,7 @@ def _infer_on(st, fc, s, oi, member, events):
     ofc = dict(fc)
     _copy_flow(ofc, _flow(fc))
     ofc["narrow"][s["name"]] = mk_opt(member)
+    ofc["narrow"][previous_name(s["name"])] = mk_opt(member)
     for n, t in events.items():
         ofc["narrow"][n] = mk_opt(t)
     _unfired(ofc, [s["name"]] + list(events), strict = False)
@@ -3408,6 +3413,29 @@ def _infer_on(st, fc, s, oi, member, events):
     flow_report(st, m_t if type(m_t) != "NoneType" else t, con("bool", [], ctx), ctx)
     yes, _ = cond_narrow(st, ofc, e)
     return {n: t for n, t in yes[0].items() if n != s["name"] and n not in oi["events"] and n in oi["reads"]}
+
+def _infer_previous(st, fc, s):
+    """fc, where each previous(x) in definition s that may be None though x
+    isn't reads as maybe None: x a relation (it may have had no member, or
+    none that matches), or a variable that s, a relation, matches by an id
+    field. (Any other has x's type.)"""
+    uses = []
+    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+        free_names(part, {}, uses)
+    out = dict(fc)
+    _copy_flow(out, _flow(fc))
+    rel = s.get("relation", False)
+    for u in uses:
+        n = previous_of(u["id"])
+        if n == "" or n == s["name"] or u["id"] in out["narrow"]:
+            continue
+        b = _find(fc["scope"], n)
+        if type(b) == "NoneType" or b["kind"] not in ("var", "relation") or not (b["kind"] == "relation" or (rel and shares(st["matching"], s, n) != "no")):
+            continue
+        t = _event_type(st, fc, n, u["pos"])
+        if type(t) != "NoneType":
+            out["narrow"][u["id"]] = mk_opt(t)
+    return out
 
 def _infer_on_relation(st, fc, s, b, oi):
     """`a name on expr:` + a struct block: the members' type, field by
@@ -3495,6 +3523,9 @@ def _infer_reactive(st, fc, s):
     b = fc["scope"]["vars"].get(s["name"])
     value = s["value"]
     errors = []
+    check_previous(st["matching"], s, errors)
+    if not errors:
+        fc = _infer_previous(st, fc, s)
     if type(s.get("on_expr")) != "NoneType":
         oi = on_info(st["matching"], s, errors)
         check_froms(st["matching"], s, errors)
@@ -3536,6 +3567,7 @@ def _infer_reactive(st, fc, s):
                     rfc["narrow"][tr["id"]] = stripped if type(stripped) != "NoneType" else tt
         own = _fresh(st, fc)
         rfc["narrow"][s["name"]] = own
+        rfc["narrow"][previous_name(s["name"])] = own
     if type(s.get("cond")) != "NoneType":
         # `name if c: ...`: an update in which c doesn't hold leaves name as
         # it is; without triggers, it is None till c first holds (as one
@@ -3544,6 +3576,7 @@ def _infer_reactive(st, fc, s):
             _copy_flow(rfc, _flow(fc))
             own = _fresh(st, fc)
             rfc["narrow"][s["name"]] = own
+            rfc["narrow"][previous_name(s["name"])] = own
         _not_none(st, rfc, infer_expr(st, rfc, s["cond"]), s["cond"]["pos"], "the condition of '" + s["name"] + "'")
         yes, _ = cond_narrow(st, rfc, s["cond"])
         rfc = dict(rfc)
@@ -3595,7 +3628,7 @@ def _shape_self(st, fc, s, t):
     names = [a["name"] for a in s["value"]["args"] if type(a["name"]) != "NoneType" and a["name"] != "id"]
     uses = []
     free_names(s["value"], {}, uses)
-    if not names or not [u for u in uses if u["id"] == s["name"]]:
+    if not names or not [u for u in uses if plain_name(u["id"]) == s["name"]]:
         return  # (it doesn't read itself)
     at = _ctx(fc, s["pos"], "a field of '" + s["name"] + "'")
     items = [field(lit(f), _fresh(st, fc), at) for f in names]

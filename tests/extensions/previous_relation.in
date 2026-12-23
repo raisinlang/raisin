@@ -1,0 +1,8 @@
+order: struct(of = 1, qty = 10)
+order: struct(of = 2, qty = 5)
+fill: struct(pos_id = 1, n = 4)
+order: struct(of = 1, qty = 12)
+fill: struct(pos_id = 2, n = 5)
+order: struct(of = 3, qty = 1)
+order: struct(of = 1, qty = 1)
+order: struct(of = 1, qty = 2)

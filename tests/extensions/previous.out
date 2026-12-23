@@ -1,0 +1,88 @@
+%n_error = []
+%n = 1
+%mode_error = []
+%mode = "a"
+%early_error = []
+%early = None
+%late_error = []
+%late = 100
+%label_error = []
+%label = "a!"
+%after_error = []
+%after = None
+%rose_error = []
+%rose = None
+%over_error = []
+%over = None
+%either_error = []
+%either = None
+%fib_error = []
+%fib = None
+%total_error = []
+%total = 1
+%span_error = []
+%span = struct(id = 1, now = 1, was = 0)
+%note_error = []
+%note = None
+%item_error = []
+%item = None
+%step_error = []
+%step = None
+%n = 2
+%mode = "b"
+%early = (2, 100, "a!")
+%late = 200
+%label = "b!"
+%after = (2, 100, 200, "a!", "b!")
+%rose = 1
+%over = False
+%either = (2, 1, "b", "a")
+%fib = struct(a = 1, b = 1, id = 1)
+%total = 3
+%span = struct(id = 2, now = 2, was = 1)
+%note = struct(id = 1, old = 100, olds = [100], x = 2)
+%item = 2
+%step = (0, 2)
+%item = 3
+%step = (2, 3)
+%mode = "c"
+%label = "c!"
+%either = (None, 2, "c", "b")
+%n = 3
+%early = (3, 200, "c!")
+%late = 300
+%after = (3, 200, 300, "c!", "c!")
+%over = True
+%either = (3, 2, None, "c")
+%fib = struct(a = 1, b = 2, id = 2)
+%total = 6
+%span = struct(id = 3, now = 3, was = 2)
+%note = struct(id = 2, old = 200, olds = [100, 200], x = 3)
+%step = (3, 3)
+%item = 4
+%step = (3, 4)
+%early = (3, 300, "c!")
+%after = (3, 300, 300, "c!", "c!")
+%over = False
+%either = (3, 3, None, "c")
+%fib = struct(a = 2, b = 3, id = 3)
+%total = 9
+%span = struct(id = 4, now = 3, was = 3)
+%note = struct(id = 3, old = 300, olds = [100, 200, 300], x = 3)
+%item = 3
+%step = (4, 3)
+%item = 4
+%step = (3, 4)
+%n = 1
+%early = (1, 300, "c!")
+%late = 100
+%after = (1, 300, 100, "c!", "c!")
+%either = (1, 3, None, "c")
+%fib = struct(a = 3, b = 5, id = 4)
+%total = 10
+%span = struct(id = 5, now = 1, was = 3)
+%note = struct(id = 4, old = 300, olds = [100, 200, 300, 300], x = 1)
+%item = 1
+%step = (4, 1)
+%item = 2
+%step = (1, 2)

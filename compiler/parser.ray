@@ -1111,8 +1111,11 @@ def _iterated(e):
     """Mark a bare name iterated over (a comprehension's iterable, or the
     argument of a builtin that iterates over it): a relation read there, in
     a reactive definition, is the list of its members (extension: reactive
-    variables)."""
+    variables). Of `previous(x)`, too: x's members before the update
+    (ext/matching.ray's expand_previous)."""
     if e["kind"] == "name":
+        e["iter"] = True
+    elif e["kind"] == "call" and e["fn"]["kind"] == "name" and e["fn"]["id"] == "previous":
         e["iter"] = True
 
 def parse_comp_clauses(p, end):

@@ -85,7 +85,7 @@ How the primitives map:
 | `snapshot` | a read in a definition with triggers (not a trigger) |
 | `filter` | `x on t if ok: v` ("no event" where ok isn't True); `x if ok: v` keeps the value |
 | accumulator (`accum`, `CellLoop`) | a self-reference: `count on click: count + 1` |
-| `CellLoop` / `StreamLoop` between variables | a forward reference: a definition with triggers reads a later variable as it was before the update |
+| `CellLoop` / `StreamLoop` between variables | `previous(x)`: a definition with triggers reads any variable, a later one too, as it was before the update |
 | `constant` | a plain global |
 | `never` | not needed (n/a) |
 | `sample` | a definition that reads the cell |
@@ -127,8 +127,8 @@ How the primitives map:
   made when it opens and deleted when it closes: then nothing in it is
   computed.
 - **Recursion**: only input changes reactive variables, and a
-  definition reads only what is above it (or, with triggers, a later
-  variable as it was before the update), so a cycle doesn't compile and
+  definition reads only what is above it (or, with triggers, any
+  variable as it was before the update, `previous(x)`), so a cycle doesn't compile and
   nothing can `send()` from inside the graph. Sodium checks the latter
   at run time.
 
@@ -165,9 +165,8 @@ How the primitives map:
 - **snapshot** is any non-trigger read in a definition with triggers
   (`latin on translate: latin_of(english)`). **Old or new value**
   (2.9.4): a definition sees what is above it already recomputed in
-  this update; reading a variable defined below it gives its value from
-  before the update, as Sodium's snapshot does. The order of definitions
-  chooses.
+  this update; `previous(x)` is x's value from before the update, as
+  Sodium's snapshot gives, wherever x is defined. The program says which.
 - **hold, filter, accumulators** are a definition with triggers keeping
   its value between events, a condition in its header (a filter,
   `x on t if ok: v`: "no event" where ok doesn't hold), and a self-reference (the previous value; the first time,
@@ -207,8 +206,8 @@ How the primitives map:
 - The book's modules (LifeCycle, Fill, Keypad, Preset) are components,
   their Inputs and Outputs parameters and return values. The loop
   between Keypad and Preset (the keypad's gate reads whether the preset
-  is active, which depends on the keypad's value) is a forward
-  reference: the keypad reads `pr.active` as it was before the update,
+  is active, which depends on the keypad's value) is closed by
+  `previous`: the keypad reads `previous(pr).active`, as it was before the update,
   as Sodium's snapshot of a CellLoop does.
 - Each fold is a definition triggered by its events, reading the rest
   as snapshots: the price captured at the start of a fill, the keypad
@@ -348,7 +347,7 @@ with state of its own). The big merges of 7.6 don't arise.
   after the split, and a split reads only what is before it.
 - **defer** is a split of one item, `retry on timeout: *[True]`, as
   Sodium's defer is. The protocol's gate reads `idle` as it was before
-  the update (a forward reference), Sodium's hold delay, so the retry,
+  the update (`previous(idle)`), Sodium's hold delay, so the retry,
   in its own update, sees idle set by the timeout.
 - **Addressing** is better than Sodium's: a relation reading another
   routes by key (a bite with a `human_id` updates that human only),
@@ -392,7 +391,7 @@ so there's no "not dragging" state; and the document
 shown is a lift of the drag and the Shift state, so 10.3 ("pressing
 Shift moves the element at once") needs no code, where Sodium needs
 `Operational.updates` of a lift or two snapshots merged. On mouse-up the
-document takes what was shown just before (a forward reference), lock
+document takes what was shown just before (`previous(shown)`), lock
 included. On sequence, raisin is where Sodium is: a drag is states
 (the instance's life, its fields), not the actor's "wait for the next
 message".
@@ -499,7 +498,7 @@ module. That carries over. DragPending, Dragging, DrawFloating and the
 document are separate groups of definitions, as in figure 13.8, though
 the loop between them (the document depends on the drop, the drop on the
 drag, the drag on the pending phase, the pending phase on the document)
-is closed by forward references, as Sodium closes it with a CellLoop.
+is closed by `previous`, as Sodium closes it with a CellLoop.
 Each group is triggered only by its events. The features (the element
 floats while dragged; a click with a small wobble isn't a drag) work.
 
@@ -549,8 +548,8 @@ reactive variable's type (15.7, visualization and debugging).
   chapter 15.
 - **The plagues are banished, several statically**: no listener
   registration (no leaks, no missed first event), no `send` from inside
-  the graph, cycles rejected at compile time (loops only through forward
-  references), functions can't read reactive state, and mutation is
+  the graph, cycles rejected at compile time (loops only through
+  `previous`), functions can't read reactive state, and mutation is
   caught by freezing and by the type checker. Sodium enforces most of
   this at run time or by convention.
 - **Glitch freedom and transactions** hold by construction: one input

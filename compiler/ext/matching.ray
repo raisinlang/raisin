@@ -12,6 +12,9 @@
 # equal y's fields of the same name (x's key, id, is seen from outside as
 # x_id, and so is y's own as y_id), or None if there is none.
 #
+# `previous(x)`, the value of x before the update, is given a name of its
+# own here too (expand_previous): it is no event, and no dependency.
+#
 # Here: the functions made of `from` (matching, new, and the program's
 # own: a def whose body is one return) are put where they are called, on
 # the AST, before anything is compiled (expand_matching, run by
@@ -23,9 +26,13 @@
 # them all (ext/reactive.ray, _r_rel).
 
 load("../parser.ray", "node", "parse_file")
-load("../resolve.ray", "collect_bindings", "free_names", "target_names")
+load("../resolve.ray", "collect_bindings", "free_names", "plain_name", "previous_name", "previous_of", "target_names")
 
 FROM = "from"  # (a reserved word: nothing else can have the name)
+
+# `previous(x)`: reactive variable x's value before the update
+# (expand_previous), unless the program binds the name itself
+PREVIOUS = "previous"
 
 # the functions every program has, unless it binds the name itself
 FUNCTIONS = """\
@@ -74,23 +81,102 @@ def _sub(x):
 
 # ---------------------------------------------------------------- functions
 
-def expand_matching(stmts, errors):
-    """stmts (a module's) without its functions made of `from`, their calls
-    in reactive definitions replaced by what they return. Appends to
-    errors (pos, message)s."""
+def _bound(stmts):
+    """The names that stmts, a module's, bind at the top level (not the
+    reactive variables: one may be called new, beside the function)."""
     bound = {}
     collect_bindings(stmts, bound)
     for s in stmts:
         if s["kind"] == "load":
             for local, _ in s["names"]:
                 bound[_str(local)] = True
+    return bound
+
+def expand_previous(stmts, errors):
+    """Replace, in the reactive definitions among stmts (a module's), each
+    `previous(x)` by a name that stands for it (resolve.ray's
+    previous_name). Appends to errors (pos, message)s."""
+    if PREVIOUS in _bound(stmts):
+        return
+    for s in stmts:
+        if s["kind"] != "reactive":
+            continue
+        free = []
+        parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]
+        for p in parts:
+            free_names(p, {}, free)
+        for u in free:
+            u["%free"] = True
+        for p in parts:
+            _name_previous(p, errors)
+        for u in free:
+            u.pop("%free", None)
+
+def _name_previous(x, errors):
+    """expand_previous, in AST x, whose free names are marked "%free"."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _name_previous(v, errors)
+        return
+    if t != "dict":
+        return
+    if _kind_is(x, "call") and _name_of(x["fn"]) == PREVIOUS and _flag(x["fn"], "%free"):
+        args = _list(_get(x, "args"))
+        posn = x["fn"]["pos"]
+        n = ""
+        if len(args) == 1 and type(_get(args[0], "name")) == "NoneType" and _is(_get(args[0], "star"), ""):
+            a = _get(args[0], "value")
+            n = _name_of(a) if _flag(a, "%free") else ""
+        if n == "" or n in ("None", "True", "False") or previous_of(n) != "":
+            errors.append((posn, "previous takes the name of a reactive variable: previous(x), or previous(x).f for its field f"))
+            n = "None"
+        new = {"kind": "name", "id": previous_name(n) if n != "None" else n, "pos": posn}
+        if _flag(x, "iter"):
+            new["iter"] = True
+        x.clear()
+        x.update(new)
+        return
+    for k, v in x.items():
+        if not _is(k, "pos"):
+            _name_previous(v, errors)
+
+def check_previous(info, s, errors):
+    """The `previous(x)`s of definition s: x reactive, and s one that is
+    never computed on startup, where there is no value before (or x is s's
+    own variable, a self-reference). Appends to errors (pos, message)s."""
+    own = _str(s["name"])
+    uses = []
+    for p in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
+        free_names(p, {}, uses)
+    for u in uses:
+        n = previous_of(_str(u["id"]))
+        if n == "":
+            continue
+        if not is_reactive(info, n) and not (n.endswith("_error") and is_reactive(info, n[:-6])):
+            errors.append((u["pos"], n + " is not a reactive variable: previous(x) is the value of reactive variable x before the update"))
+        elif n != own and not _flag(s, "relation") and type(_get(s, "on")) == "NoneType":
+            errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " on t: ...) or a relation: " + own +
+                                     " is computed on startup too, when there is no value before"))
+
+def expand_matching(stmts, errors):
+    """stmts (a module's) without its functions made of `from` (or of
+    `previous`), their calls in reactive definitions replaced by what they
+    return, and `previous(x)` by its name (expand_previous). Appends to
+    errors (pos, message)s."""
+    bound = _bound(stmts)
     fns = {}
     for d in parse_file(FUNCTIONS, "<matching>"):
         n = _str(_get(d, "name"))
         if n not in bound:
             fns[n] = d
-    # the program's own: what calls `from`, or a function made of it
+    # the program's own: what calls `from` or `previous`, or a function
+    # made of them
     own = {}
+    marks = dict(fns)
+    reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
+    if reactive and PREVIOUS not in bound:
+        marks[PREVIOUS] = {}
     defs = [s for s in stmts if s["kind"] == "def"]
     for _ in range(len(defs) + 1):
         grew = False
@@ -98,9 +184,10 @@ def expand_matching(stmts, errors):
             n = _str(_get(d, "name"))
             if n in own or not _one_return(d):
                 continue
-            if _calls_any(_get(d, "body"), fns):
+            if _calls_any(d, marks):
                 own[n] = True
                 fns[n] = d
+                marks[n] = d
                 grew = True
         if not grew:
             break
@@ -110,11 +197,16 @@ def expand_matching(stmts, errors):
         if s["kind"] == "reactive":
             out[i] = _expand_def(s, cx)
         else:
-            u = _call_of(s, fns)
+            u = _call_of(s, marks)
             if type(u) != "NoneType":
                 n = _name_of(u["fn"])
                 errors.append((u["pos"], n + " can only be used in a reactive definition, or in a function that is one return of an expression " +
-                                         "(`def f(x, y): return ... and " + n + "(x, y)`)"))
+                                         ("(`def f(x): return previous(x) != x`)" if n == PREVIOUS else "(`def f(x, y): return ... and " + n + "(x, y)`)")))
+                if n == PREVIOUS:
+                    posn = u["pos"]
+                    u.clear()
+                    u.update({"kind": "name", "id": "None", "pos": posn})  # (said once: not undefined, too)
+    expand_previous(out if PREVIOUS not in bound else [], errors)
     return out
 
 def _expand_def(s, cx):
@@ -124,6 +216,8 @@ def _expand_def(s, cx):
         out = dict(s, value = _sub(_expand(s["value"], cx, [])))
         if type(s.get("on_expr")) != "NoneType":
             out["on_expr"] = _sub(_expand(s["on_expr"], cx, []))
+        if type(s.get("cond")) != "NoneType":
+            out["cond"] = _sub(_expand(s["cond"], cx, []))
         return out
     fail("matching: not a reactive definition: " + s["kind"])
 
@@ -142,9 +236,12 @@ def _calls_any(x, fns):
     return type(_call_of(x, fns)) != "NoneType"
 
 def _call_of(x, fns):
-    """A call of `from`, or of one of fns, in AST x, or None."""
+    """A call of `from`, or of one of fns, in AST x, or None. (Not of a
+    def's own `previous`, a parameter or a local variable.)"""
     t = type(x)
     if t == "dict":
+        if PREVIOUS in fns and _kind_is(x, "def") and _binds(x, PREVIOUS):
+            fns = {n: d for n, d in fns.items() if n != PREVIOUS}
         if _kind_is(x, "call"):
             n = _name_of(x.get("fn"))
             if n == FROM or n in fns:
@@ -160,6 +257,30 @@ def _call_of(x, fns):
             if type(r) != "NoneType":
                 return r
     return None
+
+def _binds(x, name):
+    """Does AST x (a def) bind name: a parameter, or a variable that is
+    assigned or looped over?"""
+    t = type(x)
+    if t == "dict":
+        if "default" in x and _is(x.get("name"), name):
+            return True
+        for k, v in x.items():
+            if (_is(k, "lhs") or _is(k, "target")) and _targets(v, name):
+                return True
+            if not _is(k, "pos") and _binds(v, name):
+                return True
+    elif t == "list" or t == "tuple":
+        for v in x:
+            if _binds(v, name):
+                return True
+    return False
+
+def _targets(x, name):
+    """Is name one of the names that assignment target x binds?"""
+    if _kind_is(x, "tuple") or _kind_is(x, "list"):
+        return len([e for e in _list(_get(x, "elems")) if _targets(e, name)]) > 0
+    return _name_of(x) == name
 
 def _expand(x, cx, stack):
     """A copy of AST x with each call of a function made of `from`
@@ -269,7 +390,7 @@ def feeds_relations(stmts):
                 for part in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
                     free_names(part, {}, uses)
                 for u in uses:
-                    fed[_str(u["id"])] = True
+                    fed[plain_name(_str(u["id"]))] = True
         if len(fed) == n:
             break
     return [s for s in defs if _str(_get(s, "name")) in fed]
@@ -301,7 +422,8 @@ def program_info(stmts, implicit, known = {}):
     return {"defs": defs, "implicit": {n: True for n in implicit}, "reads": reads, "known": known}
 
 def _reads(x, out):
-    """out[n][f] = True for each `n.f` in AST x (and `(n ?? m).f`)."""
+    """out[n][f] = True for each `n.f` in AST x (and `(n ?? m).f`, and
+    `previous(n).f`)."""
     t = type(x)
     if t == "dict":
         if _kind_is(x, "dot"):
@@ -317,7 +439,7 @@ def _reads(x, out):
 def _either(e):
     """The names that expression e is the value of one of."""
     if _name_of(e) != "":
-        return [_name_of(e)]
+        return [plain_name(_name_of(e))]
     if _kind_is(e, "cond"):
         return _either(e["then"]) + _either(e["else_"])
     if _kind_is(e, "binop") and _is(e["op"], "??"):

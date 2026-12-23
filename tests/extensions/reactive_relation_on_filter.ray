@@ -24,7 +24,7 @@ def amount_of(name, stocks, prices):
     skus = [s.sku for s in stocks if s.name == name]
     return max([0] + [p.amount for p in prices if p.sku in skus])
 
-sold on sale: sale if sale.minprice < (amount_of(sale.name, [s for s in stock], [p for p in price]) ?? 0) else None
+sold on sale: sale if sale.minprice < (amount_of(sale.name, [s for s in previous(stock)], [p for p in price]) ?? 0) else None
 
 a stock on from(stock, item) or matching(stock, sold):
     id name: (item ?? stock).name

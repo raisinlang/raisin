@@ -7,7 +7,7 @@
 # it. (The book adds that a threaded style says this more naturally.)
 #
 # Each part is a definition, as in the book. The gate reads idle as it
-# was before the update (a forward reference: idle depends on the send,
+# was before the update (`previous(idle)`: idle depends on the send,
 # so it comes after it), which is hold's delay; and defer is a split of
 # one item, `retry on timeout: *[True]`: the retry comes in an update of
 # its own, right after the timeout's, and sees idle set (Sodium's defer
@@ -18,7 +18,7 @@ timeout : False
 
 msg on initiate: initiate.msg
 retry on timeout: *[True]                 # defer: a new update
-send on initiate, retry: msg if idle ?? True else None   # (idle: below, before this update)
+send on initiate, retry: msg if previous(idle) ?? True else None
 idle on timeout, send: send is None                      # a timeout sets it, a send clears it
 log on send: log + [send]
 

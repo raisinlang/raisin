@@ -244,3 +244,11 @@ order : struct(order_id = 7, qty = 5)
 trade : struct(order_id = 7, left = 2)
 trade : struct(order_id = 8, left = 2)
 stop
+.reset
+n: 1
+late: n * 10
+seen on n: (n, previous(late), late)
+n: 2
+seen
+previous(late)
+diff: n - previous(n)

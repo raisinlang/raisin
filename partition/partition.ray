@@ -52,7 +52,7 @@
 load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/parser.ray", "parse_file")
-load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name")
+load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of")
 
 # names that aren't reactive variables wherever a program reads them
 UNIVERSE = {n: True for n in [
@@ -167,7 +167,7 @@ def plan(src, path):
         for u in uses:
             if u["kind"] != "name":
                 continue  # (none is not)
-            n = u["id"]
+            n = plain_name(_str(u["id"]))
             if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
                 implicit[n] = True
     info = program_info(stmts, list(implicit))
@@ -253,6 +253,14 @@ def plan(src, path):
             ids = [i for i in ids if i[0] != "id"]
         if len(ids) != 1:
             excluded[n] = "it hasn't one id field (`id k: source.field`)"
+            continue
+        reads_of = []
+        for part in [s.get("on_expr"), block]:
+            free_names(part, {}, reads_of)
+        olds = sorted([u["id"] for u in reads_of if u["kind"] == "name" and previous_of(u["id"]) != ""])
+        if olds:
+            # (each shard has its own update before)
+            excluded[n] = "it reads " + olds[0]
             continue
         kname, src, g = ids[0]
         if src == "":

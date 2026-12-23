@@ -16,7 +16,7 @@
 # is held, as the book's pause screen holds the game's scene) but stops
 # its clock (it is given the screen). The screen is a definition with
 # the input as trigger, reading whether the game is over as it was
-# before the input (a forward reference: the game is below).
+# before the input (`previous(game)`: the game is below).
 # Preferences are the program's, kept across visits.
 input:                        # a button press, or a clock tick
     kind: "tick"              # "tick", or a button: "play", "prefs", "back", "toggle", "pause", "resume", "quit"
@@ -43,7 +43,7 @@ def nav(s, k, over):
     return None               # input for another screen: ignored (gated)
 
 NO_GAME = struct(id = 0, score = 0, over = False)
-screen on input: nav(screen if screen else "title", input.kind, (game ?? NO_GAME).over)   # (game: below)
+screen on input: nav(screen if screen else "title", input.kind, (previous(game) ?? NO_GAME).over)
 sc : screen ?? "title"
 a game on (game is None) == (input.kind == "play" and sc == "game"): game_screen(input, sc)
 prefs on input: sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None

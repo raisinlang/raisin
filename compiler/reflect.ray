@@ -23,6 +23,7 @@
 load("parser.ray", "parse_file")
 load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
+load("resolve.ray", "plain_name", "previous_of")
 
 def _none(x):
     return type(x) == "NoneType"
@@ -107,7 +108,7 @@ def _names(x, out, seen):
     t = type(x)
     if t == "dict":
         if _text(x.get("kind")) == "name":
-            i = _text(x["id"])
+            i = plain_name(_text(x["id"]))
             if i not in seen:
                 seen[i] = True
                 out.append(i)
@@ -124,7 +125,7 @@ def _dotted(x, out, seen):
     t = type(x)
     if t == "dict":
         if _text(x.get("kind")) == "dot" and type(x["x"]) == "dict" and _text(x["x"].get("kind")) == "name":
-            i = _text(x["x"]["id"])
+            i = plain_name(_text(x["x"]["id"]))
             if i not in seen:
                 seen[i] = True
                 out.append(i)
@@ -190,7 +191,7 @@ def _delete_rule(x, blocks):
             if e["kind"] == "binop" and e["op"] == "??":
                 e = e["x"]
             e = _follow(e, blocks)
-        if e["kind"] == "dot" and e["x"]["kind"] == "name":
+        if e["kind"] == "dot" and e["x"]["kind"] == "name" and previous_of(e["x"]["id"]) == "":
             return [e["x"]["id"], e["name"]]
         return []
     if x["kind"] == "binop" and x["op"] == "==":
@@ -214,7 +215,7 @@ def _field(a, lines, blocks):
     ref = ""
     made_from = _follow(v, blocks)
     if made_from["kind"] == "dot" and made_from["name"] == "id" and made_from["x"]["kind"] == "name":
-        ref = made_from["x"]["id"]
+        ref = plain_name(made_from["x"]["id"])
     return struct(
         name = _text(a["name"]),
         pos = _pos(a) if _has(a, "pos") else _pos(v),

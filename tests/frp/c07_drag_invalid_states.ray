@@ -13,7 +13,7 @@
 # fresh on each press, deletes itself on the release (`del`:
 # flatMapLatest's takeUntil), and needs no "am I dragging?" check. The
 # document takes what the
-# drag made of it just before the release (a forward reference, as
+# drag made of it just before the release (`previous(dr)`, as
 # Sodium's hold of the dragged document).
 mouse:                        # kind: "down", "move" or "up"
     kind: "move"
@@ -34,7 +34,7 @@ DOC = [struct(id = "cat", x = 50, y = 50, w = 70, h = 80), struct(id = "dog", x 
 # the document: on a release, what the drag made of it (dr: below, as it
 # was before the release)
 NO_DRAG = struct(id = 0, shape = "", doc = [])
-released on mouse: (dr ?? NO_DRAG).doc if mouse.kind == "up" and (dr ?? NO_DRAG).shape else None
+released on mouse: (previous(dr) ?? NO_DRAG).doc if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).shape else None
 document : released ?? DOC
 
 # what a press is on ("" for no shape, or no press)
