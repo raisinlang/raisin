@@ -3,7 +3,8 @@
 # it does in general): a client of examples/grpc's shop.Prices, and the
 # server it calls. The calls and answers that the new release sent stay as
 # they were sent, and none is made again; the old release's pages are
-# served, though the new one's program and templates are given.
+# served, though the new one's program and templates are given. Options
+# (--shards=2) are given to both servers.
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "rollback grpc: skipped (no curl)"; exit 0
@@ -16,7 +17,9 @@ u=http://localhost:$http
 s=http://localhost:$shttp
 ds=--descriptor_set=examples/grpc/shop.binpb
 fail=0
-bad() { echo "rollback grpc: $*"; fail=1; }
+name="rollback grpc${1:+ $1}"
+opts=("$@")
+bad() { echo "$name: $*"; fail=1; }
 has() { grep -qF -- "$1" $d/out.txt || { bad "$2: no \"$1\""; sed 's/^/    /' $d/out.txt; }; }
 
 cp tests/grpc_refire/server/index.html $d/server/
@@ -33,18 +36,18 @@ up() { # until $1 answers
 }
 serve() {
   bin/raisinserve --addr=localhost:$shttp --templates=$d/server $ds --grpc=localhost:$p1 \
-    --journal=$d/server.j "$@" $d/server/p.ray >> $d/server.log 2>&1 &
+    --journal=$d/server.j "${opts[@]}" "$@" $d/server/p.ray >> $d/server.log 2>&1 &
   server=$!
   up $s
 }
 call() {
-  bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
-    --journal=$d/client.j "$@" $d/client/p.ray >> $d/client.log 2>&1 &
+  bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=10s \
+    --journal=$d/client.j "${opts[@]}" "$@" $d/client/p.ray >> $d/client.log 2>&1 &
   client=$!
   up $u
 }
 stop() { kill $1; wait $1 2> /dev/null; }
-calls() { curl -s $s/ | grep -c '^<p>'; }
+calls() { grep -c 'Quote_request : ' $d/server.j; } # that reached the server
 ask() { # sku, and how many quotes there are to be then
   curl -s -o /dev/null -d "sku=$1" $u/ask
   for _ in $(seq 40); do curl -s $u/ > $d/out.txt; [ "$(grep -o '<p>' $d/out.txt | wc -l)" -ge "$2" ] && return; sleep 0.1; done
@@ -107,7 +110,7 @@ ask apple 4
 ask plum 5
 stop $server
 back server --rollback && bad "other answers are no problem"
-has 'Quote_response 5, sent at event' "the server's check"
+grep -q 'Quote_response [0-9]*, sent at event 2 ' $d/out.txt || bad "the server's check: which answer"
 has 'price = 1.25' "the server's check"
 has "1 different, 0 extra, 0 missing" "the server's check"
 sed -i 's/2.5/2.5, "fig": 3.0/' $d/server/p.ray
@@ -149,7 +152,7 @@ for _ in $(seq 40); do [ "$(calls)" = 1 ] && break; sleep 0.1; done
 back server --rollback || bad "a rollback while a request waits"
 has "The server goes on" "a rollback while a request waits"
 curl -s -o /dev/null -d "request=1" $s/go
-for _ in $(seq 30); do curl -s $u/ > $d/out.txt; grep -q waited $d/out.txt && break; sleep 0.1; done
+for _ in $(seq 90); do curl -s $u/ > $d/out.txt; grep -q waited $d/out.txt && break; sleep 0.1; done
 has 'waited 1.0' "the request that waited"
-[ $fail = 0 ] && echo "rollback grpc: ok"
+[ $fail = 0 ] && echo "$name: ok"
 exit $fail

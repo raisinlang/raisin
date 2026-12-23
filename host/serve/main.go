@@ -79,7 +79,6 @@ func main() {
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
-	shards := false
 	rollback := ""   // --rollback[=...]: go back to the last release, and end
 	release := false // run the program given, though it was rolled back
 	proxy := false   // behind a reverse proxy: trust its X-Forwarded-* headers
@@ -132,7 +131,6 @@ func main() {
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
-			shards = true
 			run = append(run, a)
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
@@ -151,10 +149,6 @@ func main() {
 	if rollback != "" {
 		if journal == "" {
 			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs --journal=FILE")
-			os.Exit(2)
-		}
-		if shards {
-			fmt.Fprintln(os.Stderr, "raisinserve: --rollback doesn't work with --shards")
 			os.Exit(2)
 		}
 		if rollback != "--rollback=check" {
@@ -243,7 +237,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	recording := journal != "" && !shards
+	recording := journal != ""
 	var mu sync.Mutex // the program takes one update at a time
 	var g *grpcHost
 	if grpcAddr != "" || len(targets) > 0 {
@@ -459,11 +453,11 @@ func main() {
 // grpc.ray's plan (if g, whose methods are set).
 //
 // What a rollback needs is recorded beside the journal, for each release of
-// the program (host/run.mjs's --releases; not with --shards yet:
-// recording). After one, this program may be the release that was rolled
-// back: the one that was gone back to is served then, from the files
-// recorded, unless release says to serve this one. recorded: so is the
-// current release, whatever the program is.
+// the program (host/run.mjs's --releases), if there is one (recording).
+// After one, this program may be the release that was rolled back: the one
+// that was gone back to is served then, from the files recorded, unless
+// release says to serve this one. recorded: so is the current release,
+// whatever the program is.
 func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorSet, journal string, run []any,
 	recording, release, recorded bool) (map[string]any, any, error) {
 	config := map[string]any{

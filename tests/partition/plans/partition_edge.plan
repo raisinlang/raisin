@@ -1,6 +1,8 @@
 partition 1 ride ride_request
+key ride id
 root ride_request id
 partition 2 ticket ticket_request
+key ticket id
 root ticket_request id
 excluded item tag reads item
 excluded item_request item reads item_request

@@ -47,8 +47,7 @@
 //
 //   --releases      with --journal, keeps in FILE.releases what going back to
 //                   the program's last release needs (see "Releases"
-//                   below). bin/raisinserve gives it, but with --shards,
-//                   where it is ignored
+//                   below). bin/raisinserve gives it
 //   --release_with=FILE
 //                   (any number of times) with --releases, FILE is part of
 //                   the release, as the program is: a server's template
@@ -111,18 +110,19 @@ import {
 import { createHash } from "node:crypto";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { loadModule, runModule } from "./wasmhost.mjs";
-import { CompileError, compileStar, withoutHeader } from "./wasmcache.mjs";
+import { CompileError, compileStar } from "./wasmcache.mjs";
 import { checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
+import { shardsOf } from "./router.mjs";
 import { runSharded } from "./shards.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { replaceFile, syncDir, syncFd } from "./files.mjs";
-import { SNAPSHOT_HEADER, linesBefore, readSnapshot, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
+import { linesBefore, readSnapshot, restoreLine, segments, snapshotHeader, snapshotThrough, stateAfter, validLines } from "./journal.mjs";
+import { Recording, Replacing, capturing, programKey } from "./recording.mjs";
 import {
-  addReplaced, beginRelease, checkAt, contentsNow, currentRelease, endStatePath, finishRollback, forgetReleases,
-  materialize, notRunning, nowRunning, readFiles, readReplaced, recordedInputs, releaseId, releaseProgram,
-  runningNow, sentLog, updateRelease,
+  currentRelease, finishRollback, materialize, readFiles, recordedInputs, releaseId, releaseProgram, sameJournal, sentLog,
 } from "./release.mjs";
+import { runApart } from "./apart.mjs";
 import { rollback } from "./rollback.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
@@ -252,7 +252,6 @@ function stdinLines() {
 const NUL = 0;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
-const programKey = (bytes, progArgs) => sha256(Buffer.concat([Buffer.from(sha256(withoutHeader(bytes))), Buffer.from(JSON.stringify(progArgs))]));
 const STATE_HEADER = "raisin state 1 ";
 const SAVE_MIN = 1 << 20;
 
@@ -354,30 +353,18 @@ function journaled(path, readLine, snap) {
   // this thread never returns to its event loop, so no message would reach it
   const progress = new BigInt64Array(new SharedArrayBuffer(24));
   const releases = snap?.releases ?? null;
-  let release = null; // the current one, as recorded
-  let released = false; // is this run's program recorded as the current one?
+  const recording = releases && new Recording(path, { ...snap, endState: (rel, segment, bytes) => endState(path, rel, segment, bytes) });
+  const replacing = new Replacing();
+  let released = false; // is this run's program recorded as the current release?
   let sent = null; // sentLog, once something is sent
   const resume = snap?.resume ?? null; // (run as recorded)
-  // what files held before this release wrote them (path -> contents, or
-  // null), until it is recorded; then the paths that are noted
-  const replaced = new Map();
-  let noted = null;
   let begun = false; // has it asked for its first line?
   let restoring = false; // does this program go on from a state of its own?
   const open = () => {
     const snapshot = readSnapshot(path);
     const through = snapshot?.through ?? 0;
-    if (releases) {
-      const other = runningNow(path);
-      if (other?.what === "rollback") throw new Error(`journal ${path}: it is being rolled back (process ${other.pid})`);
-      release = currentRelease(path);
-      if (release && !sameJournal(path, release, through)) {
-        snap.stderr(`run.mjs: ${path} isn't the journal that ${path}.releases was made for: its releases are forgotten\n`);
-        forgetReleases(path);
-        release = null;
-      }
-      if (release) nowRunning(path, "run");
-    }
+    recording?.open(through);
+    const release = recording?.release;
     if (snapshot) replay.push(restoreLine(snapshot.text));
     seq = through;
     for (const n of segments(path)) {
@@ -416,7 +403,7 @@ function journaled(path, readLine, snap) {
       savedSize = state.text.length;
       replay = [restoreLine(state.text)]; // (in place of the lines it holds)
     }
-    restoring = !!state || (!!snapshot && (!!resume || (!!release && release.id === given().id)));
+    restoring = !!state || (!!snapshot && !!recording?.continues());
     replay.push(...validLines(data.subarray(saved, size)));
     replay.reverse(); // pop() takes the first
   };
@@ -433,55 +420,6 @@ function journaled(path, readLine, snap) {
       throw new Error(`journal ${path}: ${e.message} (the line was not applied)`);
     }
     size += rec.length;
-  };
-  // The program given, as a release
-  const given = () => {
-    const program = programKey(snap.bytes, snap.progArgs);
-    const { files, contents } = readFiles(releases.files);
-    return { program, files, contents, id: releaseId(program, files) };
-  };
-  // The journal is replayed: if this program isn't the release it was run
-  // with last, a new release begins here (see "Releases").
-  const startRelease = () => {
-    released = true;
-    if (!resume) recordRelease();
-    const known = readReplaced(release);
-    addReplaced(release, [...replaced].filter(([p]) => !known.has(p)));
-    noted = new Set([...known.keys(), ...replaced.keys()]);
-    replaced.clear();
-    nowRunning(path, "run");
-  };
-  const recordRelease = () => {
-    const { program, files, contents, id } = given();
-    releases.done();
-    const { clock, publishes, site } = releases;
-    const reads = [...releases.reads].map(([f, data]) => {
-      if (data === null) return [f, null];
-      const k = sha256(data);
-      contents.set(k, data);
-      return [f, k];
-    });
-    const now = { reads, clock, cwd: process.cwd(), publishes, site };
-    if (release?.id === id) {
-      if (Object.entries(now).some(([k, v]) => JSON.stringify(release[k] ?? null) !== JSON.stringify(v))) {
-        release = updateRelease(release, now, contents);
-      }
-      return;
-    }
-    if (release) {
-      try {
-        replaceFile(endStatePath(release), endState(path, release, seq, size));
-      } catch (e) {
-        throw new Error(`journal ${path}: this program is another release, which couldn't be rolled back: the state of the one before it can't be saved: ${e.message} (to run it all the same, remove ${path}.releases)`);
-      }
-    }
-    const through = readSnapshot(path)?.through ?? 0;
-    release = beginRelease(path, release, {
-      date: new Date().toISOString(), id, program, args: snap.progArgs, files, ...now,
-      start: { segment: seq, offset: size, check: checkAt(path, size) }, through,
-    }, snap.bytes, contents);
-    for (const n of segments(path)) if (n <= through) unlinkSync(`${path}.${n}`); // (the release before it needed them)
-    syncDir(path);
   };
   // .snapshot: the journal so far becomes segment seq + 1, and the
   // snapshots' thread is asked for a snapshot up to it
@@ -528,7 +466,12 @@ function journaled(path, readLine, snap) {
     if (fd < 0) open();
     begun = true;
     if (replay.length > 0) return replay.pop();
-    if (releases && !released) startRelease();
+    if (recording && !released) {
+      released = true;
+      releases.done();
+      recording.begin(seq, size);
+      replacing.begin(recording.release);
+    }
     if (save) saveState();
     for (;;) {
       const line = readLine(before);
@@ -537,7 +480,7 @@ function journaled(path, readLine, snap) {
         continue;
       }
       if (releases && line !== null && line.subarray(0, 6).equals(Buffer.from(".sent "))) {
-        sent ??= sentLog(release);
+        sent ??= sentLog(recording.release);
         sent.add(seq, size, line.subarray(6).toString());
         continue;
       }
@@ -556,29 +499,14 @@ function journaled(path, readLine, snap) {
     sent?.close();
     worker?.postMessage(null);
     saver?.terminate(); // (one not finished isn't missed: the journal has it all)
-    if (releases) notRunning(path);
+    recording?.close();
   };
   reader.beforeWrite = (paths, update) => {
     // What startup's values wrote: a state restored next has others, whose
     // files were written when they were computed.
     if (update && fd < 0) open();
     if (update && restoring && !begun) return false;
-    if (!releases) return;
-    const now = [];
-    for (const p of paths) {
-      if (noted ? noted.has(p) : replaced.has(p)) continue;
-      const held = contentsNow(p);
-      if (held === undefined) continue; // (no plain file)
-      if (noted) {
-        noted.add(p);
-        now.push([p, held]);
-      } else replaced.set(p, held);
-    }
-    try {
-      addReplaced(release, now);
-    } catch (e) {
-      throw new Error(`${release.dir}/replaced: ${e.message} (the files were not written)`);
-    }
+    if (recording) replacing.before(paths);
   };
   reader.replaying = () => replay.length > 0;
   return reader;
@@ -593,7 +521,7 @@ function theirRelease(path) {
     if (why) writeSync(2, `run.mjs: rolling back ${path}: ${why}\n`);
     rel = currentRelease(path);
   }
-  return rel && sameJournal(path, rel, readSnapshot(path)?.through ?? 0) ? rel : null;
+  return rel && sameJournal(path, rel, snapshotThrough(path)) ? rel : null;
 }
 
 // What runs the program, for --live (rollback.mjs's server).
@@ -606,63 +534,27 @@ function caller() {
   return { pause: () => ask("pause"), stop: () => ask("stop") };
 }
 
-// Is the journal at path the one that release rel began in: does it still
-// have the bytes before the release's start? (through: the last segment in
-// its snapshot.) (At its very start there are
-// none: then it is another if there is no journal at all.)
-function sameJournal(path, { start: { segment, offset, check } }, through) {
-  const last = Math.max(through, ...segments(path));
-  if (last < segment) return false;
-  if (last > segment) return checkAt(`${path}.${segment + 1}`, offset) === check;
-  return checkAt(path, offset) === check;
-}
-
-// The state (as stateAfter's) that release rel of the journal at path has
-// at its end, size bytes into the file after segment seq.
+// The state that release rel of the journal at path has at its end, size
+// bytes into the file after segment seq, as FILE.releases keeps it.
 function endState(path, rel, seq, size) {
-  const module = loadModule(releaseProgram(rel));
-  const state = readState(path, seq, rel.program, recordedKey(rel));
-  const lines = state ? [restoreLine(state.text)] : linesBefore(path);
-  const data = readFileSync(path).subarray(state?.offset ?? 0, size);
-  for (const line of validLines(data)) lines.push(line);
-  const text = stateAfter(module, rel.args, lines, recordedInputs(rel));
+  const n = rel.shards?.n ?? 0;
+  const saved = n ? null : readState(path, seq, rel.program, recordedKey(rel));
+  const snapshot = saved ? null : readSnapshot(path, n);
+  const lines = [];
+  for (const k of segments(path)) {
+    if (!saved && k > (snapshot?.through ?? 0)) for (const line of validLines(readFileSync(`${path}.${k}`))) lines.push(line);
+  }
+  for (const line of validLines(readFileSync(path).subarray(saved?.offset ?? 0, size))) lines.push(line);
+  const { state } = runApart(rel, (saved ?? snapshot)?.text ?? null, lines);
   // (and it can be restored: a rollback will)
-  const again = stateAfter(module, rel.args, [restoreLine(text.subarray(0, text.length - 1))], recordedInputs(rel));
-  if (!again.equals(text)) throw new Error("restoring it gives another state");
-  return text;
+  if (!runApart(rel, state.subarray(0, -1), []).state.equals(state)) throw new Error("restoring it gives another state");
+  return state;
 }
 
 // The hash of a file as release rel read it, or null (as fileKey).
 function recordedKey(rel) {
   const reads = new Map(rel.reads);
   return (f) => reads.get(f) ?? null;
-}
-
-// What the program's top level reads, for --releases: files (path ->
-// contents, or null for one that can't be read) and the clock's times, and
-// runModule's options that note them, until done().
-function capturing() {
-  const reads = new Map();
-  const clock = [];
-  let on = true;
-  return {
-    reads,
-    clock,
-    done: () => (on = false),
-    opts: {
-      readFile: (f) => {
-        let data = null;
-        try {
-          return (data = readFileSync(f));
-        } finally {
-          if (on) reads.set(f, data);
-        }
-      },
-      clock: (t) => {
-        if (on) clock.push(t);
-      },
-    },
-  };
 }
 
 // The snapshots' worker thread (journaled() above): for each segment
@@ -772,7 +664,7 @@ function takeSnapshot(module, path, progArgs, n, releases, inputs) {
   const lines = old ? [restoreLine(old.text)] : [];
   for (const k of segs) lines.push(...validLines(readFileSync(`${path}.${k}`)));
   const text = stateAfter(module, progArgs, lines, inputs);
-  replaceFile(`${path}.snapshot`, Buffer.concat([Buffer.from(`${SNAPSHOT_HEADER}${n}\n`), text]));
+  replaceFile(`${path}.snapshot`, Buffer.concat([Buffer.from(snapshotHeader(n)), text]));
   // (with releases, those since the current one began stay: "Releases")
   const drop = releases ? currentRelease(path)?.through ?? 0 : n;
   for (const k of segs) if (k <= drop) unlinkSync(`${path}.${k}`);
@@ -864,7 +756,7 @@ function main() {
       return 1;
     }
   }
-  const recording = journal && releases && !shards;
+  const recording = journal && releases;
   if (resuming && (!recording || i < before.length)) {
     writeSync(2, `run.mjs: --resume needs --journal=FILE and --releases, and no program\n${USAGE}`);
     return 2;
@@ -911,7 +803,8 @@ function main() {
     return 1;
   }
   const stderr = (text) => writeAll(2, text);
-  if (shards) {
+  let sharded = resume?.shards ?? null;
+  if (shards && !resume) {
     let plan;
     try {
       plan = partitionPlan(file);
@@ -919,10 +812,13 @@ function main() {
       stderr(`run.mjs: --shards: ${e.message}\n`);
       return 1;
     }
-    if (plan.partitions.length > 0) {
-      return runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, feed, write: writeAll });
-    }
-    stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
+    if (plan.partitions.length > 0) sharded = shardsOf(plan, shards);
+    else stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
+  }
+  const recorded = recording ? { files: releaseWith, publishes, site } : null;
+  if (sharded) {
+    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write: writeAll, releases: recorded, resume,
+      endState: (rel, segment, size) => endState(journal, rel, segment, size) });
   }
   // Files of an update that couldn't be written: a program that wants to
   // know asks its host ("write_failed struct(...)": _r_unwritten in
@@ -933,7 +829,7 @@ function main() {
   const told = [];
   const stdin = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
   const input = (before) => (before === 0 && told.length > 0 ? told.shift() : stdin(before));
-  const capture = recording ? { files: releaseWith, publishes, site, ...capturing() } : null;
+  const capture = recorded && { ...recorded, ...capturing() };
   const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save, releases: capture, resume }) : unjournaled(input, stderr);
   const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
   let asked = !feed;

@@ -1,10 +1,8 @@
 // journal.mjs — reading a journal's files (host/run.mjs --journal: see
 // journaled() there), and running a program apart on its lines.
-import { readFileSync, readdirSync } from "node:fs";
+import { existsSync, readFileSync, readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { runModule } from "./wasmhost.mjs";
-
-export const SNAPSHOT_HEADER = "raisin snapshot 1 ";
 
 // The valid lines (each ended by "\n") of data, without their "\n"s.
 export function validLines(data) {
@@ -18,27 +16,44 @@ export function validLines(data) {
   return lines;
 }
 
-// The journal at path's snapshot: {through: the last segment it holds,
-// text: the state, as the program's "\0dump" printed it (a Buffer)}, or
-// null if there is none.
-export function readSnapshot(path) {
-  let data;
+// The first line of a snapshot that holds the segments up to `through`, of a
+// program that runs in shards + 1 copies (0: as one).
+export const snapshotHeader = (through, shards = 0) => (shards ? `raisin shards snapshot 1 ${through} ${shards}` : `raisin snapshot 1 ${through}`) + "\n";
+
+// The file at path, a snapshot: {through, shards, text: the state (a
+// Buffer): what the program's "\0dump" printed, or, of one in shards, a
+// line for the router and one for each copy}, or null if it isn't one.
+export function parseSnapshot(path) {
+  const data = readFileSync(path);
+  const nl = data.indexOf(10);
+  const m = /^raisin (?:shards )?snapshot 1 (\d+)(?: (\d+))?$/.exec(nl < 0 ? "" : data.subarray(0, nl).toString());
+  if (!m || data[data.length - 1] !== 10) return null;
+  const [through, shards] = [Number(m[1]), Number(m[2] ?? 0)];
+  if (!data.subarray(0, nl + 1).equals(Buffer.from(snapshotHeader(through, shards)))) return null;
+  return { through, shards, text: data.subarray(nl + 1, data.length - 1) };
+}
+
+// The journal at path's snapshot (as parseSnapshot()), or null if there is
+// none. shards: how the program that is to go on from it is run.
+export function readSnapshot(path, shards = 0) {
+  let snapshot;
   try {
-    data = readFileSync(`${path}.snapshot`);
+    snapshot = parseSnapshot(`${path}.snapshot`);
   } catch (e) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
-  const nl = data.indexOf(10);
-  const head = nl < 0 ? "" : data.subarray(0, nl).toString();
-  const through = Number(head.slice(SNAPSHOT_HEADER.length));
-  if (head.startsWith("raisin shards snapshot ")) {
-    throw new Error(`journal ${path}: its snapshot was taken with --shards=${head.split(" ")[5]}: run it so`);
+  if (!snapshot) throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
+  if (snapshot.shards !== shards) {
+    throw new Error(`journal ${path}: its snapshot was taken ${snapshot.shards ? `with --shards=${snapshot.shards}` : "by a run as one (without --shards)"}: run it so`);
   }
-  if (!head.startsWith(SNAPSHOT_HEADER) || !Number.isInteger(through) || data[data.length - 1] !== 10) {
-    throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
-  }
-  return { through, text: data.subarray(nl + 1, data.length - 1) };
+  return snapshot;
+}
+
+// The last segment that the journal at path's snapshot holds, or 0.
+export function snapshotThrough(path) {
+  const file = `${path}.snapshot`;
+  return (existsSync(file) && parseSnapshot(file)?.through) || 0;
 }
 
 // The journal at path's segments: their numbers, ascending.

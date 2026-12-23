@@ -1,2 +1,3 @@
 partition 1 Quote_request Quote_response
 root Quote_request id
+key Quote_response Quote_request_id
