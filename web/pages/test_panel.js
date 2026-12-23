@@ -4,6 +4,7 @@
 // the pull request.
 import { changedPaths, files, pageOf } from "../github/github.js";
 import { button, el } from "./dom.js";
+import { align, casesAt } from "./cases.js";
 import { ABOUT, filesOf } from "./tests.js";
 
 const MARK = { pass: "✓", fail: "✗", unknown: "?" };
@@ -26,25 +27,7 @@ function including(ran) {
 
 /** The lines that differ: [[" " | "-" | "+" | "…", line]], - being want's. */
 export function diffLines(want, got) {
-  const a = want.split("\n"), b = got.split("\n");
-  let from = 0, end = 0;
-  while (from < a.length && from < b.length && a[from] === b[from]) from++;
-  while (end < a.length - from && end < b.length - from && a[a.length - 1 - end] === b[b.length - 1 - end]) end++;
-  const x = a.slice(from, a.length - end), y = b.slice(from, b.length - end);
-  const out = a.slice(0, from).map((l) => [" ", l]);
-  if (x.length * y.length > 4e6) out.push(...x.map((l) => ["-", l]), ...y.map((l) => ["+", l]));
-  else {
-    // the longest common subsequence
-    const w = y.length + 1, len = new Uint32Array((x.length + 1) * w);
-    for (let i = x.length - 1; i >= 0; i--) for (let j = y.length - 1; j >= 0; j--) len[i * w + j] = x[i] === y[j] ? len[(i + 1) * w + j + 1] + 1 : Math.max(len[(i + 1) * w + j], len[i * w + j + 1]);
-    let i = 0, j = 0;
-    while (i < x.length || j < y.length) {
-      if (i < x.length && j < y.length && x[i] === y[j]) { out.push([" ", x[i++]]); j++; }
-      else if (i < x.length && (j === y.length || len[(i + 1) * w + j] >= len[i * w + j + 1])) out.push(["-", x[i++]]);
-      else out.push(["+", y[j++]]);
-    }
-  }
-  out.push(...a.slice(a.length - end).map((l) => [" ", l]));
+  const out = align(want.split("\n"), got.split("\n"));
   // (three lines around each)
   const near = new Set(out.flatMap(([k], i) => (k === " " ? [] : [-3, -2, -1, 0, 1, 2, 3].map((d) => i + d))));
   const shown = [];
@@ -65,14 +48,68 @@ export function showDiff({ title, want, got, path }, exists = () => false) {
     path && exists(path) ? button("expect this instead", `Change ${path} to what the program printed`, () => files.edit(path, got)) : "");
 }
 
-/** A test, on the page of path. exists(path): is there such a file? */
+// The individual tests of a test (cases.js), on the page of path. goTo(line):
+// put the cursor there.
+class Cases {
+  constructor({ path, goTo }) {
+    Object.assign(this, { path, goTo });
+    this.cases = [];
+    this.head = el("p");
+    this.list = el("ol", { className: "cases" });
+    this.element = el("div", { hidden: true }, this.head, this.list);
+    this.cursor = null; // {text, offset}
+  }
+  fill(cases) {
+    this.cases = cases;
+    this.element.hidden = !cases.length;
+    const count = (state) => cases.filter((c) => c.state === state).length;
+    this.head.replaceChildren(el("strong", { textContent: `${cases.length} test${cases.length === 1 ? "" : "s"} in it: ` }),
+      ...["pass", "fail", "unknown"].filter(count).flatMap((state, i) => [i ? " " : "", badge(state, `${count(state)} ${{ pass: "pass", fail: "fail", unknown: "not run" }[state]}`)]));
+    this.list.replaceChildren(...cases.map((c) => {
+      const here = c.places.find((p) => p.path === this.path), there = here ?? c.places[0];
+      const name = there ? el("a", { href: `${pageOf(there.path)}#L${there.from}`, textContent: c.name, title: here ? `line ${here.from}` : `${there.path}, line ${there.from}` }) : c.name;
+      if (here && this.goTo) name.addEventListener("click", (e) => {
+        if (e.ctrlKey || e.metaKey || e.shiftKey) return;
+        e.preventDefault();
+        this.goTo(here.from);
+      });
+      const text = (kind, sign) => (c[kind] ? [el("span", { className: kind, textContent: `${c[kind].split("\n").map((l) => `${sign} ${l}`).join("\n")}\n` })] : []);
+      return el("li", { className: c.state }, badge(c.state, ""), name, " ", el("span", { className: "note", textContent: c.note }),
+        ...(c.state === "fail" && (c.want || c.got) ? [el("pre", { className: "diff" }, ...text("want", "-"), ...text("got", "+"))] : []));
+    }));
+    this.mark(false);
+  }
+  /** The cursor moved. */
+  at(text, offset) {
+    this.cursor = { text, offset };
+    this.mark(true);
+  }
+  mark(scroll) {
+    const at = new Set(this.cursor ? casesAt(this.cases, this.path, this.cursor.text, this.cursor.offset) : []);
+    [...this.list.children].forEach((li, i) => {
+      if (at.has(i)) li.setAttribute("aria-current", "true");
+      else li.removeAttribute("aria-current");
+    });
+    // (in the list alone: the page stays where it is)
+    const first = this.list.querySelector("[aria-current]");
+    if (!first || !scroll) return;
+    const top = first.offsetTop - this.list.offsetTop, { scrollTop, clientHeight } = this.list;
+    if (top < scrollTop || top + first.offsetHeight > scrollTop + clientHeight) this.list.scrollTop = top - clientHeight / 3;
+  }
+}
+
+/**
+ * A test, on the page of path. exists(path): is there such a file? goTo(line):
+ * if given, the page has the file's text, and the tests in it are listed.
+ */
 export class TestPanel {
-  constructor({ test, path, pool, exists, onResult = () => {} }) {
-    Object.assign(this, { test, path, pool, exists, onResult });
+  constructor({ test, path, pool, exists, goTo = null, onResult = () => {} }) {
+    Object.assign(this, { test: { ...test, detail: goTo !== null }, path, pool, exists, onResult });
+    this.cases = new Cases({ path, goTo });
     this.head = el("div", { className: "bar" });
     this.body = el("div", { className: "results" });
     this.element = el("section", { className: "tests", ariaLabel: "test" }, this.head,
-      el("p", { className: "note" }, `A test: ${ABOUT[test.kind]}.`, ...this.links()), this.body);
+      el("p", { className: "note" }, `A test: ${ABOUT[test.kind]}.`, ...this.links()), this.cases.element, this.body);
     this.timer = null;
   }
   links() {
@@ -99,6 +136,7 @@ export class TestPanel {
     if (this.timer) return; // (the files changed meanwhile: again soon)
     this.show(r.state, undefined, r.note, this.again());
     this.body.replaceChildren(including(ran), ...r.diffs.map((d) => showDiff(d, this.exists)));
+    this.cases.fill(r.cases ?? []);
     this.onResult(r);
   }
   again() { return button("run again", "", () => this.run()); }

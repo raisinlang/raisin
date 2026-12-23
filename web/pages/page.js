@@ -51,7 +51,8 @@ async function go(to) {
 
 // ---- a file as text
 
-function showText(text, side = []) {
+// onCursor(text, offset): the cursor moved, or the text changed.
+function showText(text, side = [], onCursor = null) {
   const box = el("div", { id: "side" }, ...side);
   main.className = "text";
   const viewer = new Viewer(files, { place: (view) => main.replaceChildren(view, ...(side.length ? [box] : [])), leave: go });
@@ -62,7 +63,20 @@ function showText(text, side = []) {
   };
   addEventListener("hashchange", toLine);
   toLine();
+  if (onCursor) {
+    let was = null;
+    const moved = () => {
+      const { value, selectionStart: at } = viewer.area;
+      if (was && was.value === value && was.at === at) return;
+      was = { value, at };
+      onCursor(value, at);
+    };
+    document.addEventListener("selectionchange", moved);
+    // (not all browsers tell of a text field's own there)
+    for (const type of ["keyup", "pointerup", "input", "focus"]) viewer.area.addEventListener(type, moved);
+  }
   return {
+    goTo: (line) => viewer.go({ path, offset: viewer.area.value.split("\n").slice(0, line - 1).reduce((n, l) => n + l.length + 1, 0), length: 0 }),
     text: () => viewer.area.value,
     edited: (p, now) => viewer.path === p && lf(now) !== viewer.area.value && viewer.reload(p, now),
     update: () => viewer.update(),
@@ -71,9 +85,9 @@ function showText(text, side = []) {
 
 function showProgram(text) {
   const test = testOf(path, exists);
-  const panel = test && new TestPanel({ test, path, pool, exists });
+  const panel = test && new TestPanel({ test, path, pool, exists, goTo: (line) => view.goTo(line) });
   const runner = path.endsWith(".ray") ? new Runner({ path, tools, text: () => view.text() }) : null;
-  const view = showText(text, [...(panel ? [panel.element] : []), ...(runner ? [el("section", { className: "runner", ariaLabel: "run" }, runner.bar, runner.term)] : [])]);
+  const view = showText(text, [...(panel ? [panel.element] : []), ...(runner ? [el("section", { className: "runner", ariaLabel: "run" }, runner.bar, runner.term)] : [])], panel && ((now, at) => panel.cases.at(now, at)));
   if (runner) {
     main.querySelector("#viewer-text").addEventListener("keydown", (e) => {
       if (e.key !== "Enter" || !(e.ctrlKey || e.metaKey)) return;

@@ -15,7 +15,7 @@ const IDENT = /[A-Za-z_]\w*/y;
 
 /** [{type: "id" | "str" | "comment" | "num" | "op", from, to, text, depth, group}]:
  * group: the index of the bracket token it is inside, or -1. */
-function tokenize(text) {
+export function tokenize(text) {
   const out = [];
   const open = []; // the brackets around, as indexes of out
   const add = (type, from, to) => out.push({ type, from, to, text: text.slice(from, to), group: open.at(-1) ?? -1, line: 0 });
