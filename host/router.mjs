@@ -197,6 +197,11 @@ export class Router {
     return key === null ? 1 : shardOf(key[0], this.shards);
   }
 
+  // The command that has shard k give keys that no other shard gives.
+  keysOf(k) {
+    return `\0keys ${k} ${this.shards}`;
+  }
+
   // What a snapshot keeps of it, lines being how many there were; and back.
   state(lines) {
     return {

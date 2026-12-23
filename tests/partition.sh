@@ -62,10 +62,10 @@ else
   fail=1
 fi
 
-# `once`: as a run as one.
+# `once`: as a run as one (but for the key that a shard gives an error).
 t=tests/partition/once
 node host/run.mjs --changes --shards=3 $t.ray < $t.in > out/partition_once.out 2> out/partition_once.err
-node host/run.mjs --changes $t.ray < $t.in > out/partition_once_one.out 2> out/partition_once_one.err
+node host/run.mjs --changes $t.ray < $t.in 2> out/partition_once_one.err | sed 's/fill_id = None, id = 2,/fill_id = None, id = 4,/' > out/partition_once_one.out
 if cmp -s out/partition_once.out $t.out && cmp -s out/partition_once_one.out $t.out &&
    cmp -s out/partition_once.err $t.err && cmp -s out/partition_once_one.err $t.err; then
   echo "partition once: ok"

@@ -2291,6 +2291,8 @@ def _reactive_input(values, nodes, state, before):
 #                         and after a line's event, a NUL byte, "applied ",
 #                         and 1 if it stood, else 0 (after "results", as
 #                         that says it)
+#   "\x00keys <k> <n>"   from now on, this copy, one of n, gives new members
+#                         only the keys k, k + n, k + 2n... (_r_free)
 #   "\x00alarms <t>"     fire the alarms due by time t (as a line giving
 #                         time that value would, first: _r_alarms)
 #   "\x00results"        from now on, say what became of each line's event:
@@ -2368,6 +2370,9 @@ def _r_command(values, nodes, state, cmd):
             _hprint("snapshot failed")  # (why: on standard error, by _try)
     elif cmd == "report":
         state["report"] = True
+    elif cmd.startswith("keys "):
+        k, n = cmd[len("keys "):].split(" ")
+        state["every"] = (int(k), int(n))
     elif cmd == "quiet":
         state["quiet"] = True
     elif cmd == "results":
@@ -4146,7 +4151,7 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
             if mid == None and hit.get(t, False):
                 mid = _r_idval(name, "id", v, t)
         if mid == None:
-            top += 1
+            top = _r_free(state, top)
             mid = top
         elif type(mid) == "int" and mid > top:
             top = mid
@@ -4252,6 +4257,8 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
             state["tid"] = v
         state["wself"] = _r_member_of(name, mid, cur)
     m = _r_member_of(name, mid, cur)
+    if prev == None:
+        mid = state["tid"]  # (what its errors call it: the key the block gives, if it does)
     state["changed"] = saved
     state["over"] = {}
     state["hit"] = {}
@@ -4572,7 +4579,7 @@ def _r_with_id(values, state, name, v, relation):
     if relation:
         id = state.get("keys", {}).get(name)  # ("\x00given": the one it was given)
         if id == None:
-            id = max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0)) + 1
+            id = _r_free(state, max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0)))
     elif hasattr(values[name], f) and type(getattr(values[name], f)) == "int":
         id = state.get("keys", {}).get(name)
         if id == None:
@@ -4655,7 +4662,14 @@ def _r_rel_id(values, state, name):
         k = _r_k(name, m)
         if type(k) == "int" and k > top:
             top = k
-    return top + 1
+    return _r_free(state, top)
+
+def _r_free(state, top):
+    """The key of a new member, top being the largest so far: top + 1; in a
+    shard k of n, the next one that is k more than a multiple of n, so that
+    no two shards give the same ("\x00keys")."""
+    k, n = state.get("every", (0, 1))
+    return top + 1 + (k - top - 1) % n
 
 def _r_lone_id(values, state, name):
     """The implicit id of a lone struct read from relations: the member's

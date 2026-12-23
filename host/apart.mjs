@@ -135,7 +135,7 @@ function runCopies(program, base, events) {
   const states = base ? splitLines(base) : null;
   const before = states ? JSON.parse(states[0]).n : 0;
   if (states) router.restore(JSON.parse(states[0]));
-  const report = router.reports ? [command("report")] : [];
+  const first = (k) => [Buffer.from(router.keysOf(k)), ...(router.reports ? [command("report")] : [])];
   let count = before;
   const parts = events.map(({ line, given, sent }) => {
     count += line !== null;
@@ -147,7 +147,7 @@ function runCopies(program, base, events) {
     runs[k] = runCopy(program, k, states?.[k + 1], parts.map(({ line, given, to, sent }) => {
       const mine = to && to.owner === k && !given?.refused;
       return around(sent?.[k], [...(mine && given ? givenLine(given) : []), ...(line ? [Buffer.from(mine ? to.own : "")] : [])]);
-    }), report);
+    }), first(k));
   }
   // (what ends a copy ends the program)
   const crash = Math.min(...runs.slice(1).map((r) => r.crash ?? events.length + 2));

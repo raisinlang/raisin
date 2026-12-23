@@ -47,7 +47,7 @@ call() {
   up $u
 }
 stop() { kill $1; wait $1 2> /dev/null; }
-calls() { grep -c 'Quote_request : ' $d/server.j; } # that reached the server
+calls() { curl -s $s/ | grep -c '^<p>'; }
 ask() { # sku, and how many quotes there are to be then
   curl -s -o /dev/null -d "sku=$1" $u/ask
   for _ in $(seq 40); do curl -s $u/ > $d/out.txt; [ "$(grep -o '<p>' $d/out.txt | wc -l)" -ge "$2" ] && return; sleep 0.1; done

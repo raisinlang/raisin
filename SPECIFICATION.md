@@ -615,7 +615,7 @@ A relation `x`'s members are keyed by their field `id`, which outside
 `id`, else the one that an event names it by, else the largest int key
 plus 1. A key can be any value, but not that of another member. (A
 program run partitioned by key, `--shards`, never gives a key twice
-instead, and each shard keys apart the members it makes: EXTENSIONS.md,
+instead, and each shard gives other keys than the others: EXTENSIONS.md,
 "Partitions".)
 
 #### Matching

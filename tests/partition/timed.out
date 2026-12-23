@@ -50,7 +50,7 @@
 %ticks = 5
 %alarm = 6000
 %transaction = struct(errors = [], event = 5000, event_name = "time")
-%order_error + struct(field = "total", id = 1, order_id = 8, trigger = "order_request", value = None)
+%order_error + struct(field = "total", id = 3, order_id = 8, trigger = "order_request", value = None)
 %transaction = struct(errors = ["order_error"], event = struct(id = 8, size = "huge"), event_name = "order_request")
 %refused + struct(id = 8, what = "order_request", why = "order_error")
 %order_request + struct(id = 9, size = "small")

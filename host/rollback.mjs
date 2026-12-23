@@ -258,7 +258,7 @@ class Rehearsal {
       // (a line that is no event to the current release isn't given: only
       // what was sent for it is put in place)
       if (applied === null && again === null) step(i, null, null, taken);
-      else step(i, fresh[k].line, taken ? { keys: this.keysGiven(keys), repeated: again, refused: false } : { keys: {}, repeated: null, refused: true }, taken);
+      else step(i, fresh[k].line, taken ? { keys, repeated: again, refused: false } : { keys: {}, repeated: null, refused: true }, taken);
     }
     // (an event that ends the old release's program is left out, and it is
     // run again without it)
@@ -294,18 +294,6 @@ class Rehearsal {
       this.aside.push(fresh[k].line);
     }
     for (const l of [...old.said, ...said].flat()) if (l.startsWith("key ")) this.inputs.add(l.split(" ")[1]);
-  }
-
-  // The keys that the current release gave an event's members, for the old
-  // one to give. (Each shard counts for itself where members are routed by
-  // another field than their key: to a program that isn't partitioned the
-  // same, those say nothing.)
-  keysGiven(keys) {
-    const { cur, prev } = this;
-    if (!cur.shards || JSON.stringify(cur.shards) === JSON.stringify(prev.shards ?? null)) return keys;
-    const out = { ...keys };
-    for (const { roots } of cur.shards.plan.partitions) for (const [name, f] of Object.entries(roots)) if (f !== "id") delete out[name];
-    return out;
   }
 
   // What the old release did with an event, and with what was sent for it.
