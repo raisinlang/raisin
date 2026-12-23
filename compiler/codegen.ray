@@ -83,9 +83,10 @@ load(
 )
 load("../lib/runtime.ray", "S", "add_runtime", "add_unicode_tables", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
+load("ext/method.ray", "method_calls")
 load("parser.ray", "parse_file")
 load("recursion.ray", "check_recursion")
-load("resolve.ray", "collect_bindings", "resolve_module", "target_names")
+load("resolve.ray", "collect_bindings", "module_name", "plain_name", "resolve_module", "target_names")
 load("spell.ray", "nearest")
 load(
     "extensions.ray",
@@ -436,12 +437,15 @@ def lookup(mc, fc, name, posn, early = None):
     early: for a top-level use before any binding of the name
     (resolve.ray), the top-level names bound so far: module variables
     don't count yet."""
-    scopes = fc["scopes"]
+    own = module_name(name)
+    if type(own) != "NoneType":
+        name = own  # the module's, whatever local variable has the name
+    scopes = fc["scopes"] if type(own) == "NoneType" else []
     for i in range(len(scopes) - 1, -1, -1):
         w = scopes[i]["wasm"].get(name)
         if type(w) != "NoneType":
             return w
-    fs = fc["fscope"]
+    fs = fc["fscope"] if type(own) == "NoneType" else None
     if type(fs) != "NoneType":
         b = fs["bindings"].get(name)
         if type(b) != "NoneType":
@@ -717,8 +721,8 @@ def float_const(mc, text):
 
 def gen_name(mc, fc, e):
     m = mc["m"]
-    name = e["id"]
-    kind, w = lookup(mc, fc, name, e["pos"], e.get("early"))
+    kind, w = lookup(mc, fc, e["id"], e["pos"], e.get("early"))
+    name = plain_name(e["id"])
     if kind == "scope" or kind == "param":
         return get(w)
     posn = e["pos"]
@@ -1945,6 +1949,7 @@ def discover(mc, path, src):
     if not mc["starlarkcompat"]:
         mc["file"] = path
         check_effects(mc, stmts)
+        method_calls(stmts)  # x.f(y): f(x, y)
     mod = {"id": len(mc["mods"]), "path": path, "stmts": stmts, "funcs": {}, "globals": {}, "aliases": {}, "loading": True}
     mc["mods"].append(mod)
     mc["modpath"][path] = mod

@@ -1,0 +1,19 @@
+# x.f(y), f a function of the module with two parameters: typed as f(x, y)
+def pair(x, y):
+    return x, y
+
+def scale(p, k):
+    return p.w * k
+
+def append(l, x):
+    return l + [x]
+
+def bigger(p, scale):
+    n = p.scale(scale)
+    return n
+
+p = "foo".pair(1)
+q = struct(w = 2).scale(3)
+r = [1].append(2).append(3)
+b = struct(w = 2).bigger(4)
+own = "abc".upper()

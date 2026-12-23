@@ -1,0 +1,11 @@
+# errors in x.f(y) are those of the call f(x, y)
+def scale(p, k):
+    return p.w * k
+
+def replace(s, t):
+    return s + t
+
+a = struct(h = 2).scale(3)
+b = "abc".replace("a", "b")
+c = "abc".replace(1)
+d = "abc".scales(1)

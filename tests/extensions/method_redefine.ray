@@ -1,0 +1,19 @@
+# option:globalredefine
+# top-level code calls the function as it is there, functions the last one
+def f(x, y):
+    return "first", x, y
+
+def call(x):
+    return x.f(1)
+
+print((0).f(1), call(0))
+
+def f(x):
+    return "one parameter"
+
+print(struct(f = lambda y: "the field").f(1))
+
+def f(x, y):
+    return "last", x, y
+
+print((0).f(1), call(0))

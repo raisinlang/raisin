@@ -1,0 +1,87 @@
+# x.f(y) for a function f of the module with exactly two parameters: f(x, y)
+load("modules/method_mod.ray", "own", mod_tag = "tag")
+
+def f(x, y):
+    return x, y
+
+print("foo".f("bar"))
+print("foo".f(y = "bar"), "foo".f(*["bar"]), "foo".f(**{"y": "bar"}))
+print([1].f({}), (1).f(2), (1, 2).f(3), None.f(1))
+
+# chained, nested, with a default
+def add(x, y = 10):
+    return x + y
+
+print((1).add(2).add(3), (1).add(), (1).add((2).add(3)))
+print("%d and %d" % ((1).add(1), (3).add(4)))
+
+# the receiver, then the arguments, each evaluated once
+def show(x):
+    print("eval", x)
+    return x
+
+print(show(1).f(show(2)))
+
+# the function wins over a method of the object and a field of it
+def upper(s, n):
+    return s[:n].elems(), n
+
+def replace(s, t):
+    return "replaced by " + t
+
+print("abc".upper(2), "abc".replace("x"))
+s = struct(f = lambda y: "the field", g = lambda y: "g of " + y)
+print(s.f("y")[1], s.g("y"))
+
+# only a call: x.f alone is still x's own
+print(s.f != f, "abc".upper != upper)
+
+# a function of one or three parameters, or with *args, isn't called so
+def lower(s):
+    return "mine"
+
+def split(s, a, b):
+    return "mine"
+
+def strip(s, *args):
+    return "mine"
+
+def title(s, *, k):
+    return "mine"
+
+print("Ab".lower(), "a b".split(" "), " a ".strip(), "ab".title())
+
+# nor a loaded one, but a module's functions call its own so
+print(own("a"), mod_tag("a", "b"), hasattr("a", "twice"))
+
+# a local variable of the same name doesn't matter
+def area(sq, k):
+    return sq.w * sq.w * k
+
+def total(sq, f):
+    area = sq.area(2)
+    inner = lambda area: sq.area(area)
+    def nested(add):
+        return add.add(1)
+    return area, inner(3), [area for area in [sq.area(i) for i in [1, 2]]], f.f(f), nested(4)
+
+print(total(struct(w = 3), 7))
+print([f.f(1) for f in [1, 2]], [(lambda add: add.add(add))(5)])
+
+# before the function's def, in a function that runs after it
+def early(x):
+    return x.late(1)
+
+def late(x, y):
+    return ("late", x, y)
+
+print(early(0))
+
+# math, time and proto are modules: their members stay theirs
+def pow(x, y):
+    return "mine"
+
+def in_function(math):
+    return math.pow(3)
+
+print(math.pow(2.0, 3.0), (2).pow(3), in_function(2))

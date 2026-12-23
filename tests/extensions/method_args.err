@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/extensions/method_args.ray:9:10: in <toplevel>
+  tests/extensions/method_args.ray:7:25: in run
+  tests/extensions/method_args.ray:4:12: in replace
+Error: function replace accepts 2 positional arguments (3 given)

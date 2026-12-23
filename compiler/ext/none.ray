@@ -115,7 +115,7 @@ load("../../lib/builtins.ray", "METHODS")
 load("../../lib/runtime.ray", "S", "vi")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "add_global", "ref")
 load("../parser.ray", "parse_file")
-load("../resolve.ray", "start_of")
+load("../resolve.ray", "module_name", "plain_name", "start_of")
 
 V = EQREF
 NONE = gget("None")
@@ -878,13 +878,13 @@ def _call(cg, mc, fc, e):
             else:
                 # a def: None is an argument like any other (but not *None);
                 # an error it doesn't catch itself is the call's
-                if name.startswith("%"):
+                if name.startswith("%") and type(module_name(name)) == "NoneType":
                     return None  # generated
                 _block_args(cg, mc, fc, e, None)
                 setup, args2, pairs = _args(cg, mc, fc, e)
                 code = _protect(cg, mc, fc, cg["gen"](mc, fc, _core(e, args = args2)))
                 stars = [t for a, t in pairs if a["star"] != ""]
-                return seq(setup, _first_none(stars, code, _spread(mc, name + "()", _op_pos(e))) if stars else code)
+                return seq(setup, _first_none(stars, code, _spread(mc, plain_name(name) + "()", _op_pos(e))) if stars else code)
     if type(builtin) != "NoneType":
         _block_args(cg, mc, fc, e, builtin)
         setup, args2, pairs = _args(cg, mc, fc, e)

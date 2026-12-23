@@ -203,3 +203,9 @@ l.pop()
 l.append(7)
 l
 .history
+.reset
+def f(x, y):
+    return x, y
+
+print("foo".f("bar"))
+"foo".f(3)

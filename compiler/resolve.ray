@@ -21,6 +21,20 @@
 load("parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("scopes.ray", scope = "node")
 
+# A name written with this prefix, which source code can't, is the
+# module's own of that name even where a local variable shadows it
+# (compiler/ext/method.ray makes them).
+MODULE_NAME = "%module."
+
+def module_name(name):
+    """The name that MODULE_NAME + n stands for, n; None for any other."""
+    return name[len(MODULE_NAME):] if name.startswith(MODULE_NAME) else None
+
+def plain_name(name):
+    """name as the source has it: without MODULE_NAME."""
+    n = module_name(name)
+    return name if type(n) == "NoneType" else n
+
 def target_names(t, out):
     """Names bound by assignment target t, appended to out."""
     k = t["kind"]
@@ -623,7 +637,7 @@ def _expr(x):
 def walk_expr(e, sc):
     k = e["kind"]
     if k == "name":
-        if sc["kind"] == "module" and sc["reassign"] and not sc["seen"].get(e["id"], False):
+        if sc["kind"] == "module" and sc["reassign"] and not sc["seen"].get(plain_name(e["id"]), False):
             e["early"] = sc["order"][:]  # the names a hint may suggest
         elif not module_of(sc)["reassign"] and runs_at_top(sc) and module_of(sc)["loaded"].get(e["id"], False) and \
              type(module_of(sc)["first"].get(e["id"])) == "NoneType":

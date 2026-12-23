@@ -1,0 +1,24 @@
+%item = []
+%item_error = []
+%size_error = []
+%size = 3
+%box_error = []
+%box = struct(id = 1, scaled = "field", w = 4)
+%twice_error = []
+%twice = 8
+%text_error = []
+%text = "twice=8"
+%count_error = []
+%count = 3
+%p_error = []
+%p = struct(area = 104, id = 1, label = "v=3", w = 103)
+%order = []
+%order_error = []
+%size = 5
+%box = struct(id = 2, scaled = "field", w = 6)
+%twice = 12
+%text = "twice=12"
+%count = 8
+%p = struct(area = 106, id = 2, label = "v=5", w = 105)
+%item + struct(id = 1, name = "a", qty = 2)
+%order + struct(id = 1, label = "item=a", qty = 3)

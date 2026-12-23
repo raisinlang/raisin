@@ -19,7 +19,7 @@
 # calls in a lambda's body are the lambda's, and nothing calls a lambda
 # statically. Top-level code is not a function (it can't be re-entered).
 
-load("resolve.ray", "target_names")
+load("resolve.ray", "module_name", "target_names")
 
 def check_recursion(mods, lookup_def, err):
     """mods: the program's modules (dicts with "stmts", "path"), dependencies
@@ -83,6 +83,9 @@ def add_function(graph, nested, mod, lookup_def, node, key):
 def callee(ctx, name, sc):
     """The key of the function a call of `name` in scope sc means
     statically, or None."""
+    own = module_name(name)
+    if type(own) != "NoneType":
+        return ctx["lookup_def"](ctx["mod"], own)
     s = sc
     for _ in range(100000):
         if type(s) == "NoneType":

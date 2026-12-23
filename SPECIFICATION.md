@@ -26,6 +26,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [The coalescing operator `??`](#the-coalescing-operator-)
   - [`is None` and `is not None`](#is-none-and-is-not-none)
   - [Operations on None](#operations-on-none)
+  - [Functions called as methods](#functions-called-as-methods)
 - [Statements](#statements)
   - [Expression statements](#expression-statements)
   - [Reactive definitions](#reactive-definitions)
@@ -91,7 +92,7 @@ starlark-go has dialect options, and so does raisin.
 | `--globalreassign` | starlark-go's `AllowGlobalReassign`: rebinding globals, `while`, top-level control flow. A reactive variable may then be redefined (see [Redefinition](#redefinition)). |
 | `--globalredefine` | `--globalreassign`, and a top-level `def` may be bound again. starlark-go has no such option. |
 | `--recursion` | starlark-go's `Recursion`. Without it, a cycle of statically known calls is a **compile-time** error ("function f called recursively"), not a run-time one. |
-| `--starlarkcompat` | Turns off [contagious None](#operations-on-none), and allows [expression statements with no effect, and any at the top level](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
+| `--starlarkcompat` | Turns off [contagious None](#operations-on-none) and [functions called as methods](#functions-called-as-methods), and allows [expression statements with no effect, and any at the top level](#expression-statements). A program compiled with it is starlark-go's language, plus the additions that a starlark-go program can't use by accident (`??`, `is None`, `dir()`, `unrepr`). A reactive program can't use it: "reactive variables need contagious None". |
 
 An option applies to the whole program: the main file and every module it loads.
 
@@ -256,7 +257,8 @@ is still evaluated, but the operation itself is not performed:
 - unary `-`, `+`, `~` and `not`;
 - `x.name`, `x[i]`, and `x[i:j:k]` (when `x` or a bound that is written
   is None);
-- a call of None (`x(...)`, `x.m(...)`), and `f(*x)` or `f(**x)` with
+- a call of None (`x(...)`, `x.m(...)`, unless `m` is a
+  [function called as a method](#functions-called-as-methods)), and `f(*x)` or `f(**x)` with
   `x` None;
 - a call of a builtin function or method with a None argument, except
   for arguments the builtin only stores, prints or returns, and those
@@ -359,6 +361,34 @@ isn't known. The kinds are:
 
 Each place appears once in a trace: a None going round a loop doesn't
 make the trace grow.
+
+### Functions called as methods
+
+A function that the current module defines at top level with exactly two
+parameters may be called as if it were a method of its first argument:
+`x.f(y)` means `f(x, y)`.
+
+    def f(x, y):
+        return x, y
+
+    print("foo".f("bar"))     # ("foo", "bar")
+
+- The name decides, whatever `x` is: the function wins over a method or a
+  field of `x` with the same name, in the function's own body too. Its
+  arguments are then checked as in any call of it, so `x.f(1, 2)` is an
+  error.
+- Exactly two parameters: a parameter may have a default (`x.f()`), but
+  a function with `*args`, `**kwargs` or keyword-only parameters doesn't
+  qualify, nor does a [component](#components).
+- A function that was loaded from another module, or defined in another
+  function, isn't called this way.
+- A local variable named `f` makes no difference: `area = shape.area(2)`
+  in a function calls the module's `area`.
+- Only a call: `x.f` on its own is `x`'s own field or method. And
+  `math.f(y)`, `time.f(y)` and `proto.f(y)` are the library modules' own.
+- It is a call of a function, so `x` may be None: `f` is called with it.
+
+`--starlarkcompat` turns this off.
 
 ## Statements
 
