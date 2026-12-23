@@ -267,8 +267,15 @@ function showDirectory() {
 
 // ---- start
 
+// A file was changed, here or in another tab (text: null if it is as in the
+// repository again).
+async function fileEdited(p, text) {
+  if (text === null && p === path) text = await files.read(p).catch(() => null);
+  if (text !== null || p !== path) shown?.edited?.(p, text);
+}
+
 async function open() {
-  await github.open({ write: (text, cls) => note(text.trim().replace(/^\((.*)\)$/s, "$1"), cls), fileEdited: (p, text) => shown?.edited?.(p, text), update });
+  await github.open({ write: (text, cls) => note(text.trim().replace(/^\((.*)\)$/s, "$1"), cls), fileEdited, update });
   try {
     paths = new Set(await files.list());
   } catch (e) {

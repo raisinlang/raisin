@@ -68,7 +68,8 @@ const file = pickFile();
 /** What repl.js puts before the names it saves the session under. */
 export const prefix = file ? prefixOf(file) : "";
 
-// repl.js: {write(text, class), clear(), restart(), fileEdited(path, text)};
+// repl.js: {write(text, class), clear(), restart(), fileEdited(path, text)},
+// text being null for a file that is as in the repository again;
 // a file's page: {write, fileEdited, update()}, the last after any change of the state
 let repl = null;
 let user = null; // the login of who is signed in, once GitHub said
@@ -309,6 +310,12 @@ export const files = {
   },
   /** Back to how the file is in the repository; its text. */
   async revert(path) {
+    const f = edited()[path];
+    if (f && f.sha === f.base) { // (never saved; the file may have changed since)
+      delete edited()[path];
+      changedFile(path);
+      return (await files.read(path)) ?? undefined;
+    }
     const main = { repo: config.repo, branch: config.base };
     const text = (await (ofFile ? site.fetch(main, path) : api.read(main.repo, main.branch, path)))?.text;
     if (text !== undefined) await files.edit(path, text);
@@ -335,12 +342,12 @@ export const files = {
   },
 };
 function changedFile(path) {
-  repl.fileEdited(path, edited()[path]?.text ?? null);
   if (saver) saver.touch(); // (which shows it)
   else {
     store(EDITS, Object.keys(looseEdits).length ? looseEdits : null);
     show();
   }
+  repl.fileEdited(path, edited()[path]?.text ?? null);
 }
 const viewer = ofFile ? null : new Viewer(files, { place: (box) => document.getElementById("term").after(box) });
 export { caretAt, onFollow };
