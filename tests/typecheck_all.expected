@@ -1170,6 +1170,7 @@ tests/types/err_reactive_any.ray: 2 type errors
 tests/types/err_reactive_data.ray: 11 type errors
 tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_new.ray: 2 type errors
+tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_struct.ray: 12 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
@@ -1216,6 +1217,7 @@ tests/types/reactive.ray: ok
 tests/types/reactive_data.ray: ok
 tests/types/reactive_guard.ray: ok
 tests/types/reactive_merge_structs.ray: ok
+tests/types/reactive_self_any.ray: ok
 tests/types/reactive_self_fields.ray: ok
 tests/types/reactive_self_none.ray: ok
 tests/types/reactive_transaction.ray: ok

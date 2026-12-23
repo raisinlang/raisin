@@ -2789,8 +2789,11 @@ types (but see None below) and no classes; types are structural.
   what is given as one must be data (`table = [double]` with `table:
   Data`: "an element of the value annotated as Data would hold a
   function"), or a module that loads it could put a function in a
-  reactive value through it (tests/types/err_data_annotation.ray). Tests: tests/types/reactive_data.ray,
-  err_reactive_data.ray, err_reactive_any.ray. Code:
+  reactive value through it (tests/types/err_data_annotation.ray). An Any may be made from
+  itself (`c: (a ?? b ?? o).c` in o's own block), so what it is made from
+  is looked through once (`walked`). Tests: tests/types/reactive_data.ray,
+  err_reactive_data.ray, err_reactive_any.ray, reactive_self_any.ray,
+  err_reactive_self_any.ray. Code:
   typecheck/unify.ray (`data_pred`, `_data`, `_any_with`), types.ray
   (`any_of`, `_any_none`), infer.ray (`_reactive_data`, `_some_any`,
   `_sp_unrepr`, `_pin`), stubs.ray (`Data`), builtins.ray (`MODULES`),

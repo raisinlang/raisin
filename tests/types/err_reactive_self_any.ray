@@ -1,0 +1,16 @@
+# A function in one of the relations that a field, which holds itself
+# (reactive_self_any.ray), is made from: found, and the walk ends.
+def double(x):
+    return x * 2
+
+a replace:
+    id id: request.id
+    c: double
+
+a report:
+    id id: request.id
+    c: 1
+
+an order on replace, report:
+    id id: replace.id if replace is not None else report.id
+    c: (replace ?? report ?? order).c

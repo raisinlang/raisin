@@ -1,0 +1,47 @@
+# A relation's field read from other relations or, where none of them fired,
+# from the relation itself: (replace ?? report ?? order) is Any, made from
+# the three's members, and so is its field, which thus holds itself. That
+# its values are data is told by a walk through what the Any is made from,
+# which must end (typecheck/unify.ray, _data), and soon, with many such
+# fields, each of which holds all the others.
+a replace:
+    id id: request.id
+    clordid: request.clordid
+    qty: request.qty
+    symbol: request.symbol
+    side: request.side
+    price: request.price
+    tif: request.tif
+    account: request.account
+    venue: request.venue
+    trader: request.trader
+    desk: request.desk
+    note: request.note
+    tag: request.tag
+
+# report is an implicit relation (nothing defines it)
+an order on replace, report:
+    id id: replace.id if replace is not None else report.id
+    clordid: (replace ?? report ?? order).clordid
+    qty: (replace ?? report ?? order).qty
+    symbol: (replace ?? report ?? order).symbol
+    side: (replace ?? report ?? order).side
+    price: (replace ?? report ?? order).price
+    tif: (replace ?? report ?? order).tif
+    account: (replace ?? report ?? order).account
+    venue: (replace ?? report ?? order).venue
+    trader: (replace ?? report ?? order).trader
+    desk: (replace ?? report ?? order).desk
+    note: (replace ?? report ?? order).note
+    tag: (replace ?? report ?? order).tag
+
+# the same of relations that are all defined
+a small:
+    id id: request.id
+    c: 1
+a large:
+    id id: request.id
+    c: "x"
+a size on small, large:
+    id id: small.id if small is not None else large.id
+    c: (small ?? large ?? size).c
