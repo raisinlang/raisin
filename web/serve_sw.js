@@ -78,10 +78,32 @@ async function forget(name) {
 
 // ---- the sites
 
+// A file of the site's root. The static host may refuse one for a moment
+// (GitHub Pages answers some of a new visitor's many requests with 503), or
+// the network may drop it: those are asked for again, a little later each
+// time. Any other answer (a 404, say) is the caller's.
+const RETRY_MS = [250, 500, 1000, 2000, 4000];
+async function get(path) {
+  for (let i = 0; ; i++) {
+    let r = null, error = null;
+    try {
+      r = await fetch(new URL(path, ROOT));
+    } catch (e) {
+      error = e;
+    }
+    if (r && r.status < 500 && r.status !== 429) return r;
+    if (i === RETRY_MS.length) {
+      if (r) return r;
+      throw new Error(`${path}: ${error.message}`);
+    }
+    await new Promise((resolve) => setTimeout(resolve, RETRY_MS[i] * (1 + Math.random() / 2)));
+  }
+}
+
 const modules = new Map(); // file -> Promise of a WebAssembly.Module
 function module(file) {
   if (!modules.has(file)) {
-    const p = fetch(new URL(file, ROOT)).then((r) => {
+    const p = get(file).then((r) => {
       if (!r.ok) throw new Error(`${file}: HTTP ${r.status}`);
       return WebAssembly.compileStreaming ? WebAssembly.compileStreaming(r) : r.arrayBuffer().then((b) => WebAssembly.compile(b));
     });
@@ -92,7 +114,7 @@ function module(file) {
 }
 
 async function bytes(path) {
-  const r = await fetch(new URL(path, ROOT));
+  const r = await get(path);
   if (!r.ok) throw new Error(`${path}: HTTP ${r.status}`);
   return new Uint8Array(await r.arrayBuffer());
 }
@@ -100,8 +122,9 @@ async function bytes(path) {
 const sites = new Map(); // name -> {server: Promise of {server, store}, queue}
 
 async function startSite(name) {
-  const res = await fetch(new URL(`apps/${name}.json`, ROOT));
-  if (!res.ok) throw Object.assign(new Error(`there is no site ${name}`), { status: 404 });
+  const res = await get(`apps/${name}.json`);
+  if (res.status === 404) throw Object.assign(new Error(`there is no site ${name}`), { status: 404 });
+  if (!res.ok) throw new Error(`apps/${name}.json: HTTP ${res.status}`);
   const app = await res.json(); // {program, files: [path under apps/<name>/], serve: [admin files]}
   const [serve, compiler, checker, store] = await Promise.all([
     module("serve.wasm"), module("compiler.wasm"), module("typecheck.wasm"), openStore(name),

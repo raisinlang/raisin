@@ -455,7 +455,8 @@ needed), then `python3 -m http.server -d out/site`.
 
 ### Serving in a browser
 
-The REPL page's `.serve NAME` (or the "a web site" button: `.serve spa`)
+The REPL page's `.serve NAME` (or the "a web site" button, not
+shown on phones and tablets: `.serve spa`)
 opens examples/NAME/ (spa, order, payment, tasks) in a new tab as
 bin/raisinserve would serve it, but with no server: the browser runs it
 all, in a service worker, and keeps the site's data.
@@ -516,6 +517,8 @@ all, in a service worker, and keeps the site's data.
   static host answers serve/NAME/ with web/serve_start.html, which
   installs it and loads the page again. web/build.mjs puts each site's
   files under apps/NAME/ (listed in apps/NAME.json).
+  Starting a site fetches all of them at once; GitHub Pages may answer some
+  of a first visit's with 503, so the worker asks for those again (get()).
 - Alarms (a program's `alarm`) fire on the next request after they are
   due (tick before each), not on their own: nothing runs between requests.
 - Not covered: gRPC; `--shards`; a site's own pages linking elsewhere on
