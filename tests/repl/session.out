@@ -184,3 +184,9 @@ print(l)
 session cleared
 ("foo", "bar")
 ("foo", 3)
+session cleared
+[1, 2]
+None
+[None]
+None
+2

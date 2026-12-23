@@ -209,3 +209,16 @@ def f(x, y):
 
 print("foo".f("bar"))
 "foo".f(3)
+.reset
+xs = []
+xs.append(1)
+n : 1
+xs.append(2)
+xs
+def nothing(): pass
+
+nothing()
+[nothing()]
+{}.get("a")
+n : 2
+n
