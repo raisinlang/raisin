@@ -21,7 +21,7 @@ an order:
     qty: request.qty
     cost: COSTS.get(request.qty)                   # None for a qty without a cost
 
-failed on transaction if transaction.errors:
+failed on from(transaction) and transaction.errors != []:
     refused_id: transaction.event.id ?? 0
     what: transaction.event_name
     why: ", ".join(transaction.errors)

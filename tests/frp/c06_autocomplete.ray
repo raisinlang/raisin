@@ -32,8 +32,8 @@ a Details_reply:
 # debounce: idle fires 100 ms after the last key, if no key came since
 time : 0.0
 DEBOUNCE = 0.1
-last_key on key: time
-idle on time: time if last_key is not None and time >= last_key + DEBOUNCE and (idle ?? -1.0) < last_key else None
+last_key on from(key): time
+idle on from(time): time if last_key is not None and time >= last_key + DEBOUNCE and (idle ?? -1.0) < last_key else None
 alarm : ((last_key + DEBOUNCE) if last_key is not None and (idle ?? -1.0) < last_key else None) ?? None
 
 ev : key ?? picked ?? idle

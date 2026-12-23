@@ -1,0 +1,9 @@
+click : 1
+price : 15
+click : 11
+price : 30
+enabled : True
+price : 5
+click : 11
+click : 2; price : 3
+enabled : False

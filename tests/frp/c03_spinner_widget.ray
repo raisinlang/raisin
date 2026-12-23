@@ -31,6 +31,6 @@ plus2:
     n: 0
 minus2:
     n: 0
-s1 on typed1, plus1, minus1: spinner(typed1, plus1, minus1, init = "1")
-s2 on typed2, plus2, minus2: spinner(typed2, plus2, minus2, init = "10")
+s1 on from(typed1) or from(plus1) or from(minus1): spinner(typed1, plus1, minus1, init = "1")
+s2 on from(typed2) or from(plus2) or from(minus2): spinner(typed2, plus2, minus2, init = "10")
 shown1 : ("spinner 1:", s1.value ?? 1, "| spinner 2:", s2.value ?? 10)

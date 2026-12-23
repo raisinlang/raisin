@@ -86,7 +86,7 @@ start:                        # standard input: a character comes in
         t0: 0
         period: 2
         seed: 1
-portal on tick: struct(char_id = 4 + tick.n // 6, kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
+portal on from(tick): struct(char_id = 4 + tick.n // 6, kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
 arrival : start ?? portal
 
 # (new(char, arrival): a character being made takes the arrival's kind and

@@ -12,7 +12,7 @@ mouse:
     kind: "none"
     x: 0
     y: 0
-press on mouse if mouse.kind == "down":
+press on from(mouse) and mouse.kind == "down":
     drag_id: drag_id + 1
     x: mouse.x
     y: mouse.y

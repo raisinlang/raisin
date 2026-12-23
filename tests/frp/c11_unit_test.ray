@@ -38,6 +38,6 @@ key:
 clear:
     cleared: True
 active : True
-kp on key, clear: keypad(key, clear, active)
+kp on from(key) or from(clear): keypad(key, clear, active)
 ke : kp.k ?? K0               # (None until a key or a clear)
 shown1 : ("value", ke.value, "beeps", ke.beeps)

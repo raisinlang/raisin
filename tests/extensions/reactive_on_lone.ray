@@ -1,0 +1,27 @@
+# The `on` of a lone variable is one expression: the variable is computed
+# in an update in which something it reads changes, if it is True.
+# from(y) is True if y came. Without a from, it is asked on startup too.
+# What only the block reads doesn't make it asked.
+# option:changes
+click : 0
+price : 10
+enabled : False
+# when click comes, not when price does
+sold on from(click): price
+# when either comes: the one that didn't come is None
+either on from(click) or from(price): (click is not None, price is not None)
+# when click comes, if it is large
+big on from(click) and click > 10: click
+# from's order doesn't matter
+large on click > 10 and from(click): click
+# in full
+full on from(full, click): click
+# no from: whenever what it reads changes and it is True, on startup too
+cheap on price < 20: price
+# enabled is asked, price is only read
+shown on enabled: price
+# click came, or enabled changed and is True
+mixed on from(click) or enabled: "click" if click is not None else "enabled"
+# a condition over several lines
+wide on (from(click) and
+         price > 10): price

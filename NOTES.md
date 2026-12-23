@@ -766,7 +766,7 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   generic def; a local tested against None and assigned twice lost its
   None), tests/types/entries_kept.ray. serve 321 to 236.
 - compiler/lexer.ray was at 0. parser.ray 8 to 0: implicit_id through
-  _no_id and _named; parse_guarded_def keeps the name in a local. The
+  _no_id and _named; parse_on_def keeps the name in a local. The
   checker: d.get(k, default) on a dict of known values is of the values'
   type (was Any). serve to 228.
 - compiler/resolve.ray 29 to 0 (48 to 0 checked inside codegen). It
@@ -908,7 +908,7 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   dead code that the parser no longer reaches: the reads of a
   definition's "when" (the parser rejects `when` now: a relation's
   member is deleted by a `del:` field) and of "start" (set by the
-  `return on t:` blocks that component.ray now rejects), whose branches
+  `return on from(t):` blocks that component.ray now rejects), whose branches
   never ran; they are gone. In none.ray, checked with reactive.ray's
   nodes: range's bounds and a prelude call's operator are read through
   _int_arg, _unsigned and _val_of (an argument's value there may be

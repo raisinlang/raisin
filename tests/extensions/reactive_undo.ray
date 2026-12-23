@@ -26,5 +26,5 @@ a note on new(note, req):
     n: req.n
 latest : order.id
 all : repr([(o.id, o.n) for o in order])
-earlier on req : repr([(o.id, o.n) for o in previous(order)]) + repr([t.id for t in previous(tot)])
+earlier on from(req) : repr([(o.id, o.n) for o in previous(order)]) + repr([t.id for t in previous(tot)])
 sums : len(tot)

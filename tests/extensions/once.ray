@@ -18,11 +18,11 @@ an order on new(order, request) or matching(order, fill):
     id clordid: (request ?? order).clordid
     filled: (order.filled ?? 0) + (small(fill.qty) if fill is not None else 0)
 
-total on fill: (total ?? 0) + (fill.qty ?? 0)
+total on from(fill): (total ?? 0) + (fill.qty ?? 0)
 
 a status:
     id clordid: report.clordid
     reports: (status.reports ?? 0) + (1 if report is not None else 0)
     text: report.text
 
-count on transaction: (count ?? 0) + 1
+count on from(transaction): (count ?? 0) + 1

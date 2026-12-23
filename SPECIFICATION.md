@@ -34,7 +34,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [Reactive definitions](#reactive-definitions)
   - [Struct blocks](#struct-blocks)
   - [Relations](#relations)
-  - [Triggers, conditions, merges and splits](#triggers-conditions-merges-and-splits)
+  - [`on`, merges and splits](#on-merges-and-splits)
   - [Components](#components)
 - [Execution of a reactive program](#execution-of-a-reactive-program)
   - [Startup](#startup)
@@ -123,7 +123,7 @@ Some words have special meaning:
 | word | special where |
 | --- | --- |
 | `a`, `an` | first on a top-level line, followed by a name and then `:` or `on`: [a relation](#relations) |
-| `on` | after the defined name in a reactive definition (`x on t:`, `a x on expr:`) |
+| `on` | after the defined name in a reactive definition (`x on expr:`, `a x on expr:`) |
 | `match` | first in a statement or a line of a struct block, `match x:` with an indented block: [a match](#match) |
 | `case` | first on a line of a `match` |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
@@ -800,30 +800,51 @@ have been None (`""` if the whole definition failed, `"on"` for an event
 that is for no member). `value` is the None
 itself, with its provenance. Defining `x_error` yourself is an error.
 
-### Triggers, conditions, merges and splits
+### `on`, merges and splits
 
-#### Triggers
+#### When a definition is computed: `on`
 
-    count on click: count + 1
+    count on from(click): count + 1
 
-`x on t1, t2: expr` defines `x` as an *event*. It is recomputed only in
-an update in which one of its triggers changed. Its other reads are
-snapshots of their current values, not dependencies. Triggers must be
-reactive variables defined before `x`, and not `x` itself.
+    big on from(reading) and reading.v > 100: reading.v
+    value on n >= 0: n
+    last on n > 0:
+        v: n
 
-- In `expr`, a trigger that didn't fire in this update reads as None. If
-  `expr` is None only because of that, `x` keeps its value and doesn't
-  count as changed.
+`x on E: expr` says when `x` is computed. `E` is a single expression whose
+value is True or False. In an update in which something that `E` reads
+changed, `x` is computed if `E` is True. Otherwise `x` is left as it is and
+doesn't count as changed. What only `expr` reads doesn't cause anything:
+those reads are snapshots of the current values, not dependencies. What `E`
+reads must be defined before `x`, and it must read a reactive variable.
+
+In `E`, `from(y)` is True if reactive variable `y` came in this update (it
+changed; `y` is another variable than `x`). It is short for `from(x, y)`.
+Every `y` of a `from(y)` is a *trigger* of `x`, and a definition with
+triggers is an *event*.
+
+- In `expr`, and in the rest of `E`, a trigger that didn't come in this
+  update reads as None. If `expr` is None only because of that, `x` keeps
+  its value and doesn't count as changed.
+- `from(y) and c`, in either order, filters events: `c` is evaluated only
+  where `y` came. `expr` is evaluated only where `E` is True.
 - A literal `None` as the whole value means "no event": `x` keeps its value.
-- When `x` is computed, it counts as changed even if its value is the same.
-- `x` isn't computed on startup. Until a trigger fires, it reads as None
-  (in its own definition, as the identity).
-- `x` can't be assigned from standard input.
+- When `x` is computed by a trigger, it counts as changed even if its value
+  is the same.
+- A definition with triggers isn't computed on startup. One without is, if
+  `E` is True then. Until it is first computed, `x` reads as None (in its
+  own definition and `E`, as the identity).
+- An `x` with triggers can't be assigned from standard input.
+- A [split](#splits)'s `E` is only `from`s joined by `or`. A definition with
+  an `on` can't be [redefined](#redefinition).
+
+A conditional expression needs its `else` everywhere, the whole value of
+a definition and a struct block's field included.
 
 #### `previous(x)`
 
-    send on key: key.text if previous(idle) ?? True else None
-    idle on send, done: done is not None
+    send on from(key): key.text if previous(idle) ?? True else None
+    idle on from(send) or from(done): done is not None
 
 `previous(x)` is the value that reactive variable `x` had before the
 update. (If the update doesn't change `x`, that is its value now.) `x`
@@ -857,28 +878,6 @@ called with the names of reactive variables, where `previous` may be
 read: `def rose(x): return x > previous(x)`. A program that binds the name
 `previous` itself has its own instead.
 
-#### Conditions
-
-    big on reading if reading.v > 100: reading.v
-    value if n >= 0: n
-    last if n > 0:
-        v: n
-
-A lone definition may have a condition in its header, after any triggers
-(a relation has [`on`](#matching)). In an update in which it isn't True, the
-variable is left as it is: with triggers, that is "no event" (see
-[Triggers](#triggers)); without, the variable keeps its value and
-doesn't count as changed. The value is computed only where the condition
-holds. Until the condition first holds, a variable without triggers is
-None, as one with triggers is until one fires (in its own definition and
-condition, the identity). This is how events are filtered. A condition
-is a single expression (join several with `and`). A [split](#splits) has
-none, and a definition that has one can't be
-[redefined](#redefinition).
-
-A conditional expression needs its `else` everywhere, the whole value of
-a definition and a struct block's field included.
-
 #### Merges
 
 A definition that is only `??` between bare names of lone reactive
@@ -898,7 +897,7 @@ other than a bare name: `nickname ?? (real_name + "")`.
 
     n: *packet
 
-`name: *expr` (or `name on t: *expr`) makes each element of the list
+`name: *expr` (or `name on from(t): *expr`) makes each element of the list
 `expr` an event of `name`, each in an update of its own. The updates run
 after the one that produced the list, in order, before the next line of
 input. A None or an empty list splits nothing, and any other value that
@@ -926,7 +925,7 @@ parameters are named: no `*args` or `**kwargs`.
 
 A component is not a function. It can only be *instantiated*, by a
 reactive definition whose value is a call of it: lone (`x: f(args)`,
-`x on t: f(args)`, `x if c: f(args)`) or a relation (`a x: f(args)`,
+`x on c: f(args)`) or a relation (`a x: f(args)`,
 `a x on c: f(args)`), or by a field of another component's block, which
 becomes a nested block. The instance is expanded at compile time into
 that definition with the component's struct block as its value, the

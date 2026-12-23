@@ -27,7 +27,7 @@ human : 10
 spawn : 0
 tick : 0
 
-arrived on spawn:
+arrived on from(spawn):
     zombie_id: zombie_id + 1
     pos: spawn
 

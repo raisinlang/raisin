@@ -4,11 +4,11 @@
 # a None tested) holds in it.
 n : 0
 d : {"a": 1}
-inverse if n != 0: 100 // n
+inverse on n != 0: 100 // n
 k : d.get("a") ?? None
-key if k is not None: k + 1
-big on n if n > 10: n * 2
-last if n > 0:
+key on k is not None: k + 1
+big on from(n) and n > 10: n * 2
+last on n > 0:
     v: n
     seen: (last.seen ?? 0) + 1
 shown1 : (inverse ?? 0, key ?? 0, big ?? 0, last ?? None)

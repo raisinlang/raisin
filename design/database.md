@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables, then `on` itself. The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
+**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables (done), then `on` itself. The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
 
 Raisin is already a query language: a comprehension over relations is a SELECT, it is type checked, and its answer stays up to date. What stops it from replacing a relational database on one host is four things: lookups by key, views that are updated row by row, queries asked while the program runs, and a storage engine whose writes don’t slow down as tables grow.
 
@@ -124,7 +124,7 @@ What has to change:
 - **A filter that is False means “not in this view”** for stored rows, instead of refusing the update.
 - **Counting changes uses `previous`**, not a new word. `order.version` is the value after the rows before this one; `previous(order).version` is the value before this update. So `version: (previous(order).version ?? 0) + 1` counts edits, and already does today.
 
-A log with one member per change goes through a lone variable, `change on order: struct(…)`, which is an event. Two limits remain: `previous(order)` there is the last order before the update, not the same order, and if one update changes several orders it sees only the last.
+A log with one member per change goes through a lone variable, `change on from(order): struct(…)`, which is an event. Two limits remain: `previous(order)` there is the last order before the update, not the same order, and if one update changes several orders it sees only the last.
 
 #### The exact rules
 
@@ -212,7 +212,7 @@ Raisin already makes the distinction for lone variables. Relations have only hal
 
 |  | From what is there now | From what has happened |
 | --- | --- | --- |
-| Lone variable | `x : expr` | `x on t: expr` |
+| Lone variable | `x : expr` | `x on from(t): expr` |
 | Relation | missing: `a x for y in …:` | `a x on …:` |
 
 The header is a comprehension’s `for … in … if …`, and the block is its element. No existing program changes meaning, because `a x for` is a syntax error today.

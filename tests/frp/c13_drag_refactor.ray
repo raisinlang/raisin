@@ -40,14 +40,14 @@ NONE_D = struct(active = False, elt = find([], 0, 0), x0 = 0, y0 = 0, x = 0, y =
 
 # DragPending: pressed on an element (found in the document as it was
 # before this update: doc is defined below)
-pending on mouse: (struct(active = True, elt = find(previous(doc), mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
+pending on from(mouse): (struct(active = True, elt = find(previous(doc), mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
                    if find(previous(doc), mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
 p : pending ?? NONE_P
 
 # Dragging: started once the mouse has moved THRESHOLD from where it was
 # pressed; the drop, on mouse-up, moves the element where it was dragged
 # to (dragging as it was before the mouse-up)
-drop on mouse: moved((previous(dragging) ?? NONE_D).elt, (previous(dragging) ?? NONE_D).x - (previous(dragging) ?? NONE_D).x0, (previous(dragging) ?? NONE_D).y - (previous(dragging) ?? NONE_D).y0) if mouse.kind == "up" and (previous(dragging) ?? NONE_D).active else None
+drop on from(mouse): moved((previous(dragging) ?? NONE_D).elt, (previous(dragging) ?? NONE_D).x - (previous(dragging) ?? NONE_D).x0, (previous(dragging) ?? NONE_D).y - (previous(dragging) ?? NONE_D).y0) if mouse.kind == "up" and (previous(dragging) ?? NONE_D).active else None
 
 def follow(d, p, m):
     if m.kind == "up":
@@ -60,11 +60,11 @@ def follow(d, p, m):
         return struct(active = True, elt = p.elt, x0 = p.x0, y0 = p.y0, x = m.x, y = m.y)
     return None
 
-dragging on mouse: follow(dragging if dragging else NONE_D, p, mouse) ?? None
+dragging on from(mouse): follow(dragging if dragging else NONE_D, p, mouse) ?? None
 d : dragging ?? NONE_D
 
 # the document: the drop moves its element
-document on drop: [drop if e.id == drop.id else e for e in (document if document else DOC)]
+document on from(drop): [drop if e.id == drop.id else e for e in (document if document else DOC)]
 doc : document ?? DOC
 
 # DrawFloating: the element under the mouse while dragging

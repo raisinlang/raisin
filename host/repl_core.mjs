@@ -188,8 +188,7 @@ function looksLikeStatement(src) {
 }
 
 // Reactive definitions in Starlark text: `name : ...` (or `a name :` /
-// `an name :` / `a name on expr :`, a relation; or `name on t1, t2 :`,
-// or `name if cond :`)
+// `an name :` / `a name on expr :`, a relation; or `name on expr :`)
 // starting a top-level statement (a line at column
 // 0, outside brackets and strings). Returns [{name, rest, relation}], rest
 // being the text of the definition after its name.
@@ -214,24 +213,20 @@ function reactiveDefs(text) {
   const defs = [];
   starts.forEach((at, k) => {
     const stmt = text.slice(at, k + 1 < starts.length ? starts[k + 1] : text.length);
-    const m = /^(an?[ \t]+)?([A-Za-z_]\w*)[ \t]*:/.exec(stmt) ??
-      // (`name on t1, t2: ...`: a definition with triggers, not a relation)
-      /^(?:)([A-Za-z_]\w*)(?=[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:)/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
-    const g = m ? null : guardedDef(stmt);
+    const m = /^(an?[ \t]+)?([A-Za-z_]\w*)[ \t]*:/.exec(stmt);
+    const g = m ? null : onDef(stmt);
     if (g && !NOT_NAMES.has(g[2])) defs.push({ name: g[2], rest: stmt.slice((g[1] ?? "").length + g[2].length), relation: g[1] !== undefined });
     else if (m && !NOT_NAMES.has(m[2])) defs.push({ name: m[2], rest: stmt.slice((m[1] ?? "").length + m[2].length), relation: m[1] !== undefined });
   });
   return defs;
 }
 
-// A definition with an expression in its header: `name if cond: ...`,
-// `name on t1, t2 if cond: ...` or a relation's `a name on expr:` (a ":" at
-// the top level of the statement, after it: not a lambda's, not in
-// brackets or strings, as compiler/parser.ray's starts_guarded_def).
+// A definition with an expression in its header: `name on expr: ...`, or
+// a relation's `a name on expr:` (a ":" at the top level of the
+// statement, after it: not a lambda's, not in brackets or strings).
 // Returns [match, article or undefined, name], or null.
-function guardedDef(stmt) {
-  const h = /^(an?[ \t]+)([A-Za-z_]\w*)[ \t]+on\b/.exec(stmt) ??
-    /^(an?[ \t]+)?([A-Za-z_]\w*)(?:[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)?[ \t]+if\b/.exec(stmt);
+function onDef(stmt) {
+  const h = /^(an?[ \t]+)?([A-Za-z_]\w*)[ \t]+on\b/.exec(stmt);
   if (!h) return null;
   let depth = 0, quote = null, lambdas = 0;
   for (let i = h[0].length; i < stmt.length; i++) {

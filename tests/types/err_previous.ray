@@ -1,6 +1,6 @@
 # previous(x): x's type, and None where there may have been none
 n: 1
-s on n: previous(late) + 1
+s on from(n): previous(late) + 1
 late: str(n)
 order:
     id: 1

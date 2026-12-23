@@ -35,12 +35,17 @@
 #                              (the key);
 #                              relation: True for `a name:` / `an name:`;
 #                              on: the triggers ({id, pos}) of
-#                              `name on t1, t2: ...`;
+#                              `name on E: ...`, the y's of the
+#                              from(y)s in E (None if it has none);
 #                              on_expr: the expression of a relation's
 #                              `a name on expr:`, which says which members
 #                              an event is for;
-#                              cond (and ifpos): the condition of
-#                              `name if cond:` / `name on t if cond:`;
+#                              cond (and ifpos): what else E asks (with
+#                              `y is not None` for from(y)), if anything;
+#                              asks: True if E can be True where none of
+#                              the triggers came, so all it reads asks it;
+#                              maybe: True if a lone trigger may not have
+#                              come where cond is True;
 #                              a field written `id f: value`, and the
 #                              key, `id: value`, has
 #                              idfield: True (an id field);
@@ -50,7 +55,7 @@
 #                              relation may be defined by a
 #                              call, `a name on expr: component(args)`
 #                              (value: the call).
-#                              In a struct block, a field `f on t1, t2: v`
+#                              In a struct block, a field `f on from(t): v`
 #                              has on: its triggers (as {id, pos});
 #                              a field template `*f: v` (or `*f in a, b: v`)
 #                              is an arg named "*f" with template: {var,
@@ -229,14 +234,14 @@ def parse_stmt(p, out):
         n["block_return"] = True
         out.append(n)
     elif k == "return" and _starts_return_on(p):
-        # `return on t1, t2:` + a struct block: the same, each field
+        # `return on from(t):` + a struct block: the same, each field
         # computed when the instance is made, then when a trigger fires
         t = advance(p)
         advance(p)  # on
         n = node("return", t)
-        n["on"] = _parse_triggers(p)
+        n["on"] = _parse_triggers(p, "return")
         if not (tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline"):
-            error_here(p, "`return on t:` is followed by a struct block: one `field: value` per line")
+            error_here(p, "`return on from(t):` is followed by a struct block: one `field: value` per line")
         n["value"] = parse_struct_block(p, t)
         n["block_return"] = True
         out.append(n)
@@ -263,7 +268,8 @@ def parse_stmt(p, out):
     elif k == "name" and starts_on_def(p):
         out.append(parse_on_def(p))
     elif k == "name" and starts_guarded_def(p):
-        out.append(parse_guarded_def(p))
+        name = text(peek(p))
+        error_at(p, p["toks"][p["i"] + 1], "a reactive definition's condition goes in its `on`: `" + name + " on cond:`, or `" + name + " on from(t) and cond:` for when t comes")
     elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
         error_at(p, p["toks"][p["i"] + 1], "an instance that exists for a while is a member of a relation of instances: " +
                      "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
@@ -400,102 +406,41 @@ def starts_relation(p):
             (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
 
 def _starts_return_on(p):
-    """At `return on name` (a component's block of definitions with
+    """At `return on expr` (a component's block of definitions with
     triggers)?"""
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
-            toks[i + 2]["kind"] == "name")
+            toks[i + 2]["kind"] in ("name", "from"))
 
 def starts_on_def(p):
-    """At `name on name` (a reactive definition with triggers)?"""
+    """At `name on expr` (a lone reactive definition that says when it is
+    computed)?"""
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
-            toks[i + 2]["kind"] == "name")
+            toks[i + 2]["kind"] not in (":", "=", "newline", "eof"))
 
 def parse_on_def(p):
-    """`name on t1, t2, ... : expr`, or `name on t1, ... :` + a struct
-    block: a reactive definition recomputed only when a trigger changes
-    (extension: reactive variables; see compiler/ext/reactive.ray)."""
+    """`name on expr: value`, or `name on expr:` + a struct block: a lone
+    reactive definition computed in the updates in which something that
+    expr reads changes and expr is True (extension: reactive variables;
+    see compiler/ext/reactive.ray). In expr, from(y) is True if y came in
+    the update."""
     t = advance(p)
     advance(p)  # on
-    triggers = []
-    for _ in range(len(p["toks"])):
-        nt = parse_ident(p)
-        triggers.append({"id": text(nt), "pos": pos(nt)})
-        if tok(p) != ",":
-            break
-        advance(p)
-    n = node("reactive", t)
-    n["name"] = text(t)
-    n["on"] = triggers
-    if tok(p) == "if":
-        _parse_header_cond(p, n)
-    n["colon"] = pos(peek(p))
-    if tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
-        v = parse_struct_block(p, t, top = True)
-        n["value"] = v
-        n["implicit_id"] = _no_id(v)
-        return n
-    consume(p, ":")
-    _parse_spread(p, n)
-    if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
-        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + n["name"] + " : *list) has no condition: filter the list instead")
-    p["reactive_def"] = n["name"]
-    n["value"] = parse_expr(p, False)
-    if tok(p) != "eof":
-        consume(p, "newline")
-    return n
-
-def _parse_header_cond(p, n):
-    """`if cond` in the header of reactive definition n, after its name or
-    its triggers: an update in which cond doesn't hold leaves it as it is
-    (extension: reactive variables). Sets n["cond"] and n["ifpos"]."""
-    n["ifpos"] = pos(advance(p))
-    n["cond"] = parse_test(p)
-    if tok(p) == ",":
-        error_here(p, "a reactive definition's condition (if) is a single expression: join conditions with `and`")
-    if tok(p) == "name" and peek(p)["val"] == "on":
-        error_here(p, "a reactive definition's triggers (on) come before its condition: `" + n["name"] + " on t if cond:`")
-    if tok(p) != ":":
-        error_here(p, "got " + token_name(tok(p)) + ", want ':' after the condition of " + n["name"])
-
-def starts_guarded_def(p):
-    """At `name if cond:` (a lone reactive definition with a condition): a
-    `:` at the top level of the line, after the `if` (one that isn't a
-    lambda's)?"""
-    i = p["i"]
-    toks = p["toks"]
-    if i + 2 >= len(toks) or toks[i + 1]["kind"] != "if":
-        return False
-    depth = 0
-    lambdas = 0
-    for j in range(i + 2, len(toks)):
-        k = toks[j]["kind"]
-        if k in ("(", "[", "{"):
-            depth += 1
-        elif k in (")", "]", "}"):
-            depth -= 1
-        elif depth == 0 and k in ("newline", "eof", ";"):
-            return False
-        elif depth == 0 and k == "lambda":
-            lambdas += 1
-        elif depth == 0 and k == ":":
-            if lambdas == 0:
-                return True
-            lambdas -= 1
-    return False
-
-def parse_guarded_def(p):
-    """`name if cond: expr`, or `name if cond:` + a struct block: a lone
-    reactive definition that an update changes only where cond holds
-    (extension: reactive variables; see compiler/ext/reactive.ray)."""
-    t = advance(p)
     n = node("reactive", t)
     name = text(t)
     n["name"] = name
-    _parse_header_cond(p, n)
+    start = peek(p)
+    e = parse_test_nocond(p)
+    if tok(p) == ",":
+        error_here(p, "`on` is one expression: `" + name + " on from(t1) or from(t2):`")
+    if tok(p) == "if":
+        error_here(p, "a condition goes in `on`: `" + name + " on from(t) and cond:`")
+    if tok(p) != ":":
+        error_here(p, "got " + token_name(tok(p)) + ", want ':' after the `on` of " + name)
+    _on_triggers(p, n, e, start)
     n["colon"] = pos(peek(p))
     if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
         v = parse_struct_block(p, t, top = True)
@@ -504,13 +449,155 @@ def parse_guarded_def(p):
         return n
     consume(p, ":")
     _parse_spread(p, n)
-    if type(n.get("spread")) != "NoneType":
+    if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
         fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + name + " : *list) has no condition: filter the list instead")
     p["reactive_def"] = name
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
     return n
+
+def _on_triggers(p, n, e, start):
+    """What e, the `on` of lone reactive definition n, says: n["on"], the
+    y's of its from(y)s, which read as None in n where they didn't come
+    ({id, pos}; none if it has no from), and n["cond"], what else it asks,
+    where a from(y) is `y is not None`. n["asks"]: True if it can be True
+    in an update that brings none of them, so that all that e reads makes
+    it asked. n["maybe"]: True if one that is alone may not have come."""
+    triggers = []
+    rest = _froms_of(p, n, e, triggers)
+    if triggers:
+        n["on"] = triggers
+    if type(rest) == "NoneType":
+        return
+    seen = len(triggers)
+    if seen:
+        # `from(y) and c`: y has come wherever c is asked (in either order)
+        c = _after_from(e)
+        if type(c) != "NoneType" and seen == 1:
+            n["cond"] = _node_of(_came(p, n, c, triggers))
+            n["ifpos"] = pos(start)
+            return
+        n["maybe"] = True
+    n["cond"] = rest
+    n["ifpos"] = pos(start)
+    n["asks"] = True
+
+def _after_from(e):
+    """What else e asks, if it is `from(y) and c` (or `c and from(y)`,
+    `from(y) and c1 and c2`, ...); None if it isn't."""
+    if e["kind"] != "binop" or e["op"] != "and":
+        return None
+    if _is_from(e["x"]):
+        return e["y"]
+    if _is_from(e["y"]):
+        return e["x"]
+    c = _after_from(e["x"])
+    if type(c) != "NoneType":
+        return dict(e, x = c)
+    c = _after_from(e["y"])
+    if type(c) != "NoneType":
+        return dict(e, y = c)
+    return None
+
+def _kind_is(x, want):
+    """Is x, any value (an entry of a node), a node of kind want?"""
+    if type(x) != "dict":
+        return False
+    k = x.get("kind")
+    return type(k) == "string" and k == want
+
+def _node_of(x):
+    """x, an entry of a node that holds a node."""
+    if type(x) != "dict":
+        fail("parser: not a node: " + repr(x))
+    return x
+
+def _is_from(x):
+    """Is x, any value, a call of from?"""
+    if not _kind_is(x, "call"):
+        return False
+    f = x["fn"]
+    return _kind_is(f, "name") and _named(f["id"], "from")
+
+def _froms_of(p, n, x, triggers):
+    """Append to triggers the y of each from(y) in expression x, and return
+    x with `y is not None` for each; None if x is only from(y)s joined by
+    `or`."""
+    if _is_from(x):
+        _from_trigger(p, n, _node_of(x), triggers)
+        return None
+    if _kind_is(x, "binop"):
+        e = _node_of(x)
+        if _named(e["op"], "or"):
+            a = _froms_of(p, n, _node_of(e["x"]), triggers)
+            b = _froms_of(p, n, _node_of(e["y"]), triggers)
+            if type(a) == "NoneType" and type(b) == "NoneType":
+                return None
+    return _node_of(_came(p, n, x, triggers))
+
+def _names_in(x):
+    """The names that the arguments of call x are, "" for one that isn't
+    a positional name."""
+    out = []
+    if type(x) == "dict" and type(x["args"]) == "list":
+        for a in x["args"]:
+            v = _node_of(_node_of(a)["value"])
+            id = v.get("id") if _kind_is(v, "name") else ""
+            plain = _named(a["star"], "") and type(a["name"]) == "NoneType"
+            out.append(id if plain and type(id) == "string" else "")
+    return out
+
+def _from_trigger(p, n, e, triggers):
+    """Append to triggers the y of e, `from(y)` (or `from(x, y)`, in full,
+    x being n's name), and return y."""
+    name = n["name"]
+    e = _node_of(e)
+    names = _names_in(e)
+    if len(names) == 2 and names[0] == name:
+        names = names[1:]
+    if len(names) != 1 or names[0] == "":
+        fail_at(p, e["pos"][0], e["pos"][1], "from takes the name of a reactive variable in the `on` of " + name + ": from(click), True if click came")
+    y = _node_of(_node_of(e["args"][-1])["value"])
+    if len([t for t in triggers if _named(t["id"], names[0])]) == 0:
+        triggers.append({"id": names[0], "pos": y["pos"]})
+    return y
+
+def _came(p, n, x, triggers):
+    """A copy of x, a part of the `on` of n, with `y is not None` for each
+    from(y) (y is None in n if it didn't come), which triggers gets."""
+    t = type(x)
+    if t == "list":
+        return [_came(p, n, v, triggers) for v in x]
+    if t == "tuple":
+        return tuple([_came(p, n, v, triggers) for v in x])
+    if t != "dict":
+        return x
+    if _is_from(x):
+        y = _from_trigger(p, n, _node_of(x), triggers)
+        none = {"kind": "name", "id": "None", "pos": x["pos"], "paren": False}
+        return {"kind": "binop", "op": "is not", "x": y, "y": none, "pos": x["pos"], "paren": True}
+    return {k: v if _named(k, "pos") else _came(p, n, v, triggers) for k, v in x.items()}
+
+def starts_guarded_def(p):
+    """At `name if` where a statement starts: no statement, but how a lone
+    reactive definition's condition was once written."""
+    i = p["i"]
+    toks = p["toks"]
+    if i + 2 >= len(toks) or toks[i + 1]["kind"] != "if":
+        return False
+    depth = 0
+    for j in range(i + 2, len(toks)):
+        k = toks[j]["kind"]
+        if k in ("(", "[", "{"):
+            depth += 1
+        elif k in (")", "]", "}"):
+            depth -= 1
+        elif depth == 0 and (k in ("newline", "eof", ";", "else")):
+            return False
+        elif depth == 0 and k == ":":
+            return True
+    return False
 
 def _no_id(block):
     """Has a struct block (the call parse_struct_block makes) no field id?
@@ -527,21 +614,18 @@ def _named(name, want):
     return type(name) != "NoneType" and name == want
 
 def _parse_spread(p, n):
-    """`name : *expr` (or `name on t: *expr`): a split, each element of
+    """`name : *expr` (or `name on from(t): *expr`): a split, each element of
     the list expr an event of name in an update of its own (extension:
     reactive variables). Sets n["spread"], the "*"'s position."""
     if tok(p) == "*":
         n["spread"] = pos(advance(p))
 
-def _parse_triggers(p):
-    """`t1, t2, ...` after `on`: [{id, pos}]."""
+def _parse_triggers(p, name):
+    """The expression after `on` in the head of name, a component's block
+    or a field, which can't have one (its error comes later): the
+    triggers of its from(y)s, [{id, pos}]."""
     triggers = []
-    for _ in range(len(p["toks"])):
-        nt = parse_ident(p)
-        triggers.append({"id": text(nt), "pos": pos(nt)})
-        if tok(p) != ",":
-            break
-        advance(p)
+    _froms_of(p, {"name": name}, parse_test_nocond(p), triggers)
     return triggers
 
 def starts_struct_block(p, k = 0):
@@ -606,16 +690,10 @@ def parse_struct_block(p, t, relation = False, top = False, case = False):
         else:
             advance(p)
             if tok(p) == "name" and peek(p)["val"] == "on":
-                # `field on t1, t2: value`: recomputed only when a trigger
+                # `field on from(t): value`: recomputed only when a trigger
                 # changes (a relation per a source's field)
                 advance(p)
-                triggers = []
-                for _ in range(len(p["toks"])):
-                    nt = parse_ident(p)
-                    triggers.append({"id": text(nt), "pos": pos(nt)})
-                    if tok(p) != ",":
-                        break
-                    advance(p)
+                triggers = _parse_triggers(p, text(ft))
             consume(p, ":")
             p["reactive_field"] = True
             value = parse_expr(p, False)
@@ -904,11 +982,11 @@ def parse_test(p):
         test = parse_test_prec(p, 0)
         if tok(p) != "else" and reactive_def != "":
             nm = reactive_def
-            error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its header: `" +
-                               nm + " if cond: value`, or `" + nm + " on t if cond: value`; or write the else)")
+            error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its `on`: `" +
+                               nm + " on cond: value`, or `" + nm + " on from(t) and cond: value`; or write the else)")
         if tok(p) != "else" and reactive_field:
             error_at(p, iftok, "conditional expression without else clause (in a struct block's field too: `else None` is no event, " +
-                               "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x if cond:`)")
+                               "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x on cond:`)")
         if tok(p) != "else":
             error_at(p, iftok, "conditional expression without else clause")
         advance(p)
@@ -1325,11 +1403,11 @@ def _only_compared(e):
 
 def _starts_match(p):
     """At `match x:` and an indented block (not a variable or a field
-    called match, `match: x`, `match on t: x`)?"""
+    called match, `match: x`, `match on from(t): x`)?"""
     toks = p["toks"]
     i = p["i"] + 1
     t = toks[i]
-    if t["kind"] in (":", "=", ".", ",") or (t["kind"] == "name" and t["val"] == "on" and toks[i + 1]["kind"] == "name") or t["kind"] == "if":
+    if t["kind"] in (":", "=", ".", ",") or (t["kind"] == "name" and t["val"] == "on" and toks[i + 1]["kind"] in ("name", "from", "not")) or t["kind"] == "if":
         return False
     depth = 0
     for j in range(i, len(toks) - 2):

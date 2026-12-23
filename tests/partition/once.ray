@@ -16,4 +16,4 @@ a checked:
     id audit_id: audit.id
     ref: audit.ref
 
-seen on transaction: (seen ?? 0) + 1
+seen on from(transaction): (seen ?? 0) + 1

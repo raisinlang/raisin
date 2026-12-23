@@ -171,8 +171,8 @@ def _check_stmt(c, s, i, n, errors):
         if s["kind"] != "return":
             fail("components: a body that doesn't end in return: " + s["kind"])
         if type(s.get("on")) != "NoneType":
-            errors.append((s["pos"], "a component's block has no triggers (`return on t:`): its instance has them " +
-                                     "(`x on t: " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
+            errors.append((s["pos"], "a component's block has no triggers (`return on from(t):`): its instance has them " +
+                                     "(`x on from(t): " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
         _no_field_on(c, s["value"], errors)
         return
     if i == 0 and _is_docstring(s):
@@ -227,7 +227,7 @@ def _no_field_on(c, block, errors):
     for a in block["args"]:
         if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
-                                     "(`x on t: " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
+                                     "(`x on from(t): " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
         if a["value"].get("block", False):
             _no_field_on(c, a["value"], errors)
 

@@ -9,5 +9,5 @@
 x : 0
 x_plus_1 : x + 1
 
-sx_plus_1 on x: x + 1
+sx_plus_1 on from(x): x + 1
 shown1 : ("sx + 1:", sx_plus_1) if (sx_plus_1 ?? False) else None

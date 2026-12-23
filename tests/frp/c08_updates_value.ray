@@ -12,5 +12,5 @@
 # computed variable's steps are only real changes; an assigned one, as
 # here, steps on every assignment.)
 x : 1
-updates on x: x
+updates on from(x): x
 shown1 : ("updates:", updates) if (updates ?? False) else None

@@ -6,6 +6,6 @@
 # option:changes
 key:
     d: 0
-value on key: ((value if value else 0) * 10 + key.d) if previous(active) else None   # active: defined below
+value on from(key): ((value if value else 0) * 10 + key.d) if previous(active) else None   # active: defined below
 shown1 : ("value:", value ?? 0)
 active : (value ?? 0) < 100      # the keypad locks at 3 digits

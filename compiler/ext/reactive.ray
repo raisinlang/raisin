@@ -411,7 +411,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
         else:
             read = _list_ref(n, posn) if listed and cx["relations"].get(n, False) else _value_ref(n, posn)
         if type(triggers) != "NoneType" and triggers.get(n, False):
-            # a trigger of `x on t: ...`: None unless it changed in this update
+            # a trigger of `x on from(t): ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
         u.update(read)
@@ -422,7 +422,7 @@ def _early(cx, u, n, may):
     could it be `previous(n)` instead (check_previous)?"""
     _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
                               (": it has no new value yet (write previous(" + n + ") for its value before the update, or move its definition up)" if may else
-                               " (a definition with triggers, `x on t: ...`, or a relation may read its value before the update, previous(" + n + "))"))
+                               " (a definition with triggers, `x on from(t): ...`, or a relation may read its value before the update, previous(" + n + "))"))
 
 def _previous(cx, u, self, reader, shared):
     """Rewrite u, `previous(x)` in the definition of self (reader: self, if
@@ -780,7 +780,7 @@ def _copy(x):
     return x
 
 def _on_of(a):
-    """The triggers of field a (`f on t1, t2: value`), or None."""
+    """The triggers of field a (`f on from(t): value`), or None."""
     return a.get("on") if type(a) == "dict" else None
 
 def _marks(a, key):
@@ -1096,7 +1096,7 @@ def transform(cg, mc):
             seen_def[name] = True
             cond = None
             cdeps = []
-            on = s.get("on")  # `name on t1, t2: ...`: its triggers
+            on = s.get("on")  # `name on from(t1) or from(t2): ...`: its triggers
             if type(on) != "NoneType":
                 if relation:
                     _err(main, posn, "a relation can't have triggers (on): only a lone reactive variable")
@@ -1124,14 +1124,21 @@ def transform(cg, mc):
                                        triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None, so_far = lone_block)
             # (a lone block reading itself: computed field by field, _so_far)
             so_far = lone_block and has_self
-            # its condition (`name if c: ...`, `name on t if c: ...`): an
+            # its condition (`name on c: ...`, `name on from(t) and c: ...`): an
             # update in which it doesn't hold leaves name as it is (_guard)
             cond = s.get("cond")
             if type(cond) != "NoneType":
                 if redefined.get(name, False):
-                    _err(main, s["ifpos"], "reactive variable " + name + " has a condition (if): it can't be redefined")
+                    _err(main, s["ifpos"], "reactive variable " + name + " has an `on`: it can't be redefined")
                 cdeps, cself = _top_uses(cx, defined, cond, name,
                                          triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None)
+                if _flag(s, "asks"):
+                    # (its `on` is asked when something it reads changes)
+                    asks = cdeps + [_text(tr["id"]) for tr in on if _text(tr["id"]) not in cdeps] if type(on) != "NoneType" else cdeps
+                    if not asks:
+                        _err(main, s["ifpos"], "the `on` of " + name + " reads no reactive variable: nothing would ever update it")
+                    asked = {"kind": "tuple", "pos": posn, "elems": [_str(d, posn) for d in asks]}
+                    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_asks", [_name(STATE, posn), _str(name, posn), asked], posn)})
                 cdeps = [d for d in cdeps if d not in deps]
                 if cself:
                     _in_context(cond)
@@ -1350,11 +1357,11 @@ def transform(cg, mc):
 
 def _no_field_on(block, main):
     """No field of struct block `block` (nested ones included) has
-    triggers of its own (`f on t: ...`)."""
+    triggers of its own (`f on from(t): ...`)."""
     for a in block.get("args", []):
         if type(a.get("on")) != "NoneType":
             _err(main, a["pos"], "a field of a struct block can't have triggers (on): give them to the definition " +
-                                 "(`x on t:`, `a name on expr:`), or make the field a definition of a component (`return on t:`)")
+                                 "(`x on from(t):`, `a name on expr:`), or make the field a definition of a component (`return on from(t):`)")
         if _flag(a["value"], "block"):
             _no_field_on(a["value"], main)
 
@@ -1994,6 +2001,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("reported", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("init_nones", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("asks", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("guarded", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("was", posn), _none(posn)),
@@ -2983,7 +2991,7 @@ def _reactive_update(values, nodes, state, assigns):
     sent = state.get("sent")  # ("\x00sent")
     for name, f, deps, required in nodes[:]:  # a copy: an error would leave nodes marked as iterated
         hit = False
-        for d in state["on"].get(name, deps):  # (`x on t: ...`: only its triggers)
+        for d in state["asks"].get(name) or state["on"].get(name, deps):  # (`x on expr: ...`: only what expr reads)
             if changed.get(d, False):
                 hit = True
                 break
@@ -3224,7 +3232,7 @@ def _r_bad(values, state, name, v):
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
     if name in state["on"] or name in state["guarded"]:
         # (`name on ...`: a field whose trigger hasn't fired yet is None;
-        # `name if c: ...`, before c first holds)
+        # `name on c: ...`, before c first holds)
         nones = [(f, x) for f, x in nones if not _r_unfired_none(x)]
     if not nones:
         return False
@@ -3382,7 +3390,7 @@ def _r_init(state, name, v, file, line):
     nones = []
     _r_nones(v, state["shapes"].get(name, ()), "", state["nullable"].get(name, ()), nones, lambda x, p: _r_explicit(state, name, x, True))
     if name in state["guarded"]:
-        # (`name if c: ...` before c first holds)
+        # (`name on c: ...` before c first holds)
         nones = [(f, x) for f, x in nones if not _r_is_unfired(x, name)]
     state["init_nones"] += [(name, f, x, file, line) for f, x in nones]
     return v
@@ -3552,7 +3560,7 @@ def _r_write_file(state, path, data):
         return None
     return write_file(path, data)
 
-# ---- triggers (`x on t1, t2: expr`): x is recomputed only in an update in
+# ---- triggers (`x on from(t1) or from(t2): expr`): x is recomputed only in an update in
 # which a trigger changed; in expr, a trigger that didn't reads as None, and
 # a value that is None (or, for a struct block, a field) because of one
 # keeps x's value (or the field's); x isn't computed on startup, and
@@ -3577,8 +3585,12 @@ def _r_was(state):
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
 
+def _r_asks(state, name, asks):
+    """The `on` of lone variable name is asked when one of asks changes."""
+    state["asks"][name] = asks
+
 def _r_guarded(state, name):
-    """Lone variable name has a condition and no triggers (`name if c:
+    """Lone variable name has an `on` with no from (`name on c:
     ...`): until c first holds, it is a None that says so (_r_kept)."""
     state["guarded"][name] = True
 
@@ -3588,7 +3600,7 @@ def _r_skip(name, file, line, col):
     return _n_tag(None, "absent", name, file, line, col)
 
 def _r_kept(values, name, file, line, col):
-    """The value of `name if c: v` where c doesn't hold: its value so
+    """The value of `name on c: v` where c doesn't hold: its value so
     far; on startup, a None that says it hasn't been set yet."""
     if name in values:
         return values[name]

@@ -15,4 +15,4 @@ plus_delta:
 minus_delta:
     d: -1 if minus.clicked else 0
 delta : plus_delta ?? minus_delta
-value if value + delta.d >= 0: value + delta.d
+value on value + delta.d >= 0: value + delta.d

@@ -6,12 +6,12 @@
 # a field template takes the fields of whichever came.
 # option:changes
 
-by_card on card:
+by_card on from(card):
     payment_id: "card-%d" % card.id
     amount: card.amount
     time: card.time
     account: card.number
-by_bank on bank:
+by_bank on from(bank):
     payment_id: "bank-%d" % bank.id
     amount: bank.amount
     time: bank.time

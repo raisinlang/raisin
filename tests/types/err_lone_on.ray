@@ -1,0 +1,8 @@
+# the `on` of a lone variable is True or False
+n : 1
+m : 2
+words : ["a"]
+x on n: n
+y on from(n) and m: n
+z on from(words) and words: len(words)
+ok on from(n) and m > 1 or from(words): m

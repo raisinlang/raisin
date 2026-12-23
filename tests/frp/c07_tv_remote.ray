@@ -20,7 +20,7 @@ two : "cartoon, frame 0"
 button:                       # 0 fuzz (default), 1 or 2
     channel: 0
 
-pick on button: struct(tuned_id = button.channel, ch = button.channel) if button.channel in (1, 2) else None
+pick on from(button): struct(tuned_id = button.channel, ch = button.channel) if button.channel in (1, 2) else None
 
 def channel(pick, button, one, two):
     """Channel pick.ch's decoder: the image, and how many frames it

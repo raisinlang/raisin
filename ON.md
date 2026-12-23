@@ -1,8 +1,8 @@
 # Which events update what: `on`
 
 When an event arrives, `on` decides which member of a relation it belongs to:
-an existing one, a new one, or none. This guide is about relations, such as
-`an order`. Lone variables use `x on t1, t2:` and `x if cond:` instead.
+an existing one, a new one, or none. This guide is mostly about relations, such
+as `an order`. [Lone variables](#lone-variables) have an `on` too.
 
 Every example here is run by [tests/guide.mjs](tests/guide.mjs), so it works as
 shown. The full reference is "Matching events to members" in
@@ -13,7 +13,7 @@ shown. The full reference is "Matching events to members" in
 A `newordersingle` creates an order, and an `executionreport` updates one:
 
 ```raisin
-an order on new(order, newordersingle) or matching(order, executionreport):
+an order on new(newordersingle) or matching(executionreport):
     id clordid: (newordersingle ?? order).clordid
     qty: (newordersingle ?? order).qty
     status: executionreport.status ?? "new"
@@ -53,9 +53,12 @@ its id fields instead of trying them all.
 
 | Write | When the event should |
 |---|---|
-| `new(order, event)` | only create an order |
-| `matching(order, event)` | only update an existing order |
-| `from(order, event)` | update the order if it exists, otherwise create it |
+| `new(event)` | only create an order |
+| `matching(event)` | only update an existing order |
+| `from(event)` | update the order if it exists, otherwise create it |
+
+The relation itself is left out: in an order's `on`, `new(event)` is short for
+`new(order, event)`, and so for the other two.
 
 `from` does the work. `from(x, y)` is True if `x` is the one that `y` belongs
 to: the `x` whose id fields equal the fields of the same name in `y`, or `None`
@@ -75,7 +78,7 @@ never B's.
 
 Without an `on`, Raisin uses `from` for everything the block reads that shares
 an id field name with the relation. So this means
-`an order on from(order, newordersingle):`
+`an order on from(newordersingle):`
 
 ```raisin
 an order:
@@ -134,7 +137,7 @@ an order:
 So `on` can test the latest price while it matches a report:
 
 ```raisin
-an order on new(order, newordersingle) or (matching(order, executionreport) and int(price.amount) > 3):
+an order on new(newordersingle) or (matching(executionreport) and int(price.amount) > 3):
     id clordid: (newordersingle ?? order).clordid
     status: executionreport.status ?? "new"
 ```
@@ -154,7 +157,7 @@ an order:
     id order_request_id: order_request.id
     qty: int(order_request.qty)
 
-a shipment on from(shipment, fill):
+a shipment on from(fill):
     id order_id: fill.order_id
     left: order.qty - int(fill.qty)
 ```
@@ -184,7 +187,7 @@ Filter them in a small variable of their own, then match on that:
 ```raisin
 fill: executionreport if int(executionreport.qty) > 0 else None
 
-an order on new(order, newordersingle) or matching(order, fill):
+an order on new(newordersingle) or matching(fill):
     id clordid: (newordersingle ?? order).clordid
     filled: int(fill.qty) if fill is not None else 0
 ```
@@ -222,7 +225,7 @@ make a second order with the same `id`, which is an error.
 `origclordid` and carries the new `clordid`:
 
 ```raisin
-an order on new(order, newordersingle) or ((replace.origclordid == order.clordid) ?? False):
+an order on new(newordersingle) or ((replace.origclordid == order.clordid) ?? False):
     id clordid: (replace ?? newordersingle ?? order).clordid
     qty: (replace ?? newordersingle ?? order).qty
 ```
@@ -291,9 +294,9 @@ event. If it's True, that shipment is deleted too:
 
 | The shipment's `on` | When order 5 is deleted, its shipment |
 |---|---|
-| none, or `matching(shipment, order)` | is deleted |
-| `new(shipment, order)` | stays, because `new` is False once the shipment exists |
-| `matching(shipment, fill)` | stays, because `order` isn't mentioned |
+| none, or `matching(order)` | is deleted |
+| `new(order)` | stays, because `new` is False once the shipment exists |
+| `matching(fill)` | stays, because `order` isn't mentioned |
 
 A deletion never creates anything, and it isn't an error if nothing matches.
 
@@ -306,12 +309,46 @@ neither does an ordinary `order_id` field, one not marked `id`.
 One event can reach a relation by two routes. Say `price_check` and
 `credit_check` are both computed from the same `order_request`, both have a
 `clordid`, and the relation is
-`an order on from(order, price_check) or from(order, credit_check):`. One request
+`an order on from(price_check) or from(credit_check):`. One request
 can then change both. Raisin still asks `on` once per order, with both checks
 visible, so the order is updated once and its block can read both.
 
 Two events for the same relation can't share an input line, so two fills go on
 two lines.
+
+## Lone variables
+
+A lone variable has no members to choose from, so its `on` only says when it is
+computed. `from(click)` is True if a click just came:
+
+```raisin
+click: 0
+price: 10
+clicks on from(click): (clicks ?? 0) + 1
+sold on from(click) and price < 20: price
+cheapest on price < (cheapest ?? 1000): price
+```
+
+```text
+> click : 1
+%clicks = 1
+%sold = 10
+> price : 30
+> click : 2
+%clicks = 2
+> price : 5
+%cheapest = 5
+```
+
+- `clicks` counts clicks. A new price does nothing to it.
+- `sold` takes the price at each click, if it is under 20. It is `price` at that
+  moment: a later price alone doesn't change it.
+- `cheapest` has no `from`, so it is asked whenever something in its `on`
+  changes, and once at the start. That is why it was already 10 before the first
+  event. When the answer is False, it keeps its value. That isn't an error, as
+  nothing was looking for a member.
+
+With several, `from(click) or from(key)`, the one that didn't come is `None`.
 
 ## When it's an error
 

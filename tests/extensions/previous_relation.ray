@@ -10,7 +10,7 @@ order:                                # an event: orders, by id
 fill:
     pos_id: 0
     n: 0
-buy if order.of > 0: struct(pos_id = order.of, qty = order.qty)
+buy on order.of > 0: struct(pos_id = order.of, qty = order.qty)
 a pos on from(pos, buy) or matching(pos, fill):
     id: (buy ?? pos).pos_id
     pos_id: (buy ?? pos).pos_id

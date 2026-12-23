@@ -1,0 +1,3 @@
+# error: new(y) is for the `on` of a relation, whose member it is asked of; in that of a lone variable, from(y) is True if y came
+click : 1
+x on new(click): click
