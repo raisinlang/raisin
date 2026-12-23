@@ -1713,8 +1713,10 @@ diagnostics.
   serve/serve.ray; tests: tests/releases.sh, tests/grpc_refire.sh.
 - Rolling back: `bin/raisinserve --journal=FILE --rollback` (or node
   host/run.mjs, the same) goes back to the release before the current one,
-  and keeps the events received since. Stop the program first; start it
-  again afterwards.
+  and keeps the events received since. A server that runs goes on
+  meanwhile, and then serves the old release, without a restart; a program
+  run by host/run.mjs has to be stopped first, and started again
+  afterwards.
   - The old release's program goes on from its own state, as saved when the
     current one began, and is given the events since then that the current
     one accepted, with the keys it gave them. The current one's state is
@@ -1730,7 +1732,7 @@ diagnostics.
     `--rollback=check` only does this. It may be given while the program
     runs, and then says up to which event it holds.
   - Problems get a list id. `--rollback=accept:LIST` goes ahead all the same,
-    if the problems are still exactly those. Events that can't be applied
+    if the problems are exactly those, and are still there. Events that can't be applied
     are then set aside, in FILE.releases/<n>/aside.
   - A value that was sent stays as it was sent: it takes the place of the
     old release's own, in the update that computes it, so that what is
@@ -1748,11 +1750,20 @@ diagnostics.
   - Nothing is lost: the journal up to then is in FILE.releases/events-<n>-<date>,
     and another `--rollback` undoes the rollback. Only one release back can
     be gone to.
+  - A server that runs is asked over a Unix socket, which
+    FILE.releases/server names (only its own user can use it). The events so
+    far are worked out while it takes more; then it is paused (requests
+    wait), the last ones are, and it goes on: with the old release, or,
+    after a problem, as before. What the pause takes grows with the size of
+    the state, not with the number of events. gRPC requests that wait for an
+    answer go on waiting, for the old release's; Ctrl-C gives up, until
+    the switch begins.
   - A field of an event that the old release doesn't read isn't pointed out.
   - A release recorded by a version of raisin before this can't be gone back
     to: its program doesn't have the commands that this takes.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
   Code: host/rollback.mjs, `finishRollback` in host/release.mjs,
+  host/serve/rollback.go (a server that runs),
   `\0results`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_grpc.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new

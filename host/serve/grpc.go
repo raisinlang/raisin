@@ -556,9 +556,14 @@ func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
 // Unimplemented.
 func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	path, _ := grpc.MethodFromServerStream(stream)
-	m := g.served[path]
-	if m == nil {
+	none := func() error {
 		return status.Errorf(codes.Unimplemented, "%s: the program serves no such method (it would define %s_response)", path, lastPart(path))
+	}
+	g.mu.Lock() // (a rollback may change what is served)
+	m := g.served[path]
+	g.mu.Unlock()
+	if m == nil {
+		return none()
 	}
 	var in []byte
 	if err := stream.RecvMsg(&in); err != nil {
@@ -570,6 +575,10 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, 1)
 	g.mu.Lock()
+	if g.served[path] == nil {
+		g.mu.Unlock()
+		return none()
+	}
 	res, err := g.call("request", m.name, fields(req, true))
 	var id any
 	if err == nil {
