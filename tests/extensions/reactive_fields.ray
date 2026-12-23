@@ -13,8 +13,8 @@
 
 scale : 3
 
-a foo on other:
-    id id: other.id
+a foo on new(foo, other) or matching(foo, other):
+    id id: other.foo_id
     bar: bar + other.bar
     n: n + 1
     size:
@@ -28,8 +28,8 @@ a foo on other:
     scale: scale
     scaled: bar * scale
 
-an order on item:
-    id id: item.id
+an order on from(order, item):
+    id id: item.order_id
     item: item.name
     total: total + item.qty
 

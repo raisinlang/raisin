@@ -88,14 +88,21 @@ function scan(text) {
   return { depth, tripleOpen: quote !== null && quote.length === 3, assign, defines };
 }
 
+// Whether text's first statement begins with a block's header: a line that
+// ends with ":", the first or, if that leaves brackets open, the one that
+// closes them.
+function opensBlock(text) {
+  const lines = text.split("\n");
+  let n = 1;
+  while (n < lines.length && scan(lines.slice(0, n).join("\n")).depth > 0) n++;
+  return lines[n - 1].replace(/#.*$/, "").trimEnd().endsWith(":");
+}
+
 /** Whether text (the lines typed so far) needs more lines. */
 export function needsMore(text) {
   const { depth, tripleOpen } = scan(text);
   if (depth > 0 || tripleOpen || /\\\s*$/.test(text)) return true;
-  const lines = text.split("\n");
-  const first = lines[0].replace(/#.*$/, "").trimEnd();
-  if (first.endsWith(":")) return lines[lines.length - 1].trim() !== ""; // block: ends with an empty line
-  return false;
+  return opensBlock(text) && text.slice(text.lastIndexOf("\n") + 1).trim() !== ""; // block: ends with an empty line
 }
 
 /**
@@ -175,13 +182,13 @@ function printedCode(src) {
 function looksLikeStatement(src) {
   const word = /^\s*([A-Za-z_]\w*)/.exec(src);
   if (word && STATEMENT_KEYWORDS.has(word[1])) return true;
-  if (src.split("\n")[0].replace(/#.*$/, "").trimEnd().endsWith(":")) return true; // a block
+  if (opensBlock(src)) return true; // a block
   return scan(src).assign;
 }
 
 // Reactive definitions in Starlark text: `name : ...` (or `a name :` /
-// `an name :` / `a name on t :` / `a name when cond :`, a relation; or `name on t1, t2 :`,
-// or `name when cond :`)
+// `an name :` / `a name on expr :`, a relation; or `name on t1, t2 :`,
+// or `name if cond :`)
 // starting a top-level statement (a line at column
 // 0, outside brackets and strings). Returns [{name, rest, relation}], rest
 // being the text of the definition after its name.
@@ -206,12 +213,9 @@ function reactiveDefs(text) {
   const defs = [];
   starts.forEach((at, k) => {
     const stmt = text.slice(at, k + 1 < starts.length ? starts[k + 1] : text.length);
-    // (`a name when cond:`: the ":" ending the first line)
     const m = /^(an?[ \t]+)?([A-Za-z_]\w*)[ \t]*:/.exec(stmt) ??
-      /^(an?[ \t]+)([A-Za-z_]\w*)(?=[ \t]+(?:when|on)\b)[^\n]*:[ \t]*(?:#[^\n]*)?(?=\n|$)/.exec(stmt) ??
       // (`name on t1, t2: ...`: a definition with triggers, not a relation)
-      // (or `name when cond: component(args)`: a conditional instance)
-      /^(?:)([A-Za-z_]\w*)(?=[ \t]+(?:on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:|when\b[^\n]*:))/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
+      /^(?:)([A-Za-z_]\w*)(?=[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*[ \t]*:)/.exec(stmt)?.reduce((a, x, i) => (i === 1 ? a.push(undefined, x) : a.push(x), a), []);
     const g = m ? null : guardedDef(stmt);
     if (g && !NOT_NAMES.has(g[2])) defs.push({ name: g[2], rest: stmt.slice((g[1] ?? "").length + g[2].length), relation: g[1] !== undefined });
     else if (m && !NOT_NAMES.has(m[2])) defs.push({ name: m[2], rest: stmt.slice((m[1] ?? "").length + m[2].length), relation: m[1] !== undefined });
@@ -219,13 +223,14 @@ function reactiveDefs(text) {
   return defs;
 }
 
-// A definition with a condition in its header: `name if cond: ...`,
-// `name on t1, t2 if cond: ...` or `a name [on t] if cond:` (a ":" at the
-// top level of the statement, after the if: not a lambda's, not in
+// A definition with an expression in its header: `name if cond: ...`,
+// `name on t1, t2 if cond: ...` or a relation's `a name on expr:` (a ":" at
+// the top level of the statement, after it: not a lambda's, not in
 // brackets or strings, as compiler/parser.ray's starts_guarded_def).
 // Returns [match, article or undefined, name], or null.
 function guardedDef(stmt) {
-  const h = /^(an?[ \t]+)?([A-Za-z_]\w*)(?:[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)?[ \t]+if\b/.exec(stmt);
+  const h = /^(an?[ \t]+)([A-Za-z_]\w*)[ \t]+on\b/.exec(stmt) ??
+    /^(an?[ \t]+)?([A-Za-z_]\w*)(?:[ \t]+on[ \t]+[A-Za-z_]\w*(?:[ \t]*,[ \t]*[A-Za-z_]\w*)*)?[ \t]+if\b/.exec(stmt);
   if (!h) return null;
   let depth = 0, quote = null, lambdas = 0;
   for (let i = h[0].length; i < stmt.length; i++) {
@@ -389,6 +394,7 @@ function whyComment(rest, entries) {
     unfired: `${id} hasn't fired yet`,
     absent: `${id} didn't fire in this update`,
   }[kind] ?? `${kind} ${id}`;
+  if (file === "") return `# ${what} failed: ${id}`; // (what the runtime refused, not a None from the program)
   return `# ${what} was None: ${why}, at ${where}`;
 }
 

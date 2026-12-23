@@ -8,6 +8,8 @@
 %view = "open"
 %order = []
 %order_error = []
+%failed_error = []
+%failed = None
 %refused = []
 %refused_error = []
 %said_error = []
@@ -20,11 +22,13 @@
 %said = "request: ok"
 %order_error + struct(field = "cost", id = 1, order_id = 2, trigger = "request", value = None)
 %transaction = struct(errors = ["order_error"], event = struct(id = 2, qty = 0), event_name = "request")
+%failed = struct(id = 1, refused_id = 2, what = "request", why = "order_error")
 %refused + struct(id = 2, what = "request", why = "order_error")
 %said = "request: order_error"
 %shown1 = ("refused:", [(2, "request", "order_error")])
 %view_error + struct(field = "", id = 1, trigger = "closed", value = None, view_id = None)
 %transaction = struct(errors = ["view_error"], event = True, event_name = "closed")
+%failed = struct(id = 2, refused_id = 0, what = "closed", why = "view_error")
 %refused + struct(id = 0, what = "closed", why = "view_error")
 %said = "closed: view_error"
 %shown1 = ("refused:", [(2, "request", "order_error"), (0, "closed", "view_error")])

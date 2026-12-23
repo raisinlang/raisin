@@ -92,7 +92,7 @@ def analyze(src, filename, forms = {}):
     defs = {v.name: v for v in prog.vars}
     implicit = {}
     for name in forms:
-        if name not in defs and [v for v in prog.vars if v.relation and name in v.dotted]:
+        if name not in defs and [v for v in prog.vars if v.feeds and name in v.dotted]:
             implicit[name] = True
     known = dict({name: True for name in defs}, **implicit)
     out = {}
@@ -765,6 +765,8 @@ def _post(server, req, name, me = None):
                 headers["Set-Cookie"] = "\n".join(cookies + [_session(user ?? "")])  # (several: a line each)
             return 303, headers, ""
         why = _program_error(log)
+        if why.startswith("update not applied: ") and " would be None" not in why:  # (what the runtime refused: a key that another member has, an event for none)
+            why = why[len("update not applied: "):]
         txn = _transaction(server, me)
         for n in failed:  # (the field that would have been None: mark it, if the form has it)
             m = server["values"][n][-1] if server["values"][n] else None

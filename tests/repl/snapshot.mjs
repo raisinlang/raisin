@@ -122,7 +122,7 @@ const INPUTS = [
   "a : 5",
   // relations
   "an order:",
-  "    id id: request.id",
+  "    id request_id: request.id",
   "    product: request.name",
   "    size: request.qty",
   "",
@@ -174,7 +174,7 @@ for (const live of [true, false]) {
     "snapshot: 1 update replaced by the state after it:",
     '  request = [struct(id = 1, name = "foo", qty = 2)]',
     "  a = 5", "  b = 15", "  c = 30",
-    '  order = [struct(id = 1, product = "foo", size = 2)]',
+    '  order = [struct(id = 1, product = "foo", request_id = 1, size = 2)]',
     "",
   ].join("\n"), mode);
   assert.deepEqual(snap.history.map((c) => (c.snapshot ? `snapshot ${c.lines}` : c.update ? "update" : "code")),

@@ -1,0 +1,37 @@
+# Events are filtered in a variable of their own: sold is a sale, if the
+# price is above its minimum, else None, which is no event (in `on`, the
+# condition would make the sale an error: for nobody). It reads the stock
+# as it was before the update. The stocks are keyed by name (an item or a
+# sale with a stock's name is for that stock; a price is read by the
+# stock's sku); a sale for no stock fails the update (stock_error gets a
+# member). bought and gone each read one event: a field is computed again
+# only when what it reads changed, so each adds its event up once.
+# option:changes
+a price:                       # from standard input
+    sku: ""
+    amount: 0
+item:                          # an event: items into stock
+    name: ""
+    sku: ""
+    qty: 0
+sale:                          # an event: a sale from the stock of a name
+    name: ""
+    qty: 0
+    minprice: 0
+
+def amount_of(name, stocks, prices):
+    """The price of the stock with a name (0 if there is none)."""
+    skus = [s.sku for s in stocks if s.name == name]
+    return max([0] + [p.amount for p in prices if p.sku in skus])
+
+sold on sale: sale if sale.minprice < (amount_of(sale.name, [s for s in stock], [p for p in price]) ?? 0) else None
+
+a stock on from(stock, item) or matching(stock, sold):
+    id name: (item ?? stock).name
+    id sku: (item ?? stock).sku
+    bought: stock.bought + item.qty
+    gone: stock.gone + (sold.qty if sold is not None else 0)
+    total: bought - gone
+    value: total * (price.amount ?? 0)
+
+shown1 : ("stock", [(s.name, s.total, s.value) for s in stock], "errors", [(e.field, e.trigger) for e in stock_error])

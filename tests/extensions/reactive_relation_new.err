@@ -1,1 +1,2 @@
-<stdin>:3: update not applied: no member of account matches after a change of deposit, and account.new is False
+<stdin>:3: update not applied: no member of account takes deposit (number "B2"): there is none that it belongs to, and `on` makes none
+<stdin>:6: update not applied: no member of account takes open (number "A1"): `on` isn't True for the one it belongs to, with id 1

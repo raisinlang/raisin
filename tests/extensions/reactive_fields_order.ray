@@ -25,7 +25,6 @@ state:
 a line:
     double: line.unit * 2
     unit: request.qty
-    new: True          # (each request makes a line)
 
 
 # a read of another relation keyed by an id field (sku): price is the
@@ -37,7 +36,7 @@ a price:
 item:
     name: ""
     sku: ""
-a stock on item:
+a stock on from(stock, item):
     id id: item.name
     value: price.amount ?? 0
     id sku: item.sku

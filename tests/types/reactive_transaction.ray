@@ -10,7 +10,7 @@ an order:
     id id: request.id
     qty: request.qty
 
-a refused on transaction if failed:
+a refused on refused is None and transaction is not None and failed:
     id id: transaction.event.id ?? 0
     what: "refused %s" % transaction.event
     why: ", ".join(transaction.errors)

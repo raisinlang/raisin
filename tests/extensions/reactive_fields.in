@@ -1,4 +1,4 @@
-other : struct(id = 1, bar = 5)
-other : struct(id = 1, bar = 7)
-item : struct(id = 1, name = "nut", qty = 2)
-item : struct(id = 1, name = "nut", qty = 3)
+other : struct(foo_id = 1, bar = 5)
+other : struct(foo_id = 1, bar = 7)
+item : struct(order_id = 1, name = "nut", qty = 2)
+item : struct(order_id = 1, name = "nut", qty = 3)

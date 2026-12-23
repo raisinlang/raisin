@@ -1,0 +1,23 @@
+# Deleting an order deletes what its `on` is True for with it, by its key
+# (order_id): not a member that `new` made, nor one whose `on` doesn't name
+# order, nor one that refers to it by a field that isn't an id field, nor
+# one that shares another id field with it (clordid).
+# option:changes
+an order:
+    id id: order_request.order_id
+    id clordid: str(order_request.clordid)
+    del: order_request.cancel ?? False
+
+a implied:
+    id order_id: order.id
+a matched on new(matched, order) or matching(matched, order):
+    id order_id: order.id
+a made on new(made, order):
+    id order_id: order.id
+a filled on from(filled, fill):
+    id order_id: fill.order_id
+    of: order.clordid
+a noted on noted is None and order is not None:
+    order_id: order.id
+a named on from(named, order):
+    id clordid: order.clordid

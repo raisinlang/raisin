@@ -108,20 +108,21 @@ inferred to `.ray_it` files and reads type declarations from `.ray_t` files
 
 The tokens are Starlark's, with one more: ?? for coalescing Nones.
 
-The keywords and reserved words are Starlark's. Two reserved words gain a use:
+The keywords and reserved words are Starlark's. Three reserved words gain a use:
 
 - `is` is an operator, but only in `x is None` and `x is not None`.
 - `del` is the name of a field in a relation's struct block (see
   [Relations](#relations)). Everywhere else it stays reserved.
+- `from` is an operator written as a call, `from(x, y)`, in a relation's
+  `on` and block (see [Matching](#matching)).
 
 Some words have special meaning:
 
 | word | special where |
 | --- | --- |
-| `a`, `an` | first on a top-level line, followed by a name and then `:`, `on` or `if`: [a relation](#relations) |
-| `on` | after the defined name in a reactive definition (`x on t:`) |
+| `a`, `an` | first on a top-level line, followed by a name and then `:` or `on`: [a relation](#relations) |
+| `on` | after the defined name in a reactive definition (`x on t:`, `a x on expr:`) |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
-| `new` | the name of a field in a relation's struct block |
 
 The token `:` also appears in a new statement form, `name: expr` (see
 [Reactive definitions](#reactive-definitions)). Indentation, comments and
@@ -241,7 +242,7 @@ followed by None or not None"). `is` never compares identities. `is` and
 `is not` belong to the compare group, so they don't chain.
 
 Three things count as None to `is` and to `??`, besides a None value: a
-trigger that didn't fire, a relation with no member for the update, and
+trigger that didn't fire (or an event that didn't come for a member), a relation with no member for the update, and
 the [identity](#self-reference) in a self-referencing definition.
 
 ### Operations on None
@@ -559,7 +560,7 @@ fields the block defines itself. A line can list the names instead:
 `*f in a, b: value`. The template is expanded at compile time into
 ordinary fields.
 
-    an order:
+    an order on new(order, new) or matching(order, replace):
         *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
         side: new.side
 
@@ -569,7 +570,7 @@ ordinary fields.
 field with two more rules. Its value must differ between members: an
 update that leaves two members with equal values of `f` fails. And an
 event or member that has a field named `f` is matched by it (see
-[Keys](#keys)). Only a relation's block may have id fields, with one
+[Matching](#matching)). Only a relation's block may have id fields, with one
 exception: any top-level struct block may write `id id:`.
 
 ### Relations
@@ -579,8 +580,8 @@ list of structs, its *members*. All other reactive variables are *lone*.
 Only a struct block can define a relation ("a relation (an x) must be
 defined by a struct block").
 
-    an order on request:
-        id id: request.id
+    an order:
+        id request_id: request.id
         product: request.name
         size: request.qty
 
@@ -597,36 +598,62 @@ before the update. In an expression typed in the REPL, a relation is
 its list of members. A relation that has no member for the update reads as None in a
 definition (provenance `"relation"`).
 
-**Triggers and events.** `a x on t1, t2:` names the triggers. Without
-`on`, everything the block reads is a trigger. Each firing of a trigger
-is an *event*: a lone trigger's new value, or a member added to or
-changed in a relation trigger during the update. An event updates the
-member it matches, or makes a new member, or recomputes every member
-(see [`new`](#new-members)). A member that is made or updated moves to
-the end of the list. In the member that an event computes, the trigger
-reads as the event, and the other triggers read as None (unfired). With
-`on`, the block's other reads are taken when a trigger fires: a change to
-one of them alone doesn't recompute members.
-
-**Condition.** `a x if cond:` (after any triggers) filters events. For
-each event, once its key is found, `cond` is evaluated with the trigger
-as the event and the relation's name as the member the event would
-update (the identity for a new member). Unless `cond` is True, the event
-does nothing.
+**Updates.** When something that a relation's `on` reads changes, the
+members that it is True for are updated, and one is made if it is True
+for None (see [Matching](#matching)). A member that is made or updated
+moves to the end of the list. The block's other reads are taken when a
+member is computed: a change to one of them alone doesn't recompute
+members.
 
 #### Keys
 
 A relation `x`'s members are keyed by their field `id`, which outside
-`x` is called `x_id`. An event finds the member to update only through
-`x`'s id fields, each seen from outside: `x_id` for `id`, and `f` for
-`id f`. For each id field, the value is the event's field of that name
-if it has one, else what the block computes for that field. The member
-with that value is the one updated. If two id fields find different
-members, the update fails. An event that finds no member makes one. Its
-key is what the block computes for `id`, else the largest int key plus 1.
-A key can be any value. (A program run partitioned by key, `--shards`,
-never gives a key twice instead, and each shard keys apart the members
-it makes: EXTENSIONS.md, "Partitions".)
+`x` is called `x_id`. A new member's key is what the block computes for
+`id`, else the one that an event names it by, else the largest int key
+plus 1. A key can be any value, but not that of another member. (A
+program run partitioned by key, `--shards`, never gives a key twice
+instead, and each shard keys apart the members it makes: EXTENSIONS.md,
+"Partitions".)
+
+#### Matching
+
+    an order on new(order, newordersingle) or matching(order, executionreport):
+        id clordid: (newordersingle ?? order).clordid
+        status: executionreport.status ?? "new"
+
+`a x on expr:` asks `expr`, one ordinary expression that must be True or
+False, of each member `x` that there is, and of None, which stands for a
+member that doesn't exist yet. Where it is True, the member is updated,
+or made. Everything that came in the update is visible at once, so a
+member is updated once.
+
+- `from(x, y)` is True if `x` is the member that `y` belongs to: the one
+  whose id fields equal `y`'s fields of the same names, both seen from
+  outside (`x_id` for `x`'s `id`, `y_id` for `y`'s). Fields that `y`
+  lacks, or that are None, don't count. If there is no such member,
+  `from(x, y)` is True for `x` None. It is False if `y` is None. It fails
+  the update if several members match. It is an error if `x` and `y` have
+  no id field name in common.
+- Every program has `def matching(x, y): return x is not None and from(x,
+  y)` and `def new(x, y): return x is None and from(x, y)`. A def whose
+  body is one `return` of an expression with `from` may be used the same
+  way.
+- In `expr`, a variable that shares an id field name with `x` is an
+  *event*: it reads as None unless it came in this update. Any other
+  reads as its current value. Operations on a None give None, so a test
+  outside `from`, `matching` and `new` needs a guard or a `??`.
+- In the block, an event reads as what came for the member, else as the
+  member of it that matches this one, even if `expr` doesn't read it.
+- Without `on`, `expr` is `from(x, y1) or from(x, y2) or ...`, over the
+  variables that the block reads that share an id field name with `x`. If
+  none does, each change of anything the block reads makes a member.
+- An event that `expr` is True for no `x` with fails the update. A
+  change of a variable that shares no id field name with `x` may be for
+  nobody.
+- An input line gives a relation at most one member.
+
+An event finds its members by an index of each id field, not by asking
+them all.
 
 #### Keyed reads
 
@@ -639,34 +666,25 @@ with that key. If no member of `y` has any of these fields, `y` reads as
 its current member. If some do but none matches, `y` reads as no member
 (None).
 
-#### `new` (new members)
-
-A field named `new` says what an event that finds no member does. It is
-not a field of the member, and must be a bool. True makes a member.
-False fails the update if the event names a member of `x` by an id
-field. Otherwise, False recomputes every existing member, each from what
-it was. Without a `new` field, an event that finds no member always makes
-one. The type checker requires `new` when an event of some trigger could
-find no member.
-
 #### `del` (deleting members)
 
 A field named `del` says whether to delete the member. It is computed
 like the other fields, must be a bool, and is not a field of the member.
 True deletes the member. Deleting a member of `t` also deletes the
-members of each relation that `t` triggers and that has an id field
-`t_id` equal to the deleted member's key (a cascade). Only a relation's
+members of each relation that has an id field `t_id` equal to the
+deleted member's key, and whose `on` is True for them with the deleted
+member as the event (a cascade). A deletion never makes a member. Only a relation's
 block may have `del`.
 
 #### Implicit relations
 
-If a relation's block reads a field of a name that nothing defines (no
+If a relation's block or `on`, or a definition that it reads, reads a field of a name that nothing defines (no
 reactive definition, no top-level binding, no builtin, and not a name
 bound in the expression), that name is an *implicit relation*. It has no
 definition, and standard input gives it members:
 
     an order:
-        id id: request.id
+        id request_id: request.id
         product: request.name
 
 is a whole program: `request` is filled from standard input. A bare
@@ -682,7 +700,8 @@ relation `x_error`. When an update fails because of an unhandled None in
 
 `x_id` is the key of the member that wasn't applied. `trigger` names the
 variable whose change caused the update. `field` is the field that would
-have been None (`""` if the whole definition failed). `value` is the None
+have been None (`""` if the whole definition failed, `"on"` for an event
+that is for no member). `value` is the None
 itself, with its provenance. Defining `x_error` yourself is an error.
 
 ### Triggers, conditions, merges and splits
@@ -719,8 +738,8 @@ feedback loops without creating cycles.
     last if n > 0:
         v: n
 
-A definition may have a condition in its header, after any triggers, as
-a [relation](#relations) may. In an update in which it isn't True, the
+A lone definition may have a condition in its header, after any triggers
+(a relation has [`on`](#matching)). In an update in which it isn't True, the
 variable is left as it is: with triggers, that is "no event" (see
 [Triggers](#triggers)); without, the variable keeps its value and
 doesn't count as changed. The value is computed only where the condition
@@ -765,14 +784,13 @@ must read a reactive variable.
 
     def dragging(press, mouse):
         return:
-            new: press is not None
             x0: press.x
             y0: press.y
-            moves: moves + 1 if mouse is not None and mouse.kind == "move" else (moves ?? 0)
-            by: (mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (by ?? (0, 0))
-            del: mouse is not None and mouse.kind == "up"
+            moves: moves + 1 if mouse.kind == "move" else (moves ?? 0)
+            by: (mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (by ?? (0, 0))
+            del: mouse.kind == "up"
 
-    a drag on press, mouse: dragging(press, mouse)
+    a drag on new(drag, press) or (drag is not None and mouse.kind != "none"): dragging(press, mouse)
 
 A *component* is a struct block with parameters: a `def` whose body is
 `return:` followed by a struct block, after an optional docstring. Its
@@ -782,15 +800,15 @@ parameters are named: no `*args` or `**kwargs`.
 
 A component is not a function. It can only be *instantiated*, by a
 reactive definition whose value is a call of it: lone (`x: f(args)`,
-`x on t: f(args)`, `x if c: f(args)`) or a relation (`a x on t: f(args)`,
-`a x if c: f(args)`), or by a field of another component's block, which
+`x on t: f(args)`, `x if c: f(args)`) or a relation (`a x: f(args)`,
+`a x on c: f(args)`), or by a field of another component's block, which
 becomes a nested block. The instance is expanded at compile time into
 that definition with the component's struct block as its value, the
 arguments in place of the parameters. From then on it is an ordinary
 struct block or relation block, with every rule of one: every definition
 of the component is a field of the value (or of each member), so an
 instance has no hidden state; its fields have no triggers of their own
-(the instance's header has them); `new`, `del` and id fields mean what
+(the instance's header has them); `del` and id fields mean what
 they mean in a relation's block, and only a relation's instance may have
 them. An argument that is a reactive variable is read by reference,
 where the parameter is read (a dependency, or, named in the header, a
@@ -930,7 +948,7 @@ programs" and "gRPC").
 An input line assigns values to reactive variables. Values are literals
 only: no expressions, names, tuples, dicts or bytes. Blank lines and `#`
 comments are ignored. A line may give a lone variable at most one value,
-but may give a relation several members. A line that isn't valid is
+and a relation at most one member. A line that isn't valid is
 reported as `<stdin>:line:col: message` and ignored.
 
 Only a variable whose definition reads no other reactive variable (a
@@ -1125,8 +1143,8 @@ Starlark's.
 
     ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
-                    | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' StructBlock
-                    | ('a' | 'an') identifier ['on' TriggerList] ['if' Test] ':' Call NEWLINE
+                    | ('a' | 'an') identifier ['on' Test] ':' StructBlock
+                    | ('a' | 'an') identifier ['on' Test] ':' Call NEWLINE
                     .
     TriggerList     = identifier {',' identifier} .
 
@@ -1134,7 +1152,7 @@ Starlark's.
     FieldLine       = ['id'] identifier ['on' TriggerList] ':' Test NEWLINE
                     | identifier StructBlock
                     | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
-                    | ('del' | 'new') ':' Test NEWLINE
+                    | 'del' ':' Test NEWLINE
                     .
 
     ReturnStmt      = ... | 'return' StructBlock .   (in a component)
@@ -1142,7 +1160,7 @@ Starlark's.
     Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
     Comparison      = ... | Test 'is' ['not'] 'None' .
 
-`a`, `an`, `on`, `id` and `new` are recognized only where these
+`a`, `an`, `on` and `id` are recognized only where these
 productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 

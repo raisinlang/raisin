@@ -1,28 +1,30 @@
 # More relations (`a name:` / `an name:` + a struct block).
 # option:changes
 deposit:
+    account_id: 0
     account: "none"
     amount: 0
 
-# self-reference in a relation: the member being replaced (the one with the
-# deposit's key, its id), so this keeps a balance
-# per id
+# self-reference in a relation: the member being updated (the one that the
+# deposit names, account_id), so this keeps a balance per account
 an account:
-    id id: deposit.id
+    id id: deposit.account_id
     owner: deposit.account
     balance: account.balance + deposit.amount
 
 # an explicit key (id id: ...): the member is exactly as written
-a ledger_line:
-    id id: account.id * 100
+numbered:
+    ledger_line_id: account.id * 100
     balance: account.balance
+a ledger_line:
+    id id: numbered.ledger_line_id
+    balance: numbered.balance
 
 # a trigger without an id (an int): every change adds a member, with the
 # next key after the largest
 tick : 0
 a tick_log:
     at: tick
-    new: True
 
 # a relation that reads no reactive variable: standard input assigns it
 a note:

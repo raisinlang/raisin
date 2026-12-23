@@ -30,8 +30,9 @@ def owner(was, by):
         fail("only %s can change this task" % was)
     return by
 
-a task on task_request:
+a task:
     id id: task_request.id    # a task's key is its request's
+    id task_request_id: task_request.id   # (a request with a key changes its task)
     owner: owner(task.owner ?? "", task_request.user)  # (?? "": a new task has none)
     title: task_request.title
     done: task_request.done ?? False

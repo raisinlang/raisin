@@ -1,0 +1,5 @@
+# error: a relation has no condition (if)
+item : 0
+limit : 3
+a stock if limit > 2:
+    qty: item

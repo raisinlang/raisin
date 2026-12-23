@@ -1,0 +1,23 @@
+%newordersingle = []
+%newordersingle_error = []
+%price = []
+%price_error = []
+%fill = []
+%fill_error = []
+%order = []
+%order_error = []
+%alert = []
+%alert_error = []
+%price + struct(amount = 2, id = 1, message = "low")
+%alert + struct(id = 1, text = "low")
+%newordersingle + struct(clordid = "A", id = 1, qty = 3)
+%order + struct(clordid = "A", filled = 0, id = 1, qty = 3, value = 6)
+%price + struct(amount = 5, id = 2, message = "high")
+%alert + struct(id = 2, text = "high")
+%newordersingle + struct(clordid = "A", id = 2, qty = 4)
+%order + struct(clordid = "A", filled = 0, id = 1, qty = 4, value = 20)
+%newordersingle + struct(clordid = "B", id = 3, qty = 1)
+%order + struct(clordid = "B", filled = 0, id = 2, qty = 1, value = 5)
+%fill + struct(clordid = "A", id = 1, qty = 2)
+%order + struct(clordid = "A", filled = 2, id = 1, qty = 4, value = 20)
+%fill + struct(id = 2, qty = 2)

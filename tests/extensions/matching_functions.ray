@@ -1,0 +1,14 @@
+# The program's own functions of `from` (each one return), one made of
+# another, used in `on` and in a block; from(x, None) is False.
+# option:changes
+def newest(x, y):
+    """Is y for x, or for a new one if it is big?"""
+    return matching(x, y) or big(x, y)
+def big(x, y, least = 10): return new(x, y) and y.qty >= least
+
+an order on newest(order, request):
+    id clordid: request.clordid
+    qty: int(request.qty)
+    first: new(order, request)
+    none: from(order, None)
+    big: big(order, request, 100)

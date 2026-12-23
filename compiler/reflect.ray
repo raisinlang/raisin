@@ -22,6 +22,7 @@
 
 load("parser.ray", "parse_file")
 load("ext/field_template.ray", "expand_field_templates")
+load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
 
 def _none(x):
     return type(x) == "NoneType"
@@ -162,13 +163,33 @@ def _doc_above(lines, line):
         i -= 1
     return " ".join([l for l in out if l != ""])
 
-def _delete_rule(x):
+def _blocks(stmts):
+    """The lone struct blocks among stmts: name -> {field: its value}."""
+    out = {}
+    for s in stmts:
+        if s["kind"] == "reactive" and not s.get("relation", False) and _is_struct(s["value"]):
+            out[s["name"]] = {_text(a["name"]): a["value"] for a in s["value"]["args"] if not _none(a["name"])}
+    return out
+
+def _follow(e, blocks):
+    """e, or what it is made from if it is a field of a lone struct block
+    (`new_order.order_id`, defined `order_id: order_request.id`)."""
+    for _ in range(len(blocks) + 1):
+        if e["kind"] != "dot" or e["x"]["kind"] != "name" or e["x"]["id"] not in blocks or e["name"] not in blocks[e["x"]["id"]]:
+            break
+        e = blocks[e["x"]["id"]][e["name"]]
+    return e
+
+def _delete_rule(x, blocks):
     """What a `del` (AST x) says deletes a member, if it is one a form can
     send: [source, field, text] for `(source.field ?? ...) == "text"`, or
-    `source.field ?? False` (a checkbox: field=on); else []."""
+    `source.field ?? False` (a checkbox: field=on); else []. (Or by way of
+    a lone struct block, one of blocks: _follow.)"""
     def field(e):  # source.field, maybe as (source.field ?? default)
-        if e["kind"] == "binop" and e["op"] == "??":
-            e = e["x"]
+        for _ in range(len(blocks) + 1):
+            if e["kind"] == "binop" and e["op"] == "??":
+                e = e["x"]
+            e = _follow(e, blocks)
         if e["kind"] == "dot" and e["x"]["kind"] == "name":
             return [e["x"]["id"], e["name"]]
         return []
@@ -178,20 +199,22 @@ def _delete_rule(x):
             if f and b["kind"] == "string":
                 return [struct(source = f[0], field = f[1], text = b["val"])]
         return []
+    x = _follow(x, blocks)
     if x["kind"] == "binop" and x["op"] == "??" and x["y"]["kind"] == "name" and x["y"]["id"] == "False":
         f = field(x)
         if f:
             return [struct(source = f[0], field = f[1], text = "on")]
     return []
 
-def _field(a, lines):
+def _field(a, lines, blocks):
     v = a["value"]
     comment = ""
     if type(v) == "dict" and "pos" in v and v["pos"][0] <= len(lines):
         comment = _comment(lines[v["pos"][0] - 1])
     ref = ""
-    if v["kind"] == "dot" and v["name"] == "id" and v["x"]["kind"] == "name":
-        ref = v["x"]["id"]
+    made_from = _follow(v, blocks)
+    if made_from["kind"] == "dot" and made_from["name"] == "id" and made_from["x"]["kind"] == "name":
+        ref = made_from["x"]["id"]
     return struct(
         name = _text(a["name"]),
         pos = _pos(a) if _has(a, "pos") else _pos(v),
@@ -203,12 +226,19 @@ def _field(a, lines):
         triggers = _trigger_ids(a),
     )
 
-def _var(s, lines):
+def _var(s, lines, blocks, feeds):
     v = s["value"]
     names = []
     _names(v, names, {})
     dotted = []
     _dotted(v, dotted, {})
+    if not _none(s.get("on_expr")):
+        # (a relation's `on`)
+        _names(s["on_expr"], names, {n: True for n in names})
+        _dotted(s["on_expr"], dotted, {n: True for n in dotted})
+    given = []
+    from_args([v, s.get("on_expr")], given)
+    dotted.extend([n for i, n in enumerate(given) if n not in dotted and n not in given[:i]])
     cond = []
     if not _none(s.get("cond")):
         _names(s["cond"], cond, {})
@@ -218,14 +248,15 @@ def _var(s, lines):
         for a in v["args"]:
             if _none(a["name"]):
                 continue
-            fields.append(_field(a, lines))
+            fields.append(_field(a, lines, blocks))
             if _text(a["name"]) == "del":
-                delete = _delete_rule(a["value"])
+                delete = _delete_rule(a["value"], blocks)
     return struct(
         name = s["name"],
         pos = _pos(s),
         doc = _doc_above(lines, s["pos"][0]),
         relation = bool(s.get("relation", False)),
+        feeds = s["name"] in feeds,
         triggers = [o["id"] for o in s.get("on", [])],
         cond = cond,
         names = names,
@@ -240,12 +271,16 @@ def program(src, path):
     """The reactive variables of the program src (from file path), in
     order, and the names it reads anywhere (in defs too), in order."""
     lines = src.split("\n")
-    stmts = parse_file(src, path)
+    # (matching, new and functions of the program's made of `from`: as what
+    # they return; an error in one is the compiler's to report)
+    stmts = expand_matching(parse_file(src, path), [])
+    blocks = _blocks(stmts)
+    feeds = {s["name"]: True for s in feeds_relations(stmts)}
     names = []
     _names(stmts, names, {})
     return struct(
         path = path,
-        vars = [_var(s, lines) for s in stmts if s["kind"] == "reactive"],
+        vars = [_var(s, lines, blocks, feeds) for s in stmts if s["kind"] == "reactive"],
         names = names,
     )
 

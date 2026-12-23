@@ -1,0 +1,15 @@
+%order_request = []
+%order_request_error = []
+%new_order_error = []
+%new_order = struct(id = 1, order_id = None, qty = None)
+%order = []
+%order_error = []
+%order_request + struct(id = 7, qty = 1)
+%new_order = struct(id = 7, order_id = 7, qty = 1)
+%order + struct(id = 7, qty = 1, version = 1)
+%order_request + struct(id = 7, qty = 2)
+%new_order = struct(id = 7, order_id = 7, qty = 2)
+%order + struct(id = 7, qty = 2, version = 2)
+%order_request + struct(id = 8, qty = 2)
+%new_order = struct(id = 8, order_id = 8, qty = 2)
+%order + struct(id = 8, qty = 2, version = 1)

@@ -1,0 +1,21 @@
+# A relation's `on` is a bool, for each member and for None (a new one),
+# with what came in the update, or None: what may be None in it is tested,
+# or has a default; an event alone isn't one, and `from` is asked of what
+# shares an id field with the relation.
+request:
+    clordid: ""
+    num: 0
+price:
+    amount: 0
+
+an order on request:
+    id clordid: request.clordid
+
+a note on matching(note, request) or request.num > 2:
+    id clordid: request.clordid if request is not None else ""
+
+a stock on (stock is not None and stock.num == request.num):
+    num: 1
+
+a line on matching(line, price):
+    id clordid: "x"

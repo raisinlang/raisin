@@ -1,4 +1,0 @@
-# error: a relation's triggers (on) come before its condition
-item : 0
-a stock if item > 2 on item:
-    qty: item

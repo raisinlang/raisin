@@ -1,12 +1,22 @@
+%item_error = []
+%item = struct(id = 1, name = "", selection_id = 0)
+%chosen_error = []
+%chosen = 1
 %selection = []
 %selection_error = []
 %shown1_error = []
 %shown1 = ("cursor:", "crosshair")
+%item = struct(id = 2, name = "triangle", selection_id = 1)
 %selection + struct(id = 1, name = "triangle", on = True)
 %shown1 = ("cursor:", "arrow")
+%item = struct(id = 3, name = "octagon", selection_id = 2)
+%selection + struct(id = 2, name = "octagon", on = False)
+%chosen = 2
 %selection + struct(id = 1, name = "triangle", on = False)
 %selection + struct(id = 2, name = "octagon", on = True)
+%chosen = 0
 %selection + struct(id = 2, name = "octagon", on = False)
 %shown1 = ("cursor:", "crosshair")
+%chosen = 1
 %selection + struct(id = 1, name = "triangle", on = True)
 %shown1 = ("cursor:", "arrow")

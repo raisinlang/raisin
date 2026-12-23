@@ -6,8 +6,8 @@ a task:
     left: 0
     done: False
 
-a todo on task:
-    id id: task.id
+a todo on new(todo, task):
+    id task_id: task.id
     left: task.left
     del: task.done            # given an int, not a bool, by the input
 

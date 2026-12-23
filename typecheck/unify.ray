@@ -20,6 +20,7 @@
 # caller turns into a diagnostic (unify_report, flow_report). Constraints
 # solved later report their own failures.
 
+load("../compiler/ext/matching.ray", "program_info")
 load(
     "types.ray",
     "GENERIC",
@@ -117,8 +118,8 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "committed": [],
         "optional_fields": [],
         "needed_fields": [],
-        "reactive_vars": {},
         "reactive_program": False,
+        "matching": program_info([], []),
         "probe": None,
         "read": read if type(read) != "NoneType" else _no_file,
         "has_start": has_start if type(has_start) != "NoneType" else _no_start,

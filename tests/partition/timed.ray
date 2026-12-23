@@ -11,9 +11,10 @@ alarm : ((ticks ?? 0) + 1) * 1000         # a tick every 1000
 
 an order:
     id id: order_request.id
+    id order_request_id: order_request.id
     total: PRICES[str(order_request.size)]
 
-a refused on transaction if transaction.errors:
+a refused on refused is None and transaction is not None and len(transaction.errors) > 0:
     id id: transaction.event.id ?? 0
     what: transaction.event_name
     why: ", ".join(transaction.errors)

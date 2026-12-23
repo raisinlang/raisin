@@ -1,0 +1,3 @@
+order_request : struct(clordid = "A", qty = 3, price = 3)
+order_request : struct(clordid = "A", qty = 3, price = 13)
+order_request : struct(clordid = "B", qty = 13, price = 3)

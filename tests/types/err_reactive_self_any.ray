@@ -4,13 +4,13 @@ def double(x):
     return x * 2
 
 a replace:
-    id id: request.id
+    clordid: request.clordid
     c: double
 
 a report:
-    id id: request.id
+    clordid: request.clordid
     c: 1
 
-an order on replace, report:
-    id id: replace.id if replace is not None else report.id
+an order on from(order, replace) or from(order, report):
+    id clordid: replace.clordid if replace is not None else report.clordid
     c: (replace ?? report ?? order).c

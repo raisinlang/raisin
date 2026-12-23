@@ -1,0 +1,14 @@
+# Without `on`, a relation is updated by from(order, y) for each y its
+# block reads that shares an id field with it: newordersingle here; price,
+# which has none, is only read. If nothing that it reads does, each change
+# of any of it makes a member (alert). An implicit relation may share a
+# field that the program doesn't read: fill, if its members say so.
+# option:changes
+an order:
+    id clordid: newordersingle.clordid
+    qty: int(newordersingle.qty)
+    value: int(newordersingle.qty) * int(price.amount)
+    filled: order.filled + int(fill.qty ?? 0)
+
+an alert:
+    text: price.message

@@ -1,0 +1,13 @@
+# One event by two ways: both checks come in one update, `on` is asked once
+# of the order, with both, and the order is updated once.
+# option:changes
+price_check:
+    clordid: order_request.clordid
+    ok: order_request.price < 10
+credit_check:
+    clordid: order_request.clordid
+    ok: order_request.qty < 10
+an order on from(order, price_check) or from(order, credit_check):
+    id clordid: (price_check ?? credit_check).clordid
+    ok: (price_check.ok ?? False) and (credit_check.ok ?? False)
+    updates: order.updates + 1

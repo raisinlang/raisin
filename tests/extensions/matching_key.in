@@ -1,0 +1,3 @@
+order_request : struct(id = 7, qty = 1)
+order_request : struct(id = 7, qty = 2)
+order_request : struct(id = 8, qty = 2)

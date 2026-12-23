@@ -12,6 +12,7 @@ PRICES = {"small": 5, "big": 50}   # (a size that isn't here fails the update)
 
 an order:
     id id: order_request.id
+    id order_request_id: order_request.id
     size: str(order_request.size)
     total: PRICES[order_request.size]
     version: order.version + 1

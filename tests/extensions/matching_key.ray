@@ -1,0 +1,12 @@
+# A key that has another name: a variable gives it the name that the
+# relation goes by from outside (order_id), with all that the order needs;
+# an edit with the same id then updates the order.
+# option:changes
+new_order:
+    order_id: order_request.id
+    qty: order_request.qty
+
+an order on from(order, new_order):
+    id id: new_order.order_id
+    qty: new_order.qty
+    version: order.version + 1

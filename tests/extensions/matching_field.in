@@ -1,0 +1,5 @@
+newordersingle : struct(clordid = "A", qty = 30)
+replacerequest : struct(clordid = "B", origclordid = "A", qty = 31)
+executionreport : struct(clordid = "A", status = "filled")
+executionreport : struct(clordid = "B", status = "replaced")
+executionreport : struct(clordid = "A", status = "filled")

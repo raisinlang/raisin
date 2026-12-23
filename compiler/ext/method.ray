@@ -129,6 +129,7 @@ def _parts(s, cx, shadow):
         # (the condition reads the block's fields too, but no field is
         # named as a function is: resolve_fields)
         _walk(s.get("cond"), cx, shadow)
+        _walk(s.get("on_expr"), cx, shadow)
 
 def _function(params, cx, shadow):
     """Rewrite the defaults of a def or lambda; the names shadowed in it."""

@@ -5,7 +5,7 @@
 # always recomputed; nested blocks' fields each on their own.
 # option:changes
 an order:
-    id id: request.id
+    id id: request.order_id
     qty: request.qty ?? order.qty
     executed: order.executed + (fill.qty ?? 0)   # a new request doesn't add the fill again
     updates: order.updates + 1                   # counts every update of the order

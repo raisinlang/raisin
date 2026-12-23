@@ -2,16 +2,28 @@
 %card_error = []
 %bank = []
 %bank_error = []
+%by_card_error = []
+%by_card = None
+%by_bank_error = []
+%by_bank = None
 %payment = []
 %payment_error = []
+%paid_error = []
+%paid = None
 %total = []
 %total_error = []
 %card + struct(amount = 1.0, id = 1, number = "4242", time = "t1")
+%by_card = struct(account = "4242", amount = 1.0, id = 1, payment_id = "card-1", time = "t1")
 %payment + struct(account = "4242", amount = 1.0, id = "card-1", time = "t1")
+%paid = struct(account = "4242", amount = 1.0, id = 1, payment_id = "card-1", time = "t1")
 %total + struct(amount = 1.0, id = 1)
 %bank + struct(amount = 2.0, iban = "DE89", id = 1, time = "t2")
+%by_bank = struct(account = "DE89", amount = 2.0, id = 1, payment_id = "bank-1", time = "t2")
 %payment + struct(account = "DE89", amount = 2.0, id = "bank-1", time = "t2")
+%paid = struct(account = "DE89", amount = 2.0, id = 1, payment_id = "bank-1", time = "t2")
 %total + struct(amount = 2.0, id = 2)
 %card + struct(amount = 3.0, id = 2, number = "5555", time = "t3")
+%by_card = struct(account = "5555", amount = 3.0, id = 2, payment_id = "card-2", time = "t3")
 %payment + struct(account = "5555", amount = 3.0, id = "card-2", time = "t3")
+%paid = struct(account = "5555", amount = 3.0, id = 2, payment_id = "card-2", time = "t3")
 %total + struct(amount = 3.0, id = 3)

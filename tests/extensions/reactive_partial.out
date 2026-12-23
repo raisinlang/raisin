@@ -12,11 +12,11 @@
 %a_size = 1
 %tag_error = []
 %tag = struct(id = 1, seen = "x", size = 1)
-%request + struct(id = 5, qty = 100)
+%request + struct(id = 1, order_id = 5, qty = 100)
 %order + struct(cost = struct(total = 0, unit = 0), executed = 0, id = 5, qty = 100, status = "open", updates = 1)
 %fill + struct(id = 2, order_id = 5, qty = 30)
 %order + struct(cost = struct(total = 0, unit = 0), executed = 30, id = 5, qty = 100, status = "open", updates = 2)
-%request + struct(id = 5, qty = 150)
+%request + struct(id = 2, order_id = 5, qty = 150)
 %order + struct(cost = struct(total = 0, unit = 0), executed = 30, id = 5, qty = 150, status = "open", updates = 3)
 %price + struct(amount = 2, id = 1, order_id = 5)
 %order + struct(cost = struct(total = 300, unit = 2), executed = 30, id = 5, qty = 150, status = "open", updates = 4)

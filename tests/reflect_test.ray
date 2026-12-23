@@ -22,7 +22,7 @@ a item:
 
 total : sum([i.price for i in item]) + (limit ?? 0)
 
-an order on cart if cart.ok:
+an order on matching(order, cart) or (order is None and cart.ok):
     id order_id: cart.id
     lines:
         n: 1
@@ -55,9 +55,10 @@ check_eq("total fields", total.fields, [])
 check_eq("total names", total.names, ["sum", "i", "item", "limit"])
 check_eq("total dotted", total.dotted, ["i"])
 check_eq("total doc", total.doc, "")
-check_eq("order triggers", order.triggers, ["cart"])
-check_eq("order cond", order.cond, ["cart"])
-check_eq("order names", order.names, ["struct", "cart"])
+check_eq("order triggers", order.triggers, [])
+check_eq("order cond", order.cond, [])
+check_eq("order names", order.names, ["struct", "cart", "order", "None", "from"])
+check_eq("order dotted", order.dotted, ["cart", "order"])
 check_eq("order key", [(f.name, f.key, f.ref) for f in order.fields if f.key], [("order_id", True, "cart")])
 check_eq("nested block", [f.name for f in order.fields if f.block], ["lines"])
 check_eq("negative literal", order.fields[2].literal, [-2])

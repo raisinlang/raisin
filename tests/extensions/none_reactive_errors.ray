@@ -40,10 +40,13 @@ ok : checked(n)
 both : half + entry
 count : size(lists.get(key) ?? 7)
 safe : half ?? -1
-a row:                        # one member, while n > 0
-    id id: 1
+now:
+    row_id: 1
     n: n
-    r: 100 // n if n > 0 else 0
+a row:                        # one member (now names it), while n > 0
+    id id: now.row_id
+    n: now.n
+    r: 100 // now.n if now.n > 0 else 0
     del: row.n <= 0
 shown1 : show("half", half)
 shown2 : show("entry", entry)

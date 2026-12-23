@@ -2,6 +2,8 @@
 %request_error = []
 %tick_error = []
 %tick = 0
+%asked_error = []
+%asked = None
 %job = []
 %job_error = []
 %busy_error = []
@@ -9,28 +11,31 @@
 %shown1_error = []
 %shown1 = ("jobs", [], "busy", 0)
 %request + struct(id = 1, name = "a", qty = 2)
-%job + struct(id = 1, left = 2, name = "a")
+%asked = struct(at = 0, id = 1, job_id = None, name = "a", qty = 2)
+%job + struct(at = 0, id = 1, left = 2, name = "a", qty = 2)
 %busy = 2
 %shown1 = ("jobs", [(1, "a", 2)], "busy", 2)
 %request + struct(id = 2, name = "b", qty = 1)
-%job + struct(id = 2, left = 1, name = "b")
+%asked = struct(at = 0, id = 2, job_id = None, name = "b", qty = 1)
+%job + struct(at = 0, id = 2, left = 1, name = "b", qty = 1)
 %busy = 3
 %shown1 = ("jobs", [(1, "a", 2), (2, "b", 1)], "busy", 3)
 %tick = 1
-%job + struct(id = 1, left = 1, name = "a")
+%job + struct(at = 0, id = 1, left = 1, name = "a", qty = 2)
 %job - 2
 %busy = 1
 %shown1 = ("jobs", [(1, "a", 1)], "busy", 1)
 %request + struct(id = 3, job_id = 1, name = "a2", qty = 3)
-%job + struct(id = 1, left = 3, name = "a2")
+%asked = struct(at = 1, id = 3, job_id = 1, name = "a2", qty = 3)
+%job + struct(at = 1, id = 1, left = 3, name = "a2", qty = 3)
 %busy = 3
 %shown1 = ("jobs", [(1, "a2", 3)], "busy", 3)
 %tick = 2
-%job + struct(id = 1, left = 2, name = "a2")
+%job + struct(at = 1, id = 1, left = 2, name = "a2", qty = 3)
 %busy = 2
 %shown1 = ("jobs", [(1, "a2", 2)], "busy", 2)
 %tick = 3
-%job + struct(id = 1, left = 1, name = "a2")
+%job + struct(at = 1, id = 1, left = 1, name = "a2", qty = 3)
 %busy = 1
 %shown1 = ("jobs", [(1, "a2", 1)], "busy", 1)
 %tick = 4

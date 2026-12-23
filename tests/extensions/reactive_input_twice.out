@@ -6,7 +6,3 @@
 %shown1 = ("s:", 0, "| fills:", [])
 %s = 1
 %shown1 = ("s:", 1, "| fills:", [])
-%s = 9
-%fill + struct(id = 1, qty = 2)
-%fill + struct(id = 2, qty = 3)
-%shown1 = ("s:", 9, "| fills:", [2, 3])

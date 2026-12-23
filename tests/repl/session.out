@@ -111,28 +111,28 @@ b = 14
 session cleared
 []
 struct(id = 1, name = None, qty = None)
-order = struct(id = 1, product = "foo", size = 2)
-product_request = struct(id = 1, product = "foo")
+order = struct(id = 1, product = "foo", request_id = 1, size = 2)
+product_request = struct(id = 1, order_id = 1, product = "foo")
 response = struct(id = 1, name = "foo", qty = 2)
-order = struct(id = 2, product = "bar", size = 3)
-product_request = struct(id = 2, product = "bar")
+order = struct(id = 2, product = "bar", request_id = 2, size = 3)
+product_request = struct(id = 2, order_id = 2, product = "bar")
 response = struct(id = 2, name = "bar", qty = 3)
-order = struct(id = 1, product = "foo", size = 4)
+order = struct(id = 1, product = "foo", request_id = 1, size = 4)
 response = struct(id = 1, name = "foo", qty = 4)
-[struct(id = 2, product = "bar", size = 3), struct(id = 1, product = "foo", size = 4)]
-[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]
+[struct(id = 2, product = "bar", request_id = 2, size = 3), struct(id = 1, product = "foo", request_id = 1, size = 4)]
+[struct(id = 2, order_id = 2, product = "bar"), struct(id = 1, order_id = 1, product = "foo")]
 struct(id = 1, name = "foo", qty = 4)
-order = struct(id = 3, product = "baz", size = 2)
-product_request = struct(id = 3, product = "baz")
+order = struct(id = 3, product = "baz", request_id = 3, size = 2)
+product_request = struct(id = 3, order_id = 3, product = "baz")
 response = struct(id = 3, name = "baz", qty = 2)
-order = struct(id = 3, product = "baz", size = 5)
+order = struct(id = 3, product = "baz", request_id = 3, size = 5)
 response = struct(id = 3, name = "baz", qty = 5)
-big_order = struct(id = 3, product = "baz", size = 5)
-order = struct(id = 4, product = "baz", size = 6)
-product_request = struct(id = 4, product = "baz")
+big_order = struct(id = 1, order_id = 3, product = "baz", size = 5)
+order = struct(id = 4, product = "baz", request_id = 4, size = 6)
+product_request = struct(id = 4, order_id = 4, product = "baz")
 response = struct(id = 4, name = "baz", qty = 6)
-big_order = struct(id = 4, product = "baz", size = 6)
-[struct(id = 3, product = "baz", size = 5), struct(id = 4, product = "baz", size = 6)]
+big_order = struct(id = 2, order_id = 4, product = "baz", size = 6)
+[struct(id = 1, order_id = 3, product = "baz", size = 5), struct(id = 2, order_id = 4, product = "baz", size = 6)]
 ["big_order", "big_order_error", "order", "order_error", "product_request", "product_request_error", "request", "request_error", "response", "response_error"]
 []
 session cleared
@@ -143,13 +143,13 @@ invoice = struct(id = 2, total = 5)
 [struct(id = 1, price = 3, qty = 2), struct(id = 2, price = 5, qty = 1)]
 purchase: list[struct[id: Data, price: Data, qty: Data, **Any]]
 session cleared
-order = struct(id = 1, qty = 100)
-order = struct(id = 2, qty = 5)
-[struct(id = 1, qty = 100), struct(id = 2, qty = 5)]
+order = struct(id = 1, qty = 100, request_id = 1)
+order = struct(id = 2, qty = 5, request_id = 2)
+[struct(id = 1, qty = 100, request_id = 1), struct(id = 2, qty = 5, request_id = 2)]
 session cleared
-order = struct(id = 1, qty = [100], size = 3)
-order = struct(id = 1, qty = [1, 2], size = 4)
-[struct(id = 1, qty = [1, 2], size = 4)]
+order = struct(id = 1, qty = [100], request_id = 1, size = 3)
+order = struct(id = 1, qty = [1, 2], request_id = 1, size = 4)
+[struct(id = 1, qty = [1, 2], request_id = 1, size = 4)]
 [struct(id = 1, qty = [1, 2], size = struct(w = 4))]
 session cleared
 <input 2>:3:11: replace.clordid should be a string, not an int like 123
@@ -159,8 +159,8 @@ session cleared
 <input 6>:3:14: sending as a reactive update to `replace`, so only literals allowed, not `if replace.clordid` etc
 session cleared
 order_error = struct(field = "quantity", id = 1, order_id = 1, trigger = "new", value = None)
-# order.quantity was None: replace.acked was None (replace has no matching member), at <input 4>:3:32
-[("relation", "replace", "<input 4>", 3, 32), ("op", ".acked", "<input 4>", 3, 39), ("op", "if-else", "<input 4>", 3, 29), ("reactive", "order.quantity", "<input 4>", 3, 12)]
+# order.quantity was None: replace.acked was None (replace has no matching member), at <input 4>:2:32
+[("relation", "replace", "<input 4>", 2, 32), ("op", ".acked", "<input 4>", 2, 39), ("op", "if-else", "<input 4>", 2, 29), ("reactive", "order.quantity", "<input 4>", 2, 12)]
 <input 8>:1: update not applied: r would be None: None at <input 8>:1:5
 []
 session cleared
@@ -184,3 +184,13 @@ print(l)
 session cleared
 ("foo", "bar")
 ("foo", 3)
+session cleared
+drag = struct(at = 3, id = 1)
+drag = struct(at = 4, id = 1)
+[struct(at = 4, id = 1)]
+stop = struct(id = 1, left = 5, order_id = 7)
+stop = struct(id = 1, left = 2, order_id = 7)
+stop_error = struct(field = "on", id = 1, stop_id = None, trigger = "trade", value = None)
+# stop.on failed: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
+<input 11>:1: update not applied: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
+[struct(id = 1, left = 2, order_id = 7)]

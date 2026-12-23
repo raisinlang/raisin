@@ -4,8 +4,6 @@
 %screen = None
 %sc_error = []
 %sc = "title"
-%start_error = []
-%start = None
 %game = []
 %game_error = []
 %prefs_error = []
@@ -33,7 +31,6 @@
 %input = struct(id = 6, kind = "play", option = "")
 %screen = "game"
 %sc = "game"
-%start = True
 %game + struct(id = 1, over = False, score = 0)
 %g = struct(id = 1, over = False, score = 0)
 %shown = "game"

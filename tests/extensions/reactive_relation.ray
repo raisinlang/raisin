@@ -1,18 +1,20 @@
 # Relations: a struct block preceded by `a` or `an` defines a reactive list
-# of structs. Each event adds a member, or replaces the member it finds by
-# an id field: here each block's key, `id id: ...`, is its trigger's.
+# of structs. Each event adds a member, or updates the member that
+# one of its id fields names: here request.order_id names an order
+# (order's key, `id id: ...`), and order.id a product_request.
 # option:changes
 request:
+    order_id: 0
     name: "foo"
     qty: 1
 
 an order:
-    id id: request.id
+    id id: request.order_id
     product: request.name
     size: request.qty
 
 a product_request:
-    id id: order.id
+    id order_id: order.id
     product: order.product
 
 # a lone struct read from a relation gets the triggering member's id

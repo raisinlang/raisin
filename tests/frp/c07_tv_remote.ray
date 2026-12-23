@@ -7,15 +7,13 @@
 #
 # Each channel is a component (a decoder of its feed, counting the
 # frames it decodes), instantiated when it is selected: a member of a
-# relation of instances made by a press of its button (`new: pick is not
-# None`, keyed by the channel), which deletes itself when another is
+# relation of instances made by a press of its button (`new(tuned, pick)`,
+# keyed by the channel), which deletes itself when another is
 # selected (`del`). Only the selected channel's logic exists and runs, as
 # with switchC, so the frames of a channel not shown cost nothing (below,
 # two's frames while one is shown aren't decoded), and a channel begins
-# afresh when selected. The feeds are triggers of the relation (a frame
-# is an event), so a feed that didn't fire for an event reads None: the
-# image is read from feeds, the feeds as a variable that isn't a
-# trigger. The screen shows the live one, or fuzz.
+# afresh when selected. The relation's `on` says which frames are for the
+# channel that there is: those that it doesn't show yet. The screen shows the live one, or fuzz.
 fuzz : "fuzz"
 one : "news, frame 0"
 two : "cartoon, frame 0"
@@ -24,19 +22,17 @@ button:                       # 0 fuzz (default), 1 or 2
 
 pick on button: struct(tuned_id = button.channel, ch = button.channel) if button.channel in (1, 2) else None
 
-feeds : struct(one = one, two = two)
-
-def channel(pick, button, one, two, feeds):
+def channel(pick, button, one, two):
     """Channel pick.ch's decoder: the image, and how many frames it
     decoded; it ends when another channel is selected."""
     return:
-        new: pick is not None
+        id id: pick.tuned_id
         ch: pick.ch
-        image: feeds.one if ch == 1 else feeds.two
-        decoded: decoded + 1 if (one if ch == 1 else two) is not None else (decoded ?? 0)  # (its own feed fired)
-        del: button is not None and button.channel != ch                                # (on a press: every channel sees it)
+        image: one if ch == 1 else two
+        decoded: (decoded ?? -1) + (1 if image else 0)     # (computed for each new image)
+        del: button.channel != ch
 
-a tuned on pick, button, one, two: channel(pick, button, one, two, feeds)
+a tuned on new(tuned, pick) or (tuned is not None and (button.channel != tuned.ch or (one if tuned.ch == 1 else two) != tuned.image)): channel(pick, button, one, two)
 
 def frames_of(chans, n):
     for c in chans:

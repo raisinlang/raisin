@@ -1,2 +1,2 @@
-<stdin>:4: update not applied: the id fields of user find different members for signup: signup.email "a@x" that with id 1, signup.handle "b" that with id 2
-<stdin>:8: update not applied: the id fields of user find different members for signup: signup.user_id 1 that with id 1, signup.email "c@x" that with id 2
+<stdin>:4: update not applied: signup (email "a@x", handle "b") belongs to more than one member of user: those with id 1 and 2
+<stdin>:8: update not applied: signup (user_id 1, email "c@x", handle "z") belongs to more than one member of user: those with id 1 and 2

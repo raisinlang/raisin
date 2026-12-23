@@ -75,9 +75,9 @@ await session.feed("");
 // (a session with reactive variables is type checked as a whole: without
 // bad's type error)
 await session.feed(".reset");
-for (const l of ["a replace on replace_request, execution_report:", "\tnew: True", "\tclordid: replace_request.clordid",
-  "\tquantity: replace_request.quantity", "\tacked: (replace.clordid == execution_report.clordid) ?? False", "",
-  "an order on new, replace, execution:", "\tnew: True", "\tquantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity",
+for (const l of ["a replace on new(replace, replace_request) or matching(replace, execution_report):", "\tid clordid: replace_request.clordid",
+  "\tquantity: replace_request.quantity", "\tacked: execution_report is not None", "",
+  "an order on new(order, new) or matching(order, execution):", "\tid clordid: new.clordid", "\tquantity: new.quantity",
   "\tfilled_quantity: order.filled_quantity + (execution.quantity ?? 0)", ""]) await session.feed(l);
 await session.feed("replace_request:");
 assert.deepEqual((await marks('\tclordid:"123"')).map((m) => m[1]), ["replace_request"]);
@@ -90,11 +90,8 @@ await session.feed("");
 // nothing was run or added to the session (but, after the reset, the
 // relations and the update)
 assert.equal(session.history.length, 3);
-// a warning (a `??` that hides that a trigger may not have fired) is
-// marked as one
-for (const l of ["a seen on replace_request, execution_report:", "\tnew: True"]) await session.feed(l);
-assert.deepEqual(await marks("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"),
-  [[2, "replace_request", "?? hides that replace_request may not have fired in this update: test `replace_request is not None` instead"],
-   [2, "execution_report", "?? hides that execution_report may not have fired in this update: test `execution_report is not None` instead"]]);
-assert.equal((await session.diagnose("\tmatch: (replace_request.clordid == execution_report.clordid) ?? False"))[0].warning, true);
+// what may not have come for a member, read without a test, is marked
+for (const l of ["a seen on from(seen, replace_request) or matching(seen, execution_report):", "\tid clordid: (replace_request ?? execution_report ?? seen).clordid"]) await session.feed(l);
+assert.deepEqual((await marks("\tn: replace_request.quantity if execution_report is not None else 0")).map((m) => m.slice(0, 2)), [[2, "replace_request"]]);
+assert.deepEqual(await marks("\tn: replace_request.quantity ?? 0"), []);
 console.log("ok");

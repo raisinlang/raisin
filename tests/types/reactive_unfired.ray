@@ -1,26 +1,28 @@
-# A trigger that may not have fired is T | None, narrowed by `t is not
-# None` (EXTENSIONS.md, "Triggers that didn't fire"): in a conditional
-# expression, after `and`, and, of two triggers of a relation (one fires
-# per event), the other one where it is None.
+# An event of a relation's `on` that may not have come for a member is T |
+# None, narrowed by `t is not None` (EXTENSIONS.md, "Matching events to
+# members"): in a conditional expression, after `and`, and, of two events
+# (a member has one of them), the other one where it is None.
 press:
+	drag_id: 0
 	x: 0
 
 mouse:
+	drag_id: 0
 	kind: ""
 	x: 0
 
 card:
+	payment_id: ""
 	amount: 0.
 
 bank:
+	payment_id: ""
 	amount: 0.
 
-a drag on press, mouse:
-	new: press is not None
+a drag on new(drag, press) or matching(drag, mouse):
 	x0: press.x
 	moved: mouse is not None and mouse.kind == "move"
 	x: mouse.x if mouse is not None else x0
 
-a payment on card, bank:
-	new: True
+a payment on new(payment, card) or new(payment, bank):
 	amount: card.amount if card is not None else bank.amount

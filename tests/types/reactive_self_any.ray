@@ -1,4 +1,4 @@
-# A relation's field read from other relations or, where none of them fired,
+# A relation's field read from other relations or, where there is none,
 # from the relation itself: (replace ?? report ?? order) is Any, made from
 # the three's members, and so is its field, which thus holds itself. That
 # its values are data is told by a walk through what the Any is made from,
@@ -20,9 +20,8 @@ a replace:
     tag: request.tag
 
 # report is an implicit relation (nothing defines it)
-an order on replace, report:
-    id id: replace.id if replace is not None else report.id
-    clordid: (replace ?? report ?? order).clordid
+an order on from(order, replace) or from(order, report):
+    id clordid: (replace ?? report ?? order).clordid
     qty: (replace ?? report ?? order).qty
     symbol: (replace ?? report ?? order).symbol
     side: (replace ?? report ?? order).side
@@ -37,11 +36,11 @@ an order on replace, report:
 
 # the same of relations that are all defined
 a small:
-    id id: request.id
+    size_id: request.id
     c: 1
 a large:
-    id id: request.id
+    size_id: request.id
     c: "x"
-a size on small, large:
-    id id: small.id if small is not None else large.id
+a size on from(size, small) or from(size, large):
+    id id: small.size_id if small is not None else large.size_id
     c: (small ?? large ?? size).c

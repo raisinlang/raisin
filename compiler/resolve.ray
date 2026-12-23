@@ -183,9 +183,10 @@ def resolve_fields(stmts, is_builtin):
     lambda's parameter), nor a top-level name of the module (a global, a
     def, a load, a reactive variable or its x_error: `item: item` copies
     reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
-    nor `del` or `new`. So too in a relation's condition (`a x on t if f ==
-    t.f:`), with the fields of its block. And for `f.attr` in a relation's block, where f could be an
-    implicit relation (one standard input fills), only a nested block f.
+    nor `del`. So too in a relation's `on` (`a x on matching(x, t) and f >
+    t.f:`), with the fields of its block. And for `f.attr` in a relation's
+    block, where f could be an implicit relation (one standard input
+    fills), only a nested block f; an f that its `from`s say is one, never.
     Returns the errors: [(pos, message)], none so far. (compiler/ext/
     reactive.ray and typecheck/infer.ray both run it first, so they see
     the same program.)"""
@@ -204,17 +205,41 @@ def resolve_fields(stmts, is_builtin):
     errors = []
     for s in stmts:
         if s["kind"] == "reactive" and _flag(s["value"], "block"):
-            _fields_block(s["value"], [s["name"]], [], what, is_builtin, s.get("relation", False), errors)
-            # (and in a relation's condition, `a x on t if f == t.f:`, a
-            # name that is a field of its block is x.f, the member's)
-            if type(s.get("cond")) != "NoneType":
+            means = dict(what)
+            given = []
+            _matched([s["value"], s.get("on_expr")], given)
+            for n in given:
+                means[n] = "a reactive variable (given to from)"
+            _fields_block(s["value"], [s["name"]], [], means, is_builtin, s.get("relation", False), errors)
+            # (and in a relation's `on`, `a x on t.f == f:`, a name that is
+            # a field of its block is x.f, the member's)
+            on = s.get("on_expr")
+            if type(on) == "NoneType" and s.get("relation", False) == False:
+                on = s.get("cond")
+            if type(on) != "NoneType":
                 top = {}
                 for a in _block_args(s["value"]):
                     name = a["name"]
-                    if type(name) == "string" and name not in ("del", "new"):
+                    if type(name) == "string" and name != "del":
                         top[name] = ([s["name"], name], _flag(a["value"], "block"))
-                _fields_expr(s["cond"], [top], what, is_builtin, True, errors)
+                _fields_expr(on, [top], means, is_builtin, True, errors)
     return errors
+
+def _matched(x, out):
+    """Append to out each name y in a `from(x, y)` in AST x."""
+    t = type(x)
+    if t == "dict":
+        args = x.get("args")
+        if _kind_is(x, "call") and _kind_is(x["fn"], "name") and _is(x["fn"]["id"], "from") and type(args) == "list" and len(args) == 2:
+            y = args[1]["value"]
+            if _kind_is(y, "name") and type(y["id"]) == "string":
+                out.append(y["id"])
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _matched(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _matched(v, out)
 
 def _block_args(v):
     """The arguments of a struct block (a call node: parse_struct_block)."""
@@ -226,7 +251,7 @@ def _fields_block(v, path, scopes, what, is_builtin, relation, errors):
     here = {}
     args = _block_args(v)
     for a in args:
-        if type(a["name"]) != "NoneType" and a["name"] != "del" and not (relation and a["name"] == "new" and len(path) == 1):
+        if type(a["name"]) != "NoneType" and a["name"] != "del":
             here[a["name"]] = (path + [a["name"]], _flag(a["value"], "block"))
     scopes = [here] + scopes
     for a in args:

@@ -1,0 +1,8 @@
+price : struct(amount = 2, message = "low")
+newordersingle : struct(clordid = "A", qty = 3)
+price : struct(amount = 5, message = "high")
+newordersingle : struct(clordid = "A", qty = 4)
+newordersingle : struct(clordid = "B", qty = 1)
+fill : struct(clordid = "A", qty = 2)
+# (a fill that names no order at all is for none, and no error)
+fill : struct(qty = 2)

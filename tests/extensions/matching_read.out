@@ -1,0 +1,18 @@
+%order_request = []
+%order_request_error = []
+%fill = []
+%fill_error = []
+%order = []
+%order_error = []
+%shipment = []
+%shipment_error = []
+%order_request + struct(id = 1, order_id = 5, qty = 10)
+%order + struct(id = 5, qty = 10)
+%order_request + struct(id = 2, order_id = 6, qty = 20)
+%order + struct(id = 6, qty = 20)
+%fill + struct(id = 1, order_id = 5, qty = 1)
+%shipment + struct(id = 1, left = 9, order_id = 5)
+%order_request + struct(id = 3, order_id = 5, qty = 11)
+%order + struct(id = 5, qty = 11)
+%fill + struct(id = 2, order_id = 5, qty = 1)
+%shipment + struct(id = 1, left = 10, order_id = 5)

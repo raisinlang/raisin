@@ -1,0 +1,5 @@
+# error: `on` in a relation is one expression
+item : 0
+sale : 0
+a stock on item, sale:
+    qty: item

@@ -1,7 +1,8 @@
-# In a relation's definition, another relation reads as its member for the
-# update: the one an id field of the block finds, as seen from outside
-# (relation y's key is y_id there). With no such member (none matches, or
-# the relation is empty) it reads as None, which `??` can replace; a field
+# In a relation's block, another relation that shares an id field with it
+# reads as its member for the update: the one that came, else the one with
+# the same value of the id field, as seen from outside (relation y's key
+# is y_id there). With no such member (none matches, or the relation is
+# empty) it reads as None, which `??` can replace; a field
 # left None holds the member back, and <name>_error says why. A relation
 # that reads no reactive variable (fill) only declares it: it starts
 # empty.
@@ -12,17 +13,19 @@ a fill:
     qty: 0
 
 # a request makes the order with its key; a fill names its order
-# (order_id); a request that didn't fire reads as None
-an order on request, fill:
-    id id: request.id
+# (order_id). (executed reads fill, but for a fill of another order.)
+an order on from(order, request) or matching(order, fill):
+    id id: request.order_id if request is not None else order.id
     qty: request.qty if request is not None else order.qty
     executed: order.executed + (fill.qty if fill is not None else 0)
 
 # A fill names its shipment (shipment_id, the shipment's key) and its
-# order (order_id, an id field here): the shipment reads that order.
+# order (order_id, an id field here): the shipment reads that order,
+# which its `on` doesn't name (so a change of the order alone doesn't
+# update it).
 # Deleting the member while there is no fill quantity (`del`: True
 # deletes it, before its None fields count).
-a shipment on fill:
+a shipment on from(shipment, fill):
     id order_id: fill.order_id
     qty: fill.qty
     of: order.qty

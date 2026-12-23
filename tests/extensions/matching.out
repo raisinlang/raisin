@@ -1,0 +1,30 @@
+%newordersingle = []
+%newordersingle_error = []
+%executionreport = []
+%executionreport_error = []
+%order = []
+%order_error = []
+%shown1_error = []
+%shown1 = ([], [])
+%newordersingle + struct(clordid = "A", id = 1, qty = 1)
+%order + struct(clordid = "A", id = 1, qty = 1, status = "new")
+%shown1 = ([("A", "new")], [])
+%newordersingle + struct(clordid = "B", id = 2, qty = 2)
+%order + struct(clordid = "B", id = 2, qty = 2, status = "new")
+%shown1 = ([("A", "new"), ("B", "new")], [])
+%newordersingle + struct(clordid = "C", id = 3, qty = 3)
+%order + struct(clordid = "C", id = 3, qty = 3, status = "new")
+%shown1 = ([("A", "new"), ("B", "new"), ("C", "new")], [])
+%executionreport + struct(clordid = "A", id = 1, status = "filled")
+%order + struct(clordid = "A", id = 1, qty = 1, status = "filled")
+%shown1 = ([("B", "new"), ("C", "new"), ("A", "filled")], [])
+%order_error + struct(field = "on", id = 1, order_id = 1, trigger = "newordersingle", value = None)
+%shown1 = ([("B", "new"), ("C", "new"), ("A", "filled")], [(1, "newordersingle", "on")])
+%order_error + struct(field = "on", id = 2, order_id = None, trigger = "executionreport", value = None)
+%shown1 = ([("B", "new"), ("C", "new"), ("A", "filled")], [(1, "newordersingle", "on"), (None, "executionreport", "on")])
+%order_error + struct(field = "on", id = 3, order_id = None, trigger = "executionreport", value = None)
+%shown1 = ([("B", "new"), ("C", "new"), ("A", "filled")], [(1, "newordersingle", "on"), (None, "executionreport", "on"), (None, "executionreport", "on")])
+%executionreport_error + struct(executionreport_id = 2, field = "clordid", id = 1, trigger = "executionreport", value = None)
+%executionreport + struct(id = 2, order_id = 3, status = "open")
+%order + struct(clordid = "C", id = 3, qty = 3, status = "open")
+%shown1 = ([("B", "new"), ("A", "filled"), ("C", "open")], [(1, "newordersingle", "on"), (None, "executionreport", "on"), (None, "executionreport", "on")])

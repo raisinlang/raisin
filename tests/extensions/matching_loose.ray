@@ -1,0 +1,6 @@
+# `from` asked of a value that turns out to share no field with the
+# relation's id fields is an error when it comes.
+# option:changes
+an order on from(order, request):
+    id clordid: (request ?? order).id
+    qty: 1
