@@ -788,7 +788,8 @@ const COMMANDS = [".help", ".history", ".type", ".types", ".check", ".snapshot",
 
 // Is line a command (".help" ...)? A "." then a letter starts no Starlark
 // statement (".5" is a float: not one).
-const isCommand = (line) => /^\s*\.[A-Za-z]/.test(line);
+// (`.name(x)` is an expression: a case value)
+const isCommand = (line) => /^\s*\.[A-Za-z]\w*(?![\w(])/.test(line);
 
 // The expression that ends s (the text before a "."), to complete its
 // attributes: names, attributes, calls, indexes, brackets and string

@@ -1,0 +1,21 @@
+# tests/serve.sh: case values in forms, templates, the API and the admin.
+
+def card(number): return .card(number)
+cheque : .cheque
+
+# Payments
+a payment:
+    amount: 0
+    method: .cash
+
+last : [p.method for p in payment][-1] if payment else card("1234")
+
+a receipt:
+    id payment_id: payment.id
+    match payment.method:
+        case .cash:
+            text: "cash"
+        case .cheque:
+            text: "a cheque"
+        case .card(number):
+            text: "card " + number

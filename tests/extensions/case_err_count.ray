@@ -1,0 +1,6 @@
+# error: .pair holds 2 values, not 1
+def pair(x, y): return .pair(x, y)
+def f(c):
+    match c:
+        case .pair(x): return x
+print(f(pair(1, 2)))

@@ -1,0 +1,3 @@
+# error: .email is already created at tests/extensions/modules/case_mod.ray:2:12; create it in one def
+load("modules/case_mod.ray", "label")
+print(label(.email("x")))

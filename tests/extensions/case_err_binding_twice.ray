@@ -1,0 +1,5 @@
+# error: a pattern gives each value a name of its own: `.a(x, y)`
+def f(x):
+    match x:
+        case .a(y, y): return 1
+print(f(.a(2, 3)))

@@ -21,6 +21,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
 - [Dialects and options](#dialects-and-options)
 - [Lexical elements](#lexical-elements)
 - [Data types: None](#data-types-none)
+- [Data types: case values](#data-types-case-values)
 - [Expressions](#expressions)
   - [Operator precedence](#operator-precedence)
   - [The coalescing operator `??`](#the-coalescing-operator-)
@@ -29,6 +30,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [Functions called as methods](#functions-called-as-methods)
 - [Statements](#statements)
   - [Expression statements](#expression-statements)
+  - [`match`](#match)
   - [Reactive definitions](#reactive-definitions)
   - [Struct blocks](#struct-blocks)
   - [Relations](#relations)
@@ -122,6 +124,8 @@ Some words have special meaning:
 | --- | --- |
 | `a`, `an` | first on a top-level line, followed by a name and then `:` or `on`: [a relation](#relations) |
 | `on` | after the defined name in a reactive definition (`x on t:`, `a x on expr:`) |
+| `match` | first in a statement or a line of a struct block, `match x:` with an indented block: [a match](#match) |
+| `case` | first on a line of a `match` |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
 
 The token `:` also appears in a new statement form, `name: expr` (see
@@ -141,6 +145,27 @@ The types are Starlark's. Unless the program is compiled with
   Nones with different traces are the same value in every other respect:
   `type` gives `"NoneType"`, and they are equal as dict keys and set
   elements.
+
+## Data types: case values
+
+    CaseValue = '.' identifier ['(' Test {',' Test} [','] ')'] .
+
+A case value is a name and the values it holds, in order: `.draft`,
+`.email("a@b.com")`. It is an expression wherever an operand is. A case
+that holds nothing is written without parentheses.
+
+Nothing declares a case. Instead, **each case is created in exactly one
+place in the program**, all its modules counted: a second `.email(...)` is
+a compile error, which suggests a `def` to call instead. These only test
+for a case, and create nothing: a pattern of a [`match`](#match), an
+operand of `==` or `!=`, and an element of a list or tuple written after
+`in` or `not in`. A test for a case that nothing creates, or with another
+number of values, is a compile error.
+
+Two case values are equal if their names and the values they hold are.
+They are immutable, hashable if what they hold is, and have no order, no
+fields and no methods. `type` gives `"case"`, and `repr` what the source
+would write. There are none with `--starlarkcompat`.
 
 ## Expressions
 
@@ -428,6 +453,42 @@ changes". What each update changes is reported to the host, by the
 diagnostics, in reactive programs as in others. (In the REPL, an
 expression typed, `x` or `print(x)`, is evaluated once, where the
 session is.)
+
+### `match`
+
+    MatchStmt = 'match' Test ':' NEWLINE INDENT {'case' Pattern ':' Suite} OUTDENT .
+    Pattern   = '.' identifier ['(' identifier {',' identifier} ')']
+              | '.' identifier '|' '.' identifier {'|' '.' identifier}
+              | '_' .
+
+    def greeting(contact):
+        match contact:
+            case .email(address): return "mail " + address
+            case .draft | .deleted: return "no one"
+            case _: return "?"
+
+A statement of a `def`. It runs the suite of the case that the value is,
+with the pattern's names standing for the values the case holds (`_`: a
+value not wanted). The names mean that in the case only. Cases joined by
+`|` hold nothing. `case _:` comes last, and is for any other case. A case
+has one pattern in a `match`.
+
+Without `case _:`, the type checker requires a case for each one that the
+value may be. The value must not be None. A value that no pattern fits, of
+a type the checker doesn't know, is an error at run time.
+
+In a [struct block](#struct-blocks), the cases of a `match` hold field
+lines instead, and every case sets the same fields. Each such field is then
+a field of the block, whose value is that of the case that applies.
+[Id fields](#id-fields) stay outside.
+
+    a payment:
+        id payment_in: payment_in.id
+        match payment_in.how:
+            case .cash:
+                fee: 0
+            case .card(number):
+                fee: 2
 
 ### Reactive definitions
 
@@ -1015,10 +1076,13 @@ programs" and "gRPC").
     Assignment = identifier ':' Value .
     Value      = int | float | string | 'True' | 'False' | 'None'
                | '[' [Value {',' Value} [',']] ']'
-               | 'struct' '(' [identifier '=' Value {',' identifier '=' Value} [',']] ')' .
+               | 'struct' '(' [identifier '=' Value {',' identifier '=' Value} [',']] ')'
+               | '.' identifier ['(' Value {',' Value} [','] ')'] .
 
 An input line assigns values to reactive variables. Values are literals
-only: no expressions, names, tuples, dicts or bytes. Blank lines and `#`
+only: no expressions, names, tuples, dicts or bytes. A
+[case value](#data-types-case-values) must be of a case that the program
+creates, with as many values. Blank lines and `#`
 comments are ignored. A line may give a lone variable at most one value,
 and a relation at most one member. A line that isn't valid is
 reported as `<stdin>:line:col: message` and ignored.
@@ -1061,7 +1125,8 @@ Record Types for Tabular Data". Types are structural. The types are:
     struct[name: T, ..., **R]           # R: a row variable, the other fields
     dict[name: T, ..., **R]             # a dict used as a record
     (A, name: B = ..., *args: C) -> R   # functions
-    T | None                            # the only union
+    .name(A, B) | .other | None         # one of these cases (or None)
+    T | None                            # the only other union
     Literal["name"]                     # a field name, as a value
 
 - A variable has one type in its scope, and a list has one element type:
@@ -1075,6 +1140,13 @@ Record Types for Tabular Data". Types are structural. The types are:
   is `Any`, not an error (unless it holds an `int`, `str` or other simple
   type used as another). A key that is not written out gives the values'
   common type, `Any` if they differ.
+- The type of a value that a program tests for cases is the set of cases
+  it may be, each with the types of what it holds. It is inferred as a
+  struct's fields are: a created case is "this one, and perhaps others",
+  and a `match` without `case _:` is "these, and no other". A value that
+  may be fewer cases is accepted where more are wanted. In a signature,
+  `.name | _` is "`.name`, and any others". A type of cases that contains
+  itself is `Any` there.
 - `getattr(r, field)` with a variable `field` gives `field` a field-name
   type `L`, and `r` the type `struct[L: T, **R]`.
 - An operator or builtin applied to a value of unknown type puts a
@@ -1203,7 +1275,7 @@ These are added to Starlark's built-ins:
 | name | description |
 | --- | --- |
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
-| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)` and `range(...)`. The result is new and not frozen. Anything else is an error. |
+| `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)`, `range(...)` and case values of cases that the program creates. The result is new and not frozen. Anything else is an error. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
 | `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). A reactive definition can't read one (see [Static types](#static-types)). |
 | `argv` | The program's command-line arguments. |
@@ -1216,7 +1288,11 @@ These productions extend the
 `Test`, `Call`, `identifier`, `NEWLINE`, `INDENT` and `OUTDENT` are
 Starlark's.
 
-    Statement       = ... | ReactiveStmt .
+    Statement       = ... | ReactiveStmt | MatchStmt .   (MatchStmt: in a def)
+    MatchStmt       = 'match' Test ':' NEWLINE INDENT {'case' Pattern ':' Suite} OUTDENT .
+    Pattern         = '.' identifier ['(' identifier {',' identifier} ')']
+                    | '.' identifier '|' '.' identifier {'|' '.' identifier}
+                    | '_' .
     SimpleStmt      = ... | identifier ':' ['*'] Test .
 
     ReactiveStmt    = 'once' identifier '.' identifier NEWLINE
@@ -1232,14 +1308,16 @@ Starlark's.
                     | identifier StructBlock
                     | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
                     | 'del' ':' Test NEWLINE
+                    | 'match' Test ':' NEWLINE INDENT {'case' Pattern StructBlock} OUTDENT
                     .
 
     ReturnStmt      = ... | 'return' StructBlock .   (in a component)
 
     Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
     Comparison      = ... | Test 'is' ['not'] 'None' .
+    Operand         = ... | '.' identifier ['(' Test {',' Test} [','] ')'] .
 
-`a`, `an`, `on`, `once` and `id` are recognized only where these
+`a`, `an`, `on`, `once`, `id`, `match` and `case` are recognized only where these
 productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 

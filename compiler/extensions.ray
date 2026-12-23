@@ -63,6 +63,7 @@
 # the runtime function in its runtime hook, so it must only keep prelude
 # code calling one in programs that use the extension.
 
+load("ext/case.ray", case_transform = "transform")
 load("ext/dir.ray", dir_direct_call = "direct_call", dir_dynamic_call = "dynamic_call")
 load(
     "ext/reactive.ray",
@@ -92,7 +93,7 @@ EXPR = [none_expr]
 COND = [none_cond]
 ASSIGN = [none_assign]
 STMT = [none_stmt]
-TRANSFORM = [reactive_transform, none_transform]  # none: on by default if reactive is in use
+TRANSFORM = [case_transform, reactive_transform, none_transform]  # none: on by default if reactive is in use
 IMPORTS = [reactive_imports]
 RUNTIME = [reactive_runtime, none_runtime]
 PRELUDE = [reactive_prelude, none_prelude]

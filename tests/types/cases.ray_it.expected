@@ -1,0 +1,25 @@
+# Types inferred from cases.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in cases.ray_t instead.
+
+def email[T](s: T) -> .email(T)
+def phone[T](s: T) -> .phone(T)
+def none_() -> .nothing
+def pick(n: int) -> .email(str) | .phone(str) | None
+def show(c: .email(str) | .phone(str) | None) -> str
+def any_name(c: .nothing | _) -> str
+draft: .draft
+def post_state[T: NoneFree](n: T) -> .draft | .sent
+def reach[T: NoneFree](n: T) -> .email(str) | .draft
+def leaf[T](n: T) -> .leaf(T)
+def boxed[T](c: T) -> .boxed(T)
+def unbox[T: (int, float)](b: .boxed(.leaf(T))) -> T
+def only_mail[T: Iterable[.email(U) | _], U](cs: T) -> list[U]:
+    out: list[U]
+    c: .email(U) | _
+request: struct[id: int, how: .cash | .card(str), qty: int]
+sale: list[struct[id: int, request_id: int, how: .cash | .card(str), fee: int, note: str]]
+sale_error: list[struct[id: int, sale_id: int | None, trigger: str, field: str, value: None]]
+def card[T](number: T) -> .card(T)
+fees: list[int]
+request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+fees_error: list[struct[id: int, fees_id: int | None, trigger: str, field: str, value: None]]

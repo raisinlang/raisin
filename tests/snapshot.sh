@@ -65,6 +65,7 @@ check tests/extensions/none_reactive_relation.ray tests/extensions/none_reactive
 check tests/extensions/reactive_relation_instances.ray tests/extensions/reactive_relation_instances.in 9
 check tests/extensions/reactive_relation_instances_drag.ray tests/extensions/reactive_relation_instances_drag.in 4
 check tests/extensions/reactive_snapshot_shared.ray tests/extensions/reactive_snapshot_shared.in 6
+check tests/extensions/case_match_fields.ray tests/extensions/case_match_fields.in 5
 check tests/extensions/reactive_transaction.ray tests/extensions/reactive_transaction.in 3
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become

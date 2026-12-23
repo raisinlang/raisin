@@ -1,0 +1,8 @@
+<stdin>:5:35: the program creates no case .chash
+<stdin>:6:35: .card holds 1 value, not 0
+<stdin>:7:35: .cash holds no values, not 1
+<stdin>:8:35: payment_in.how should be a case, not a string like "cash"
+Traceback (most recent call last):
+  tests/extensions/case_match_fields.ray:34:13: in <toplevel>
+Error: match: no case for .cash (there is .inland, .abroad)
+<stdin>:10:44: want ,, got "+"

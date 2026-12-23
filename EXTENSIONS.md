@@ -94,7 +94,8 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   `\UXXXXXXXX`, and octal; `\xNN` in a string is that byte, as repr
   writes a string that isn't valid UTF-8), in double or single quotes;
   lists, tuples (`(x,)` for one element), dicts, `set([...])`,
-  `struct(name = value, ...)` and `range(...)`. Spaces between tokens and
+  `struct(name = value, ...)`, `range(...)` and case values
+  (`.name(value, ...)`, of cases the program creates). Spaces between tokens and
   a trailing comma are allowed.
 - What repr writes as `<...>` (functions, builtins, methods) has no
   literal form: an error, as is anything else that isn't such a value
@@ -1197,7 +1198,8 @@ diagnostics.
   are one update. Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
-  (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
+  (`[1, "a"]`), `struct(name = value, ...)`, or a case `.name(value, ...)`
+  that the program creates ("Case values and match"). No expressions, names,
   calls, tuples, dicts or bytes ("want a value (...), got ...").
 - Constructors: a reactive variable defined by a struct block that reads
   no reactive variable (a source: `request:` with `item: "apple"`, `qty:
@@ -2708,6 +2710,101 @@ restart; tests/partition/timed.ray, with time, alarms and a reader of
 - Tests: tests/extensions/coalesce.ray, none_basic.ray,
   tests/parser_test.ray.
 
+## Case values and match
+
+    def email(address): return .email(address)     # creates a case value
+    def both(email, phone): return .both(email, phone)
+
+    def greeting(contact):
+        match contact:
+            case .email(address):
+                return "mail " + address
+            case .both(email, _):
+                return "mail " + email
+            case .draft | .deleted:
+                return "no one"
+
+A case value is a name and the values it holds, in order: `.draft`,
+`.email(x)`, `.both(x, y)`. Nothing declares it: a program's cases are
+those it creates, and a value's type, inferred, is the cases it may be.
+Why it is so: [design/enums.md](design/enums.md).
+
+- One place for each case: `.email(...)` is written once in the program,
+  all its modules counted, as a reactive variable is defined once. Another
+  is a compile error: ".email is already created at a.ray:1:28; create it
+  in one def and call that: def email(x): return .email(x)". So that one
+  place shows what the case holds, and can check it for everyone.
+  - A pattern of a `match`, an operand of `==` or `!=` (`x == .draft`) and
+    an element of a list or tuple written after `in` or `not in` (`x in
+    [.draft, .sent]`) only test: they create nothing. One of a case that
+    nothing creates is an error ("nothing in the program creates .emial
+    (did you mean .email?)"), and so is one with another number of values.
+  - What is counted is the source as written, before components and
+    templates are expanded. Two uses in different branches of one
+    expression are two places.
+- `match x:` is a statement of a def. Its cases are `case .name:`, `case
+  .name(a, b):` with a name for each value the case holds (`_`: not
+  wanted), `case .a | .b:` for cases that hold nothing, and `case _:`, the
+  last, for the rest. There are no nested patterns, no literals and no
+  conditions. x is evaluated once. A name in a pattern means the value in
+  its case only: elsewhere in the def it is what it was. `break`,
+  `continue` and `return` in a case are the loop's and the def's.
+- `match` and `case` are no reserved words: only `match x:` with an
+  indented block is one.
+- In the block of a relation, of a lone variable or of a component, a
+  `match`'s cases hold fields, one per line (a nested block or a `match`
+  included), and each case sets the same ones (of a nested block too):
+
+      a payment:
+          id payment_in: payment_in.id
+          match payment_in.how:
+              case .cash:
+                  fee: 0
+                  text: "cash"
+              case .card(number):
+                  fee: 2
+                  text: "card " + number
+
+  It is a conditional expression per field (`fee: 0 if ... else 2`), so
+  partial updates and the order of fields work as for any fields. Id
+  fields stay outside the `match`, and a case has no fields with triggers
+  and no field templates. `fail("why")` as a field's
+  value refuses the update, as anywhere.
+- No case fits: the type checker requires a `match` without `case _:` to
+  have a case for each one the value may be. A value that is unknown to
+  it (Any) fails at run time: "match: no case for .fax (there is .email,
+  .both)". A None fails too: test it first, or use `??`.
+- Case values are data. `==` compares names and values; they are dict keys
+  if what they hold can be; `type(x)` is `"case"`; `repr` writes them as
+  the source does, and `unrepr` reads that back; they have no order
+  (`<`), no fields and no methods. Reactive variables hold them, and so do
+  the journal, snapshots and the change feed.
+- Standard input can give one, `method : .card("1234")`, of a case that
+  the program creates, with as many values: "the program creates no case
+  .chash", ".card holds 1 value, not 0". The def that creates the case
+  isn't called, so what it checks isn't checked there.
+- Served programs (bin/raisinserve): a form's field whose value in the
+  block is a case without values, `method: .cash`, takes the name of one
+  (`<option>cheque</option>`; the options are checked with the program's
+  types). A template's `$payment.method` and `/api` give `cheque` for
+  `.cheque`, and `/api` gives `{"card": "1234"}` for `.card("1234")` (a
+  list, if it holds more than one). The admin shows `.card("1234")`.
+- In the REPL, what an expression typed (`show(.sent(3))`) or a value given
+  to a lone reactive variable creates doesn't count as a place, nor does a
+  definition that a later one replaces; and a pattern may come before what
+  creates its case. A line that is only `.name` is a command of the REPL's
+  (`.help`), so a bare case value is best named: `x = .draft`.
+- Not with `--starlarkcompat`, so not in the compiler's own sources.
+- Compiled: the parser (compiler/parser.ray, "Case values and match")
+  turns a `match` into `if`s and conditional expressions over the
+  prelude's `_case_is`, `_case_get` and `_case_fail`, and a case value into
+  a call of `_case_new`; compiler/ext/case.ray checks that each case has
+  one place, for the compiler and the type checker; a value is a heap
+  object of its own kind (lib/prelude.ray). Types: "Cases", under "Static
+  types". Tests: tests/extensions/case_*.ray, tests/types/cases.ray,
+  err_cases.ray, tests/partition/cases.ray, tests/serve/cases/,
+  tests/repl/cases.in.
+
 ## Static types
 
     node host/typecheck.mjs prog.ray          # check; writes prog.ray_it
@@ -2869,6 +2966,33 @@ types (but see None below) and no classes; types are structural.
     both in one `return (v, None) if ok else (None, "is wrong")`), returns a
     tuple whose element there may be None, and is `Any` if the values
     given there are of different types.
+- **Cases** ("Case values and match") are a row too, of the cases a value
+  may be, each with a tuple of what it holds: `.email(str) | .draft`.
+  - A case value is of an open type, "this case, and perhaps others": a
+    list of different ones, or a def that returns them, has them all.
+    `case .email(s)` says that the value matched may be that case, and
+    gives s its type; the end of a `match` without `case _:` closes the
+    row: the value is one of its cases. So a case without a pattern is an
+    error where the value is given to it, "argument 'c' of show(): no case
+    for .fax: expected .email(str) | .phone(_), got .fax | .email(str)",
+    with notes at where `.fax` is created and at the `match`. A pattern
+    for a case that a declared or closed type doesn't have is one too
+    ("the value matched is never .fax").
+  - A value whose cases are all known is accepted where more are wanted
+    (a def that returns `.draft` or `.sent`, given to one that matches
+    three), as is a constant (`draft = .draft`) wherever it is used. Two
+    matches without `case _:` of one value list the same cases.
+  - In a signature `.nothing | _` is a parameter that may be other cases
+    too (its `match` has a `case _:`); in a `.ray_t` file, `type Contact =
+    .email(str) | .phone(str) | None` names a set, and `_` is written the
+    same.
+  - Cases that contain themselves (`.cons(1, .cons(2, .nil))`) are `Any`
+    where they do, so there not checked: `.nil | .cons(int, Any)`.
+  - A form's field for a case: the options of its `select` or radio buttons
+    must be cases that the variable may be, without values.
+  - Code: `case_type`, `show_cases` (types.ray), `_unify_cases`
+    (unify.ray), `_sp_case`, `_form_cases` (infer.ray), `cases` in
+    stubs.ray. Tests: tests/types/cases.ray, err_cases.ray.
 - **None**: a value that may be None has type `T | None`, and a `T` is
   accepted where a `T | None` is wanted, but not the other way round: it
   must be tested first. A variable assigned `None` somewhere (`x = None`,
@@ -3408,7 +3532,8 @@ Comments, strings and indentation are Starlark's.
   `proto.FieldDescriptor[M, T]`, `proto.FileDescriptor["f.proto"]`,
   `proto.Module`: above; with the descriptor set),
   `struct[name: type, ..., **R]` (`struct[]`: no fields), `dict[name:
-  type, ..., **R]` (a dict used as a record: its entries), function types
+  type, ..., **R]` (a dict used as a record: its entries), cases
+  (`.draft | .email(str) | None`; `| _` for others too), function types
   `(A, B) -> R` with parameters as in a def or just types
   (parenthesized in a union: `((int) -> int) | None`), `Literal["name"]`
   (a field name), type parameters, and aliases. PEP 484's `List`, `Dict`,
@@ -3694,8 +3819,8 @@ reads no other becomes a line of the program's standard input.
   substitutes.
 - A POST to `<name>`: if its definition is a struct block, the form
   fields named like the block's fields are converted to the type of the
-  block's value when that is a literal (an int, a float, a bool, else a
-  string; text that doesn't convert is an error) and sent as `name :
+  block's value when that is a literal (an int, a float, a bool, a case
+  without values, else a string; text that doesn't convert is an error) and sent as `name :
   struct(...)`, which the program gives to the block's constructor
   (fields not sent keep the block's values; see "Constructors" above).
   A field `time` the form doesn't have is the time of the request (UTC,

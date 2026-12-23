@@ -53,7 +53,7 @@ function tokens(s) {
       continue;
     }
     if (s.startsWith("??", i) || s.startsWith("//", i) || s.startsWith("==", i)) return null;
-    if ("+-[](),:;=".includes(c)) { out.push({ k: "op", v: c, text: c, at, end: i + 1 }); i++; continue; }
+    if ("+-[](),:;=.".includes(c)) { out.push({ k: "op", v: c, text: c, at, end: i + 1 }); i++; continue; }
     return null;
   }
   return out;
@@ -96,7 +96,7 @@ function skipValue(toks, at) {
     if (t.k === "op" && (t.v === "(" || t.v === "[")) depth++;
     else if (t.k === "op" && (t.v === ")" || t.v === "]")) { if (--depth < 0) return -1; if (depth === 0) return i + 1; }
     else if (depth === 0 && t.k === "op" && (t.v === ";" || t.v === ",")) return i === at ? -1 : i;
-    else if (depth === 0 && !(t.k === "op" && (t.v === "-" || t.v === "+")) && !(t.k === "name" && t.v === "struct" && toks[i + 1]?.v === "(")) return i + 1;
+    else if (depth === 0 && !(t.k === "op" && (t.v === "-" || t.v === "+" || t.v === ".")) && !(t.k === "name" && (t.v === "struct" || toks[i - 1]?.v === ".") && toks[i + 1]?.v === "(")) return i + 1;
   }
   return depth === 0 ? toks.length : -1;
 }

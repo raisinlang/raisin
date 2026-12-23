@@ -31,6 +31,9 @@ load(
     "add_made_from",
     "any_id",
     "any_of",
+    "CASE",
+    "case_items",
+    "case_type",
     "con",
     "con_args",
     "label_name",
@@ -120,6 +123,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "needed_fields": [],
         "reactive_program": False,
         "matching": program_info([], []),
+        "case_files": [],  # [(path, its case values and patterns)] (compiler/ext/case.ray)
         "forgotten": {},  # the inputs whose events are gone once used (ext/keep.ray)
         "probe": None,
         "read": read if type(read) != "NoneType" else _no_file,
@@ -183,7 +187,7 @@ def failure(a, b, msg = "", notes = None, hard = False):
     it comes from (at: [its place], or [] if not known). hard: not
     forgiven where a soft variable is on the way (unify)."""
     return {"a": a, "b": b, "msg": msg, "notes": [] if type(notes) == "NoneType" else notes, "hard": hard,
-            "field": "", "missing_in": "", "have": [], "at": []}
+            "field": "", "missing_in": "", "have": [], "at": [], "case": False}
 
 def _hard(h):
     """h, a failure's "hard", as a bool: is it not forgiven where a soft
@@ -207,7 +211,7 @@ def missing_field(a, b, name, missing_in, have, at):
     name, which the other has (from at, its place, if known); have: the
     fields it has."""
     return {"a": a, "b": b, "msg": "", "notes": [], "hard": False,
-            "field": name, "missing_in": missing_in, "have": have, "at": [] if type(at) == "NoneType" else [at]}
+            "field": name, "missing_in": missing_in, "have": have, "at": [] if type(at) == "NoneType" else [at], "case": False}
 
 def hint(name, candidates):
     """ (did you mean X?), or ""."""
@@ -232,6 +236,14 @@ def describe_failure(st, ctx, actual, expected, err, flowing, tail = ""):
     role = _role_of(ctx) or "type mismatch"
     notes = list(err["notes"])
     field = err["field"]
+    if err["case"]:
+        # a case that isn't among those the other type has (a match's)
+        msg = role + ": no case for ." + field + hint("." + field, ["." + n for n in err["have"]]) + ": " + ("expected " + e + ", got " + a if flowing else a + " vs " + e)
+        if err["at"] and not _same_place(err["at"][0], ctx):
+            at = err["at"][0]
+            notes.append(note_at(at, "." + field + " comes from here"))
+        other = _origin_note(ctx, err["b"] if err["missing_in"] == "b" else err["a"], "is all that it may be here", show(err["b"] if err["missing_in"] == "b" else err["a"], nm))
+        return msg, notes + other
     if field != "":
         # a struct lacks a field the other has
         lacking = "a" if err["missing_in"] == "a" else "b"
@@ -894,6 +906,8 @@ def _unify(st, a0, b0, ctx):
     if ak == "tcon" and bk == "tcon":
         an = a["name"]
         bn = b["name"]
+        if an == CASE and bn == CASE:
+            return _unify_cases(st, a, b, ctx, False)
         if an == bn and len(a["args"]) == len(b["args"]):
             for i in range(len(a["args"])):
                 err = unify(st, a["args"][i], b["args"][i], ctx)
@@ -937,6 +951,34 @@ def _unify(st, a0, b0, ctx):
     if ak == "tfn" and bk == "tfn":
         return unify_fn(st, a, b, a0, b0, ctx)
     return failure(a0, b0)
+
+def _unify_cases(st, a, b, ctx, flowing):
+    """Unify case types a and b (types.ray, case_type). flowing: an a is
+    used where a b is wanted, so if all the cases it can be are known, it
+    may be one of fewer than b's."""
+    x = con_args(a)[0]
+    y = con_args(b)[0]
+    if flowing:
+        items = case_items(a)
+        if len(_field_names(items)) == len(items):
+            level = max([0] + [it["level"] for it in case_items(b) if it["kind"] == "tvar"])
+            x = rec(row(items + [new_var(st, "row", level)]), x["at"])
+    return _case_failure(unify_rows(st, _row(x), _row(y), ctx, flowing), a, b)
+
+def _case_failure(err, a, b):
+    """err (or None), of the rows of case types a and b: about them."""
+    if type(err) != "NoneType" and err["field"] != "":
+        err["case"] = True
+        err["a"] = a
+        err["b"] = b
+    return err
+
+def _row(t):
+    """The row of record type t."""
+    r = resolve(t)
+    if r["kind"] != "trec":
+        fail("typecheck: the row of a " + r["kind"])
+    return r["row"]
 
 def _demand_data(st, d, t, ctx):
     """If d is an annotation's Data (stubs.ray), t, which flows into it or
@@ -1470,6 +1512,8 @@ def _flow(st, actual, expected, ctx):
         return None
     if a["kind"] == "trec" and e["kind"] == "trec":
         return unify_rows(st, a["row"], e["row"], ctx, True)
+    if a["kind"] == "tcon" and a["name"] == CASE and is_con(e, CASE):
+        return _unify_cases(st, a, e, ctx, True)
     pb = st["pb"]
     if e["kind"] == "trec" and type(pb) != "NoneType" and _is_msg(st, a):
         # a message is read like a struct of its fields
@@ -1923,6 +1967,8 @@ def _data(st, s, p, ctx):
             inner = [(t, "element " + str(i) + " of " + where) for i, t in enumerate(s["args"])]
         elif n in ["list", "set", "vtuple", REPEATED]:
             inner = [(s["args"][0], "an element of " + where)]
+        elif n == CASE:
+            inner = [(s["args"][0], where)]
         elif n in ["dict", MAP]:
             inner = [(s["args"][0], "a key of " + where), (s["args"][1], "a value in " + where)]
             if len(s["args"]) == 3 and is_con(resolve(s["args"][1]), "Any") and rdict_fields(s):
@@ -2441,7 +2487,7 @@ def _dispatch(st, s, p, ctx):
         # run time, and so gives None, if it can't be hashed)
         if name in ["list", "dict", "set", REPEATED, MAP]:
             _pred_error(st, p, ctx, show(s) + " is not hashable: it can't be a dict key or a set element")
-        elif name in ["tuple", "vtuple"]:
+        elif name in ["tuple", "vtuple", CASE]:
             for x in con_args(s):
                 add_pred(st, pred("hashable", x, [], pctx), ctx)
         elif name == "trec" or name == "trow":

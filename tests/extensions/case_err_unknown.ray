@@ -1,0 +1,7 @@
+# error: nothing in the program creates .emial (did you mean .email?)
+def email(s): return .email(s)
+def f(c):
+    match c:
+        case .emial(s): return s
+        case _: return ""
+print(f(email("x")))

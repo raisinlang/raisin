@@ -1,0 +1,12 @@
+# error: this case doesn't set sub.l, and another does
+t:
+    match s.c:
+        case .x:
+            sub:
+                k: 1
+        case .y(n):
+            sub:
+                k: n
+                l: k + 1
+s : struct(id = 0, c = .x)
+y : .y(3)

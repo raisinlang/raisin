@@ -1,0 +1,5 @@
+# error: `|` joins cases that hold nothing: give .b a case of its own
+def f(x):
+    match x:
+        case .a | .b(y): return 1
+print(f(.a))

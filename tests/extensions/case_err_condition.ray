@@ -1,0 +1,5 @@
+# error: a case has no condition: put an if in its block
+def f(x):
+    match x:
+        case .a(y) if y > 1: return 1
+print(f(.a(2)))

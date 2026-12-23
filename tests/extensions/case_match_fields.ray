@@ -1,0 +1,62 @@
+# match in the block of a relation, of a lone variable and of a component:
+# its cases hold fields. Case values on standard input.
+# option:changes
+
+def card(number): return .card(number)
+def transfer(bank, days): return .transfer(bank, days)
+
+def fees(how):
+    return:
+        base: 1
+        match how:
+            case .cash | .unknown:
+                fee: 0
+            case .card(_):
+                fee: 2
+            case .transfer(_, days):
+                fee: days
+
+surcharge : 5
+payment_in : struct(id = 0, how = .unknown, amount = 0)
+last: fees(payment_in.how)
+
+a payment:
+    id payment_in: payment_in.id
+    how: payment_in.how
+    match payment_in.how:
+        case .cash:
+            text: "cash"
+            due: payment_in.amount
+        case .card(n):
+            text: "card ending in " + n[-2:]
+            due: payment_in.amount + max([len(n) for n in [n, ""]]) + surcharge
+        case .transfer(bank, days):
+            match bank:
+                case .inland:
+                    text: "transfer"
+                case .abroad(country):
+                    text: "transfer from " + country
+            due: payment_in.amount - days
+        case _:
+            text: "?"
+            due: 0
+
+cash : .cash
+inland : .inland
+def abroad(country): return .abroad(country)
+
+# read without a match: a test for one case
+cash_dues : [p.due for p in payment if p.how == .cash]
+
+# a nested block in each case is a nested block of the relation's
+a parcel:
+    id payment_id: payment.id
+    match payment.how:
+        case .card(number):
+            label:
+                size: len(number)
+                lines: [number]
+        case _:
+            label:
+                size: 0
+                lines: []

@@ -1,0 +1,22 @@
+%order_request = []
+%order_request_error = []
+%order = []
+%order_error = []
+%no_error = []
+%no = .no
+%cash_error = []
+%cash = .cash
+%cheque_error = []
+%cheque = .cheque
+%order_request + struct(id = 1, paid = .no)
+%order + struct(id = 1, order_request_id = 1, paid = .no, text = "open")
+%order_request + struct(id = 2, paid = .card("12, 34"))
+%order + struct(id = 2, order_request_id = 2, paid = .card("12, 34"), text = "paid by card 12, 34")
+%order_request + struct(id = 3, paid = .cash)
+%order + struct(id = 3, order_request_id = 3, paid = .cash, text = "paid")
+%order_request + struct(id = 1, paid = .cheque)
+%order + struct(id = 1, order_request_id = 1, paid = .cheque, text = "paid")
+%order_request + struct(id = 4, paid = .card("(5"))
+%order + struct(id = 4, order_request_id = 4, paid = .card("(5"), text = "paid by card (5")
+%order_request + struct(id = 2, paid = .no)
+%order + struct(id = 2, order_request_id = 2, paid = .no, text = "open")

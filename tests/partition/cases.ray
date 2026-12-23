@@ -1,0 +1,20 @@
+# tests/partition.sh: case values on the lines that the router sends to the
+# partitions.
+
+def card(number): return .card(number)
+
+an order:
+    id id: order_request.id
+    id order_request_id: order_request.id
+    paid: order_request.paid
+    match order_request.paid:
+        case .no:
+            text: "open"
+        case .cash | .cheque:
+            text: "paid"
+        case .card(number):
+            text: "paid by card " + number
+
+no : .no
+cash : .cash
+cheque : .cheque

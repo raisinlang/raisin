@@ -1,0 +1,5 @@
+# error: in a struct block a case holds fields, one `field: value` per line
+t:
+    match s.c:
+        case .x: a: 1
+s : struct(id = 0, c = .x)

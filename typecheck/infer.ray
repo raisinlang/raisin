@@ -31,6 +31,7 @@
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
 load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "shares", "sure_events")
+load("../compiler/ext/case.ray", "case_uses", "check_cases")
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_reads")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
@@ -65,6 +66,9 @@ load(
     "GENERIC",
     "T_ANY",
     "any_of",
+    "CASE",
+    "case_items",
+    "case_type",
     "con",
     "con_args",
     "con_name",
@@ -117,6 +121,7 @@ load(
     "pattern",
     "pred",
     "report",
+    "describe_failure",
     "unify",
     "unify_report",
     "warn",
@@ -143,7 +148,8 @@ def var_binding(t, pos):
     an annotation, or it is asked whether it is None), tested (only the
     latter), scheme (a lambda's type, generalized), used (read before its
     lambda is assigned), lambda (the position of the lambda it is bound
-    to), const_fact (what is known of its value, a constant's)."""
+    to), case (it is a constant, a case value created where it is assigned),
+    const_fact (what is known of its value, a constant's)."""
     b = binding("var", pos)
     b["type"] = t
     b["declared"] = False
@@ -151,6 +157,7 @@ def var_binding(t, pos):
     b["scheme"] = False
     b["used"] = False
     b["lambda"] = None
+    b["case"] = False
     b["const_fact"] = None
     return b
 
@@ -254,6 +261,8 @@ def check_module(st, path, from_ctx = None):
     src = st["read"](path)
     st["sources"][path] = src
     written = parse_file(src, path)
+    uses = []
+    case_uses(written, uses, st["repl"] and type(from_ctx) == "NoneType")  # (its case values: checked below, all modules' together)
     for at, msg in check_stmts(written, src):
         # operands that need parentheses (PRECEDENCE.md): of the source as
         # written, before components are expanded (an argument substituted
@@ -329,6 +338,12 @@ def check_module(st, path, from_ctx = None):
     _register_kinds(st, path, stmts)
     infer_block(st, fc, _forward_order(stmts))
     finish_scope(st, scope)
+    # (the modules it loads have been checked now: they come first, as in
+    # the compiler, compiler/ext/case.ray)
+    st["case_files"].append((path, uses))
+    if type(from_ctx) == "NoneType":
+        for where, at, problem, note, others in check_cases(st["case_files"], st["repl"])[0]:
+            report(st, {"file": where, "pos": at, "role": ""}, problem, [note_at({"file": o[0], "pos": o[1]}, note) for o in others])
     if type(st["pb"]) != "NoneType":
         _grpc_outputs(st, fc, scope)
     if type(st["forms"]) != "NoneType":
@@ -413,6 +428,8 @@ def collect_bound(stmts, bound, order, top = True):
                     info["none"] = True
                 if top and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["rhs"]["kind"] == "lambda":
                     info["lambda"] = s
+                if s["op"] == "=" and s["lhs"]["kind"] == "name" and s["rhs"]["kind"] == "call" and "case" in s["rhs"]:
+                    info["case"] = True
         elif k == "for":
             names = []
             _targets(s["target"], names)
@@ -716,6 +733,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if type(lam) != "NoneType" and (type(d) == "NoneType" or scheme):
             vb["lambda"] = lam["pos"]
             vb["scheme"] = scheme
+        vb["case"] = info["case"] and info["binds"] == 1 and not info["defs"] and type(info["load"]) == "NoneType" and type(info["reactive"]) == "NoneType"
         _declare(scope, name, vb)
         if type(info["reactive"]) != "NoneType":
             _reactive_data(st, fc, t, pos, name)
@@ -1459,6 +1477,11 @@ def _binding_type(st, fc, e, b, name, pos):
             return instantiate(st, b["type"], fc["scope"]["level"])
         if type(b["lambda"]) != "NoneType":
             b["used"] = True  # (before its lambda is assigned: not generalized)
+        r = resolve(b["type"])
+        if b["case"] and is_con(r, CASE):
+            # `draft = .draft`, the only binding of draft: it is that case
+            # and no other, so each use may be of another set of cases
+            return _open_case(st, fc, [it for it in case_items(r) if it["kind"] == "tf"], r["at"])
         return b["type"]
     if k == "fn":
         if st["contagious"] and not e.get("callee", False):
@@ -1486,6 +1509,28 @@ def _special(fc, name):
 def _strip_opt(t):
     r = resolve(t)
     return r["args"][0] if is_con(r, "opt") else None
+
+def _open_case(st, fc, fields, at):
+    return case_type(fields + [new_var(st, "row", fc["scope"]["level"])], at)
+
+def _opened(st, fc, t):
+    """t, the type of a value just read or made: if it is one of a known set
+    of cases, one of those and perhaps others, as it may be where values
+    of different types meet (a value that is one of a few cases is one of
+    more)."""
+    r = resolve(t)
+    c = resolve(r["args"][0]) if is_con(r, "opt") else r
+    if not is_con(c, CASE):
+        return t
+    items = case_items(c)
+    fields = [it for it in items if it["kind"] == "tf"]
+    if len(fields) < len(items):
+        return t
+    o = _open_case(st, fc, fields, c["at"])
+    return con("opt", [o], r["at"]) if is_con(r, "opt") else o
+
+def _join(st, fc, a, b, ctx):
+    return join(st, _opened(st, fc, a), _opened(st, fc, b), ctx)
 
 def maybe_none(st, t):
     """With contagious None: if a value of type t may be None, t without
@@ -3206,7 +3251,7 @@ def infer_want(st, fc, e, want):
             first = True
             for key, val in e["entries"]:
                 k1 = infer_expr(st, fc, key)
-                kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
+                kt = k1 if first else _join(st, fc, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
                 first = False
                 infer_want(st, fc, val, w)
             return con("dict", [kt, w], _ctx(fc, e["pos"], "a dict"))
@@ -3906,7 +3951,7 @@ def infer_expr(st, fc, e):
         first = True
         for x in e["elems"]:
             xt = infer_expr(st, fc, x)
-            t = xt if first else join(st, t, xt, _ctx(fc, x["pos"], "list elements have different types"))
+            t = xt if first else _join(st, fc, t, xt, _ctx(fc, x["pos"], "list elements have different types"))
             first = False
         if _widened(st, fc, pos):
             t = mk_opt(t)  # (an element stored in it may be None: _widen_elements)
@@ -3960,8 +4005,8 @@ def infer_expr(st, fc, e):
         for key, val in e["entries"]:
             k1 = infer_expr(st, fc, key)
             v1 = infer_expr(st, fc, val)
-            kt = k1 if first else join(st, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
-            vt = v1 if first else join(st, vt, v1, _ctx(fc, val["pos"], "dict values have different types"))
+            kt = k1 if first else _join(st, fc, kt, k1, _ctx(fc, key["pos"], "dict keys have different types"))
+            vt = v1 if first else _join(st, fc, vt, v1, _ctx(fc, val["pos"], "dict values have different types"))
             first = False
         if _widened(st, fc, pos):
             vt = mk_opt(vt)  # (a value stored in it may be None: _widen_elements)
@@ -3993,13 +4038,13 @@ def infer_expr(st, fc, e):
         _enter(fc, saved, no)
         b = infer_expr(st, fc, e["else_"])
         _set_flow(fc, saved)
-        return join(st, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
+        return _join(st, fc, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
     if k == "call":
         if is_from(e):
             for arg in e["args"]:
                 infer_expr(st, fc, arg["value"])
             return con("bool", [], _ctx(fc, pos, "from"))
-        return infer_call(st, fc, e)
+        return _opened(st, fc, infer_call(st, fc, e))
     if k == "index":
         _unfired_read(st, fc, e["x"])
         ct = infer_expr(st, fc, e["x"])
@@ -4395,7 +4440,7 @@ def _infer_binop(st, fc, e):
         if _same_shape(a, b):
             # (structs or tuples whose fields may differ in being optional:
             # `f(x) ?? struct(v = 0)` with f giving a struct[v: T | None])
-            return join(st, a, b, _ctx(fc, e["y"]["pos"], "the operands of ?? have different types"))
+            return _join(st, fc, a, b, _ctx(fc, e["y"]["pos"], "the operands of ?? have different types"))
         return _quiet_join(st, fc, a, b, "or")
     if op == "is" or op == "is not":
         # x is None, x is not None: a test, a bool even when x is None;
@@ -4451,6 +4496,9 @@ def _infer_binop(st, fc, e):
         maybe = type(sa) != "NoneType" or type(sb) != "NoneType"
         a = sa if type(sa) != "NoneType" else a
         b = sb if type(sb) != "NoneType" else b
+    if op in ("==", "!=") and ("case" in e["x"] or "case" in e["y"]) and not is_con(resolve(a), "Any") and not is_con(resolve(b), "Any"):
+        # x == .draft: a test, as a pattern's: x may be .draft
+        unify_report(st, a, b, _ctx(fc, pos, "operands of " + op))
     t = _infer_binop_on(st, fc, e, a, b)
     if st["contagious"] and (op == "//" or (op == "%" and e["x"]["kind"] != "string" and (_numeric_left(a) or e["y"]["kind"] in ["int", "float"]))):
         _check_divisor(st, fc, e["y"], b, op)
@@ -4895,6 +4943,8 @@ def infer_call(st, fc, e):
     if f["kind"] == "name" and f["id"] == PROBE and len(e["args"]) == 1:
         st["probe"] = infer_expr(st, fc, e["args"][0]["value"])
         return T_ANY
+    if f["kind"] == "name" and f["id"].startswith("%prelude._case_"):
+        return _sp_case(st, fc, e, f["id"][len("%prelude._case_"):])
     if f["kind"] == "name" and f["id"] in SPECIAL and _special(fc, f["id"]):
         sc = _special_call(st, fc, e, f["id"])
         if type(sc) != "NoneType":
@@ -4924,7 +4974,7 @@ def infer_call(st, fc, e):
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
-                return join(st, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
+                return _join(st, fc, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
             if is_rdict(h):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
@@ -4933,7 +4983,7 @@ def infer_call(st, fc, e):
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
-                return join(st, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
+                return _join(st, fc, et, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of .get() and the entry have different types"))
         if name in ["get", "pop"] and npos == 2 and len(e["args"]) == 2:
             h = head(st, rt)
             if h["kind"] == "tvar" and not h["rigid"] and name == "get":
@@ -4953,7 +5003,7 @@ def infer_call(st, fc, e):
                     # (what the values are, not the dict's way to them, a soft
                     # variable that the default mustn't make Any)
                     vt = resolve(vt)
-                return join(st, vt, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of ." + name + "() and the dict's values have different types"))
+                return _join(st, fc, vt, dt, _ctx(fc, e["args"][1]["value"]["pos"], "the default of ." + name + "() and the dict's values have different types"))
         if name == "setdefault" and npos == 1 and len(e["args"]) == 1:
             h = head(st, rt)
             if is_con(h, "dict"):
@@ -5687,6 +5737,85 @@ def _sp_struct(st, fc, e):
             items.append(field(lit(a["name"]), t, _ctx(fc, a["pos"], "field '" + a["name"] + "' of the struct")))
     return rec(row(items), _ctx(fc, e["pos"], "a struct made here"))
 
+def _sp_case(st, fc, e, op):
+    """Case values and match (EXTENSIONS.md), as the parser writes them
+    (compiler/parser.ray): _case_new, _case_is, _case_get, _case_fail.
+
+    A value created is one of an open row of cases, its own and perhaps
+    others; a pattern says that the value matched may be that case; and
+    where a match ends without `case _:` (_case_fail), the value is one of
+    its cases and no other: the row is closed, so that a value which may
+    be another is an error, here or where it comes from."""
+    args = [a["value"] for a in e["args"]]
+    level = fc["scope"]["level"]
+    if op == "new":
+        name = _case_text(args[0])
+        ctx = _ctx(fc, e["pos"], "." + name + " is created here")
+        return case_type([_case_field(name, [infer_expr(st, fc, x) for x in args[1:]], ctx), new_var(st, "row", level)], ctx)
+    t = infer_expr(st, fc, args[0])
+    if op == "is" and not e.get("again", False):
+        t = _not_none(st, fc, t, args[0]["pos"], "the value matched")
+    else:
+        s = maybe_none(st, t)
+        t = s if type(s) != "NoneType" else t
+    r = resolve(t)
+    if is_con(r, "Any"):
+        return T_ANY if op == "get" else con("bool")
+    ctx = _ctx(fc, e["pos"], "match")
+    if op == "fail":
+        items = []
+        for x in args[1:]:
+            held = _case_held(r, _case_text(x))
+            items.append(_case_field(_case_text(x), [_fresh(st, fc) for _ in held], _ctx(fc, x["pos"], "a case of the match")))
+        was = show(t)
+        err = unify(st, t, case_type(items, ctx), ctx)
+        if type(err) != "NoneType" and err["case"] and err["missing_in"] == "b":
+            at = err["at"]
+            report(st, ctx, "this match has no case for ." + err["field"] + ": the value may be " + was + " (`case _:` is for the rest)",
+                   [note_at(at[0], "." + err["field"] + " comes from here")] if at else [])
+        elif type(err) != "NoneType" and not err["case"]:  # (a case that the value never is has been reported: "is")
+            msg, notes = describe_failure(st, ctx, t, case_type(items, ctx), err, False)
+            report(st, ctx, msg, notes)
+        return _fresh(st, fc)
+    name = _case_text(args[1])
+    n = _case_int(args[2])
+    ctx = _ctx(fc, e["pos"], "case ." + name)
+    if op == "is":
+        held = [_fresh(st, fc) for _ in range(n)]
+        want = case_type([_case_field(name, held, ctx), new_var(st, "row", level)], dict(ctx, role = "a match's cases"))
+        was = show(t)
+        err = unify(st, t, want, ctx)
+        if type(err) != "NoneType" and err["case"]:
+            report(st, ctx, "the value matched is never ." + name + ": it is " + was, [])
+        elif type(err) != "NoneType":
+            msg, notes = describe_failure(st, ctx, t, want, err, False)
+            report(st, ctx, msg, notes)
+        return con("bool", [], ctx)
+    held = _case_held(r, name)
+    return held[n] if n < len(held) else T_ANY  # (else: _case_is has reported it)
+
+def _case_text(x):
+    """The case's name that x, an argument the parser made, is."""
+    return _str(_str_literal(x))
+
+def _case_int(x):
+    """The number that x, an argument the parser made, is."""
+    n = x["val"] if x["kind"] == "int" else None
+    if type(n) == "int":
+        return n
+    fail("typecheck: not a number: " + repr(x))
+
+def _case_field(name, held, ctx):
+    return field(lit(name), con("tuple", held, ctx), ctx)
+
+def _case_held(t, name):
+    """The types of the values that case name of type t holds."""
+    if is_con(t, CASE):
+        for it in case_items(t):
+            if it["kind"] == "tf" and label_name(it["label"]) == name:
+                return con_args(resolve(it["type"]))
+    return []
+
 def _sp_getattr(st, fc, e):
     args = e["args"]
     if len(args) < 2 or len(args) > 3 or len([a for a in args if type(a["name"]) != "NoneType" or a["star"] != ""]) > 0:
@@ -5704,7 +5833,7 @@ def _sp_getattr(st, fc, e):
         h = resolve(xt)
         if rn["kind"] == "tvar" and type(rn["lit"]) != "NoneType" and h["kind"] == "trec":
             for it in [x for x in _fields(h) if _same(x[0], rn["lit"])]:
-                return join(st, it[1], dt, _ctx(fc, args[2]["value"]["pos"], "the default of getattr() and the field have different types"))
+                return _join(st, fc, it[1], dt, _ctx(fc, args[2]["value"]["pos"], "the default of getattr() and the field have different types"))
             return dt
         return any_of([con(ATTRS, [xt]), dt], at = _ctx(fc, e["pos"], "result of getattr()"))  # (any field or method of x's, or the default)
     if rn["kind"] == "tvar" and type(rn["lit"]) != "NoneType":
@@ -5760,7 +5889,7 @@ def _sp_minmax(st, fc, e):
     else:
         t = infer_expr(st, fc, pos_args[0]["value"])
         for a in pos_args[1:]:
-            t = join(st, t, infer_expr(st, fc, a["value"]), _ctx(fc, a["value"]["pos"], "arguments of " + name + "() have different types"))
+            t = _join(st, fc, t, infer_expr(st, fc, a["value"]), _ctx(fc, a["value"]["pos"], "arguments of " + name + "() have different types"))
     lift = False
     unknown = []
     if st["contagious"]:
@@ -5888,7 +6017,7 @@ def _sp_dict(st, fc, e):
         if type(a["name"]) != "NoneType":
             unify_report(st, kt, con("str"), _ctx(fc, a["value"]["pos"], "the keys of dict(name = ...) are strings"))
             v1 = infer_expr(st, fc, a["value"])
-            vt = v1 if first else join(st, vt, v1, _ctx(fc, a["value"]["pos"], "dict values have different types"))
+            vt = v1 if first else _join(st, fc, vt, v1, _ctx(fc, a["value"]["pos"], "dict values have different types"))
             first = False
     t = con("dict", [kt, vt], _ctx(fc, e["pos"], "result of dict()"))
     return mk_opt(t) if none_pair else t
@@ -6605,7 +6734,28 @@ def _literal_kind(e):
         return "str"
     if e["kind"] == "name" and e["id"] in ("True", "False"):
         return "bool"
+    if e["kind"] == "call" and "case" in e and len(e["args"]) == 1:  # (one that holds nothing)
+        return "case"
     return None
+
+def _form_cases(st, t, f, want, fat, role, file, posn):
+    """Form field f of t, for a value that is a case (want its type, its
+    default written at posn): the text it sends is a case's name, one that
+    want can be, as far as its options tell."""
+    kind = [k for g, k, _ in t["fields"] if g == f][0]
+    if kind != "str":
+        report(st, fat, role + ": expected the name of a case, got " + kind, [{"file": file, "pos": posn, "msg": "a case is expected because of this (its value in the definition)"}])
+        return
+    made = check_cases(st["case_files"], st["repl"])[1]
+    for o in t["checks"][f]["options"] or []:
+        if o == "":
+            continue
+        if o not in made:
+            report(st, fat, role + ": the program creates no case ." + o, [])
+        elif made[o] > 0:
+            report(st, fat, role + ": case ." + o + " holds " + str(made[o]) + " value" + ("" if made[o] == 1 else "s") + ", which a form can't send", [])
+        else:
+            flow_report(st, case_type([_case_field(o, [], fat)], fat), want, fat)
 
 def _form_outputs(st, scope, stmts, fc_file):
     """After inference: what forms post to a source that the program
@@ -6629,7 +6779,10 @@ def _form_outputs(st, scope, stmts, fc_file):
             if name in t["at"] and h["kind"] != "trec":
                 fat = _form_at(t, name)
                 fat["role"] = "what form field " + name + " sends to " + name
-                flow_report(st, con([k for f, k, _ in t["fields"] if f == name][0], [], fat), b["type"], fat)
+                if _is(_literal_kind(value), "case"):
+                    _form_cases(st, t, name, b["type"], fat, fat["role"], fc_file, value["pos"])
+                else:
+                    flow_report(st, con([k for f, k, _ in t["fields"] if f == name][0], [], fat), b["type"], fat)
             continue
         if h["kind"] != "trec":
             continue
@@ -6650,6 +6803,8 @@ def _form_outputs(st, scope, stmts, fc_file):
             lk = _literal_kind(values[f])
             if type(lk) == "NoneType":
                 flow_report(st, con(kind, [], fat), have[f], fat)
+            elif lk == "case":
+                _form_cases(st, t, f, have[f], fat, role, fc_file, values[f]["pos"])
             elif kind != lk and not (kind == "int" and lk == "float"):
                 # (bin/raisinserve converts the text to the type of the
                 # block's literal: an int is a float, but not the other way)

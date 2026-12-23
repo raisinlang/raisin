@@ -1,0 +1,141 @@
+# ext/case.ray — case values: each case is created in one place
+# (EXTENSIONS.md, "Case values and match").
+#
+#   def email(s): return .email(s)      # the only `.email(...)` in the program
+#
+#   match contact:
+#       case .email(s): ...             # patterns, and `x == .draft`, only test
+#
+# The parser writes a case value as a call with "case": {name, n, use}
+# (compiler/parser.ray), n the number of values it holds; so too each
+# pattern and each operand of == or !=, whose use is "pattern". Here all of
+# them, in all of the program's modules, are checked against each other, as
+# the source has them: before components, field templates and reactive
+# definitions are expanded, which may copy one. In the type checker too
+# (typecheck/infer.ray).
+
+load("../spell.ray", "nearest")
+
+def case_uses(stmts, out, repl = False):
+    """Append to out each case value and pattern in a module's statements:
+    (its position, {name, n, use}), once for each position (a match copies
+    what it matches). repl: they are a REPL session, where what an
+    expression typed (`_ = ...`) or the value given to a lone reactive
+    variable creates is no place of its own, nor is a definition that a
+    later one replaces: their use is "typed"."""
+    found = []
+    last = {}  # (repl) name -> the last statement that defines it
+    if repl:
+        for i, s in enumerate(stmts):
+            last[_defines(s)] = i
+    for i, s in enumerate(stmts):
+        name = _defines(s)
+        n = len(found)
+        _uses(s, found)
+        if repl and (name in ("", "_") or last[name] != i or (s["kind"] == "reactive" and not s.get("relation", False))):
+            for j in range(n, len(found)):
+                at, c = found[j]
+                found[j] = (at, {"name": c["name"], "n": c["n"], "use": "typed" if c["use"] == "new" else c["use"]})
+    seen = {}
+    for at, c in found:
+        if (at, c["name"]) not in seen:
+            seen[(at, c["name"])] = c
+    for at, name in sorted(seen):
+        out.append((at, seen[(at, name)]))
+
+def _defines(s):
+    """The name that top-level statement s defines, or ""."""
+    if s["kind"] == "def" or s["kind"] == "reactive":
+        return _str(s["name"])
+    if s["kind"] == "assign" and s["lhs"]["kind"] == "name":
+        return _str(s["lhs"]["id"])
+    return ""
+
+def _uses(x, found):
+    """Append to found each case value and pattern in x, a part of the
+    syntax tree: (its position, {name, n, use})."""
+    if type(x) == "list" or type(x) == "tuple":
+        for y in x:
+            _uses(y, found)
+    elif type(x) == "dict":
+        c = x.get("case")
+        if type(c) == "dict":
+            line, col = x["pos"]
+            found.append(((_int(line), _int(col)), {"name": _str(c["name"]), "n": _int(c["n"]), "use": _str(c["use"])}))
+        for y in x.values():
+            _uses(y, found)
+
+def _str(x):
+    """x, a text that the parser gave (an entry of a node): a str."""
+    if type(x) == "string":
+        return x
+    fail("cases: not a text: " + repr(x))
+
+def _int(x):
+    if type(x) == "int":
+        return x
+    fail("cases: not a number: " + repr(x))
+
+def check_cases(files, repl = False):
+    """What is wrong with the case values of a program's modules (files:
+    [(path, case_uses)], those that others load first): [(path, position,
+    message, note, [the (path, position) it is about, if any])]; and the cases it
+    creates, {name: how many values it holds}. repl: a case that nothing
+    creates yet may be typed later."""
+    made = {}  # name -> (path, position, n)
+    errors = []
+    for path, uses in files:
+        for at, c in uses:
+            if c["use"] != "new":
+                continue
+            name = c["name"]
+            if name in made:
+                first = made[name]
+                values = ["x", "y", "z"][:c["n"]] if c["n"] <= 3 else ["x" + str(i + 1) for i in range(c["n"])]
+                holds = "(" + ", ".join(values) + ")" if values else ""
+                errors.append((path, at, "." + name + " is already created at " + _place(first),
+                               "create it in one def and call that: def " + name + "(" + ", ".join(values) + "): return ." + name + holds, [(first[0], first[1])]))
+            else:
+                made[name] = (path, at, c["n"])
+    for path, uses in files:
+        for at, c in uses:
+            if c["use"] == "typed" and c["name"] not in made:
+                made[c["name"]] = (path, at, c["n"])
+    for path, uses in files:
+        for at, c in uses:
+            if c["use"] == "new":
+                continue
+            name = c["name"]
+            if name not in made:
+                if repl:
+                    continue
+                errors.append((path, at, "nothing in the program creates ." + name + _hint(name, sorted(made)), "", []))
+            elif made[name][2] != c["n"]:
+                n = made[name][2]
+                errors.append((path, at, "." + name + " holds " + (str(n) if n else "no") + " value" + ("" if n == 1 else "s") + ", not " + str(c["n"]),
+                               "it is created at " + _place(made[name]), [(made[name][0], made[name][1])]))
+    return errors, {name: made[name][2] for name in made}
+
+def _place(x):
+    """file:line:col of x, whose first parts are a file and a position."""
+    return x[0] + ":" + str(x[1][0]) + ":" + str(x[1][1])
+
+def _hint(name, names):
+    n = nearest(name, names)
+    return " (did you mean ." + n + "?)" if n else ""
+
+def transform(cg, mc):
+    files = []
+    for mod in mc["order"]:
+        uses = []
+        case_uses(mod["stmts"], uses, mc["repl"] and mod["id"] == 0)
+        if uses and mc["starlarkcompat"]:
+            fail(mod["path"] + ":" + str(uses[0][0][0]) + ":" + str(uses[0][0][1]) + ": case values (." + uses[0][1]["name"] + ") aren't Starlark's: not with --starlarkcompat")
+        if uses:
+            files.append((mod["path"], uses))
+    errors, cases = check_cases(files, mc["repl"])
+    if errors:
+        path, at, msg, note, _ = errors[0]
+        fail(path + ":" + str(at[0]) + ":" + str(at[1]) + ": " + msg + ("; " + note if note else ""))
+    mc["ext"]["cases"] = cases
+    mc["ext"]["uses_cases"] = len(files) > 0

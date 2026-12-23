@@ -1,0 +1,53 @@
+Starlark REPL on the raisin compiler. Each input recompiles and replays the
+session (Starlark is deterministic, so the state is exactly reproduced).
+
+  .history        show inputs so far
+  .type expr      name or expression
+  .types          all types so far
+  .check on|off   types on each line (defs: of functions)
+  .snapshot       keep the state, not the updates, and show it
+  .reset          start over
+  .quit           exit (or end of input)
+  x: 5            new value for reactive x (or a struct block)
+
+Blocks, open brackets and triple-quoted strings continue on "..." lines,
+which start indented as the block is (backspace to dedent); end a block with
+an empty line. Pasting from a REPL session (lines with the ">>> " prompt)
+enters the lines typed there, not what was printed. A failing input is not
+kept.
+d
+s3
+s4
+Starlark REPL on the raisin compiler. Each input recompiles and replays the
+session (Starlark is deterministic, so the state is exactly reproduced).
+
+  .history        show inputs so far
+  .type expr      name or expression
+  .types          all types so far
+  .check on|off   types on each line (defs: of functions)
+  .snapshot       keep the state, not the updates, and show it
+  .reset          start over
+  .quit           exit (or end of input)
+  x: 5            new value for reactive x (or a struct block)
+
+Blocks, open brackets and triple-quoted strings continue on "..." lines,
+which start indented as the block is (backspace to dedent); end a block with
+an empty line. Pasting from a REPL session (lines with the ">>> " prompt)
+enters the lines typed there, not what was printed. A failing input is not
+kept.
+<input 5>:1:6: error: argument 'c' of show(): no case for .lost: expected .draft | .sent(_), got .lost
+      | show(.lost)
+      |      ^
+<input 1>:3:14: note: .draft | .sent(_) is all that it may be here (a match's cases)
+      |         case .draft: return "d"
+      |              ^
+<input 7>:1:22: error: .sent is already created at <input 6>:1:21
+      | def again(n): return .sent(n)
+      |                      ^
+<input 6>:1:21: note: create it in one def and call that: def sent(x): return .sent(x)
+      | def sent(n): return .sent(n)
+      |                     ^
+s6
+note = struct(id = 1, post_in = 1, text = "sent 7")
+[struct(id = 1, post_in = 1, text = "sent 7")]
+<input 14>:1:34: the program creates no case .senf

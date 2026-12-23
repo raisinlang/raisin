@@ -1,0 +1,8 @@
+# error: a field that a match sets has no triggers of its own (on)
+t:
+    match s.c:
+        case .x:
+            a on s: 1
+        case _:
+            a: 1
+s : struct(id = 0, c = .x)

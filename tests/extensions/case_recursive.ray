@@ -1,0 +1,22 @@
+# A type of cases that holds itself: a list and an expression.
+# option:recursion
+
+nil = .nil
+def cons(x, rest): return .cons(x, rest)
+def total(l):
+    match l:
+        case .nil: return 0
+        case .cons(x, rest): return x + total(rest)
+
+print(total(cons(1, cons(2, cons(3, nil)))))
+
+def num(n): return .num(n)
+def add(a, b): return .add(a, b)
+def neg(e): return .neg(e)
+def value(e):
+    match e:
+        case .num(n): return n
+        case .add(a, b): return value(a) + value(b)
+        case .neg(e): return -value(e)
+
+print(value(add(num(5), neg(add(num(1), num(1))))), add(num(5), neg(num(1))))

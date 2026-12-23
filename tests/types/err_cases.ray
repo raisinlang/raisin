@@ -1,0 +1,24 @@
+# What the checker says of cases: one that a match lacks, one that a value
+# never is, None, and what a case holds.
+def email(s): return .email(s)
+def phone(n): return .phone(n)
+def show(c):
+    match c:
+        case .email(s): return s + "!"
+        case .phone(n): return "phone"
+def pick(n): return .fax if n == 0 else email("a")
+print(show(pick(1)))
+print(show(email(3)))
+print(show(email("x") if len("a") == 2 else None))
+def only(c):
+    match c:
+        case .email(s): return s
+        case .phone(n): return n
+        case .sms: return ""
+sms = .sms
+print(only("text"), only(phone("1")))
+def declared(c):
+    match c:
+        case .phone(n): return n
+        case .fax: return ""
+print(declared(.never), .telex == email("a"))

@@ -99,6 +99,15 @@ def _literal(n):
                 return []
             d[a["name"]] = x[0]
         return [d]
+    if k == "call" and "case" in n:
+        # (a case value: the only struct among literals)
+        values = []
+        for a in n["args"][1:]:
+            x = _literal(a["value"])
+            if not x:
+                return []
+            values.append(x[0])
+        return [struct(case = n["case"]["name"], values = tuple(values))]
     return []
 
 def _is_struct(n):
@@ -291,7 +300,8 @@ def program(src, path):
 
 def parse_value(text):
     """[value] if text is a literal (as repr writes one; a struct(...) is a
-    dict), else []."""
+    dict, a case .name(x, ...) is struct(case = "name", values = (x, ...))),
+    else []."""
     stmts = parse_file(text + "\n", "<value>")
     if len(stmts) != 1 or stmts[0]["kind"] != "expr":
         return []

@@ -190,6 +190,13 @@ if node host/repl.mjs out/stage2.wasm --globalreassign < tests/repl/redefine.in 
 else
   echo "repl redefine: MISMATCH"; fail=1
 fi
+# Case values (EXTENSIONS.md, "Case values and match"), and defs redefined.
+if node host/repl.mjs out/stage2.wasm --globalredefine < tests/repl/cases.in > out/repl_cases.out 2>&1 &&
+   diff -u tests/repl/cases.out out/repl_cases.out; then
+  echo "repl cases: ok"
+else
+  echo "repl cases: MISMATCH"; fail=1
+fi
 # The same session as the browser REPL (web/) runs it: files in memory, and
 # no live programs (each update of reactive variables replays the session).
 if node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/session.in > out/repl_browser.out 2>&1 &&
