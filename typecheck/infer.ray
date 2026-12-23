@@ -38,7 +38,7 @@ load("envs.ray", env = "node")
 load("bindings.ray", binding = "node")
 load("implicits.ray", implicit = "node")
 load("names.ray", bound_name = "node")
-load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
+load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.ray", "check_stmts")
@@ -1490,15 +1490,15 @@ def _none_free(st, fc, e):
     return e["id"], con(t["name"], [args[i] if type(args[i]) != "NoneType" else t["args"][i] for i in range(len(args))], t["at"])
 
 def cond_narrow(st, fc, e):
-    """What test e tells, when it holds and when it doesn't: each a dict of
-    narrow (names -> types, of optional variables: _cond_narrow) and, with
-    contagious None, facts (keys -> facts, of numbers: _test_facts). What
+    """What test e tells, when it holds and when it doesn't: each a tuple
+    (narrow (names -> types, of optional variables: _cond_narrow), facts
+    (with contagious None, keys -> facts, of numbers: _test_facts)). What
     is told goes into a context with _enter."""
     yes, no = _cond_narrow(st, fc, e)
     fy, fn_ = {}, {}
     if st["contagious"]:
         fy, fn_ = _test_facts(st, fc, e)
-    return {"narrow": yes, "facts": fy}, {"narrow": no, "facts": fn_}
+    return (yes, fy), (no, fn_)
 
 def _merge(a, b):
     """Narrowings a and b, both holding (b's types over a's), as a new dict."""
@@ -1511,37 +1511,39 @@ def _meet_facts(a, b):
     dict."""
     out = dict(a)
     for k, v in b.items():
-        out[k] = meet(out[k], v) if k in out else v
+        out[k] = meet_facts(out[k], v) if k in out else v
     return out
 
 # What tests and assignments have told so far, in a context: its narrow
 # (names -> types: a variable, or an entry of one, narrowed), facts ("#"
 # keys -> facts: facts.ray) and aliases ("@" + a variable assigned type(x)
 # -> x's name: _type_aliases; "%" + one assigned x["kind"] -> x's path:
-# _kind_aliases). A flow is the three dicts, to set back (_set_flow), copy
-# (_copy_flow) or join with another branch's (_join_flow).
+# _kind_aliases). A flow is the three dicts, a tuple (narrow, facts,
+# aliases), to set back (_set_flow), copy (_copy_flow) or join with another
+# branch's (_join_flow); what a test tells (cond_narrow) is (narrow,
+# facts). (Tuples, not dicts: each place has a type of its own.)
 
 def _flow(fc):
     """fc's narrow, facts and aliases: the dicts themselves."""
-    return {"narrow": fc["narrow"], "facts": fc["facts"], "aliases": fc["aliases"]}
+    return (fc["narrow"], fc["facts"], fc["aliases"])
 
 def _set_flow(fc, f):
-    fc["narrow"] = f["narrow"]
-    fc["facts"] = f["facts"]
-    fc["aliases"] = f["aliases"]
+    fc["narrow"] = f[0]
+    fc["facts"] = f[1]
+    fc["aliases"] = f[2]
 
 def _copy_flow(fc, f):
     """fc's narrow, facts and aliases: copies of flow f's."""
-    fc["narrow"] = dict(f["narrow"])
-    fc["facts"] = dict(f["facts"])
-    fc["aliases"] = dict(f["aliases"])
+    fc["narrow"] = dict(f[0])
+    fc["facts"] = dict(f[1])
+    fc["aliases"] = dict(f[2])
 
 def _enter(fc, f, told):
     """fc's flow: flow f and what a test told (one side of cond_narrow),
     both holding, as new dicts."""
-    fc["narrow"] = _merge(f["narrow"], told["narrow"])
-    fc["facts"] = _meet_facts(f["facts"], told["facts"])
-    fc["aliases"] = dict(f["aliases"])
+    fc["narrow"] = _merge(f[0], told[0])
+    fc["facts"] = _meet_facts(f[1], told[1])
+    fc["aliases"] = dict(f[2])
 
 def _test_facts(st, fc, e):
     """What test e tells about numbers (facts.ray): (keys -> facts when it
@@ -1820,7 +1822,7 @@ def _kind_narrow(st, fc, e):
         if type(t) != "NoneType":
             r = resolve(t)
             fid = _param_family(st, fc, subject, r, names)
-            if type(fid) != "NoneType":
+            if type(fid) != "NoneType" and r["kind"] == "tvar":  # (_param_family's)
                 # a parameter whose kind is tested, in a module that doesn't
                 # make the family's nodes: a node of the one family
                 unify(st, r, fam_type(fid, new_var(st, "type", r["level"])), _ctx(fc, e["pos"], "a test of a node's kind"))
@@ -2107,18 +2109,18 @@ def _join_flow(a, b):
     """What holds after two branches, of flows a and b at their ends: what
     holds at the end of both (a fact joined with the other's)."""
     narrow = {}
-    for n, t in a["narrow"].items():
-        u = b["narrow"].get(n)
+    for n, t in a[0].items():
+        u = b[0].get(n)
         if type(u) != "NoneType" and (not (is_fam(resolve(t)) or is_fam(resolve(u))) or _same_kinds(t, u)):
             narrow[n] = t
     facts = {}
-    for n, f in a["facts"].items():
-        if n in b["facts"]:
-            j = fact_join(f, b["facts"][n])
+    for n, f in a[1].items():
+        if n in b[1]:
+            j = fact_join(f, b[1][n])
             if type(j) != "NoneType":
                 facts[n] = j
-    aliases = {n: v for n, v in a["aliases"].items() if n in b["aliases"] and b["aliases"][n] == v}
-    return {"narrow": narrow, "facts": facts, "aliases": aliases}
+    aliases = {n: v for n, v in a[2].items() if n in b[2] and b[2][n] == v}
+    return (narrow, facts, aliases)
 
 def _same_kinds(a, b):
     """Are a and b nodes of the same kinds (as a variable narrowed to each
@@ -2696,7 +2698,9 @@ def _record_entry(fc, e):
             if lit["kind"] == "list":
                 n = len(lit["elems"])
                 return i["kind"] == "int" and i["val"] < n and i["val"] >= -n
-            return len([1 for key, _ in lit["entries"] if key["kind"] == i["kind"] and key["val"] == i["val"]]) > 0
+            if lit["kind"] == "dict":
+                return len([1 for key, _ in lit["entries"] if key["kind"] == i["kind"] and (key["kind"] == "string" or key["kind"] == "int") and key["val"] == i["val"]]) > 0
+            return False  # (_records keeps only list and dict literals)
         scope = scope["parent"]
     return False
 
@@ -3143,7 +3147,7 @@ def assign_target(st, fc, target, t, what, value = None):
         # in main.ray), and taken as not None until then.
         b = fc["scope"]["vars"].get(target["id"]) if k == "name" else None
         bt = resolve(b["type"]) if type(b) != "NoneType" and b["kind"] == "var" else None
-        if type(bt) != "NoneType" and type(b) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
+        if type(b) != "NoneType" and b["kind"] == "var" and type(bt) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
             st["widen"][_widen_key(fc, b["pos"])] = True
             t = m_t
     if k == "name":
@@ -3571,7 +3575,7 @@ def _infer_reactive(st, fc, s):
             key = "id"
             idf = field(lit(key), con("int", [], _ctx(fc, s["pos"], "the id that a struct block gets")), _ctx(fc, s["pos"], "the id that a struct block gets"))
             t = rec(row([idf, h["row"]]), h["at"])
-    if type(b) == "NoneType" or (b["kind"] != "var" and b["kind"] != "relation") or fc["scope"]["superseded"].get(s["pos"], False):
+    if type(b) == "NoneType" or not (b["kind"] == "var" or b["kind"] == "relation") or fc["scope"]["superseded"].get(s["pos"], False):
         return
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
@@ -3962,7 +3966,8 @@ def _family_node(st, fc, e, fid, items, ctx):
     kt = _fresh(st, fc)
     i = 0
     for key, val in e["entries"]:
-        if key["kind"] == "string" and key["val"] == "kind":
+        kname = key["val"] if key["kind"] == "string" else ""  # (each is: infer_expr's dict literals)
+        if kname == "kind":
             b = _find(fc["scope"], val["id"]) if val["kind"] == "name" else None  # (a parameter: _family_of)
             if type(b) != "NoneType":
                 kt = b["type"]
@@ -3973,7 +3978,7 @@ def _family_node(st, fc, e, fid, items, ctx):
                 # (an entry the maker leaves None: of the type the nodes'
                 # writes of it give, or None)
                 t = mk_opt(new_var(st, "type", 0))  # (level 0: the family's, as its entries are)
-            dict_field(st, sh, key["val"], 0, ctx, t)
+            dict_field(st, sh, kname, 0, ctx, t)
             i += 1
     return fam_type(fid, kt, ctx)
 
@@ -4555,7 +4560,7 @@ def _infer_lambda(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
     lfc = dict(fc)
     lfc["scope"] = inner
-    _set_flow(lfc, {"narrow": {}, "facts": {}, "aliases": {}})
+    _set_flow(lfc, ({}, {}, {}))
     # what makes a call of the lambda fail (and give None): its own
     # (_fails), not the enclosing def's
     lam = binding("anon", e["pos"])
@@ -6045,6 +6050,12 @@ def _pb_assign(st, fc, m, target, t, value):
 # as answers and calls; with a descriptor set they are typed from the
 # messages (proto.ray's grpc_struct).
 
+def _grpc_fields(pool, msg):
+    """The fields of message msg's struct type (proto.ray's grpc_struct:
+    Any, with none, for a message the schema doesn't have)."""
+    t = grpc_struct(pool, msg)
+    return flatten(t["row"]) if t["kind"] == "trec" else []
+
 def _grpc_inputs(st, fc, scope):
     """The relations a program is given: their members' types."""
     pool = st["pb"]
@@ -6058,12 +6069,12 @@ def _grpc_inputs(st, fc, scope):
         level = scope["level"]
         ids = [field(lit("id"), con("int"), at)]
         if suffix == "_request":
-            t = rec(row(ids + flatten(grpc_struct(pool, msg)["row"])), at)
+            t = rec(row(ids + _grpc_fields(pool, msg)), at)
         else:
             # (then the call's own fields, which it gives back)
             call = [field(lit(m["name"] + "_call_id"), con("int"), at)]
             if suffix == "_reply":
-                body = [it for it in flatten(grpc_struct(pool, msg)["row"]) if label_name(it["label"]) != "id"]
+                body = [it for it in _grpc_fields(pool, msg) if it["kind"] == "tf" and label_name(it["label"]) != "id"]
             else:
                 body = [field(lit("code"), con("str"), at), field(lit("message"), con("str"), at)]
             t = rec(row(ids + call + body + [new_var(st, "row", level)]), at)
@@ -6157,14 +6168,16 @@ def _grpc_outputs(st, fc, scope):
             call = {label_name(it["label"]): it["type"] for it in flatten(h["row"]) if it["kind"] == "tf"}
             for back in (r[0]["name"] + "_reply", r[0]["name"] + "_failure"):
                 x = scope["vars"].get(back)
-                if type(x) == "NoneType":
-                    continue
+                if type(x) == "NoneType" or not (x["kind"] == "relation" or x["kind"] == "var"):
+                    continue  # (a def's type is no struct)
                 xh = head(st, x["type"])
                 if xh["kind"] != "trec":
                     continue
                 given = pool["msgs"][r[0]["output"]]["by_name"] if back.endswith("_reply") else {"code": 1, "message": 1}
                 for it in flatten(xh["row"]):
-                    n = label_name(it["label"]) if it["kind"] == "tf" else None
+                    if it["kind"] != "tf":
+                        continue
+                    n = label_name(it["label"])
                     if type(n) == "NoneType" or n in given or n == "id" or n == r[0]["name"] + "_call_id":
                         continue
                     if n in call:
@@ -6265,7 +6278,7 @@ def _literal_kind(e):
         return k
     if k == "string":
         return "str"
-    if k == "name" and e["id"] in ("True", "False"):
+    if e["kind"] == "name" and e["id"] in ("True", "False"):
         return "bool"
     return None
 
