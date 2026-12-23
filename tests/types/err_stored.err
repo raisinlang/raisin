@@ -1,0 +1,70 @@
+tests/types/err_stored.ray:70:9: error: reactive variable 'a' may depend on something that isn't an input: 'hooks' may hold a function that reads the clock or a file
+   70 | a : str(hooks[0]())
+      |         ^
+tests/types/err_stored.ray:16:15: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   16 | _a = register(time.now)
+      |               ^
+tests/types/err_stored.ray:71:9: error: reactive variable 'b' may mutate a collection that existed before it was computed: 'changers' holds a function that mutates what it is given or keeps
+   71 | b : str(changers[0](n))
+      |         ^
+tests/types/err_stored.ray:22:18: note: record(), which mutates what it is given or keeps, is used as a value here
+   22 | _b = add_changer(record)
+      |                  ^
+tests/types/err_stored.ray:9:8: note: log.append() mutates global variable 'log'
+    9 |     log.append(x)
+      |        ^
+tests/types/err_stored.ray:72:9: error: reactive variable 'c' may depend on something that isn't an input: 'by_name' may hold a function that reads the clock or a file
+   72 | c : str(by_name["a"]())
+      |         ^
+tests/types/err_stored.ray:32:18: note: a lambda, which reads the clock or a file, is used as a value here
+   32 | _c = keep_reader(lambda: read_file("a.txt"))
+      |                  ^
+tests/types/err_stored.ray:32:26: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   32 | _c = keep_reader(lambda: read_file("a.txt"))
+      |                          ^
+tests/types/err_stored.ray:73:9: error: reactive variable 'd' may depend on something that isn't an input: 'own' may hold a function that reads the clock or a file
+   73 | d : str(own[0]())
+      |         ^
+tests/types/err_stored.ray:38:6: note: setup() is called here
+   38 | _d = setup()
+      |      ^
+tests/types/err_stored.ray:36:16: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   36 |     own.append(time.now)
+      |                ^
+tests/types/err_stored.ray:74:9: error: reactive variable 'e' may depend on something that isn't an input: 'printed' may hold a function that reads the clock or a file
+   74 | e : str(printed[0]())
+      |         ^
+tests/types/err_stored.ray:45:18: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   45 | print(local_name(time.now))
+      |                  ^
+tests/types/err_stored.ray:75:9: error: reactive variable 'f' may depend on something that isn't an input: 'first' may hold a function that reads the clock or a file
+   75 | f : str(first[0]())
+      |         ^
+tests/types/err_stored.ray:49:20: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   49 | _e = second.append(time.now)
+      |                    ^
+tests/types/err_stored.ray:76:9: error: reactive variable 'g' may depend on something that isn't an input: 'outer' may hold a function that reads the clock or a file
+   76 | g : str(outer[0][0]())
+      |         ^
+tests/types/err_stored.ray:56:17: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   56 | _f = put(inner, time.now)
+      |                 ^
+tests/types/err_stored.ray:77:9: error: reactive variable 'h' may depend on something that isn't an input: 'table' may hold a function that reads the clock or a file
+   77 | h : str(table[0][0]())
+      |         ^
+tests/types/err_stored.ray:61:18: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   61 | _h = late.append(time.now)
+      |                  ^
+tests/types/err_stored.ray:78:9: error: reactive variable 'i' may mutate a collection that existed before it was computed: 'add' holds a function that mutates what it is given or keeps
+   78 | i : str(add(n))
+      |         ^
+tests/types/err_stored.ray:63:10: note: log.append, which mutates what it is a method of, is used as a value here
+   63 | add = log.append                  # a mutating method
+      |          ^
+tests/types/err_stored.ray:79:5: error: reactive variable 'j' may mutate a collection that existed before it was computed: by_default() is called here
+   79 | j : by_default(n)
+      |     ^
+tests/types/err_stored.ray:65:26: note: log.append, which mutates what it is a method of, is used as a value here
+   65 | def by_default(x, g = log.append):
+      |                          ^
+10 type errors in tests/types/err_stored.ray

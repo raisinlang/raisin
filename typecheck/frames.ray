@@ -34,6 +34,7 @@ def new_frame(fid, sort, name, body, expr, outer, anc, params, pnames, ret, path
     fr["escape"] = None  # (a witness of a mutating function value let out)
     fr["reads"] = None  # (a witness of its reading the clock or a file)
     fr["reads_escape"] = None  # (... of a function value that does, let out)
+    fr["changed"] = {}  # global name -> True: whose collections it may change
     fr["captured"] = {}  # source -> witness: enclosing frames' objects it mutates
     fr["path"] = path
     return fr
