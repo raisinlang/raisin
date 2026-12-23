@@ -457,8 +457,9 @@ a reactive program. The compiler enforces these rules:
   would silently go stale.
 - A reactive variable is read only after its definition. Its own
   definition may also read it (see [Self-reference](#self-reference)), and
-  a definition with triggers may read a later variable (see
-  [Forward references](#forward-references)). So there are no cycles,
+  a definition with triggers, or a relation, may read the value that any
+  variable had before the update, a later one's too (see
+  [`previous(x)`](#previousx)). So there are no cycles,
   and source order is a valid order of computation.
 
 A definition's value may be the whole of `*expr` (a
@@ -737,12 +738,42 @@ reactive variables defined before `x`, and not `x` itself.
   (in its own definition, as the identity).
 - `x` can't be assigned from standard input.
 
-#### Forward references
+#### `previous(x)`
 
-In a definition with triggers, a read of a reactive variable that is
-defined later in the program (and is not a trigger) gives that variable's
-value from before the update. It is not a dependency. This closes
-feedback loops without creating cycles.
+    send on key: key.text if previous(idle) ?? True else None
+    idle on send, done: done is not None
+
+`previous(x)` is the value that reactive variable `x` had before the
+update. (If the update doesn't change `x`, that is its value now.) `x`
+may be defined anywhere, also further down: this closes feedback loops
+without creating cycles, as `previous(x)` is not a dependency. A plain read
+of a variable that is defined further down is an error.
+
+- It takes the name of a reactive variable: `previous(x).f`, not
+  `previous(x.f)`. Its type is `x`'s.
+- It may be read in a definition with triggers (its condition included)
+  and in a relation's `on` and block. These are never computed on
+  startup, so there always is a value from before. Any definition may
+  read `previous` of its own variable, which is a
+  [self-reference](#self-reference).
+- Of a trigger, it is the trigger's value before, whether or not it fired.
+- Of a relation, it is the current member as it was, or None if there was
+  none. Iterated over (`for m in previous(x)`, `len(previous(x))`), it is
+  the list of members as it was.
+- In a struct block, the block's own variable `x` is the block so far, and
+  `previous(x)` the whole block as it was. So fields may read each other's
+  values from before.
+- In relation `x`'s block, `previous(y)` is the member of `y` that
+  [matches](#matching) this one, as it was, and None if there was none.
+  `previous(x)` is this member as it was: `previous(x) is None` for a new
+  one.
+- In `x`'s `on`, `previous(y)` is `y`'s value before the update. It is not
+  an event.
+
+A def whose body is one `return` of an expression with `previous` may be
+called with the names of reactive variables, where `previous` may be
+read: `def rose(x): return x > previous(x)`. A program that binds the name
+`previous` itself has its own instead.
 
 #### Conditions
 

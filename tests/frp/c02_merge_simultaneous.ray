@@ -10,10 +10,10 @@
 # event that fired in the update is present (one that didn't reads as
 # None), so both are kept, combined as Sodium's function would (here
 # into a list). The deselect reads the selection as it was before the
-# click: `selected` is defined below, a forward reference.
+# click: `selected` is defined below: `previous(selected)`.
 click : ""                    # what was clicked ("" for empty space)
 
-deselect on click: selected if selected else None   # (selected: below, before this click)
+deselect on click: previous(selected) if previous(selected) else None
 select on click: click if click else None
 changes on deselect, select: [c for c in [("deselect", deselect ?? ""), ("select", select ?? "")] if c[1]]
 shown1 : ("changes:", changes ?? [])

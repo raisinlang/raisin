@@ -928,8 +928,21 @@ tests/extensions/once_err_field.ray: tests/extensions/once_err_field.ray:2:6: on
 tests/extensions/once_err_lone.ray: 1 type error
 tests/extensions/once_err_nested.ray: 1 type error
 tests/extensions/once_err_plain.ray: 1 type error
+tests/extensions/once_err_previous.ray: 1 type error
 tests/extensions/once_err_twice.ray: 1 type error
 tests/extensions/once_err_unknown.ray: 1 type error
+tests/extensions/previous.ray: ok
+tests/extensions/previous_err_arg.ray: 1 type error
+tests/extensions/previous_err_bound.ray: 1 type error
+tests/extensions/previous_err_function.ray: 1 type error
+tests/extensions/previous_err_global.ray: 1 type error
+tests/extensions/previous_err_later.ray: ok
+tests/extensions/previous_err_later_relation.ray: ok
+tests/extensions/previous_err_only.ray: ok
+tests/extensions/previous_err_plain.ray: 1 type error
+tests/extensions/previous_err_toplevel.ray: 1 type error
+tests/extensions/previous_own.ray: ok
+tests/extensions/previous_relation.ray: ok
 tests/extensions/reactive_basic.ray: ok
 tests/extensions/reactive_component.ray: ok
 tests/extensions/reactive_component_err_call.ray: 2 type errors
@@ -1198,6 +1211,7 @@ tests/types/err_once.ray: 2 type errors
 tests/types/err_percent_kinds.ray: 1 type error
 tests/types/err_precedence.ray: 28 type errors
 tests/types/err_precedence_component.ray: 1 type error
+tests/types/err_previous.ray: 3 type errors
 tests/types/err_proto.ray: 28 type errors
 tests/types/err_reactive_any.ray: 2 type errors
 tests/types/err_reactive_data.ray: 11 type errors
@@ -1248,6 +1262,7 @@ tests/types/once.ray: ok
 tests/types/optional.ray: ok
 tests/types/passed_on.ray: ok
 tests/types/precedence.ray: ok
+tests/types/previous.ray: ok
 tests/types/proto.ray: ok
 tests/types/proto_contagious.ray: ok
 tests/types/reactive.ray: ok

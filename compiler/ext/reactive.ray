@@ -45,7 +45,8 @@
 #     the REPL (host/repl.mjs) replays a session's updates this way, each
 #     right after the input it followed.
 # A reactive variable may only be read after its definition (or in it, as
-# its previous value: see "self-reference" below), so source
+# its previous value: see "self-reference" below; `previous(x)`, x's value
+# before the update, may be read before it, and is no dependency), so source
 # order is a topological order of the dependencies, and an update is one
 # pass over %nodes.
 
@@ -54,9 +55,9 @@ load("../../lib/runtime.ray", "S")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
-load("matching.ray", "check_froms", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "on_info", "program_info", "relation_of", "shares")
+load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "on_info", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
-load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "resolve_fields", "start_of", "target_names")
+load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "resolve_fields", "start_of", "target_names")
 
 V = EQREF
 U8A = ref("U8")
@@ -223,6 +224,8 @@ def _expr(cx, e, bound, fn):
                 what = "lambda" if fn == "lambda" else "function " + fn
                 _err(cx["mod"], e["pos"], what + " refers to reactive variable " + n + " (pass it as an argument instead)")
             cx["uses"].append(e)
+        elif previous_of(n) != "":
+            cx["uses"].append(e)  # (`previous(x)`: ext/matching.ray's expand_previous)
     elif k == "list" or k == "tuple":
         for x in e["elems"]:
             _expr(cx, x, bound, fn)
@@ -348,7 +351,7 @@ def _place(cx, posn):
     """The arguments that say where posn is: file, line, column."""
     return [_str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}]
 
-def _top_uses(cx, defined, e, self = None, listed = False, reader = None, triggers = None, forward = None, so_far = False, shared = {}):
+def _top_uses(cx, defined, e, self = None, listed = False, reader = None, triggers = None, so_far = False, shared = {}):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
     relation, its current member; listed (a top-level expression of the REPL), %reactive["x[]"], the
@@ -363,9 +366,8 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     matches the member being computed. A relation iterated over (the
     parser marks it "iter": `for m in x`, `len(x)`) is its list of members,
     in a definition too (in its own, the list as it was before the update:
-    not a dependency). forward:
-    whether a variable defined later may be read (as it was before the
-    update); by default, if there are triggers. so_far: e is a lone
+    not a dependency). `previous(x)` is x's value before the update
+    (_previous), and no dependency either. so_far: e is a lone
     struct block, whose reads of itself are the block so far
     (_r_lone_self: its fields computed already in this computation, the
     others as they were; see _so_far)."""
@@ -373,10 +375,12 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     _expr(cx, e, {}, "")
     deps = []
     has_self = False
-    fwd = type(triggers) != "NoneType" if type(forward) == "NoneType" else forward == True
     for u in cx["uses"]:
         n = _text(u["id"])
         posn = _pos(u)
+        if previous_of(n) != "":
+            has_self = _previous(cx, u, self, reader, shared) or has_self
+            continue
         if _flag(u, "iter") and cx["relations"].get(n, False) and not listed and (_is(self, n) or defined.get(n, False)):
             if not _is(self, n) and n not in deps:
                 deps.append(n)
@@ -394,16 +398,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
                 u.update(_prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn))
             continue
         if not defined.get(n, False):
-            if not fwd:
-                _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
-                                          " (only a definition with triggers, `x on t: ...`, may read one defined later: its value before the update)")
-            # a forward reference, in `x on t: ...`: n's value from before
-            # the update (as Sodium's snapshot of a CellLoop); not a
-            # dependency, so it can't make a cycle
-            of = n + "[]" if _flag(u, "iter") and cx["relations"].get(n, False) else n  # (iterated over: the members)
-            u.clear()
-            u.update(_prelude_call("_r_prev", [_name(VALUES, posn), _name(STATE, posn), _str(of, posn)], posn))
-            continue
+            _early(cx, u, n, type(triggers) != "NoneType" or type(reader) != "NoneType")
         if n not in deps:
             deps.append(n)
         u.clear()
@@ -420,6 +415,39 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
         u.update(read)
     return deps, has_self
+
+def _early(cx, u, n, may):
+    """Fail on u, a read of reactive variable n before its definition; may:
+    could it be `previous(n)` instead (check_previous)?"""
+    _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
+                              (": it has no new value yet (write previous(" + n + ") for its value before the update, or move its definition up)" if may else
+                               " (a definition with triggers, `x on t: ...`, or a relation may read its value before the update, previous(" + n + "))"))
+
+def _previous(cx, u, self, reader, shared):
+    """Rewrite u, `previous(x)` in the definition of self (reader: self, if
+    it is a relation), as a call of the runtime. x may be defined later;
+    it is not a dependency, so it can't make a cycle (as Sodium's snapshot
+    of a CellLoop). Of a relation: its current member (iterated over, its
+    members); in relation reader's block, the member that matches the one
+    being computed, if they share an id field (shared), and that member
+    itself, if x is reader. In x's own definition, the first time, the
+    identity (as a self-reference is). Returns whether x is self."""
+    n = previous_of(_text(u["id"]))
+    posn = _pos(u)
+    listed = _flag(u, "iter") and cx["relations"].get(n, False)
+    own = _is(self, n) and not listed
+    if own and cx["relations"].get(n, False):
+        new = _prelude_call("_r_was", [_name(STATE, posn)], posn)
+    elif own:
+        new = _prelude_call("_r_self", [_name(VALUES, posn), _str(n, posn)], posn)
+    elif n in shared and not listed:
+        new = _prelude_call("_r_matching", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), _str(reader, posn),
+                                            _name("True" if shared[n] == "maybe" else "False", posn)] + _place(cx, posn) + [_name("True", posn)], posn)
+    else:
+        new = _prelude_call("_r_prev", [_name(VALUES, posn), _name(STATE, posn), _str(n + "[]" if listed else n, posn)] + _place(cx, posn), posn)
+    u.clear()
+    u.update(new)
+    return own
 
 # ---------------------------------------------------------------- self-reference
 #
@@ -893,7 +921,7 @@ def transform(cg, mc):
         for n in given:
             dotted[n] = True
         for u in uses:
-            n = _text(u["id"])
+            n = plain_name(_text(u["id"]))
             r = reactive.get(n)
             if type(r) != "NoneType" and mc["repl"] and r["pos"] > s["pos"] and not r.get("relation", False) and dotted.get(n, False) and not called.get(n, False):
                 # In a REPL session, `request : value` typed after a
@@ -924,7 +952,7 @@ def transform(cg, mc):
             uses = []
             for part in _top_parts(s):
                 free_names(part, {}, uses)
-            uses = [u for u in uses if _text(u["id"]) == TRANSACTION] + [tr for tr in _triggers(s) if _text(tr["id"]) == TRANSACTION]
+            uses = [u for u in uses if plain_name(_text(u["id"])) == TRANSACTION] + [tr for tr in _triggers(s) if _text(tr["id"]) == TRANSACTION]
             if uses:
                 txn = uses[0]["pos"]
                 reactive[TRANSACTION] = _implicit(TRANSACTION, False, txn)
@@ -944,6 +972,12 @@ def transform(cg, mc):
         reactive[ename] = _implicit(ename, True, r["pos"])
         relations[ename] = True
         info["implicit"][ename] = True
+    for s in stmts:
+        if s["kind"] == "reactive":
+            errors = []
+            check_previous(info, s, errors)
+            if errors:
+                _err(main, errors[0][0], errors[0][1])
     # what dir() at top level lists besides the module's globals (ext/dir.ray):
     # each name is bound once its entry in %reactive is there
     main["reactive_names"] = sorted(reactive)
@@ -1416,8 +1450,13 @@ def _on_uses(cx, defined, e, name, oi):
     for u in cx["uses"]:
         n = _text(u["id"])
         posn = _pos(u)
+        if previous_of(n) == name and not _flag(u, "iter"):
+            n = name  # (the member it is asked of, not updated yet)
+        elif previous_of(n) != "":
+            _previous(cx, u, None, None, {})
+            continue
         if n != name and not defined.get(n, False):
-            _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition")
+            _early(cx, u, n, True)
         if _flag(u, "iter") and cx["relations"].get(n, False):
             new = _value_ref(n + "[]", posn)
         elif n == name:
@@ -1463,7 +1502,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     uses = []
     free_names(value, {}, uses)
     for u in uses:
-        n = _text(u["id"])
+        n = plain_name(_text(u["id"]))
         if n != name and n in cx["reactive"] and n not in shared:
             how = shares(info, s, n)
             if how != "no":
@@ -1487,7 +1526,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             continue
         fu = []
         free_names(a["value"], {}, fu)
-        if [u for u in fu if _text(u["id"]) in shared]:
+        if [u for u in fu if plain_name(_text(u["id"])) in shared]:
             extra[an] = [f for f in idf if f in of]
     _froms(cx, s, name)
     _field_order(main, value, name, extra)
@@ -1656,7 +1695,7 @@ def _field_order(main, block, self, extra = {}):
     for a in block["args"]:
         if type(a["name"]) != "NoneType" and type(_on_of(a)) != "NoneType":
             f = _text(a["name"])
-            # (its forward references: those fields come after it)
+            # (what it reads as it was: those fields come after it)
             later = names[names.index(f) + 1:]
             for g in [g for g in reads[f] if g in later]:
                 reads[f].remove(g)
@@ -1930,6 +1969,8 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("guarded", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("earlier", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("was", posn), _none(posn)),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("asked", posn), _none(posn)),
@@ -2460,7 +2501,8 @@ def _r_transact(values, nodes, state, assigns, depth):
     written once they have run (if they can't be, the update stands:
     _r_unwritten)."""
     saved = dict(values)
-    state["before"] = saved  # (forward references read it: _r_prev)
+    state["before"] = saved  # (previous(x) reads it: _r_prev, _r_matching)
+    state["earlier"] = {"index": {}}  # (its relations' indexes, as state["index"])
     state["abort"] = []
     state["effect_nones"] = []
     state["reported"] = {}
@@ -3203,14 +3245,19 @@ def _r_write_file(state, path, data):
 # keeps x's value (or the field's); x isn't computed on startup, and
 # reads as None until it is (but as the identity in its own definition)
 
-def _r_prev(values, state, name):
-    """A forward reference's value: name's value from before this update
-    (in an update; otherwise, its current one)."""
+def _r_prev(values, state, name, file, line, col):
+    """previous(name): name's value from before this update (name "x[]":
+    relation x's members)."""
     before = state["before"]
     v = before[name] if name in before else values[name]
-    if _is_unset(v) and _n_on():
-        return _n_tag(None, "relation", name, "", 0)  # (a relation with no member)
+    if _is_unset(v):
+        return _n_tag(None, "relation", name, file, line, col)  # (a relation with no member)
     return v
+
+def _r_was(state):
+    """previous(x) in relation x's own block: the member being computed, as
+    it was before this update; the identity if it is being made."""
+    return state["was"] if state["was"] != None else _identity
 
 def _r_on_def(state, name, triggers):
     state["on"][name] = triggers
@@ -3898,6 +3945,7 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     state["making"] = prev == None
     state["tid"] = mid
     state["wself"] = _r_member_of(name, mid, cur) if prev != None else _identity
+    state["was"] = prev
     for f, fn, deps, sdeps in fields:
         again = prev == None or sdeps == None or (not deps and not sdeps)
         if not again:
@@ -3916,6 +3964,7 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     state["over"] = {}
     state["hit"] = {}
     state["making"] = False
+    state["was"] = None
     state["wself"] = None
     state["tid"] = None
     if "del" in cur:
@@ -4110,15 +4159,17 @@ def _r_fresh(state, prev, f, deps):
             return True
     return False
 
-def _r_matching(values, state, name, reader, maybe, file, line, col):
+def _r_matching(values, state, name, reader, maybe, file, line, col, was = False):
     """Variable name, read in the block of relation reader, with which it
     shares an id field (maybe: if its value says so): what came in the
     update for the member being computed, else the member of name (or its
     value, for a lone one) that belongs to it: the last one with a field
     that equals one of its id fields of the same name, as seen from
     outside (name's own key is its field name_id). A None that says so if
-    there is none."""
-    if name in state["over"]:
+    there is none. was: previous(name), all as it was before the update."""
+    if was:
+        values = state["before"]
+    elif name in state["over"]:
         return state["over"][name]
     rel = name in state["relations"]
     v = values[name]
@@ -4130,7 +4181,9 @@ def _r_matching(values, state, name, reader, maybe, file, line, col):
     best = None
     at = 0
     if type(m) == "struct" or state["tid"] != None:
-        ix = _r_ix(values, state, name) if rel else None
+        # (the members' index then: the one now, if they haven't changed)
+        now = not was or not (state["touched"].get(name) or state["removed"].get(name))
+        ix = _r_ix(values, state if now else state["earlier"], name) if rel else None
         for f in _r_idfields(state, reader):
             want = state["tid"] if f == "id" else getattr(m, f, None) if type(m) == "struct" else None
             if want == None or _n_none(want) or _is_id(want) or _r_unfired_none(want):

@@ -14,8 +14,8 @@
 # while an element is held, so it has no "am I dragging?" check (see
 # c07_drag_invalid_states). The document shown is a lift of the drag and
 # the Shift state, so 10.3 needs nothing: a change of shift recomputes it.
-# On mouse-up, the document takes what was shown just before (a forward
-# reference to shown), axis lock included.
+# On mouse-up, the document takes what was shown just before (`previous(shown)`),
+# axis lock included.
 mouse:
     kind: "move"              # "down", "move", "up"
     x: 0
@@ -38,7 +38,7 @@ def translate(doc, id, dx, dy, lock):
 
 # the document: on a release, what was shown (shown, dr: below, as they
 # were before the release)
-released on mouse: shown if mouse.kind == "up" and (dr ?? NO_DRAG).elem else None
+released on mouse: previous(shown) if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).elem else None
 doc : released ?? DOC
 
 # the element that a press is on ("" for none, or no press)

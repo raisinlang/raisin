@@ -1,0 +1,49 @@
+%order_error = []
+%order = struct(id = 1, of = 0, qty = 0)
+%fill_error = []
+%fill = struct(id = 1, n = 0, pos_id = 0)
+%buy_error = []
+%buy = None
+%pos = []
+%pos_error = []
+%line = []
+%line_error = []
+%kept = []
+%kept_error = []
+%limit_error = []
+%limit = 3
+%order = struct(id = 2, of = 1, qty = 10)
+%buy = struct(pos_id = 1, qty = 10)
+%pos + struct(change = 10, filled = 0, id = 1, known = 0, last = 0, left = 10, moved = 10, new = True, pos_id = 1, qty = 10)
+%line + struct(id = 1, pos_id = 1, qty = 10)
+%kept + struct(held = 0, id = 1, of = 1)
+%limit = 2
+%order = struct(id = 3, of = 2, qty = 5)
+%buy = struct(pos_id = 2, qty = 5)
+%pos + struct(change = 5, filled = 0, id = 2, known = 1, last = 0, left = 5, moved = 5, new = True, pos_id = 2, qty = 5)
+%line + struct(id = 2, pos_id = 2, qty = 5)
+%kept + struct(held = 1, id = 2, of = 2)
+%limit = 1
+%fill = struct(id = 2, n = 4, pos_id = 1)
+%pos + struct(change = 10, filled = 4, id = 1, known = 2, last = 0, left = 6, moved = -4, new = False, pos_id = 1, qty = 10)
+%order = struct(id = 4, of = 1, qty = 12)
+%buy = struct(pos_id = 1, qty = 12)
+%pos + struct(change = 2, filled = 4, id = 1, known = 2, last = 0, left = 8, moved = 2, new = False, pos_id = 1, qty = 12)
+%line + struct(id = 1, pos_id = 1, qty = 12)
+%limit = 2
+%fill = struct(id = 3, n = 5, pos_id = 2)
+%pos + struct(change = 5, filled = 5, id = 2, known = 2, last = 0, left = 0, moved = -5, new = False, pos_id = 2, qty = 5)
+%order = struct(id = 5, of = 3, qty = 1)
+%buy = struct(pos_id = 3, qty = 1)
+%pos + struct(change = 1, filled = 0, id = 3, known = 2, last = 0, left = 1, moved = 1, new = True, pos_id = 3, qty = 1)
+%line + struct(id = 3, pos_id = 3, qty = 1)
+%limit = 0
+%order = struct(id = 6, of = 1, qty = 1)
+%buy = struct(pos_id = 1, qty = 1)
+%pos + struct(change = -11, filled = 4, id = 1, known = 3, last = 0, left = -3, moved = -11, new = False, pos_id = 1, qty = 1)
+%line + struct(id = 1, pos_id = 1, qty = 1)
+%limit = 2
+%order = struct(id = 7, of = 1, qty = 2)
+%buy = struct(pos_id = 1, qty = 2)
+%pos + struct(change = 1, filled = 4, id = 1, known = 3, last = 1, left = -2, moved = 1, new = False, pos_id = 1, qty = 2)
+%line + struct(id = 1, pos_id = 1, qty = 2)

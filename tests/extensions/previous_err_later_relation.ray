@@ -1,0 +1,5 @@
+# error: reactive variable late used before its definition: it has no new value yet (write previous(late)
+n: 1
+a x:
+    v: n + late
+late: n * 2

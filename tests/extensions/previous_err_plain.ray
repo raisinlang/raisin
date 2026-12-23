@@ -1,0 +1,3 @@
+# error: previous(n) can only be read in a definition with triggers (d on t: ...) or a relation
+n: 1
+d: n - previous(n)
