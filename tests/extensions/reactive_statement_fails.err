@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/extensions/reactive_statement_fails.ray:63:15: in <toplevel>
+  tests/extensions/reactive_statement_fails.ray:13:10: in price
+  tests/extensions/reactive_statement_fails.ray:10:13: in check
+Error in fail: fail: too big

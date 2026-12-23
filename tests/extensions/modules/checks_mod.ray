@@ -1,0 +1,3 @@
+def at_most(n, limit):
+    if n > limit:
+        fail("%d is over %d" % (n, limit))

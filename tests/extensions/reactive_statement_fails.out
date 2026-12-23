@@ -1,0 +1,31 @@
+checked 5
+checked 5
+None
+%request = []
+%request_error = []
+%qty_error = []
+%qty = 5
+%why_error = []
+%why = []
+%deep_error = []
+%deep = 5
+%ways_error = []
+%ways = [5, 5, 5, 5, 5, 6]
+%order = []
+%order_error = []
+None
+%qty = 500
+%why = ["(\"error\", \"fail: too big\", \"tests/extensions/reactive_statement_fails.ray\")"]
+%deep = -1
+%ways = [-1, -1, -1, -1, -1, 501]
+checked 7
+%request + struct(id = 1, qty = 7)
+%order + struct(id = 1, qty = 7)
+%order_error + struct(field = "qty", id = 1, order_id = 2, trigger = "request", value = None)
+checked 6
+checked 6
+None
+%qty = 6
+%why = []
+%deep = 6
+%ways = [6, 6, 6, 6, 6, 7]

@@ -1,0 +1,64 @@
+# option:changes
+# A call alone on a line that gives a None from an error fails, as any
+# other statement does: the function around it stops there, and its call is
+# that None, with the original error (EXTENSIONS.md, "Errors in a reactive
+# program"). Any other None is dropped, as ever.
+load("modules/checks_mod.ray", "at_most")
+
+def check(n):
+    if n > 100:
+        fail("too big")
+
+def price(n):
+    check(n)
+    print("checked", n)
+    return n
+
+def price_deep(n):  # through two calls, and a loaded module's def
+    price(n)
+    at_most(n, 100)
+    return n
+
+def looped(n):
+    for i in [1, n]:
+        check(i)
+    return n
+
+def listed(n):  # each element of a list written as a statement is dropped
+    [check(i) for i in [1, n]]
+    return n
+
+def paired(n):
+    (len([n]), check(n))
+    return n
+
+def chosen(n):  # an expression around the call: its value is the None
+    n > 5 and check(n)
+    return n
+
+def popped(n):  # a builtin that fails
+    xs = [1, 2]
+    xs.pop(0 if n < 100 else 7)
+    return n
+
+def nothing(n):
+    m = n + 1
+
+def fine(n):  # Nones from no error, and what allows or prints one
+    xs = []
+    xs.append(3)
+    nothing(n)
+    {}.get("no")
+    check(n) ?? None
+    print(check(n))
+    return n + len(xs)
+
+qty : 5
+why : [str(e[:3]) for e in provenance(price(qty)) if e[0] == "error"]
+deep : price_deep(qty) ?? -1
+ways : [f(qty) ?? -1 for f in [looped, listed, paired, chosen, popped, fine]]
+
+an order:
+    id id: request.id
+    qty: price(request.qty)
+

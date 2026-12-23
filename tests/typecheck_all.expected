@@ -909,6 +909,7 @@ tests/extensions/method_reactive.ray: ok
 tests/extensions/method_redefine.ray: 1 type error
 tests/extensions/method_starlarkcompat.ray: ok
 tests/extensions/modules/case_mod.ray: ok
+tests/extensions/modules/checks_mod.ray: ok
 tests/extensions/modules/dir_mod.ray: ok
 tests/extensions/modules/method_mod.ray: ok
 tests/extensions/modules/none_mod.ray: ok
@@ -1089,6 +1090,8 @@ tests/extensions/reactive_snapshot_shared.ray: 7 type errors
 tests/extensions/reactive_split.ray: ok
 tests/extensions/reactive_split_err_constant.ray: ok
 tests/extensions/reactive_startup_fail.ray: 5 type errors
+tests/extensions/reactive_statement_fails.ray: ok
+tests/extensions/reactive_statement_startup.ray: 2 type errors
 tests/extensions/reactive_struct.ray: ok
 tests/extensions/reactive_struct_err_eq.ray: tests/extensions/reactive_struct_err_eq.ray:3:6: got '=', want ':'
 tests/extensions/reactive_struct_err_field.ray: tests/extensions/reactive_struct_err_field.ray:4:4: got int literal, want field name
@@ -1336,6 +1339,7 @@ tests/types/reactive_merge_structs.ray: ok
 tests/types/reactive_self_any.ray: ok
 tests/types/reactive_self_fields.ray: ok
 tests/types/reactive_self_none.ray: ok
+tests/types/reactive_statement_fails.ray: ok
 tests/types/reactive_transaction.ray: ok
 tests/types/reactive_transaction_errors.ray: 3 type errors
 tests/types/reactive_unfired.ray: ok

@@ -436,6 +436,10 @@ level, a statement is a definition or a call of print, write_file or
 fail: print this value, or compute it in a definition". (A call of
 another function, `abs(-1)` or `log.append(x)`, belongs in a definition.)
 
+In a reactive program, an expression statement whose value is a None that
+came from an error fails with that error (see [Transactions and
+errors](#transactions-and-errors)); any other value is dropped.
+
 `--starlarkcompat` lifts both rules.
 
     x == 1                                # error: an assertion that asserts nothing
@@ -1008,7 +1012,10 @@ Startup is a transaction, and so is each update. Within a transaction:
 1. Every Starlark error becomes a None that carries the error. The
    smallest enclosing thing that can have a value becomes that None: an
    operator, index, slice, field or builtin call. An error in some other
-   statement of a function makes that call None. Any other error in a
+   statement of a function makes that call None. An expression statement
+   whose value is a None that came from an error, such as `check(n)`,
+   fails with that error, so a check that fails stops the function that
+   calls it; `check(n) ?? None` goes on. Any other error in a
    definition makes the definition's value None. An error in a top-level
    statement has no value to become, and fails the transaction.
 2. A None is *explicit* if it is any of these:
@@ -1041,8 +1048,8 @@ Startup is a transaction, and so is each update. Within a transaction:
    `write_failed`, if the program has one, gets
    `struct(paths = [...], message = "...")` in an event of its own. On
    startup, it fails the startup.
-6. An error whose None is replaced (`??`), dropped, or allowed
-   (`?? None`) is not reported at all.
+6. An error whose None is replaced (`??`), given to `print`, assigned
+   and not used, or allowed (`?? None`) is not reported at all.
 
 A lone reactive variable may therefore hold an explicit None, and so may
 a field of a relation's member. A member is never None: a relation has
