@@ -40,5 +40,5 @@ an order:
     qty: checked(order_request.qty, order_request.price)
     price: order_request.price
     lastupdate: order_request.time
-    version: order.version + 1
+    version: (previous(order).version ?? 0) + 1
     del: (order_request.cancel ?? "") == "yes"

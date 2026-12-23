@@ -811,7 +811,7 @@ diagnostics.
     builds a new list, so a failed update restores the old one.
     Tests: tests/extensions/reactive_relation*.ray, the end of
     tests/repl/session.in.
-- Matching events to members: a relation's `on` says which members an
+- Matching events to members (ON.md is a guide to it): a relation's `on` says which members an
   update is for, and whether it makes one.
 
       an order on new(order, newordersingle) or matching(order, executionreport):
@@ -2208,7 +2208,8 @@ relations that
   key: a relation with one id field, `id k: src.g` (or that and `id id:
   src.g`), src in the set, that
   reads no reactive variable but src and itself (`on` and
-  fields), nor `previous(...)`, and whose members src's are matched to by that field, or that
+  fields), nor `previous(...)` but a field of its own member before
+  (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;
 - are read by nothing else: no lone variable, no relation outside the
@@ -3632,7 +3633,7 @@ reads no other becomes a line of the program's standard input.
         qty: order_request.qty
         price: order_request.price
         lastupdate: order_request.time
-        version: order.version + 1
+        version: (previous(order).version ?? 0) + 1
 
 - Routes; nothing is named by convention but `/user`, `/login`,
   `/logout` (with users), `/admin` and `/api`, below:
@@ -3884,7 +3885,7 @@ reads no other becomes a line of the program's standard input.
     examples/spa/, whose visitors book without an account). Signing
     up is open only if `"user"` is among them, or for the first user. Who may
     do what is the program's to say, with `fail`: in examples/tasks/,
-    only a task's owner may change it (`owner: owner(task.owner ?? "",
+    only a task's owner may change it (`owner: owner(previous(task).owner ?? "",
     task_request.user)`).
   - Owners: a member with a field `owner`, or `user` (who posted it),
     is its owner's alone: to everyone else, it isn't there. A page's
