@@ -22,8 +22,9 @@
 // with the site's data kept in the browser (IndexedDB).
 // Signed in to GitHub (web/github/), the session is a file's, in a pull
 // request: it is saved there as it changes, and may start by running it.
-import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
+import { needsMore, pastedInput } from "./host/repl_core.mjs";
 import * as github from "./github/github.js";
+import { codeBox, Completion, typeText } from "./text_field.js";
 
 const $ = (id) => document.getElementById(id);
 const out = $("out"), input = $("input"), promptEl = $("prompt"), status = $("status");
@@ -326,7 +327,7 @@ function start(note) {
       entered = m.journal.history;
       github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
-    else if (m.type === "completions") completed(m);
+    else if (m.type === "completions") completion.answered(m);
     else if (m.type === "checked") {
       // (not if the line changed since, or was entered)
       if (checking && m.id === checking.id && input.value === checking.text && pending === 0) mark(m.marks, input.value);
@@ -430,22 +431,6 @@ function send(line) {
   worker.postMessage({ type: "line", line });
 }
 
-// Replace a text field's text from..to with text, the cursor after it, as
-// typing it would: undo (Ctrl-Z) then takes it back, and what was typed
-// before it too. (setRangeText leaves it out of the browser's undo history,
-// which then stops there: undoing after Enter in an input's text box, say.)
-// execCommand acts on the focused field; elsewhere (or where it isn't
-// supported) setRangeText.
-function typeText(field, text, from, to) {
-  if (document.activeElement === field && typeof document.execCommand === "function") {
-    field.setSelectionRange(from, to);
-    try {
-      if (text === "" ? from === to || document.execCommand("delete") : document.execCommand("insertText", false, text)) return;
-    } catch {}
-  }
-  field.setRangeText(text, from, to, "end");
-}
-
 // ---- Tab completion: the worker asks the session (Session.complete in
 // host/repl_core.mjs: after a "." the fields and methods that the type
 // checker finds for the expression before it, else the names in scope).
@@ -457,46 +442,21 @@ function typeText(field, text, from, to) {
 // lines above the cursor's as the block it is in; the candidates are
 // listed under the box.
 
-let asked = null; // the completion requested: {id, field, text, cursor, editor?, list?}
+const completion = new Completion((req) => worker.postMessage({ type: "complete", ...req }));
 // field: the input or the editor's text box. done(): after it changes.
 function complete(field = input, done = edited, editorBox = null) {
   if (!worker || loading) return;
-  const text = field.value, cursor = field.selectionStart ?? text.length;
-  const start = text.lastIndexOf("\n", cursor - 1) + 1; // of the cursor's line
-  if (/^\s*$/.test(text.slice(start, cursor))) {
-    // at the start of a line Tab indents (a block's lines), with a tab as
-    // the indentation that "..." lines start with
-    typeText(field, "\t", cursor, field.selectionEnd ?? cursor);
-    done();
-    return;
-  }
-  const req = { id: (asked?.id ?? 0) + 1, text: text.slice(start, text.indexOf("\n", cursor) < 0 ? text.length : text.indexOf("\n", cursor)), cursor: cursor - start };
-  // (a refused input's box: in the session as it is now)
-  if (editorBox) req.at = { num: editorBox.dataset.refused ? Number.MAX_SAFE_INTEGER : Number(editorBox.dataset.num), lines: start ? text.slice(0, start - 1).split("\n") : [] };
-  asked = { ...req, field, value: text, offset: start, done, editorBox };
-  worker.postMessage({ type: "complete", ...req });
-}
-function completed(m) {
-  // (not if the text changed since, or the text box is gone)
-  if (!asked || m.id !== asked.id || asked.field.value !== asked.value || (asked.editorBox && asked.editorBox !== editor)) return;
-  const { field, offset, done, editorBox } = asked;
-  const listed = editorBox?.querySelector(".editor-list");
-  if (listed) listed.textContent = "";
-  if (m.items.length === 0) return;
-  const names = m.items.map((it) => it.name);
-  let common = names[0];
-  for (const n of names) while (!n.startsWith(common)) common = common.slice(0, -1);
-  if (common.length > m.to - m.from) {
-    typeText(field, common, offset + m.from, offset + m.to);
-    done();
-    return;
-  }
-  const detailed = m.items.length <= 12 && m.items.some((it) => it.detail);
-  const list = detailed
-    ? m.items.map((it) => `  ${it.label ?? it.name}${it.detail ? (it.label ? " " : ": ") + it.detail : ""}\n`).join("")
-    : "  " + m.items.map((it) => it.label ?? it.name).join("  ") + "\n";
-  if (listed) listed.textContent = list;
-  else write(list, "note", false);
+  completion.start(field, {
+    done,
+    // (a refused input's box: in the session as it is now)
+    num: editorBox ? (editorBox.dataset.refused ? Number.MAX_SAFE_INTEGER : Number(editorBox.dataset.num)) : null,
+    list: (text) => {
+      if (editorBox) editorBox.querySelector(".editor-list").textContent = text;
+      else if (text) write(text, "note", false);
+    },
+    // (not if the text box is gone)
+    there: () => !editorBox || editorBox === editor,
+  });
 }
 $("tab").addEventListener("pointerdown", (e) => e.preventDefault()); // keep the input's focus and cursor
 $("tab").addEventListener("click", () => {
@@ -787,37 +747,13 @@ function openEditor(num, src, refused = null) {
     out.append(box);
   }
   editor = box;
-  const fit = () => {
-    ta.style.height = "auto";
-    ta.style.height = `${ta.scrollHeight + 2}px`;
-  };
-  ta.addEventListener("input", fit);
-  ta.addEventListener("keydown", (e) => {
-    if (e.key === "Enter" && (e.ctrlKey || e.metaKey || e.shiftKey)) {
-      e.preventDefault();
-      runEdit();
-    } else if (e.key === "Enter" && !e.altKey) {
-      // a new line, indented as the block is there (as "..." lines are)
-      e.preventDefault();
-      const at = ta.selectionStart;
-      typeText(ta, "\n" + nextIndent(ta.value.slice(0, at)), at, ta.selectionEnd);
-      fit();
-    } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {
-      // complete the name, field or method before the cursor (at the start
-      // of a line: indent it), or with Shift dedent the line
-      e.preventDefault();
-      const at = ta.selectionStart, start = ta.value.lastIndexOf("\n", at - 1) + 1;
-      if (!e.shiftKey) complete(ta, fit, box);
-      else {
-        const lead = /^(\t| {1,4})/.exec(ta.value.slice(start));
-        if (lead) typeText(ta, "", start, start + lead[0].length);
-        fit();
-      }
-    } else if (e.key === "Escape") {
-      e.preventDefault();
+  const fit = codeBox(ta, {
+    run: runEdit,
+    complete: (fit) => complete(ta, fit, box),
+    escape: () => {
       closeEditor();
       input.focus();
-    }
+    },
   });
   box.querySelector(".run").addEventListener("click", runEdit);
   box.querySelector(".cancel").addEventListener("click", () => closeEditor());

@@ -4,10 +4,11 @@
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
-const sha1 = (type, data) => createHash("sha1").update(`${type} ${data.length}\0`).update(data).digest("hex");
 
 export class FakeGitHub {
-  constructor() {
+  /** format: the repositories' hash of a blob, "sha1" or "sha256" */
+  constructor(format = "sha1") {
+    this.blob = (data) => createHash(format).update(`blob ${data.length}\0`).update(data).digest("hex");
     this.users = new Map(); // token -> login
     this.repos = new Map(); // full name -> {default_branch, writers, branches: Map(name -> commit), parent}
     this.commits = new Map(); // sha -> {files: Map(path -> Buffer), message, parent}
@@ -61,7 +62,7 @@ export class FakeGitHub {
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches.has(x[1]) ? { status: 200, body: { object: { sha: repo.branches.get(x[1]) } } } : no(404, "Not Found");
     if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) {
       if (!repo.branches.has(x[1])) return no(404, "Not Found");
-      return { status: 200, body: { truncated: false, tree: [...this.files(m[1], x[1]).keys()].map((path) => ({ path, type: "blob" })) } };
+      return { status: 200, body: { truncated: false, tree: [...this.files(m[1], x[1])].map(([path, data]) => ({ path, type: "blob", sha: this.blob(data) })) } };
     }
     if (rest === "/git/refs" && method === "POST") {
       if (!may) return no(404, "Not Found");
@@ -83,14 +84,14 @@ export class FakeGitHub {
       if (method === "GET") {
         if (!data) return no(404, "Not Found");
         if (accept.includes("raw")) return { status: 200, body: data, type: "application/vnd.github.raw+json" };
-        return { status: 200, body: { type: "file", encoding: "base64", sha: sha1("blob", data), content: data.toString("base64").replace(/.{60}/g, "$&\n") } };
+        return { status: 200, body: { type: "file", encoding: "base64", sha: this.blob(data), content: data.toString("base64").replace(/.{60}/g, "$&\n") } };
       }
       if (!may) return no(404, "Not Found");
       if (data && !body.sha) return no(422, `Invalid request.\n\n"sha" wasn't supplied.`);
-      if (data && sha1("blob", data) !== body.sha) return no(409, `${x[1]} does not match ${body.sha}`);
+      if (data && this.blob(data) !== body.sha) return no(409, `${x[1]} does not match ${body.sha}`);
       const now = Buffer.from(body.content, "base64");
       this.put(m[1], branch, x[1], now, body.message);
-      return { status: data ? 200 : 201, body: { content: { sha: sha1("blob", now) } } };
+      return { status: data ? 200 : 201, body: { content: { sha: this.blob(now) } } };
     }
     const pullOf = (p) => ({ number: p.number, state: p.state, merged: p.merged, html_url: `https://github.com/${p.repo}/pull/${p.number}`, user: { login: p.user },
       head: { ref: p.head.ref, repo: { full_name: p.head.repo } }, base: { ref: p.base } });

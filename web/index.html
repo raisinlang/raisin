@@ -5,18 +5,8 @@
 <meta name="viewport" content="width=device-width, initial-scale=1">
 <title>raisin REPL</title>
 <meta name="description" content="A Starlark REPL in the browser, on the self-hosting raisin compiler (Starlark to WasmGC).">
+<link rel="stylesheet" href="theme.css">
 <style>
-  :root {
-    --bg: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #deddd6;
-    --panel: #ffffff; --accent: #2457c5; --err: #b3261e; --warn: #a15c00; --echo: #55554f;
-  }
-  @media (prefers-color-scheme: dark) {
-    :root {
-      --bg: #151514; --fg: #e8e7e2; --muted: #9a9993; --line: #34332f;
-      --panel: #1c1c1a; --accent: #8fb0ff; --err: #ff8a80; --warn: #e0b057; --echo: #a5a49d;
-    }
-  }
-  * { box-sizing: border-box; }
   html, body { height: 100%; margin: 0; }
   body {
     background: var(--bg); color: var(--fg);
@@ -29,12 +19,6 @@
   h1 span { color: var(--muted); font-weight: normal; }
   .opts { display: flex; flex-wrap: wrap; gap: 6px 16px; align-items: center; font-size: 14px; color: var(--muted); }
   .opts label { white-space: nowrap; cursor: pointer; }
-  button {
-    font: inherit; font-size: 13px; color: var(--fg); background: var(--panel);
-    border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
-  }
-  button:hover:not(:disabled) { border-color: var(--accent); }
-  button:disabled { opacity: .5; cursor: default; }
   #main { flex: 1; min-height: 0; display: flex; }
   #term {
     flex: 1; min-width: 0; overflow-y: auto; margin: 12px 16px; padding: 12px 14px;
@@ -117,8 +101,6 @@
   @media (hover: none) and (pointer: coarse) {
     #site { display: none; }
   }
-  a { color: var(--accent); }
-  code { font: 13px ui-monospace, Menlo, Consolas, monospace; }
 </style>
 </head>
 <body>
@@ -161,6 +143,8 @@
   Control-click a name (on a Mac, also ⌘-click) to see its definition: a builtin's opens from GitHub, and can be changed there.
   The session is saved in this browser and restored when you come back; <code>.reset</code> clears it (not the screen).
   Signed in to GitHub, it is also saved in a pull request, as a new file, and so are the files changed.
+  The repository's files have pages like this too, where code can be changed and run, and tests say whether they pass:
+  <a href="README.md">README</a>, <a href="ON.md">ON</a>, <a href="tests">tests</a>, <a href="404.html">all files</a>.
   <a href="https://github.com/raisinlang/raisin">Source</a><!--sha-->
 </footer>
 <div id="tip" role="tooltip"></div>

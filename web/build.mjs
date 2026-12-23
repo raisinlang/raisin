@@ -13,8 +13,11 @@
 // and for each example site of SITES, its files under apps/<name>/ (listed
 // in apps/<name>.json) and serve/<name>/index.html, the page that installs
 // the worker (web/serve_start.html), which then answers serve/<name>/.
+// and the pages of the repository's files (below).
 // Serve outdir with any static file server, e.g.
 //   python3 -m http.server -d out/site
+// (which doesn't answer other paths with 404.html, as GitHub Pages does: a
+// file's page is then /404.html?path=README.md).
 // .github/workflows/pages.yml publishes it with GitHub Pages.
 import { execFileSync } from "node:child_process";
 import { createHash } from "node:crypto";
@@ -27,12 +30,23 @@ const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
 // The site's files: published path -> contents.
 const files = new Map();
-for (const f of ["index.html", "repl.js", "repl_worker.js", "snapshot_worker.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
-for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
+for (const f of ["index.html", "theme.css", "repl.js", "text_field.js", "repl_worker.js", "snapshot_worker.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
+for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
-const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js", "viewer.js"];
+const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js", "site_files.js", "viewer.js"];
 for (const f of GITHUB) files.set(`github/${f}`, readFileSync(join(ROOT, "web/github", f), "utf8"));
+
+// The pages of the repository's files (web/pages/; its README.md and test/
+// stay here): GitHub Pages answers any path that it has no file at with
+// 404.html, which shows the repository's file of that path. files/ has those
+// files (but for .github/, ...), as they are here, and files.json git's hash
+// of each. Without git, there are none: the pages read them from GitHub.
+files.set("404.html", readFileSync(join(ROOT, "web/pages/page.html"), "utf8"));
+const PAGES = readdirSync(join(ROOT, "web/pages")).filter((f) => /\.(js|css)$/.test(f));
+// (host/ is next to pages/ there)
+for (const f of PAGES) files.set(`pages/${f}`, readFileSync(join(ROOT, "web/pages", f), "utf8").replaceAll('"../../host/', '"../host/'));
+for (const f of ["marked.esm.js", "purify.es.mjs", "LICENSE.marked", "LICENSE.dompurify"]) files.set(`pages/vendor/${f}`, readFileSync(join(ROOT, "web/pages/vendor", f), "utf8"));
 
 // The example sites the REPL can open (.serve NAME): examples/<name>/,
 // whose program is <name>.ray. (Not examples/grpc/: no gRPC in a browser.)
@@ -64,12 +78,28 @@ try {
   sha = full.slice(0, 7) + (git("status", "--porcelain", "--untracked-files=no") ? "+" : "");
   files.set("index.html", files.get("index.html").replace(SHA_MARK,
     ` at <a href="https://github.com/raisinlang/raisin/commit/${full}"><code>${sha}</code></a>`));
+  const format = git("rev-parse", "--show-object-format");
+  const hashes = {};
+  for (const f of git("ls-files").split("\n")) {
+    if (/^\.|\/\./.test(f) || !statSync(join(ROOT, f), { throwIfNoEntry: false })?.isFile()) continue;
+    const data = readFileSync(join(ROOT, f));
+    hashes[f] = createHash(format).update(`blob ${data.length}\0`).update(data).digest("hex");
+    sites.set(`files/${f}`, data);
+  }
+  files.set("files.json", JSON.stringify(hashes) + "\n");
 } catch { /* not a git checkout */ }
 files.set("compiler.wasm", defaultCompiler());
 // the type checker (.type, .types, .check), fetched when first used
 files.set("typecheck.wasm", compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 // serve/serve.ray, for the sites (serve_sw.js)
 files.set("serve.wasm", compileServe());
+// starlark-go (bin/raisinhost), which some tests compare raisin with, for the
+// pages that show them (web/pages/), and Go's script that runs it
+const goEnv = { ...process.env, GOOS: "js", GOARCH: "wasm" };
+execFileSync("go", ["build", "-ldflags=-s -w", "-o", join(ROOT, "out/raisinhost.wasm"), "."], { cwd: join(ROOT, "host"), env: goEnv, stdio: "inherit" });
+files.set("raisinhost.wasm", readFileSync(join(ROOT, "out/raisinhost.wasm")));
+const goRoot = execFileSync("go", ["env", "GOROOT"], { cwd: join(ROOT, "host"), encoding: "utf8" }).trim();
+files.set("pages/wasm_exec.js", readFileSync(join(goRoot, "lib/wasm/wasm_exec.js"), "utf8"));
 
 // Browsers cache GitHub Pages' files for 10 minutes, so after a deploy a
 // reload could run the new page with the old scripts. Each reference
@@ -79,7 +109,15 @@ const hash = createHash("sha256");
 for (const [f, data] of [...files, ...sites].sort()) hash.update(f).update(data);
 const v = hash.digest("hex").slice(0, 12);
 const refs = [ // [file, the reference in it, exactly]
+  ["index.html", '<link rel="stylesheet" href="theme.css">'],
   ["index.html", '<script type="module" src="repl.js">'],
+  ["404.html", '<link rel="stylesheet" href="theme.css">'],
+  ["404.html", '<link rel="stylesheet" href="pages/page.css">'],
+  ["404.html", '<script type="module" src="pages/page.js">'],
+  ...PAGES.flatMap((f) => (files.get(`pages/${f}`).match(/(?:from |import\(|fetch\(|get\(|new URL\(|new Worker\()"[\w./]+\.(?:js|mjs|wasm)"/g) ?? []).map((ref) => [`pages/${f}`, ref])),
+  ["github/site_files.js", 'fetch("files.json")'],
+  ["text_field.js", 'from "./host/repl_core.mjs"'],
+  ["repl.js", 'from "./text_field.js"'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./host/repl_core.mjs"'],
   ["repl.js", 'from "./github/github.js"'],
@@ -101,7 +139,7 @@ const refs = [ // [file, the reference in it, exactly]
 for (const [f, ref] of refs) {
   const text = files.get(f);
   if (text.split(ref).length !== 2) throw new Error(`web/build.mjs: ${f} should contain ${ref} once`);
-  files.set(f, text.replace(ref, ref.replace(/(\.(?:js|mjs|wasm|css))"/, `$1?v=${v}"`)));
+  files.set(f, text.replace(ref, ref.replace(/(\.(?:js|mjs|wasm|css|json))"/, `$1?v=${v}"`)));
 }
 
 for (const [f, data] of [...files, ...sites]) {

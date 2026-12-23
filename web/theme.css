@@ -1,0 +1,20 @@
+/* theme.css — the colors, buttons and links of the site's pages (web/index.html, web/pages/) */
+:root {
+  --bg: #fbfbf9; --fg: #1d1d1b; --muted: #6b6b66; --line: #deddd6;
+  --panel: #ffffff; --accent: #2457c5; --err: #b3261e; --warn: #a15c00; --ok: #1a7f37; --echo: #55554f;
+}
+@media (prefers-color-scheme: dark) {
+  :root {
+    --bg: #151514; --fg: #e8e7e2; --muted: #9a9993; --line: #34332f;
+    --panel: #1c1c1a; --accent: #8fb0ff; --err: #ff8a80; --warn: #e0b057; --ok: #6fcf86; --echo: #a5a49d;
+  }
+}
+* { box-sizing: border-box; }
+button {
+  font: inherit; font-size: 13px; color: var(--fg); background: var(--panel);
+  border: 1px solid var(--line); border-radius: 6px; padding: 3px 10px; cursor: pointer;
+}
+button:hover:not(:disabled) { border-color: var(--accent); }
+button:disabled { opacity: .5; cursor: default; }
+a { color: var(--accent); }
+code { font: 13px ui-monospace, Menlo, Consolas, monospace; }

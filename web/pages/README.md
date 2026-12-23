@@ -1,0 +1,92 @@
+# The repository's files as pages that run
+
+https://raisinlang.github.io/raisin/ followed by a file's path shows that
+file of this repository, to read, run and change:
+
+- [README.md](https://raisinlang.github.io/raisin/README.md),
+  [ON.md](https://raisinlang.github.io/raisin/ON.md): Markdown is rendered,
+  with each block of code in a text box, which **Run** (or Ctrl+Enter) runs.
+  It then has a prompt to go on from, as in the REPL. All code is taken for
+  Raisin, but for blocks marked `text`. **source** shows the file as text.
+- [tests/cast_test.ray](https://raisinlang.github.io/raisin/tests/cast_test.ray):
+  any other text file is in an editor; a program runs beside it. `#L10` goes
+  to a line.
+- [tests](https://raisinlang.github.io/raisin/tests), or
+  [no path](https://raisinlang.github.io/raisin/404.html) (all files): a
+  directory is a list, which can run the tests in it.
+
+Control-click, tab completion, the token and the pull request are the REPL's
+([web/github/](../github/README.md)). Changes go in a pull request of their
+own or in the session's: `?file=` in the URL names it, and is kept from page
+to page. Open tabs share what is changed. Before signing in, changes stay in
+the browser.
+
+## Tests
+
+The page of a test says whether it passes: a test itself, its expected
+output, or ON.md (whose examples `tests/guide.mjs` checks). It is run again
+at each change, in this tab or another. It runs in the browser on the files
+as the pull request has them, with what isn't saved yet. If `compiler/`,
+`lib/` or `typecheck/` changed, the compiler and the type checker are first
+compiled from the changed sources (some 10 seconds, once per change), so a
+change to a builtin shows which tests it breaks. What was used is listed
+under the result. "expect this instead" puts what the test printed in its
+expected file.
+
+A test is what a script of test.sh takes for one, and passes by the same
+rule (`ABOUT` in `tests.js`): `tests/*_test.ray`, `tests/extensions/`, `frp/`,
+`types/`, `compile/`, `errors/`, `compile_errors/` and ON.md. Where that
+compares with starlark-go, the page runs bin/raisinhost itself, compiled by
+Go to Wasm (3 MB, fetched when first needed).
+
+Limits:
+
+- Changes to JavaScript and Go (`host/`, `web/`) have no effect: the page
+  runs those it was published with. Neither do other kinds of tests
+  (`serve`, `grpc`, `rollback`, ... of test.sh) run here.
+- `tests/errors/stack_overflow.ray` says "can't tell": starlark-go needs a
+  deeper stack for it than a browser gives.
+- **Run** uses the REPL's dialect and its files in memory. It differs from
+  the test's own run where a test has options.
+
+## How a path gets here
+
+GitHub Pages answers a path that it has no file for with `404.html`, which
+`web/build.mjs` makes from `page.html`. The page takes the file's path from
+the URL. (So the HTTP status is 404, which a browser doesn't mind, but search
+engines skip the pages.) Where the site has a file of its own at a path of
+the repository (`host/*.mjs`), links use `404.html?path=host/run.mjs`. So can
+any path, with a server that has no such 404 page:
+
+    node web/build.mjs && python3 -m http.server -d out/site
+    # http://localhost:8000/404.html?path=ON.md
+
+GitHub answers 60 requests an hour without a token, too few for a test. So
+the site has a copy of the repository's files (`files/`; not those that start
+with a dot), with git's hash of each in `files.json`. For a pull request, the
+page asks GitHub for the branch's hashes, and only for the files that differ
+(`web/github/site_files.js`).
+
+A pull request can be someone else's, and hold any HTML in its Markdown while
+this page has a token: DOMPurify lets only harmless HTML through.
+
+## Here
+
+    page.html page.css page.js   the page
+    markdown.js      Markdown to HTML, and where its code is in the file
+    runner.js        runs a program, with a prompt (web/repl_worker.js)
+    tests.js         what is a test, and whether it passes
+    test_worker.js   ... in a worker; compiles the changed compiler
+    test_pool.js     the workers, and which compiler they use
+    test_panel.js    the results
+    go_host.js       runs bin/raisinhost, as Wasm, with files from memory
+    dom.js           two helpers
+    vendor/          marked 18.4.4 (MIT) and DOMPurify 3.5.2 (Apache 2.0 or
+                     MPL 2.0), as published on npm, with their licenses
+    test/            tests_test.mjs: the repository's tests, run by tests.js
+                     in Node (test.sh and pages.yml run some of them);
+                     browser_test.mjs: the built site in Chromium, with a
+                     fake GitHub (needs Playwright; test.sh doesn't run it)
+
+Shared with the REPL: `web/text_field.js` (typing, completion),
+`web/theme.css`, `web/repl_worker.js` and all of `web/github/`.

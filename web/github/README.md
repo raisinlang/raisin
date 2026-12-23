@@ -53,6 +53,14 @@ inputs print differently is printed again). The builtins that run are those
 the site was built with: a change to lib/prelude.ray has no effect in the
 REPL until it is merged and published.
 
+## The repository's files as pages
+
+The site also shows each of the repository's files at its own path
+([web/pages/](../pages/README.md)), with the same header: what is changed
+there goes in the same kind of pull request, but without a session's file.
+"page" in the pane opens the file's. Tabs with the same pull request keep in
+step (by the browser's storage): the one that is signed in saves for all.
+
 ## The token
 
 The dialog links to GitHub's page for a classic token with `public_repo`,
@@ -101,6 +109,7 @@ that uses `_`, the last value, doesn't run when the file is opened elsewhere.
     definitions.js  what a name, link or path refers to
     viewer.js       the pane with a file of the repository
     api.js auth.js  GitHub's REST API; the token
+    site_files.js   the repository's files as published with the site
     repo_reader.js  the repository's files, in the REPL's worker
     config.js       where the files go
     test/           file_test.mjs, saver_test.mjs and definitions_test.mjs
@@ -108,4 +117,4 @@ that uses `_`, the last value, doesn't run when the file is opened elsewhere.
                     browser_test.mjs, the built site in Chromium
 
 Outside: `Session.start` in host/repl_core.mjs, the calls in web/repl.js and
-web/repl_worker.js, the `#github` line in web/index.html.
+web/repl_worker.js, the `#github` line in web/index.html; web/pages/page.js.

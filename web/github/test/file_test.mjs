@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
 import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
 import { loadModule } from "../../../host/wasmhost.mjs";
-import { joinFile, nameOfUrl, newName, splitFile, urlOfName } from "../file.js";
+import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
 const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
@@ -169,4 +169,13 @@ assert.equal(nameOfUrl(urlOfName("https://h/p/?z=1#q", name)), name);
 assert.equal(urlOfName("https://h/p/?z=1#q", null), "https://h/p/");
 assert.equal(nameOfUrl("https://h/p/"), null);
 assert.equal(nameOfUrl("https://h/p/?file=../x"), null);
+// ... and whose page
+const top = "https://h/raisin/";
+for (const [path, url] of [["README.md", "README.md"], ["tests/a b#.ray", "tests/a%20b%23.ray"], ["host/run.mjs", "404.html?path=host%2Frun.mjs"], ["", ""]]) {
+  if (path) assert.equal(urlOfPage(top, path), top + url);
+  assert.equal(pathOfPage(top, urlOfPage(top, path, name, "L3")), path);
+  assert.equal(nameOfUrl(urlOfPage(top, path, name, "L3")), name);
+}
+assert.equal(pathOfPage(top, `${top}404.html?path=ON.md`), "ON.md");
+assert.equal(pathOfPage(top, `${top}tests/`), "tests");
 console.log("github files: ok");

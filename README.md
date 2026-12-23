@@ -15,6 +15,7 @@ The web repl has amenities:
 * previous lines can be edited
 * sessions can be saved as you go in a GitHub pull request, given a token
 * run the web server in the browser locally
+* any file of this repository as a page, to run and change: Markdown such as [ON.md](https://raisinlang.github.io/raisin/ON.md), and [tests](https://raisinlang.github.io/raisin/tests), which show whether they pass with your changes ([how](web/pages/README.md))
 
 Still working on documentation written by humans for humans:
 
