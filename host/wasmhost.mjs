@@ -785,6 +785,9 @@ export function loadModule(bytes) {
  *                    writes are written all or none (writeFiles) by
  *                    default, and one by one, up to one that fails, with
  *                    opts.writeFile
+ *   opts.beforeWrite(paths, update)  called before files are written;
+ *                    update: are they those of a reactive program's update
+ *                    (or startup)? Then false says not to write them
  *   opts.clock(t)    called whenever the program asks for the time (t: the
  *                    clock's answer); what it returns, if anything, is the
  *                    answer instead
@@ -821,6 +824,7 @@ export function runModule(module, opts = {}) {
   const keptErrors = new Map(); // "file:line:col: message" -> traceback (caught, report_error)
   let held = null; // files written during a transaction (txn), [path, bytes]
   const commit = (files) => {
+    if (opts.beforeWrite?.(files.map(([path]) => path), true) === false) return null;
     if (!opts.writeFile && nodeFs) return writeFiles(files);
     const written = [];
     for (const [path, data] of files) {
@@ -923,6 +927,7 @@ export function runModule(module, opts = {}) {
       out_end() {
         if (held) held.push([outPath, concatBytes(outChunks)]);
         else {
+          opts.beforeWrite?.([outPath]);
           try {
             writeFile(outPath, concatBytes(outChunks));
           } catch (e) {

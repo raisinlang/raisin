@@ -206,7 +206,7 @@ def _release_files(program, templates):
     out = [program]
     for n in sorted(list_dir(templates)):
         ext = "." + n.rpartition(".")[2]
-        if (ext == ".html" or (ext in STATIC and ext not in (".txt", ".json", ".pdf"))) and is_file(templates + "/" + n):
+        if (ext == ".html" or (ext in STATIC and ext not in DATA)) and is_file(templates + "/" + n):
             out.append(templates + "/" + n)
     dirs = [templates + "/static"]
     for _ in range(1 << 30):
@@ -218,14 +218,9 @@ def _release_files(program, templates):
         dirs = [p for p in paths if not is_file(p)]
     return out
 
-def start(config):
-    """Starts the program config["program"] (run by the command
-    config["run"]; config["id"] names this run) and returns the server's state, for handle().
-    config["releases"] (optional): the files that are part of a release
-    besides the program's and the templates; the run records releases then
-    (host/run.mjs's --releases), and what grpc.ray sends (sending()).
-    config["extra"] (optional): implicit relations of the program to
-    observe as well (serve/grpc.ray's), each with its relation of errors."""
+def _analyzed(config):
+    """The program config["program"] as it is run: (its source, with what
+    serving adds; its reactives; the templates' forms)."""
     path = config["program"]
     src = read_file(path)
     forms = _forms(config["templates"])
@@ -234,12 +229,6 @@ def start(config):
         if type(name) == "string" and name not in reactives:
             reactives[name] = _reactive(relation = True, source = True)
             reactives[name + "_error"] = _errors_of(name)
-    users = USERS in forms
-    for name, t in forms.items():
-        if name not in reactives and not (users and name in ("login", "logout")):
-            file, pos = t["forms"][0]
-            print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
-                config["templates"], file, pos[0], pos[1], name))
     src = _list_template_fields(src, path, reactives)
     if not src.endswith("\n"):
         src += "\n"
@@ -249,18 +238,55 @@ def start(config):
         # (what makes transaction implicit, given its value after each
         # event, when nothing in the program reads it: serve does)
         src += "_serve_transaction : transaction\n"
+    return src, reactives, forms
+
+def _written(config, src):
+    """The arguments that run src, the program config["program"] as
+    _analyzed gives it: it is written beside the program."""
+    path = config["program"]
     copy = (path[:-len(".ray")] if path.endswith(".ray") else path) + ".serve.ray"
     write_file(copy, src)
     releases = config.get("releases")
     recording = []
     if releases is not None:
         recording = ["--releases"] + ["--release_with=" + f for f in list(releases) + _release_files(path, config["templates"])]
-    spawn(config["run"] + recording + ["--changes", copy])
+    return recording + ["--changes", copy]
+
+def release_args(config):
+    """The arguments of host/run.mjs that run the program as start() would:
+    for bin/raisinserve to ask it (--which) if it would run a release that
+    was rolled back to instead."""
+    src, _, _ = _analyzed(config)
+    return _written(config, src)
+
+def start(config):
+    """Starts the program config["program"] (run by the command
+    config["run"]; config["id"] names this run) and returns the server's state, for handle().
+    config["releases"] (optional): the files that are part of a release
+    besides the program's and the templates; the run records releases then
+    (host/run.mjs's --releases), and what grpc.ray sends (sending()).
+    config["resume"] (optional): after a rollback, the program and the
+    templates are the ones recorded, and the release is run as recorded
+    (--resume); config["data"] is the directory of the program's own
+    templates, where the files that aren't part of a release are.
+    config["extra"] (optional): implicit relations of the program to
+    observe as well (serve/grpc.ray's), each with its relation of errors."""
+    path = config["program"]
+    src, reactives, forms = _analyzed(config)
+    users = USERS in forms
+    for name, t in forms.items():
+        if name not in reactives and not (users and name in ("login", "logout")):
+            file, pos = t["forms"][0]
+            print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
+                config["templates"], file, pos[0], pos[1], name))
+    releases = config.get("releases")
+    spawn(config["run"] + (["--releases", "--resume", "--changes"] if config.get("resume", False) else _written(config, src)))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
         "keys": {},  # relation -> the keys (_key) of its members in "values"
         "templates": config["templates"],
+        "data": config.get("data", "") or config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
         # does the program, or a template, read `transaction`: then a POST's
@@ -566,6 +592,9 @@ STATIC = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=ut
           ".gif": "image/gif", ".webp": "image/webp", ".svg": "image/svg+xml", ".ico": "image/x-icon",
           ".pdf": "application/pdf", ".woff2": "font/woff2", ".woff": "font/woff"}
 
+# (those that a program may write itself: they are no part of a release)
+DATA = (".txt", ".json", ".pdf")
+
 def _static(server, path):
     """A GET of a file in the templates' directory, or in its directory
     static/ (/static/img/logo.png), with an extension in STATIC: the file
@@ -576,8 +605,9 @@ def _static(server, path):
         return None
     types = dict(STATIC, **{".html": HTML["Content-Type"]}) if parts[0] == "static" else STATIC  # (static/'s pages aren't templates)
     for ext, ctype in types.items():
-        if name.endswith(ext) and is_file(server["templates"] + "/" + name):
-            return 200, {"Content-Type": ctype}, read_file(server["templates"] + "/" + name)
+        dir = server["data"] if path.endswith(DATA) and parts[0] != "static" else server["templates"]
+        if name.endswith(ext) and is_file(dir + "/" + name):
+            return 200, {"Content-Type": ctype}, read_file(dir + "/" + name)
     return None
 
 def _public(m):

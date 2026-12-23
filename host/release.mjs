@@ -17,6 +17,21 @@
 //                              next one has begun (as FILE.snapshot, but
 //                              without its first line)
 //
+// FILE.releases/<n>/replaced   what the files that release n wrote held
+//                              before it first did, a JSON object a line:
+//                              {path, key: the sha256 of the contents (in
+//                              files/), or null if there was no such file}
+// FILE.releases/<n>/aside      of a release that a rollback began: the
+//                              events it couldn't apply, as the journal had
+//                              them
+// FILE.releases/<n>/site/      of such a release: the files a server serves
+//                              it from (materialize())
+// FILE.releases/events-<n>-<date>/  the journal's segments up to the rollback
+//                              of release n: nothing reads or removes them
+// FILE.releases/running        the process that runs the journal's program,
+//                              or rolls it back, now: which of the two ("run",
+//                              "rollback"), its number and when it started
+//
 // The current release and the one before it are kept. release.json:
 //   number, date   (when it was first run)
 //   id             tells releases apart: a hash of the program, its
@@ -33,13 +48,27 @@
 //                  offset bytes of FILE's segment `segment` + 1 (which is
 //                  FILE itself until the next `.snapshot`)
 //   through        the last segment that `start` (the snapshot) holds
+//   cwd            the directory that relative paths are from
+//   publishes      the variables whose members Raisin sends to other
+//                  systems: "M_call", and "M_response:FIELD", FIELD being
+//                  the one that names the request answered
+//   site           what bin/raisinserve serves it from: {program,
+//                  templates, descriptor}, paths among files (or null)
+//   rolledBack     of a release that a rollback began (rollback.mjs): the
+//                  release that was rolled back, {number, id}, whose
+//                  program isn't run again by itself; as is that this one
+//                  runs the program of release `of`
+//   pending        true until the rollback's last steps are done
+//                  (finishRollback())
 import { createHash } from "node:crypto";
 import {
-  closeSync, copyFileSync, fstatSync, fsyncSync, ftruncateSync, linkSync, mkdirSync, openSync, readFileSync,
-  readSync, readdirSync, rmSync, writeSync,
+  closeSync, copyFileSync, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, mkdirSync, openSync,
+  readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
-import { join } from "node:path";
+import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { replaceFile, syncDir } from "./files.mjs";
+import { segments } from "./journal.mjs";
+import { writeFiles } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const rootOf = (path) => `${path}.releases`;
@@ -74,14 +103,27 @@ export function currentRelease(path) {
     if (e.code === "ENOENT") return null;
     throw e;
   }
+  return releaseAt(path, n);
+}
+
+// Release n of the journal at path, or null if it isn't kept.
+export function releaseAt(path, n) {
   const dir = dirOf(path, n);
-  return { ...JSON.parse(readFileSync(join(dir, "release.json"), "utf8")), dir };
+  try {
+    return { ...JSON.parse(readFileSync(join(dir, "release.json"), "utf8")), dir };
+  } catch (e) {
+    if (e.code === "ENOENT") return null;
+    throw e;
+  }
 }
 
 // Forget the releases of the journal at path (it isn't the one they saw).
+// Events that a rollback put aside stay.
 export function forgetReleases(path) {
   rmSync(join(rootOf(path), "current"), { force: true }); // (first: without it the rest is nothing)
-  rmSync(rootOf(path), { recursive: true, force: true });
+  for (const d of readdirSync(rootOf(path))) {
+    if (!d.startsWith("events-")) rmSync(join(rootOf(path), d), { recursive: true, force: true });
+  }
 }
 
 // A hash of the last bytes (64 KiB at most) of the first offset ones of
@@ -121,16 +163,19 @@ const writeJson = (dir, rec) => replaceFile(join(dir, "release.json"), Buffer.fr
 
 // Record that a release of the journal at path begins: rec, release.json's
 // fields but the number, bytes, the program, and contents, those of its
-// files by hash. It is the current one once "current" says so, the last
-// step; a crash before that leaves the one before it.
-export function beginRelease(path, before, rec, bytes, contents) {
+// files by hash. more: other files of its directory, by name (a rollback's
+// `start` among them; else that is FILE.snapshot). It is the current one
+// once "current" says so, the last step; a crash before that leaves the one
+// before it.
+export function beginRelease(path, before, rec, bytes, contents, more = {}) {
   const number = (before?.number ?? 0) + 1;
   const dir = dirOf(path, number);
   rmSync(dir, { recursive: true, force: true }); // (one cut short)
   mkdirSync(dir, { recursive: true });
   replaceFile(join(dir, "program.wasm"), bytes);
   writeContents(dir, [...rec.files, ...rec.reads], contents);
-  if (rec.through > 0) {
+  for (const [name, data] of Object.entries(more)) replaceFile(join(dir, name), data);
+  if (rec.through > 0 && !more.start) {
     // (a link will do: FILE.snapshot is replaced, never changed)
     try {
       linkSync(`${path}.snapshot`, join(dir, "start"));
@@ -149,11 +194,163 @@ export function beginRelease(path, before, rec, bytes, contents) {
 }
 
 // The current release was started again, and its top level read other
-// files, or another time: note them.
-export function updateRelease(rel, reads, clock, contents) {
+// files, or another time, or it is run otherwise: note those fields.
+export function updateRelease(rel, fields, contents) {
   const { dir, ...rec } = rel;
-  writeContents(dir, reads, contents);
-  writeJson(dir, { ...rec, reads, clock });
+  if (fields.reads) writeContents(dir, fields.reads, contents);
+  writeJson(dir, { ...rec, ...fields });
+  return { ...rel, ...fields };
+}
+
+// What the files that release rel writes held before (`replaced`): a Map,
+// path -> hash or null.
+export function readReplaced(rel) {
+  const path = join(rel.dir, "replaced");
+  if (!existsSync(path)) return new Map();
+  return new Map(wholeLines(path).map((l) => JSON.parse(l)).map((r) => [r.path, r.key]));
+}
+
+// ... and adding to them: files, [[path, contents or null]].
+export function addReplaced(rel, files) {
+  if (files.length === 0) return;
+  const recs = files.map(([path, data]) => [path, data === null ? null : sha256(data)]);
+  writeContents(rel.dir, recs, new Map(files.filter(([, d]) => d !== null).map(([, d]) => [sha256(d), d])));
+  const fd = openLog(join(rel.dir, "replaced"));
+  try {
+    writeSync(fd, recs.map(([path, key]) => JSON.stringify({ path, key }) + "\n").join(""));
+    fsyncSync(fd);
+  } finally {
+    closeSync(fd);
+  }
+}
+
+// What a file at path that is about to be written holds: its contents,
+// null if there is none, or undefined if it isn't a plain file.
+export function contentsNow(path) {
+  const st = statSync(path, { throwIfNoEntry: false });
+  if (!st) return null;
+  if (!st.isFile()) return undefined;
+  try {
+    return readFileSync(path);
+  } catch {
+    return undefined;
+  }
+}
+
+// The lines of the log at path, without one cut short by a crash.
+function wholeLines(path) {
+  const text = readFileSync(path, "utf8");
+  return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").slice(0, -1);
+}
+
+// The log at path, to append to: without a line cut short.
+function openLog(path) {
+  const fd = openSync(path, "a+");
+  syncDir(path);
+  const data = readFileSync(path);
+  const size = data.lastIndexOf(10) + 1;
+  if (size < data.length) ftruncateSync(fd, size);
+  return fd;
+}
+
+// What release rel sent: [{segment, offset, sent}], as sentLog wrote it.
+export function readSent(rel) {
+  const path = join(rel.dir, "sent");
+  return existsSync(path) ? wholeLines(path).map((l) => JSON.parse(l)) : [];
+}
+
+export const contentOf = (rel, key) => readFileSync(join(rel.dir, "files", key));
+
+// The last steps of a rollback, after `current` names the release it began
+// (rel): the journal goes on, empty, from that release's `start`, what was
+// in it is put aside, and the files it is to have written are written.
+// Each step can be done again, so a crash between them does no harm: the
+// next start (or rollback) does them. Returns why files couldn't be
+// written, or null.
+export function finishRollback(path, rel) {
+  const n = rel.through;
+  const old = `${path}.${n}`;
+  const kept = join(rootOf(path), `events-${rel.rolledBack.number}-${rel.date.replace(/[^0-9T]/g, "")}`);
+  mkdirSync(kept, { recursive: true });
+  if (!existsSync(old) && !existsSync(join(kept, String(n))) && existsSync(path)) {
+    renameSync(path, old);
+    syncDir(path);
+  }
+  replaceFile(`${path}.snapshot`, readFileSync(join(rel.dir, "start")));
+  if (!existsSync(path)) {
+    writeFileSync(path, "", { flag: "wx" });
+    syncDir(path);
+  }
+  for (const k of segments(path)) if (k <= n) renameSync(`${path}.${k}`, join(kept, String(k)));
+  syncDir(join(kept, "x"));
+  syncDir(path);
+  let why = null;
+  const files = JSON.parse(readFileSync(join(rel.dir, "writes"), "utf8"));
+  if (files.length > 0) {
+    why = writeFiles(files.map(([p, key]) => [resolve(rel.cwd ?? ".", p), contentOf(rel, key)]));
+  }
+  updateRelease(rel, { pending: false });
+  return why;
+}
+
+// The files that a server serves release rel from (rel.site), put where it
+// can read them: {program, templates, descriptor}, their paths.
+export function materialize(rel) {
+  const { program, templates, descriptor } = rel.site;
+  const root = join(rel.dir, "site");
+  const out = { program: join(root, "program", basename(program)), templates: join(root, "templates"),
+    descriptor: descriptor ? join(root, "descriptor.binpb") : null };
+  mkdirSync(out.templates, { recursive: true });
+  for (const [p, key] of rel.files) {
+    if (key === null) continue;
+    const to = [];
+    if (p === program) to.push(out.program);
+    if (p === descriptor) to.push(out.descriptor);
+    const under = relative(templates, p);
+    if (under && !under.startsWith("..") && !isAbsolute(under)) to.push(join(out.templates, under));
+    for (const t of to) {
+      mkdirSync(dirname(t), { recursive: true });
+      writeFileSync(t, contentOf(rel, key));
+    }
+  }
+  return out;
+}
+
+// When process pid started, where the system says (Linux), or "".
+function startOf(pid) {
+  try {
+    return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop().split(" ")[19];
+  } catch {
+    return "";
+  }
+}
+
+const runningPath = (path) => join(rootOf(path), "running");
+
+// Note that this process runs the journal's program (what: "run"), or
+// rolls it back ("rollback"), until notRunning.
+export function nowRunning(path, what) {
+  writeFileSync(runningPath(path), `${what} ${process.pid} ${startOf(process.pid)}\n`);
+}
+
+export function notRunning(path) {
+  if (runningNow(path)?.pid === process.pid) rmSync(runningPath(path), { force: true });
+}
+
+// The process that does either now, {what, pid}, or null.
+export function runningNow(path) {
+  let what, pid, start;
+  try {
+    [what, pid, start] = readFileSync(runningPath(path), "utf8").trim().split(" ");
+  } catch {
+    return null;
+  }
+  try {
+    process.kill(Number(pid), 0);
+  } catch (e) {
+    if (e.code !== "EPERM") return null;
+  }
+  return (start ?? "") === startOf(pid) ? { what, pid: Number(pid) } : null;
 }
 
 // What the release's top level read, for running it again apart
@@ -180,12 +377,8 @@ export const endStatePath = (rel) => join(rel.dir, "state");
 // `segment` + 1; it returns once that is on disk.
 export function sentLog(rel) {
   const path = join(rel.dir, "sent");
-  const fd = openSync(path, "a+");
-  syncDir(path);
-  const data = readFileSync(path);
-  let size = data.lastIndexOf(10) + 1;
-  if (size < data.length) ftruncateSync(fd, size); // (a line cut short by a crash: it wasn't sent)
-  size = fstatSync(fd).size;
+  const fd = openLog(path); // (a line cut short by a crash wasn't sent)
+  let size = fstatSync(fd).size;
   return {
     add(segment, offset, text) {
       const sent = JSON.parse(text);

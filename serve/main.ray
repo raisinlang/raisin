@@ -8,13 +8,17 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "handle", "start", "tick")
+load("serve.ray", "handle", "release_args", "start", "tick")
 load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup")
 
 def _start(state, config):
     """start(config): the server's state, kept."""
     state["server"] = start(config)
     return None, ""
+
+def _release_args(state, config):
+    """release_args(config): a list of strings."""
+    return release_args(config), ""
 
 def _handle(state, req):
     """handle(server, req): {status, headers}, and the body."""
@@ -48,6 +52,7 @@ def _after(state):
 
 FUNCTIONS = {
     "start": _start,
+    "release_args": _release_args,
     "handle": _handle,
     "tick": _tick,
     "grpc.plan": _plan,

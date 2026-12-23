@@ -2222,11 +2222,25 @@ def _reactive_input(values, nodes, state, before):
             continue
         _r_alarms(values, nodes, state, assigns)
         ats = p["ats"]
+        given = state.get("given", {})  # ("\x00given": of this line only)
+        state["given"] = {}
+        if given.get("refused", False):
+            continue  # (it was then, too: only the alarms it set off count)
         times = [v for n, v in assigns if n == "time"]
         state["line_time"] = times[-1] if times else None  # (_r_now)
+        if given.get("repeated"):
+            keep = [i for i in range(len(assigns)) if assigns[i][0] not in given["repeated"]]
+            assigns = [assigns[i] for i in keep]
+            ats = [ats[i] for i in keep]
+            quiet = quiet or not [n for n, _ in assigns if n != "time"]
+            if not assigns:
+                continue
+        state["keys"] = given.get("keys", {})
         if state["once"]:
             # (`once fill.id`: an event that has come before is left out)
             keep = [i for i in range(len(assigns)) if not _r_repeated(values, state, assigns[i][0], assigns[i][1])]
+            if state.get("results", False) and len(keep) < len(assigns):
+                _hprint("repeated " + repr([assigns[i][0] for i in range(len(assigns)) if i not in keep]))
             if len(keep) < len(assigns):
                 assigns = [assigns[i] for i in keep]
                 ats = [ats[i] for i in keep]
@@ -2243,7 +2257,7 @@ def _reactive_input(values, nodes, state, before):
         # goes on saying what that one did)
         state["telling"] = bool([a for a in assigns if a[0] == UNWRITTEN])
         state["quiet_event"] = quiet or (state["telling"] and len(assigns) == 1)
-        _r_event(values, nodes, state, [
+        done = _r_event(values, nodes, state, [
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], ats[i][""] + 1))
             for i in range(len(assigns))
         ])
@@ -2251,6 +2265,8 @@ def _reactive_input(values, nodes, state, before):
         state["telling"] = False
         if state.get("report", False):
             _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
+        elif state.get("results", False):
+            _hprint("applied " + ("0" if not state["applied"] else "1" if done else "part"))
 
 # ---- snapshots
 #
@@ -2276,6 +2292,30 @@ def _reactive_input(values, nodes, state, before):
 #                         and 1 if it stood, else 0
 #   "\x00alarms <t>"     fire the alarms due by time t (as a line giving
 #                         time that value would, first: _r_alarms)
+#   "\x00results"        from now on, say what became of each line's event:
+#                         a NUL byte and "key ", a relation's name, and the
+#                         key that its member was given (it had none); then
+#                         "repeated " and the names whose event had come
+#                         before (`once`); and "applied ", and 1 if it
+#                         stood, 0 if not, "part" if a split's item didn't.
+#                         (A line that is no event says nothing.)
+#   "\x00given <text>"   the next line's event is one another release of the
+#                         program had, and text, repr of a dict, what became
+#                         of it there: "keys": {relation: the key given};
+#                         "repeated": [names left out]; "refused": True if
+#                         it didn't stand: only its alarms are to fire
+#   "\x00sent <text>"    the next line's event made another release send
+#                         these members to other systems: text is repr of
+#                         {name: [member]}. Each takes the place of what
+#                         this program computes for its key, as soon as it
+#                         does (_r_put_sent), so that all that reads it
+#                         reads what was sent. How they compare is said: a
+#                         NUL byte, "sent ", the name, repr of the key, and
+#                         "same", or "differs " and repr of its own
+#   "\x00settle"         after that line: those it didn't compute are put in
+#                         now, each in an update of its own, and "sent ",
+#                         the name, the key and "missing" (or "refused" if
+#                         that failed)
 #   "\x00quiet"          the next line's event (not its alarms') gives
 #                         transaction no value
 #   "\x00transaction <text>"  give transaction the value text (repr of a
@@ -2329,6 +2369,14 @@ def _r_command(values, nodes, state, cmd):
         state["report"] = True
     elif cmd == "quiet":
         state["quiet"] = True
+    elif cmd == "results":
+        state["results"] = True
+    elif cmd.startswith("given "):
+        state["given"] = unrepr(cmd[len("given "):])
+    elif cmd.startswith("sent "):
+        state["sent"] = unrepr(cmd[len("sent "):])
+    elif cmd == "settle":
+        _r_settle(values, nodes, state)
     elif cmd.startswith("alarms "):
         _r_alarms(values, nodes, state, [("time", unrepr(cmd[len("alarms "):]))])
     elif cmd.startswith("transaction "):
@@ -2540,6 +2588,8 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["reported"] = {}
     state["printed"] = {}
     state["split"] = []
+    state["placed"] = []  # (_r_put_sent)
+    state["left"] = {}
     _txn(0)
     ok = _try(lambda: _reactive_update(values, nodes, state, assigns))
     splits = state["split"]  # (the updates this one makes: _r_spread)
@@ -2582,6 +2632,10 @@ def _r_transact(values, nodes, state, assigns, depth):
         return False
     unwritten = _txn(1)
     _report_error(None)
+    if state["left"]:
+        for name, m, how in state["placed"]:
+            _r_said_sent(name, m, how)
+        state["sent"] = dict(state["sent"], **state["left"])
     if state.get("feed", False):
         _r_feed(state, saved, values, changed)
     if unwritten != None:
@@ -2667,6 +2721,48 @@ def _r_feed(state, saved, values, changed):
                 said[key] = True
                 _hprint("%" + k + " - " + _r_text(key))
 
+def _r_put_sent(values, state, name, changed):
+    """Relation or variable name was just computed in an update, and
+    state["sent"] has members of it that were sent to other systems (see
+    "\x00sent", above): those with the key of one computed take its place."""
+    left = []
+    keyed = name in state["relations"]
+    for m in state["sent"][name]:
+        own = values[name]
+        if keyed:
+            k = _r_k(name, m)
+            own = _r_ix(values, state, name)["have"].get(k)
+            if k not in state["touched"].get(name, []):
+                left.append(m)
+                continue
+        elif not changed.get(name, False):
+            left.append(m)
+            continue
+        # (as they are now: if this update fails, they are put in at the end)
+        state["placed"].append((name, m, "same" if _r_text(own) == _r_text(m) else "differs " + _r_text(own)))
+        if keyed:
+            _r_upsert(values, state, name, m)
+        else:
+            values[name] = m
+    state["left"][name] = left
+
+def _r_said_sent(name, m, how):
+    _hprint("sent " + name + " " + _r_text(getattr(m, "id", None) if type(m) == "struct" else None) + " " + how)
+
+def _r_settle(values, nodes, state):
+    """"\x00settle": the members sent that no update of the line computed."""
+    sent = state.get("sent", {})
+    state["sent"] = {}
+    for name, ms in sent.items():
+        for m in ms:
+            outer = state["defer"]
+            state["defer"] = []
+            ok = name in values and _r_transact(values, nodes, state, [(name, m)], 0)
+            splits = state["defer"]
+            state["defer"] = outer
+            _r_splits(values, nodes, state, splits)
+            _r_said_sent(name, m, "missing" if ok else "refused")
+
 def _r_event(values, nodes, state, assigns):
     """An event: a line of standard input (assigns), an alarm's time, a
     split's item. Applies it (_r_transact, with the update of the
@@ -2684,6 +2780,7 @@ def _r_event(values, nodes, state, assigns):
     state["event_due"] = True  # (_reactive_update notes the event)
     ok = _r_transact(values, nodes, state, assigns, 0)
     state["event_due"] = False
+    state["keys"] = {}
     if state["split_depth"] == 0:
         state["applied"] = ok  # (a line's event: "\x00report")
     if state["txn"] and not state.get("quiet_event", False):
@@ -2863,6 +2960,7 @@ def _reactive_update(values, nodes, state, assigns):
                 return
             values[name] = v
         changed[name] = True
+    sent = state.get("sent")  # ("\x00sent")
     for name, f, deps, required in nodes[:]:  # a copy: an error would leave nodes marked as iterated
         hit = False
         for d in state["on"].get(name, deps):  # (`x on t: ...`: only its triggers)
@@ -2878,6 +2976,8 @@ def _reactive_update(values, nodes, state, assigns):
             _r_apply(values, state, name, v, changed)
             if state["abort"]:
                 return
+            if sent and sent.get(name):
+                _r_put_sent(values, state, name, changed)
             continue
         if _r_bad(values, state, name, v):
             return
@@ -2886,6 +2986,8 @@ def _reactive_update(values, nodes, state, assigns):
         elif name in state["on"] and not state["kept"]:
             changed[name] = True  # it fired: an event, even with the same value
         values[name] = v
+        if sent and sent.get(name):
+            _r_put_sent(values, state, name, changed)
 
 # ---- repeated events (`once fill.id`; EXTENSIONS.md, "Repeated events")
 #
@@ -4467,11 +4569,17 @@ def _r_with_id(values, state, name, v, relation):
     if type(v) != "struct" or hasattr(v, f):
         return v
     if relation:
-        id = max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0)) + 1
+        id = state.get("keys", {}).get(name)  # ("\x00given": the one it was given)
+        if id == None:
+            id = max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0)) + 1
     elif hasattr(values[name], f) and type(getattr(values[name], f)) == "int":
-        id = getattr(values[name], f) + 1
+        id = state.get("keys", {}).get(name)
+        if id == None:
+            id = getattr(values[name], f) + 1
     else:
         return v
+    if state.get("results", False) and state["split_depth"] == 0:
+        _hprint("key " + name + " " + repr(id))
     fields = {k: getattr(v, k) for k in dir(v)}
     fields[f] = id
     return struct(**fields)
