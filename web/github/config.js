@@ -1,11 +1,9 @@
-// config.js — how the page talks to GitHub. Nothing here is secret: the
-// OAuth app's client secret is only in the relay (relay/worker.js).
-//
-// With clientId and relay both set, the page offers "Sign in with GitHub";
-// until then, signing in is by pasting an access token (README.md).
+// config.js — where the sessions go, and how the page talks to GitHub.
+// Nothing here is secret.
 export const config = {
-  clientId: "", // the OAuth app's client ID
-  relay: "", // the URL of relay/worker.js, as deployed
+  repo: "raisinlang/raisin", // the pull requests are to this repository's
+  base: "main", // ... branch
+  dir: "repl", // each adds one file here, <a random name>.ray
   api: "https://api.github.com",
   web: "https://github.com",
 };

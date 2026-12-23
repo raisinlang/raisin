@@ -1,6 +1,6 @@
 // fake_github.mjs — as much of GitHub's REST API as web/github/ uses, in
 // memory, as an HTTP server. For the tests: what it does beyond that
-// (rules, rate limits, delays) only the real one knows.
+// (rate limits, delays) only the real one knows.
 import { createHash } from "node:crypto";
 import { createServer } from "node:http";
 
@@ -9,15 +9,17 @@ const sha1 = (type, data) => createHash("sha1").update(`${type} ${data.length}\0
 export class FakeGitHub {
   constructor() {
     this.users = new Map(); // token -> login
-    this.repos = new Map(); // full name -> {default_branch, writers, branches: Map(name -> commit), protected: Set, parent}
+    this.repos = new Map(); // full name -> {default_branch, writers, branches: Map(name -> commit), parent}
     this.commits = new Map(); // sha -> {files: Map(path -> Buffer), message, parent}
     this.pulls = []; // {repo, number, state, merged, head: {repo, ref}, base, user, ...}
     this.requests = []; // "METHOD /path"
     this.down = false;
+    this.lose = null; // the next write to a path with this is done, but not answered
+    this.missing = new Set(); // commits that forks don't have
   }
   addRepo(name, writers, files = {}) {
     const sha = this.commit(null, new Map(Object.entries(files).map(([p, t]) => [p, Buffer.from(t)])), "start");
-    this.repos.set(name, { default_branch: "main", writers: new Set(writers), branches: new Map([["main", sha]]), protected: new Set(), parent: null });
+    this.repos.set(name, { default_branch: "main", writers: new Set(writers), branches: new Map([["main", sha]]), parent: null });
   }
   commit(parent, files, message) {
     const sha = createHash("sha1").update(`${this.commits.size} ${message}`).digest("hex");
@@ -48,7 +50,6 @@ export class FakeGitHub {
       return { full_name: name, default_branch: r.default_branch, size: 1, permissions: { push: r.writers.has(me) } };
     };
     if (path === "/user") return me ? { status: 200, body: { login: me } } : no(401, "Requires authentication");
-    if (path === "/user/repos") return { status: 200, body: [...this.repos.keys()].filter((n) => this.repos.get(n).writers.has(me)).map(repoOf) };
     const m = /^\/repos\/([^/]+\/[^/]+)(\/.*)?$/.exec(path);
     const repo = m && this.repos.get(m[1]);
     if (!repo) return no(404, "Not Found");
@@ -57,21 +58,18 @@ export class FakeGitHub {
     const may = repo.writers.has(me);
     let x;
     if (rest === "") return { status: 200, body: repoOf(m[1]) };
-    if ((x = /^\/branches\/(.+)$/.exec(rest))) return repo.branches.has(x[1]) ? { status: 200, body: { name: x[1], protected: repo.protected.has(x[1]) } } : no(404, "Branch not found");
-    if ((x = /^\/git\/matching-refs\/heads\/(.*)$/.exec(rest))) return { status: 200, body: [...repo.branches.keys()].filter((b) => b.startsWith(x[1])).map((b) => ({ ref: `refs/heads/${b}` })) };
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches.has(x[1]) ? { status: 200, body: { object: { sha: repo.branches.get(x[1]) } } } : no(404, "Not Found");
-    if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) return { status: 200, body: { tree: [...this.files(m[1], x[1]).keys()].map((p) => ({ path: p, type: "blob" })) } };
     if (rest === "/git/refs" && method === "POST") {
       if (!may) return no(404, "Not Found");
       const name = body.ref.slice("refs/heads/".length);
       if (repo.branches.has(name)) return no(422, "Reference already exists");
-      if (!this.commits.has(body.sha)) return no(422, "Object does not exist");
+      if (!this.commits.has(body.sha) || (repo.parent && this.missing.has(body.sha))) return no(422, "Object does not exist");
       repo.branches.set(name, body.sha);
       return { status: 201, body: {} };
     }
     if (rest === "/forks" && method === "POST") {
       const name = `${me}/${m[1].split("/")[1]}`;
-      if (!this.repos.has(name)) this.repos.set(name, { ...repo, writers: new Set([me]), branches: new Map(repo.branches), protected: new Set(), parent: m[1] });
+      if (!this.repos.has(name)) this.repos.set(name, { ...repo, writers: new Set([me]), branches: new Map(repo.branches), parent: m[1] });
       return { status: 202, body: repoOf(name) };
     }
     if ((x = /^\/contents\/(.+)$/.exec(rest))) {
@@ -84,7 +82,6 @@ export class FakeGitHub {
         return { status: 200, body: { type: "file", encoding: "base64", sha: sha1("blob", data), content: data.toString("base64").replace(/.{60}/g, "$&\n") } };
       }
       if (!may) return no(404, "Not Found");
-      if (repo.protected.has(branch)) return no(409, "Repository rule violations found: Changes must be made through a pull request.");
       if (data && !body.sha) return no(422, `Invalid request.\n\n"sha" wasn't supplied.`);
       if (data && sha1("blob", data) !== body.sha) return no(409, `${x[1]} does not match ${body.sha}`);
       const now = Buffer.from(body.content, "base64");
@@ -98,6 +95,7 @@ export class FakeGitHub {
     }
     if (rest === "/pulls" && method === "POST") {
       const [owner, ref] = body.head.includes(":") ? body.head.split(":") : [null, body.head];
+      if (this.pulls.some((p) => p.repo === m[1] && p.state === "open" && p.head.ref === ref)) return no(422, "Validation Failed: A pull request already exists");
       const p = { repo: m[1], number: this.pulls.length + 1, state: "open", merged: false, user: me, base: body.base, title: body.title, draft: body.draft === true,
         head: { repo: owner ? `${owner}/${m[1].split("/")[1]}` : m[1], ref } };
       this.pulls.push(p);
@@ -128,6 +126,10 @@ export class FakeGitHub {
         const url = new URL(req.url, "http://localhost");
         const text = Buffer.concat(chunks).toString();
         const a = this.answer(req.method, url, /^Bearer (.+)$/.exec(req.headers.authorization ?? "")?.[1] ?? null, text ? JSON.parse(text) : null, req.headers.accept ?? "");
+        if (this.lose && req.method !== "GET" && url.pathname.includes(this.lose)) {
+          this.lose = null;
+          return res.destroy();
+        }
         res.writeHead(a.status, { ...cors, "Content-Type": a.type ?? "application/json" }).end(Buffer.isBuffer(a.body) ? a.body : JSON.stringify(a.body));
       });
     });

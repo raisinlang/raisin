@@ -1,23 +1,49 @@
-# Files on GitHub in the web REPL
+# Saving the web REPL's sessions on GitHub
 
-**GitHub…** at the top of the [REPL](https://raisinlang.github.io/raisin/)
-opens a `.ray` file of a repository, or creates one. The session is then the
-file: it starts by running it, and as inputs are entered, edited or removed,
-the file is committed, 8 seconds after the last change (or a minute after the
-first), when the page is left, or with "save now".
+**save on GitHub…** at the top of the [REPL](https://raisinlang.github.io/raisin/)
+asks for a GitHub token, and nothing else. From then on the session is a file
+of its own, `repl/<a random name>.ray`, in a draft pull request to
+raisinlang/raisin. The first save makes both; each later one is a commit to
+the same file, 8 seconds after the last change (or a minute after the first),
+when the page is left, or with "save now".
 
-- **directly**: to the file's branch, if you may write to it. If the branch
-  turns out to take changes only by pull request, as below.
-- **in a pull request**: to a branch `raisin-repl/<you>/<path>` with a draft
-  pull request, in the repository or, if you can't write to it, a fork of
-  yours. Opening the file again goes on in the same pull request while it is
-  open. Merged, the next change starts another; closed, saving stops and asks.
+- What was entered before signing in is in it too.
+- The page's URL names the file (`?file=`), as the pull request's link back
+  does. Without it, the page goes on with the last file; **new** starts
+  another.
+- Someone else's file, or a merged one, can be opened and run by anyone; what
+  a user changes there goes in a new file, with a pull request of its own.
+- Once the pull request is merged or closed, nothing more is saved in it: the
+  page offers to go on in a new one.
+- If the file changed on GitHub meanwhile, nothing is overwritten: the header
+  offers either version.
+- What isn't saved yet is kept in the browser.
 
-If the file changed on GitHub meanwhile, nothing is overwritten: the header
-says so and offers either version. What isn't saved yet is kept in the
-browser. The page's URL names the file, so it can be shared: it opens for
-anyone who can read the repository, and nothing is saved until they sign in
-and choose how.
+`config.js` has the repository, branch and directory. tests/typecheck_all.sh
+leaves `repl/` out: what is merged there needn't type check.
+
+## The token
+
+The dialog links to GitHub's page for either, filled in:
+
+- For who can write to raisinlang/raisin: a fine-grained token for that
+  repository alone, with Contents and Pull requests (write). GitHub's page
+  can't be given the repository, so that is chosen there. The branch
+  (`repl/<login>/<name>`) is in the repository.
+- For anyone else: a classic token with `public_repo`, which can write to all
+  of the user's public repositories. Fine-grained ones can't contribute to a
+  repository one isn't a member of. The branch is in a fork of the user's.
+
+It is kept in the page's memory (`auth.js`), and in the tab's sessionStorage
+only between one page and the next; "stay signed in" keeps it in localStorage,
+which every page on raisinlang.github.io can read. The session's program is
+Wasm and can't reach it.
+
+A "Sign in with GitHub" button, if wanted later, would be a GitHub App
+installed on raisinlang/raisin only: the user grants nothing on their own
+repositories, and a small server with the app's key makes the branch and the
+pull request (a static page can't hold the key, and one who can't write to
+the repository has no rights there that the app could use).
 
 ## The file
 
@@ -31,52 +57,23 @@ reads:
     total: 10 * qty
     #>>> qty: 5
 
-A file that is opened keeps its comments and blank lines. **text…** shows it
-all as text. A file that doesn't run opens that way, with the error, and stays
-as it is on GitHub until it runs. `.reset` empties the session, but an empty
-session isn't saved over the file.
-
+A file that is opened keeps its comments and blank lines. One that doesn't run
+opens as text, with the error, and stays as it is on GitHub until it runs.
+`.reset` empties the session, but an empty session isn't saved over the file.
 `load()` and `read_file()` read the repository's files, relative to the file.
 
 Not saved: files that the session writes (`write_file`), inputs that were
 refused, comments typed alone, and the options at the top of the page. An input
 that uses `_`, the last value, doesn't run when the file is opened elsewhere.
-Files are at most 1 MB.
-
-## Signing in
-
-An access token pasted in the dialog always works. For the "Sign in with
-GitHub" button, once:
-
-1. Register an OAuth app: the organization's Settings > Developer settings >
-   OAuth Apps > New
-   (https://github.com/organizations/raisinlang/settings/applications/new).
-   Homepage and callback URL: `https://raisinlang.github.io/raisin/`.
-   (An OAuth app, since a GitHub App can't open pull requests on repositories
-   it isn't installed on.) Generate a client secret.
-2. Deploy `relay/worker.js`, which exchanges GitHub's code for a token (GitHub
-   wants the secret for that, and doesn't answer browsers there). In
-   Cloudflare: Workers > Create, paste the file, and under Settings >
-   Variables add `ALLOWED_ORIGINS` = `https://raisinlang.github.io`,
-   `CLIENT_ID`, and `CLIENT_SECRET` as a secret. Or, in `relay/`, with
-   CLIENT_ID in `wrangler.toml`: `npx wrangler deploy`, then
-   `npx wrangler secret put CLIENT_SECRET`.
-3. Put the client ID and the worker's URL in `config.js` (neither is secret).
-
-The token is kept in the page's memory (`auth.js`), and in the tab's
-sessionStorage only between one page and the next; "stay signed in" keeps it
-in localStorage, which every page on raisinlang.github.io can read. The
-session's program is Wasm and can't reach it.
 
 ## Here
 
     github.js       the page: header, dialogs; what web/repl.js calls
-    file.js         a session as a file's text, and back
-    saver.js        when and where to commit: branches, pull requests, conflicts
-    api.js auth.js  GitHub's REST API; signing in
+    file.js         a session as a file's text, and back; names
+    saver.js        when to commit, the branch, the pull request, conflicts
+    api.js auth.js  GitHub's REST API; the token
     repo_reader.js  the repository's files, in the REPL's worker
-    config.js       the OAuth app
-    relay/          the sign-in's server side
+    config.js       where the files go
     test/           file_test.mjs and saver_test.mjs (test.sh runs them);
                     browser_test.mjs, the built site in Chromium
 

@@ -60,18 +60,6 @@ export class Api {
 
   user() { return this.call("GET", "/user"); }
   repo(repo) { return this.call("GET", `/repos/${repo}`); }
-  repos() { return this.call("GET", "/user/repos?per_page=100&sort=pushed"); }
-  branch(repo, name) { return this.call("GET", `/repos/${repo}/branches/${segments(name)}`, undefined, { missing: true }); }
-  // The branches whose names start with prefix
-  async branches(repo, prefix) {
-    return (await this.call("GET", `/repos/${repo}/git/matching-refs/heads/${segments(prefix)}`)).map((r) => r.ref.slice("refs/heads/".length));
-  }
-  /** The paths of the files on a branch (as many as GitHub lists). */
-  async files(repo, ref) {
-    const t = await this.call("GET", `/repos/${repo}/git/trees/${encodeURIComponent(ref)}?recursive=1`, undefined, { missing: true });
-    return (t?.tree ?? []).filter((e) => e.type === "blob").map((e) => e.path);
-  }
-
   /** {text, sha} of a file on a branch, or null if there is none. */
   async read(repo, ref, path) {
     const f = await this.call("GET", `/repos/${repo}/contents/${segments(path)}?ref=${encodeURIComponent(ref)}`, undefined, { missing: true });
