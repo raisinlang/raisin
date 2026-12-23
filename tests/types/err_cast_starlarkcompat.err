@@ -1,0 +1,7 @@
+tests/types/err_cast_starlarkcompat.ray:8:10: error: this cast can't succeed: the value's type is None, which is never a str
+    8 | b = cast(None, str)
+      |          ^
+tests/types/err_cast_starlarkcompat.ray:9:18: error: this cast can't succeed: the value's type is int | None, which is never a str
+    9 | c = cast({"a": 1}.get("a"), str)
+      |                  ^
+2 type errors in tests/types/err_cast_starlarkcompat.ray

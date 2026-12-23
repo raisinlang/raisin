@@ -50,7 +50,7 @@
 
 load("../template/template.ray", "form_types")
 load("builtins.ray", "load_builtins")
-load("infer.ray", "builtin_binding", "check_module", "new_module", "new_scope", "var_binding")
+load("infer.ray", "builtin_binding", "check_casts", "check_module", "new_module", "new_scope", "var_binding")
 load("proto.ray", "REPEATED", "TYPE", "decode_pool", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
 load("unify.ray", "method_type", "new_state")
 load("types.ray", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
@@ -308,6 +308,7 @@ def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], 
         for file, pos, msg in errors:
             st["errors"].append({"file": file, "pos": pos, "msg": msg, "notes": [], "warning": False})
     mod = check_module(st, path)
+    check_casts(st)
     if not st["errors"]:
         # (a reactive variable's value that may hold a function, being Any:
         # unify.ray's _data, once there is no other error to blame)

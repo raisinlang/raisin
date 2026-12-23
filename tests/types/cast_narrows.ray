@@ -1,0 +1,43 @@
+# The casts that narrow a type (EXTENSIONS.md, "cast()"); those that don't
+# are errors (err_cast_known.ray).
+load("modules/casts.ray", "as_str")
+
+def as_int(x):
+    # x may be anything, whatever the def is called with
+    return cast(x, int)
+
+def whole(x):
+    # x is an int or a float
+    y = x + 1
+    return cast(x, int), y
+
+def entry():
+    # an int so far, but the entry holds a str too: Any
+    d = {"a": 1}
+    n = cast(d["a"], int)
+    d["a"] = "s"
+    return n
+
+def total():
+    # an int literal, but a float after all
+    t = 0
+    n = cast(t, int)
+    t += 1.5
+    return n, t
+
+def typed(value):
+    # a component: its cast is needed by one of the instances
+    return:
+        text: cast(value, str) ?? ""
+
+word : "w"
+line : unrepr("'l'")
+
+t1 : typed(word)
+t2 : typed(line)
+
+a = as_int(1)
+b = whole(2)
+c = cast(2.5, int)
+d = cast(unrepr("[1]"), list)
+e = as_str("s")

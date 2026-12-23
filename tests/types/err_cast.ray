@@ -9,4 +9,7 @@ def f(v, list_type):
     c = cast(v, "list")
     return a, b, c
 
-ops : cast([double], list)
+held = struct(fns = [double], n = 1)
+name = "fn" + "s"
+
+ops : cast(getattr(held, name), list)

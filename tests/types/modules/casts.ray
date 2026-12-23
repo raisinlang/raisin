@@ -1,0 +1,3 @@
+# loaded by ../cast_narrows.ray
+def as_str(x):
+    return cast(x, str)

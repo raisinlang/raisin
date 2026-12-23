@@ -1109,6 +1109,7 @@ tests/types/among_bound.ray: ok
 tests/types/annotated.ray: ok
 tests/types/call_shapes.ray: ok
 tests/types/cast.ray: ok
+tests/types/cast_narrows.ray: ok
 tests/types/compare_inside.ray: ok
 tests/types/contagious_any.ray: ok
 tests/types/contagious_containers.ray: ok
@@ -1129,6 +1130,8 @@ tests/types/err_annotated.ray: 9 type errors
 tests/types/err_call.ray: 12 type errors
 tests/types/err_call_shapes.ray: 5 type errors
 tests/types/err_cast.ray: 4 type errors
+tests/types/err_cast_known.ray: 19 type errors
+tests/types/err_cast_starlarkcompat.ray: 2 type errors
 tests/types/err_compare_inside.ray: 3 type errors
 tests/types/err_contagious.ray: 2 type errors
 tests/types/err_contagious_any.ray: 4 type errors
@@ -1193,6 +1196,7 @@ tests/types/loads.ray: ok
 tests/types/method_calls.ray: ok
 tests/types/modules/blocks.ray: 1 type error
 tests/types/modules/broken.ray: 1 type error
+tests/types/modules/casts.ray: ok
 tests/types/modules/chain.ray: ok
 tests/types/modules/journal.ray: ok
 tests/types/modules/nodes.ray: ok

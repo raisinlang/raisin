@@ -8,12 +8,32 @@ def check_eq(what, got, want):
     if got != want:
         failures.append(what + ": got " + repr(got) + ", want " + repr(want))
 
-check_eq("list", cast([1], list), [1])
-check_eq("int as float", cast(2, float), 2)
-check_eq("struct", cast(struct(a = 1), struct).a, 1)
-check_eq("str", cast("s", str), "s")
-check_eq("dict", cast({"k": 1}, dict), {"k": 1})
-check_eq("tuple", cast((1,), tuple), (1,))
+# (Each cast is of a def's parameter, which may be anything: a cast of a
+# value whose type is known is a type error.)
+def as_list(x):
+    return cast(x, list)
+
+def as_float(x):
+    return cast(x, float)
+
+def as_struct(x):
+    return cast(x, struct)
+
+def as_str(x):
+    return cast(x, str)
+
+def as_dict(x):
+    return cast(x, dict)
+
+def as_tuple(x):
+    return cast(x, tuple)
+
+check_eq("list", as_list([1]), [1])
+check_eq("int as float", as_float(2), 2)
+check_eq("struct", as_struct(struct(a = 1)).a, 1)
+check_eq("str", as_str("s"), "s")
+check_eq("dict", as_dict({"k": 1}), {"k": 1})
+check_eq("tuple", as_tuple((1,)), (1,))
 
 fail(str(len(failures)) + " failure(s):\n  " + "\n  ".join(failures)) if failures else None
 print("cast_test: ok")

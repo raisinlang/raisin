@@ -5785,7 +5785,9 @@ def _sp_cast(st, fc, e):
     (checked when the program runs: EXTENSIONS.md, "cast()"). A container's
     elements (a struct's fields) are an Any made from x's type: data if x
     is (it can't smuggle a function into a reactive value: unify.ray,
-    _data). With contagious None, the result may be None if x may be."""
+    _data). With contagious None, the result may be None if x may be.
+    Whether the cast narrows x's type is checked at the end
+    (check_casts)."""
     if len(e["args"]) != 2 or [a for a in e["args"] if type(a["name"]) != "NoneType" or a["star"] != ""]:
         return None
     x, t = e["args"][0]["value"], e["args"][1]["value"]
@@ -5795,6 +5797,7 @@ def _sp_cast(st, fc, e):
         report(st, _ctx(fc, t["pos"]), "the type of a cast is one of str, bytes, int, float, bool, list, tuple, dict, set, struct (the constructor itself)")
         return T_ANY
     name = _CAST[t["id"]]
+    st["casts"].append({"x": xt, "to": name, "ctx": _ctx(fc, x["pos"], "argument 'x' of cast()")})
     some = maybe_none(st, xt) if st["contagious"] else None
     elem = any_of([xt], at = ctx)
     if name == "struct":
@@ -5806,6 +5809,116 @@ def _sp_cast(st, fc, e):
     else:
         out = con(name, [], ctx)
     return mk_opt(out, ctx) if type(some) != "NoneType" else out
+
+# What a cast is, by the type of what is cast:
+#   "narrows"  it may succeed or fail: what casts are for
+#   "same"     what is cast is of the type already
+#   "widens"   an int cast to float: it always succeeds (an int is a float
+#              too), but says less than was known
+#   "none"     as "same", but for a None, which a cast keeps (contagious None)
+#   "never"    it can't succeed
+# All but the first are errors.
+
+def _cast_verdict(st, t, to):
+    """What a cast of a value of type t to the type named `to` (a value of
+    _CAST) is (above). A type that nothing says more of (a def's type
+    parameter) may be any; one bounded by some types' names is one of
+    those."""
+    t = resolve(t)
+    k = t["kind"]
+    if k == "tvar":
+        if type(t["lit"]) != "NoneType":
+            return _cast_named("str", to)
+        if t["num"]:
+            return _cast_named("int", to)
+        for p in t["preds"]:
+            names = p["names"]
+            if p["kind"] == "among" and type(names) != "NoneType":
+                return _cast_among([_cast_named(n, to) for n in names])
+        return "narrows"
+    if k == "tlab":
+        return _cast_named("str", to)
+    if k == "trec":
+        return _cast_named("struct", to)
+    if k != "tcon":
+        return "never"  # (a function)
+    if t["name"] == "Any":
+        return "narrows"
+    if t["name"] == "None":
+        return "none" if st["contagious"] else "never"
+    if t["name"] == "opt":
+        v = _cast_verdict(st, t["args"][0], to)
+        if v == "same":
+            # (without contagious None, a cast fails on a None)
+            return "none" if st["contagious"] else "narrows"
+        return v
+    if t["name"] == "tuple":
+        return _cast_named("vtuple", to)
+    if is_fam(t):
+        return _cast_named("dict", to)
+    return _cast_named(t["name"], to)
+
+def _cast_named(name, to):
+    """What a cast of a value of the type called name to `to` is."""
+    if name == to:
+        return "same"
+    if name == "int" and to == "float":
+        return "widens"
+    if name == "float" and to == "int":
+        return "narrows"
+    return "never"
+
+def _cast_among(verdicts):
+    """What a cast of a value of one of several types is, from what it is
+    for each."""
+    if len([v for v in verdicts if v != "never"]) == 0:
+        return "never"
+    if len([v for v in verdicts if v not in ("same", "widens")]) == 0:
+        return "widens" if "widens" in verdicts else "same"
+    return "narrows"
+
+def _shown_cast(t):
+    """How the type t of what is cast is shown: a type parameter bounded by
+    some types' names as those."""
+    r = resolve(t)
+    if r["kind"] == "tvar":
+        for p in r["preds"]:
+            names = p["names"]
+            if p["kind"] == "among" and type(names) != "NoneType":
+                return " or ".join(names)
+    return show(t)
+
+def check_casts(st):
+    """Report each cast that doesn't narrow the type of what it is given
+    (EXTENSIONS.md, "cast()"). Once everything is inferred: until then a
+    type may not be known yet, and a dict's entry may still turn out to
+    hold values of several types (Any). A cast in a component's body is
+    checked once for each instance: it is needed if one of them needs it."""
+    needed = {}
+    found = []
+    for c in st["casts"]:
+        v = _cast_verdict(st, c["x"], c["to"])
+        ctx = c["ctx"]
+        if v == "narrows":
+            needed[(ctx["file"], ctx["pos"])] = True
+        else:
+            found.append((c, v))
+    for c, v in found:
+        ctx = c["ctx"]
+        if v != "never" and (ctx["file"], ctx["pos"]) in needed:
+            continue
+        to = "tuple" if c["to"] == "vtuple" else c["to"]
+        to = ("an " if to == "int" else "a ") + to
+        it = _shown_cast(c["x"])
+        if v == "same":
+            msg = "this cast isn't needed: the value is known to be " + to + " already (its type is " + it + ")"
+        elif v == "widens":
+            msg = "a cast only narrows a type, and float says less than " + it + ": convert the value with float(x)"
+        elif v == "none":
+            msg = "this cast does nothing: the value's type is " + it + ", and a cast keeps a None: replace the None (x ?? default), or test for it (x is not None)"
+        else:
+            msg = "this cast can't succeed: the value's type is " + it + ", which is never " + to
+        report(st, ctx, msg)
 
 SPECIAL = ("unrepr", "cast", "struct", "getattr", "min", "max", "zip", "dict")
 

@@ -114,13 +114,32 @@ checker what a value is when it can't know, as a cast does in Java.
 - t is one of the constructors `str`, `bytes`, `int`, `float`, `bool`,
   `list`, `tuple`, `dict`, `set`, `struct`, written in the call (not a
   variable holding one, nor a string). An int is a float too.
+- A cast only narrows: the checker must know less of x than t says. Any
+  other cast is a type error:
+
+  | the type of x | cast to | |
+  |---|---|---|
+  | not known (`Any`, `Data`, a def's parameter) | anything | fine |
+  | `float`, `int` or `float` | `int` | fine |
+  | `int` | `str` | error: it can't succeed |
+  | `str` | `str` | error: it isn't needed |
+  | `list[Any]` | `list` | error: it isn't needed (it says nothing of the elements) |
+  | `str \| None` | `str` | error: a cast keeps the None (`??` replaces it) |
+  | `int` | `float` | error: it widens (`float(x)` converts) |
+
+  In `def g(x): return cast(x, str)`, x may be anything, whatever g is
+  called with. The types are those known once the whole program is
+  inferred: in `def g(x): s = cast(x, str); return s + x.upper()`, x is
+  a str, and the cast is an error. A cast in a component's body is needed
+  if one of the component's instances needs it. Without contagious None,
+  a cast from `str | None` to `str` is fine: it fails on a None.
 - When the program runs, cast checks only the outer type, in constant
   time. The checker takes the result to be of type t. For a container,
   it takes the elements to be what x's elements are: `cast(unrepr(s),
   list)` is a `list[Data]`, whose elements need a cast or a `type()` test
   of their own. A struct's fields are likewise what x's are. So a cast
-  can't make a function look like data: `ops : cast([double], list)` is
-  still "an element of ops may hold a function"
+  can't make a function look like data: `ops : cast(x, list)`, for an x
+  made from `[double]`, is still "an element of ops may hold a function"
   (tests/types/err_cast.ray).
 - With contagious None, a None is a value like any other: `cast(None,
   t)` is None, as is any builtin of None, and the checker takes the
@@ -129,9 +148,11 @@ checker what a value is when it can't know, as a cast does in Java.
 - A `type(x) == "list"` test narrows x the same way without failing
   (below, "Static types"); a cast says the other branch can't happen.
 - Code: `cast` in lib/prelude.ray (compiled programs) and host/main.go
-  (bin/raisinhost, starlark-go); `_sp_cast` in typecheck/infer.ray.
-  Tests: tests/extensions/cast.ray, cast_starlarkcompat.ray, cast_err.ray,
-  tests/cast_test.ray (starlark-go), tests/types/cast.ray, err_cast.ray.
+  (bin/raisinhost, starlark-go); `_sp_cast` and `check_casts` in
+  typecheck/infer.ray. Tests: tests/extensions/cast.ray,
+  cast_starlarkcompat.ray, cast_err.ray, tests/cast_test.ray
+  (starlark-go), tests/types/cast.ray, cast_narrows.ray, err_cast.ray,
+  err_cast_known.ray, err_cast_starlarkcompat.ray.
 
 ## Functions called as methods
 

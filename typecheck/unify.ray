@@ -100,6 +100,7 @@ def new_state(contagious = False, lax_any = False, host = "", reactive_only = Fa
         "nz_defs": [],
         "nz_values": [],
         "nconv": 0,
+        "casts": [],
         "methods": {},
         "owners": {},
         "modules": {},

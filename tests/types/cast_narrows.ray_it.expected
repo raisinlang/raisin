@@ -1,0 +1,25 @@
+# Types inferred from cast_narrows.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in cast_narrows.ray_t instead.
+
+def as_int[T](x: T) -> int
+def whole[T: (int, float)](x: T) -> tuple[int, T]:
+    y: T
+def entry() -> int:
+    d: dict[a: Any]
+    n: int
+def total() -> tuple[int, float]:
+    t: float
+    n: int
+word: str
+line: Data
+t1: struct[id: int, text: str]
+t2: struct[id: int, text: str]
+a: int
+b: tuple[int, int]
+c: int
+d: list[Any | None] | None
+e: str
+word_error: list[struct[id: int, word_id: int | None, trigger: str, field: str, value: None]]
+line_error: list[struct[id: int, line_id: int | None, trigger: str, field: str, value: None]]
+t1_error: list[struct[id: int, t1_id: int | None, trigger: str, field: str, value: None]]
+t2_error: list[struct[id: int, t2_id: int | None, trigger: str, field: str, value: None]]

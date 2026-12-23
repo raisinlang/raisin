@@ -1,0 +1,9 @@
+# option:starlarkcompat
+# Without contagious None a cast fails on a None, so a T | None is narrowed
+# by a cast to T (opt), and a None can't be cast.
+def opt(k):
+    return cast({"a": 1}.get(k), int)
+
+a = opt("a")
+b = cast(None, str)
+c = cast({"a": 1}.get("a"), str)
