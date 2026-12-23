@@ -1236,6 +1236,7 @@ tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_reads.ray: 18 type errors
 tests/types/err_start.ray: 15 type errors
+tests/types/err_stored.ray: 10 type errors
 tests/types/err_struct.ray: 12 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
 tests/types/err_two_families.ray: 2 type errors
@@ -1300,6 +1301,7 @@ tests/types/redefine.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
 tests/types/star_none.ray: ok
+tests/types/stored.ray: ok
 tests/types/walk_any.ray: ok
 tests/types_test.ray: ok
 tests/upstream/assert.star: 13 type errors

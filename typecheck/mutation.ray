@@ -28,7 +28,11 @@
 # other than its own fresh objects, other than to call it (passing it,
 # storing it, returning it), counts as mutating what it mutates, as it
 # may be called with anything; and a top-level variable that holds such a
-# function (`bump = make_counter()`) is one too.
+# function (`bump = make_counter()`) is one too, as is one whose collection
+# a top-level statement may have put such a function in, itself or through
+# a function it calls ("changed": the globals a frame may change), and any
+# other name of that collection ("links"), unless its type says that it
+# holds no function.
 #
 # Nor may a reactive definition read the clock or a file (time.now(),
 # read_file(): READERS), directly or through a function it calls: what it
@@ -38,8 +42,8 @@
 # reader, or of a function that uses one, and "reads_escape", one let out
 # as a value, for whoever has it to call. Top-level statements may read
 # both: they run once, at startup. A top-level variable that one of them
-# leaves holding a reader (`now = time.now`) is one too, unless its type
-# says that it holds no function (`page = render(name, read_file)`).
+# leaves holding a reader (`now = time.now`) is one too, as above
+# (`page = render(name, read_file)` isn't: a string).
 
 load("../compiler/resolve.ray", "module_name", "plain_name", "target_names")
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
@@ -300,7 +304,8 @@ def _no_function(t, depth = 0):
     if depth > 20:
         return False
     if t["kind"] == "tvar":
-        return t.get("num", False)
+        # (a number's, or a string literal's)
+        return t.get("num", False) or type(t.get("lit")) != "NoneType"
     if t["kind"] == "trec":
         for it in flatten(t["row"]):
             if it["kind"] != "tf" or not _no_function(it["type"], depth + 1):
@@ -379,7 +384,32 @@ def _record(cx, fr, src, w):
         return  # (another frame's fresh object: can't be reached here)
     if src.startswith("g:") and _scalar(cx, src[2:]):
         return
+    _changes(cx, fr, {src: True})
     _set(cx, fr, "nonlocal", w)
+
+def _changes(cx, fr, srcs):
+    """Frame fr may change the global collections among sources srcs."""
+    for src in srcs:
+        if src.startswith("g:") and src[2:] not in fr["changed"]:
+            fr["changed"][src[2:]] = True
+            if fr["sort"] != "module":  # (whose are reset, as in _set)
+                cx["changes"] += 1
+
+def _changes_too(cx, fr, f):
+    """Frame fr calls function frame f, or lets it out: it may change what
+    f changes."""
+    _changes(cx, fr, {"g:" + n: True for n in f["changed"]})
+
+def _link(cx, name, v):
+    """Global `name` may now hold (or be) collections of v's: a function
+    put in one of those is in what the other globals they come from hold
+    too."""
+    for src in _all(v):
+        other = src[2:]
+        if src.startswith("g:") and other != name and other not in cx["links"].get(name, {}):
+            cx["links"].setdefault(name, {})[other] = True
+            cx["links"].setdefault(other, {})[name] = True
+            cx["changes"] += 1
 
 UNKNOWN_HINT = (" (what a call of a function it can't follow returns: a collection that may have existed " +
                 "before; to change one of its own, copy it first, with list(...), dict(...) or set(...))")
@@ -397,6 +427,13 @@ def _mutates(cx, fr, v, pos, what, x = None, hint = ""):
         h = UNKNOWN_HINT if src == "?" else rebound if rebound != "" else hint
         _record(cx, fr, src, _w(fr, pos, what + " mutates " + _describe(cx, src) + h))
 
+def _method_value(cx, fr, v, pos, what):
+    """A bound method that mutates its receiver, one of v's objects, is
+    let out as a value: whoever has it may call it, later too."""
+    for src in v["t"]:
+        if not (src.startswith("g:") and _scalar(cx, src[2:])):
+            _set(cx, fr, "escape", _w(fr, pos, what + ", which mutates what it is a method of, is used as a value here"))
+
 def _effects(f):
     """A witness of anything function frame f mutates other than its own
     fresh objects, or None."""
@@ -412,6 +449,7 @@ def _effects(f):
 def _function_value(cx, fr, f, pos, what):
     """Function f is referred to other than in a call: it may be called
     with anything, from anywhere."""
+    _changes_too(cx, fr, f)
     if type(f["reads"]) != "NoneType":
         _reader_value(cx, fr, pos, what + ", which reads the clock or a file, is used as a value here", f["reads"])
     w = _effects(f)
@@ -543,6 +581,7 @@ def _uses_reader(cx, fr, name, pos):
         _reader_value(cx, fr, pos, "'" + name + "' may hold a function that reads the clock or a file", w)
 
 def _uses_tainted(cx, fr, name, pos, w):
+    _changes(cx, fr, {"g:" + name: True})
     w = _w(fr, pos, "'" + name + "' holds a function that mutates what it is given or keeps", w)
     _set(cx, fr, "nonlocal", w)
     _set(cx, fr, "escape", w)
@@ -569,6 +608,11 @@ def _store(cx, fr, target, v, cenv):
             cur = _v()
             f["env"][_id(r)] = cur
         _grow(cx, cur["e"], _all(v))
+        for src in _all(cur):  # (a local name of a global's collection)
+            if src.startswith("g:"):
+                _link(cx, src[2:], v)
+    elif kind == "module":
+        _link(cx, _id(r), v)
 
 def _bind(cx, fr, target, v, cenv):
     k = target["kind"]
@@ -582,6 +626,8 @@ def _bind(cx, fr, target, v, cenv):
                 cur = _v()
                 f["env"][_id(target)] = cur
             _grow_v(cx, cur, v)
+        elif fr["sort"] == "module":
+            _link(cx, _id(target), v)
     elif k == "tuple" or k == "list":
         for x in target["elems"]:
             _bind(cx, fr, x, {"t": v["e"], "e": v["e"]}, cenv)
@@ -666,6 +712,7 @@ def _expr(cx, fr, e, cenv):
         if e["name"] in MUTATORS:
             # a bound method, as a value: whoever calls it mutates x
             _mutates(cx, fr, xv, e["pos"], _text(e["x"]) + "." + e["name"], e["x"])
+            _method_value(cx, fr, xv, e["pos"], _text(e["x"]) + "." + e["name"])
             return EMPTY
         return {"t": xv["e"], "e": xv["e"]}
     if k == "lambda":
@@ -706,7 +753,8 @@ def _call(cx, fr, e, cenv):
             return r
         if m in BUILTIN_METHODS or m in MUTATORS:
             return {"t": _fresh(fr), "e": x["e"]}
-        return {"t": {"?": True}, "e": {"?": True}}  # (a function in a field)
+        _changes(cx, fr, _all(x))
+        return _unknown_call(cx, fr, args)  # (a function in a field)
     if fn["kind"] == "name" and fn["id"] not in cenv:
         name = fn["id"]
         kind, f = _resolve(cx, fr, name)
@@ -723,7 +771,7 @@ def _call(cx, fr, e, cenv):
                 _uses_reader(cx, fr, name, fn["pos"])
                 args = _args(cx, fr, e, cenv)
                 if name in cx["globals"] or name in cx["loaded"] or type(w) != "NoneType":
-                    return {"t": {"?": True}, "e": {"?": True}}
+                    return _unknown_call(cx, fr, args)
                 # a builtin: a fresh result (or an argument's element)
                 if name in SCALAR_BUILTINS:
                     return EMPTY
@@ -738,8 +786,14 @@ def _call(cx, fr, e, cenv):
         if type(callee) != "NoneType":
             return _call_function(cx, fr, e, callee, _args(cx, fr, e, cenv))
     _expr(cx, fr, fn, cenv)
-    _args(cx, fr, e, cenv)
-    return {"t": {"?": True}, "e": {"?": True}}  # (an unknown function: see _function_value)
+    return _unknown_call(cx, fr, _args(cx, fr, e, cenv))
+
+def _unknown_call(cx, fr, args):
+    """What a call of a function that can't be followed returns (see
+    _function_value). It may put a function in what it is passed."""
+    for a, v in args:
+        _changes(cx, fr, _all(v))
+    return {"t": {"?": True}, "e": {"?": True}}
 
 def _getattr(cx, fr, e, args):
     """getattr(x, name) may be a bound method of x's, as x.name is: one
@@ -751,6 +805,7 @@ def _getattr(cx, fr, e, args):
     if ne["kind"] == "string":
         if ne["val"] in MUTATORS:
             _mutates(cx, fr, x, e["fn"]["pos"], what + repr(ne["val"]) + ")", args[0][0]["value"])
+            _method_value(cx, fr, x, e["fn"]["pos"], what + repr(ne["val"]) + ")")
     elif _may_have_mutators(cx["receivers"].get(receiver_key(cx["path"], e["pos"]))):
         t = cx["receivers"].get(receiver_key(cx["path"], e["pos"]))
         hint = ""
@@ -759,6 +814,7 @@ def _getattr(cx, fr, e, args):
                     "say so with a .ray_t annotation, e.g. struct[x: int, y: int])")
         _mutates(cx, fr, x, e["fn"]["pos"], what + "...), which may be a method that mutates its receiver,",
                  args[0][0]["value"], hint)
+        _method_value(cx, fr, x, e["fn"]["pos"], what + "...)")
 
 def _known_collection(t):
     """Is t known to be a list, a dict or a set (maybe None)?"""
@@ -811,18 +867,23 @@ def _call_function(cx, fr, e, callee, args):
     pos = e["fn"]["pos"]
     show = _show(callee)
     passed = _bindings(callee, args)
+    _changes_too(cx, fr, callee)
     for p, w in callee["mut_params"].items():
         v = passed.get(p)
         if type(v) == "NoneType":
             continue
+        for src in _all(v):  # (it may put the others in it)
+            if src.startswith("g:"):
+                for a, other in args:
+                    _link(cx, src[2:], other)
         for src in _all(v):
             _record(cx, fr, src, _w(fr, pos, show + " is called with " + _describe(cx, src) +
                                              " as its parameter '" + p + "', which it mutates" +
                                              (UNKNOWN_HINT if src == "?" else ""), w))
     if type(callee["nonlocal"]) != "NoneType":
         _set(cx, fr, "nonlocal", _w(fr, pos, show + " is called here", callee["nonlocal"]))
-        if type(callee["escape"]) != "NoneType":
-            _set(cx, fr, "escape", _w(fr, pos, show + " is called here", callee["escape"]))
+    if type(callee["escape"]) != "NoneType":
+        _set(cx, fr, "escape", _w(fr, pos, show + " is called here", callee["escape"]))
     if type(callee["reads"]) != "NoneType":
         _set(cx, fr, "reads", _w(fr, pos, show + " is called here", callee["reads"]))
         if type(callee["reads_escape"]) != "NoneType":
@@ -947,26 +1008,43 @@ def _changed_in(stmts):
         out.extend(_changed(s))
     return out
 
-def _top_readers(cx, module, s):
-    """After top-level statement s: which variables it may have left
-    holding a function that reads the clock or a file."""
-    w = module["reads_escape"]
+def _holders(cx, module, s, held, w):
+    """After top-level statement s, which let out a function that w is a
+    witness of (or None: it let out none): the variables it may have left
+    holding one, in held. They are those it binds, those whose
+    collections it may have changed, itself or through what it calls
+    (`added = register(f)`, where register does hooks.append(f)), and the
+    other names of the same collections (cx["links"])."""
     if type(w) == "NoneType":
         return
-    for n in _changed(s):
-        if n in cx["globals"] and n not in cx["readers"] and not _holds_no_function(cx, n):
-            cx["readers"][n] = w
-            cx["changes"] += 1
+    names = _changed(s) + list(module["changed"].keys())
+    seen = {}
+    for _ in range(len(cx["globals"]) + 1):
+        more = []
+        for n in names:
+            if n in seen or n not in cx["globals"] or _holds_no_function(cx, n):
+                continue
+            seen[n] = True
+            if n not in held:
+                held[n] = w
+                cx["changes"] += 1
+            more.extend(cx["links"].get(n, {}).keys())
+        names = more
 
-def _default_readers(cx, module, f):
+def _default_values(cx, module, f):
     """Top-level function f's parameters' defaults, computed at the top
-    level: f may call one that reads the clock or a file."""
+    level: f may call one that mutates, or that reads the clock or a
+    file."""
+    module["escape"] = None
     module["reads_escape"] = None
     for p in f["params"]:
         _expr(cx, module, p["default"], {})
-    w = module["reads_escape"]
+    w = module["escape"]
     if type(w) != "NoneType":
-        _set(cx, f, "reads", w)
+        _set(cx, f, "nonlocal", w)
+    r = module["reads_escape"]
+    if type(r) != "NoneType":
+        _set(cx, f, "reads", r)
 
 def receiver_key(path, pos):
     """The key of a getattr call at pos in module path, in the types that
@@ -991,6 +1069,7 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
         "reactive": {},
         "tainted": {},
         "readers": {},
+        "links": {},
     }
     # (stored, not written in the literal: a parameter's type, not known
     # yet, would be joined with the other entries' as the dict's values)
@@ -1017,29 +1096,18 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
                 _expr(cx, rf, s["cond"], {})
             if type(s.get("on_expr")) != "NoneType":
                 _expr(cx, rf, s["on_expr"], {})
-        # top-level variables that end up holding a mutating function
+        # top-level variables that end up holding a function that mutates,
+        # or that reads the clock or a file
         for s in top:
             module["escape"] = None
             module["reads"] = None
             module["reads_escape"] = None
+            module["changed"].clear()
             _stmts(cx, module, [s])
-            _top_readers(cx, module, s)
-            if type(module["escape"]) != "NoneType":
-                names = []
-                if s["kind"] == "assign":
-                    t = s["lhs"]
-                    r = _root(t) if t["kind"] in ("index", "dot") else None
-                    names = _bound(t)
-                    if type(r) != "NoneType":
-                        names.append(r["id"])
-                elif s["kind"] == "for":
-                    names = _bound(s["target"])
-                for n in names:
-                    if n not in cx["tainted"]:
-                        cx["tainted"][n] = module["escape"]
-                        cx["changes"] += 1
+            _holders(cx, module, s, cx["readers"], module["reads_escape"])
+            _holders(cx, module, s, cx["tainted"], module["escape"])
         for f in cx["defs"].values():
-            _default_readers(cx, module, f)
+            _default_values(cx, module, f)
         if cx["changes"] == 0:
             break
 

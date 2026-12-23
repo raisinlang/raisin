@@ -1,0 +1,44 @@
+# Functions kept in a global by startup that a reactive definition may
+# call from there: they neither read the clock or a file nor mutate what
+# existed before. What startup reads or logs on the way doesn't matter
+# (EXTENSIONS.md, "Reactive variables", "Mutation" and "Reading the clock
+# or a file"; err_stored.ray has those it may not).
+handlers = []
+names = []
+sizes = []
+
+def double(x):
+    return x * 2
+
+def register(name, f):
+    names.append(name)
+    handlers.append(f)
+    return len(names)
+
+def measure(path, read):
+    sizes.append(len(read(path) ?? ""))
+    return path
+
+_a = register("double", double)
+_b = register("negate", lambda x: 0 - x)
+_c = measure("tests/types/stored.ray", read_file)
+
+log = []
+def start():
+    log.append("start")
+    return len(log)
+
+def make_counter():
+    box = [0]
+    def bump():
+        box[0] += 1
+        return box[0]
+    return bump
+
+bump = make_counter()
+print(start(), bump())  # (log holds strings: no function that mutates)
+
+n : 1
+a : [f(n) for f in handlers]
+b : len(names) + sizes[0]
+c : len(log) + n

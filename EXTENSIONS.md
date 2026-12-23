@@ -1127,7 +1127,12 @@ diagnostics.
   hold numbers, strings, bools or None are never collections. Passing,
   storing or returning a function that mutates counts as mutating, as it
   may later be called with anything. So does a top-level variable that
-  holds one (`bump = make_counter()`). A mutating method got as a value
+  may hold one: a top-level statement binds it to one
+  (`bump = make_counter()`) or puts one in its collection, itself
+  (`hooks.append(f)`), through a function it calls (`_a = register(f)`,
+  where `register` does `hooks.append(f)`) or by another name of the
+  collection (`h = hooks`), unless the variable's inferred type says that
+  it holds no function. A mutating method got as a value
   counts too, called or not: `xs.append` and `getattr(xs, "append")`
   mutate xs, as does `getattr(xs, name)` with a name computed if the
   inferred types say xs may be a list, a dict or a set (not if it is a
@@ -1152,7 +1157,7 @@ diagnostics.
 
   Code: typecheck/mutation.ray (run by `check_module` in
   typecheck/infer.ray). Tests: tests/types/mutation.ray,
-  err_mutation.ray, modules/journal.ray.
+  err_mutation.ray, stored.ray, err_stored.ray, modules/journal.ray.
 - Reading the clock or a file: the type checker also requires that a
   reactive definition never call `time.now()` or `read_file()`, directly
   or through a function it calls. Its value would depend on when it was
@@ -1173,18 +1178,17 @@ diagnostics.
   It is the mutation analysis's summaries again: a function that reads is
   followed through calls, and passing, storing or returning it (or
   `read_file`, `time.now` or the module `time` itself) counts as calling
-  it. A top-level variable that may hold one (`now = time.now`) counts
-  too, unless its inferred type says that it holds no function
-  (`page = render(name, vars, read_file)`, a string).
+  it. A top-level variable that may hold one, as above, counts too
+  (`now = time.now`, or `hooks` after `_a = register(time.now)`), but not
+  `page = render(name, vars, read_file)`, a string. Which element of a
+  collection it is isn't known: with one that reads in `hooks`, a
+  definition may call none of them.
 
-  Not covered: a function that reads, put in a global collection at the
-  top level by a function that names the collection itself
-  (`register(time.now)`, where `register` does `hooks.append(f)`); and the
-  host's time zone, which `time.from_timestamp` and the location "Local"
-  use (`.in_location("UTC")` doesn't depend on it).
+  Not covered: the host's time zone, which `time.from_timestamp` and the
+  location "Local" use (`.in_location("UTC")` doesn't depend on it).
 
   Code: typecheck/mutation.ray (`READERS`). Tests: tests/types/reads.ray,
-  err_reads.ray, modules/clock.ray.
+  err_reads.ray, stored.ray, err_stored.ray, modules/clock.ray.
 - Input lines: `name : value`, several separated by `;` (`name = value`
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one

@@ -1,0 +1,79 @@
+# Functions that a reactive definition may not call, kept in a global by
+# startup and called from there: those that read the clock or a file, and
+# those that mutate what existed before (EXTENSIONS.md, "Reactive
+# variables", "Mutation" and "Reading the clock or a file"). One variable
+# for each way to keep them.
+log = []
+
+def record(x):
+    log.append(x)
+    return x
+
+hooks = []                        # by a function that names the list
+def register(f):
+    hooks.append(f)
+    return len(hooks)
+_a = register(time.now)
+
+changers = []                     # ... a function that mutates
+def add_changer(f):
+    changers.append(f)
+    return len(changers)
+_b = add_changer(record)
+
+by_name = {}                      # through nested and other functions
+def keep(name, f):
+    def go():
+        by_name[name] = f
+    go()
+def keep_reader(f):
+    keep("a", f)
+    return f
+_c = keep_reader(lambda: read_file("a.txt"))
+
+own = []                          # one that the function names itself
+def setup():
+    own.append(time.now)
+    return 1
+_d = setup()
+
+printed = []                      # called in an argument of print
+def local_name(f):
+    p = printed
+    p.append(f)
+    return len(p)
+print(local_name(time.now))
+
+first = []                        # under another name of the list
+second = first
+_e = second.append(time.now)
+
+inner = []                        # in a list that another one holds
+outer = [inner]
+def put(xs, f):
+    xs.append(f)
+    return len(xs)
+_f = put(inner, time.now)
+
+late = []                         # ... that a function put there
+table = []
+_g = put(table, late)
+_h = late.append(time.now)
+
+add = log.append                  # a mutating method
+
+def by_default(x, g = log.append):
+    g(x)
+    return x
+
+n : 1
+a : str(hooks[0]())
+b : str(changers[0](n))
+c : str(by_name["a"]())
+d : str(own[0]())
+e : str(printed[0]())
+f : str(first[0]())
+g : str(outer[0][0]())
+h : str(table[0][0]())
+i : str(add(n))
+j : by_default(n)
