@@ -1,0 +1,173 @@
+// The session as a file and back (web/github/file.js, Session.start), with
+// the real compiler. node web/github/test/file_test.mjs [compiler.wasm]
+import assert from "node:assert/strict";
+import { readdirSync, readFileSync } from "node:fs";
+import { Session } from "../../../host/repl_core.mjs";
+import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
+import { loadModule } from "../../../host/wasmhost.mjs";
+import { fileOfUrl, joinFile, parseRepo, splitFile, urlOfFile } from "../file.js";
+
+const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
+const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
+function session(dialectFlags = []) {
+  const files = new Map();
+  let printed = "";
+  const s = new Session({
+    compiler, dialectFlags, checking: true, checker: () => checker, sessionPath: "session.ray", wasmPath: "session.wasm",
+    readFile: (p) => files.get(p) ?? readFileSync(p),
+    writeFile: (p, data) => files.set(p, data.slice()),
+    out: (t) => (printed += t), err: (t) => (printed += t),
+  });
+  return { s, printed: () => printed };
+}
+const type = async (s, text) => { for (const l of text.split("\n")) await s.feed(l); };
+
+// ---- splitting keeps all of a file's text (but blanks at the ends of statements)
+const root = new URL("../../../", import.meta.url).pathname;
+const some = ["examples", "compiler", "lib", "serve", "tests/runtime", "tests/extensions"].flatMap((d) => readdirSync(root + d).filter((f) => f.endsWith(".ray")).map((f) => `${root}${d}/${f}`));
+assert.ok(some.length > 50);
+for (const f of some) {
+  const text = readFileSync(f, "utf8");
+  const { inputs, gaps } = splitFile(text);
+  const history = inputs.map((c, i) => ({ ...c, num: i + 1 }));
+  const tidy = (t) => t.replace(/[ \t]+\n/g, "\n").trimEnd();
+  assert.equal(tidy(joinFile(history, new Map(gaps.map((g, i) => [i + 1, g])))), tidy(text), f);
+}
+
+// ---- what is an input
+const program = `# about
+
+"""a doc
+x = 1  # not a statement
+"""
+# above f
+def f(x):
+    # in f
+    if x:
+        return 1
+
+# still between
+    return 2
+
+
+y = [
+1,
+]
+if y:
+    pass
+else:
+    pass
+# before the update
+#>>> qty: 5
+
+#>>> order:
+#...   n: 1
+#...
+#...   m: 2
+z = 1 + \\
+2
+# the end
+`;
+{
+  const { inputs, gaps } = splitFile(program);
+  assert.deepEqual(inputs.map((c) => [c.src.split("\n")[0], c.update ?? false]), [
+    ["# about", false], ["# above f", false], ["y = [", false], ["if y:", false], ["# before the update", false],
+    ["qty: 5", true], ["order:", true], ["z = 1 + \\", false], ["# the end", false]]);
+  assert.equal(inputs[6].src, "order:\n  n: 1\n\n  m: 2");
+  assert.equal(joinFile(inputs.map((c, i) => ({ ...c, num: i + 1 })), new Map(gaps.map((g, i) => [i + 1, g]))).replace("#... \n", "#...\n"), program);
+}
+
+// ---- a session typed, saved and started again is the same session
+{
+  const { s, printed } = session();
+  await type(s, `xs = [1]
+xs.append(2)
+xs.append(3)
+xs
+def total(p, q):
+    return p * q
+
+price: 10
+qty: 3
+total_: total(price, qty)
+print(total_)
+qty: 5
+price: 7
+print(xs, total_)`);
+  assert.equal(s.history.length, 12, printed());
+  const text = joinFile(s.history);
+  assert.equal(text, `xs = [1]
+_1 = xs.append(2) ?? 0
+_2 = xs.append(3) ?? 0
+print(xs)
+
+def total(p, q):
+    return p * q
+
+price: 10
+qty: 3
+total_: total(price, qty)
+print(total_)
+#>>> qty: 5
+#>>> price: 7
+print(xs, total_)
+`);
+  const again = session().s;
+  const r = await again.start(splitFile(text).inputs);
+  assert.ok(r.ok, r.error);
+  assert.match(r.transcript.at(-1).out, /^\[1, 2, 3\] 35\n$/);
+  assert.equal(joinFile(again.history), text);
+  // and goes on as one
+  await type(again, "qty: 6\ntotal_");
+  assert.match(joinFile(again.history), /#>>> qty: 6\nprint\(total_\)\n$/);
+  assert.match(again.printed, /42\n$/);
+  // an edit in the middle keeps the rest
+  assert.ok((await again.edit(5, "def total(p, q):\n    return p * q + 1")).ok);
+  assert.equal(joinFile(again.history).split("\n").filter((l) => l.includes("+ 1")).length, 1);
+}
+
+// ---- the _N of a change to a collection is one the file doesn't have
+{
+  const { s } = session();
+  assert.ok((await s.start(splitFile("xs = [1]\n_7 = xs.append(2) ?? 0\n").inputs)).ok);
+  await type(s, "xs.append(3) # three\nxs");
+  const text = joinFile(s.history);
+  assert.match(text, /\n_8 = \(xs\.append\(3\) # three\n\) \?\? 0\n/);
+  const r = await session().s.start(splitFile(text).inputs);
+  assert.equal(r.transcript.at(-1).out, "[1, 2, 3]\n");
+}
+
+// ---- a snapshot
+{
+  const { s } = session();
+  await type(s, "n: 1\nm: n + 1\nn: 2\nn: 3");
+  await s.snapshot();
+  const text = joinFile(s.history);
+  assert.match(text, /^#>>> \.snapshot \{/m);
+  const again = session().s;
+  assert.ok((await again.start(splitFile(text).inputs)).ok);
+  await type(again, "print(m)");
+  assert.match(again.printed, /4\n$/);
+}
+
+// ---- a file that doesn't run leaves the session empty
+{
+  const { s } = session();
+  const r = await s.start(splitFile("x = 1\ny = nope\n").inputs);
+  assert.equal(r.ok, false);
+  assert.match(r.error, /<input 2>.*nope/);
+  assert.equal(s.history.length, 0);
+  assert.equal((await s.start([{ src: "not one", update: true }])).ok, false);
+  assert.deepEqual(await s.start([]), { ok: true, transcript: [] });
+}
+
+// ---- which file
+assert.deepEqual(parseRepo("a/b"), { repo: "a/b", rest: "" });
+assert.deepEqual(parseRepo("https://github.com/a/b.git"), { repo: "a/b", rest: "" });
+assert.deepEqual(parseRepo("https://github.com/a/b/blob/main/x%20y/z.ray#L3"), { repo: "a/b", rest: "main/x y/z.ray" });
+assert.equal(parseRepo("nonsense"), null);
+const f = { repo: "a/b", ref: "x/y", path: "d/e f&.ray" };
+assert.deepEqual(fileOfUrl(urlOfFile("https://h/p/?z=1#q", f)), f);
+assert.equal(urlOfFile("https://h/p/?z=1#q", null), "https://h/p/");
+assert.equal(fileOfUrl(urlOfFile("https://h/", { ...f, path: "../x" })), null);
+console.log("github files: ok");

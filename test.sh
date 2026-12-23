@@ -233,6 +233,12 @@ if node tests/repl/edit.mjs out/stage2.wasm > /dev/null; then
 else
   echo "repl edit: FAILED"; fail=1
 fi
+# The web REPL's files on GitHub (web/github/), against a fake GitHub.
+if node web/github/test/file_test.mjs out/stage2.wasm > /dev/null && node web/github/test/saver_test.mjs > /dev/null; then
+  echo "repl github: ok"
+else
+  echo "repl github: FAILED"; fail=1
+fi
 # .snapshot in the REPL (Session.snapshot), with a live program and replayed.
 if node tests/repl/snapshot.mjs out/stage2.wasm > out/repl_snapshot.out 2>&1; then
   echo "repl snapshot: ok"

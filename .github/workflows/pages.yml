@@ -45,6 +45,8 @@ jobs:
         run: node tests/repl/browser_mode.mjs _site/compiler.wasm < tests/repl/session.in | diff -u tests/repl/session.out -
       - name: Check a site as the browser serves it (.serve spa)
         run: node tests/serve_web.mjs
+      - name: Check files on GitHub (web/github/), against a fake one
+        run: node web/github/test/file_test.mjs _site/compiler.wasm && node web/github/test/saver_test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:
