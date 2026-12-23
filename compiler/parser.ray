@@ -185,7 +185,9 @@ def pos(t):
     return (t["line"], t["col"])
 
 def node(kind, t):
-    return {"kind": kind, "pos": pos(t)}
+    # (paren: is it an expression in parentheses? the type checker's
+    # precedence rules ask: typecheck/precedence.ray)
+    return {"kind": kind, "pos": pos(t), "paren": False}
 
 # ---------------------------------------------------------------- statements
 
@@ -1086,7 +1088,7 @@ def parse_primary(p):
         x = parse_expr(p, True)
         if x["kind"] == "tuple":
             x["pos"] = pos(t)  # a parenthesized tuple is at its "("
-        x["paren"] = True  # (the type checker's precedence rules: typecheck/precedence.ray)
+        x["paren"] = True
         consume(p, ")")
         return x
     if k == "-" or k == "+" or k == "~":

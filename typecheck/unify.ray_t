@@ -1,0 +1,4 @@
+# Type annotations for unify.ray, for the type checker checking itself.
+
+def note_at(origin, msg: str) -> dict[file: str, pos: tuple[int, int], msg: str]
+def setter(st, t, level: int, ctx) -> Any

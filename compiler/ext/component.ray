@@ -318,7 +318,7 @@ def _subst_block(block, env, comps, stack, errors):
         a2 = dict(a)
         if type(_component_of(a["value"], comps)) != "NoneType":
             sub = dict(a["value"])
-            sub["args"] = [dict(x, value = _subst(x["value"], env, {})) for x in a["value"]["args"]]
+            sub["args"] = [dict(x, value = _as_expr(_subst(x["value"], env, {}))) for x in a["value"]["args"]]
             nested = _block(sub, comps, stack, errors, a["pos"])
             for f in nested["args"]:
                 if _flag(f, "idfield") or _is(f["name"], "id") or _is(f["name"], "del"):
@@ -329,9 +329,20 @@ def _subst_block(block, env, comps, stack, errors):
         elif a["value"].get("block", False):
             a2["value"] = _subst_block(a["value"], env, comps, stack, errors)
         else:
-            a2["value"] = _subst(a["value"], env, {})
+            a2["value"] = _as_expr(_subst(a["value"], env, {}))
         args.append(a2)
     return dict(block, args = args)
+
+def _as_expr(x):
+    """x, a copy that _subst made of an expression: an expression."""
+    if type(x) != "dict":
+        fail("components: not an expression: " + repr(x))
+    return _as_node(x)
+
+def _as_node(x):
+    if x["kind"] == "assign":
+        fail("components: not an expression: a statement")
+    return x
 
 def _names_in(e):
     """The ids of the name nodes in expression e."""
