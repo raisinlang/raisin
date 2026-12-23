@@ -355,8 +355,8 @@ def _place(cx, posn):
 def _top_uses(cx, defined, e, self = None, listed = False, reader = None, triggers = None, so_far = False, shared = {}):
     """The reactive variables top-level expression e reads, checked to be
     defined already; each read is rewritten to %reactive["x"] (for a
-    relation, its current member; listed (a top-level expression of the REPL), %reactive["x[]"], the
-    list of its members). Returns the names, in order of first use, and
+    relation, its current member; listed (a top-level expression of the REPL), the
+    list of its members: _r_all). Returns the names, in order of first use, and
     whether e reads `self` (the variable e defines): such reads become
     %prelude._r_self(%reactive, "self"), its previous value or, the first
     time, the identity element (see _in_context); in a relation,
@@ -386,7 +386,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
             if not _is(self, n) and n not in deps:
                 deps.append(n)
             u.clear()
-            u.update(_value_ref(n + "[]", posn))
+            u.update(_list_ref(n, posn))
             continue
         if _is(self, n):
             has_self = True
@@ -409,7 +409,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
         elif cx["relations"].get(n, False) and not listed:
             read = _prelude_call("_r_read", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)] + _place(cx, posn), posn)
         else:
-            read = _value_ref(n + "[]" if listed and cx["relations"].get(n, False) else n, posn)
+            read = _list_ref(n, posn) if listed and cx["relations"].get(n, False) else _value_ref(n, posn)
         if type(triggers) != "NoneType" and triggers.get(n, False):
             # a trigger of `x on t: ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
@@ -631,6 +631,10 @@ def _guard(v, cond, name, on, main, posn):
 def _value_ref(n, posn):
     """%reactive["n"]"""
     return {"kind": "index", "x": _name(VALUES, posn), "i": _str(n, posn), "pos": posn, "gen": True}
+
+def _list_ref(n, posn):
+    """Relation n's list of members: %prelude._r_all(%reactive, %rstate, "n")"""
+    return _prelude_call("_r_all", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn)], posn)
 
 def _next_id(name, posn):
     """The implicit field of a struct block `name:` without a field id
@@ -1481,7 +1485,7 @@ def _on_uses(cx, defined, e, name, oi):
         if n != name and not defined.get(n, False):
             _early(cx, u, n, True)
         if _flag(u, "iter") and cx["relations"].get(n, False):
-            new = _value_ref(n + "[]", posn)
+            new = _list_ref(n, posn)
         elif n == name:
             new = _prelude_call("_r_on_self", [_name(STATE, posn)], posn)
         elif n in oi["events"]:
@@ -1992,10 +1996,9 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("on", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("guarded", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("before", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
-        (_str("earlier", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("was", posn), _none(posn)),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
-        (_str("replaced", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("undo", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("asked", posn), _none(posn)),
         (_str("hit", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -2361,7 +2364,7 @@ def _r_command(values, nodes, state, cmd):
         _r_restore(values, state, cmd[len("restore "):])
     elif cmd == "changes":
         state["feed"] = True
-        _r_baseline(values)
+        _r_baseline(values, state)
     elif cmd == "trydump":
         out = []
         if _try(lambda: out.append(_r_dump(values, state))):
@@ -2400,6 +2403,7 @@ def _r_dump(values, state):
     """The state as text (see above); fails if a value has no literal
     form (a function, a library object)."""
     out = {"nones": [], "frozen": [], "marks": [], "links": [], "seen": {}, "within": {}}
+    _r_lists(values, state)
     vs = {k: _r_walk(v, [k], out) for k, v in values.items()}
     return repr({"lineno": state["lineno"], "values": vs, "nones": out["nones"], "frozen": out["frozen"],
                  "marks": out["marks"], "links": out["links"]})
@@ -2512,14 +2516,16 @@ def _r_restore(values, state, text):
         vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_get(vs, first))
     for path in d["frozen"]:
         _freeze(_r_get(vs, path))
+    _r_lists(values, state)  # (it may lack some)
     for k, v in vs.items():
         if not k.endswith("{}") and (k in values or "~" not in k):
             values[k] = v
     state["index"] = {}
+    state["undo"] = {}
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
     if state.get("feed", False):
-        _r_baseline(values)
+        _r_baseline(values, state)
 
 def _r_get(vs, path):
     """The value at path in vs."""
@@ -2588,7 +2594,6 @@ def _r_transact(values, nodes, state, assigns, depth):
     _r_unwritten)."""
     saved = dict(values)
     state["before"] = saved  # (previous(x) reads it: _r_prev, _r_matching)
-    state["earlier"] = {"index": {}}  # (its relations' indexes, as state["index"])
     state["abort"] = []
     state["effect_nones"] = []
     state["reported"] = {}
@@ -2617,7 +2622,7 @@ def _r_transact(values, nodes, state, assigns, depth):
         _txn(2)
         values.clear()
         values.update(saved)
-        state["index"] = {}  # (made again as needed: _r_ix)
+        _r_ix_undo(state)
         for x in effects:
             _r_print_none(state, x, "<stdin>:" + str(state["lineno"]) + ": update not applied: write_file got None")
         if aborted:
@@ -2694,17 +2699,17 @@ def _r_names(values):
     order they were defined in."""
     return [k for k in values if not k.endswith("[]")]
 
-def _r_baseline(values):
+def _r_baseline(values, state):
     for k in _r_names(values):
         if k + "[]" in values:
-            _hprint("%" + k + " = [" + ", ".join([_r_text(m) for m in values[k + "[]"]]) + "]")
+            _hprint("%" + k + " = [" + ", ".join([_r_text(m) for m in _r_all(values, state, k)]) + "]")
         else:
             _hprint("%" + k + " = " + _r_text(values[k]))
 
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
     a relation, the members it touched or removed: _r_touch, and as they
-    were: _r_ix_drop), but for what it left as it was (by repr)."""
+    were: _r_ix_note), but for what it left as it was (by repr)."""
     for k in _r_names(values):
         if not changed.get(k, False):
             continue
@@ -2712,14 +2717,14 @@ def _r_feed(state, saved, values, changed):
             if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)
                 _hprint("%" + k + " = " + _r_text(values[k]))
             continue
-        old = state["replaced"].get(k, {})  # (only what changed is looked at, not every member)
+        old = state["undo"][k]["had"] if k in state["undo"] else {}  # (only what changed is looked at, not every member)
         cur = _r_ix(values, state, k)["have"]
         said = {}
         for key in state["touched"].get(k, []):
             if key in said or key not in cur:
                 continue
             said[key] = True
-            if key not in old or _r_text(old[key]) != _r_text(cur[key]):
+            if key not in old or old[key][1] == 0 or _r_text(old[key][0]) != _r_text(cur[key]):
                 _hprint("%" + k + " + " + _r_text(cur[key]))
         for m in state["removed"].get(k, []):
             key = getattr(m, "id", None)
@@ -2935,7 +2940,8 @@ def _reactive_update(values, nodes, state, assigns):
     state["changed"] = changed  # for _r_tid
     state["touched"] = {}       # relations' members added or changed (_r_rel)
     state["removed"] = {}
-    state["replaced"] = {}      # relation -> key -> the member before the update (_r_ix_drop)
+    _r_ix_trim(state)
+    state["undo"] = {}          # relations' members as they were before the update (_r_ix_note)
     ats = state.get("at") or []  # (from _reactive_input: this update's only)
     state["at"] = None
     due = state["event_due"]  # (an event's own update, not its errors': _r_event)
@@ -3147,7 +3153,7 @@ def _r_forget(values, state, changed):
                 for h in old:
                     ids.pop(h)
         if _r_only_new(state, name):
-            if len(ks) > 1 and len(values[name + "[]"]) > 1:
+            if len(ks) > 1 and len(_r_ix(values, state, name)["have"]) > 1:
                 _r_drop(values, state, name, {k: True for k in ks}, False)
             continue
         at = values.get(name + "~at[]")
@@ -3172,18 +3178,16 @@ def _r_drop(values, state, name, keys, say):
     ix = _r_ix(values, state, name)
     last = _r_k(name, values[name])
     at = values.get(name + "~at[]")
-    gone = {}
+    if [k for k in keys if k != last]:
+        values[name + "[]"] = None  # (_r_all)
     for k in keys:
         if k != last:
-            gone[k] = True
             if k in ix["have"]:  # (else _r_upsert has dropped it)
                 _r_ix_drop(state, name, ix, k)
             if at != None:
                 at.pop(k, None)
             if say:
                 _hprint("%" + name + " - " + _r_text(k))
-    if gone:
-        values[name + "[]"] = [m for m in values[name + "[]"] if _r_k(name, m) not in gone]
 
 def _r_adopt(values, state, vs):
     """After a restore of vs: what it lacks of the entries of _r_forgets
@@ -3194,14 +3198,14 @@ def _r_adopt(values, state, vs):
         ix = _r_ix(values, state, name)
         values[name + "~top[]"] = max(_r_top(ix), values[name + "~top[]"])
         if name + "~ids[]" in values and name + "~ids[]" not in vs:
-            for m in values[name + "[]"]:
+            for m in _r_all(values, state, name):
                 if hasattr(m, f):
                     values[name + "~ids[]"][_r_hk(getattr(m, f))] = (_r_k(name, m), _r_print(m, f), now)
         if name + "~at[]" in values and name + "~at[]" not in vs:
-            for m in values[name + "[]"]:
+            for m in _r_all(values, state, name):
                 values[name + "~at[]"][_r_k(name, m)] = now
-        if _r_only_new(state, name) and len(values[name + "[]"]) > 1:
-            _r_drop(values, state, name, {_r_k(name, m): True for m in values[name + "[]"]}, False)
+        if _r_only_new(state, name) and len(_r_all(values, state, name)) > 1:
+            _r_drop(values, state, name, {_r_k(name, m): True for m in _r_all(values, state, name)}, False)
 
 def _r_bad(values, state, name, v):
     """With contagious None: does v, lone variable name's new value, have a
@@ -3242,8 +3246,7 @@ def _r_input_bad(values, state, name, v):
     why = ""
     wpath = ""  # (where in v: _r_col)
     if name in state["relations"]:
-        members = values[name + "[]"]
-        old = members[0] if members else None
+        old = _r_first(_r_ix(values, state, name))
         if type(v) != "struct":
             why = name + " should be a struct (a member of relation " + name + "), not " + _r_a(type(v)) + " like " + _r_like(v)
         for f in state["need"].get(name, ()):
@@ -3541,6 +3544,8 @@ def _r_prev(values, state, name, file, line, col):
     """previous(name): name's value from before this update (name "x[]":
     relation x's members)."""
     before = state["before"]
+    if name.endswith("[]"):
+        return _r_list_before(values, state, name[:-2])
     v = before[name] if name in before else values[name]
     if _is_unset(v):
         return _n_tag(None, "relation", name, file, line, col)  # (a relation with no member)
@@ -3698,22 +3703,155 @@ def _r_has_shared(state, name, t, x):
             return True
     return False
 
-# An index of a relation's members, so that an update looks up those it is
-# for: state["index"][name] = {"have": key -> member, "at": key -> when it
-# was put there (a number: later ones are later in the list), "n": the
-# last number, "top": the largest int key (None: not known), "by": field
+# A relation's members: state["index"][name] = {"have": key -> member,
+# "at": key -> when it was put there (a number: later ones are later in the
+# list), "n": the last number, "seq": the (number, key) of each, in order,
+# with those of members replaced or gone since (_r_ix_trim takes them out),
+# "lo": how many of the first of them are such, "top": the largest int key
+# (None: not known, as the member with it, "top_was", went), "by": field
 # -> value -> the keys of the members with that value, the last one last}.
-# "by" has the fields looked up so far. Kept up to date by whatever changes
-# the list; dropped when an update is undone (_r_transact), then made anew.
+# "by" has the fields looked up so far, so that an update looks up the
+# members it is for. "base": the list of the members as of number
+# "base_n", if none has gone since, else None.
+#
+# values[name + "[]"] is the list of the members, or None if it has to be
+# made (_r_all): so an update costs what it changes, not the length of
+# the relation, unless the program reads all of it.
+#
+# state["undo"][name]: what an update changed, to put it back if it fails
+# (_r_ix_undo), and for what reads the members as they were (_r_newest,
+# _r_list_before, _r_feed): {"had": key -> (the member it had before the
+# update, when it was put there; None and 0 if there was none), "off":
+# what was taken off the end of seq, and the index's other entries}.
 
 def _r_ix(values, state, name):
     ix = state["index"].get(name)
-    if ix == None:
-        ix = {"have": {}, "at": {}, "n": 0, "top": 0, "by": {}}
-        for m in values[name + "[]"]:
+    members = values[name + "[]"]
+    if ix == None or (members != None and len(members) != len(ix["have"])):  # (or made anew: _r_relation)
+        ix = {"have": {}, "at": {}, "n": 0, "seq": [], "lo": 0, "top": 0, "top_was": None, "by": {}, "base": None, "base_n": 0}
+        for m in members:
             _r_ix_put(ix, _r_k(name, m), m)
+        ix["base"] = members
+        ix["base_n"] = ix["n"]
         state["index"][name] = ix
+        state["undo"].pop(name, None)
     return ix
+
+def _r_all(values, state, name):
+    """Relation name's list of members."""
+    out = values[name + "[]"]
+    if out == None:
+        ix = _r_ix(values, state, name)
+        out = _r_listed(ix["seq"], ix)
+        ix["base"] = out
+        ix["base_n"] = ix["n"]
+        values[name + "[]"] = out
+    return out
+
+def _r_listed(seq, ix):
+    have = ix["have"]
+    at = ix["at"]
+    if ix["base"] != None:
+        # (only added to since)
+        new = []
+        i = len(seq) - 1
+        while i >= 0 and seq[i][0] > ix["base_n"]:
+            new.append(have[seq[i][1]])
+            i -= 1
+        return ix["base"] + new[::-1]
+    return [have[k] for n, k in seq if at.get(k) == n]
+
+def _r_lists(values, state):
+    """Make every relation's list that has to be made."""
+    for name in list(state["index"]):
+        _r_all(values, state, name)
+
+def _r_list_before(values, state, name):
+    """Relation name's list of members as it was before the update."""
+    out = state["before"].get(name + "[]")
+    if out != None:
+        return out
+    u = state["undo"].get(name)
+    if u == None:
+        return _r_all(values, state, name)
+    ix = state["index"][name]
+    if u["base"] != None and u["base_n"] == u["n"]:
+        return u["base"]
+    had = u["had"]
+    out = []
+    for n, k in ix["seq"] + u["off"][::-1]:
+        if n > u["n"]:
+            continue
+        if k in had:
+            if had[k][1] == n:
+                out.append(had[k][0])
+        elif ix["at"].get(k) == n:
+            out.append(ix["have"][k])
+    state["before"][name + "[]"] = out
+    return out
+
+def _r_first(ix):
+    """The first member (None if there is none)."""
+    seq = ix["seq"]
+    i = ix["lo"]
+    while i < len(seq) and ix["at"].get(seq[i][1]) != seq[i][0]:
+        i += 1
+    ix["lo"] = i
+    return ix["have"][seq[i][1]] if i < len(seq) else None
+
+def _r_last(state, name, ix):
+    """The last member (_unset if there is none)."""
+    seq = ix["seq"]
+    u = state["undo"].get(name)
+    while seq and ix["at"].get(seq[-1][1]) != seq[-1][0]:
+        off = seq.pop()
+        if u != None and off[0] <= u["n"]:
+            u["off"].append(off)
+    ix["lo"] = min(ix["lo"], len(seq))
+    return ix["have"][seq[-1][1]] if seq else _unset
+
+def _r_ix_note(state, name, ix, k):
+    """Before the member with key k is changed: note it as it was before
+    the update."""
+    u = state["undo"].get(name)
+    if u == None:
+        u = {x: ix[x] for x in ("n", "lo", "top", "top_was", "base", "base_n")}
+        u["had"] = {}
+        u["off"] = []
+        state["undo"][name] = u
+    if k not in u["had"]:
+        u["had"][k] = (ix["have"].get(k), ix["at"].get(k, 0))
+
+def _r_ix_undo(state):
+    """An update failed: its relations' members, as they were."""
+    for name, u in state["undo"].items():
+        ix = state["index"][name]
+        seq = ix["seq"]
+        while seq and seq[-1][0] > u["n"]:
+            seq.pop()
+        seq.extend(u["off"][::-1])
+        for k in u["had"]:
+            if k in ix["have"]:
+                _r_ix_take(ix, k)
+        for k, (m, n) in u["had"].items():
+            if n > 0:
+                ix["have"][k] = m
+                ix["at"][k] = n
+                for f, tab in ix["by"].items():
+                    _r_by_put(tab, f, k, m, ix["at"])
+        for x in ("n", "lo", "top", "top_was", "base", "base_n"):
+            ix[x] = u[x]
+    state["undo"] = {}
+
+def _r_ix_trim(state):
+    """Before an update: take out of seq what the last one left that is no
+    longer there, if that is most of it."""
+    for name in state["undo"]:
+        ix = state["index"][name]
+        if len(ix["seq"]) > 2 * len(ix["have"]) + 16:
+            at = ix["at"]
+            ix["seq"] = [e for e in ix["seq"] if at.get(e[1]) == e[0]]
+            ix["lo"] = 0
 
 def _r_hk(v):
     """What stands for v, a field's value, in an index: v, or for what may
@@ -3726,31 +3864,42 @@ def _r_ix_put(ix, k, m):
     ix["n"] += 1
     ix["have"][k] = m
     ix["at"][k] = ix["n"]
-    if type(k) == "int" and ix["top"] != None and k > ix["top"]:
-        ix["top"] = k
+    ix["seq"].append((ix["n"], k))
+    if type(k) == "int":
+        if ix["top"] == None:
+            if k >= ix["top_was"]:
+                ix["top"] = k
+        elif k > ix["top"]:
+            ix["top"] = k
     for f, tab in ix["by"].items():
-        _r_by_put(tab, f, k, m)
+        _r_by_put(tab, f, k, m, ix["at"])
 
-def _r_by_put(tab, f, k, m):
+def _r_by_put(tab, f, k, m, at):
     v = getattr(m, f, None)
     if v == None or _n_none(v) or _is_id(v):
         return
     h = _r_hk(v)
-    if h in tab:
-        tab[h].append(k)
-    else:
+    if h not in tab:
         tab[h] = [k]
+        return
+    ks = tab[h]
+    i = len(ks)
+    while i > 0 and at[ks[i - 1]] > at[k]:  # (only when put back: _r_ix_undo)
+        i -= 1
+    ks.insert(i, k)
 
 def _r_ix_drop(state, name, ix, k):
-    """Take the member with key k out of relation name's index (ix), and
-    note it as it was before the update, for the change feed (_r_feed)."""
+    """Take the member with key k out of relation name's index (ix)."""
+    _r_ix_note(state, name, ix, k)
+    ix["base"] = None
+    _r_ix_take(ix, k)
+
+def _r_ix_take(ix, k):
     m = ix["have"].pop(k)
-    was = state["replaced"].setdefault(name, {})
-    if k not in was:
-        was[k] = m
     ix["at"].pop(k)
     if type(k) == "int" and k == ix["top"]:
         ix["top"] = None
+        ix["top_was"] = k
     for f, tab in ix["by"].items():
         v = getattr(m, f, None)
         if v == None or _n_none(v) or _is_id(v):
@@ -3771,9 +3920,31 @@ def _r_find(ix, f, v):
         tab = {}
         at = ix["at"]
         for k in sorted(ix["have"], key = lambda k: at[k]):
-            _r_by_put(tab, f, k, ix["have"][k])
+            _r_by_put(tab, f, k, ix["have"][k], at)
         ix["by"][f] = tab
     return tab.get(_r_hk(v), [])
+
+def _r_newest(state, name, ix, f, v, was):
+    """The last member whose field f is v (was: before the update), and when
+    it was put there (None and 0 if there is none)."""
+    ks = _r_find(ix, f, v)
+    u = state["undo"].get(name) if was else None
+    if u == None:
+        return (ix["have"][ks[-1]], ix["at"][ks[-1]]) if ks else (None, 0)
+    had = u["had"]
+    best = (None, 0)
+    i = len(ks) - 1
+    while i >= 0 and ks[i] in had:
+        i -= 1
+    if i >= 0:
+        best = (ix["have"][ks[i]], ix["at"][ks[i]])
+    h = _r_hk(v)
+    for k, (m, n) in had.items():
+        if n > best[1]:
+            x = k if f == "id" else getattr(m, f, None)
+            if x != None and not _n_none(x) and not _is_id(x) and _r_hk(x) == h:
+                best = (m, n)
+    return best
 
 def _r_top(ix):
     """The largest int key (0 if there is none)."""
@@ -4024,7 +4195,7 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
                     for k in _r_find(ix, arg, v):
                         ask[k] = True
     if every:
-        ask = {_r_k(name, m): True for m in values[name + "[]"]}
+        ask = {k: True for n, k in ix["seq"] if ix["at"].get(k) == n}
     work = {}  # key -> (what came for it, whether each belongs to it)
     for k in ask:
         m = have[k]
@@ -4161,15 +4332,12 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
         made.append((None, None, r[0], r[1]))
     if not made and not gone:
         return False
-    old = values[name + "[]"]
     removed = [ix["have"][k] for k in gone]
+    values[name + "[]"] = None  # (_r_all)
     for k in list(gone) + list(work):
         _r_ix_drop(state, name, ix, k)
-    if gone or work:
-        old = [m for m in old if _r_k(name, m) not in gone and _r_k(name, m) not in work]
     touched = []
     last = None
-    out = []
     for k, prev, m, keep in made:
         if not keep:
             if prev != None:
@@ -4179,16 +4347,15 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
         if mk in ix["have"]:
             _r_failed(state, name, mk, "id", name + ".id " + repr(mk) + " is already that of another member (an id field: each member's differs)")
             return None
+        _r_ix_note(state, name, ix, mk)
         _r_ix_put(ix, mk, m)
-        out.append(m)
         touched.append(mk)
         last = m
     if not touched and not removed:
         return False
     if _r_unique(values, state, name, touched):
         return None
-    values[name + "[]"] = old + out  # a new list: an update that fails restores the old one
-    values[name] = last if last != None else (old[-1] if old else _unset)
+    values[name] = last if last != None else _r_last(state, name, ix)
     _r_touch(state, name, touched, removed)
     return True
 
@@ -4466,6 +4633,7 @@ def _r_matching(values, state, name, reader, maybe, file, line, col, was = False
     that equals one of its id fields of the same name, as seen from
     outside (name's own key is its field name_id). A None that says so if
     there is none. was: previous(name), all as it was before the update."""
+    now = values
     if was:
         values = state["before"]
     elif name in state["over"]:
@@ -4483,9 +4651,7 @@ def _r_matching(values, state, name, reader, maybe, file, line, col, was = False
     best = None
     at = 0
     if type(m) == "struct" or state["tid"] != None:
-        # (the members' index then: the one now, if they haven't changed)
-        now = not was or not (state["touched"].get(name) or state["removed"].get(name))
-        ix = _r_ix(values, state if now else state["earlier"], name) if rel else None
+        ix = _r_ix(now, state, name) if rel else None
         for f in _r_idfields(state, reader):
             want = state["tid"] if f == "id" else getattr(m, f, None) if type(m) == "struct" else None
             if want == None or _n_none(want) or _is_id(want) or _r_unfired_none(want):
@@ -4495,10 +4661,10 @@ def _r_matching(values, state, name, reader, maybe, file, line, col, was = False
                     return v
                 continue
             n = _r_outside(reader, f)
-            ks = _r_find(ix, "id" if n == name + "_id" else n, want)
-            if ks and ix["at"][ks[-1]] > at:
-                at = ix["at"][ks[-1]]
-                best = ix["have"][ks[-1]]
+            m2, at2 = _r_newest(state, name, ix, "id" if n == name + "_id" else n, want, was)
+            if at2 > at:
+                at = at2
+                best = m2
     if best != None:
         return best
     return _n_tag(None, "relation" if rel else "absent", name, file, line, col)
@@ -4599,37 +4765,30 @@ def _r_upsert(values, state, name, v):
         fail("a member of relation " + name + " must have a field id, got " + type(v))
     ix = _r_ix(values, state, name)
     k = _r_k(name, v)
-    out = values[name + "[]"]
+    values[name + "[]"] = None  # (_r_all)
     if k in ix["have"]:
-        out = [m for m in out if _r_k(name, m) != k]
         _r_ix_drop(state, name, ix, k)
     if name in state["forget"]:
         if type(k) == "int" and k > values[name + "~top[]"]:
             values[name + "~top[]"] = k
-        if out and _r_only_new(state, name):
+        if ix["have"] and _r_only_new(state, name):
             # (those that came before this update go: they have been used)
             stay = {x: True for x in state["touched"].get(name, [])}
-            for m in out:
-                if _r_k(name, m) not in stay:
-                    _r_ix_drop(state, name, ix, _r_k(name, m))
-            out = [m for m in out if _r_k(name, m) in stay]
-        elif out and name + "~at[]" in values:
+            for x in list(ix["have"]):
+                if x not in stay:
+                    _r_ix_drop(state, name, ix, x)
+        elif ix["have"] and name + "~at[]" in values:
             # (`keep x for secs`: those too old go, before anything lists
             # them; _r_forget notes it, if the update stands)
             now = _r_now(values, state)
-            at = values[name + "~at[]"]
             secs = state["secs"]["keep " + name]
-            old = {}
-            for x, t in at.items():
+            for x, t in values[name + "~at[]"].items():
                 if now - t <= secs:
                     break
-                old[x] = True
                 if x in ix["have"]:
                     _r_ix_drop(state, name, ix, x)
-            if old:
-                out = [m for m in out if _r_k(name, m) not in old]
-    values[name + "[]"] = out + [v]  # a new list: an update that fails restores the old one
     values[name] = v
+    _r_ix_note(state, name, ix, k)
     _r_ix_put(ix, k, v)
 
 def _r_tid(values, state, name, deps, relation):
@@ -4657,12 +4816,7 @@ def _r_rel_id(values, state, name):
     in the relation (1 if it is empty), so a new member."""
     if state["tid"] != None:
         return state["tid"]
-    top = 0
-    for m in values[name + "[]"]:
-        k = _r_k(name, m)
-        if type(k) == "int" and k > top:
-            top = k
-    return _r_free(state, top)
+    return _r_free(state, _r_top(_r_ix(values, state, name)))
 
 def _r_free(state, top):
     """The key of a new member, top being the largest so far: top + 1; in a
@@ -4686,9 +4840,9 @@ def _r_rel_self(values, state, name):
         return state["wself"]
     tid = state["tid"]
     if tid != None:
-        for m in values[name + "[]"]:
-            if _r_k(name, m) == tid:
-                return m
+        have = _r_ix(values, state, name)["have"]
+        if tid in have:
+            return have[tid]
     return _identity
 
 # ---- self-reference (see _in_context): `a : f(a)` reads a's previous
@@ -5101,14 +5255,14 @@ def _r_value(p, path):
         if p["depth"] >= _R_MAX_DEPTH:
             return _r_fail(p, "value nested too deeply", t["pos"])
         p["depth"] += 1
-        v = _r_list(p, path) if t["v"] == "[" else _r_struct(p, path)
+        v = _r_members(p, path) if t["v"] == "[" else _r_struct(p, path)
         p["depth"] -= 1
         return v
     if t["k"] == "end":
         return _r_fail(p, "want a value here", t["pos"])
     return _r_fail(p, "want a value (" + _R_KINDS + "), got " + repr(t["v"]), t["pos"])
 
-def _r_list(p, path):
+def _r_members(p, path):
     _r_next(p)  # [
     out = []
     for _ in range(len(p["toks"])):

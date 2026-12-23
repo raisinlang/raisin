@@ -807,8 +807,12 @@ diagnostics.
     self-referencing definition the `_r_*` operations pass a None
     through, as any operation does. Values: `%reactive["x"]` is the
     current member (the prelude's `_unset` while there is none, which a
-    read turns into a None), `%reactive["x[]"]` the list; each update
-    builds a new list, so a failed update restores the old one.
+    read turns into a None), `%reactive["x[]"]` the list, or
+    None when it has to be made again: an update changes only the index
+    (`_r_ix`) and notes what each member was, and a failed one puts those
+    back (`_r_ix_undo`). So an update costs what it changes, however many
+    members there are, unless a definition reads all of them (`_r_all`:
+    `[m for m in x]`, `len(x)`).
     Tests: tests/extensions/reactive_relation*.ray, the end of
     tests/repl/session.in.
 - Matching events to members (ON.md is a guide to it): a relation's `on` says which members an
