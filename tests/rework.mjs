@@ -1,0 +1,120 @@
+// Corrected, moved and deleted rows (EXTENSIONS.md, "Rows and events"):
+// after random changes of its rows, a program's relations must hold what
+// they hold when only the last version of each row comes, in the order in
+// which the rows first came. (With --shards too, and restarted in between
+// from its saved state.)
+// Usage: node tests/rework.mjs [number of seeds]
+import { spawnSync } from "node:child_process";
+import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
+import { tmpdir } from "node:os";
+import { join } from "node:path";
+
+// name: [program, rows of an input at random (r(n): 0..n-1), with --shards?]
+const programs = {
+  // the filter of each entry depends on what the earlier ones did
+  account: [`keep opening
+keep entry
+an account on new(opening) or (matching(entry) and entry.qty > 0 and account.open):
+    id k: opening.k ?? entry.k
+    total: account.total + (entry.qty if entry is not None else 0)
+    hash: ((account.hash ?? 7) * 31 + (entry.qty if entry is not None else 0)) % 1000003
+    last: entry.id ?? account.last ?? None
+    open: (account.open ?? True) and not (entry.close if entry is not None else False)
+`, {
+    opening: (r) => ({ id: r(5), k: r(4) }),
+    entry: (r) => ({ id: r(14), k: r(4), qty: r(7) - 1, close: r(20) === 0 }),
+  }, true],
+  // an order that a replace gives another id: its reports are matched by the
+  // id that it had when they came
+  renamed: [`keep single
+keep replace
+keep report
+an order on new(single) or ((replace.orig == order.clordid) ?? False) or matching(report):
+    id clordid: replace.clordid ?? single.clordid ?? order.clordid
+    qty: replace.qty ?? single.qty ?? order.qty
+    filled: order.filled + (report.qty if report is not None else 0)
+`, {
+    report: (r) => ({ id: r(14), clordid: `"${"ABCDEF"[r(6)]}"`, qty: r(7) }),
+    single: (r) => ({ id: r(4), clordid: `"${"AB"[r(2)]}"`, qty: r(9) }),
+    replace: (r) => ({ id: r(6), orig: `"${"ABCDEF"[r(6)]}"`, clordid: `"${"ABCDEF"[r(6)]}"`, qty: r(9) }),
+  }, false],
+  // a chain, with rows of two relations in one sum
+  sums: [`keep order
+keep pay
+a line:
+    id order_id: order.id
+    cust: order.cust
+    qty: order.qty
+    del: order.cancel
+a sum on from(line) or from(pay):
+    id cust: line.cust ?? pay.cust
+    qty: sum.qty + (line.qty if line is not None else 0)
+    paid: sum.paid + (pay.amt if pay is not None else 0)
+    n: sum.n + 1
+    due: sum.qty - sum.paid
+a tier:
+    id cust: sum.cust
+    size: sum.qty // 10
+    qty: sum.qty
+a group on from(tier):
+    id size: tier.size
+    qty: group.qty + tier.qty
+    custs: group.custs + 1
+`, {
+    order: (r) => ({ id: r(14), cust: r(5), qty: r(6), cancel: r(5) === 0 }),
+    pay: (r) => ({ id: r(14), cust: r(5), amt: r(5) }),
+  }, false],
+};
+
+const seeds = +(process.argv[2] ?? 4), changes = 120;
+const dir = mkdtempSync(join(tmpdir(), "rework-"));
+const lit = (v) => typeof v === "boolean" ? (v ? "True" : "False") : String(v);
+const line = ([rel, row]) => `${rel} : struct(${Object.entries(row).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})\n`;
+
+function run(file, lines, ...opts) {
+  const r = spawnSync("node", ["host/run.mjs", "--changes", ...opts, file], { input: lines.map(line).join(""), encoding: "utf8", maxBuffer: 1 << 28 });
+  if (r.status !== 0 || r.stderr.includes("Traceback")) throw new Error(`exit status ${r.status}: ${r.stderr.slice(0, 2000)}`);
+  return r;
+}
+// The members that a change feed ends with, by relation, without the ids
+// that raisin gave them (which depend on what was there before).
+function members(...feeds) {
+  const rels = {};
+  for (const m of feeds.join("").matchAll(/^%(\w+) ([+-]) (.*)$/gm)) {
+    const rel = rels[m[1]] ??= new Map();
+    if (m[2] === "-") { rel.delete(m[3]); continue; }
+    rel.set(m[3].match(/\bid = (\w+)/)[1], m[3].replace(/\bid = \w+(, )?/, ""));
+  }
+  return Object.entries(rels).map(([k, v]) => `${k}: ${[...v.values()].sort().join(" ")}\n`).filter((l) => !/^\w+_error|: \n$/.test(l)).sort().join("");
+}
+const refusedLines = (err) => new Set([...err.matchAll(/^<stdin>:(\d+): update not applied/gm)].map((m) => +m[1]));
+
+let fail = 0, total = 0, refused = 0, skipped = 0;
+for (const [name, [src, rels, shards]] of Object.entries(programs)) {
+  const file = join(dir, `${name}.ray`);
+  writeFileSync(file, src);
+  for (let seed = 1; seed <= seeds; seed++) {
+    let s = seed * 7919;
+    const r = (n) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return (s >>> 16) % n; };
+    const names = Object.keys(rels), lines = [];
+    for (let i = 0; i < changes; i++) { const rel = names[r(3) % names.length]; lines.push([rel, rels[rel](r)]); }
+    const one = run(file, lines);
+    const no = refusedLines(one.stderr), last = new Map();
+    lines.forEach(([rel, row], i) => { if (!no.has(i + 1)) last.set(`${rel} ${row.id}`, [rel, row]); });
+    total += changes; refused += no.size;
+    const alone = run(file, [...last.values()]);
+    if (name === "renamed" && refusedLines(alone.stderr).size) { skipped++; continue; }  // (two orders had one id for a while)
+    const want = members(alone.stdout);
+    const check = (how, got) => { if (got !== want) { fail = 1; console.log(`rework ${name}, seed ${seed}${how}: MISMATCH\n--- from its last rows\n${want}--- got\n${got}`); } };
+    check("", members(one.stdout));
+    const accepted = lines.filter((_, i) => !no.has(i + 1)), half = accepted.length >> 1;
+    if (shards) check(", --shards=2", members(run(file, accepted, "--shards=2").stdout));
+    const journal = `--journal=${join(dir, `${name}${seed}`)}`;
+    const a = run(file, accepted.slice(0, half), journal), b = run(file, accepted.slice(half), journal);
+    check(", restarted", members(b.stdout));
+  }
+}
+rmSync(dir, { recursive: true });
+if (skipped > seeds / 2) { fail = 1; console.log(`rework: ${skipped} seeds of ${seeds} had nothing to compare with`); }
+if (!fail) console.log(`rework: ok (${total} changes, ${refused} of them refused)`);
+process.exit(fail);

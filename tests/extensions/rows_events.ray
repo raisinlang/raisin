@@ -1,0 +1,21 @@
+# What an event did to a member can't be worked out again once the event is
+# gone: a correction that would need it is refused, and says what to keep.
+# Rows that a correction would leave without a member refuse it; a deletion
+# takes them out instead.
+# option:changes
+keep order
+keep fill
+# total adds up both, so a corrected order needs the tips
+a sum on from(order) or from(tip):
+    id cust: order.cust ?? tip.cust
+    total: sum.total + (order.qty if new(sum, order) or from(sum, order) and tip is None else tip.n ?? 0)
+# shut is an event's doing, and `on` reads it
+a gate on (gate is None and from(order)) or (matching(order) and not (gate.shut ?? False)) or matching(shut):
+    id cust: order.cust ?? shut.cust
+    n: gate.n + 1
+    shut: (gate.shut ?? False) or shut is not None
+# a fill needs its order
+an entry on new(order) or matching(fill):
+    id order_id: order.id ?? fill.order_id
+    cust: order.cust
+    filled: entry.filled + (fill.qty if fill is not None else 0)

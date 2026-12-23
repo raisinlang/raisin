@@ -1,0 +1,59 @@
+%order_request = []
+%order_request_error = []
+%tip = []
+%tip_error = []
+%rate_error = []
+%rate = 1
+%order = []
+%order_error = []
+%customer = []
+%customer_error = []
+%value = []
+%value_error = []
+%large = []
+%large_error = []
+%order_request + struct(cust = "A", id = 1, qty = 10)
+%order + struct(cust = "A", id = 1, note = "", order_request_id = 1, qty = 10)
+%customer + struct(cust = "A", first = 1, id = 1, last = 1, orders = 1, qty = 10, tips = 0, version = 1)
+%value + struct(cust = "A", id = 1, total = 10)
+%large + struct(id = 1, order_id = 1, qty = 10)
+%order_request + struct(cust = "A", id = 2, qty = 5)
+%order + struct(cust = "A", id = 2, note = "", order_request_id = 2, qty = 5)
+%customer + struct(cust = "A", first = 1, id = 1, last = 2, orders = 2, qty = 15, tips = 0, version = 2)
+%value + struct(cust = "A", id = 1, total = 15)
+%tip + struct(cust = "A", id = 1, n = 3)
+%customer + struct(cust = "A", first = 1, id = 1, last = 2, orders = 2, qty = 15, tips = 3, version = 3)
+%rate = 100
+%order_request + struct(cust = "A", id = 1, qty = 12)
+%order + struct(cust = "A", id = 1, note = "", order_request_id = 1, qty = 12)
+%customer + struct(cust = "A", first = 1, id = 1, last = 2, orders = 2, qty = 17, tips = 3, version = 4)
+%value + struct(cust = "A", id = 1, total = 1205)
+%large + struct(id = 1, order_id = 1, qty = 12)
+%order_request + struct(cust = "A", id = 2, note = "same quantity", qty = 5)
+%order + struct(cust = "A", id = 2, note = "same quantity", order_request_id = 2, qty = 5)
+%customer + struct(cust = "A", first = 1, id = 1, last = 2, orders = 2, qty = 17, tips = 3, version = 5)
+%order_request + struct(cust = "B", id = 1, qty = 12)
+%order + struct(cust = "B", id = 1, note = "", order_request_id = 1, qty = 12)
+%customer + struct(cust = "A", first = 2, id = 1, last = 2, orders = 1, qty = 5, tips = 3, version = 6)
+%customer + struct(cust = "B", first = 1, id = 2, last = 1, orders = 1, qty = 12, tips = 0, version = 1)
+%value + struct(cust = "A", id = 1, total = 5)
+%value + struct(cust = "B", id = 2, total = 1200)
+%order_request + struct(cust = "A", id = 2, qty = 20)
+%order + struct(cust = "A", id = 2, note = "", order_request_id = 2, qty = 20)
+%customer + struct(cust = "A", first = 2, id = 1, last = 2, orders = 1, qty = 20, tips = 3, version = 7)
+%value + struct(cust = "A", id = 1, total = 2000)
+%large + struct(id = 2, order_id = 2, qty = 20)
+%order_request + struct(cancel = True, cust = "A", id = 2, qty = 20)
+%order - 2
+%customer - 1
+%value - 1
+%large - 2
+%order_request + struct(cancel = True, cust = "B", id = 1, qty = 12)
+%order - 1
+%customer - 2
+%value - 2
+%large - 1
+%order_request + struct(cust = "A", id = 1, qty = 1)
+%order + struct(cust = "A", id = 1, note = "", order_request_id = 1, qty = 1)
+%customer + struct(cust = "A", first = 1, id = 1, last = 1, orders = 1, qty = 1, tips = 0, version = 1)
+%value + struct(cust = "A", id = 1, total = 100)

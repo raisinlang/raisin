@@ -1,0 +1,26 @@
+%replace = []
+%replace_error = []
+%single = []
+%single_error = []
+%report = []
+%report_error = []
+%order = []
+%order_error = []
+%single + struct(clordid = "A", id = 1, qty = 10)
+%order + struct(clordid = "A", filled = 0, id = 1, qty = 10)
+%report + struct(clordid = "A", id = 1, qty = 2)
+%order + struct(clordid = "A", filled = 2, id = 1, qty = 10)
+%replace + struct(clordid = "B", id = 1, orig = "A", qty = 11)
+%order + struct(clordid = "B", filled = 2, id = 1, qty = 11)
+%report + struct(clordid = "B", id = 2, qty = 3)
+%order + struct(clordid = "B", filled = 5, id = 1, qty = 11)
+%report + struct(clordid = "A", id = 1, qty = 4)
+%order + struct(clordid = "B", filled = 7, id = 1, qty = 11)
+%replace + struct(clordid = "B", id = 1, orig = "A", qty = 12)
+%order + struct(clordid = "B", filled = 7, id = 1, qty = 12)
+%single + struct(clordid = "A", id = 1, qty = 9)
+%order_error + struct(field = "on", id = 1, order_id = None, trigger = "report", value = None)
+%order_error + struct(field = "on", id = 2, order_id = None, trigger = "report", value = None)
+%single + struct(clordid = "Z", id = 2, qty = 9)
+%order + struct(clordid = "Z", filled = 0, id = 2, qty = 9)
+%order_error + struct(field = "on", id = 3, order_id = None, trigger = "report", value = None)

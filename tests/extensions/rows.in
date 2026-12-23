@@ -1,0 +1,12 @@
+order_request : struct(id=1, cust="A", qty=10)
+order_request : struct(id=2, cust="A", qty=5)
+tip : struct(cust="A", n=3)
+rate : 100
+order_request : struct(id=1, cust="A", qty=12)
+order_request : struct(id=2, cust="A", qty=5, note="same quantity")
+order_request : struct(id=2, cust="A", qty=5, note="same quantity")
+order_request : struct(id=1, cust="B", qty=12)
+order_request : struct(id=2, cust="A", qty=20)
+order_request : struct(id=2, cust="A", qty=20, cancel=True)
+order_request : struct(id=1, cust="B", qty=12, cancel=True)
+order_request : struct(id=1, cust="A", qty=1)

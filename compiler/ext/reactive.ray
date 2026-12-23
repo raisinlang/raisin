@@ -1007,7 +1007,7 @@ def transform(cg, mc):
                 _err(main, r["pos"], "cannot define reactive variable " + n + ": " + n + " is already bound")
             _err(main, bound[n], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
 
-    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "dir": type(own.get("dir")) == "NoneType", "repl": mc["repl"], "info": info}
+    cx = {"mod": main, "reactive": reactive, "relations": relations, "uses": [], "gone": gone, "dir": type(own.get("dir")) == "NoneType", "repl": mc["repl"], "info": info}
     defined = {}
     first = stmts[0]["pos"]
     out = [
@@ -1570,6 +1570,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     fname = "%r." + str(nthunks)
     fields = []
     any_self = False
+    metas = []  # (field, _row_meta's)
     reads = []  # what the block reads
     for a in _in_order(value):
         f = _text(a["name"])
@@ -1577,6 +1578,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         sdeps = _self_fields(v, name)
         if type(sdeps) != "NoneType":
             sdeps = [g for g in sdeps if g != f]
+        meta = _row_meta(v, name, f, shared, oi, cx)
         fdeps, fself = _top_uses(cx, defined, v, name, reader = name, shared = shared)
         if fself:
             any_self = True
@@ -1591,6 +1593,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             if d not in reads:
                 reads.append(d)
         p = a["pos"]
+        metas.append((f, meta))
         fields.append({"kind": "tuple", "pos": p, "elems": [
             _str(f, p),
             _thunk(out, fname + "." + f, v, p),
@@ -1645,10 +1648,86 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         return None, deps
     # (only what its `on` reads updates it)
     out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_on_def", [_name(STATE, posn), _str(name, posn), tup(oi["reads"])], posn)})
+    if oi["mode"] != "each":
+        _one_row(main, name, oi, idf, value, metas, cx["relations"], cx["gone"])
+        out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_rows_def", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)] + _rows_meta(name, oi, metas, posn), posn)})
     call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(oi["events"]), tup(sorted(oi["maybe"])),
                                        _str(oi["mode"], posn), tup(oi["asked"]), tup(deps), onfn, {"kind": "tuple", "pos": posn, "elems": ways},
                                        {"kind": "tuple", "pos": posn, "elems": fields}], posn)
     return call, deps
+
+# ---- the rows of a member: what the run time needs to know of a relation
+# to work its members out again from their rows (_r_rework)
+
+def _row_meta(v, name, f, shared, oi, cx):
+    """Of field f (value v) of relation name: {own: does it read its own
+    earlier value, was: does it use previous(...), other: the variables
+    that it reads and `on` doesn't name (each [name, does it share an id
+    field with name]), used: event -> the fields of it that f reads, or
+    None for all}."""
+    own = _self_fields(v, name)
+    uses = []
+    free_names(v, {}, uses)
+    was = False
+    other = []
+    used = {}
+    for u in uses:
+        n = _text(u["id"])
+        if previous_of(n) != "":
+            was = True
+        elif n != name and n in cx["reactive"]:
+            if n in oi["events"]:
+                used[n] = _self_fields(v, n)
+            elif n not in oi["reads"] and not _flag(u, "iter") and n not in [o[0] for o in other]:
+                other.append((n, n in shared))
+    return {"own": type(own) == "list" and f in own, "was": was, "other": other, "used": used}
+
+def _rows_meta(name, oi, metas, posn):
+    """_r_rows_def's arguments: ASTs."""
+    strs = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(x, posn) for x in xs]}
+    pairs = lambda xs: {"kind": "tuple", "pos": posn, "elems": [{"kind": "tuple", "pos": posn, "elems": x} for x in xs]}
+    own = strs([f for f, m in metas if _flag(m, "own")])
+    was = strs([f for f, m in metas if _flag(m, "was")])
+    other = pairs([[_str(f, posn), pairs([[_str(n, posn), _name("True" if s else "False", posn)] for n, s in m["other"]])] for f, m in metas if m["other"]])
+    used = pairs([[_str(f, posn), pairs([[_str(n, posn), strs(fs) if type(fs) == "list" else _none(posn)] for n, fs in m["used"].items()])]
+                  for f, m in metas if m["other"] and m["used"]])
+    asks = []
+    _fields_asked(_sub(oi["expr"]), name, asks)
+    return [own, was, other, used, strs(asks), strs([n for n in oi["reads"] if n not in oi["events"]])]
+
+def _fields_asked(x, name, out):
+    """Append to out the f of each name.f in AST x."""
+    t = type(x)
+    if t == "dict":
+        if _kind(x) == "dot" and _name_of(x.get("x")) == name:
+            out.append(_text(x["name"]))
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _fields_asked(v, name, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _fields_asked(v, name, out)
+
+def _found_by_from(find):
+    """Does a way that `on` can be True in (on_info) find the member by from?"""
+    return type(find) == "tuple" and _is(find[0], "from")
+
+def _one_row(main, name, oi, idf, value, metas, relations, kept_out):
+    """A member that can have only one row, being matched by that row's own
+    key, has no earlier value of its own for a field to read: that would
+    always be none, however often the row is corrected."""
+    if len(oi["events"]) != 1 or oi["mode"] == "either":
+        return
+    t = oi["events"][0]
+    if t + "_id" not in idf or t in kept_out or not relations.get(t, False):
+        return
+    if [w for w in oi["ways"] if not _flag(w["needs"], t) or (_flag(w, "old") and not _found_by_from(w["find"]))]:
+        return
+    for i, a in enumerate(_in_order(value)):
+        f, m = metas[i]
+        if _flag(m, "own"):
+            _err(main, a["pos"], "field " + f + " of " + name + " reads its own earlier value, and there never is one: a member of " + name + " has only one row, the " + t +
+                                 " with its " + t + "_id, and a correction of that works the member out again from the start (previous(" + name + ")." + f + " is its value before the update)")
 
 # ---- partial updates: in an update, a struct block's field that reads
 # other reactive variables is recomputed only if one of them changed in
@@ -2095,6 +2174,12 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("undo", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("rows", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("rowsof", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("rowat", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("rowlast", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("last", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("rowlog", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("asked", posn), _none(posn)),
         (_str("hit", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("making", posn), _name("False", posn)),
@@ -2677,6 +2762,9 @@ def _r_restore(values, state, text):
             values[k] = v
     state["index"] = {}
     state["undo"] = {}
+    state["rowsof"] = {}
+    state["rowat"] = {}
+    state["rowlast"] = {}
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
     if state.get("feed", False):
@@ -2772,6 +2860,7 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["wself"] = None
     state["trigger"] = None
     state["over"] = {}
+    state["last"] = {}
     state["hit"] = {}
     state["asked"] = None
     state["making"] = False
@@ -2782,6 +2871,7 @@ def _r_transact(values, nodes, state, assigns, depth):
         values.clear()
         values.update(saved)
         _r_ix_undo(state)
+        _r_rows_undo(state)
         for name, trigger, x in effects:
             if depth == 0:
                 state["txn_errors"].append(_r_txn_error(name, None, trigger, "write_file", x))
@@ -3109,6 +3199,7 @@ def _reactive_update(values, nodes, state, assigns):
     state["removed"] = {}
     _r_ix_trim(state)
     state["undo"] = {}          # relations' members as they were before the update (_r_ix_note)
+    state["rowlog"] = []        # (_r_rows_set)
     ats = state.get("at") or []  # (from _reactive_input: this update's only)
     state["at"] = None
     due = state["event_due"]  # (an event's own update, not its errors': _r_event)
@@ -4206,6 +4297,8 @@ def _r_block_from(values, state, name, t, y):
         return False
     if t in state["over"]:
         return state["hit"].get(t, False)
+    if t in state["last"]:
+        return True
     if state["making"]:
         return not _r_owners(values, state, name, t, y)
     m = state["wself"]
@@ -4301,7 +4394,7 @@ def _r_rel_each(values, state, name, deps, fields):
     new = []
     for i in range(n):
         new.append(({d: vs[min(i, len(vs) - 1)] for d, vs in came.items() if d in state["relations"]}, {}))
-    return _r_rel_do(values, state, name, (), {}, new, {}, fields)
+    return _r_rel_do(values, state, name, (), {}, new, fields)
 
 def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
     """An update of relation name: something its `on` reads changed. `on`
@@ -4316,20 +4409,15 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
     "all", ..), whether for a member, whether for None)). What of one
     relation belongs to one member comes as its last one. An event that
     `on` is True for no one with fails the update, as does one that
-    belongs to several members (if `from` is asked of it: asked). A member
-    of an event that went takes the members with it that are named by its
-    key and that `on` is True for. Returns whether name changed, or None
+    belongs to several members (if `from` is asked of it: asked). Stored
+    rows that were corrected or deleted are _r_rework's; what is new,
+    _r_rel_pass's. Returns whether name changed, or None
     if the update fails (state["abort"] says why)."""
-    rels = state["relations"]
-    ix = _r_ix(values, state, name)
-    have = ix["have"]
-    idf = _r_idfields(state, name)
-    came = {}   # event -> what came of it
-    owner = {}  # event -> for each, the key of the member it belongs to, or None
-    mine = {}   # event -> {key: the last that belongs to that member}
-    loose = {}
-    taken = {}  # (event, i): `on` was True with it
     trigger = state["trigger"]
+    state["rows"][name]["ways"] = ways
+    loose = {}
+    news = {}   # event -> what came of it
+    stored = [t for t in events if _r_stored(state, t)]
     for t in events:
         if t in maybe:
             # (what its values have says whether it is an event)
@@ -4341,10 +4429,53 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
                     return None
                 loose[t] = True
                 continue
-        vs = _r_came(values, state, t)
-        if not vs:
+        if t in stored:
+            vs = [_r_ix(values, state, t)["have"][k] for k in _r_rows_changed(state, name, t)[1]] if state["changed"].get(t, False) else []
+        else:
+            vs = _r_came(values, state, t)
+        if vs:
+            news[t] = vs
+    if stored:
+        _r_rows_adopt(values, state, name, stored)
+    did = _r_rework(values, state, name, on, ways, fields, stored, loose, asked)
+    if did == None:
+        return None
+    state["trigger"] = trigger
+    if not news and not [t for t in state["on"][name] if state["changed"].get(t, False) and (t not in stored or t in loose)]:
+        return did  # (rows were only corrected or deleted)
+    # (several rows for one member are each a step)
+    passes = [{}]
+    for t, vs in news.items():
+        if t not in stored:
+            passes[0][t] = vs
             continue
-        came[t] = vs
+        n = {}
+        for v in vs:
+            ids = tuple([_r_hk(_r_idval(name, f, v, t)) if _r_idval(name, f, v, t) != None else None for f in _r_idfields(state, name)])
+            i = n.get(ids, 0)
+            n[ids] = i + 1
+            if i == len(passes):
+                passes.append({})
+            passes[i].setdefault(t, []).append(v)
+    for came in passes:
+        r = _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, ways, fields)
+        if r == None:
+            return None
+        did = did or r
+    return did
+
+def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, ways, fields):
+    """What is new in an update (came: event -> what came of it), given to
+    relation name's members (see _r_rel)."""
+    rels = state["relations"]
+    ix = _r_ix(values, state, name)
+    have = ix["have"]
+    idf = _r_idfields(state, name)
+    owner = {}  # event -> for each, the key of the member it belongs to, or None
+    mine = {}   # event -> {key: the last that belongs to that member}
+    taken = {}  # (event, i): `on` was True with it
+    trigger = state["trigger"]
+    for t, vs in came.items():
         owner[t] = []
         mine[t] = {}
         for i, v in enumerate(vs):
@@ -4360,7 +4491,7 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
     rounds = max([len(vs) for vs in came.values()] + [1])
     # the members to ask
     # (where members only went, none is made)
-    adds = len([t for t in state["on"][name] if state["changed"].get(t, False) and (t not in rels or state["touched"].get(t))]) > 0
+    adds = len(came) > 0 or len([t for t in state["on"][name] if state["changed"].get(t, False) and (t not in rels or state["touched"].get(t)) and (t not in stored or t in loose)]) > 0
     ask = {}
     every = False
     asknew = False
@@ -4455,28 +4586,45 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
             for ti in own:
                 taken[ti] = True
             new.append((env, hit))
+    filtered = []
     for t, vs in came.items():
         for i, v in enumerate(vs):
             if (t, i) not in taken:
                 state["trigger"] = t
                 k = owner[t][i]
+                if t in stored and _r_rows_ours(state, name, None if k == None else have[k], {t: True}, {t: True}):
+                    filtered.append((k, t, v))
+                    continue
                 _r_failed(state, name, k, "on", "no member of " + name + " takes " + _r_says(state, name, t, v) + ": " +
                           ("there is none that it belongs to, and `on` makes none" if k == None else
                            "`on` isn't True for the one it belongs to, with id " + repr(k)))
                 return None
-    # what went with a member of an event
-    gone = {}
-    for t in events:
-        if t in rels and t + "_id" in idf:
-            back = _r_ix(values, state, t)["have"]
-            for m in state["removed"].get(t, []):
-                if _r_k(t, m) in back:
-                    continue
-                for k in _r_find(ix, t + "_id", _r_k(t, m)):
-                    if k not in work and _r_ask(state, on, have[k], {t: m}, {t: True}, loose) == True:
-                        gone[k] = True
     state["trigger"] = trigger
-    return _r_rel_do(values, state, name, [t for t in events if t not in loose], work, new, gone, fields)
+    done = _r_rel_do(values, state, name, [t for t in events if t not in loose], work, new, fields, _r_rows_named(state, name, stored, loose))
+    if done == None:
+        return None
+    # the steps
+    if stored:
+        for k, t, v in filtered:
+            _r_rows_add(values, state, name, k, (_r_rows_place(values, state, name), {t: _r_k(t, v)}, (), {}, False, 1))
+        for (env, hit), (k, m, keep) in zip(list(work.values()) + new, state["did"] if work or new else []):
+            rows = {t: _r_k(t, v) for t, v in env.items() if t in stored}
+            evs = [t for t in env if t not in stored]
+            if not env:
+                evs = [t for t in state["on"][name] if state["changed"].get(t, False)]
+            mk = _r_k(name, m)
+            log = values[name + "~rows[]"]
+            if k != None and (k != mk or not keep):
+                steps = log.get(k) or []
+                _r_rows_put(values, state, name, k, [])
+                for s in steps:
+                    if keep:
+                        _r_rows_add(values, state, name, mk, s)
+                    elif s[1]:
+                        _r_rows_add(values, state, name, None, s)
+            if keep or rows:
+                _r_rows_add(values, state, name, mk if keep else None, (_r_rows_place(values, state, name), rows, tuple(evs), _r_rows_read(values, state, name, state["rows"][name]["other"], m), True, 1))
+    return done
 
 def _r_needless(state, on, m, env, hit, loose, t):
     """Is relation's `on` True for member m without what came of event t,
@@ -4484,7 +4632,7 @@ def _r_needless(state, on, m, env, hit, loose, t):
     less = {x: v for x, v in env.items() if x != t}
     return _r_ask(state, on, m, less, hit, loose) == True
 
-def _r_rel_do(values, state, name, events, work, new, gone, fields):
+def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
     """Update the members of relation name in work (key -> (what came for
     it, whether each belongs to it)), make those in new (such pairs), and
     delete those in gone. fields: ((field, function, the variables it
@@ -4497,7 +4645,9 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
     made = []  # (the member's key as it was or None, the member as it was or None, the member, whether it is kept)
     for k, (came, hit) in work.items():
         prev = ix["have"][k]
+        state["last"] = _r_rows_last(values, state, name, k, rows)
         r = _r_rel_member(values, state, name, fields, k, prev, came, hit, events)
+        state["last"] = {}
         if r == None:
             return None
         made.append((k, prev, r[0], r[1]))
@@ -4514,15 +4664,25 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
             mid = top
         elif type(mid) == "int" and mid > top:
             top = mid
+        state["last"] = {t: None for t in rows}
         r = _r_rel_member(values, state, name, fields, mid, None, came, hit, events)
+        state["last"] = {}
         if r == None:
             return None
         made.append((None, None, r[0], r[1]))
-    if not made and not gone:
+    state["did"] = [(k, m, keep) for k, _, m, keep in made]
+    if not made:
         return False
-    removed = [ix["have"][k] for k in gone]
+    return _r_rel_commit(values, state, name, made)
+
+def _r_rel_commit(values, state, name, made):
+    """Relation name's members, changed by an update: made ((the key of one
+    as it was or None, it as it was or None, it, whether it is kept), ...).
+    Returns as _r_rel does."""
+    ix = _r_ix(values, state, name)
+    removed = []
     values[name + "[]"] = None  # (_r_all)
-    for k in list(gone) + list(work):
+    for k in [k for k, _, _, _ in made if k != None]:
         _r_ix_drop(state, name, ix, k)
     touched = []
     last = None
@@ -4546,6 +4706,627 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
     values[name] = last if last != None else _r_last(state, name, ix)
     _r_touch(state, name, touched, removed)
     return True
+
+# ---- the rows of a member (EXTENSIONS.md, "Rows and events")
+#
+# What `on` names is a stored row (a member of a relation that keeps its
+# members: _r_stored) or an event. A member is its block run over the rows
+# that `on` accepts for it, in the order they first came: when one is
+# corrected or deleted, the members it belonged to, or now belongs to, are
+# worked out again (_r_rework), as if it had always been so. What an event
+# did stays.
+#
+# values[name + "~rows[]"]: member's key -> its steps, one for each update
+# that was for it: (place, {relation: key of the row that came}, (the
+# events that came), {field: {variable: what it was read as}} for those
+# that `on` doesn't name, whether `on` took it, how many updates: those by
+# events alone, one after the other, are one step). None -> those that no
+# member has: filtered out, or of a member that its `del` took.
+# state["rowsof"][name]: relation -> key of a row -> the members' keys
+# (made from the steps when it is missing). A list of steps isn't changed
+# but at its end; state["rowlog"] is how to take back what an update did.
+# state["rows"][name]: what _r_rows_def says of its fields.
+
+def _r_rows_def(values, state, name, own, was, other, used, asks, reads):
+    """Of relation name: own, the fields that read their own earlier value;
+    was, those that use previous(...); other: ((field, ((variable that
+    `on` doesn't name, does it share an id field), ...)), ...); used:
+    ((field, ((event, the fields of it that it reads, or None), ...)),
+    ...); asks: the fields of name that its `on` reads; reads: what `on`
+    reads that isn't an event."""
+    state["rows"][name] = {"own": {f: True for f in own}, "was": {f: True for f in was}, "other": dict(other),
+                           "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads}
+    if name + "~rows[]" not in values:
+        values[name + "~rows[]"] = {}
+
+def _r_stored(state, t):
+    return t in state["relations"] and not _r_only_new(state, t)
+
+def _r_rows_set(state, d, k, v):
+    """d[k] = v (v None: without k), to be taken back if the update fails."""
+    state["rowlog"].append((d, k, d.get(k)))
+    if v == None:
+        d.pop(k, None)
+    else:
+        d[k] = v
+
+def _r_rows_undo(state):
+    for d, k, v in reversed(state["rowlog"]):
+        if k == "%end":
+            d.pop()
+        elif k == "%push":
+            d.append(v)
+        elif v == None:
+            d.pop(k, None)
+        else:
+            d[k] = v
+    state["rowlog"] = []
+
+def _r_rowsof(values, state, name):
+    of = state["rowsof"].get(name)
+    if of == None:
+        of = {}
+        for k, steps in values[name + "~rows[]"].items():
+            for s in steps:
+                for t, rk in s[1].items():
+                    of.setdefault(t, {}).setdefault(rk, {})[k] = True
+        state["rowsof"][name] = of
+    return of
+
+def _r_rows_own(state, of, t, rk, k, has):
+    """Note that member k has row rk of t, or not."""
+    if t not in of:
+        _r_rows_set(state, of, t, {})
+    ks = dict(of[t].get(rk) or {})
+    if has:
+        ks[k] = True
+    else:
+        ks.pop(k, None)
+    _r_rows_set(state, of[t], rk, ks or None)
+
+def _r_rows_named(state, name, stored, loose):
+    """The relations that a member of name reads as the last row that it has
+    of them."""
+    reads = state["rows"][name]["reads"] if name in state["rows"] else ()
+    return [t for t in stored if t not in loose and t not in reads]
+
+def _r_rows_last(values, state, name, k, ts):
+    """{relation: the last row of it that member k has, or None}, for ts."""
+    if not ts:
+        return {}
+    lasts = state["rowlast"].setdefault(name, {})
+    ks = lasts.get(k)
+    if ks == None:
+        ks = {}
+        for s in values[name + "~rows[]"].get(k) or []:
+            if s[4]:
+                ks.update(s[1])
+        lasts[k] = ks
+    return {t: _r_ix(values, state, t)["have"].get(ks[t]) if t in ks else None for t in ts}
+
+def _r_rows_place(values, state, name):
+    """The place of the next step: after every other."""
+    n = state["rowat"].get(name)
+    if n == None:
+        n = 0
+        for steps in values[name + "~rows[]"].values():
+            if steps and steps[-1][0] > n:
+                n = steps[-1][0]
+    _r_rows_set(state, state["rowat"], name, n + 1)
+    return n + 1
+
+def _r_rows_put(values, state, name, k, steps):
+    """Member k's steps are now these (none: it has gone)."""
+    log = values[name + "~rows[]"]
+    of = _r_rowsof(values, state, name)
+    for s in log.get(k) or []:
+        for t, rk in s[1].items():
+            _r_rows_own(state, of, t, rk, k, False)
+    for s in steps:
+        for t, rk in s[1].items():
+            _r_rows_own(state, of, t, rk, k, True)
+    _r_rows_set(state, log, k, steps or None)
+    _r_rows_set(state, state["rowlast"].setdefault(name, {}), k, None)
+
+def _r_rows_add(values, state, name, k, step):
+    """Member k (None: no member) got a step more."""
+    log = values[name + "~rows[]"]
+    if k not in log:
+        _r_rows_set(state, log, k, [])
+    steps = log[k]
+    if k != None and steps and not step[1] and not steps[-1][1]:
+        # (only how often events came matters, or a member that ticks update would keep them all)
+        was = steps.pop()
+        state["rowlog"].append((steps, "%push", was))
+        step = (was[0], {}, tuple(sorted(set(was[2]) | set(step[2]))), step[3], True, was[5] + step[5])
+    steps.append(step)
+    state["rowlog"].append((steps, "%end", None))
+    lasts = state["rowlast"].setdefault(name, {})
+    if step[1] and step[4] and lasts.get(k) != None:
+        _r_rows_set(state, lasts, k, dict(lasts[k], **step[1]))
+    of = _r_rowsof(values, state, name)
+    for t, rk in step[1].items():
+        _r_rows_own(state, of, t, rk, k, True)
+
+def _r_rows_read(values, state, name, fields, m):
+    """What the fields of name read, for member m, of what `on` doesn't
+    name: {field: {variable: what it is read as}}."""
+    other = state["rows"][name]["other"]
+    if not other:
+        return {}
+    out = {}
+    got = {}
+    saved = (state["wself"], state["tid"], state["changed"])
+    state["wself"] = m
+    state["tid"] = _r_k(name, m)
+    for f in fields:
+        if f not in other:
+            continue
+        for n, shared in other[f]:
+            if n not in got:
+                got[n] = _r_matching(values, state, n, name, False, "", 0, 0) if shared else values[n]
+        out[f] = {n: got[n] for n, _ in other[f]}
+    state["wself"], state["tid"], state["changed"] = saved
+    return out
+
+def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, redone, view, making):
+    """One row's step of the member with key mid: cur, its fields so far
+    ({}: changed here); fields: those to compute. last: the last row that it
+    has of each relation. reads: what they read of
+    what `on` doesn't name. redone: fields that others are to be computed
+    again after. Returns the member's key."""
+    saved = (state["changed"], state["over"], state["hit"], state["making"], state["tid"], state["wself"])
+    state["last"] = last
+    state["changed"] = view
+    state["over"] = came
+    state["hit"] = hit
+    state["making"] = making
+    state["tid"] = mid
+    state["wself"] = _identity if making else _r_member_of(name, mid, cur)
+    for f, fn, deps, sdeps in fields:
+        if f not in cur:
+            cur[f] = _identity
+    for f, fn, deps, sdeps in fields:
+        if not (making or sdeps == None or (not deps and not sdeps) or [d for d in deps if view.get(d, False)] or [g for g in sdeps if redone.get(g, False)]):
+            continue
+        with_ = reads.get(f)
+        old = {}
+        if with_:
+            state["over"] = dict(came, **with_)
+            for n, v in with_.items():
+                old[n] = values[n]
+                values[n] = v
+        v = _n_try(fn)
+        for n, x in old.items():
+            values[n] = x
+        state["over"] = came
+        if making or v != cur[f] or _n_changed(cur[f], v):
+            redone[f] = True
+        cur[f] = v
+        if f == "id" and not (v == None or _n_none(v) or _is_id(v)):
+            state["tid"] = v
+        state["wself"] = _r_member_of(name, mid, cur)
+    mid = state["tid"]
+    state["last"] = {}
+    state["changed"], state["over"], state["hit"], state["making"], state["tid"], state["wself"] = saved
+    return mid
+
+def _r_rows_lost(state, name, k, ts):
+    """Member k can't be worked out again without events that are gone."""
+    ts = sorted(ts)
+    _r_failed(state, name, k, "on", "member " + repr(k) + " of " + name + " can't be worked out again after the correction: it was also made from events that are gone (to keep them, write " +
+              " and ".join(["`keep " + t + "`" for t in ts]) + ")")
+    return None
+
+def _r_rows_from(fields, first):
+    """The fields that depend on first (a dict of variables), directly or
+    through others: {field: True}."""
+    out = {}
+    for _ in range(len(fields)):
+        n = len(out)
+        for f, _, deps, sdeps in fields:
+            if f in out:
+                continue
+            if [d for d in deps if d in first] or (sdeps == None and out) or [g for g in sdeps or () if g in out]:
+                out[f] = True
+        if len(out) == n:
+            break
+    return out
+
+def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loose):
+    """Member k (old: as it is; None: it is a new one) worked out again from
+    its steps. fixed: {relation: {row's key: True}}, the rows that were
+    corrected or deleted; was: {relation: {key: the row as it was}}. Returns
+    (the member's fields or None if it is no more, its steps, its key, the
+    rows that it no longer takes), or None if it can't be."""
+    meta = state["rows"][name]
+    evs = {}
+    for s in steps:
+        for t in s[2]:
+            evs[t] = True
+    touched = {t: True for s in steps for t, rk in s[1].items() if rk in fixed.get(t, {})}
+    by_event = _r_rows_from(fields, evs) if evs else {}
+    by_row = _r_rows_from(fields, touched)
+    for f in by_event:
+        if f in by_row and f in meta["own"]:
+            return _r_rows_lost(state, name, k, evs)
+    # (`on` can't be asked again of what an event did: it isn't known what it had done by then)
+    hidden = len([f for f in meta["asks"] if f in by_event and f not in _r_idfields(state, name)]) > 0
+    again = [e for e in fields if e[0] not in by_event and e[0] not in meta["was"]]
+    # (does a field count every step, whatever came?)
+    counts = len([e for e in again if e[0] in meta["own"] and (type(e[3]) == "NoneType" or not e[2] and not e[3])]) > 0
+    keep = {}
+    if old != None:
+        for f, _, _, _ in fields:
+            if (f in by_event or f in meta["was"]) and hasattr(old, f):
+                keep[f] = getattr(old, f)
+    cur = None
+    mid = k
+    out = []
+    lost = []
+    none = {t: None for t in _r_rows_named(state, name, [t for t in state["on"][name] if _r_stored(state, t)], loose)}
+    last = dict(none)
+    # (a member that an event made stays without rows; else what events
+    # did to it is only there while a row is)
+    made = [s for s in steps if s[4]][:1]
+    waits = 0
+    if made and made[0][1]:
+        made = []
+    for at, rows, ev, reads, ok, times in steps:
+        env = {}
+        stay = {}
+        new = False
+        for t, rk in rows.items():
+            have = _r_ix(values, state, t)["have"]
+            if rk not in have:
+                if rk not in fixed.get(t, {}):
+                    return _r_rows_lost(state, name, k, {t: True})
+                continue
+            v = have[rk]
+            if rk in fixed.get(t, {}):
+                new = True
+                if cur == None and old != None and not _r_rows_same(state, name, t, was[t].get(rk), v) and not _r_is_of(state, name, old, t, v):
+                    continue  # (it is another's now)
+            env[t] = v
+            stay[t] = rk
+        if not stay and not ev:
+            continue
+        gone = len(stay) < len(rows)
+        if cur != None:
+            m = _r_member_of(name, mid, cur)
+            hit = {t: _r_is_of(state, name, m, t, v) for t, v in env.items()}
+        else:
+            m = None
+            hit = {t: _r_has_shared(state, name, t, v) for t, v in env.items()}
+        # (what `on` read when the row came stands, unless that is what changed)
+        if stay and (new or gone or not meta["reads"]):
+            if hidden and m != None:
+                return _r_rows_lost(state, name, k, evs)
+            v = _r_ask(state, on, m, env, hit, loose)
+            if type(v) != "bool" and ev:
+                v = False
+            if not _r_told(state, name, k, v):
+                return None
+            if not v and ev and ok:
+                if new or gone:
+                    return _r_rows_lost(state, name, k, ev)
+                v = True
+            if not v and not _r_rows_ours(state, name, m, stay, hit):
+                lost += [(t, rk) for t, rk in stay.items()]
+                continue
+            ok = v
+        if not ok:
+            out.append((at, stay, ev, reads, False, 1))
+            continue
+        making = cur == None
+        if making and not stay and not made:
+            out.append((at, stay, ev, reads, ok, times))
+            waits += times
+            continue
+        made = []
+        if making:
+            cur = dict(keep)
+        if new or (reads == None):
+            now = None
+            fresh = dict(reads or {})
+            for f in meta["other"]:
+                if reads != None and not _r_rows_differ(meta, f, stay, env, fixed, was):
+                    continue
+                if now == None:
+                    base = _r_member_of(name, mid, cur) if not making else old
+                    for t in env:  # (its id fields are the row's)
+                        base = base or struct(**{f2: _r_idval(name, f2, env[t], t) for f2 in _r_idfields(state, name)})
+                    now = _r_rows_read(values, state, name, meta["other"], base)
+                fresh[f] = now[f]
+            reads = fresh
+        last.update({t: v for t, v in env.items() if t in none})
+        mid = _r_rows_step(values, state, name, again, mid, cur, env, hit, last, reads, {}, {t: True for t in env}, making)
+        out.append((at, stay, ev, reads, True, times))
+        waits += times - 1
+        for _ in range(waits if counts else 0):
+            _r_rows_step(values, state, name, again, mid, cur, {}, {}, last, reads, {}, {}, False)
+        waits = 0
+        if "del" in cur and type(cur["del"]) == "bool" and cur["del"]:
+            cur = None
+            mid = k
+            last = dict(none)
+    if cur != None:
+        # what isn't worked out again from the rows: what reads an event too, once; and what uses
+        # previous(...), as in any update
+        rest = [e for e in fields if e[0] in by_event and e[0] not in meta["own"] or e[0] in meta["was"]]
+        if rest:
+            view = {}
+            env = {}
+            hit = {}
+            reads = {}
+            for _, rows, _, rd, ok, _ in out:
+                for t, rk in rows.items():
+                    if ok and (rk in fixed.get(t, {}) or old == None):
+                        env[t] = _r_ix(values, state, t)["have"][rk]
+                        hit[t] = True
+                if ok:
+                    reads = rd
+            for t, v in last.items():
+                env.pop(t, None)
+                if v != None:
+                    env[t] = v
+                    hit[t] = True
+            view = {t: True for t in touched}
+            redone = {}
+            if old != None:
+                for f, v in cur.items():
+                    if not hasattr(old, f) or getattr(old, f) != v or _n_changed(getattr(old, f), v):
+                        redone[f] = True
+            if old == None or redone or [e for e in rest if [d for d in e[2] if d in touched]]:
+                state["was"] = old
+                for e in rest:
+                    # (what is made from an event and a row stays as it is once there is no such row)
+                    seen = view if e[0] in meta["was"] else {t: True for t in view if t in env}
+                    mid = _r_rows_step(values, state, name, [e], mid, cur, env, hit, last, reads, redone, seen, old == None)
+                state["was"] = None
+        order = {}
+        for f, _, _, _ in fields:
+            order[f] = cur[f]
+        cur = order
+    return cur, out, mid, lost
+
+def _r_rows_same(state, name, t, a, b):
+    """Do a and b, a row of t as it was and as it is, name the same member
+    of relation name?"""
+    return a != None and not [f for f in _r_idfields(state, name) if _r_idval(name, f, a, t) != _r_idval(name, f, b, t)]
+
+def _r_rows_ours(state, name, m, stay, hit):
+    """Did `on` turn down rows that belong to m (None: to a new member)
+    for another reason (a filter) than whose they are?"""
+    for needs, how, arg, fn, old, new in state["rows"][name]["ways"]:
+        if [t for t in needs if t in stay and hit.get(t, False)] and (new if m == None else old):
+            return True
+    return False
+
+def _r_rows_differ(meta, f, stay, env, fixed, was):
+    """Did a field of the row that field f reads change?"""
+    used = meta["used"].get(f, {})
+    for t, fs in used.items():
+        if t not in stay or stay[t] not in fixed.get(t, {}):
+            continue
+        a = was[t].get(stay[t])
+        b = env[t]
+        if a == None or fs == None:
+            return True
+        for g in fs:
+            x = getattr(a, g, None)
+            y = getattr(b, g, None)
+            if x != y or _n_changed(x, y):
+                return True
+    return False
+
+def _r_rows_changed(state, name, t):
+    """What an update did to relation t's rows: ({key: the row as it was},
+    those corrected or deleted), and the keys of the new ones."""
+    u = state["undo"].get(t)
+    was = {}
+    new = []
+    if u == None:
+        return was, new
+    have = state["index"][t]["have"]
+    for k, (m, n) in u["had"].items():
+        if n == 0:
+            if k in have:
+                new.append(k)
+        elif k in have and have[k] != m or k not in have and t not in state["forget"]:
+            was[k] = m  # (an input's row that is too old to keep isn't deleted)
+    return was, new
+
+def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
+    """The members of name that rows corrected or deleted in this update
+    belonged to, or now belong to, worked out again. Returns whether any
+    changed, or None if the update fails."""
+    fixed = {}
+    was = {}
+    for t in stored:
+        w, _ = _r_rows_changed(state, name, t)
+        if w:
+            was[t] = w
+            fixed[t] = {k: True for k in w}
+    if not fixed:
+        return False
+    log = values[name + "~rows[]"]
+    of = _r_rowsof(values, state, name)
+    ix = _r_ix(values, state, name)
+    todo = {}    # member's key -> the steps it gets from others
+    homeless = []  # rows for a new member, if none that there is takes them: (place, relation, key, row)
+    corrected = {}
+    for t in fixed:
+        have = _r_ix(values, state, t)["have"]
+        for rk in fixed[t]:
+            before = of.get(t, {}).get(rk, {})
+            for k in before:
+                if k != None:
+                    todo.setdefault(k, [])
+            if rk not in have or (not before and state["touched"].get(t) and rk not in state["touched"][t]):
+                continue
+            v = have[rk]
+            if t in loose or not _r_has_shared(state, name, t, v) and not before:
+                continue
+            state["trigger"] = t
+            corrected[(t, rk)] = True
+            # (whose it was, it is still, also if the member goes by another id since)
+            stays = len([k for k in before if k != None]) > 0 and _r_rows_same(state, name, t, was[t].get(rk), v)
+            owners = [] if stays else _r_owners(values, state, name, t, v)
+            if len(owners) > 1 and t in asked:
+                _r_failed(state, name, None, "on", _r_many(state, name, t, v, owners))
+                return None
+            ask = {k: True for k in owners}
+            for needs, how, arg, fn, old, new in ways:
+                if not old or t not in needs:
+                    continue
+                if how == "all":
+                    ask.update({k: True for k in ix["have"]})
+                elif how == "eq":
+                    x = _r_ask(state, fn, None, {t: v}, {}, loose)
+                    if not _n_none(x):
+                        ask.update({k: True for k in _r_find(ix, arg, x)})
+            place = None
+            for k in before:
+                for s in log[k]:
+                    if s[1].get(t) == rk and (place == None or s[0] < place):
+                        place = s[0]
+            if place == None:
+                place = _r_rows_place(values, state, name)
+            for k in ask:
+                if k not in before:
+                    todo.setdefault(k, []).append((place, {t: rk}, (), None, True, 1))
+            if not stays and not owners and not [k for k in ask if k in before]:
+                homeless.append((place, t, rk, v))
+    done = []
+    lost = {}   # rows that a member has no more
+    top = _r_top(ix) if homeless else 0
+    work = list(todo.items())
+    at = 0
+    for _ in range(len(work) + len(homeless)):
+        if at == len(work) and homeless:
+            # (those that no member that there is has taken make new ones)
+            taken = {x: True for d in done for s in d[3] for x in s[1].items()}
+            for place, t, rk, v in homeless:
+                if (t, rk) in taken:
+                    continue
+                ids = {f: _r_idval(name, f, v, t) for f in _r_idfields(state, name)}
+                put = None
+                for _, g in work[at:]:
+                    if not [f for f in ids if ids[f] != None and g[0].get(f) != None and g[0][f] != ids[f]]:
+                        put = g
+                if put == None:
+                    put = ({}, [])
+                    work.append((None, put))
+                put[0].update({f: x for f, x in ids.items() if x != None})
+                put[1].append((place, {t: rk}, (), None, True, 1))
+            homeless = []
+        if at == len(work):
+            break
+        k, more = work[at]
+        at += 1
+        old = ix["have"][k] if k != None else None
+        if k == None:
+            hit = {}
+            env = {}
+            for _, rows, _, _, _, _ in more[1]:
+                for t, rk in rows.items():
+                    env[t] = _r_ix(values, state, t)["have"][rk]
+                    hit[t] = True
+            mid = _r_rows_key(name, env, hit)
+            if mid == None:
+                top = _r_free(state, top)
+                mid = top
+            steps = more[1]
+        else:
+            mid = k
+            steps = list(log.get(k) or []) + more
+        steps = sorted(steps, key = lambda s: s[0])
+        r = _r_rows_run(values, state, name, on, fields, mid, old, steps, fixed, was, loose)
+        if r == None:
+            return None
+        cur, steps2, mid, gone = r
+        cor = len([1 for s in steps for t, rk in s[1].items() if (t, rk) in corrected]) > 0
+        for x in gone:
+            lost[x] = lost.get(x, False) or cor
+        done.append((k, old, cur, steps2, mid))
+    # rows that nobody has now
+    has = {}
+    for k, old, cur, steps, mid in done:
+        for s in steps:
+            for x in s[1].items():
+                has[x] = True
+    redo = {d[0]: True for d in done if d[0] != None}
+    left = {}
+    for x in list(lost) + list(corrected):
+        t, rk = x
+        if x in has or [k for k in of.get(t, {}).get(rk, {}) if k not in redo and k != None]:
+            continue
+        if x in corrected or lost[x]:
+            state["trigger"] = t
+            v = _r_ix(values, state, t)["have"][rk]
+            if x in corrected:
+                _r_failed(state, name, None, "on", "no member of " + name + " takes " + _r_says(state, name, t, v) + ": `on` isn't True for any")
+            else:
+                _r_failed(state, name, None, "on", _r_says(state, name, t, v) + " would belong to no member of " + name + " after the correction")
+            return None
+    made = []
+    for k, old, cur, steps, mid in done:
+        if cur == None:
+            if old != None:
+                made.append((k, old, old, False))
+            continue
+        r = _r_rel_kept(state, name, mid, cur)
+        if r == None:
+            return None
+        m, stays = r
+        if stays and old != None and m == old and not [f for f in dir(m) if _n_changed(getattr(old, f), getattr(m, f))]:
+            continue
+        made.append((k, old, m, stays))
+    # the steps, by the members' keys as they are now
+    for k in list(redo) + [None]:
+        if k != None:
+            _r_rows_put(values, state, name, k, [])
+    free = [s for s in log.get(None) or [] if not [1 for x in s[1].items() if x in corrected or x[1] in fixed.get(x[0], {})]]
+    for k, old, cur, steps, mid in done:
+        if cur == None:
+            free += [s for s in steps if s[1]]
+        else:
+            key = _r_k(name, _r_member_of(name, mid, cur))
+            _r_rows_put(values, state, name, key, steps)
+    free = sorted(free, key = lambda s: s[0])
+    if free != (log.get(None) or []):
+        _r_rows_put(values, state, name, None, free)
+    if not made:
+        return False
+    return _r_rel_commit(values, state, name, made)
+
+def _r_rows_key(name, came, hit):
+    """The key of a new member that an event names it by, or None."""
+    for t, v in came.items():
+        if hit.get(t, False):
+            mid = _r_idval(name, "id", v, t)
+            if mid != None:
+                return mid
+    return None
+
+def _r_rows_adopt(values, state, name, events):
+    """A state that was saved without the rows of name's members (or a
+    member that the program's definition before made): those that belong
+    to each, as they are."""
+    log = values[name + "~rows[]"]
+    if log or not _r_ix(values, state, name)["have"]:
+        return
+    at = 0
+    for t in events:
+        if not _r_stored(state, t):
+            continue
+        for v in _r_all(values, state, t):
+            at += 1
+            ks = _r_owners(values, state, name, t, v)
+            for k in ks:
+                log.setdefault(k, []).append((at, {t: _r_k(t, v)}, (), _r_rows_read(values, state, name, state["rows"][name]["other"], _r_ix(values, state, name)["have"][k]), True, 1))
+    state["rowsof"].pop(name, None)
 
 def _r_unique(values, state, name, touched):
     """Do two members of relation name share a value of one of its id fields
@@ -4621,6 +5402,12 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     state["was"] = None
     state["wself"] = None
     state["tid"] = None
+    return _r_rel_kept(state, name, mid, cur)
+
+def _r_rel_kept(state, name, mid, cur):
+    """The member with key mid from its fields, computed (cur): as
+    _r_rel_member returns it."""
+    m = _r_member_of(name, mid, cur)
     if "del" in cur:
         # `del: cond`: True deletes the member (not computed: False)
         d = cur["del"]
@@ -4826,6 +5613,9 @@ def _r_matching(values, state, name, reader, maybe, file, line, col, was = False
         values = state["before"]
     elif name in state["over"]:
         return state["over"][name]
+    elif name in state["last"]:
+        v = state["last"][name]
+        return v if v != None else _n_tag(None, "relation", name, file, line, col)
     rel = name in state["relations"]
     v = values[name]
     if maybe and not _is_unset(v) and not _r_has_shared(state, reader, name, v):

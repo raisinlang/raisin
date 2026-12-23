@@ -1109,6 +1109,11 @@ tests/extensions/reactive_time.ray: ok
 tests/extensions/reactive_transaction.ray: ok
 tests/extensions/reactive_transaction_write.ray: 2 type errors
 tests/extensions/reactive_undo.ray: ok
+tests/extensions/rows.ray: ok
+tests/extensions/rows_err_own.ray: ok
+tests/extensions/rows_events.ray: ok
+tests/extensions/rows_last.ray: ok
+tests/extensions/rows_rename.ray: ok
 tests/extensions/unrepr.ray: 7 type errors
 tests/extensions/unrepr_err.ray: 1 type error
 tests/frp/c01_airline.ray: ok

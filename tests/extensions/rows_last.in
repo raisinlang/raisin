@@ -1,0 +1,7 @@
+order : struct(id=1,cust="A",qty=1)
+tip : struct(cust="A",n=2)
+order : struct(id=2,cust="A",qty=10)
+order : struct(id=1,cust="A",qty=9)
+tip : struct(cust="A",n=3)
+order : struct(id=1,cust="B",qty=9)
+order : struct(id=2,cust="B",qty=9)

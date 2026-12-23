@@ -1,7 +1,7 @@
-# Deleting an order deletes what its `on` is True for with it, by its key
-# (order_id): not a member that `new` made, nor one whose `on` doesn't name
-# order, nor one that refers to it by a field that isn't an id field, nor
-# one that shares another id field with it (clordid).
+# Deleting an order deletes what was made from it, by its key (order_id),
+# also where `on` says new, and what has no other order (named, by clordid):
+# not what `on` doesn't find by order's id (filled, whose on doesn't name
+# order, and noted).
 # option:changes
 an order:
     id id: order_request.order_id
