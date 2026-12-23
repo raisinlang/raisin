@@ -40,3 +40,14 @@ a log:
     id log_request_id: log_request.id
     text: str(log_request.text)
 logged : write_file("out/partition_edge.log", repr([l for l in log]))
+
+# Its own members before the update are only the shard's; a field of its own
+# member before is the key's.
+a seat:
+    id id: seat_request.id
+    id seat_request_id: seat_request.id
+    before: len(previous(seat))
+a ride:
+    id id: ride_request.id
+    id ride_request_id: ride_request.id
+    changes: (previous(ride).changes ?? 0) + 1

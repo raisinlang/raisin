@@ -76,6 +76,31 @@ def _kind(x):
     k = x.get("kind")
     return k if type(k) == "string" else ""
 
+def _name_id(x):
+    """The name that x is, if it is a name's AST node, else ""."""
+    if type(x) != "dict" or _kind(x) != "name":
+        return ""
+    n = x["id"]
+    return n if type(n) == "string" else ""
+
+def _previous_reads(x, own, out):
+    """Append to out every name in AST x that stands for a `previous(y)`,
+    but where it is `previous(own).field`."""
+    t = type(x)
+    if t == "dict":
+        k = _kind(x)
+        n = _name_id(x)
+        if n != "" and previous_of(n) != "":
+            out.append(n)
+            return
+        if k == "dot" and own != "" and previous_of(_name_id(x["x"])) == own:
+            return
+        for v in x.values():
+            _previous_reads(v, own, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _previous_reads(v, own, out)
+
 def _names(x, out):
     """Every name AST x reads, as an expression reads it (not the variables of
     its comprehensions and lambdas), and every trigger it names: out[name] =
@@ -260,12 +285,13 @@ def plan(src, path):
         if len(ids) != 1:
             excluded[n] = "it hasn't one id field (`id k: source.field`)"
             continue
-        reads_of = []
-        for part in [s.get("on_expr"), block]:
-            free_names(part, {}, reads_of)
-        olds = sorted([u["id"] for u in reads_of if u["kind"] == "name" and previous_of(u["id"]) != ""])
+        olds = []
+        _previous_reads(s.get("on_expr"), "", olds)
+        _previous_reads(block, n, olds)
+        olds = sorted(olds)
         if olds:
-            # (each shard has its own update before)
+            # (each shard has its own update before; a member's own fields,
+            # `previous(n).f` in n's block, are its key's)
             excluded[n] = "it reads " + olds[0]
             continue
         kname, src, g = ids[0]
