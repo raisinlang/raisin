@@ -27,6 +27,8 @@ load(
     "ATTRS",
     "BINOP_NAMES",
     "T_ANY",
+    "add_made_from",
+    "any_id",
     "any_of",
     "con",
     "con_args",
@@ -3465,31 +3467,41 @@ def _softs(t, level, out, seen):
             if it["kind"] == "tf":
                 _softs(it["type"], level, out, seen)
 
-def has_generic(t):
-    return _has_generic(resolve(t))
+def has_generic(st, t):
+    return _has_generic(st, resolve(t), {})
 
-def _has_generic(t):
+def _has_generic(st, t, seen):
+    """seen: the Anys looked into, by number (one may hold itself)."""
     k = t["kind"]
     if k == "tvar":
         return t["level"] == GENERIC
     if k == "tcon":
+        if t["name"] == "Any" and "of" in t:
+            n = any_id(st, t)
+            if n in seen:
+                return False
+            seen[n] = True
+            for a in t["of"]:
+                if _has_generic(st, resolve(a), seen):
+                    return True
+            return False
         for a in t["args"]:
-            if _has_generic(resolve(a)):
+            if _has_generic(st, resolve(a), seen):
                 return True
     elif k == "tfn":
         for p in t["params"]:
-            if _has_generic(resolve(p["type"])):
+            if _has_generic(st, resolve(p["type"]), seen):
                 return True
-        return _has_generic(resolve(t["ret"]))
+        return _has_generic(st, resolve(t["ret"]), seen)
     elif k == "trec":
         for it in flatten(t["row"]):
             if it["kind"] == "tf":
-                if _has_generic(resolve_label(it["label"])) or _has_generic(resolve(it["type"])):
+                if _has_generic(st, resolve_label(it["label"]), seen) or _has_generic(st, resolve(it["type"]), seen):
                     return True
             elif it["kind"] == "tvar" and it["level"] == GENERIC:
                 return True
     elif k == "tlab":
-        return _has_generic(resolve_label(t["label"]))
+        return _has_generic(st, resolve_label(t["label"]), seen)
     return False
 
 def instantiate(st, t, level, memo = None):
@@ -3497,7 +3509,7 @@ def instantiate(st, t, level, memo = None):
     quantified ones, constraints included. memo: the copies so far, by the
     quantified variable's id (to instantiate several types together)."""
     if type(memo) == "NoneType":
-        if not has_generic(t):
+        if not has_generic(st, t):
             return t
         memo = {}
     return _inst(st, resolve(t), level, memo)
@@ -3534,6 +3546,21 @@ def _inst(st, t, level, memo):
             v["preds"].append(q)
         return v
     if k == "tcon":
+        if t["name"] == "Any" and "of" in t:
+            # (an Any made from a type parameter's values, as the elements
+            # of what `def as_list(x): return cast(x, list)` gives: in each
+            # use, made from what the parameter is there)
+            n = any_id(st, t)
+            made = memo.get(n)
+            if type(made) != "NoneType":
+                return made
+            if not has_generic(st, t):
+                return t
+            out = any_of([], some = is_some_any(t), at = t["at"])
+            memo[n] = out  # (before what it is made from, which may hold it)
+            for a in t["of"]:
+                add_made_from(out, _inst(st, resolve(a), level, memo))
+            return out
         if not t["args"]:
             return t
         return con(t["name"], [_inst_soft(st, a, level, memo) for a in t["args"]], t["at"])
@@ -3568,7 +3595,7 @@ def _inst_soft(st, t, level, memo):
     if type(sv) == "NoneType" or type(sv["ref"]) == "NoneType":
         return _inst(st, resolve(t), level, memo)
     r = resolve(t)
-    if not _has_generic(r):
+    if not has_generic(st, r):
         if not sv.get("own", False):
             return t
         out = soft_var(st, level)

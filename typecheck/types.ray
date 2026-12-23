@@ -264,6 +264,7 @@ def any_of(of, some = False, at = None):
     out = con("Any", [], at)
     out["of"] = of
     out["walks"] = {}
+    out["any_id"] = 0
     if some:
         out["some"] = True
     return out
@@ -276,6 +277,7 @@ def _any_none(a):
         return a
     out = dict(a)
     out.pop("some")
+    out["any_id"] = 0
     return out
 
 def is_some_any(t):
@@ -283,7 +285,8 @@ def is_some_any(t):
 
 # What an Any holds besides its name: the types it is made from ("of",
 # any_of), which walks have been through those ("walks", walked: one dict,
-# shared by the Any's copies, _any_none), whether it is a .ray_t file's
+# shared by the Any's copies, _any_none), its number ("any_id", any_id),
+# whether it is a .ray_t file's
 # ("some"), marked as data ("data", mark_data) or an annotation's Data
 # ("demand", stubs.ray), and a module's names that aren't functions
 # ("plain", builtins.ray). They are set only where they apply, so they are
@@ -306,6 +309,22 @@ def walked(t, walk, attrs):
         return True
     walks[attrs] = walk
     return False
+
+def add_made_from(t, a):
+    """Any t is made from a value of type a too."""
+    if t["kind"] != "tcon":
+        fail("typecheck: only an Any is made from other types, not a " + t["kind"])
+    t["of"].append(a)
+
+def any_id(st, t):
+    """The number of Any t, one with the types it is made from, given to
+    it when first asked for: a walk through types that may hold themselves
+    (walked) knows it by it."""
+    n = _int(t["any_id"])
+    if n == 0:
+        n = next_id(st)
+        t["any_id"] = n
+    return n
 
 def is_data_any(t):
     """Is Any t marked as data (mark_data)?"""

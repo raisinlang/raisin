@@ -1,0 +1,19 @@
+tests/types/err_cast_def.ray:22:1: error: an element of ops may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: an element of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   22 | ops : as_list([double])
+      | ^
+tests/types/err_cast_def.ray:23:1: error: an element of ops2 may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: an element of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   23 | ops2 : through([double])
+      | ^
+tests/types/err_cast_def.ray:24:1: error: a key of ops3 may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: a value in it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   24 | ops3 : as_dict({"a": double})
+      | ^
+tests/types/err_cast_def.ray:24:1: error: a value in ops3 may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: a value in it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   24 | ops3 : as_dict({"a": double})
+      | ^
+tests/types/err_cast_def.ray:25:1: error: ops4 would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   25 | ops4 : pick(struct(a = double), "a")
+      | ^
+tests/types/err_cast_def.ray:26:1: error: ops5 may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: field a of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   26 | ops5 : fields(struct(a = double))
+      | ^
+6 type errors in tests/types/err_cast_def.ray

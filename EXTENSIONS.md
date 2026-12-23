@@ -140,7 +140,8 @@ checker what a value is when it can't know, as a cast does in Java.
   of their own. A struct's fields are likewise what x's are. So a cast
   can't make a function look like data: `ops : cast(x, list)`, for an x
   made from `[double]`, is still "an element of ops may hold a function"
-  (tests/types/err_cast.ray).
+  (tests/types/err_cast.ray), also where a def does the cast
+  (`ops : as_list([double])`, tests/types/err_cast_def.ray).
 - With contagious None, a None is a value like any other: `cast(None,
   t)` is None, as is any builtin of None, and the checker takes the
   result to be `t | None` if x may be None (`cast(v, list) ?? []`).

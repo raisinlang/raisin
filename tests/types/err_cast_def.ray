@@ -1,0 +1,28 @@
+# A def that casts what it is given, or takes a field of it by a computed
+# name, gives an Any made from it: in each use, from what is given there.
+# So a function in it is found where the result is a reactive value.
+def double(x):
+    return x * 2
+
+def as_list(x):
+    return cast(x, list)
+
+def as_dict(x):
+    return cast(x, dict)
+
+def fields(x):
+    return cast(x, struct)
+
+def pick(s, name):
+    return getattr(s, name)
+
+def through(x):
+    return as_list(x)
+
+ops : as_list([double])
+ops2 : through([double])
+ops3 : as_dict({"a": double})
+ops4 : pick(struct(a = double), "a")
+ops5 : fields(struct(a = double))
+fine : as_list([1])
+fine2 : through(unrepr("[1]"))
