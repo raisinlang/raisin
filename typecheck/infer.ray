@@ -32,6 +32,7 @@ load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
 load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "shares", "sure_events")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
 load("contexts.ray", context = "node")
@@ -467,6 +468,7 @@ def _implicit_relations(stmts, scope, bound, order):
     nothing defines (the module doesn't bind it, and it is no builtin) is a
     relation too, with its relation of errors."""
     readers = feeds_relations(stmts)
+    once = once_fields(stmts)
     for s in readers:
         uses = []
         parts = [s["value"], s.get("on_expr")]
@@ -491,7 +493,10 @@ def _implicit_relations(stmts, scope, bound, order):
                 read_fields([r["value"], r.get("on_expr")], n, fields)
             members = implicit("members", u["pos"])
             members["optional"] = sorted([_str(f) for f, g in fields.items() if g])
+            if n in once:  # (`once fill.id`: each event must have it)
+                fields[once[n]] = False
             members["needed"] = sorted([_str(f) for f, g in fields.items() if not g])
+            members["optional"] = [f for f in members["optional"] if f not in members["needed"]]
             _set_implicit(_bound(bound, order, n, u["pos"]), members)
             _errors_of(bound, order, n, u["pos"])
 
@@ -584,6 +589,9 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             tested.pop(name)
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
+        inputs = [n for n in order if type(bound[n]["implicit"]) != "NoneType" and bound[n]["implicit"]["kind"] == "members"]
+        for at, msg in once_errors(stmts, inputs):
+            report(st, _ctx(fc, at), msg)
         _implicit_transaction(stmts, scope, bound, order)
         if [s for s in stmts if s["kind"] == "reactive"]:
             st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
@@ -2954,6 +2962,13 @@ def _infer_stmt(st, fc, s):
             flow_report(st, tmp["type"], b["type"], _ctx(fc, s["namepos"], "definition of '" + s["name"] + "'"))
     elif k == "reactive":
         _infer_reactive(st, fc, s)
+    elif k == "once":
+        # `once fill.id`: a read of the field, of an event
+        b = fc["scope"]["vars"].get(_str(s["name"]))
+        if type(b) != "NoneType" and b["kind"] == "relation":  # (else once_errors has said what it is)
+            rfc = dict(fc)
+            rfc["reactive"] = True
+            infer_expr(st, rfc, s["x"])
     # load: bound by declare_scope; pass, break, continue: nothing
 
 def _infer_as_value(st, fc, b):

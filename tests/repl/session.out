@@ -210,3 +210,12 @@ seen = (2, 10, 20)
 <input 7>:1:11: error: previous(n) can only be read in a definition with triggers (diff on t: ...) or a relation: diff is computed on startup too, when there is no value before
       | diff: n - previous(n)
       |           ^
+session cleared
+order = struct(fill_id = 1, id = 1, n = 5)
+order = struct(fill_id = 1, id = 1, n = 10)
+# fill 1 has come before: ignored
+<input 6>:1: update not applied: fill 1 has come before, with different qty
+[struct(fill_id = 1, id = 1, n = 10)]
+<input 8>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
+      | once fil.id
+      | ^

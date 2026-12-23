@@ -43,7 +43,7 @@
 
 load("../compiler/reflect.ray", "parse_value", "program")
 load("host.ray", "same")
-load("serve.ray", "exchange", "source")
+load("serve.ray", "came_before", "exchange", "source")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, input, output, streaming}) the
@@ -147,7 +147,18 @@ def request(server, m, fields):
     g = server["grpc"]
     rel = m + "_request"
     given = [v for n, v in fields if n == "id"]
-    if given:
+    once = server["once"].get(rel, "")  # (`once M_request.f`)
+    named = [v for n, v in fields if n == once]
+    came = None  # (the request that this one repeats)
+    if named:
+        lit = parse_value(named[0])
+        came = came_before(server, rel, once, lit[0] if lit else None)
+    if not given and once == "id":
+        rid = None  # (none is given it: the program refuses the request)
+    elif not given and came is not None:
+        rid = came.get("id")
+        fields = list(fields) + [("id", source(rid))]
+    elif given:
         lit = parse_value(given[0])
         rid = lit[0] if lit else None
     else:
@@ -157,6 +168,15 @@ def request(server, m, fields):
         rid = _next_id(server, m)
         fields = list(fields) + [("id", repr(rid))]
     changed, log = exchange(server, ["%s : %s" % (rel, _struct(fields))])
+    if rel in server["repeated"]:
+        # (ignored: its answer is the first one's, now or when it comes)
+        rid = server["repeated"][rel]
+        g["waiting"][repr((m, rid))] = True
+        found = _answers(server, m, rid)
+        if found:
+            g["ready"].append(found[-1])
+            g["waiting"].pop(repr((m, rid)))
+        return rid
     errors = _errors(log)
     if rel not in changed or errors:
         resp = m + "_response"
@@ -168,7 +188,7 @@ def request(server, m, fields):
                     g["ready"].append(_ready(m, rid, v))
                     return rid
         why = errors[-1] if errors else "the program didn't take the request"
-        code = "INVALID_ARGUMENT"
+        code = "INVALID_ARGUMENT" if came is None else "ALREADY_EXISTS"
         for x in sorted(changed):
             # (an update that fails gives a member to the relation of
             # errors of the variable that would have been None)
@@ -192,6 +212,25 @@ def request(server, m, fields):
             g["ready"].append(_ready(m, id, vals[-1]))
             g["waiting"].pop(repr((m, id)))
     return id
+
+def _failure(resp, e):
+    """The error of a request whose answer (of resp) failed: e, the member
+    of resp's relation of errors."""
+    field = e.get("field") if type(e) == "dict" else None
+    return ("INTERNAL", "%s.%s would be None" % (resp, field) if field ?? "" else "%s couldn't be computed" % resp)
+
+def _answers(server, m, rid):
+    """The answers that request rid of method m has had (_ready)."""
+    resp = m + "_response"
+    k = server["grpc"]["keys"][m]
+    out = [_ready(m, rid, v) for v in _members(server["values"][resp]) if type(v) == "dict" and same(v.get(k), rid)]
+    if out:
+        return out
+    return [
+        _ready(m, rid, error = _failure(resp, e))
+        for e in _members(server["values"].get(resp + "_error"))
+        if type(e) == "dict" and same(_answered(server, m, e.get(resp + "_id")), rid)
+    ]
 
 def _next_id(server, m):
     """The key of the next request for m: one more than any request's or
@@ -262,8 +301,7 @@ def after(server):
                 key = (m, _answered(server, m, e.get(resp + "_id")) if type(e) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
-                    field = e.get("field") if type(e) == "dict" else None
-                    g["ready"].append(_ready(m, key[1], error = ("INTERNAL", "%s.%s would be None" % (resp, field) if field ?? "" else "%s couldn't be computed" % resp)))
+                    g["ready"].append(_ready(m, key[1], error = _failure(resp, e)))
     calls = []
     for m in g["called"]:
         name = m + "_call"

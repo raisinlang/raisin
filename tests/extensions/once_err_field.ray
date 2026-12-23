@@ -1,0 +1,4 @@
+# error: once names an input and the field that tells its events apart: `once fill.id`
+once fill
+a s:
+    id fill_id: fill.id

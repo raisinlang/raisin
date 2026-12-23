@@ -1,0 +1,42 @@
+%fill = []
+%fill_error = []
+%audit = []
+%audit_error = []
+%transaction = None
+%transaction_error = []
+%time_error = []
+%time = 0
+%shipment = []
+%shipment_error = []
+%checked = []
+%checked_error = []
+%seen_error = []
+%seen = None
+%fill + struct(id = 1, qty = 5)
+%shipment + struct(fill_id = 1, id = 1, qty = 5)
+%transaction = struct(errors = [], event = struct(id = 1, qty = 5), event_name = "fill")
+%seen = 1
+%fill + struct(id = 2, qty = 6)
+%shipment + struct(fill_id = 2, id = 2, qty = 6)
+%transaction = struct(errors = [], event = struct(id = 2, qty = 6), event_name = "fill")
+%seen = 2
+%fill ~ 1
+%fill ~ 2
+%time = 5
+%fill + struct(id = 3, qty = 1)
+%time = 6
+%shipment + struct(fill_id = 3, id = 3, qty = 1)
+%transaction = struct(errors = [], event = struct(id = 3, qty = 1), event_name = "fill")
+%seen = 3
+%fill_error + struct(field = "id", fill_id = 3, id = 1, trigger = "fill", value = None)
+%transaction = struct(errors = ["fill_error"], event = struct(id = 3, qty = 7), event_name = "fill")
+%seen = 4
+%fill_error + struct(field = "id", fill_id = None, id = 2, trigger = "fill", value = None)
+%transaction = struct(errors = ["fill_error"], event = struct(id = 4, qty = 7), event_name = "fill")
+%seen = 5
+%audit + struct(id = 1, ref = "a")
+%checked + struct(audit_id = 1, id = 1, ref = "a")
+%transaction = struct(errors = [], event = struct(id = 1, ref = "a"), event_name = "audit")
+%seen = 6
+%audit ~ 1
+%fill ~ 3

@@ -1,0 +1,82 @@
+== -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 5} http://localhost:18473/api/fill
+HTTP/1.1 200 OK
+
+{"transaction":{"errors":[],"event":{"account":1,"exec_id":"a","id":1,"qty":5,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"},"value":{"account":1,"exec_id":"a","id":1,"qty":5,"time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d {"exec_id": "b", "account": 1, "qty": 2} http://localhost:18473/api/fill
+HTTP/1.1 200 OK
+
+{"transaction":{"errors":[],"event":{"account":1,"exec_id":"b","id":2,"qty":2,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"},"value":{"account":1,"exec_id":"b","id":2,"qty":2,"time":"2026-11-13T12:00:00Z"}}
+
+== -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 6} http://localhost:18473/api/fill
+HTTP/1.1 409 Conflict
+
+{"error":"fill with exec_id \"a\" has come before, with different qty","fields":["exec_id"],"transaction":{"errors":["fill_error"],"event":{"account":1,"exec_id":"a","id":3,"qty":6,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"}}
+
+== -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 5} http://localhost:18473/api/fill
+HTTP/1.1 200 OK
+
+{"value":{"account":1,"exec_id":"a","id":1,"qty":5,"time":"2026-11-13T12:00:00Z"}}
+
+== -g -e http://localhost:18473/ -d exec_id=a&account=1&qty=5 http://localhost:18473/fill?next=/?fill={id}
+HTTP/1.1 303 See Other
+Location: /?fill=1
+
+
+== -e http://localhost:18473/ -d exec_id=a&account=1&qty=6 http://localhost:18473/fill
+HTTP/1.1 409 Conflict
+
+<!doctype html>
+<title>Fills</title>
+<p role="alert">fill with exec_id &quot;a&quot; has come before, with different qty</p>
+<p>1: 7 at 2026-11-13T12:00:00Z</p>
+<form method="post" action="/fill">
+  <input name="exec_id" required aria-invalid="true" value="a">
+  <input name="account" type="number" required value="1">
+  <input name="qty" type="number" min="1" required value="6">
+</form>
+<form method="post" action="/note">
+  <input name="account" type="number" required>
+</form>
+
+== -H Content-Type: application/json -d {"account": 1, "qty": 5} http://localhost:18473/api/fill
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"exec_id is required","fields":["exec_id"]}
+
+== -H Content-Type: application/json -d {"id": 7, "account": 1} http://localhost:18473/api/note
+HTTP/1.1 200 OK
+
+{"transaction":{"errors":[],"event":{"account":1,"id":7,"time":"2026-11-13T13:00:00Z"},"event_name":"note"},"value":{"account":1,"id":7,"time":"2026-11-13T13:00:00Z"}}
+
+== -H Content-Type: application/json -d {"id": 7, "account": 1} http://localhost:18473/api/note
+HTTP/1.1 200 OK
+
+{"value":{"account":1,"id":7,"time":"2026-11-13T13:00:00Z"}}
+
+== -H Content-Type: application/json -d {"id": 7, "account": 2} http://localhost:18473/api/note
+HTTP/1.1 409 Conflict
+
+{"error":"note 7 has come before, with different account","fields":["id"],"transaction":{"errors":["note_error"],"event":{"account":2,"id":7,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
+
+== -H Content-Type: application/json -d {"account": 1} http://localhost:18473/api/note
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"note has no id, which tells whether it has come before (once note.id)","fields":[],"transaction":{"errors":["note_error"],"event":{"account":1,"id":8,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
+
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Fills</title>
+<p>1: 7 at 2026-11-13T12:00:00Z</p>
+<p>note 7</p>
+<form method="post" action="/fill">
+  <input name="exec_id" required>
+  <input name="account" type="number" required>
+  <input name="qty" type="number" min="1" required>
+</form>
+<form method="post" action="/note">
+  <input name="account" type="number" required>
+</form>
+

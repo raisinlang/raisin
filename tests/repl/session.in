@@ -252,3 +252,15 @@ n: 2
 seen
 previous(late)
 diff: n - previous(n)
+.reset
+an order:
+	id fill_id: fill.id
+	n: (order.n ?? 0) + (fill.qty ?? 0)
+
+fill : struct(id = 1, qty = 5)
+fill : struct(id = 1, qty = 5)
+once fill.id
+fill : struct(id = 1, qty = 5)
+fill : struct(id = 1, qty = 6)
+order
+once fil.id

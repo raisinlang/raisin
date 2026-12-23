@@ -922,6 +922,14 @@ tests/extensions/none_reactive_errors.ray: ok
 tests/extensions/none_reactive_input.ray: ok
 tests/extensions/none_reactive_relation.ray: ok
 tests/extensions/none_reactive_str.ray: ok
+tests/extensions/once.ray: ok
+tests/extensions/once_err_computed.ray: 1 type error
+tests/extensions/once_err_field.ray: tests/extensions/once_err_field.ray:2:6: once names an input and the field that tells its events apart: `once fill.id`
+tests/extensions/once_err_lone.ray: 1 type error
+tests/extensions/once_err_nested.ray: 1 type error
+tests/extensions/once_err_plain.ray: 1 type error
+tests/extensions/once_err_twice.ray: 1 type error
+tests/extensions/once_err_unknown.ray: 1 type error
 tests/extensions/previous.ray: ok
 tests/extensions/previous_err_arg.ray: 1 type error
 tests/extensions/previous_err_bound.ray: 1 type error
@@ -1119,10 +1127,12 @@ tests/frp/c14_immutable_library.ray: ok
 tests/frp/c14_player.ray: ok
 tests/grpc/caller.ray: ok
 tests/grpc/quotes.ray: ok
+tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/parser_test.ray: ok
 tests/partition/edge.ray: ok
+tests/partition/once.ray: ok
 tests/partition/shop.ray: ok
 tests/partition/timed.ray: ok
 tests/precedence_test.ray: ok
@@ -1134,6 +1144,7 @@ tests/selfhost/gen_frontend_test.ray: ok
 tests/serve/admin/shop.ray: ok
 tests/serve/forms/forms.ray: ok
 tests/serve/host_json.ray: ok
+tests/serve/once/fills.ray: ok
 tests/serve/txn/shop.ray: ok
 tests/types/among_bound.ray: ok
 tests/types/annotated.ray: ok
@@ -1195,6 +1206,7 @@ tests/types/err_narrow_predicate.ray: 2 type errors
 tests/types/err_node_is_dict.ray: 1 type error
 tests/types/err_none.ray: 6 type errors
 tests/types/err_none_entry.ray: 1 type error
+tests/types/err_once.ray: 2 type errors
 tests/types/err_percent_kinds.ray: 1 type error
 tests/types/err_precedence.ray: 28 type errors
 tests/types/err_precedence_component.ray: 1 type error
@@ -1245,6 +1257,7 @@ tests/types/none_tested_entry.ray: ok
 tests/types/none_type_local.ray: ok
 tests/types/none_type_test.ray: ok
 tests/types/numeric_params.ray: ok
+tests/types/once.ray: ok
 tests/types/optional.ray: ok
 tests/types/passed_on.ray: ok
 tests/types/precedence.ray: ok

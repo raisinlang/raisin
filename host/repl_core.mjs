@@ -182,6 +182,7 @@ function printedCode(src) {
 function looksLikeStatement(src) {
   const word = /^\s*([A-Za-z_]\w*)/.exec(src);
   if (word && STATEMENT_KEYWORDS.has(word[1])) return true;
+  if (/^\s*once[ \t]+[A-Za-z_]/.test(src)) return true; // `once fill.id`
   if (opensBlock(src)) return true; // a block
   return scan(src).assign;
 }
@@ -339,9 +340,10 @@ export function replHost(queue, push) {
         const l = pending.slice(0, nl);
         pending = pending.slice(nl + 1);
         if (l.startsWith("snapshot ")) { push("\0" + l + "\n"); continue; }
-        const m = /^%([A-Za-z_]\w*) ([=+-]) (.*)$/s.exec(l);
+        const m = /^%([A-Za-z_]\w*) ([=+~-]) (.*)$/s.exec(l);
         if (!m || baseline) continue;
         const [, name, op, value] = m;
+        if (op === "~") { push(`# ${name} ${value} has come before: ignored\n`); continue; } // (`once fill.id`)
         const w = /^_why\d+_(\w+)$/.exec(name);
         if (w) {
           let t = null;

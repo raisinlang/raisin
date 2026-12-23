@@ -13,7 +13,7 @@ fail=0
 n=0
 for f in examples/order/order.ray examples/tasks/tasks.ray examples/grpc/shop.ray examples/grpc/prices.ray \
     examples/spa/spa.ray examples/payment/payment.ray tests/serve/txn/shop.ray \
-    tests/extensions/reactive_transaction.ray tests/extensions/reactive_time.ray tests/partition/shop.ray tests/partition/edge.ray tests/partition/timed.ray; do
+    tests/extensions/reactive_transaction.ray tests/extensions/reactive_time.ray tests/partition/shop.ray tests/partition/edge.ray tests/partition/timed.ray tests/partition/once.ray; do
   name=$(echo "$f" | sed 's#^[a-z]*/##; s#/#_#g; s#\.ray$##')
   if node host/partition.mjs "$f" > out/partition.plan 2>&1 &&
      diff -u "tests/partition/plans/$name.plan" out/partition.plan; then
@@ -59,6 +59,20 @@ else
   echo "partition time and transaction: MISMATCH"
   diff -u $t.out out/partition_timed.out; diff -u $t.err out/partition_timed.err
   diff -u out/partition_timed_one.out out/partition_timed_sharded.out
+  fail=1
+fi
+
+# `once`: as a run as one.
+t=tests/partition/once
+node host/run.mjs --changes --shards=3 $t.ray < $t.in > out/partition_once.out 2> out/partition_once.err
+node host/run.mjs --changes $t.ray < $t.in > out/partition_once_one.out 2> out/partition_once_one.err
+if cmp -s out/partition_once.out $t.out && cmp -s out/partition_once_one.out $t.out &&
+   cmp -s out/partition_once.err $t.err && cmp -s out/partition_once_one.err $t.err; then
+  echo "partition once: ok"
+else
+  echo "partition once: MISMATCH"
+  diff -u $t.out out/partition_once.out; diff -u $t.err out/partition_once.err
+  diff -u $t.out out/partition_once_one.out; diff -u $t.err out/partition_once_one.err
   fail=1
 fi
 

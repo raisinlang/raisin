@@ -58,6 +58,9 @@
 #                              compiler/ext/field_template.ray);
 #                              spread: the position of the "*" of
 #                              `name : *expr` (a split)
+#   once {x, name, field}   `once fill.id` (extension: reactive
+#                              variables, compiler/ext/once.ray): x is the
+#                              dot node, name fill, field id
 
 # A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
 # grammar, error messages and positions. Assignment targets and parameter
@@ -249,6 +252,8 @@ def parse_stmt(p, out):
                      "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
     elif k == "name" and starts_struct_block(p):
         out.append(parse_struct_def(p, False))
+    elif k == "name" and peek(p)["val"] == "once" and p["toks"][p["i"] + 1]["kind"] == "name":
+        out.append(_parse_once(p))
     elif k == "while":
         t = advance(p)
         n = node("while", t)
@@ -258,6 +263,21 @@ def parse_stmt(p, out):
         out.append(n)
     else:
         parse_simple_stmt(p, out, True)
+
+def _parse_once(p):
+    """`once fill.id`: an event of input fill whose id has come before is
+    ignored (extension: reactive variables; compiler/ext/once.ray)."""
+    n = node("once", advance(p))
+    start = peek(p)
+    x = parse_test(p)
+    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof"):
+        error_at(p, start, "once names an input and the field that tells its events apart: `once fill.id`")
+    n["x"] = x
+    n["name"] = text(start)
+    n["field"] = x["name"]
+    if tok(p) != "eof":
+        advance(p)
+    return n
 
 def parse_struct_def(p, relation, article = None):
     """`name :` + newline + indented `field : value` lines: sugar for
