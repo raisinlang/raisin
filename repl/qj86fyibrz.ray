@@ -4,3 +4,5 @@ a="foo"
 
 print(type(a
 ))
+
+print(type(str(123)))
