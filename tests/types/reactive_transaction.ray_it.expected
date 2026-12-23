@@ -4,12 +4,12 @@
 failed: bool
 order: list[struct[id: Data, qty: Data]]
 order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
-refused: list[struct[id: Data, what: str, why: str]]
+refused: list[struct[id: Data, what: str, why: str, member: Data]]
 refused_error: list[struct[id: int, refused_id: int | None, trigger: str, field: str, value: None]]
 last: str
 request: list[struct[id: Data, qty: Data, **Any]]
 request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
-transaction: struct[event: Data, event_name: str, errors: list[str]] | None
+transaction: struct[event: Data, event_name: str, errors: list[struct[variable: str, variable_id: Data | None, trigger: str, field: str, value: None]]] | None
 failed_error: list[struct[id: int, failed_id: int | None, trigger: str, field: str, value: None]]
 last_error: list[struct[id: int, last_id: int | None, trigger: str, field: str, value: None]]
 transaction_error: list[struct[id: int, transaction_id: int | None, trigger: str, field: str, value: None]]

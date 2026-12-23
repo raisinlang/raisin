@@ -2101,6 +2101,7 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path):
         (_str("defer", posn), _none(posn)),
         (_str("txn_errors", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("event", posn), _none(posn)),
+        (_str("computing", posn), _str("", posn)),
         (_str("event_due", posn), _name("False", posn)),
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
@@ -2388,7 +2389,8 @@ def _reactive_input(values, nodes, state, before):
 #                         standard error), and the program goes on
 #   "\x00report"         from now on, an event doesn't give transaction its
 #                         value: it prints a NUL byte, "transaction ", and
-#                         repr of the value instead, one line (_r_event);
+#                         repr of [the value, [the provenance of each of its
+#                         errors' Nones]] instead, one line (_r_event);
 #                         and after a line's event, a NUL byte, "applied ",
 #                         and 1 if it stood, else 0 (after "results", as
 #                         that says it)
@@ -2430,9 +2432,11 @@ def _reactive_input(values, nodes, state, before):
 #                         that failed)
 #   "\x00quiet"          the next line's event (not its alarms') gives
 #                         transaction no value
-#   "\x00transaction <text>"  give transaction the value text (repr of a
-#                         struct) holds, in an update of its own (as an
-#                         event does: _r_event)
+#   "\x00transaction <text>"  give transaction the value that text, as
+#                         "\x00report" prints it, holds, in an update of its
+#                         own (as an event does: _r_event); text may have a
+#                         third item, a struct(event, event_name) to take
+#                         the place of the value's (_r_said)
 # (host/shards.mjs runs a program partitioned: an event that one copy
 # applies has its transaction given in another, by these.)
 # The state is what updates change: the reactive values (%reactive: the
@@ -2503,12 +2507,26 @@ def _r_command(values, nodes, state, cmd):
         if state["txn"]:
             outer = state["defer"]
             state["defer"] = []
-            _r_transact(values, nodes, state, [("transaction", unrepr(cmd[len("transaction "):]))], 0)
+            _r_transact(values, nodes, state, [("transaction", _r_said(unrepr(cmd[len("transaction "):])))], 0)
             splits = state["defer"]
             state["defer"] = outer
             _r_splits(values, nodes, state, splits)
     else:
         fail("unknown command from the host: " + repr(cmd))
+
+def _r_said(parts):
+    """The value of transaction that another copy of the program said
+    ("\x00report"): parts is [the value, the trace of each of its errors'
+    Nones], and maybe a struct(event, event_name) to have instead of its."""
+    said = parts[0]
+    errors = []
+    for e, trace in zip(said.errors, parts[1]):
+        x = None
+        for t in reversed(trace):  # (oldest first)
+            x = _n_tag(x, *t)
+        errors.append(_r_txn_error(e.variable, e.variable_id, e.trigger, e.field, x))
+    event = parts[2] if len(parts) > 2 else said
+    return struct(event = event.event, event_name = event.event_name, errors = errors)
 
 def _r_ids(values, state):
     """{field: True} for those that say which member of which relation an
@@ -2757,7 +2775,9 @@ def _r_transact(values, nodes, state, assigns, depth):
         values.clear()
         values.update(saved)
         _r_ix_undo(state)
-        for x in effects:
+        for name, trigger, x in effects:
+            if depth == 0:
+                state["txn_errors"].append(_r_txn_error(name, None, trigger, "write_file", x))
             _r_print_none(state, x, "<stdin>:" + str(state["lineno"]) + ": update not applied: write_file got None")
         if aborted:
             if depth > 0:
@@ -2767,9 +2787,7 @@ def _r_transact(values, nodes, state, assigns, depth):
                 _r_report(nodes, state, aborted)
         _report_error(None)
         if aborted and depth == 0 and ok:
-            for name, _, _, _, _ in aborted:
-                if name + "_error" not in state["txn_errors"]:
-                    state["txn_errors"].append(name + "_error")
+            state["txn_errors"] += [_r_txn_error(name, mid, trigger, f, x) for name, mid, trigger, f, x in aborted]
             _r_transact(values, nodes, state, [
                 (name + "_error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
                 for name, mid, trigger, f, x in aborted
@@ -2790,6 +2808,12 @@ def _r_transact(values, nodes, state, assigns, depth):
         state["defer"] += splits  # (_r_event applies them, once it has said what this event did)
         return True
     return _r_splits(values, nodes, state, splits)
+
+def _r_txn_error(name, mid, trigger, f, x):
+    """What transaction.errors says of unhandled None x: a member of
+    relation name + "_error" (without its key, id), but with the variable
+    that x was for as a field, not in a field's name (name + "_id")."""
+    return struct(variable = name, variable_id = mid, trigger = trigger, field = f, value = x)
 
 UNWRITTEN = "write_failed"  # the source that is told of files not written
 
@@ -2915,8 +2939,8 @@ def _r_event(values, nodes, state, assigns):
     transaction, says what it did there, in an update of its own:
     struct(event = the value given (the last, if a line gives several;
     with its key, for a relation's member), event_name = the variable
-    given it, errors = the relations of errors this event gave a member,
-    by name: [] if it was applied). Then the splits it made, each an event
+    given it, errors = a struct for each unhandled None that made it fail,
+    _r_txn_error: [] if it was applied). Then the splits it made, each an event
     of its own. Returns whether it was applied (and its splits too)."""
     outer = state["defer"]
     state["defer"] = []
@@ -2932,7 +2956,9 @@ def _r_event(values, nodes, state, assigns):
         name, v = state["event"] if state["event"] != None else assigns[-1]
         said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
         if state.get("report", False):
-            _hprint("transaction " + repr(said))  # (the host gives it in another copy: _r_command)
+            # (the host gives it in another copy: _r_command. repr leaves out
+            # where the errors' Nones came from)
+            _hprint("transaction " + repr([said, [_n_trace(e.value) for e in said.errors]]))
         else:
             _r_transact(values, nodes, state, [("transaction", said)], 0)
     splits = state["defer"]
@@ -3116,6 +3142,7 @@ def _reactive_update(values, nodes, state, assigns):
         if not hit:
             continue
         # (_n_try: an error in f gives a None that carries it)
+        state["computing"] = name  # for _r_write_file
         state["trigger"] = [d for d in deps if changed.get(d, False)][0]  # for _r_reject
         v = _n_try(f)
         if name in rels:
@@ -3672,7 +3699,7 @@ def _r_write_file(state, path, data):
     if _n_none(path) or _n_none(data):
         x = path if _n_none(path) else data
         if state["started"]:
-            state["effect_nones"].append(x)
+            state["effect_nones"].append((state["computing"], state["trigger"], x))
         else:
             state["init_nones"].append(("%write_file", "", x, state["file"], 0))
         return None

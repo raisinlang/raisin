@@ -29,10 +29,10 @@
 %transaction = struct(errors = [], event = struct(id = 3, qty = 1), event_name = "fill")
 %seen = 3
 %fill_error + struct(field = "id", fill_id = 3, id = 1, trigger = "fill", value = None)
-%transaction = struct(errors = ["fill_error"], event = struct(id = 3, qty = 7), event_name = "fill")
+%transaction = struct(errors = [struct(field = "id", trigger = "fill", value = None, variable = "fill", variable_id = 3)], event = struct(id = 3, qty = 7), event_name = "fill")
 %seen = 4
 %fill_error + struct(field = "id", fill_id = None, id = 4, trigger = "fill", value = None)
-%transaction = struct(errors = ["fill_error"], event = struct(id = 4, qty = 7), event_name = "fill")
+%transaction = struct(errors = [struct(field = "id", trigger = "fill", value = None, variable = "fill", variable_id = None)], event = struct(id = 4, qty = 7), event_name = "fill")
 %seen = 5
 %audit + struct(id = 1, ref = "a")
 %checked + struct(audit_id = 1, id = 1, ref = "a")

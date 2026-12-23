@@ -934,8 +934,11 @@ def _post(server, req, name, me = None):
         if came is not None or (member is not None and name in server["once"]) or came_other(log):
             status = 409  # (if it fails: it isn't the event that came before)
         failed = [n for n in changed if server["reactives"][n].errors_of != ""]
-        for n in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
-            if type(n) == "string" and n not in failed and n in server["reactives"]:
+        for e in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
+            if type(e) != "dict":
+                continue
+            n = "%s_error" % (e.get("variable") ?? "")
+            if (e.get("field") ?? "") != "write_file" and n not in failed and n in server["reactives"]:  # (a None given to write_file is in no x_error)
                 failed.append(n)
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             admin_said = _log_post(server, req, name, member, doomed, me)

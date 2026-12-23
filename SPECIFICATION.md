@@ -799,6 +799,8 @@ variable whose change caused the update. `field` is the field that would
 have been None (`""` if the whole definition failed, `"on"` for an event
 that is for no member). `value` is the None
 itself, with its provenance. Defining `x_error` yourself is an error.
+[`transaction.errors`](#the-transaction-variable) says the same of the last
+event, whichever variable it failed in.
 
 ### `on`, merges and splits
 
@@ -1049,14 +1051,27 @@ stood or failed, the runtime assigns it, in an update of its own:
   is a relation's member. If a line assigns several variables, the last
   assignment is the event.
 - `event_name` is the variable that was given that value.
-- `errors` lists the relations of errors (`x_error`) that got a member
-  while the event was processed, in order. It is `[]` if the event
-  succeeded. A failure that rejected no None, such as `write_file`
-  given one, leaves it empty.
+- `errors` lists the unhandled Nones that made the event's update fail, in
+  order. It is `[]` if the event succeeded. An update stops at the first
+  variable that would hold one, so they are that variable's (one for each
+  field, of each member) and those given to `write_file` until then. Each
+  is a struct:
+
+      struct(variable = "order", variable_id = 7, trigger = "request", field = "price", value = None)
+
+  It says what the member of the variable's
+  [relation of errors](#relations-of-errors) says (`order_error`'s
+  `order_id`, `trigger`, `field` and `value`), with the variable's name in
+  `variable`. So `variable_id` is None for a lone variable, and
+  `provenance(e.value)` says where the None came from. A None given to
+  `write_file` is listed too, though no relation of errors gets a member
+  for it: `variable` is the one whose definition called it, `field` is
+  `"write_file"`, and `variable_id` is None.
 
 `transaction` is None until the first event, as a trigger that hasn't
 fired is. Its type is `struct[event: Data, event_name: str, errors:
-list[str]] | None`. Standard input can't assign it. It is never an
+list[struct[variable: str, variable_id: Data | None, trigger: str, field:
+str, value: None]]] | None`. Standard input can't assign it. It is never an
 implicit relation, even where a relation's block reads its fields. A
 trigger `on transaction` fires after every event, so a program can react
 to an event that failed and was undone. If the update that assigns

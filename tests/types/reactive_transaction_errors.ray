@@ -1,4 +1,5 @@
-# transaction: what the type checker refuses of it: a field it hasn't,
+# transaction: what the type checker refuses of it: a field it hasn't, an
+# error read as a string (they are structs),
 # reading it without the test for None it needs (it is None before the
 # first event).
 
@@ -6,3 +7,5 @@ a log:
     what: transaction.event_nam
 
 n : len(transaction.errors) + 1
+
+names : ", ".join(transaction.errors) if transaction is not None else ""

@@ -1,0 +1,25 @@
+# transaction.errors has an entry for a None given to write_file too, which
+# fails an update but gives no relation of errors a member: variable is the
+# one whose definition gave it, field "write_file", and value the None. One
+# update can have several.
+# option:changes
+# option:unchecked (the type checker rejects a None given to write_file)
+
+def line(n):
+    if n > 1:
+        fail("no line for %d" % n)
+    return "line %d" % n
+
+def save(n):
+    if n > 0:
+        write_file("out/reactive_transaction_write.txt", line(n))
+        write_file("out/reactive_transaction_write.txt", {1: "one"}.get(n))
+    return n
+
+n : 0
+saved : save(n)
+a kept:
+    id id: item.id
+    size: save(item.size)
+
+said : [(e.variable, e.variable_id, e.trigger, e.field, provenance(e.value)[0][1]) for e in transaction.errors] if transaction is not None else []

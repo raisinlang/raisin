@@ -1105,6 +1105,7 @@ tests/extensions/reactive_template_err_unknown.ray: 1 type error
 tests/extensions/reactive_template_implicit.ray: ok
 tests/extensions/reactive_time.ray: ok
 tests/extensions/reactive_transaction.ray: ok
+tests/extensions/reactive_transaction_write.ray: 2 type errors
 tests/extensions/reactive_undo.ray: ok
 tests/extensions/unrepr.ray: 7 type errors
 tests/extensions/unrepr_err.ray: 1 type error
@@ -1326,7 +1327,7 @@ tests/types/reactive_self_any.ray: ok
 tests/types/reactive_self_fields.ray: ok
 tests/types/reactive_self_none.ray: ok
 tests/types/reactive_transaction.ray: ok
-tests/types/reactive_transaction_errors.ray: 2 type errors
+tests/types/reactive_transaction_errors.ray: 3 type errors
 tests/types/reactive_unfired.ray: ok
 tests/types/reads.ray: ok
 tests/types/records.ray: ok

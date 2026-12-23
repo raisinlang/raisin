@@ -57,7 +57,7 @@ HTTP/1.1 422 Unprocessable Entity
 <p role="alert">order.left would be None</p>
 <div>
   <p>buy: 5 plum</p>
-  <p>failed: order_error</p>
+  <p>failed: order 2, left</p>
 </div>
 <ul>
   <li>1 pear 2 (1 left)</li>
@@ -82,7 +82,7 @@ HTTP/1.1 200 OK
 == -H Content-Type: application/json -d {"fruit": "kiwi", "qty": 1} http://localhost:18473/api/buy
 HTTP/1.1 422 Unprocessable Entity
 
-{"error":"order.left would be None","fields":[],"transaction":{"errors":["order_error"],"event":{"fruit":"kiwi","id":3,"qty":1,"time":"2026-11-13T12:00:00Z"},"event_name":"buy"}}
+{"error":"order.left would be None","fields":[],"transaction":{"errors":[{"field":"left","trigger":"buy","value":null,"variable":"order","variable_id":3}],"event":{"fruit":"kiwi","id":3,"qty":1,"time":"2026-11-13T12:00:00Z"},"event_name":"buy"}}
 
 == http://localhost:18473/api/transaction
 HTTP/1.1 404 Not Found

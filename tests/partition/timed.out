@@ -51,8 +51,8 @@
 %alarm = 6000
 %transaction = struct(errors = [], event = 5000, event_name = "time")
 %order_error + struct(field = "total", id = 3, order_id = 8, trigger = "order_request", value = None)
-%transaction = struct(errors = ["order_error"], event = struct(id = 8, size = "huge"), event_name = "order_request")
-%refused + struct(id = 8, what = "order_request", why = "order_error")
+%transaction = struct(errors = [struct(field = "total", trigger = "order_request", value = None, variable = "order", variable_id = 8)], event = struct(id = 8, size = "huge"), event_name = "order_request")
+%refused + struct(id = 8, what = "order_request", why = "order.total: key \"huge\" not in dict")
 %order_request + struct(id = 9, size = "small")
 %time = 5600
 %order + struct(id = 9, order_request_id = 9, total = 5)
@@ -62,5 +62,8 @@
 %alarm = 7000
 %transaction = struct(errors = [], event = 6000, event_name = "time")
 %order_error + struct(field = "total", id = 1, order_id = 10, trigger = "order_request", value = None)
-%transaction = struct(errors = ["order_error"], event = struct(id = 10, size = "huge"), event_name = "order_request")
-%refused + struct(id = 10, what = "order_request", why = "order_error")
+%transaction = struct(errors = [struct(field = "total", trigger = "order_request", value = None, variable = "order", variable_id = 10)], event = struct(id = 10, size = "huge"), event_name = "order_request")
+%refused + struct(id = 10, what = "order_request", why = "order.total: key \"huge\" not in dict")
+%order_error + struct(field = "total", id = 6, order_id = 11, trigger = "order_request", value = None)
+%transaction = struct(errors = [struct(field = "total", trigger = "order_request", value = None, variable = "order", variable_id = 11)], event = 6200, event_name = "time")
+%refused + struct(id = 0, what = "time", why = "order.total: key \"huge\" not in dict")

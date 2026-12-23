@@ -1,0 +1,23 @@
+%item = []
+%item_error = []
+%transaction = None
+%transaction_error = []
+%n_error = []
+%n = 0
+%saved_error = []
+%saved = 0
+%kept = []
+%kept_error = []
+%said_error = []
+%said = []
+%n = 1
+%saved = 1
+%transaction = struct(errors = [], event = 1, event_name = "n")
+%transaction = struct(errors = [struct(field = "write_file", trigger = "n", value = None, variable = "saved", variable_id = None), struct(field = "write_file", trigger = "n", value = None, variable = "saved", variable_id = None)], event = 2, event_name = "n")
+%said = [("saved", None, "n", "write_file", "fail: no line for 2"), ("saved", None, "n", "write_file", "get")]
+%transaction = struct(errors = [struct(field = "write_file", trigger = "item", value = None, variable = "kept", variable_id = None), struct(field = "write_file", trigger = "item", value = None, variable = "kept", variable_id = None)], event = struct(id = 1, size = 3), event_name = "item")
+%said = [("kept", None, "item", "write_file", "fail: no line for 3"), ("kept", None, "item", "write_file", "get")]
+%n = 0
+%saved = 0
+%transaction = struct(errors = [], event = 0, event_name = "n")
+%said = []

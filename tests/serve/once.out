@@ -11,7 +11,7 @@ HTTP/1.1 200 OK
 == -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 6} http://localhost:18473/api/fill
 HTTP/1.1 409 Conflict
 
-{"error":"fill with exec_id \"a\" has come before, with different content","fields":["exec_id"],"transaction":{"errors":["fill_error"],"event":{"account":1,"exec_id":"a","id":3,"qty":6,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"}}
+{"error":"fill with exec_id \"a\" has come before, with different content","fields":["exec_id"],"transaction":{"errors":[{"field":"exec_id","trigger":"fill","value":null,"variable":"fill","variable_id":null}],"event":{"account":1,"exec_id":"a","id":3,"qty":6,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"}}
 
 == -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 5} http://localhost:18473/api/fill
 HTTP/1.1 200 OK
@@ -57,12 +57,12 @@ HTTP/1.1 200 OK
 == -H Content-Type: application/json -d {"id": 7, "account": 2} http://localhost:18473/api/note
 HTTP/1.1 409 Conflict
 
-{"error":"note 7 has come before, with different account","fields":["id"],"transaction":{"errors":["note_error"],"event":{"account":2,"id":7,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
+{"error":"note 7 has come before, with different account","fields":["id"],"transaction":{"errors":[{"field":"id","trigger":"note","value":null,"variable":"note","variable_id":7}],"event":{"account":2,"id":7,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
 
 == -H Content-Type: application/json -d {"account": 1} http://localhost:18473/api/note
 HTTP/1.1 422 Unprocessable Entity
 
-{"error":"note has no id, which tells whether it has come before (once note.id)","fields":[],"transaction":{"errors":["note_error"],"event":{"account":1,"id":8,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
+{"error":"note has no id, which tells whether it has come before (once note.id)","fields":[],"transaction":{"errors":[{"field":"id","trigger":"note","value":null,"variable":"note","variable_id":null}],"event":{"account":1,"id":8,"time":"2026-11-13T13:00:00Z"},"event_name":"note"}}
 
 == http://localhost:18473/
 HTTP/1.1 200 OK

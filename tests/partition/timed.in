@@ -8,3 +8,4 @@ time : 4300; order_request : struct(size = "small"
 time : 5500; order_request : struct(size = "huge")
 order_request : struct(size = "small"); time : 5600
 time : 6100; order_request : struct(size = "huge")
+order_request : struct(size = "huge"); time : 6200
