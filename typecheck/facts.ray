@@ -43,14 +43,14 @@ def as_int(f):
     """f for an int: a strict bound is the next int (d > 0 is d >= 1)."""
     if type(f) == "NoneType":
         return None
-    f = dict(f)
-    if type(f["lo"]) != "NoneType" and f["los"] and type(f["lo"]) == "int":
-        f["lo"] = f["lo"] + 1
-        f["los"] = False
-    if type(f["hi"]) != "NoneType" and f["his"] and type(f["hi"]) == "int":
-        f["hi"] = f["hi"] - 1
-        f["his"] = False
-    return f
+    g = dict(f)
+    if type(g["lo"]) != "NoneType" and g["los"] and type(g["lo"]) == "int":
+        g["lo"] = g["lo"] + 1
+        g["los"] = False
+    if type(g["hi"]) != "NoneType" and g["his"] and type(g["hi"]) == "int":
+        g["hi"] = g["hi"] - 1
+        g["his"] = False
+    return g
 
 def _tighter_lo(x, xs, y, ys):
     if type(x) == "NoneType":
