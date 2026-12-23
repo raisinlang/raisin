@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: approved, and mostly built** ([PR 122](https://github.com/raisinlang/raisin/pull/122), [PR 126](https://github.com/raisinlang/raisin/pull/126), [PR 128](https://github.com/raisinlang/raisin/pull/128)). The reference is “Rolling back” in [EXTENSIONS.md](../EXTENSIONS.md). Still to do: rolling back with `--shards`, listing event fields that the old release ignores, the release-time warning, and running the old release alongside. This is the design as it was approved, so “today” means before it was built.
+**Status: approved, and mostly built** ([PR 122](https://github.com/raisinlang/raisin/pull/122), [PR 126](https://github.com/raisinlang/raisin/pull/126), [PR 128](https://github.com/raisinlang/raisin/pull/128)). The reference is “Rolling back” in [EXTENSIONS.md](../EXTENSIONS.md). Rolling back with `--shards` is in [PR 130](https://github.com/raisinlang/raisin/pull/130). Still to do: listing event fields that the old release ignores, the release-time warning, and running the old release alongside. This is the design as it was approved, so “today” means before it was built. One thing was built differently: what was sent is recorded beside the journal, in `FILE.releases/<n>/sent`, not in it.
 
 **Proposal:** a rollback reverses the new code and everything it computed, but keeps what users and other systems sent in. The old release starts from its own state, saved at the moment of the release, and is given the events that have arrived since. Anything already published to the outside keeps the state it was published with. Nothing converts the new release’s state back into the old one’s, so nobody writes a “down” migration.
 
