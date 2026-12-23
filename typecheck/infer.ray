@@ -2512,7 +2512,7 @@ def _check_nonzero_calls(st):
     for d in st["nz_defs"]:
         nz = d["nz"]
         for p in d["node"]["params"]:
-            if p["name"] in nz and type(p["default"]) != "NoneType":
+            if type(p["name"]) == "string" and p["name"] in nz and type(p["default"]) != "NoneType":
                 dfc = context("fc", d["scope"], d["scope"]["mod"], None, None)
                 if not nonzero(_fact(st, dfc, p["default"])):
                     key = str(d["scope"]["mod"]["path"]) + str(p["default"]["pos"])
@@ -3563,7 +3563,7 @@ def _infer_reactive(st, fc, s):
         dfc = dict(fc)
         dfc["reactive"] = True
         for a in value["args"]:
-            if a["name"] in ("del", "new"):
+            if type(a["name"]) == "string" and a["name"] in ("del", "new"):
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
         if type(s.get("cond")) != "NoneType":
             _not_none(st, dfc, infer_expr(st, dfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
@@ -4897,7 +4897,7 @@ def infer_call(st, fc, e):
                     a["type"] = _without_nones(a["type"])
                     maybe = True
                 unknown += unk
-            elif a["name"] == "key":
+            elif type(a["name"]) == "string" and a["name"] == "key":
                 r = resolve(a["type"])
                 ret = resolve(r["ret"]) if r["kind"] == "tfn" else r
                 if is_con(ret, "opt"):
@@ -4972,7 +4972,7 @@ def _param_wants(ft, args, builtin):
             i += 1
         else:
             for q in ps:
-                if q["name"] == a["name"]:
+                if type(q["name"]) == "string" and q["name"] == a["name"]:
                     p = q
         if type(p) != "NoneType" and a["value"]["kind"] in ("list", "dict", "tuple", "cond") and _has_any(p["type"]) and not (builtin and is_con(resolve(p["type"]), "Any")):
             out[j] = p["type"]
@@ -5314,7 +5314,9 @@ def _rank2_hint(ctx, h, p, fname):
         return ctx
     for q in h["params"]:
         f = resolve(q["type"])
-        if q["name"] == p["name"] or f["kind"] != "tfn":
+        qn, pn = q["name"], p["name"]
+        same = (type(qn) == "NoneType" and type(pn) == "NoneType") or (type(qn) == "string" and type(pn) == "string" and qn == pn)
+        if same or f["kind"] != "tfn":
             continue
         for x in f["params"]:
             if x["type"]["kind"] == "tvar" and x["type"]["id"] == t["id"]:
