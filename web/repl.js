@@ -20,7 +20,10 @@
 // by this browser: bin/raisinserve's serve/serve.ray and the program, run
 // by a service worker (web/serve_sw.js; NOTES.md, "Serving in a browser"),
 // with the site's data kept in the browser (IndexedDB).
+// With a file of a GitHub repository open (web/github/), the session is the
+// file's: it starts by running the file, and is saved there as it changes.
 import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
+import * as github from "./github/github.js";
 
 const $ = (id) => document.getElementById(id);
 const out = $("out"), input = $("input"), promptEl = $("prompt"), status = $("status");
@@ -28,7 +31,7 @@ const term = $("term"), edit = input.parentElement, marksEl = $("marks"), tip = 
 
 // ---- saved state (all optional: storage may be unavailable or full)
 
-const KEY = "raisin-repl:";
+const KEY = "raisin-repl:" + github.prefix; // (each GitHub file open has its own)
 function load(name) {
   try {
     return JSON.parse(localStorage.getItem(KEY + name));
@@ -284,7 +287,7 @@ function start(note) {
   promptEl.textContent = ">>> ";
   if (note) write(note, "note");
   const saved = load("journal");
-  const journal = saved && JSON.stringify(saved.flags) === JSON.stringify(flags()) ? saved.journal : null;
+  const journal = saved && JSON.stringify(saved.flags) === JSON.stringify(flags()) && github.hasJournal(saved.journal) ? saved.journal : null;
   loading = true;
   status.textContent = journal ? "restoring the session…" : "loading the compiler…";
   input.disabled = true;
@@ -293,19 +296,33 @@ function start(note) {
     if (m.type === "ready") {
       loading = false;
       setBusy();
-      input.disabled = false;
+      input.disabled = github.isHeld();
       // (not on a touch screen, where focus raises the keyboard and hides
       // the controls before anything is tapped)
       if (!matchMedia("(pointer: coarse)").matches) input.focus();
     } else if (m.type === "restored") {
-      if (m.error) {
+      if (m.error && github.toRun()) {
+        // (the file's text is run instead)
+        save("journal", null);
+        start();
+      } else if (m.error) {
         write(`(the saved session no longer runs, so it was dropped:)\n${m.error}`, "err");
         startOver();
       } else if (m.count) {
         write(`(restored ${m.count} input${m.count === 1 ? "" : "s"}; .history lists them, .reset starts over)\n`, "note");
       }
+      if (!m.error) github.running();
+    } else if (m.type === "started") {
+      // (a file's text was run)
+      if (github.isHeld()) return;
+      if (m.error) github.hold(m.error);
+      else {
+        if (m.transcript.length) showTranscript(m.transcript);
+        github.running();
+      }
     } else if (m.type === "journal") {
       save("journal", m.journal.history.length ? { flags: flags(), journal: m.journal } : null);
+      github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
     else if (m.type === "completions") completed(m);
     else if (m.type === "checked") {
@@ -367,7 +384,7 @@ function start(note) {
     loading = false;
     setBusy();
   };
-  worker.postMessage({ type: "init", flags: flags(), journal, schema: schema ? fromBase64(schema.data) : null });
+  worker.postMessage({ type: "init", flags: flags(), journal, schema: schema ? fromBase64(schema.data) : null, file: github.toRun() });
   setBusy();
 }
 
@@ -593,7 +610,11 @@ if (/iPhone|iPad|iPod/.test(navigator.userAgent) || (navigator.platform === "Mac
 // Stop: the input running is dropped (it isn't in the journal); stopping
 // the restore drops the saved session
 $("stop").addEventListener("click", () => {
-  if (loading && load("journal")) {
+  if (loading && github.toRun()) {
+    save("journal", null);
+    github.hold("(stopped)\n");
+    start();
+  } else if (loading && load("journal")) {
     startOver();
     start("\n(stopped restoring; the session starts over)\n");
   } else start("\n(stopped)\n");
@@ -601,6 +622,7 @@ $("stop").addEventListener("click", () => {
 for (const c of document.querySelectorAll("input[data-flag]")) {
   c.addEventListener("change", () => {
     startOver();
+    github.retry(); // (a file that didn't run may now)
     start(`\n(dialect: ${flags().join(" ") || "default"}; the session starts over)\n`);
   });
 }
@@ -844,9 +866,19 @@ function editDone(m) {
     } else write(m.error, "err");
     return;
   }
+  showTranscript(m.transcript);
+  const gone = !m.transcript.some((t) => t.num === m.num);
+  write(`(input ${m.num} ${m.key ? "added in its place" : gone ? "removed" : "changed"}; the session was replayed, and is shown as it runs now)\n`, "note");
+  if (!gone) out.querySelector(`[data-num="${m.num}"]`)?.scrollIntoView({ block: "nearest" });
+  if (!matchMedia("(pointer: coarse)").matches) input.focus();
+}
+
+// The session as it is now, input by input (Session.transcript), replaces
+// the screen.
+function showTranscript(transcript) {
   closeEditor();
   clearScreen();
-  for (const { num, src, out: printed } of m.transcript) {
+  for (const { num, src, out: printed } of transcript) {
     const lines = src.split("\n");
     // (a block ended with an empty line when it was typed)
     const block = /^[ \t]/.test(lines[lines.length - 1]) || (lines.length === 1 && lines[0].replace(/#.*$/, "").trimEnd().endsWith(":"));
@@ -854,10 +886,6 @@ function editDone(m) {
     write(text, "echo", true, null, num);
     if (printed) write(printed);
   }
-  const gone = !m.transcript.some((t) => t.num === m.num);
-  write(`(input ${m.num} ${m.key ? "added in its place" : gone ? "removed" : "changed"}; the session was replayed, and is shown as it runs now)\n`, "note");
-  if (!gone) out.querySelector(`[data-num="${m.num}"]`)?.scrollIntoView({ block: "nearest" });
-  if (!matchMedia("(pointer: coarse)").matches) input.focus();
 }
 
 // the previous visit: its dialect and screen
@@ -885,4 +913,5 @@ if (Array.isArray(shown)) {
   }
 }
 if (dropped.length) forgetInputs();
+await github.open({ write, clear: clearScreen, restart: () => start() });
 start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);

@@ -30,6 +30,10 @@ const files = new Map();
 for (const f of ["index.html", "repl.js", "repl_worker.js", "snapshot_worker.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
 for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
+// (web/github/: files on GitHub; its README.md, relay/ and test/ stay here)
+const GITHUB = ["api.js", "auth.js", "config.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js"];
+for (const f of GITHUB) files.set(`github/${f}`, readFileSync(join(ROOT, "web/github", f), "utf8"));
+
 // The example sites the REPL can open (.serve NAME): examples/<name>/,
 // whose program is <name>.ray. (Not examples/grpc/: no gRPC in a browser.)
 const SITES = ["spa", "order", "payment", "tasks"];
@@ -78,7 +82,11 @@ const refs = [ // [file, the reference in it, exactly]
   ["index.html", '<script type="module" src="repl.js">'],
   ["repl.js", 'new Worker("repl_worker.js"'],
   ["repl.js", 'from "./host/repl_core.mjs"'],
+  ["repl.js", 'from "./github/github.js"'],
   ["repl_worker.js", 'from "./host/repl_core.mjs"'],
+  ["repl_worker.js", 'from "./github/repo_reader.js"'],
+  ["github/github.js", 'new URL("github.css"'],
+  ...GITHUB.flatMap((f) => (files.get(`github/${f}`).match(/from "\.\/\w+\.js"/g) ?? []).map((ref) => [`github/${f}`, ref])),
   ["repl_worker.js", 'new URL("snapshot_worker.js"'],
   ["snapshot_worker.js", 'from "./host/repl_core.mjs"'],
   ["repl_worker.js", 'fetch("compiler.wasm")'],
@@ -93,7 +101,7 @@ const refs = [ // [file, the reference in it, exactly]
 for (const [f, ref] of refs) {
   const text = files.get(f);
   if (text.split(ref).length !== 2) throw new Error(`web/build.mjs: ${f} should contain ${ref} once`);
-  files.set(f, text.replace(ref, ref.replace(/(\.(?:js|mjs|wasm))"/, `$1?v=${v}"`)));
+  files.set(f, text.replace(ref, ref.replace(/(\.(?:js|mjs|wasm|css))"/, `$1?v=${v}"`)));
 }
 
 for (const [f, data] of [...files, ...sites]) {

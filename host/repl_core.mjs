@@ -1606,6 +1606,44 @@ export class Session {
     return null;
   }
 
+  /**
+   * Start an empty session with the inputs of a file, as web/github/file.js
+   * splits it: [{src} (code), {src, update: true} (a new value for a
+   * reactive variable) or a snapshot {snapshot, lines, names}], numbered
+   * from 1; one run of all of them. The code runs as it is, as statements
+   * of a program. Returns {ok: true, transcript}, or {ok: false, error}:
+   * the session stays empty.
+   */
+  start(inputs) {
+    return this.exclusive(() => this.startNow(inputs));
+  }
+
+  async startNow(inputs) {
+    const why = !this.dialectFlags.includes("--starlarkcompat");
+    const history = [];
+    for (const [i, c] of inputs.entries()) {
+      const num = i + 1;
+      if (c.snapshot !== undefined) history.push({ ...c, num });
+      else if (c.update) {
+        const line = updateLine(c.src);
+        if (line === null) return { ok: false, error: `<input ${num}>: not a new value for a reactive variable: ${c.src}\n` };
+        history.push({ src: line, typed: c.src, num, update: true });
+      } else history.push({ src: c.src, num, ...statementCode(c.src, num, reactiveNames(history), echoedNames(history), why) });
+    }
+    if (history.length) {
+      const r = await this.run(history, true);
+      if (!r.ok) return { ok: false, error: r.error || "the session failed\n" };
+      this.history = history;
+      this.inputNum = history.length;
+      this.printed = r.stdout;
+      this.dropLive();
+      if (r.warning) this.err(r.warning);
+      this.onChange?.();
+      return { ok: true, transcript: this.transcript(r.outputs) };
+    }
+    return { ok: true, transcript: [] };
+  }
+
   /** A command (".help" ...); returns "quit" for .quit. */
   command(line) {
     const cmd = line.trim();

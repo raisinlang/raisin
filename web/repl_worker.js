@@ -2,11 +2,14 @@
 // module worker so that a long computation doesn't freeze the page (and
 // can be stopped by terminating the worker).
 //
-// Messages from the page: {type: "init", flags: [...], journal, schema},
+// Messages from the page: {type: "init", flags: [...], journal, schema, file},
 // journal being a saved session (host/repl_core.mjs's Session.journal()) or
 // null, schema the bytes of a FileDescriptorSet the page was given (the
 // .proto files proto.file() opens; for the compiler and the type checker,
-// as --descriptor_set) or null,
+// as --descriptor_set) or null, file null or the GitHub file whose session
+// it is (web/github/github.js's toRun()): {path, inputs, from}: without a
+// journal, its inputs are run (Session.start), answered with {type:
+// "started", error, transcript}; the files of its repository can be read,
 // then {type: "line", line} for each line typed, and {type: "complete", id,
 // text, cursor, at?} for Tab (at: in an earlier input being edited, {num,
 // lines}), answered with {type: "completions", id, from, to,
@@ -53,6 +56,7 @@
 // program is kept alive waiting for input, which would need
 // SharedArrayBuffer and so cross-origin isolation).
 import { helpText, runApart, Session } from "./host/repl_core.mjs";
+import { repoReader } from "./github/repo_reader.js";
 
 let session = null;
 const files = new Map();
@@ -69,7 +73,11 @@ const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
 
-async function init(flags, journal, schema) {
+async function init(flags, journal, schema, file) {
+  // (at its own path, which load()'s paths are relative to)
+  const sessionPath = file?.path ?? "session.ray";
+  SESSION_FILES.add(sessionPath);
+  const inRepo = file ? repoReader(file.from) : () => null;
   if (schema) files.set(SCHEMA, schema);
   let compiler;
   try {
@@ -93,10 +101,10 @@ async function init(flags, journal, schema) {
     checking: true,
     descriptorSet: schema ? SCHEMA : undefined,
     help: helpText({ web: true }),
-    sessionPath: "session.ray",
+    sessionPath,
     wasmPath: "session.wasm",
     readFile(p) {
-      const f = files.get(p.replace(/^\.\//, ""));
+      const f = files.get(p.replace(/^\.\//, "")) ?? inRepo(p);
       if (!f) throw new Error(`${p}: no such file`);
       return f;
     },
@@ -146,12 +154,20 @@ async function init(flags, journal, schema) {
       error = `${e.message}\n`;
     }
     post({ type: "restored", count: error ? 0 : journal.history.length, error });
+  } else if (file) {
+    let r;
+    try {
+      r = await session.start(file.inputs);
+    } catch (e) {
+      r = { ok: false, error: `${e.message}\n` };
+    }
+    post({ type: "started", error: r.ok ? null : r.error, transcript: r.transcript ?? [] });
   }
   post({ type: "ready" });
 }
 
 onmessage = ({ data: m }) => {
-  if (m.type === "init") busy = busy.then(() => init(m.flags, m.journal, m.schema ?? null));
+  if (m.type === "init") busy = busy.then(() => init(m.flags, m.journal, m.schema ?? null, m.file ?? null));
   else if (m.type === "complete") {
     // (after the lines being run: it completes in the session they make)
     busy = busy.then(async () => {
