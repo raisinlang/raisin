@@ -149,5 +149,15 @@ for how in "--shards=3 --shards=2" "--shards=3 " " --shards=3"; do
   grep -v '^events\|^said\|^bad\|^transaction\|^fill\|^ask' plain | cmp -s - <(grep -v '^events\|^said\|^bad\|^transaction\|^fill\|^ask' rolled) || { bad "the state after the rollback of '$how'"; diff plain rolled; }
 done
 
+# a field that the old one ignores
+rm -rf j j.*; S=--shards=2
+printf 'an order:\n    id id: ask.id\n    qty: ask.qty\n' > old.ray
+{ cat old.ray; echo '    note: ask.note ?? ""'; } > new.ray
+echo 'ask : struct(id = 1, qty = 2)' | start old > /dev/null 2>&1
+for i in 2 3 4; do echo "ask : struct(id = $i, qty = 2, note = \"x\", other = 1)"; done | start new > /dev/null 2> out.txt
+has "ask.note: release 1 doesn't read it" "what a rollback would lose"
+back =check > out.txt || bad "the check with a field that is ignored fails"
+has "and ignores: ask.note (3 events)" "a field that is ignored"
+
 [ $fail = 0 ] && echo "rollback_shards: ok"
 exit $fail

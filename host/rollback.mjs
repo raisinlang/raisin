@@ -145,6 +145,7 @@ class Rehearsal {
     this.notes = [];
     this.aside = [];
     this.inputs = new Set();
+    this.ignored = new Map(); // `NAME.FIELD` -> how many events give it, and only the current release reads it
     this.counts = { applies: 0, refused: 0, repeated: 0, different: 0, missing: 0 };
   }
 
@@ -286,7 +287,17 @@ class Rehearsal {
       this.told.add(`${f[1]} ${f[2]}`);
     }
 
-    steps.forEach((s, k) => this.compare(given[k], old.said[k], old.errors[k], ends.get(k), by));
+    steps.forEach((s, k) => {
+      const { event, taken } = given[k];
+      this.compare(given[k], old.said[k], old.errors[k], ends.get(k), by);
+      const { applied } = outcome(old.said[k]);
+      if (!taken || (applied !== "1" && applied !== "part")) return;
+      for (const l of old.said[k]) {
+        if (!l.startsWith("unread ") || said[event - from].includes(l)) continue;
+        const f = l.split(" ").slice(1).join(".");
+        this.ignored.set(f, (this.ignored.get(f) ?? 0) + 1);
+      }
+    });
     for (let k = known; k < fresh.length; k++) {
       const i = from + k;
       this.problem(i, i === this.dead ? `${this.event(i)} ends the current release's program, so what became of it isn't known: ${now.why}`
@@ -336,7 +347,8 @@ class Rehearsal {
   }
 
   // {events: how many, last: the journal's last segment, problems ([text]),
-  // notes ([text]), counts, differs ([text]), aside ([line]), state (the old
+  // notes ([text]), counts, ignored ([text]: the fields that the old release
+  // doesn't read), differs ([text]), aside ([line]), state (the old
   // release's), theirs (the current one's, or null), writes ([[path,
   // contents]])}
   result() {
@@ -379,6 +391,7 @@ class Rehearsal {
     }
     const writes = filesOf(this.cur, this.writes.now, this.writes.old, notes);
     return { events: this.events.length, last: this.last, problems: problems.map(([, text]) => text), notes, counts, differs,
+      ignored: [...this.ignored].sort(([a], [b]) => (a < b ? -1 : 1)).map(([f, n]) => `${f} (${some(n, "event")})`),
       aside: this.aside, state: old.state, theirs: now.state, writes };
   }
 }
@@ -492,13 +505,14 @@ const listId = (cur, problems) => sha256(JSON.stringify([cur.id, cur.number, pro
 function report(r, mode, say, going = null) {
   const { cur, prev } = r;
   const result = r.result();
-  const { counts, aside, writes, problems, notes, differs } = result;
+  const { counts, aside, writes, problems, notes, differs, ignored } = result;
   say(`Roll back ${day(cur)} to ${prev.rolledBack ? `${day(prev)}, itself a rollback` : day(prev)}. ${some(result.events, "event")} since then.`);
   say(`  ${some(counts.applies, "applies", "apply")}`);
   if (counts.refused) say(`  ${counts.refused.toLocaleString("en-US")} refused, and ${counts.refused === 1 ? "stays" : "stay"} so`);
   if (counts.repeated) say(`  ${counts.repeated.toLocaleString("en-US")} repeated, and ignored`);
   if (aside.length) say(`  ${aside.length.toLocaleString("en-US")} set aside`);
   say(`Sent to other systems: ${counts.different} different, ${counts.extra} extra, ${counts.missing} missing`);
+  if (ignored.length) say(`Fields that release ${prev.rolledBack?.of ?? prev.number} doesn't read, and ignores: ${ignored.join(", ")}`);
   if (differs.length) say(`State that will differ: ${differs.join(", ")}`);
   if (writes.length) say(`Files that will change: ${short(writes.map(([p]) => p).join(", "), 1000)}`);
   const list = (texts, before) => {

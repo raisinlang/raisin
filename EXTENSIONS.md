@@ -1783,7 +1783,28 @@ diagnostics.
     the state, not with the number of events. gRPC requests that wait for an
     answer go on waiting, for the old release's; Ctrl-C gives up, until
     the switch begins.
-  - A field of an event that the old release doesn't read isn't pointed out.
+  - A field of an event that the current release reads and the old one
+    doesn't (`coupon: ask.coupon ?? ""`, new) is ignored, which is no
+    problem, but is listed with how many events give it. Reading is what
+    the program does: a field that only a page shows (a template,
+    `/api`) counts as not read. Where a program may read any of them, as
+    it hands the whole event to a function, none is listed.
+  - A release says at its start, on standard error, what a rollback of it
+    would lose: which variables it takes events of and the release before
+    it doesn't, which fields the one before needs and it doesn't (events
+    without them would be set aside), and which it reads and the one before
+    doesn't:
+
+        run.mjs: release 2 takes events that release 1 wouldn't take whole, if it were rolled back:
+          ask.qty: release 1 needs it, so events without it would be set aside
+          ask.note: release 1 doesn't read it, so it would be ignored
+          gift: release 1 takes no events of it, so they would be set aside
+
+    What can be told from names only: not that a field's type changed, nor
+    what a definition refuses. To keep a rollback safe, release a program
+    that takes the new events first, then another, and only then send
+    them. Nothing is said if either release was recorded before raisin
+    had this.
   - A release recorded by a version of raisin before this can't be gone back
     to: its program doesn't have the commands that this takes.
   - With `--shards`, each release is worked out as it ran: its copies one
@@ -1794,9 +1815,10 @@ diagnostics.
     with that number too.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
   Code: host/rollback.mjs, host/apart.mjs (which runs a release again),
+  `wouldLose` in host/recording.mjs (the warning),
   `finishRollback` in host/release.mjs,
   host/serve/rollback.go (a server that runs),
-  `\0results`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
+  `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`

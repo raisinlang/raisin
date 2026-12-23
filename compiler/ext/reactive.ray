@@ -1012,7 +1012,7 @@ def transform(cg, mc):
     out = [
         _assign(_name(VALUES, first), {"kind": "dict", "entries": [], "colons": [], "pos": first}, first),
         _assign(_name(NODES, first), {"kind": "list", "elems": [], "pos": first}, first),
-        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), first, main["path"]), first),
+        _assign(_name(STATE, first), _state_dict(reactive, relations, [], _needed(stmts, implicit), _inputs_read(main["stmts"], reactive, implicit), first, main["path"]), first),
         # startup is a transaction: every error becomes a None, and files
         # written are held till it is over (_r_start, _r_startup)
         {"kind": "expr", "pos": first, "x": _prelude_call("_r_start", [_name(STATE, first)], first)},
@@ -1914,6 +1914,85 @@ def _needed(stmts, implicit):
         out[n] = sorted([_text(f) for f, guarded in fields.items() if not guarded])
     return out
 
+def _field_read(x, f, fields, whole):
+    """_reads_in, for field f of AST x."""
+    if _kind(x) == "name":
+        n = plain_name(_name_of(x))
+        if n in fields:
+            fields[n][f] = True
+    elif _kind(x) == "binop" and _is(_sub(x).get("op"), "??"):
+        _field_read(_sub(x)["x"], f, fields, whole)
+        _field_read(_sub(x)["y"], f, fields, whole)
+    else:
+        _reads_in(x, fields, whole, False)
+
+def _reads_in(x, fields, whole, there):
+    """Note what AST x reads of the variables that fields has: fields[name][f]
+    = True for a field (`name.f`, `(name ?? other).f`), whole[name] = True
+    where it may be any. there: x only matters by whether it is there (an
+    `on`), as does what `is None` and `not` ask of, and `from` reads only
+    id fields."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _reads_in(v, fields, whole, False)
+        return
+    if t != "dict":
+        return
+    k = _kind(x)
+    if k == "name":
+        n = plain_name(_text(x["id"]))
+        if n in fields and not there:
+            whole[n] = True
+    elif k == "dot":
+        _field_read(x["x"], _text(x["name"]), fields, whole)
+    elif is_from(x):
+        return  # (of names)
+    elif k == "binop" and (_is(x["op"], "and") or _is(x["op"], "or")):
+        _reads_in(x["x"], fields, whole, there)
+        _reads_in(x["y"], fields, whole, there)
+    elif k == "binop" and (_is(x["op"], "is") or _is(x["op"], "is not")):
+        _reads_in(x["x"], fields, whole, True)
+    elif k == "unop" and _is(x["op"], "not"):
+        _reads_in(x["x"], fields, whole, True)
+    else:
+        for key, v in x.items():
+            if not _is(key, "pos"):
+                _reads_in(v, fields, whole, False)
+
+def _inputs_read(stmts, reactive, implicit):
+    """{input: the fields that the program reads of its values, or has for
+    them}, for a host that asks what the program does with an event ("inputs"
+    and "results": _r_command); ["*"] where that may be any. The inputs: the
+    implicit relations implicit, and what is defined by a value that reads no
+    reactive variable. (Id fields too are read, whatever the input, as they
+    say which members an event is for: _r_ids.)"""
+    fields = {n: {} for n in implicit}
+    whole = {}
+    for s in stmts:
+        if s["kind"] != "reactive":
+            continue
+        name = _text(s["name"])
+        block = _flag(s["value"], "block")
+        uses = []
+        free_names(s["value"], {}, uses)
+        if [u for u in uses if plain_name(_text(u["id"])) in reactive]:
+            continue
+        fields[name] = {_text(a["name"]): True for a in s["value"].get("args", []) if block}
+        if not block:
+            whole[name] = True
+    for n, f in once_fields(stmts).items():
+        if n in fields:
+            fields[n][f] = True
+    for s in stmts:
+        if s["kind"] == "reactive":
+            _reads_in(s["value"], fields, whole, False)
+            _reads_in(s.get("on_expr"), fields, whole, True)
+            _reads_in(s.get("cond"), fields, whole, True)
+        elif s["kind"] not in ("once", "keep"):
+            _reads_in(s, fields, whole, False)
+    return {n: ["*"] if n in whole else sorted(fs) for n, fs in fields.items()}
+
 def _none_inside(x):
     """Does AST x write None other than as the `?? None` that lets a
     definition (or field) be None?"""
@@ -1947,7 +2026,7 @@ def _literal_nones(x, out):
         if not _is(k, "pos"):
             _literal_nones(v, out)
 
-def _state_dict(reactive, relations, whens, need, posn, path):
+def _state_dict(reactive, relations, whens, need, reads, posn, path):
     """{"lineno": 0, "relations": {name: shape, ...}, "whens": {name: True,
     ...}, "tid": None, "wself": None, "trigger": None, "changed": {}}: the
     runtime's state
@@ -1960,7 +2039,8 @@ def _state_dict(reactive, relations, whens, need, posn, path):
     the paths in each that may be None (_nullable), "unset": the variables
     not computed yet (_r_init), "abort": the Nones that make the update
     under way fail (_r_bad, _r_transact), "need": the fields each member of
-    an implicit relation must have (_needed). (A nullable "*": the
+    an implicit relation must have (_needed), "reads": those that the
+    program knows of each input (_inputs_read). (A nullable "*": the
     definition writes a None somewhere in its value, _none_inside, which a
     value from standard input may then hold anywhere: _r_input_bad.)"""
     def table(names, what):
@@ -2034,6 +2114,9 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("ctors", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("need", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in need],
                               "entries": [(_str(n, posn), {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in fs]}) for n, fs in sorted(need.items())]}),
+        (_str("reads", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in reads],
+                               "entries": [(_str(n, posn), {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in fs]})
+                                           for n, fs in sorted(reads.items())]}),
     ]
     return {"kind": "dict", "entries": entries, "colons": [posn for _ in entries], "pos": posn}
 
@@ -2235,6 +2318,13 @@ def _reactive_input(values, nodes, state, before):
         ats = p["ats"]
         given = state.get("given", {})  # ("\x00given": of this line only)
         state["given"] = {}
+        if state.get("results", False):
+            for n, v in assigns:
+                known = state["reads"].get(n)
+                if known != None and "*" not in known and type(v) == "struct":
+                    for f in dir(v):
+                        if f not in known and getattr(v, f) != None and f not in _r_ids(values, state):
+                            _hprint("unread " + n + " " + f)
         if given.get("refused", False):
             continue  # (it was then, too: only the alarms it set off count)
         times = [v for n, v in assigns if n == "time"]
@@ -2312,7 +2402,15 @@ def _reactive_input(values, nodes, state, before):
 #                         "repeated " and the names whose event had come
 #                         before (`once`); and "applied ", and 1 if it
 #                         stood, 0 if not, "part" if a split's item didn't.
+#                         First "unread ", a name and a field, for each that
+#                         the event gives and the program never reads.
 #                         (A line that is no event says nothing.)
+#   "\x00inputs"         say what events the program takes: for each variable
+#                         that one can give a value, a NUL byte, "input ",
+#                         its name, the fields that it must have (a,b) and
+#                         those that the program reads ("*": maybe any), and
+#                         first "ids " and the fields that say which member
+#                         an event is for, which any may have
 #   "\x00given <text>"   the next line's event is one another release of the
 #                         program had, and text, repr of a dict, what became
 #                         of it there: "keys": {relation: the key given};
@@ -2388,6 +2486,11 @@ def _r_command(values, nodes, state, cmd):
         state["quiet"] = True
     elif cmd == "results":
         state["results"] = True
+    elif cmd == "inputs":
+        _hprint("ids " + " ".join(sorted(_r_ids(values, state))))
+        for n in sorted(state["reads"]):
+            if n in values and not _r_derived(nodes, n):
+                _hprint(" ".join(["input", n, ",".join(state["need"].get(n, ())), ",".join(state["reads"][n])]))
     elif cmd.startswith("given "):
         state["given"] = unrepr(cmd[len("given "):])
     elif cmd.startswith("sent "):
@@ -2406,6 +2509,21 @@ def _r_command(values, nodes, state, cmd):
             _r_splits(values, nodes, state, splits)
     else:
         fail("unknown command from the host: " + repr(cmd))
+
+def _r_ids(values, state):
+    """{field: True} for those that say which member of which relation an
+    event is for, in any event: `id`, `del`, the relations' id fields, and
+    x_id for each variable x."""
+    if "ids" in state:
+        return state["ids"]
+    out = {"id": True, "del": True}
+    for n in state["shapes"]:
+        out[n + "_id"] = True
+    for fs in state["idfields"].values():
+        for f in fs:
+            out[f] = True
+    state["ids"] = out
+    return out
 
 def _r_dump(values, state):
     """The state as text (see above); fails if a value has no literal

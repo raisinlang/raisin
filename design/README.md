@@ -9,7 +9,7 @@ it was decided; what the language does now is in
 | --- | --- | --- |
 | [previous.md](previous.md) | `previous(x)`: reading a value from before the update | Built |
 | [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
-| [rollback.md](rollback.md) | Going back to a program's last release | Built, but for a release-time warning, listing ignored event fields, and running the old release alongside |
+| [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, storage | Rules for `on` approved, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Case values and `match` built, protobuf approved |
 

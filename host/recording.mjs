@@ -4,6 +4,7 @@
 // (journaled() in run.mjs) or partitioned (shards.mjs).
 import { createHash } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
+import { inputsOf } from "./apart.mjs";
 import { replaceFile, syncDir } from "./files.mjs";
 import { segments, snapshotThrough } from "./journal.mjs";
 import {
@@ -41,6 +42,33 @@ export function capturing() {
       },
     },
   };
+}
+
+// What events release cur takes that release prev, which it could be rolled
+// back to, wouldn't take whole: [text], or [] if either can't say.
+export function wouldLose(prev, cur) {
+  if (prev.program === cur.program) return [];
+  let old, now;
+  try {
+    old = inputsOf(prev);
+    now = old && inputsOf(cur);
+  } catch {}
+  if (!old || !now) return [];
+  const out = [];
+  for (const [name, { needs, reads }] of now.inputs) {
+    const was = old.inputs.get(name);
+    if (!was) {
+      out.push(`${name}: release ${prev.number} takes no events of it, so they would be set aside`);
+      continue;
+    }
+    for (const f of was.needs) {
+      if (!needs.includes(f)) out.push(`${name}.${f}: release ${prev.number} needs it, so events without it would be set aside`);
+    }
+    for (const f of reads ?? []) {
+      if (was.reads && !was.reads.has(f) && !old.ids.has(f)) out.push(`${name}.${f}: release ${prev.number} doesn't read it, so it would be ignored`);
+    }
+  }
+  return out;
 }
 
 // The journal at path's releases, for a run of a program on it: {bytes,
@@ -123,12 +151,18 @@ export class Recording {
       }
     }
     const through = snapshotThrough(path);
+    const before = this.release;
     this.release = beginRelease(path, this.release, {
       date: new Date().toISOString(), id, program, args: run.progArgs, ...(run.shards && { shards: run.shards }), files, ...now,
       start: { segment, offset: size, check: checkAt(path, size) }, through,
     }, run.bytes, contents);
     for (const n of segments(path)) if (n <= through) unlinkSync(`${path}.${n}`); // (the release before it needed them)
     syncDir(path);
+    const lost = before ? wouldLose(before, this.release) : [];
+    if (lost.length > 0) {
+      run.stderr(`run.mjs: release ${this.release.number} takes events that release ${before.number} wouldn't take whole, if it were rolled back:\n${lost.map((l) => `  ${l}\n`).join("")}` +
+        "(to be able to roll back safely: release a program that takes them, then another, and only then send them)\n");
+    }
   }
 
   close() {
