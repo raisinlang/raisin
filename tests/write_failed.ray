@@ -1,0 +1,28 @@
+# Files that can't be written (tests/write_failed.sh). argv[0]: the
+# directory to write in; save.dir names one in it, which may not exist.
+D = argv[0] ?? "."
+MODE = argv[1] if len(argv) > 1 else ""
+
+def put(dir, text):
+    write_file(D + "/one.txt", text)
+    write_file(D + "/" + dir + "/two.txt", text)
+    return text
+
+write_file(D + ("/none" if MODE == "startup" else "") + "/start.txt", "started")
+
+save : struct(dir = "sub", text = "first")
+saved : put(save.dir, save.text)
+event : (transaction.event_name if transaction is not None else "none")
+
+a problem:
+    id id: write_failed.id
+    id write_failed_id: write_failed.id
+    files: [p[len(D):] for p in write_failed.paths]
+    why: write_failed.message.replace(D, "")
+    # (a file about the failure, which fails too: said on stderr, no new event)
+    noted: put("none", "note") if write_failed.id == 2 else "ok"
+
+# (what --shards runs apart)
+an order:
+    id id: order_request.id
+    qty: order_request.qty

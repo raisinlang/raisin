@@ -1288,3 +1288,4 @@ tests/types_test.ray: ok
 tests/upstream/assert.star: 13 type errors
 tests/upstream/parse_only.ray: ok
 tests/wasm_test.ray: ok
+tests/write_failed.ray: ok
