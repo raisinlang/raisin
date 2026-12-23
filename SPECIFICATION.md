@@ -876,7 +876,13 @@ Startup is a transaction, and so is each update. Within a transaction:
    `x_error`, a line on stderr says why the update was not applied. A
    failed startup is always reported, and ends the program with exit
    status 1.
-5. An error whose None is replaced (`??`), dropped, or allowed
+5. The files written during a transaction are written once it has
+   succeeded, all of them or, if one can't be, none. An update stands
+   even so: the failure is reported on stderr, and a source named
+   `write_failed`, if the program has one, gets
+   `struct(paths = [...], message = "...")` in an event of its own. On
+   startup, it fails the startup.
+6. An error whose None is replaced (`??`), dropped, or allowed
    (`?? None`) is not reported at all.
 
 A lone reactive variable may therefore hold an explicit None, and so may
@@ -1129,7 +1135,7 @@ These are added to Starlark's built-ins:
 | `dir()` | With no argument: the sorted names bound at that point in the current scope, as in Python. These are parameters, assigned locals and bound captured variables in a function, and globals, defs and loaded names at top level, with the main file's reactive variables and relations defined so far (`x` and `x_error`). Builtins, and names the compiler or the REPL makes up, are never listed. With one argument it is Starlark's `dir`. |
 | `unrepr(s)` | The value whose `repr` is `s`, so `unrepr(repr(v)) == v` for every value that `repr` writes as a literal: None, bools, ints, floats (including `+inf`, `-inf` and `nan`), strings, bytes, lists, tuples, dicts, `set([...])`, `struct(...)` and `range(...)`. The result is new and not frozen. Anything else is an error. |
 | `provenance(x)` | Not with `--starlarkcompat`: the trace of a None (see [Provenance](#operations-on-none)), or `[]` for any other value. |
-| `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds. |
+| `read_file(path)`, `write_file(path, data)` | Read or write a file of the host. In a reactive program, a file written during a transaction is written only if the transaction succeeds (see [Transactions and errors](#transactions-and-errors)). |
 | `argv` | The program's command-line arguments. |
 | `math`, `time`, `proto` | Predeclared modules, as starlark-go's `lib/math`, `lib/time` and `lib/proto`. |
 

@@ -13,7 +13,8 @@
 //   file_size(ptr, len)        load the named file; returns size or -1
 //   file_chunk(off, ptr, n)    copy n loaded bytes from off into memory
 //   out_begin(ptr, len)        start writing the named file (via fd 3)
-//   out_end()                  finish it
+//   out_end()                  finish it: -1, or, if it can't be written, the
+//                              length of why, fetched with file_chunk
 //   arg_count() arg_len(i) arg_copy(i, ptr)
 //   float_fmt(x, conv)         format a float (Go strconv style) at memory 0
 //   float_parse(ptr, len)      parse a float; f64 at memory 0; 0/1/2 status
@@ -40,7 +41,9 @@
 //   txn(op)                    effects (files written) during a
 //                              transaction: 0 begins one (writes are held),
 //                              1 commits it (they are done), 2 aborts it
-//                              (they are dropped)
+//                              (they are dropped); -1, or, if a commit can't
+//                              write them, the length of why and their paths,
+//                              separated by NULs, fetched with file_chunk
 //   try_call(f)                call f() via the reactive_call0 export; on a
 //                              Starlark error print its traceback (only the
 //                              frames inside f) and return 1
@@ -633,6 +636,118 @@ function formatError(mod, message, stack, plain = false, callnames = []) {
   return out;
 }
 
+// ---- Files
+
+// Why path can't be written, for the program: Node's message, without the
+// call and its path (which may be a temporary file's).
+const cannotWrite = (path, e) => `cannot write ${path}: ${String(e?.message ?? e).replace(/, \w+( '.*')?$/s, "")}`;
+
+// Write files ([path, bytes], in order), all of them or, if one can't be
+// written, none: null, or why not. Each is first written beside its target,
+// under a temporary name, which finds nearly everything that can go wrong
+// (no such directory, no permission, a full disk) while nothing has
+// changed; then each is renamed to its target. If a rename fails even so,
+// those done are undone. What this can't do: a crash between two renames
+// leaves the first files new and the others old (each file is whole), and
+// so another process may see them; and a pipe or a device is written as it
+// is, last, and can't be undone.
+export function writeFiles(files) {
+  const fs = nodeFs;
+  const { basename, dirname, join } = globalThis.process.getBuiltinModule("node:path");
+  const tag = `.raisin-${process.pid}-${Math.random().toString(36).slice(2)}-`;
+  const temps = []; // to remove at the end
+  const tempFor = (target) => {
+    temps.push(join(dirname(target), `${tag}${temps.length}.tmp`));
+    return temps[temps.length - 1];
+  };
+  const stat = (path) => fs.statSync(path, { throwIfNoEntry: false });
+  const steps = new Map(); // target -> {path, data, st, inPlace}: the last write of a file is the one that counts
+  const streams = []; // {path, data}
+  const done = [];
+  let path;
+  try {
+    for (const [p, data] of files) {
+      path = p;
+      const st = stat(p);
+      if (st?.isDirectory()) throw new Error("EISDIR: illegal operation on a directory");
+      if (st ? !st.isFile() : fs.lstatSync(p, { throwIfNoEntry: false })) {
+        streams.push({ path: p, data }); // (a pipe, a device, a link to nothing yet)
+        continue;
+      }
+      if (st) fs.accessSync(p, fs.constants.W_OK); // (a rename would replace a read-only file)
+      const target = st ? fs.realpathSync(p) : join(fs.realpathSync(dirname(p)), basename(p));
+      steps.delete(target);
+      steps.set(target, { path: p, target, data, st });
+    }
+    const backups = steps.size + streams.length > 1; // (one rename needs no undoing)
+    for (const s of steps.values()) {
+      path = s.path;
+      // (written in place, where a new file would lose something: its other
+      // names, its owner)
+      s.inPlace = s.st && (s.st.nlink > 1 || (process.getuid && s.st.uid !== process.getuid()));
+      if (!s.inPlace) {
+        const temp = tempFor(s.target);
+        try {
+          fs.writeFileSync(temp, s.data, { flag: "wx" });
+          if (s.st) fs.chmodSync(temp, s.st.mode & 0o7777);
+          s.temp = temp;
+        } catch (e) {
+          // (a file that may be written, in a directory that may not)
+          if (!s.st || !["EACCES", "EPERM"].includes(e.code)) throw e;
+          s.inPlace = true;
+        }
+      }
+      if (s.inPlace) {
+        try {
+          s.old = fs.readFileSync(s.target);
+        } catch {} // (may be written, not read: can't be undone)
+      } else if (s.st && backups) {
+        const backup = tempFor(s.target);
+        try {
+          fs.linkSync(s.target, backup);
+        } catch {
+          fs.copyFileSync(s.target, backup); // (a file system without links)
+        }
+        s.backup = backup;
+      }
+    }
+    // those that may still fail for want of space first
+    for (const s of [...steps.values()].sort((a, b) => !!b.inPlace - !!a.inPlace)) {
+      path = s.path;
+      if (s.inPlace) done.push(s); // (a write that fails may have done a part)
+      if (s.inPlace) fs.writeFileSync(s.target, s.data);
+      else fs.renameSync(s.temp, s.target);
+      if (!s.inPlace) done.push(s);
+    }
+    for (const s of streams) {
+      path = s.path;
+      fs.writeFileSync(s.path, s.data);
+    }
+    return null;
+  } catch (e) {
+    let why = cannotWrite(path, e);
+    const kept = [];
+    for (const s of done.reverse()) {
+      try {
+        if (s.old) fs.writeFileSync(s.target, s.old);
+        else if (s.backup) fs.renameSync(s.backup, s.target);
+        else if (!s.st) fs.unlinkSync(s.target);
+        else throw e;
+      } catch {
+        kept.push(s.path);
+      }
+    }
+    if (kept.length) why += ` (and couldn't put back ${kept.join(", ")})`;
+    return why;
+  } finally {
+    for (const t of temps) {
+      try {
+        fs.unlinkSync(t);
+      } catch {} // (renamed, or never made)
+    }
+  }
+}
+
 // ---- Running
 
 /** Compile Wasm bytes; throws an Error("invalid module: ...") on failure. */
@@ -666,7 +781,10 @@ export function loadModule(bytes) {
  *   opts.readFile(path) -> Uint8Array, opts.writeFile(path, bytes): the
  *                    program's file access (read_file and the compiler's
  *                    output); default: node:fs, relative to the cwd (none
- *                    in a browser)
+ *                    in a browser). The files a reactive program's update
+ *                    writes are written all or none (writeFiles) by
+ *                    default, and one by one, up to one that fails, with
+ *                    opts.writeFile
  * Returns the exit status: 0 ok, 1 Starlark error or exit(1), 3 internal
  * error (a Wasm trap), 2 no such export.
  */
@@ -699,6 +817,19 @@ export function runModule(module, opts = {}) {
   let caughtCol = 0;
   const keptErrors = new Map(); // "file:line:col: message" -> traceback (caught, report_error)
   let held = null; // files written during a transaction (txn), [path, bytes]
+  const commit = (files) => {
+    if (!opts.writeFile && nodeFs) return writeFiles(files);
+    const written = [];
+    for (const [path, data] of files) {
+      try {
+        writeFile(path, data);
+        written.push(path);
+      } catch (e) {
+        return cannotWrite(path, e) + (written.length ? ` (already written: ${written.join(", ")})` : "");
+      }
+    }
+    return null;
+  };
   const imports = {
     host: {
       write(fd, ptr, len) {
@@ -756,8 +887,13 @@ export function runModule(module, opts = {}) {
         else {
           const files = held || [];
           held = null;
-          if (op === 1) for (const [path, data] of files) writeFile(path, data);
+          const why = op === 1 && files.length > 0 ? commit(files) : null;
+          if (why !== null) {
+            loaded = encode([why, ...new Set(files.map(([path]) => path))].join("\0"));
+            return loaded.length;
+          }
         }
+        return -1;
       },
       caught_col() {
         return caughtCol;
@@ -783,8 +919,17 @@ export function runModule(module, opts = {}) {
       },
       out_end() {
         if (held) held.push([outPath, concatBytes(outChunks)]);
-        else writeFile(outPath, concatBytes(outChunks));
+        else {
+          try {
+            writeFile(outPath, concatBytes(outChunks));
+          } catch (e) {
+            if (!/^E[A-Z0-9]+$/.test(e?.code)) throw e; // (not the file system's: the host's own)
+            loaded = encode(cannotWrite(outPath, e));
+            return loaded.length;
+          }
+        }
         outChunks = [];
+        return -1;
       },
       arg_count: () => encodedArgs.length,
       arg_len: (i) => encodedArgs[i].length,

@@ -82,6 +82,7 @@ tests/compile_errors.sh || fail=1
 # with GlobalReassign off (the default) and on.
 tests/extensions.sh || fail=1
 tests/journal.sh || fail=1
+tests/write_failed.sh || fail=1
 # Partitions: plans, and runs with --shards.
 tests/partition.sh || fail=1
 tests/snapshot.sh || fail=1

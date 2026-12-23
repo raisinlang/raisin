@@ -350,12 +350,15 @@ def _declare(m, test = False):
     # boundary through the same linear-memory staging buffer:
     #   file_size(ptr, len) -> size or -1   loads the file named by the bytes
     #   file_chunk(off, ptr, n)             copies loaded bytes into memory
-    #   out_begin(ptr, len) / out_end()     write(3, ...) appends to that file
+    #   out_begin(ptr, len) / out_end()     write(3, ...) appends to that file;
+    #                                       out_end: -1, or, if it can't be
+    #                                       written, the length of why (see
+    #                                       rt_loaded)
     #   arg_count() / arg_len(i) / arg_copy(i, ptr)
     import_func(m, "host", "file_size", [I32, I32], [I32], as_name = "host_file_size")
     import_func(m, "host", "file_chunk", [I32, I32, I32], [], as_name = "host_file_chunk")
     import_func(m, "host", "out_begin", [I32, I32], [], as_name = "host_out_begin")
-    import_func(m, "host", "out_end", [], [], as_name = "host_out_end")
+    import_func(m, "host", "out_end", [], [I32], as_name = "host_out_end")
     import_func(m, "host", "arg_count", [], [I32], as_name = "host_arg_count")
     import_func(m, "host", "arg_len", [I32], [I32], as_name = "host_arg_len")
     import_func(m, "host", "arg_copy", [I32, I32], [], as_name = "host_arg_copy")

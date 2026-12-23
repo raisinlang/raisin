@@ -6,7 +6,6 @@
 // the program's own that starts with "%" gets another "%" in front.
 export function changes(write) {
   let atStart = true;
-  let pending = "";
   return {
     stdout(bytes) {
       const b = Buffer.from(bytes);
@@ -22,14 +21,23 @@ export function changes(write) {
       parts.push(b.subarray(from));
       write(Buffer.concat(parts));
     },
-    host(text) {
-      pending += text;
-      for (let nl = pending.indexOf("\n"); nl >= 0; nl = pending.indexOf("\n")) {
-        const line = pending.slice(0, nl);
-        pending = pending.slice(nl + 1);
-        if (line.startsWith("%")) write(Buffer.from(line + "\n"));
-      }
+    line(line) {
+      if (line.startsWith("%")) write(Buffer.from(line + "\n"));
     },
+  };
+}
+
+// opts.host (wasmhost.mjs) that calls each(line), without its "\n", for
+// each line the program tells its host, which come in pieces.
+export function hostLines(each) {
+  let pending = "";
+  return (text) => {
+    pending += text;
+    for (let nl = pending.indexOf("\n"); nl >= 0; nl = pending.indexOf("\n")) {
+      const line = pending.slice(0, nl);
+      pending = pending.slice(nl + 1);
+      each(line);
+    }
   };
 }
 

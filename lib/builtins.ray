@@ -559,21 +559,13 @@ def _files(m):
         arr_len(get("b")),
     ))
 
-    add_func(m, "rt_read_file", [("path", V)], [V], locals = [
-        ("size", I32),
+    # The size bytes that the host loaded (host_file_chunk), as a string.
+    add_func(m, "rt_loaded", [("size", I32)], [STR], locals = [
         ("off", I32),
         ("k", I32),
         ("a", U8A),
         ("i", I32),
-        ("b", BUF),
     ], body = seq(
-        set("size", call("host_file_size", i32(0), call("rt_put_path", get("path")))),
-        if_(op("i32.lt_s", get("size"), i32(0)), seq(
-            set("b", call("rt_buf_new")),
-            call("rt_buf_str", get("b"), S(m, "read_file: cannot read ")),
-            call("rt_buf_str", get("b"), as_("Str", get("path"))),
-            call("rt_fail", call("rt_buf_to_str", get("b"))),
-        )),
         set("a", arr_new_default("U8", get("size"))),
         set("off", i32(0)),
         while_(op("i32.lt_s", get("off"), get("size")), seq(
@@ -588,12 +580,25 @@ def _files(m):
         new("Str", i32(0), get("a")),
     ))
 
+    add_func(m, "rt_read_file", [("path", V)], [V], locals = [("size", I32), ("b", BUF)], body = seq(
+        set("size", call("host_file_size", i32(0), call("rt_put_path", get("path")))),
+        if_(op("i32.lt_s", get("size"), i32(0)), seq(
+            set("b", call("rt_buf_new")),
+            call("rt_buf_str", get("b"), S(m, "read_file: cannot read ")),
+            call("rt_buf_str", get("b"), as_("Str", get("path"))),
+            call("rt_fail", call("rt_buf_to_str", get("b"))),
+        )),
+        call("rt_loaded", get("size")),
+    ))
+
     # write_file(path, data): data is a string or a list of ints 0..255.
     add_func(m, "rt_write_file", [("path", V), ("data", V)], [V], locals = [
         ("a", ref("U8", True)),  # assigned in if/else
         ("l", ref("List", True)),
         ("i", I32),
         ("x", I64),
+        ("n", I32),
+        ("b", BUF),
     ], body = seq(
         call("host_out_begin", i32(0), call("rt_put_path", get("path"))),
         if_(is_("Str", get("data")), set("a", field("Str", "b", as_("Str", get("data")))),
@@ -607,7 +612,13 @@ def _files(m):
             )),
         ), type_err1(m, "write_file: got ", get("data"), ", want string or list of ints"))),
         call("rt_write_bytes", non_null(get("a")), arr_len(get("a")), i32(3)),
-        call("host_out_end"),
+        set("n", call("host_out_end")),
+        if_(op("i32.ge_s", get("n"), i32(0)), seq(
+            set("b", call("rt_buf_new")),
+            call("rt_buf_str", get("b"), S(m, "write_file: ")),
+            call("rt_buf_str", get("b"), call("rt_loaded", get("n"))),
+            call("rt_fail", call("rt_buf_to_str", get("b"))),
+        )),
         gget("None"),
     ))
 

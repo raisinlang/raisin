@@ -1690,7 +1690,8 @@ would be reported.
   with `write_file` is an effect: it is written only once the
   transaction succeeds (the host holds it till then), dropped if it
   fails, and an unhandled None given to `write_file` fails it
-  (`_r_write_file`, in the main module).
+  (`_r_write_file`, in the main module). If it can't be written then,
+  see "Files that can't be written" below.
 - Startup: the top level runs as written, with every error turned into a
   None (rule 1). At its end, an unhandled None in a reactive variable
   (`sale : struct(n = 1) if phase == "POS" else sale` before a sale: it
@@ -1767,6 +1768,66 @@ would be reported.
   runs, on startup, becomes a None too, but a None left in its globals
   isn't checked), and `write_file` called from a loaded module (it isn't
   held, nor checked for a None).
+
+### Files that can't be written
+
+The files that an update writes are written once it has succeeded, all of
+them or none: if one can't be (no such directory, no permission, a full
+disk), the others are left as they were, or not made. The update stands,
+and the program goes on. That is said on standard error,
+
+    <stdin>:3: files not written: cannot write out/b.txt: ENOENT: no such file or directory
+
+and, if the program has a source named `write_failed`, that gets a value,
+in an event of its own after the update's (and its splits'):
+
+    a problem:
+        id id: write_failed.id
+        id write_failed_id: write_failed.id
+        files: write_failed.paths       # all the files the update wrote, none of them written
+        why: write_failed.message       # "cannot write out/b.txt: ..."
+
+(or a lone one, `write_failed : struct(paths = [""], message = "")`).
+
+- Why the update isn't undone: its state would then depend on what the
+  disk did, which isn't an input, and a journal's replay, on another day,
+  could give another state. As an event, the failure is an input: the
+  host gives it as a line of standard input (`write_failed : struct(message
+  = ..., paths = [...])`), which `--journal` records like any other.
+- A replay writes the files again. One that can't be written then is said
+  on standard error only: the journal has the events of the run it
+  recorded. (Except for the journal's last line: a crash may have come
+  between it and its event, so its failure does give one.)
+- An update made by a `write_failed` event that can't write its files
+  gives no other event (standard error says it), so a program that logs
+  its failures to a full disk ends.
+- `transaction` gets no value for a `write_failed` event: it goes on
+  saying what the event before did (bin/raisinserve shows it as the
+  answer to a POST).
+- With `--shards`, the event comes after the lines already read.
+- On startup, a file that can't be written makes startup fail (exit
+  status 1), and none is written. In the REPL, the input is refused.
+- In a program that isn't reactive, `write_file` is done at once, and
+  fails as any builtin does: `write_file: cannot write out/b.txt: ...`.
+
+How all or none: each file is first written beside its target, as
+`.raisin-<...>.tmp`, and then all are renamed; if a rename fails, those done
+are undone. What that doesn't cover:
+
+- a crash or a power cut between two renames leaves the first files new
+  and the others old (each of them whole), and maybe temporary files; with
+  `--journal`, the replay writes them all again;
+- another process may read the files between two renames;
+- a file with other names (hard links) or another owner, or in a directory
+  that can't be written, is written in place, so a crash can cut it short
+  (a failure is undone, if the file can be read);
+- a pipe or a device (`/dev/stdout`) is written last, and can't be undone;
+- in a browser, and with a host's own `writeFile`, files are written one by
+  one: those before one that fails stay written, and the message says so.
+
+Code: `writeFiles` and `txn` in host/wasmhost.mjs, `_r_unwritten` in
+ext/reactive.ray, `told` in host/run.mjs. Tests: tests/write_failed.sh,
+write_failed.ray, write_files.mjs.
 
 ### Transactions
 
