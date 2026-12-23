@@ -72,6 +72,12 @@ main.text .tests { margin-bottom: 0; }
 .tests[data-state="fail"] { border-left-color: var(--err); }
 .tests p { margin: 6px 0; font-size: 13px; overflow-wrap: anywhere; }
 .tests ul { list-style: none; margin: 6px 0 0; padding: 0; font-size: 14px; }
+.tests .cases { list-style: none; margin: 6px -8px 0; padding: 0; max-height: 50vh; overflow: auto; position: relative; font-size: 13px; }
+.cases li { padding: 2px 8px; border-radius: 6px; overflow-wrap: anywhere; }
+.cases li[aria-current] { background: color-mix(in srgb, var(--accent) 16%, transparent); }
+.cases a { color: inherit; text-decoration: none; }
+.cases a:hover { text-decoration: underline; }
+.cases .diff { white-space: pre-wrap; margin: 4px 0; }
 .badge { white-space: nowrap; font-weight: 600; color: var(--muted); }
 .badge.pass { color: var(--ok); }
 .badge.fail { color: var(--err); }

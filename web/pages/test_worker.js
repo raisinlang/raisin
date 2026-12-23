@@ -20,10 +20,10 @@ function environment(from) {
   return {
     read,
     list: (dir) => from.site.all.filter((p) => p.startsWith(`${dir}/`) && !p.slice(dir.length + 1).includes("/")).map((p) => p.slice(dir.length + 1)),
-    async go(args) {
+    async go(args, edits) {
       raisinhost ??= Promise.all([import("./wasm_exec.js"), fetch(new URL("../raisinhost.wasm", import.meta.url)).then((r) => r.arrayBuffer())])
         .then(([, bytes]) => WebAssembly.compile(bytes));
-      return runGo(await raisinhost, args, read);
+      return runGo(await raisinhost, args, (path) => (path in edits ? new TextEncoder().encode(edits[path]) : read(path)));
     },
   };
 }

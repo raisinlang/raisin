@@ -39,6 +39,22 @@ rule (`ABOUT` in `tests.js`): `tests/*_test.ray`, `tests/extensions/`, `frp/`,
 compares with starlark-go, the page runs bin/raisinhost itself, compiled by
 Go to Wasm (3 MB, fetched when first needed).
 
+Beside the file are the individual tests in it, each with its result; the
+one that the cursor is in is highlighted, and clicking one goes to it. What
+counts as one depends on the kind of test (`cases.js`):
+
+- `tests/*_test.ray`: each check, i.e. each call of a function that adds to
+  the list `failures`, such as `check_eq`. One in a loop is a test each time;
+  the cursor in a string finds the one named after it.
+- A program with expected output: each statement that prints, and for a
+  reactive program each variable, with its changes. The error that ends it,
+  if any, is one too.
+- Types: each definition, or each error expected.
+- ON.md: its examples have their results by them.
+
+On the page of the expected output, the cursor finds the test that a line is
+of. In a list of a directory's tests, a file counts as one.
+
 Limits:
 
 - Changes to JavaScript and Go (`host/`, `web/`) have no effect: the page
@@ -76,6 +92,7 @@ this page has a token: DOMPurify lets only harmless HTML through.
     markdown.js      Markdown to HTML, and where its code is in the file
     runner.js        runs a program, with a prompt (web/repl_worker.js)
     tests.js         what is a test, and whether it passes
+    cases.js         the individual tests in a file, and where they are
     test_worker.js   ... in a worker; compiles the changed compiler
     test_pool.js     the workers, and which compiler they use
     test_panel.js    the results

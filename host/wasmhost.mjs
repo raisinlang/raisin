@@ -587,6 +587,12 @@ function starlarkFrames(dbg, stack, plain, callnames = []) {
   return frames.reverse();
 }
 
+/** Called by a host function (opts.stdout, say): the program's calls that led to it, as "file:line:col", outermost first. */
+export function callers(mod) {
+  const debug = readDebugInfo(mod);
+  return debug ? starlarkFrames(debug, new Error().stack, false).map((f) => f.where) : [];
+}
+
 // A test_error() report: one line, "@@test_error " + JSON {msg, frames},
 // frames being the Starlark call stack ("file:line:col"), outermost first.
 // tests/upstream/oracle/main.go prints the same.

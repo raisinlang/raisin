@@ -255,9 +255,9 @@ if node web/github/test/file_test.mjs out/stage2.wasm > /dev/null && node web/gi
 else
   echo "repl github: FAILED"; fail=1
 fi
-# The pages of the repository's files (web/pages/): some of the tests above,
+# The pages of the repository's files (web/pages/): most of the tests above,
 # as the pages run them, and with changes. (All of them: without the names.)
-if node web/build.mjs out/site > out/site.txt 2>&1 && node web/pages/test/tests_test.mjs out/site guide unit compile_errors changed > out/pages.txt 2>&1; then
+if node web/build.mjs out/site > out/site.txt 2>&1 && node web/pages/test/tests_test.mjs out/site guide unit compile_errors extensions/ types/ changed > out/pages.txt 2>&1; then
   tail -1 out/pages.txt
 else
   echo "pages' tests: MISMATCH"; cat out/site.txt out/pages.txt; fail=1

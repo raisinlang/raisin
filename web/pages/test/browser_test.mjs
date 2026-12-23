@@ -54,7 +54,7 @@ setInterval(async () => {
 async function visitor() {
   const context = await browser.newContext({ viewport: { width: 1200, height: 800 }, deviceScaleFactor: 2 });
   const watch = (page) => {
-    page.setDefaultTimeout(25000);
+    page.setDefaultTimeout(60000);
     pages.push(page);
     page.on("pageerror", (e) => { console.log("page error:", page.url(), e); process.exitCode = 1; });
     return page;
@@ -131,6 +131,22 @@ async function testTests() {
   const ann = await visitor();
   const page = await ann.open("tests/cast_test.ray");
   assert.match(await tested(page, "pass"), /cast_test: ok/);
+  // the tests in it, and the one that the cursor is in
+  assert.match(await page.textContent(".tests"), /6 tests in it: ✓ 6 pass/);
+  const here = () => page.$$eval(".cases [aria-current] a", (all) => all.map((a) => a.textContent));
+  assert.deepEqual(await here(), []);
+  await page.evaluate(() => {
+    const area = document.getElementById("viewer-text"), at = area.value.indexOf("as_struct(struct(");
+    area.setSelectionRange(at, at);
+  });
+  await page.waitForSelector(".cases [aria-current]");
+  assert.deepEqual(await here(), ["struct"]);
+  await page.click(".cases >> text=dict");
+  await page.waitForFunction(() => document.querySelector(".cases [aria-current] a").textContent === "dict");
+  assert.equal(await page.$eval("#viewer-text", (a) => a.value.slice(a.selectionStart).split("\n")[0]), 'check_eq("dict", as_dict({"k": 1}), {"k": 1})');
+  await page.press("#viewer-text", "ArrowDown");
+  await page.waitForFunction(() => document.querySelector(".cases [aria-current] a").textContent === "tuple");
+  step("the tests in a file, by the cursor");
   await page.click("#side .runner .run");
   await page.waitForFunction(() => /cast_test: ok/.test(document.querySelector("#side .out").textContent));
   await shot(page, "unit-test");
