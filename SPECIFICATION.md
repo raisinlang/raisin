@@ -527,9 +527,9 @@ struct. `struct` is looked up by name, like any other name.
 
 **The implicit key.** A struct block with no field `id` gets one: the
 previous value's `id` plus 1, which is 1 the first time. Outside the
-variable `x`, the key is called `x_id`. An explicit key must be written
-as an [id field](#id-fields), `id id: expr`. A plain `id: expr` is an
-error. Nested blocks don't get a key, and neither does a plain
+variable `x`, the key is called `x_id`. An explicit key is written
+`id: expr`. It is always an [id field](#id-fields), so `id id: expr` means
+the same. Nested blocks don't get a key, and neither does a plain
 `x: struct(...)`.
 
 **Fields by name.** Inside a block, a field of the block can be read
@@ -571,7 +571,9 @@ field with two more rules. Its value must differ between members: an
 update that leaves two members with equal values of `f` fails. And an
 event or member that has a field named `f` is matched by it (see
 [Matching](#matching)). Only a relation's block may have id fields, with one
-exception: any top-level struct block may write `id id:`.
+exception: any top-level struct block may write its key, `id: expr`. The
+key is an id field without the annotation, and `id id: expr` means the
+same. Any other field is an id field only if annotated.
 
 ### Relations
 

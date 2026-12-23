@@ -41,7 +41,8 @@
 #                              an event is for;
 #                              cond (and ifpos): the condition of
 #                              `name if cond:` / `name on t if cond:`;
-#                              a field written `id f: value` has
+#                              a field written `id f: value`, and the
+#                              key, `id: value`, has
 #                              idfield: True (an id field);
 #                              A struct block's field may be named `del`
 #                              (a reserved word elsewhere), and so may a
@@ -490,7 +491,9 @@ def parse_struct_block(p, t, relation = False, top = False):
     `field : value` per line (a value may itself be a struct block), up
     to the dedent. Returns the call struct(field = value, ...).
     relation: a relation's block, whose fields may be id fields,
-    `id f: value` (each member's value of f differs from the others')."""
+    `id f: value` (each member's value of f differs from the others').
+    top: a lone variable's block. In both, the key, `id: value`, is an id
+    field, as if written `id id: value`."""
     colon = consume(p, ":")
     consume(p, "newline")
     consume(p, "indent")
@@ -520,6 +523,11 @@ def parse_struct_block(p, t, relation = False, top = False):
                 error_here(p, "got " + (token_name(ft["kind"]) if ft["kind"] != "name" else ft["val"]) + ", want the name of an id field (id f: value)")
             if starts_struct_block(p):
                 error_here(p, "an id field (id " + ft["val"] + ": value) can't be a nested block")
+            idfield = True
+        elif (relation or top) and ft["val"] == "id":
+            # `id: value`, the key: an id field without saying so, `id id: value`
+            if starts_struct_block(p):
+                error_here(p, "an id field (id: value) can't be a nested block")
             idfield = True
         triggers = None
         if starts_struct_block(p):

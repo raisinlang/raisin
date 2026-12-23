@@ -1,0 +1,33 @@
+%request = []
+%request_error = []
+%plain = []
+%plain_error = []
+%marked = []
+%marked_error = []
+%copied = []
+%copied_error = []
+%w_error = []
+%w = 2
+%counted_error = []
+%counted = struct(id = 10, w = 2)
+%outer_error = []
+%outer = struct(id = 1, inner = struct(id = "x", w = 2))
+%label = []
+%label_error = []
+%request + struct(id = 1, marked_id = 5, plain_id = 5, qty = 1)
+%plain + struct(id = 5, qty = 1)
+%marked + struct(id = 5, qty = 1)
+%copied + struct(id = 5, plain_id = 5, qty = 1)
+%label + struct(id = 5, label = "#5", plain_id = 5)
+%request + struct(id = 2, marked_id = 7, plain_id = 7, qty = 2)
+%plain + struct(id = 7, qty = 2)
+%marked + struct(id = 7, qty = 2)
+%copied + struct(id = 7, plain_id = 7, qty = 2)
+%label + struct(id = 7, label = "#7", plain_id = 7)
+%request + struct(id = 3, marked_id = 5, plain_id = 5, qty = 3)
+%plain + struct(id = 5, qty = 3)
+%marked + struct(id = 5, qty = 3)
+%copied + struct(id = 5, plain_id = 5, qty = 3)
+%w = 3
+%counted = struct(id = 20, w = 3)
+%outer = struct(id = 2, inner = struct(id = "x", w = 3))

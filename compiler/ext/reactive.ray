@@ -1094,10 +1094,6 @@ def transform(cg, mc):
             # adds or replaces; for a lone struct read from relations, its id
             from_rel = len([d for d in deps if relations.get(d, False)]) > 0
             implicit = s.get("implicit_id", False)
-            if not implicit and not relation and _flag(s["value"], "block"):
-                for a in _struct_block(s["value"])["args"]:
-                    if _text(a["name"]) == "id" and not _flag(a, "idfield"):
-                        _err(main, a["pos"], "the key of " + name + " is an id field: write `id id: ...`")
             keyed = relation or (from_rel and implicit)
             if implicit:
                 if relation:
@@ -1423,14 +1419,10 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     posn = s["pos"]
     value = _struct_block(s["value"])
     info = cx["info"]
-    key = "id"
     # id fields (`id f: value`): what an event is matched by (outside the
     # relation, its key id is name + "_id"), and unique among the members
     # (_r_rel, _r_matching); the key, id, is one always
     idf = id_fields(s)
-    for a in value["args"]:
-        if _is(a["name"], key) and not _flag(a, "idfield") and not s.get("implicit_id", False):
-            _err(main, a["pos"], "the key of " + name + " is an id field: write `id id: ...`")
     errors = []
     oi = on_info(info, s, errors)
     if errors:

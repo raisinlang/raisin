@@ -308,6 +308,10 @@ def _expand_block(s, v, path, enclosing, defs, errors, known = {}, listed = None
                 continue
             made[f] = True
             args.append({"name": f, "star": "", "value": _instance(a["value"], var, f, path), "pos": a["pos"]})
+    if len(path) == 1:
+        for a in args:
+            if _is(a["name"], "id"):
+                a["idfield"] = True  # (the key: parser.ray's parse_struct_block)
     v["args"] = args
 
 def _instance(e, var, f, path):

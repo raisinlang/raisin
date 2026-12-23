@@ -1,0 +1,35 @@
+# The key written without the annotation, `id: value`, is an id field all
+# the same, as if written `id id: value`: the two relations here are alike.
+# option:changes
+a plain on from(plain, request):
+    id: request.plain_id
+    qty: request.qty
+
+a marked on from(marked, request):
+    id id: request.marked_id
+    qty: request.qty
+
+# a field template that writes the key
+a copied:
+    id plain_id: plain.id
+    *f in id, qty: plain.f
+
+# a lone block's key
+w : 2
+counted:
+    id: counted.id + 10
+    w: w
+
+# in a nested block, id is an ordinary field
+outer:
+    inner:
+        id: "x"
+        w: w
+
+# a component's block
+def tag(x):
+    return:
+        id: x.id
+        id plain_id: x.id
+        label: "#" + str(x.id)
+a label on from(label, plain): tag(plain)
