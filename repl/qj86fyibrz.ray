@@ -1,3 +1,6 @@
 print(dir())
 print(dir('cast'))
 a="foo"
+
+print(type(a
+))
