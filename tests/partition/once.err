@@ -1,0 +1,2 @@
+<stdin>:6: update not applied: fill 3 has come before, with different qty
+<stdin>:7: update not applied: fill has no id, which tells whether it has come before (once fill.id)

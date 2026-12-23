@@ -1,0 +1,11 @@
+<stdin>:6: update not applied: fill 7 has come before, with different qty
+<stdin>:7: update not applied: fill 7 has come before, with different note
+<stdin>:8: update not applied: fill has no id, which tells whether it has come before (once fill.id)
+Traceback (most recent call last):
+  tests/extensions/once.ray:16:41: in <toplevel>
+  tests/extensions/once.ray:11:13: in small
+Error in fail: fail: too many
+  via + at tests/extensions/once.ray:16:33
+<stdin>:15: update not applied: report 1 has come before, with a different exec_id
+<stdin>:16: update not applied: report with exec_id "x" has come before, with different id
+<stdin>:17:10: report should have a field exec_id, which the program reads

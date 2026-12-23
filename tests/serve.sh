@@ -19,7 +19,7 @@ rm -f "$journal" "$journal.history"
 pid=
 program=examples/order/order.ray
 start() {
-  bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --journal="$journal" $program > out/serve.log 2>&1 &
+  bin/raisinserve --addr=localhost:$port --now=${now:-2026-11-13T12:00:00Z} --journal="$journal" $program > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && return 0
@@ -130,6 +130,42 @@ if cmp -s tests/serve/txn.out out/serve_txn.got; then
 else
   echo "serve txn: MISMATCH (expected vs got)"
   diff tests/serve/txn.out out/serve_txn.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+# `once`: a POST repeated, later and after a restart, has the answer it had,
+# and changes nothing; one with the same id and other content is 409
+program=tests/serve/once/fills.ray
+journal=out/serve_once.journal
+rm -f "$journal" "$journal.history"
+json='Content-Type: application/json'
+start
+{
+  req -H "$json" -d '{"exec_id": "a", "account": 1, "qty": 5}' $u/api/fill
+  req -H "$json" -d '{"exec_id": "b", "account": 1, "qty": 2}' $u/api/fill
+  req -H "$json" -d '{"exec_id": "a", "account": 1, "qty": 6}' $u/api/fill
+} > out/serve_once.got
+stop
+now=2026-11-13T13:00:00Z
+start
+{
+  req -H "$json" -d '{"exec_id": "a", "account": 1, "qty": 5}' $u/api/fill
+  req -g -e $u/ -d 'exec_id=a&account=1&qty=5' "$u/fill?next=/?fill={id}"
+  req -e $u/ -d 'exec_id=a&account=1&qty=6' $u/fill
+  req -H "$json" -d '{"account": 1, "qty": 5}' $u/api/fill
+  req -H "$json" -d '{"id": 7, "account": 1}' $u/api/note
+  req -H "$json" -d '{"id": 7, "account": 1}' $u/api/note
+  req -H "$json" -d '{"id": 7, "account": 2}' $u/api/note
+  req -H "$json" -d '{"account": 1}' $u/api/note
+  req $u/
+} >> out/serve_once.got
+stop
+now=
+if cmp -s tests/serve/once.out out/serve_once.got; then
+  echo "serve once: ok ($(grep -c '^== ' out/serve_once.got) requests)"
+else
+  echo "serve once: MISMATCH (expected vs got)"
+  diff tests/serve/once.out out/serve_once.got | head -30 | sed 's/^/    /'
   exit 1
 fi
 

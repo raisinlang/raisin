@@ -692,6 +692,17 @@ definition, and standard input gives it members:
 is a whole program: `request` is filled from standard input. A bare
 undefined name, or one that is called, is still "undefined".
 
+#### Repeated events
+
+`once fill.id`, at top level, says that the field `id` names the events of
+the input `fill` (an implicit relation, or one whose block reads no
+reactive variable). An event that repeats one of `fill`'s members, with
+that field and all the others equal, is then ignored: it is no update,
+and no error. One with an equal `id` and another content, or without an
+`id`, fails: `fill_error` gets a member. The field may be another than the
+key (`once fill.exec_id`); then the key that an event is given isn't
+compared.
+
 #### Relations of errors
 
 Every reactive variable `x` implicitly defines a
@@ -894,6 +905,7 @@ program's own lines:
     %x = 3                          x's new value (its repr)
     %order + struct(id = 2, ...)    a member of relation order, added or changed
     %order - 2                      order's member with id 2, removed
+    %fill ~ 7                       an event ignored: it repeated fill's member with id 7
 
 It starts with every variable and its value (a relation's is its list
 of members, `%order = [...]`). Then, after each update that stands, it
@@ -1143,7 +1155,8 @@ Starlark's.
     Statement       = ... | ReactiveStmt .
     SimpleStmt      = ... | identifier ':' ['*'] Test .
 
-    ReactiveStmt    = identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
+    ReactiveStmt    = 'once' identifier '.' identifier NEWLINE
+                    | identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
                     | ('a' | 'an') identifier ['on' Test] ':' StructBlock
                     | ('a' | 'an') identifier ['on' Test] ':' Call NEWLINE
@@ -1162,7 +1175,7 @@ Starlark's.
     Test            = ... | Test '??' Test .     (lowest binary precedence, left-associative)
     Comparison      = ... | Test 'is' ['not'] 'None' .
 
-`a`, `an`, `on` and `id` are recognized only where these
+`a`, `an`, `on`, `once` and `id` are recognized only where these
 productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 
