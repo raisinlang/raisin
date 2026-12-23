@@ -120,7 +120,7 @@ def _names(x, out, seen):
     if t == "dict":
         if _text(x.get("kind")) == "name":
             i = plain_name(_text(x["id"]))
-            if i not in seen:
+            if i not in seen and "%" not in i:  # (else one that the parser made: a match's)
                 seen[i] = True
                 out.append(i)
             return

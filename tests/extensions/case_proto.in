@@ -1,0 +1,4 @@
+paint : struct(color = .GREEN, choice = .text("a"))
+paint : struct(color = .UNRECOGNIZED(7), choice = .num(2))
+paint : struct(color = .PURPLE, choice = .num(2))
+paint : struct(color = .RED(1, 2), choice = .num(2))

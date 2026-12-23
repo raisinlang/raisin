@@ -33,6 +33,7 @@ load(
     "any_of",
     "CASE",
     "case_items",
+    "case_names",
     "case_type",
     "con",
     "con_args",
@@ -77,7 +78,7 @@ load(
 )
 load("../compiler/spell.ray", "nearest")
 load("preds.ray", "node")
-load("proto.ray", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
+load("proto.ray", "MAP", "MODULE", "ONEOF", "has_cases", "REPEATED", "TYPE", pb_kind = "kind", pb_member = "member", pb_rec = "as_struct", pb_all_fields = "all_fields", pb_field = "message_field", pb_field_type = "field_type", pb_hint = "hint")
 
 # ---------------------------------------------------------------- state
 
@@ -2538,7 +2539,7 @@ def _dispatch(st, s, p, ctx):
             if type(pf) != "NoneType":
                 _check(st, p, ctx, args[0], mk_opt(setter(st, pb_field_type(pool, pf), _level_of(args[0]), pctx)), "assignment to ." + fname + " of " + name, True)
             else:
-                _pred_error(st, p, ctx, name + " has no ." + fname + " field" + pb_hint(fname, [x["name"] for x in pool["msgs"][name]["fields"]]))
+                _pred_error(st, p, ctx, name + " has no ." + fname + " field" + pb_hint(fname, [x["name"] for x in pb_all_fields(pool["msgs"][name])]))
         elif name == "trec":
             _pred_error(st, p, ctx, "cannot assign to field '" + fname + "' of " + show(s) + ": structs are immutable (make a new one: s + struct(" + fname + " = ...))")
         else:
@@ -3217,9 +3218,26 @@ def _pb_attr(st, s, name, ctx, level):
     if type(err) != "NoneType":
         report(st, ctx, err, _origin_note(ctx, s, "comes from here", show(s)))
         return T_ANY
-    if type(t) == "NoneType" and n.startswith("proto."):
-        return T_ANY  # (a file not known statically)
+    if type(t) == "NoneType":
+        return T_ANY if n.startswith("proto.") else None  # (a file not known statically)
+    if n == ONEOF:
+        # p.Msg.contact.email: called with what the field holds (a message's
+        # value, or a struct or dict for one), it is the case of it
+        held = new_var(st, "type", level) if _is_msg(st, resolve(t)) else setter(st, t, level, ctx)
+        return fn([param(name, held)], _one_case(st, name, [held], level, ctx), ctx)
+    r = resolve(t)
+    if n == TYPE and is_con(r, CASE):
+        return _one_case(st, case_names(r)[0], [], level, ctx)  # (p.Side.BUY)
     return t
+
+def _one_case(st, name, held, level, ctx):
+    """The type of a case value just made: that case, and perhaps others."""
+    return case_type([field(lit(name), con("tuple", held, ctx), ctx), new_var(st, "row", level)], ctx)
+
+def _pb_cases(st):
+    """Are the values of the schema's enums cases (proto.ray, schema)?"""
+    pool = st["pb"]
+    return type(pool) != "NoneType" and has_cases(pool)
 
 def _among(st, names, level, ctx):
     v = new_var(st, "type", level)
@@ -3229,7 +3247,8 @@ def _among(st, names, level, ctx):
 def setter(st, t, level, ctx):
     """What may be stored where a value of the proto field type t is read
     (an element of a repeated field, a map value): an int for a float, a
-    string for bytes, an int, name or value of an enum, a dict for a
+    string for bytes, an int, name or value of an enum (a case of it, where its values are
+    cases), a dict for a
     message, any iterable for a repeated field, a dict for a map. (A whole
     field may also be set to None, which clears it: mk_opt of this.)"""
     if t["kind"] == "trec":
@@ -3248,7 +3267,7 @@ def setter(st, t, level, ctx):
         return con("dict", [setter(st, r["args"][0], level, ctx), setter(st, r["args"][1], level, ctx)])
     k = _pb_kind(st, r)
     if k == "enum":
-        return _among(st, ["int", "str", n], level, ctx)
+        return _among(st, ["int", "str", CASE if _pb_cases(st) else n], level, ctx)
     if k == "msg":
         return _among(st, [n, "dict"], level, ctx)
     return t

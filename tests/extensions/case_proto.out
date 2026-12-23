@@ -1,0 +1,11 @@
+.RED red True False case
+sw.p3.Scalars(color=Color.GREEN) not red not red .BLUE .RED .RED
+["red", "not red"] [.RED, .BLUE]
+(.UNRECOGNIZED(99), "number 99", b"\x80\x01c")
+sw.p3.Node(name="n", num=5) .num(5) number 5 5
+sw.p3.Node(name="n", text="hi") text hi 0
+sw.p3.Node(name="n", sub=sw.p3.Node.Inner(x=3)) x is 3
+sw.p3.Node(name="n") None nothing
+sw.p3.Node.choice sw.p3.Node.num ["num", "sub", "text"] True
+False False
+3 False

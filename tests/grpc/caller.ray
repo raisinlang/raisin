@@ -1,6 +1,17 @@
 # tests/grpc.sh's client: each form posted makes a call of shop.Shop/Place
 # (examples/grpc/shop.ray) or shop.Prices/Quote (prices.ray), and
 # index.html shows the replies and failures, in order.
+shop = proto.file("shop.proto")
+
+def side_of(order):
+    if order.customer == "gil":
+        return shop.Side.SIDE_UNSPECIFIED
+    return shop.Side.SELL if order.n > 1 else shop.Side.BUY
+
+def contact_of(customer):
+    contact = shop.OrderRequest.contact
+    return contact.phone("555") if customer == "cy" else contact.email(customer + "@example.com")
+
 an order:
     customer: "ann"
     sku: "apple"
@@ -9,7 +20,8 @@ an order:
 
 a Place_call:        # each new order makes a call
     customer: order.customer
-    side: "BUY"
+    side: side_of(order)
+    contact: contact_of(order.customer) if order.customer != "hal" else None
     items: [struct(sku = order.sku, qty = order.qty)] * order.n
     notes: [struct(key = "n", value = str(order.n))]
 
@@ -21,7 +33,7 @@ a Quote_call:        # each new ask makes a call
     asked: "yes"     # not the request's: it comes back in the reply
 
 a reply:
-    text: "Place %d: %s (%d; %s)" % (Place_reply.Place_call_id, Place_reply.status, Place_reply.total_qty, ", ".join(Place_reply.skus))
+    text: "Place %d %s: %s (%d; %s)" % (Place_reply.Place_call_id, repr((Place_reply.side, Place_reply.contact)), Place_reply.status, Place_reply.total_qty, ", ".join(Place_reply.skus))
 
 a quote:
     text: "Quote %d: %s %s (asked: %s)" % (Quote_reply.Quote_call_id, Quote_reply.sku, Quote_reply.price, Quote_reply.asked)

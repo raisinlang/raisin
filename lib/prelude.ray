@@ -369,7 +369,7 @@ def bytes(x):
 # The parser writes them, and `match`, as calls of the functions here. In a
 # program with none, nothing here is kept but what unrepr and standard
 # input need. _CASES (codegen.ray's add_prelude adds it) has the cases that
-# the program creates: name -> how many values it holds.
+# the program and its .proto files create: name -> [how many values it holds].
 
 _CASE = 97
 
@@ -407,8 +407,8 @@ def _case_problem(name, n):
     (to unrepr, on standard input), or None if there can."""
     if name not in _CASES:
         return "the program creates no case ." + name
-    want = _CASES[name]
-    if want != n:
+    if n not in _CASES[name]:
+        want = _CASES[name][0]
         return "." + name + " holds " + (str(want) if want else "no") + " value" + ("" if want == 1 else "s") + ", not " + str(n)
     return None
 

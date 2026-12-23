@@ -1,27 +1,28 @@
 == examples/grpc/client.ray
-names: struct order Place_reply Place_failure
-a order @12:4 = {"customer": "ann", "sku": "apple", "qty": 1}
+names: shop proto struct order Place_reply Place_failure
+a order @14:4 = {"customer": "ann", "sku": "apple", "qty": 1}
   reads: struct
-  .customer @13:5 = "ann"
-  .sku @14:5 = "apple"
-  .qty @15:5 = 1
-a Place_call @17:3
-  reads: struct order | dotted: order
-  .customer @18:5
-  .side @19:5 = "BUY"
-  .items @20:5
-  .notes @21:5 = [{"key": "via", "value": "web"}]
-a placed @23:3
+  .customer @15:5 = "ann"
+  .sku @16:5 = "apple"
+  .qty @17:5 = 1
+a Place_call @19:3
+  reads: struct order shop | dotted: order shop
+  .customer @20:5
+  .side @21:5
+  .contact @22:5
+  .items @23:5
+  .notes @24:5 = [{"key": "via", "value": "web"}]
+a placed @26:3
   reads: struct Place_reply | dotted: Place_reply
-  .call @24:5
-  .order_id @25:5 ref=Place_reply
-  .status @26:5
-  .skus @27:5
-a failed @29:3
+  .call @27:5
+  .order_id @28:5 ref=Place_reply
+  .status @29:5
+  .skus @30:5
+a failed @32:3
   reads: struct Place_failure | dotted: Place_failure
-  .call @30:5
-  .code @31:5
-  .message @32:5
+  .call @33:5
+  .code @34:5
+  .message @35:5
 
 == examples/grpc/prices.ray
 names: PRICES struct Quote_request
@@ -32,20 +33,22 @@ a Quote_response @13:3
   .price @16:5
 
 == examples/grpc/shop.ray
-names: n i items struct Place_request total Quote_reply
-a Quote_call @23:3
-  reads: struct Place_request total i | dotted: Place_request i
-  .id @24:8 key ref=Place_request  # the call's key is the request's
-  .sku @25:5
-  .customer @26:5
-  .qty @27:5
-  .skus @28:5
-a Place_response @30:3
+names: contact None n i items struct Place_request total notice fail Quote_reply
+a Quote_call @36:3
+  reads: struct Place_request total i notice fail | dotted: Place_request i
+  .id @37:8 key ref=Place_request  # the call's key is the request's
+  .sku @38:5
+  .customer @39:5
+  .qty @40:5
+  .skus @41:5
+  .told @42:5
+  .done @45:13
+a Place_response @51:3
   reads: struct Quote_reply | dotted: Quote_reply
-  .id @31:8 key  # the order's id (OrderReply.id): its request's key, which the call carries
-  .status @32:5
-  .total_qty @33:5
-  .skus @34:5
+  .id @52:8 key  # the order's id (OrderReply.id): its request's key, which the call carries
+  .status @53:5
+  .total_qty @54:5
+  .skus @55:5
 
 == examples/order/order.ray
 names: order_request qty price fail struct str checked order

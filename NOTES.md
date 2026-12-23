@@ -50,6 +50,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     compiler/reflect.ray what a program says (its reactive variables, their
                           fields), as typed structs, for serve/ (NOTES.md,
                           "A reflective API")
+    compiler/descriptors.ray the schema in a descriptor set, decoded, for the
+                          compiler and the type checker
     compiler/resolve.ray scope analysis: which variables closures capture (cells)
     compiler/codegen.ray AST -> Wasm module (scopes, calls, loops, closures)
     compiler/extensions.ray  hook points for extensions (EXTENSIONS.md)
@@ -1558,6 +1560,9 @@ never name `proto` don't contain any of it.
   delimited encoding, UTF-8 checks, required) the way protobuf-go does,
   and default values parsed (C-escaped bytes defaults, inf/nan, float32
   rounding). No .proto parser: a descriptor set is the interchange format.
+  compiler/descriptors.ray decodes the same bytes for the compiler (the
+  cases that the schema creates; which fields of gRPC's relations may be
+  None) and the type checker.
 - Values are *library objects*, a generic runtime mechanism: `$Obj {kind,
   data, id}`. The runtime knows nothing about protos; every operation on
   an $Obj (type, str/repr, truth, len, x[i], x[i] = v, `in`, iteration

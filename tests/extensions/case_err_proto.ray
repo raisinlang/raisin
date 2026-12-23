@@ -1,0 +1,13 @@
+# error: nothing in the program creates .REDD (did you mean .RED?)
+# option:descriptor_set=tests/proto/test.binpb
+# A pattern of a case that neither the program nor its schema creates.
+p3 = proto.file("p3.proto")
+
+def show(c):
+    match c:
+        case .REDD:
+            return 1
+        case _:
+            return 2
+
+print(show(p3.Color.RED))

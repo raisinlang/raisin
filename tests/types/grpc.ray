@@ -26,3 +26,25 @@ a Place_response:
 a late:
     sku: Quote_failure.sku
     why: Quote_failure.code + ": " + Quote_failure.message
+
+# an enum and a oneof are cases
+def notice(contact):
+    if contact is None:
+        return "nobody"
+    match contact:
+        case .email(address):
+            return address
+        case .phone(number):
+            return number
+
+shop = proto.file("shop.proto")
+
+a Place_call:
+    customer: late.sku
+    side: shop.Side.BUY if late.sku == "pear" else shop.Side.SELL
+    contact: shop.OrderRequest.contact.phone("555")
+
+a seen:
+    side: Place_reply.side
+    told: notice(Place_request.contact)
+    buys: Place_request.side == .BUY

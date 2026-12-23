@@ -144,6 +144,11 @@ def _encode(x, out, depth):
                 out.append(",")
             _encode(e, out, depth + 1)
         out.append("]")
+    elif t == "struct" and dir(x) == ["case", "values"]:
+        # (a case value, as reflect.ray reads one: the server's own JSON)
+        out.append("{\"\":" + _quote(str(x.case)) + ",\"values\":")
+        _encode(x.values, out, depth + 1)
+        out.append("}")
     elif t == "struct":
         out.append("{")
         for i, k in enumerate(sorted(dir(x))):
