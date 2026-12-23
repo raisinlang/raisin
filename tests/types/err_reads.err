@@ -1,0 +1,100 @@
+tests/types/err_reads.ray:31:5: error: reactive variable 'a' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   31 | a : read_file(path)                   # directly
+      |     ^
+tests/types/err_reads.ray:32:9: error: reactive variable 'b' may depend on something that isn't an input: time.now() reads the clock (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   32 | b : time.now().unix + n
+      |         ^
+tests/types/err_reads.ray:33:5: error: reactive variable 'c' may depend on something that isn't an input: via() is called here
+   33 | c : via(path)                         # transitively
+      |     ^
+tests/types/err_reads.ray:10:12: note: size() is called here
+   10 |     return size(path) + 1
+      |            ^
+tests/types/err_reads.ray:7:16: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+    7 |     return len(read_file(path) ?? "")
+      |                ^
+tests/types/err_reads.ray:34:11: error: reactive variable 'd' may depend on something that isn't an input: read_file() reads a file, and is used as a value here (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   34 | d : apply(read_file, path)            # as a value
+      |           ^
+tests/types/err_reads.ray:35:24: error: reactive variable 'e' may depend on something that isn't an input: size(), which reads the clock or a file, is used as a value here
+   35 | e : [f(path) for f in [size]]         # a function that reads, as a value
+      |                        ^
+tests/types/err_reads.ray:7:16: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+    7 |     return len(read_file(path) ?? "")
+      |                ^
+tests/types/err_reads.ray:36:10: error: reactive variable 'f' may depend on something that isn't an input: 'now' may hold a function that reads the clock or a file
+   36 | f : cast(now().unix, int) + n         # a variable that holds one
+      |          ^
+tests/types/err_reads.ray:21:7: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   21 | now = time.now
+      |       ^
+tests/types/err_reads.ray:37:10: error: reactive variable 'g' may depend on something that isn't an input: 'clocks' may hold a function that reads the clock or a file
+   37 | g : cast(clocks[0].now().unix, int)   # the module, as a value
+      |          ^
+tests/types/err_reads.ray:22:11: note: the time module, whose now() reads the clock, is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   22 | clocks = [time]
+      |           ^
+tests/types/err_reads.ray:38:5: error: reactive variable 'h' may depend on something that isn't an input: 'later' may hold a function that reads the clock or a file
+   38 | h : later()                           # a closure
+      |     ^
+tests/types/err_reads.ray:23:9: note: reader() is called here
+   23 | later = reader("a.txt")
+      |         ^
+tests/types/err_reads.ray:16:12: note: a lambda, which reads the clock or a file, is used as a value here
+   16 |     return lambda: read_file(path)
+      |            ^
+tests/types/err_reads.ray:16:20: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   16 |     return lambda: read_file(path)
+      |                    ^
+tests/types/err_reads.ray:39:5: error: reactive variable 'i' may depend on something that isn't an input: seconds() is called here
+   39 | i : seconds(n)                        # a loaded module's function
+      |     ^
+tests/types/modules/clock.ray:9:21: note: time.now() reads the clock (get the time as an input instead: declare a source `time : 0`, which the host moves)
+    9 |     return cast(time.now().unix, int) + n
+      |                     ^
+tests/types/err_reads.ray:40:10: error: reactive variable 'j' may depend on something that isn't an input: 'TICK' may hold a function that reads the clock or a file
+   40 | j : cast(TICK(), int) + n             # ... and its variable
+      |          ^
+tests/types/modules/clock.ray:6:8: note: a lambda, which reads the clock or a file, is used as a value here
+    6 | TICK = lambda: time.now().unix
+      |        ^
+tests/types/modules/clock.ray:6:20: note: time.now() reads the clock (get the time as an input instead: declare a source `time : 0`, which the host moves)
+    6 | TICK = lambda: time.now().unix
+      |                    ^
+tests/types/err_reads.ray:41:5: error: reactive variable 'k' may depend on something that isn't an input: with_default() is called here
+   41 | k : with_default(path)                # a parameter's default
+      |     ^
+tests/types/err_reads.ray:18:27: note: read_file() reads a file, and is used as a value here (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   18 | def with_default(x, get = read_file):
+      |                           ^
+tests/types/err_reads.ray:42:10: error: reactive variable 'l' may depend on something that isn't an input: 'table' may hold a function that reads the clock or a file
+   42 | l : cast(table["now"]().unix, int)    # put in a dict, or a list
+      |          ^
+tests/types/err_reads.ray:25:16: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   25 | table["now"] = time.now
+      |                ^
+tests/types/err_reads.ray:43:10: error: reactive variable 'm' may depend on something that isn't an input: 'pending' may hold a function that reads the clock or a file
+   43 | m : cast(pending[0]().unix, int)
+      |          ^
+tests/types/err_reads.ray:27:16: note: time.now() reads the clock, and is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   27 | pending.append(time.now)
+      |                ^
+tests/types/err_reads.ray:44:18: error: reactive variable 'o' may depend on something that isn't an input: the time module, whose now() reads the clock, is used as a value here (get the time as an input instead: declare a source `time : 0`, which the host moves)
+   44 | o : cast(getattr(time, "now")().unix, int)
+      |                  ^
+tests/types/err_reads.ray:45:13: error: reactive variable 'p' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   45 | p on n: len(read_file(path) ?? "")   # with triggers
+      |             ^
+tests/types/err_reads.ray:47:15: error: reactive variable 'q' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   47 |     size: len(read_file(path) ?? "") + n   # in a block
+      |               ^
+tests/types/err_reads.ray:50:11: error: reactive variable 'row' may depend on something that isn't an input: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   50 |     text: read_file(path)             # in a relation
+      |           ^
+tests/types/err_reads.ray:51:26: error: reactive variable 'r' may depend on something that isn't an input: a lambda, which reads the clock or a file, is used as a value here
+   51 | r : sorted([path], key = lambda x: read_file(x))
+      |                          ^
+tests/types/err_reads.ray:51:36: note: read_file() reads a file (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)
+   51 | r : sorted([path], key = lambda x: read_file(x))
+      |                                    ^
+18 type errors in tests/types/err_reads.ray

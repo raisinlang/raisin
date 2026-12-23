@@ -6,7 +6,7 @@
 # of kind "frame"; what it is the frame of is its "sort": "def",
 # "lambda", "reactive" or "module" (not a kind, so that it isn't taken
 # for a syntax tree's def or lambda). A witness, of kind "witness", says
-# where something is mutated, and holds the next one of its chain.
+# where something is mutated (or the clock or a file read), and holds the next one of its chain.
 
 def node(kind):
     return {"kind": kind}
@@ -32,12 +32,14 @@ def new_frame(fid, sort, name, body, expr, outer, anc, params, pnames, ret, path
     fr["mut_params"] = {}
     fr["nonlocal"] = None
     fr["escape"] = None  # (a witness of a mutating function value let out)
+    fr["reads"] = None  # (a witness of its reading the clock or a file)
+    fr["reads_escape"] = None  # (... of a function value that does, let out)
     fr["captured"] = {}  # source -> witness: enclosing frames' objects it mutates
     fr["path"] = path
     return fr
 
 def witness(path, pos, text, nxt):
-    """Where, and why, something is mutated: text at pos in file path;
+    """Where, and why, something is mutated or read: text at pos in file path;
     nxt: the witness this one leads to (a call to a def: where that def
     mutates it), or None."""
     w = node("witness")

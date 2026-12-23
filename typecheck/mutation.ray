@@ -29,11 +29,22 @@
 # storing it, returning it), counts as mutating what it mutates, as it
 # may be called with anything; and a top-level variable that holds such a
 # function (`bump = make_counter()`) is one too.
+#
+# Nor may a reactive definition read the clock or a file (time.now(),
+# read_file(): READERS), directly or through a function it calls: what it
+# gave would depend on when it was computed, and replaying a journal
+# would give something else (EXTENSIONS.md, "Reading the clock or a
+# file"). The same summaries say it: "reads", a frame's first use of a
+# reader, or of a function that uses one, and "reads_escape", one let out
+# as a value, for whoever has it to call. Top-level statements may read
+# both: they run once, at startup. A top-level variable that one of them
+# leaves holding a reader (`now = time.now`) is one too, unless its type
+# says that it holds no function (`page = render(name, read_file)`).
 
 load("../compiler/resolve.ray", "module_name", "plain_name", "target_names")
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("frames.ray", "new_frame", "witness")
-load("types.ray", "con_args", "resolve")
+load("types.ray", "con_args", "flatten", "resolve")
 
 SCALARS = {"int": True, "float": True, "str": True, "bool": True, "bytes": True, "None": True}
 
@@ -73,6 +84,20 @@ SCALAR_BUILTINS = {f: True for f in [
     "len", "str", "repr", "int", "float", "bool", "hash", "type", "chr", "ord", "abs",
     "any", "all", "hasattr", "print", "fail", "bytes",
 ]}
+
+# what gives something else each time it is called: the builtin functions
+# (by name) and members of the time module (time.<name>) that read what
+# isn't an input of the program, and what each of them does
+READERS = {
+    "read_file": "read_file() reads a file",
+    "time.now": "time.now() reads the clock",
+}
+
+# what to do instead
+READER_HINTS = {
+    "read_file": " (read it at startup instead, with `name = read_file(...)`, or give its contents as an input)",
+    "time.now": " (get the time as an input instead: declare a source `time : 0`, which the host moves)",
+}
 
 def _copy(d):
     """A copy of set d (a dict of True: dict(d), whose type says Any)."""
@@ -205,9 +230,9 @@ def _lambda_frame(cx, fr, e):
 # ---------------------------------------------------------------- witnesses
 
 def _set(cx, fr, key, w):
-    """fr[key] = w (key: "nonlocal" or "escape"), the first time. (The
-    module frame's are reset for each top-level statement: no change to
-    count.)"""
+    """fr[key] = w (key: "nonlocal", "escape", "reads" or "reads_escape"),
+    the first time. (The module frame's are reset for each top-level
+    statement: no change to count.)"""
     if key == "nonlocal":
         if type(fr["nonlocal"]) != "NoneType":
             return
@@ -216,6 +241,14 @@ def _set(cx, fr, key, w):
         if type(fr["escape"]) != "NoneType":
             return
         fr["escape"] = w
+    elif key == "reads":
+        if type(fr["reads"]) != "NoneType":
+            return
+        fr["reads"] = w
+    elif key == "reads_escape":
+        if type(fr["reads_escape"]) != "NoneType":
+            return
+        fr["reads_escape"] = w
     else:
         fail("typecheck: no witness " + key)
     if fr["sort"] != "module":
@@ -233,25 +266,61 @@ def _text(e):
         return _text(e["fn"]) + "(...)"
     return "(...)"
 
-def _scalar(cx, name):
-    """Does global `name` hold a number, string, bool or None (which
-    can't be mutated), as the types inferred say?"""
+def _global_type(cx, name):
+    """The type inferred of global variable `name`, or None."""
     scope = cx["scope"]
     if type(scope) == "NoneType":
-        return False
+        return None
     b = scope["vars"].get(name)
     for _ in range(10):
         if type(b) == "NoneType" or b["kind"] != "alias":
             break
         b = b["to"]
     if type(b) == "NoneType" or b["kind"] != "var":
+        return None
+    return b["type"]
+
+def _scalar(cx, name):
+    """Does global `name` hold a number, string, bool or None (which
+    can't be mutated), as the types inferred say?"""
+    b = _global_type(cx, name)
+    if type(b) == "NoneType":
         return False
-    t = resolve(b["type"])
+    t = resolve(b)
     if t["kind"] == "tcon" and t["name"] == "opt":
         t = resolve(t["args"][0])
     if t["kind"] == "tvar":
         return t.get("num", False)
     return t["kind"] == "tcon" and t["name"] in SCALARS
+
+def _no_function(t, depth = 0):
+    """Does type t say that a value of it holds no function (Any, or a type
+    not known, may)?"""
+    t = resolve(t)
+    if depth > 20:
+        return False
+    if t["kind"] == "tvar":
+        return t.get("num", False)
+    if t["kind"] == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] != "tf" or not _no_function(it["type"], depth + 1):
+                return False
+        return True
+    if t["kind"] != "tcon":
+        return False
+    if t["name"] in SCALARS:
+        return True
+    if t["name"] not in ("opt", "list", "dict", "set", "tuple"):
+        return False
+    for a in t["args"]:
+        if not _no_function(a, depth + 1):
+            return False
+    return True
+
+def _holds_no_function(cx, name):
+    """Does the type inferred of global `name` say it holds no function?"""
+    b = _global_type(cx, name)
+    return type(b) != "NoneType" and _no_function(b)
 
 def _w(fr, pos, text, nxt = None):
     return witness(fr["path"], pos, text, nxt)
@@ -343,12 +412,38 @@ def _effects(f):
 def _function_value(cx, fr, f, pos, what):
     """Function f is referred to other than in a call: it may be called
     with anything, from anywhere."""
+    if type(f["reads"]) != "NoneType":
+        _reader_value(cx, fr, pos, what + ", which reads the clock or a file, is used as a value here", f["reads"])
     w = _effects(f)
     if type(w) == "NoneType":
         return
     w = _w(fr, pos, what + ", which mutates what it is given or keeps, is used as a value here", w)
     _set(cx, fr, "nonlocal", w)
     _set(cx, fr, "escape", w)
+
+def _reader_value(cx, fr, pos, text, nxt = None):
+    """What reads the clock or a file is referred to other than in a call:
+    whoever has it may call it."""
+    w = _w(fr, pos, text, nxt)
+    _set(cx, fr, "reads", w)
+    _set(cx, fr, "reads_escape", w)
+
+def _builtin(cx, fr, name, cenv):
+    """Is `name` (as the source has it) a builtin's there, not bound?"""
+    if name in cenv:
+        return False
+    kind, _ = _resolve(cx, fr, name)
+    return kind == "module" and name not in cx["globals"] and name not in cx["defs"] and name not in cx["loaded"]
+
+def _reader(cx, fr, e, cenv):
+    """The READERS entry that e names (read_file, time.now), or None."""
+    if e["kind"] == "name" and _builtin(cx, fr, _id(e), cenv):
+        name = _id(e)
+    elif e["kind"] == "dot" and e["x"]["kind"] == "name" and _id(e["x"]) == "time" and _builtin(cx, fr, "time", cenv):
+        name = "time." + e["name"]
+    else:
+        return None
+    return name if name in READERS else None
 
 # ---------------------------------------------------------------- names
 
@@ -403,7 +498,9 @@ def _tainted(cx, name):
         return mut[0]["tainted"].get(mut[1])
     return None
 
-def _name(cx, fr, e, cenv):
+def _name(cx, fr, e, cenv, member = ""):
+    """The abstract value of name node e; member: of e.<member>, the
+    member, which is all that is used of it."""
     name = e["id"]
     if name in cenv:
         return cenv[name]
@@ -422,10 +519,28 @@ def _name(cx, fr, e, cenv):
     w = _tainted(cx, name)
     if type(w) != "NoneType":
         _uses_tainted(cx, fr, name, e["pos"], w)
+    _uses_reader(cx, fr, name, e["pos"])
     if name in cx["globals"] or name in cx["loaded"]:
         src = {"g:" + name: True}
         return {"t": src, "e": src}
-    return EMPTY  # a builtin
+    # a builtin
+    rd = name if member == "" else name + "." + member
+    if rd in READERS:
+        _reader_value(cx, fr, e["pos"], READERS[rd] + ", and is used as a value here" + READER_HINTS[rd])
+    elif rd == "time":
+        _reader_value(cx, fr, e["pos"], "the time module, whose now() reads the clock, is used as a value here" + READER_HINTS["time.now"])
+    return EMPTY
+
+def _uses_reader(cx, fr, name, pos):
+    """A use of global `name`: does it hold a function that reads the clock
+    or a file?"""
+    w = cx["readers"].get(name)
+    if type(w) == "NoneType":
+        mut = _loaded_mutation(cx, name)
+        if type(mut) != "NoneType":
+            w = mut[0]["readers"].get(mut[1])
+    if type(w) != "NoneType":
+        _reader_value(cx, fr, pos, "'" + name + "' may hold a function that reads the clock or a file", w)
 
 def _uses_tainted(cx, fr, name, pos, w):
     w = _w(fr, pos, "'" + name + "' holds a function that mutates what it is given or keeps", w)
@@ -482,6 +597,12 @@ def _bind(cx, fr, target, v, cenv):
 
 def _fresh(fr):
     return {"f:" + fr["id"]: True}
+
+def _receiver(cx, fr, e, cenv):
+    """The abstract value of x, of node e: x.<name>."""
+    if e["x"]["kind"] == "name":
+        return _name(cx, fr, e["x"], cenv, _id_of(e["name"]))
+    return _expr(cx, fr, e["x"], cenv)
 
 def _expr(cx, fr, e, cenv):
     """The abstract value of e, recording what it mutates."""
@@ -541,7 +662,7 @@ def _expr(cx, fr, e, cenv):
             _expr(cx, fr, e[part], cenv)
         return {"t": _fresh(fr), "e": xv["e"]}
     if k == "dot":
-        xv = _expr(cx, fr, e["x"], cenv)
+        xv = _receiver(cx, fr, e, cenv)
         if e["name"] in MUTATORS:
             # a bound method, as a value: whoever calls it mutates x
             _mutates(cx, fr, xv, e["pos"], _text(e["x"]) + "." + e["name"], e["x"])
@@ -562,8 +683,13 @@ def _args(cx, fr, e, cenv):
 
 def _call(cx, fr, e, cenv):
     fn = e["fn"]
+    rd = _reader(cx, fr, fn, cenv)
+    if type(rd) != "NoneType":
+        _set(cx, fr, "reads", _w(fr, fn["pos"], READERS[rd] + READER_HINTS[rd]))
+        _args(cx, fr, e, cenv)
+        return EMPTY  # (a string, or a time)
     if fn["kind"] == "dot":
-        x = _expr(cx, fr, fn["x"], cenv)
+        x = _receiver(cx, fr, fn, cenv)
         args = _args(cx, fr, e, cenv)
         m = fn["name"]
         if m in MUTATORS:
@@ -594,6 +720,7 @@ def _call(cx, fr, e, cenv):
                 w = _tainted(cx, name)
                 if type(w) != "NoneType":
                     _uses_tainted(cx, fr, name, fn["pos"], w)
+                _uses_reader(cx, fr, name, fn["pos"])
                 args = _args(cx, fr, e, cenv)
                 if name in cx["globals"] or name in cx["loaded"] or type(w) != "NoneType":
                     return {"t": {"?": True}, "e": {"?": True}}
@@ -696,6 +823,10 @@ def _call_function(cx, fr, e, callee, args):
         _set(cx, fr, "nonlocal", _w(fr, pos, show + " is called here", callee["nonlocal"]))
         if type(callee["escape"]) != "NoneType":
             _set(cx, fr, "escape", _w(fr, pos, show + " is called here", callee["escape"]))
+    if type(callee["reads"]) != "NoneType":
+        _set(cx, fr, "reads", _w(fr, pos, show + " is called here", callee["reads"]))
+        if type(callee["reads_escape"]) != "NoneType":
+            _set(cx, fr, "reads_escape", _w(fr, pos, show + " is called here", callee["reads_escape"]))
     for src, w in callee["captured"].items():
         _record(cx, fr, src, _w(fr, pos, show + " is called here", w))
     # its result, in terms of what it was passed
@@ -785,6 +916,58 @@ def _top_stmt(cx, s, reactive, top):
     elif k != "load":
         top.append(s)
 
+def _changed(s):
+    """The names whose values top-level statement s may bind or change: it
+    may leave in them a function it refers to."""
+    k = s["kind"]
+    if k == "assign":
+        t = s["lhs"]
+        r = _root(t) if t["kind"] in ("index", "dot") else None
+        return _bound(t) + ([_id(r)] if type(r) != "NoneType" else [])
+    if k == "for":
+        return _bound(s["target"]) + _changed_in(s["body"])
+    if k == "while":
+        return _changed_in(s["body"])
+    if k == "if":
+        return _changed_in(s["body"]) + _changed_in(s["else_"] or [])
+    if k == "expr" and s["x"]["kind"] == "call":
+        # xs.append(f), register(xs, f)
+        fn = s["x"]["fn"]
+        out = []
+        for x in ([fn["x"]] if fn["kind"] == "dot" else []) + [a["value"] for a in s["x"]["args"]]:
+            r = _root(x)
+            if type(r) != "NoneType":
+                out.append(_id(r))
+        return out
+    return []
+
+def _changed_in(stmts):
+    out = []
+    for s in stmts:
+        out.extend(_changed(s))
+    return out
+
+def _top_readers(cx, module, s):
+    """After top-level statement s: which variables it may have left
+    holding a function that reads the clock or a file."""
+    w = module["reads_escape"]
+    if type(w) == "NoneType":
+        return
+    for n in _changed(s):
+        if n in cx["globals"] and n not in cx["readers"] and not _holds_no_function(cx, n):
+            cx["readers"][n] = w
+            cx["changes"] += 1
+
+def _default_readers(cx, module, f):
+    """Top-level function f's parameters' defaults, computed at the top
+    level: f may call one that reads the clock or a file."""
+    module["reads_escape"] = None
+    for p in f["params"]:
+        _expr(cx, module, p["default"], {})
+    w = module["reads_escape"]
+    if type(w) != "NoneType":
+        _set(cx, f, "reads", w)
+
 def receiver_key(path, pos):
     """The key of a getattr call at pos in module path, in the types that
     infer.ray found of its receivers (infer.ray's _sp_getattr)."""
@@ -807,6 +990,7 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
         "globals": {},
         "reactive": {},
         "tainted": {},
+        "readers": {},
     }
     # (stored, not written in the literal: a parameter's type, not known
     # yet, would be joined with the other entries' as the dict's values)
@@ -836,7 +1020,10 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
         # top-level variables that end up holding a mutating function
         for s in top:
             module["escape"] = None
+            module["reads"] = None
+            module["reads_escape"] = None
             _stmts(cx, module, [s])
+            _top_readers(cx, module, s)
             if type(module["escape"]) != "NoneType":
                 names = []
                 if s["kind"] == "assign":
@@ -851,18 +1038,23 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
                     if n not in cx["tainted"]:
                         cx["tainted"][n] = module["escape"]
                         cx["changes"] += 1
+        for f in cx["defs"].values():
+            _default_readers(cx, module, f)
         if cx["changes"] == 0:
             break
 
     errors = []
     for s, rf in rframes:
         if type(rf["nonlocal"]) != "NoneType":
-            errors.append(_error(cx, s["name"], rf["nonlocal"]))
-    rec = {"defs": cx["defs"], "tainted": cx["tainted"]}
+            errors.append(_error(s["name"], "may mutate a collection that existed before it was computed", rf["nonlocal"]))
+        if type(rf["reads"]) != "NoneType":
+            errors.append(_error(s["name"], "may depend on something that isn't an input", rf["reads"]))
+    rec = {"defs": cx["defs"], "tainted": cx["tainted"], "readers": cx["readers"]}
     return rec, errors
 
-def _error(cx, name, w):
-    """(file, pos, message, notes) from a witness chain."""
+def _error(name, what, w):
+    """(file, pos, message, notes) from a witness chain: reactive variable
+    `name` does what w is a witness of."""
     notes = []
     n = w["next"]
     for _ in range(100):
@@ -870,6 +1062,5 @@ def _error(cx, name, w):
             break
         notes.append({"file": n["file"], "pos": n["pos"], "msg": n["text"]})
         n = n["next"]
-    msg = ("reactive variable '" + name + "' may mutate a collection that existed before it was " +
-           "computed: " + w["text"])
+    msg = "reactive variable '" + name + "' " + what + ": " + w["text"]
     return (w["file"], w["pos"], msg, notes)
