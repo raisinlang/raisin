@@ -99,6 +99,21 @@ export function splitFile(text) {
   return { inputs, gaps };
 }
 
+/**
+ * A message about inputs (as splitFile numbers them: "<input 2>:1:5"), with
+ * their positions as lines of the file. gaps: as joinFile's.
+ */
+export function inFile(message, inputs, gaps) {
+  const starts = [];
+  let line = 1;
+  inputs.forEach((c, i) => {
+    line += gaps.get(i + 1) ?? 0;
+    starts.push(line);
+    line += c.snapshot !== undefined ? 1 : c.src.split("\n").length;
+  });
+  return message.replace(/<input (\d+)>:(\d+)/g, (all, n, l) => (starts[n - 1] ? `line ${starts[n - 1] + Number(l) - 1}` : all));
+}
+
 // Whether a session's entry changes a collection (`xs.append(3)`), which
 // the session evaluates as `_ = (...)` (repl_core.mjs's echoCode) and a
 // program may not have as a statement: there it is `_1 = xs.append(3) ?? 0`
@@ -141,6 +156,28 @@ export function nameOfUrl(url) {
 export function urlOfName(base, name) {
   const u = new URL(base);
   u.hash = "";
-  u.search = name === null ? "" : `?file=${name}`;
+  const path = u.searchParams.get("path"); // (a page's: below)
+  u.search = new URLSearchParams({ ...(path === null ? {} : { path }), ...(name === null ? {} : { file: name }) });
   return u.href;
+}
+
+/**
+ * The URL of the page that shows a file of the repository (web/pages/), root
+ * being the site's: its path there, but for those that the site has files of
+ * its own at. name: the session's, whose pull request it is seen with.
+ */
+export function urlOfPage(root, path, name = null, hash = "") {
+  const query = new URLSearchParams(name === null ? {} : { file: name });
+  const taken = /^(host\/.*\.mjs|index\.html)$/.test(path);
+  if (taken) query.set("path", path);
+  const u = new URL(taken ? "404.html" : path.split("/").map(encodeURIComponent).join("/"), root);
+  u.search = query;
+  u.hash = hash;
+  return u.href;
+}
+/** The path that such a URL is of. */
+export function pathOfPage(root, url) {
+  const u = new URL(url);
+  const path = u.searchParams.get("path") ?? decodeURIComponent(u.pathname.slice(new URL(root).pathname.length)).replace(/^404\.html$/, "");
+  return path.replace(/^\/+|\/+$/g, "");
 }

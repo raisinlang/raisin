@@ -49,9 +49,13 @@ export function caretAt(e) {
 // ---- the file
 
 export class Viewer {
-  /** files: github.js's (read, list, edit, revert, status, url, ...). */
-  constructor(files) {
-    this.files = files;
+  /**
+   * files: github.js's (read, list, edit, revert, status, url, ...).
+   * place(box): puts it in the page. leave(to): if given, this shows one file
+   * only (its page, web/pages/): called to go to a place in another.
+   */
+  constructor(files, { place, leave = null }) {
+    Object.assign(this, { files, place, leave });
     this.path = null; // of the file shown, if any
     this.crlf = false; // whether its lines end so (a text field's never do)
     this.back = []; // the places before: {path, offset, length, top}
@@ -66,6 +70,7 @@ export class Viewer {
     this.names = el("datalist", { id: "viewer-paths" });
     this.name.setAttribute("list", "viewer-paths");
     this.onGitHub = el("a", { target: "_blank", rel: "noopener", textContent: "GitHub", title: "This line on GitHub" });
+    this.onPage = el("a", { target: "_blank", textContent: "page", title: "This file on a page of its own" });
     this.revertButton = button("revert", "Undo all changes to this file", () => this.revert());
     this.status = el("div", { id: "viewer-status" });
     this.numbers = el("pre", { id: "viewer-numbers", ariaHidden: "true" });
@@ -73,10 +78,11 @@ export class Viewer {
     this.area = el("textarea", { id: "viewer-text", spellcheck: false, autocomplete: "off", ariaLabel: "the file's text", wrap: "off" });
     this.area.setAttribute("autocapitalize", "off");
     this.box = el("section", { id: "viewer", hidden: true, ariaLabel: "a file of the repository" },
-      el("div", { className: "bar" }, this.backButton, this.name, this.names, this.onGitHub, this.revertButton, button("✕", "Close (Esc)", () => this.close())),
+      el("div", { className: "bar" }, ...(this.leave ? [] : [this.backButton]), this.name, this.names, this.onGitHub,
+        ...(this.leave ? [this.revertButton] : [this.onPage, this.revertButton, button("✕", "Close (Esc)", () => this.close())])),
       this.status,
       el("div", { id: "viewer-body" }, this.numbers, el("div", { id: "viewer-code" }, this.band, this.area)));
-    document.getElementById("term").after(this.box);
+    this.place(this.box);
 
     this.area.addEventListener("scroll", () => this.scrolled());
     this.area.addEventListener("input", () => {
@@ -89,7 +95,7 @@ export class Viewer {
         document.execCommand("insertText", false, /^ {2,}\S/m.test(this.area.value) ? "    " : "\t");
       }
     });
-    this.box.addEventListener("keydown", (e) => { if (e.key === "Escape") this.close(); });
+    this.box.addEventListener("keydown", (e) => { if (e.key === "Escape" && !this.leave) this.close(); });
     this.name.addEventListener("focus", async () => {
       if (this.names.children.length) return;
       const paths = await this.files.list().catch(() => []);
@@ -121,6 +127,7 @@ export class Viewer {
       window.open(to.url, "_blank", "noopener");
       return;
     }
+    if (this.leave && this.path && to.path !== this.path) return this.leave(to);
     const before = this.path && { path: this.path, offset: from, length: 0, top: this.area.scrollTop };
     if (await this.show(to) && before) this.back.push(before);
     this.update();
@@ -232,6 +239,7 @@ export class Viewer {
     if (!this.path) return;
     if (document.activeElement !== this.name) this.name.value = this.path;
     this.onGitHub.href = this.files.url(this.path, this.line);
+    this.onPage.href = this.files.page(this.path, this.line);
     this.revertButton.hidden = !this.files.isEdited(this.path);
   }
   close() {

@@ -8,14 +8,20 @@
 // screen, ...) is then under that file's own prefix in localStorage, next to
 // this module's state of it (saver.js). Signed out, and with no file in the
 // URL, the session is as it always was, in this browser only.
+//
+// The pages that show the repository's files (web/pages/) use this too: such
+// a page has no session, but the same pull request, of the files changed.
+// (ofFile below: what differs then.)
 import { Api } from "./api.js";
 import { currentToken, setToken } from "./auth.js";
 import { config } from "./config.js";
 import { find } from "./definitions.js";
-import { joinFile, nameOfUrl, newName, splitFile, urlOfName } from "./file.js";
+import { inFile, joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage } from "./file.js";
 import { branchOf, Conflict, findPull, pathOf, Saver } from "./saver.js";
+import { SiteFiles } from "./site_files.js";
 import { caretAt, onFollow, Viewer } from "./viewer.js";
 
+const ofFile = document.body.classList.contains("page"); // this is a page of web/pages/
 const STORE = "raisin-repl:";
 const LAST = "github-last"; // the user's file open last
 const EDITS = "github-edits"; // files changed with no session's file open (saver.js's state.files)
@@ -38,13 +44,14 @@ function pickFile() {
   const named = nameOfUrl(location.href);
   if (named !== null || currentToken() === null) return named;
   let name = null;
-  const session = read("journal"); // (as repl.js saves it)
+  // (as repl.js saves it; a file's page leaves it there, unpublished)
+  const session = ofFile ? null : read("journal");
   const files = read(EDITS) ?? {};
   if (session?.journal?.history?.length || Object.keys(files).length) {
     name = newName();
     store(prefixOf(name) + "file", { ...blank(name), text: joinFile(session?.journal?.history ?? []), files });
     store(EDITS, null);
-    for (const n of NAMES.slice(1)) {
+    for (const n of ofFile ? [] : NAMES.slice(1)) {
       store(prefixOf(name) + n, read(n));
       if (n !== "schema") store(n, null);
     }
@@ -61,7 +68,9 @@ const file = pickFile();
 /** What repl.js puts before the names it saves the session under. */
 export const prefix = file ? prefixOf(file) : "";
 
-let repl = null; // repl.js: {write(text, class), clear(), restart(), fileEdited(path, text)}
+// repl.js: {write(text, class), clear(), restart(), fileEdited(path, text)};
+// a file's page: {write, fileEdited, update()}, the last after any change of the state
+let repl = null;
 let user = null; // the login of who is signed in, once GitHub said
 let api = new Api(currentToken());
 let saver = null; // the file's (null: none is open)
@@ -69,6 +78,7 @@ let gaps = new Map(); // of the file as the session has it (file.js)
 let held = null; // why the file's text isn't running (the session is empty, and not saved)
 let notes = []; // what to say once the session has started (null: it has)
 let fresh = false; // the text came from GitHub as it is
+let viewed = null; // {repo, branch} of someone else's pull request, that the URL names (a file's page)
 
 // ---- the session (called by repl.js)
 
@@ -113,6 +123,7 @@ async function openFile() {
       else pull = { ...state.pull, ...state.work };
     } else if (!state.work) pull = await findPull(api, state.name);
     if (pull && state.work) await refreshFiles(state);
+    if (ofFile && pull && !state.work && pull.branch !== branchOf(user, state.name)) viewed = { repo: pull.repo, branch: pull.branch };
     if (state.over && resumed && !saver.dirty) return startNew(); // (nothing to go on with)
     const at = pull ?? state.work;
     const theirs = state.over ? null : await api.read(at?.repo ?? config.repo, at?.branch ?? config.base, pathOf(state.name));
@@ -124,14 +135,14 @@ async function openFile() {
         state.work ??= { repo: pull.repo, branch: pull.branch };
         state.pull ??= { number: pull.number, url: pull.url };
       }
-      if (!kept) say("a new file: what you enter goes in it");
+      if (!kept && !ofFile) say("a new file: what you enter goes in it");
     } else {
       const text = theirs.text.replace(/\r\n/g, "\n");
       const mine = pull !== null && user !== null && pull.branch === branchOf(user, state.name);
       if (mine && !state.work) Object.assign(state, { work: { repo: pull.repo, branch: pull.branch }, pull: { number: pull.number, url: pull.url } });
       if (!kept || (theirs.sha !== state.sha && !saver.sessionDirty && state.work)) {
         store(prefix + "journal", null);
-        repl.clear();
+        repl.clear?.();
         Object.assign(state, { text });
         if (mine) Object.assign(state, { saved: text, sha: theirs.sha });
         else {
@@ -147,7 +158,7 @@ async function openFile() {
     }
   } catch (e) {
     say(`can't read the file on GitHub: ${e.message}`, "err");
-    if (kept) say("going on with the copy in this browser");
+    if (kept && !ofFile) say("going on with the copy in this browser");
     else {
       saver = null; // (a session of its own, not saved)
       flush();
@@ -170,7 +181,7 @@ async function refreshFiles(state) {
 
 function keep() {
   if (!saver) return;
-  store(prefix + "file", { ...saver.state, at: Date.now() });
+  store(prefix + "file", { ...saver.state, at: Date.now(), saves: user !== null });
   if (user) store(LAST, file);
 }
 
@@ -203,8 +214,19 @@ export function toRun() {
     }
   }
   const at = saver.state.work ?? { repo: config.repo, branch: config.base };
-  return { path: pathOf(saver.state.name), inputs, from: { repo: at.repo, ref: at.branch, api: config.api, token: currentToken(), edits: Object.fromEntries(Object.entries(edited()).map(([p, f]) => [p, f.text])) } };
+  return { path: pathOf(saver.state.name), inputs, from: from(at) };
 }
+const from = (at) => ({ repo: at.repo, ref: at.branch, api: config.api, token: currentToken(), edits: editedTexts() });
+const editedTexts = () => Object.fromEntries(Object.entries(edited()).map(([p, f]) => [p, f.text]));
+
+/** For a file's page: how a worker reads the files as they are here (repo_reader.js). */
+export const source = async () => ({ ...from(branchNow()), site: await site.forReader(branchNow()) });
+/** ... which of the files matching pattern aren't as the site was built from (site_files.js). */
+export const changes = (pattern) => site.changes(branchNow(), editedTexts(), pattern);
+/** ... the paths of the files changed here. */
+export const changedPaths = () => Object.keys(edited()).sort();
+/** The page of a file, with the same pull request. */
+export const pageOf = (path, hash = "") => urlOfPage(document.baseURI, path, file, hash);
 
 /** Whether a journal saved is the file's text (else the text is run). */
 export function hasJournal(journal) {
@@ -230,24 +252,10 @@ export function changed(journal) {
   saver.touch();
 }
 
-// A message about the session's inputs (as splitFile numbers them), with
-// their positions as lines of the file.
-function inFile(message) {
-  let inputs;
-  try { ({ inputs } = splitFile(saver.state.text)); } catch { return message; }
-  const starts = [];
-  let line = 1;
-  inputs.forEach((c, i) => {
-    line += gaps.get(i + 1) ?? 0;
-    starts.push(line);
-    line += c.snapshot !== undefined ? 1 : c.src.split("\n").length;
-  });
-  return message.replace(/<input (\d+)>:(\d+)/g, (all, n, l) => (starts[n - 1] ? `line ${starts[n - 1] + Number(l) - 1}` : all));
-}
-
 /** The file's text doesn't run (error: why): the user can change it as text. */
 export function hold(error) {
-  held = inFile(error);
+  held = error;
+  try { held = inFile(error, splitFile(saver.state.text).inputs, gaps); } catch {} // (it can't be split)
   saver.paused = true;
   saver.touch(); // (files changed are saved all the same)
   flush();
@@ -263,16 +271,17 @@ export function retry() { held = null; }
 const looseEdits = read(EDITS) ?? {};
 const edited = () => saver?.state.files ?? looseEdits;
 // where they are read: the session's branch, once made
-const branchNow = () => saver?.state.work ?? { repo: config.repo, branch: config.base };
+const branchNow = () => saver?.state.work ?? viewed ?? { repo: config.repo, branch: config.base };
+const site = new SiteFiles(() => api); // (for a file's page)
 const fetched = new Map(); // "branch:path" -> a promise of {text, sha}, or null
 let listed = null; // a promise of all paths
 
-const files = {
+export const files = {
   async fetch(path) {
     const { repo, branch } = branchNow();
     const key = `${repo}:${branch}:${path}`;
     if (!fetched.has(key)) {
-      const p = api.read(repo, branch, path);
+      const p = ofFile ? site.fetch({ repo, branch }, path) : api.read(repo, branch, path);
       fetched.set(key, p);
       p.catch(() => fetched.delete(key)); // (to be tried again)
     }
@@ -281,6 +290,7 @@ const files = {
   /** A file's text, as changed here; null if there is none. */
   async read(path) { return edited()[path]?.text ?? (await files.fetch(path))?.text ?? null; },
   list() {
+    if (ofFile) return site.tree(branchNow()).then((t) => [...t.keys()]);
     if (!listed) (listed = api.paths(config.repo, config.base)).catch(() => (listed = null));
     return listed;
   },
@@ -299,7 +309,8 @@ const files = {
   },
   /** Back to how the file is in the repository; its text. */
   async revert(path) {
-    const text = (await api.read(config.repo, config.base, path))?.text;
+    const main = { repo: config.repo, branch: config.base };
+    const text = (await (ofFile ? site.fetch(main, path) : api.read(main.repo, main.branch, path)))?.text;
     if (text !== undefined) await files.edit(path, text);
     return text;
   },
@@ -315,6 +326,8 @@ const files = {
     return [saver?.running ? "changed; saving…" : "changed; saved in a few seconds", null, ""];
   },
   isEdited: (path) => path in edited(),
+  /** Its own page here (web/pages/). */
+  page: (path, line) => pageOf(path, line ? `L${line}` : ""),
   /** Its page on GitHub. */
   url(path, line) {
     const { repo, branch } = edited()[path]?.sha !== edited()[path]?.base ? branchNow() : { repo: config.repo, branch: config.base };
@@ -329,7 +342,7 @@ function changedFile(path) {
     show();
   }
 }
-const viewer = new Viewer(files);
+const viewer = ofFile ? null : new Viewer(files, { place: (box) => document.getElementById("term").after(box) });
 export { caretAt, onFollow };
 
 /**
@@ -377,6 +390,12 @@ function status() {
   const { state } = saver;
   if (held !== null) return ["not running", held];
   if (state.over) return [`the pull request was ${state.over}`, "nothing more is saved in it"];
+  if (ofFile) {
+    if (saver.running) return ["saving…", ""];
+    if (saver.error) return [`not saved: ${saver.error.message}`, ""];
+    if (!saver.changedFiles.length) return [Object.keys(state.files).length ? "saved" : "", ""];
+    return user ? ["unsaved changes", "they are saved in a few seconds"] : ["not saved: sign in to save", "it is kept in this browser"];
+  }
   if (state.text === "" && !Object.keys(state.files).length) return state.saved ? ["not saved: the session is empty", "it is saved again once something is in it"] : ["", ""];
   if (saver.running) return ["saving…", ""];
   if (saver.error) return [`not saved: ${saver.error.message}`, ""];
@@ -413,16 +432,17 @@ function show() {
       }));
     } else if (saver.due) bar.append(button("save now", "Commit now", () => saver.save(), { disabled: saver.running !== null }));
     if (held !== null) bar.append(button("text…", "The file as text", editText));
-    bar.append(button("new", "Start another session, in a new file (this one stays in its pull request)", async () => {
+    if (!ofFile || state.pull) bar.append(button("new", ofFile ? "Put changes in a new pull request from now on (this one stays as it is)" : "Start another session, in a new file (this one stays in its pull request)", async () => {
       if (saver.due) await saver.save();
       startNew();
     }));
   } else if (Object.keys(looseEdits).length) {
     bar.append(el("span", { id: "github-status", textContent: `${Object.keys(looseEdits).join(", ")} changed: sign in to put it in a pull request`, title: "it is kept in this browser" }));
   }
-  viewer.update();
+  viewer?.update();
+  repl.update?.();
   if (user) bar.append(button("sign out", `Signed in to GitHub as ${user}`, () => { signOut(); show(); }));
-  else bar.append(button("save on GitHub…", "Sign in, and the session is saved in a pull request as you go", openDialog, { id: "github-open" }));
+  else bar.append(button("save on GitHub…", ofFile ? "Sign in, and what you change is saved in a pull request as you go" : "Sign in, and the session is saved in a pull request as you go", openDialog, { id: "github-open" }));
 }
 
 // After a conflict over one of the repository's files.
@@ -437,7 +457,7 @@ async function useTheirs(path) {
   if (now) saver.state.files[path] = { text: now.text, saved: now.text, sha: now.sha, base };
   else delete saver.state.files[path];
   saver.error = null;
-  viewer.reload(path, now?.text ?? "");
+  viewer?.reload(path, now?.text ?? "");
   changedFile(path);
 }
 
@@ -450,6 +470,29 @@ function startNew() {
 // (the page is hidden, or going: what is unsaved is sent now)
 document.addEventListener("visibilitychange", () => {
   if (document.visibilityState === "hidden" && saver && saver.timer !== null && !saver.running) saver.save();
+});
+
+// (saves, in what keep() stores: whether that tab is signed in)
+// Another tab with the same pull request (a page of web/pages/, beside the
+// REPL) changed its state: take over what it knows. The session is each
+// REPL's own; a file's page only keeps it.
+addEventListener("storage", (e) => {
+  if (e.key !== STORE + (saver ? prefix + "file" : EDITS) || (e.newValue === null && saver)) return;
+  const now = JSON.parse(e.newValue ?? "{}");
+  if (saver && now.name !== saver.state.name) return;
+  const theirs = saver ? now.files ?? {} : now, mine = edited();
+  if (saver) for (const k of ofFile ? Object.keys(now).filter((k) => k !== "files") : ["work", "pull", "over"]) saver.state[k] = now[k];
+  for (const path of new Set([...Object.keys(theirs), ...Object.keys(mine)])) {
+    const before = mine[path]?.text;
+    if (theirs[path]) mine[path] = Object.assign(mine[path] ?? {}, theirs[path]);
+    else delete mine[path];
+    if (mine[path]?.text === before) continue;
+    if (mine[path]) viewer?.reload(path, mine[path].text);
+    repl.fileEdited(path, mine[path]?.text ?? null);
+  }
+  // (that tab saves it, unless it isn't signed in, as each tab is by itself)
+  if (saver && user && !now.saves) saver.touch();
+  show();
 });
 
 // ---- the file as text
@@ -509,7 +552,7 @@ function openDialog() {
   const make = `${config.web}/settings/tokens/new?${new URLSearchParams({ scopes: "public_repo", description: "raisin REPL" })}`;
   dialog.replaceChildren(
     el("div", { className: "bar" }, el("h2", { textContent: "Save on GitHub" }), button("✕", "Close", () => dialog.close(), { ariaLabel: "Close" })),
-    el("p", {}, `This session, and what you enter from then on, goes in a public pull request to ${config.repo}, as a new file.`),
+    el("p", {}, ofFile ? `What you change in the repository's files goes in a public pull request to ${config.repo}.` : `This session, and what you enter from then on, goes in a public pull request to ${config.repo}, as a new file.`),
     el("p", {}, link(make, "Make a token on GitHub"), ` (press "Generate token" at the end of its page) and paste it here. The token can write to all your public repositories.`),
     el("form", { onsubmit: async (e) => {
       e.preventDefault();

@@ -2,7 +2,7 @@
 // module worker so that a long computation doesn't freeze the page (and
 // can be stopped by terminating the worker).
 //
-// Messages from the page: {type: "init", flags: [...], journal, schema, file},
+// Messages from the page: {type: "init", flags: [...], journal, schema, file, tools},
 // journal being a saved session (host/repl_core.mjs's Session.journal()) or
 // null, schema the bytes of a FileDescriptorSet the page was given (the
 // .proto files proto.file() opens; for the compiler and the type checker,
@@ -12,6 +12,8 @@
 // "started", error, transcript}; the files of its repository can be read,
 // {type: "edit-file", path, text} saying what the user made of one (null: it is
 // as on GitHub again): what runs from then on reads it,
+// tools: {compiler, checker}, the WebAssembly.Modules to use, or null for the
+// site's (web/pages/, when a pull request changes them);
 // then {type: "line", line} for each line typed, and {type: "complete", id,
 // text, cursor, at?} for Tab (at: in an earlier input being edited, {num,
 // lines}), answered with {type: "completions", id, from, to,
@@ -76,7 +78,7 @@ let inRepo = null; // reads the repository's files (repo_reader.js), if a file i
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
 
-async function init(flags, journal, schema, file) {
+async function init(flags, journal, schema, file, tools) {
   // (at its own path, which load()'s paths are relative to)
   const sessionPath = file?.path ?? "session.ray";
   SESSION_FILES.add(sessionPath);
@@ -84,9 +86,12 @@ async function init(flags, journal, schema, file) {
   if (schema) files.set(SCHEMA, schema);
   let compiler;
   try {
-    const res = await fetch("compiler.wasm");
-    if (!res.ok) throw new Error(`compiler.wasm: HTTP ${res.status}`);
-    compiler = await WebAssembly.compile(await res.arrayBuffer());
+    if (tools) ({ compiler } = tools);
+    else {
+      const res = await fetch("compiler.wasm");
+      if (!res.ok) throw new Error(`compiler.wasm: HTTP ${res.status}`);
+      compiler = await WebAssembly.compile(await res.arrayBuffer());
+    }
   } catch (e) {
     post({
       type: "fatal",
@@ -138,6 +143,7 @@ async function init(flags, journal, schema, file) {
     err: (text) => text && post({ type: "err", text }),
     // the type checker (typecheck/main.ray compiled), when first needed
     async checker() {
+      if (tools) return tools.checker;
       const res = await fetch("typecheck.wasm");
       if (!res.ok) throw new Error(`typecheck.wasm: HTTP ${res.status}`);
       return WebAssembly.compile(await res.arrayBuffer());
@@ -170,7 +176,7 @@ async function init(flags, journal, schema, file) {
 }
 
 onmessage = ({ data: m }) => {
-  if (m.type === "init") busy = busy.then(() => init(m.flags, m.journal, m.schema ?? null, m.file ?? null));
+  if (m.type === "init") busy = busy.then(() => init(m.flags, m.journal, m.schema ?? null, m.file ?? null, m.tools ?? null));
   else if (m.type === "complete") {
     // (after the lines being run: it completes in the session they make)
     busy = busy.then(async () => {

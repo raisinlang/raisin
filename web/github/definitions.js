@@ -199,7 +199,7 @@ const lineAt = (text, offset) => {
   return { line: before.length, column: before.at(-1).length };
 };
 const place = (path, text, offset = 0, length = 0) => ({ path, offset, length, ...lineAt(text, offset) });
-const slug = (heading) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
+export const slug = (heading) => heading.trim().toLowerCase().replace(/[^\p{L}\p{N}\s_-]/gu, "").replace(/\s/g, "-");
 
 // Where in a file `#fragment` is: a line, a heading, an element's id.
 function anchor(path, text, fragment) {

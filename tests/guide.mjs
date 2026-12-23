@@ -2,46 +2,29 @@
 // type check and run; a ```text block after it has events for it ("> name :
 // value") and, after each, lines of what `run.mjs --changes` says it changed
 // (some of them, in order; an event with none changes no relation shown in
-// the block).
+// the block). web/pages/tests.js's checkGuide does it, as it does on the web
+// page of ON.md.
 import { execFileSync } from "node:child_process";
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
-
-const run = (file, input) =>
-  execFileSync("node", ["host/run.mjs", "--changes", file], { input, encoding: "utf8" }).split("\n");
+import { checkGuide } from "../web/pages/tests.js";
 
 mkdirSync("out/guide", { recursive: true });
-let programs = 0;
-let events = 0;
-let failed = 0;
-let file = "";
-const fail = (why) => {
-  failed++;
-  console.log(`guide ${file}: MISMATCH: ${why}`);
-};
-const doc = readFileSync("ON.md", "utf8");
-for (const [, kind, body] of doc.matchAll(/^```(\w+)\n(.*?)^```$/gms)) {
-  if (kind === "raisin") {
-    file = `out/guide/on${++programs}.ray`;
-    writeFileSync(file, body);
-    try {
-      run(file, "");
-    } catch (e) {
-      fail(e.stderr);
-    }
-    continue;
+const blocks = checkGuide(readFileSync("ON.md", "utf8"), (n, program, input) => {
+  const file = `out/guide/on${n}.ray`;
+  writeFileSync(file, program);
+  try {
+    return execFileSync("node", ["host/run.mjs", "--changes", file], { input, encoding: "utf8", stdio: ["pipe", "pipe", "pipe"] });
+  } catch (e) {
+    throw new Error(e.stderr);
   }
-  // Each event is run with those before it: what it adds to the output is its.
-  const steps = body.split(/^> /m).slice(1).map((s) => s.trimEnd().split("\n"));
-  const shown = new Set(steps.flatMap((s) => s.slice(1)).map((l) => l.split(" ")[0]));
-  let input = "";
-  let before = run(file, "").length - 1;
-  for (const [event, ...want] of steps) {
-    input += event + "\n";
-    const out = run(file, input).slice(0, -1);
-    const got = out.slice(before).filter((l) => shown.has(l.split(" ")[0]));
-    before = out.length;
-    events++;
-    if (got.join("\n") !== want.join("\n")) fail(`${event}\n--- want\n${want.join("\n")}\n--- got\n${got.join("\n")}`);
+});
+let programs = 0, events = 0, failed = 0;
+for (const { kind, events: n, wrong } of blocks) {
+  if (kind === "raisin") programs++;
+  events += n;
+  for (const { title, want, got } of wrong) {
+    failed++;
+    console.log(`guide out/guide/on${programs}.ray: MISMATCH: ${title}\n--- want\n${want ?? ""}\n--- got\n${got}`);
   }
 }
 if (!failed) console.log(`guide: ok (${programs} programs, ${events} events)`);

@@ -20,6 +20,10 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
                           (web/serve_sw.js, a service worker)
+    web/pages/            the repository's files as pages, at their paths on
+                          that site: Markdown whose code runs, and tests,
+                          run in the browser (web/pages/README.md)
+    host/local_js.go      the browser's time zone, for main.go as Wasm there
     lib/wasm.ray         Wasm + WasmGC binary encoder (instructions as data:
                           each a tuple (op, a, b, n, t, u), header of the file)
     lib/dsl.ray          code fragments (closures that append instructions:
@@ -372,7 +376,9 @@ https://raisinlang.github.io/raisin/ (README.md links it): web/index.html is a
 terminal over web/repl_worker.js, a module worker running the same session
 code as host/repl.mjs (host/repl_core.mjs; host/wasmhost.mjs uses no
 Node-only API, node:fs being only the default file access) with the
-compiler as compiler.wasm. Differences from the terminal REPL:
+compiler as compiler.wasm. The same site shows each file of the repository at
+its path, sharing the REPL's worker, text field and GitHub code
+(web/pages/README.md). Differences from the terminal REPL:
 
 - Files are in memory: write_file, then read_file or load() of the file.
 - No live program for reactive variables (keeping one blocked waiting for
