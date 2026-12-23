@@ -2343,7 +2343,7 @@ def _check_divisor(st, fc, y, yt, op):
         return  # (no number: the operator's own error, if any)
     ctx = _ctx(fc, y["pos"], "divisor of " + op)
     d = _def_of(fc)
-    if y["kind"] == "name" and type(d) != "NoneType" and type(_own_param(fc, y["id"])) != "NoneType":
+    if y["kind"] == "name" and type(d) != "NoneType" and d["kind"] == "fn" and type(_own_param(fc, y["id"])) != "NoneType":
         if type(d["declared"]) != "NoneType":
             report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +
                             "] (its callers must pass a value that isn't 0), or check it first (if " + y["id"] + " != 0: ...)")
