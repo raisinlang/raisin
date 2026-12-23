@@ -1,0 +1,7 @@
+tests/types/err_reactive_self_any.ray:6:3: error: field c of a member of replace would hold a function, (x: _) -> _: a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+    6 | a replace:
+      |   ^
+tests/types/err_reactive_self_any.ray:14:4: error: field c of a member of order may hold a function, (x: _) -> _ (it is Any, made from a value that holds one: field c of it): a reactive variable's value can't hold one (it is kept in snapshots, as its repr); keep a name instead, and look the function up where it is called
+   14 | an order on replace, report:
+      |    ^
+2 type errors in tests/types/err_reactive_self_any.ray

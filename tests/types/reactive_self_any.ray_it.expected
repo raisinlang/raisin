@@ -1,0 +1,17 @@
+# Types inferred from reactive_self_any.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in reactive_self_any.ray_t instead.
+
+replace: list[struct[id: Data, clordid: Data, qty: Data, symbol: Data, side: Data, price: Data, tif: Data, account: Data, venue: Data, trader: Data, desk: Data, note: Data, tag: Data]]
+replace_error: list[struct[id: int, replace_id: int | None, trigger: str, field: str, value: None]]
+order: list[struct[id: Data, clordid: Data, qty: Data, symbol: Data, side: Data, price: Data, tif: Data, account: Data, venue: Data, trader: Data, desk: Data, note: Data, tag: Data]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+small: list[struct[id: Data, c: int]]
+small_error: list[struct[id: int, small_id: int | None, trigger: str, field: str, value: None]]
+large: list[struct[id: Data, c: str]]
+large_error: list[struct[id: int, large_id: int | None, trigger: str, field: str, value: None]]
+size: list[struct[id: Data, c: Data]]
+size_error: list[struct[id: int, size_id: int | None, trigger: str, field: str, value: None]]
+request: list[struct[id: Data, clordid: Data, qty: Data, symbol: Data, side: Data, price: Data, tif: Data, account: Data, venue: Data, trader: Data, desk: Data, note: Data, tag: Data, **Any]]
+request_error: list[struct[id: int, request_id: int | None, trigger: str, field: str, value: None]]
+report: list[struct[id: Data, clordid: Data, qty: Data, symbol: Data, side: Data, price: Data, tif: Data, account: Data, venue: Data, trader: Data, desk: Data, note: Data, tag: Data]]
+report_error: list[struct[id: int, report_id: int | None, trigger: str, field: str, value: None]]

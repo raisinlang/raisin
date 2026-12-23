@@ -67,6 +67,7 @@ load(
     "fam_name",
     "fam_kinds",
     "mark_data",
+    "walked",
 )
 load("../compiler/spell.ray", "nearest")
 load("preds.ray", "node")
@@ -1853,6 +1854,7 @@ def data_pred(t, ctx, where):
     p = pred("data", t, [], ctx)
     p["where"] = where
     p["via"] = ""  # (inside an Any made from t: what holds that Any, else "")
+    p["walk"] = 0  # (inside an Any: the number of the walk that got here, _data)
     return p
 
 def _why_data(p):
@@ -1873,6 +1875,7 @@ def _data(st, s, p, ctx):
     k = s["kind"]
     inner = []  # (type, where)
     attrs = p["op"] == ATTRS  # (s is what getattr took a field or method of)
+    walk = p["walk"]
     if attrs and not (k in ("trec", "trow", "tfn") or is_con(s, TYPE) or (k == "tcon" and s["name"] in ("Any", "opt"))):
         if k == "tvar" or (k == "tcon" and s["name"] in ("list", "dict", "set", "str", "bytes")):
             msg = (via if via != "" else where) + " may hold a method of " + ("a value of type parameter '" + _shown_name(s) + "'" if k == "tvar" else show(s))
@@ -1912,6 +1915,12 @@ def _data(st, s, p, ctx):
                                         "it from values that are data")
                 st["errors"] = errors
                 return
+            # (an Any may hold itself, and many of a relation's fields may
+            # hold each other: a walk goes through each only once)
+            if walk == 0:
+                walk = next_id(st)
+            if walked(s, walk, attrs):
+                return
             if via == "":
                 via = where
                 where = "it"
@@ -1925,6 +1934,7 @@ def _data(st, s, p, ctx):
             q = data_pred(s["args"][0], p["ctx"], where)
             q["via"] = via
             q["why"] = p.get("why")
+            q["walk"] = walk
             q["op"] = ATTRS
             add_pred(st, q, ctx)
             return
@@ -1945,6 +1955,7 @@ def _data(st, s, p, ctx):
         q = data_pred(t, p["ctx"], place)
         q["via"] = via
         q["why"] = p.get("why")
+        q["walk"] = walk
         add_pred(st, q, ctx)
 
 def _rigid_pred(st, v, p, ctx):
@@ -3539,6 +3550,8 @@ def _inst(st, t, level, memo):
                 q["r"] = _inst(st, resolve(p["r"]), level, memo)
                 q["res"] = _inst(st, resolve(p["res"]), level, memo)
                 st["pending"].append(q)
+            elif p["kind"] == "data":
+                q["walk"] = 0  # (each use is checked, and reported, on its own)
             v["preds"].append(q)
         return v
     if k == "tcon":

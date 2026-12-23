@@ -263,6 +263,7 @@ def any_of(of, some = False, at = None):
     function too."""
     out = con("Any", [], at)
     out["of"] = of
+    out["walks"] = {}
     if some:
         out["some"] = True
     return out
@@ -281,16 +282,30 @@ def is_some_any(t):
     return t["kind"] == "tcon" and t["name"] == "Any" and t.get("some", False)
 
 # What an Any holds besides its name: the types it is made from ("of",
-# any_of), whether it is a .ray_t file's ("some"), marked as data ("data",
-# mark_data) or an annotation's Data ("demand", stubs.ray), and a module's
-# names that aren't functions ("plain", builtins.ray). They are set only
-# where they apply, so they are read here, where an Any is a dict.
+# any_of), which walks have been through those ("walks", walked: one dict,
+# shared by the Any's copies, _any_none), whether it is a .ray_t file's
+# ("some"), marked as data ("data", mark_data) or an annotation's Data
+# ("demand", stubs.ray), and a module's names that aren't functions
+# ("plain", builtins.ray). They are set only where they apply, so they are
+# read here, where an Any is a dict.
 
 def made_from_nothing(t):
     """Is Any t made from nothing (any_of([]): data, as what unrepr gives
     is)?"""
     of = t.get("of")
     return type(of) == "list" and len(of) == 0
+
+def walked(t, walk, attrs):
+    """Has walk (unify.ray's _data: its number) been through the types that
+    Any t is made from, for their fields and methods (attrs) or for
+    themselves? It has from now on. (They may hold t itself: `a ?? b ?? o`
+    of three relations is an Any made from o's members, and so is its field
+    c; where that is o's own c, the Any holds itself.)"""
+    walks = t["walks"]
+    if walks.get(attrs, 0) == walk:
+        return True
+    walks[attrs] = walk
+    return False
 
 def is_data_any(t):
     """Is Any t marked as data (mark_data)?"""
