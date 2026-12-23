@@ -4577,7 +4577,8 @@ def _infer_lambda(st, fc, e):
         params.append(param(name, t, has_default, star, kw))
         local = con("vtuple", [t]) if star == "*" else (con("dict", [con("str"), t]) if star == "**" else t)
         _declare(inner, name, _param_binding(local, pnode["pos"]))
-    ret = infer_expr(st, lfc, e["body"])
+    body = e["body"]
+    ret = infer_expr(st, lfc, body) if type(body) != "NoneType" else T_ANY  # (never None: the parser fails rather than give it)
     if lam["fails"]:
         ret = mk_opt(ret)
     return fn(params, ret, _ctx(fc, e["pos"], "a lambda"))
