@@ -1811,7 +1811,7 @@ def _kind_narrow(st, fc, e):
         if type(t) != "NoneType":
             r = resolve(t)
             fid = _param_family(st, fc, subject, r, names)
-            if type(fid) != "NoneType":
+            if type(fid) != "NoneType" and r["kind"] == "tvar":  # (_param_family's)
                 # a parameter whose kind is tested, in a module that doesn't
                 # make the family's nodes: a node of the one family
                 unify(st, r, fam_type(fid, new_var(st, "type", r["level"])), _ctx(fc, e["pos"], "a test of a node's kind"))
@@ -3134,7 +3134,7 @@ def assign_target(st, fc, target, t, what, value = None):
         # in main.ray), and taken as not None until then.
         b = fc["scope"]["vars"].get(target["id"]) if k == "name" else None
         bt = resolve(b["type"]) if type(b) != "NoneType" and b["kind"] == "var" else None
-        if type(bt) != "NoneType" and type(b) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
+        if type(b) != "NoneType" and b["kind"] == "var" and type(bt) != "NoneType" and not b["declared"] and (bt["kind"] != "tvar" or bt["num"] or type(bt["lit"]) != "NoneType") and type(maybe_none(st, b["type"])) == "NoneType":
             st["widen"][_widen_key(fc, b["pos"])] = True
             t = m_t
     if k == "name":
@@ -3562,7 +3562,7 @@ def _infer_reactive(st, fc, s):
             key = "id"
             idf = field(lit(key), con("int", [], _ctx(fc, s["pos"], "the id that a struct block gets")), _ctx(fc, s["pos"], "the id that a struct block gets"))
             t = rec(row([idf, h["row"]]), h["at"])
-    if type(b) == "NoneType" or (b["kind"] != "var" and b["kind"] != "relation") or fc["scope"]["superseded"].get(s["pos"], False):
+    if type(b) == "NoneType" or not (b["kind"] == "var" or b["kind"] == "relation") or fc["scope"]["superseded"].get(s["pos"], False):
         return
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
@@ -6036,6 +6036,12 @@ def _pb_assign(st, fc, m, target, t, value):
 # as answers and calls; with a descriptor set they are typed from the
 # messages (proto.ray's grpc_struct).
 
+def _grpc_fields(pool, msg):
+    """The fields of message msg's struct type (proto.ray's grpc_struct:
+    Any, with none, for a message the schema doesn't have)."""
+    t = grpc_struct(pool, msg)
+    return flatten(t["row"]) if t["kind"] == "trec" else []
+
 def _grpc_inputs(st, fc, scope):
     """The relations a program is given: their members' types."""
     pool = st["pb"]
@@ -6049,12 +6055,12 @@ def _grpc_inputs(st, fc, scope):
         level = scope["level"]
         ids = [field(lit("id"), con("int"), at)]
         if suffix == "_request":
-            t = rec(row(ids + flatten(grpc_struct(pool, msg)["row"])), at)
+            t = rec(row(ids + _grpc_fields(pool, msg)), at)
         else:
             # (then the call's own fields, which it gives back)
             call = [field(lit(m["name"] + "_call_id"), con("int"), at)]
             if suffix == "_reply":
-                body = [it for it in flatten(grpc_struct(pool, msg)["row"]) if label_name(it["label"]) != "id"]
+                body = [it for it in _grpc_fields(pool, msg) if it["kind"] == "tf" and label_name(it["label"]) != "id"]
             else:
                 body = [field(lit("code"), con("str"), at), field(lit("message"), con("str"), at)]
             t = rec(row(ids + call + body + [new_var(st, "row", level)]), at)
@@ -6148,14 +6154,16 @@ def _grpc_outputs(st, fc, scope):
             call = {label_name(it["label"]): it["type"] for it in flatten(h["row"]) if it["kind"] == "tf"}
             for back in (r[0]["name"] + "_reply", r[0]["name"] + "_failure"):
                 x = scope["vars"].get(back)
-                if type(x) == "NoneType":
-                    continue
+                if type(x) == "NoneType" or not (x["kind"] == "relation" or x["kind"] == "var"):
+                    continue  # (a def's type is no struct)
                 xh = head(st, x["type"])
                 if xh["kind"] != "trec":
                     continue
                 given = pool["msgs"][r[0]["output"]]["by_name"] if back.endswith("_reply") else {"code": 1, "message": 1}
                 for it in flatten(xh["row"]):
-                    n = label_name(it["label"]) if it["kind"] == "tf" else None
+                    if it["kind"] != "tf":
+                        continue
+                    n = label_name(it["label"])
                     if type(n) == "NoneType" or n in given or n == "id" or n == r[0]["name"] + "_call_id":
                         continue
                     if n in call:
@@ -6256,7 +6264,7 @@ def _literal_kind(e):
         return k
     if k == "string":
         return "str"
-    if k == "name" and e["id"] in ("True", "False"):
+    if e["kind"] == "name" and e["id"] in ("True", "False"):
         return "bool"
     return None
 
