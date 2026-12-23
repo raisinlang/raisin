@@ -75,13 +75,12 @@ load("proto.ray", "MAP", "MODULE", "REPEATED", "TYPE", pb_kind = "kind", pb_memb
 
 # ---------------------------------------------------------------- state
 
-def new_state(contagious = False, lax_any = False, host = "", reactive_only = False, pool = None, widen = {}, repl = False, read = None, has_start = None):
+def new_state(contagious = False, host = "", reactive_only = False, pool = None, widen = {}, repl = False, read = None, has_start = None):
     """The checker's state for one run, with every entry it has
     (main.ray makes one for each check; tests/types_test.ray one for its
     unit tests): read(path) gives a file's text, has_start(path) whether a
     .ray_t file is there."""
     return {
-        "lax_any": lax_any,
         "host": host,
         "reactive_only": reactive_only,
         "pb": pool,
@@ -416,7 +415,7 @@ def bind(st, v, t, ctx):
         # (`Any | None` with contagious None) would not take back the
         # values it stands for (a tree's kids, structs), so that the
         # inferred types, as annotations, would reject the program
-        t = _none_any(ctx) if r["kind"] == "tcon" and r["name"] == "opt" else some_any(ctx)
+        t = con("Any", [], ctx) if r["kind"] == "tcon" and r["name"] == "opt" else some_any(ctx)
     v["ref"] = t
     v["at"] = ctx
     preds = v["preds"]
@@ -583,11 +582,7 @@ def maybe_any(st, t):
     the Any of `x ?? y`: types.ray, ANY_SOME)?"""
     if not st["contagious"] or not is_con(t, "Any") or is_some_any(t):
         return False
-    if t["kind"] != "tcon":
-        return False
-    # (--lax_any: only an Any that a None was lost into may be None; one the
-    # checker made where it can't say the type isn't)
-    return not st["lax_any"] or t.get("none", False)
+    return t["kind"] == "tcon"
 
 def _solve_watch(st, p):
     if p["kind"] != "watch":
@@ -692,23 +687,13 @@ def _first_soft(t):
         t = r
     return None
 
-def _none_any(at):
-    """An Any that may be None even under --lax_any (maybe_any): a None
-    went into it."""
-    t = con("Any", [], at)
-    t["none"] = True
-    return t
-
 def _soft_any(st, a, b, ctx):
     """What a soft variable becomes where it would be both a and b: Any,
     which with contagious None may be None only if one of them may be."""
     for t in [a, b]:
         r = resolve(t)
         if is_con(r, "opt") or is_con(r, "None") or (is_con(r, "Any") and not r.get("some", False)):
-            # (none: it may be None even under --lax_any, maybe_any, if a
-            # None went into it, or an Any that may be one)
-            none = not is_con(r, "Any") or r.get("none", False)
-            return _none_any(ctx) if none else con("Any", [], ctx)
+            return con("Any", [], ctx)
     return some_any(ctx)
 
 def soften(st, v, a, b, ctx):
@@ -1526,12 +1511,6 @@ def _any_inside(st, a, e):
     if a["name"] not in ["list", "dict", "set"] or len(a["args"]) != len(e["args"]):
         return False
     for i in range(len(a["args"])):
-        if i == 1 and len(a["args"]) == 3 and st["lax_any"]:
-            # (--lax_any: dicts used as records: their entries are checked
-            # one by one, as their rows unify; the values view, what a
-            # record's stores made it, isn't all that a record passed may
-            # hold)
-            continue
         x = resolve(a["args"][i])
         y = resolve(e["args"][i])
         if _none_into(st, x, y) or _any_inside(st, x, y):
@@ -2063,9 +2042,8 @@ def dispatch(st, s, p, ctx):
 # (compiler/parser.ray's node(kind, t)).
 
 def kinds_on(st):
-    """Are families made (with contagious None, not under --lax_any: that
-    mode passes code as it is, where a node is a dict)?"""
-    return st["contagious"] and not st["lax_any"]
+    """Are families made (with contagious None)?"""
+    return st["contagious"]
 
 def kinds_known(st):
     """Is there a family (whose nodes a test of a kind may be about)?"""

@@ -807,8 +807,7 @@ def finish_scope(st, scope):
 # ---------------------------------------------------------------- defs
 
 # A parameter whose type a def tests (_type_tested): it takes values of any
-# type, None too (also under --lax_any: unify.maybe_any).
-T_ANY_NONE = dict(T_ANY, none = True)
+# type, None too (unify.maybe_any).
 
 def _type_tested(x, out):
     """The names that the AST x asks the type of, type(name): into out.
@@ -1129,7 +1128,7 @@ def infer_def(st, b):
                 _loop_vars(node["body"], np[0], vs)
                 if vs and len([v for v in vs if v in tested and several.get(v, "*") == ""]) == len(vs):
                     opt[np[0]] = True
-        params = [param(p[0], (T_ANY_NONE if p[0] in tested else mk_opt(new_var(st, "type", level)) if p[0] in opt else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
+        params = [param(p[0], (T_ANY if p[0] in tested else mk_opt(new_var(st, "type", level)) if p[0] in opt else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             mark_param(p["type"])
     for i, p in enumerate(params):
@@ -2111,9 +2110,8 @@ def _known_named(fc, e):
     return e["id"], t
 
 def _any_named(st, fc, e, none_too = False):
-    """If e is a variable that is an Any that isn't None (as --lax_any has
-    a plain Any): (name, its type), for a type test to say what it is; else
-    (None, None)."""
+    """If e is a variable that is an Any that isn't None: (name, its type),
+    for a type test to say what it is; else (None, None)."""
     if e["kind"] != "name":
         return None, None
     b = _find(fc["scope"], e["id"])
@@ -3099,10 +3097,7 @@ def _infer_assign(st, fc, s):
     if op == "=":
         b = fc["scope"]["vars"].get(lhs["id"]) if lhs["kind"] == "name" else None
         w = _item_want(st, fc, lhs, s["rhs"])
-        if type(b) != "NoneType" and b["kind"] == "var" and b["declared"] and not (b["tested"] and st["lax_any"]):
-            # (--lax_any: a variable whose type is asked is an Any that may
-            # be None, as it is told apart from None: what it is assigned
-            # isn't checked against an Any that isn't)
+        if type(b) != "NoneType" and b["kind"] == "var" and b["declared"]:
             t = infer_want(st, fc, s["rhs"], b["type"])
         elif type(w) != "NoneType":
             t = infer_want(st, fc, s["rhs"], w)
@@ -3170,8 +3165,8 @@ def _widened(st, fc, pos):
 
 def _record_dicts(st):
     """Is a dict indexed by strings written out a record (_as_record)?
-    Without contagious None, and with it under --lax_any (experimental)."""
-    return not st["contagious"] or st["lax_any"]
+    Without contagious None."""
+    return not st["contagious"]
 
 def _as_record(st, fc, ct, ctx):
     """ct, indexed by a string key written out: if its type isn't known
@@ -4030,7 +4025,7 @@ def _family_node(st, fc, e, fid, items, ctx):
         kname = key["val"] if key["kind"] == "string" else ""  # (each is: infer_expr's dict literals)
         if kname == "kind":
             b = _find(fc["scope"], val["id"]) if val["kind"] == "name" else None  # (a parameter: _family_of)
-            if type(b) != "NoneType":
+            if type(b) != "NoneType" and b["kind"] == "var":
                 kt = b["type"]
             dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
         else:
@@ -4772,7 +4767,8 @@ def infer_call(st, fc, e):
             if type(pt) != "NoneType":
                 return pt
         npos = len([a for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""])
-        if name == "get" and npos == len(e["args"]) and npos in (1, 2) and e["args"][0]["value"]["kind"] == "string":
+        key = _str_literal(e["args"][0]["value"]) if npos > 0 else None
+        if name == "get" and npos == len(e["args"]) and npos in (1, 2) and type(key) != "NoneType":
             # d.get("k"), d.get("k", default) of a dict used as a record: its
             # entry, or None (or the default)
             h = head(st, rt)
@@ -4783,8 +4779,7 @@ def infer_call(st, fc, e):
             if is_fam(h):
                 # x.get("k") of a node: its entry, whatever its kind
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
-                name = e["args"][0]["value"]["val"]
-                et = fam_any_entry(st, h, name, ctx, fc["scope"]["level"])
+                et = fam_any_entry(st, h, key, ctx, fc["scope"]["level"])
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
@@ -4793,7 +4788,7 @@ def infer_call(st, fc, e):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
                 flow_report(st, kt, h["args"][0], ctx)
-                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx)[0]
+                et = dict_field(st, h, key, fc["scope"]["level"], ctx)[0]
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
@@ -5513,7 +5508,7 @@ def _stored_tuple(st, fc, e):
     have a value there ((m, v, None) and (m, None, failure) in one list)."""
     ts = []
     for x in e["elems"]:
-        if _is_none(x) and _record_dicts(st):  # (and with --lax_any)
+        if _is_none(x) and _record_dicts(st):
             ts.append(mk_opt(_fresh(st, fc)))
         else:
             ts.append(infer_expr(st, fc, x))

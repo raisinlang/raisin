@@ -3,7 +3,6 @@
 // that a person makes), and runs each check on it:
 //   default  the type checker, as tests/typecheck_all.sh runs it: more
 //            errors than the original has
-//   lax      the type checker with --lax_any: more errors than the original
 //   crawl    tests/serve_crawl.mjs: a failure (it stops at the first)
 //   compile  the compiler rejects the mutant (then the others aren't run)
 // and prints, for each kind of mutant, how many each check found, and the
@@ -135,12 +134,8 @@ async function check(dir, src) {
   writeFileSync(join(dir, FILE), src);
   const file = join(dir, "serve", "serve.ray");
   const r = {};
-  const [d, l] = await Promise.all([
-    run("node", ["host/typecheck.mjs", "--host=serve", file]),
-    run("node", ["host/typecheck.mjs", "--host=serve", "--lax_any", file]),
-  ]);
+  const d = await run("node", ["host/typecheck.mjs", "--host=serve", file]);
   r.default = errors(d.out);
-  r.lax = errors(l.out);
   // (a syntax error, or one the compiler finds: the checker says so, not "N type errors")
   r.rejected = (d.status !== 0 && r.default === 0) ? d.out.trim().split("\n").slice(-1)[0] : "";
   if (r.rejected) return r;
@@ -161,7 +156,7 @@ if (base.rejected || base.crawl) {
   console.log("mutate serve: the original fails:", base.rejected || base.crawlOut);
   process.exit(1);
 }
-console.log(`original: ${base.default} errors (default), ${base.lax} (--lax_any), the crawl passes`);
+console.log(`original: ${base.default} errors (default), the crawl passes`);
 
 const results = [];
 let next = 0;
@@ -173,7 +168,6 @@ await Promise.all(
       const found = {
         compile: !!r.rejected || !!r.compile,
         default: r.default > base.default,
-        lax: r.lax > base.lax,
         crawl: !!r.crawl && !r.compile,
       };
       results.push({ ...m, r, found });
@@ -185,26 +179,20 @@ await Promise.all(
 );
 
 // the table: for each kind, how many each check found
-const checks = ["compile", "default", "lax", "crawl"];
+const checks = ["compile", "default", "crawl"];
 const row = (name, rs) => {
   const n = (f) => rs.filter(f).length;
   const cells = checks.map((c) => String(n((x) => x.found[c])).padStart(8));
   const any = n((x) => checks.some((c) => x.found[c]));
-  const types = n((x) => x.found.default || x.found.lax);
-  return `${name.padEnd(12)} ${String(rs.length).padStart(5)} ${cells.join("")} ${String(types).padStart(8)} ${String(any).padStart(6)}`;
+  return `${name.padEnd(12)} ${String(rs.length).padStart(5)} ${cells.join("")} ${String(any).padStart(6)}`;
 };
-console.log(`\n${"kind".padEnd(12)} ${"n".padStart(5)} ${checks.map((c) => c.padStart(8)).join("")} ${"types".padStart(8)} ${"any".padStart(6)}`);
+console.log(`\n${"kind".padEnd(12)} ${"n".padStart(5)} ${checks.map((c) => c.padStart(8)).join("")} ${"any".padStart(6)}`);
 for (const kind of Object.keys(KINDS)) {
   const rs = results.filter((x) => x.kind === kind);
   if (rs.length) console.log(row(kind, rs));
 }
 console.log(row("all", results));
 const lost = results.filter((x) => !checks.some((c) => x.found[c]));
-const laxOnlyMiss = results.filter((x) => x.found.default && !x.found.lax);
-if (laxOnlyMiss.length) {
-  console.log("\nfound by the default checker but not --lax_any:");
-  for (const x of laxOnlyMiss) console.log(`  ${x.kind} line ${x.line}: ${x.before}\n      -> ${x.after}`);
-}
 if (lost.length) {
   console.log("\nfound by none:");
   for (const x of lost) console.log(`  ${x.kind} line ${x.line}: ${x.before}\n      -> ${x.after}`);

@@ -26,23 +26,9 @@
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
-#   --lax_any         for a file with a line "# option:lax_any"
 #                     (Not for the server, serve/* and
 #                     tests/serve/host_json.ray: it is compiled in raisin's
-#                     own dialect, and checked so. serve.ray, grpc.ray and
-#                     main.ray walk dicts of
-#                     anything, whose every value the checker takes for one
-#                     that may be None: their counts of errors, hundreds,
-#                     are a tripwire, which a new None problem trips. They
-#                     count the errors of the modules they load, which serve
-#                     runs in raisin's dialect too (compiler/reflect.ray,
-#                     parser.ray, resolve.ray, ext/field_template.ray,
-#                     template/template.ray), so a change there moves them
-#                     too. Look at what changed in out/typecheck_all/
-#                     before --update.) The server is also checked with
-#                     --lax_any (experimental: an Any is None only if a None
-#                     went into it), a line "<file> --lax_any: ...": all ok,
-#                     so that any error there is a new one to read.
+#                     own dialect, and checked so.)
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the server (serve/*: serve/main.ray's test_catch)
@@ -61,8 +47,7 @@
 # tests/typecheck_all.expected says. DIALECT: the modules also checked
 # in raisin's own dialect (contagious None, no --starlarkcompat), a line
 # "<file> (raisin's dialect): ok"; a module joins it when it reaches 0
-# there. NOT_YET: the files whose raisin's dialect line isn't checked
-# yet (the server: not at 0). Only test programs' results are recorded
+# there. Only test programs' results are recorded
 # in tests/typecheck_all.expected (those meant to fail with their errors).
 # Files that are meant to fail (tests/types/err_*, the error tests) are in
 # it with their errors; tests/types.sh and tests/frp.sh check their
@@ -70,8 +55,7 @@
 cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
-DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/method.ray compiler/ext/none.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/builtins.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/serve.ray serve/grpc.ray serve/main.ray"
-NOT_YET=""
+DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/method.ray compiler/ext/none.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/builtins.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray typecheck/names.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/serve.ray serve/grpc.ray serve/main.ray"
 
 # implementation <file>: is it raisin's code, not a test program?
 implementation() {
@@ -91,7 +75,6 @@ one() {
     *) sc="" ;;
   esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
-  grep -q '^# option:lax_any' "$src" && sc=--lax_any
   ds=--descriptor_set=tests/proto/test.binpb
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own" ] && ds=--descriptor_set=$own
@@ -104,13 +87,7 @@ one() {
   host=""
   case "$src" in serve/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
-  case " $NOT_YET " in
-    *" $src "*) : > "out/typecheck_all/$key.line" ;;  # (not checked yet)
-    *) result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line" ;;
-  esac
-  case "$src" in
-    serve/*) result "$src --lax_any" "$key.lax" --lax_any $host $ds $forms >> "out/typecheck_all/$key.line" ;;
-  esac
+  result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
   case " $DIALECT " in
     *" $src "*) result "$src (raisin's dialect)" "$key.dialect" $host $ds $forms >> "out/typecheck_all/$key.line" ;;
   esac

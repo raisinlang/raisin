@@ -968,9 +968,38 @@ leaves first; counts in raisin's dialect with MAX_SHOWN raised:
   {"kind": kind, "names": names}; def pred(kind, names = None): return
   mk(kind, names); pred("y", names = ["int"]) is an error, names being
   taken for str); pred() defaults names to [] to get around it.
-- What remains: typecheck/* (2,193 in raisin's dialect). serve, as
-  last counted (at none.ray's step), 125, all its own (serve.ray 115,
-  grpc.ray 9, main.ray 1).
+
+Where step 4 stops (December 2026). Every module of raisin is at 0 in
+raisin's dialect and in DIALECT, serve/ included, but two:
+typecheck/infer.ray, at 136 (from 531; no casts), and typecheck/main.ray,
+which loads it (6 errors of its own). Both are still checked with
+--starlarkcompat, at 0, as the rest of typecheck/ is.
+- Why it stops: about 117 of the 136 are an Any read through the
+  checker's own state, or a `bool | None` from comparing one. main.ray
+  makes the state, outside infer.ray, so in infer.ray's defs st has a
+  structural type, and its entries (the proto schema "pb", "forms",
+  "nz_calls", "modules") are Any, as is all that is read from them. The
+  contexts (fc) are structural too, so a binding that _find returns is a
+  type variable, and a kind test of one narrows to a variable of its own
+  (_found_def returns `Y | None`).
+- Tried, and dropped: the state as a family of one kind ("state", read
+  through a kind-tested accessor), 140 to 154 (where st is still
+  structural, an Any st then fails against the typed entries); new_state
+  decoding the descriptor set itself, so "pb" has decode_pool's type,
+  318; the NonZero call records as a family, 140 to 149; the family
+  rule for a tested kind widened from parameters to any variable, 136
+  to 222; a parameter read for an entry that only one family's nodes
+  have taken as that family's node, 136 to 1,388 (plain dicts have such
+  entries too: stubs.ray's parser state).
+- What would get there: a way for a def's parameter to be known as the
+  checker's state or a context without a kind test in each def, or
+  declarations of their types, which the plan keeps out. Until then
+  infer.ray and main.ray stay out of DIALECT.
+- Gone with this: --lax_any (the experimental mode in which an Any isn't
+  None unless a None went into it; on gated modules it found fewer
+  mutants than the default checker, no key typos at all) and
+  typecheck_all's NOT_YET (empty since serve/ reached 0). The notes
+  above that mention --lax_any are as they were written.
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):
