@@ -189,6 +189,32 @@ function runCopies(program, base, events) {
   };
 }
 
+// The events that release rel's program takes: {ids: the fields that say
+// which member an event is for, inputs: Map, a variable's name -> {needs:
+// the fields it must have, reads: a Set of those that the program reads, or
+// null if that may be any}}; null if the program can't say ("\0inputs" in
+// compiler/ext/reactive.ray: one recorded before that was there).
+export function inputsOf(rel) {
+  const queue = [command("inputs")];
+  const ids = new Set();
+  const inputs = new Map();
+  const status = runModule(loadModule(releaseProgram(rel)), {
+    ...recordedInputs(rel),
+    progArgs: rel.args,
+    stderr: () => {},
+    host: hostLines((l) => {
+      const [kind, ...rest] = l.split(" ");
+      const names = (s) => (s ? s.split(",") : []);
+      if (kind === "ids") for (const f of rest) ids.add(f);
+      else if (kind === "input") inputs.set(rest[0], { needs: names(rest[1]), reads: rest[2] === "*" ? null : new Set(names(rest[2])) });
+    }),
+    writeFile: () => {},
+    beforeWrite: () => false,
+    readLine: (before) => (before === 0 ? queue.shift() ?? null : null),
+  });
+  return status === 0 && ids.size > 0 ? { ids, inputs } : null;
+}
+
 // Whether a line's event stood, by what its shard said: undefined if it was
 // none.
 function stood(said) {

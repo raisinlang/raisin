@@ -186,5 +186,44 @@ has "event 3 (ask : struct(id = 8, qty = 3)) repeats one that came before, and i
 has "Go_response to request 2, a failure at event 5" otherwise
 has "1 different, 1 extra, 1 missing" otherwise
 has "Check failed: 3 problems" otherwise
+
+# what the old release can't take, or ignores: said when the new one begins,
+# and what is ignored in the check
+cat > old.ray <<'P'
+def size(x):
+    return x.size
+
+an order:
+    id id: ask.id
+    qty: ask.qty
+    size: size(big ?? struct(size = 1))
+    who: big.who ?? 0
+    zone: (ask ?? big).zone ?? ""
+P
+sed -e 's/ask.qty$/ask.qty ?? 1\n    note: ask.note ?? ""/' old.ray > new.ray
+cat >> new.ray <<'P'
+    all: big.all ?? 0
+
+a gift:
+    id id: coupon.id
+    ask_id: ask.gift_id ?? 0
+limit : 5
+P
+rm -rf j j.*
+ask 1 2 | start old > /dev/null 2> out.txt
+hasnt "wouldn't take whole" "the first release"
+{ echo 'ask : struct(id = 2, qty = 3, note = "x", other = 1, zone = "a")'; echo 'ask : struct(id = 3, qty = 3, note = "y")'; ask 4 1; } | start new > /dev/null 2> out.txt
+grep '^  ' out.txt | sort > lost.txt
+diff - lost.txt <<'T' || bad "what a rollback would lose"
+  ask.gift_id: release 1 doesn't read it, so it would be ignored
+  ask.note: release 1 doesn't read it, so it would be ignored
+  ask.qty: release 1 needs it, so events without it would be set aside
+  coupon: release 1 takes no events of it, so they would be set aside
+  limit: release 1 takes no events of it, so they would be set aside
+T
+start new < /dev/null > /dev/null 2> out.txt
+hasnt "wouldn't take whole" "a restart"
+back =check > out.txt
+has "Fields that release 1 doesn't read, and ignores: ask.note (2 events)" "a field that is ignored"
 [ $fail = 0 ] && echo "rollback: ok"
 exit $fail
