@@ -4030,7 +4030,7 @@ def _family_node(st, fc, e, fid, items, ctx):
         kname = key["val"] if key["kind"] == "string" else ""  # (each is: infer_expr's dict literals)
         if kname == "kind":
             b = _find(fc["scope"], val["id"]) if val["kind"] == "name" else None  # (a parameter: _family_of)
-            if type(b) != "NoneType":
+            if type(b) != "NoneType" and b["kind"] == "var":
                 kt = b["type"]
             dict_field(st, sh, "kind", 0, ctx, con("str", [], ctx))
         else:
@@ -4772,7 +4772,8 @@ def infer_call(st, fc, e):
             if type(pt) != "NoneType":
                 return pt
         npos = len([a for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""])
-        if name == "get" and npos == len(e["args"]) and npos in (1, 2) and e["args"][0]["value"]["kind"] == "string":
+        key = _str_literal(e["args"][0]["value"]) if npos > 0 else None
+        if name == "get" and npos == len(e["args"]) and npos in (1, 2) and type(key) != "NoneType":
             # d.get("k"), d.get("k", default) of a dict used as a record: its
             # entry, or None (or the default)
             h = head(st, rt)
@@ -4783,8 +4784,7 @@ def infer_call(st, fc, e):
             if is_fam(h):
                 # x.get("k") of a node: its entry, whatever its kind
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
-                name = e["args"][0]["value"]["val"]
-                et = fam_any_entry(st, h, name, ctx, fc["scope"]["level"])
+                et = fam_any_entry(st, h, key, ctx, fc["scope"]["level"])
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
@@ -4793,7 +4793,7 @@ def infer_call(st, fc, e):
                 kt = infer_expr(st, fc, e["args"][0]["value"])
                 ctx = _ctx(fc, e["args"][0]["value"]["pos"], "argument 'key' of .get()")
                 flow_report(st, kt, h["args"][0], ctx)
-                et = dict_field(st, h, e["args"][0]["value"]["val"], fc["scope"]["level"], ctx)[0]
+                et = dict_field(st, h, key, fc["scope"]["level"], ctx)[0]
                 if npos == 1:
                     return mk_opt(et)
                 dt = infer_expr(st, fc, e["args"][1]["value"])
