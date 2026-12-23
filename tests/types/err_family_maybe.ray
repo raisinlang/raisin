@@ -14,10 +14,9 @@ def run():
     st["cur"] = expr(4)
     return current(st)
 
-# the errors: a typo of a node's entry is still one; and (not yet right)
-# each call is told the node may be None in the test of its kind, as the
-# None test of a value whose type isn't known yet doesn't carry to the
-# def's callers
+# the error: a typo of a node's entry is still one (the None test of d,
+# taken from an entry, says that entry may be None, so the calls aren't
+# told otherwise: typecheck/infer.ray, _entry_none_tested)
 def typo(st):
     d = st["cur"]
     if type(d) != "NoneType" and d["kind"] == "name":

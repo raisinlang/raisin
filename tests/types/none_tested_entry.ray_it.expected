@@ -1,0 +1,8 @@
+# Types inferred from none_tested_entry.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in none_tested_entry.ray_t instead.
+
+def first_name[T: GetItem[Literal["cur"], U | None], U: GetItem[Literal["name"], str]](st: T) -> str:
+    d: U | None
+def run() -> list[str]:
+    a: str
+    b: str

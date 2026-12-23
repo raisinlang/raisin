@@ -1,0 +1,17 @@
+# A variable taken from an entry, of a type not known yet, tested against
+# None: the entry may be None, as `d is None` would say, and where the test
+# says it isn't, it isn't (typecheck/infer.ray, _entry_none_tested). So a
+# caller may give an entry that is None, and one that isn't.
+
+def first_name(st):
+    d = st["cur"]
+    if type(d) == "NoneType":
+        return ""
+    return d["name"]
+
+def run():
+    a = first_name({"cur": None})
+    b = first_name({"cur": {"name": "x"}})
+    return [a, b]
+
+print(run())
