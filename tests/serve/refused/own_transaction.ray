@@ -1,0 +1,16 @@
+# tests/serve.sh: limits.ray, in a program that defines `transaction` itself.
+
+def small(q):
+    if q > 9:
+        fail("%d is too big" % q)
+    return q
+
+limit : 3
+checked : small(limit)
+
+an order:
+    qty: 1
+
+last on from(order): small(order.qty)
+
+transaction : 7

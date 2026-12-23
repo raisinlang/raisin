@@ -318,6 +318,14 @@ def start(config):
         # repeated (it was ignored)
         "once": program(src, path).once,
         "repeated": {},
+        # of the last lines sent, the Nones that made an update fail, in
+        # order (_refusal); and the relations of errors that the program
+        # reads (then a None that no error made isn't printed)
+        "refused": [],
+        "errors_read": {n: True for n in program(src, path).names if n.endswith("_error")},
+        # the text of fail() for each member of the relations of errors that
+        # grpc.ray answers from: name -> {repr(id): [text]}
+        "why": {},
         # the inputs whose events the program forgets once used: they have
         # their newest member only (`keep fill`: EXTENSIONS.md, "Which
         # events are kept")
@@ -372,7 +380,12 @@ def _exchange(server, lines):
     send(".echo %ssync %s" % (MARK, seq))
     changed = {}
     server["repeated"] = {}
+    server["refused"] = []
     log = []
+    # what the errors printed since the last change said: those of an update
+    # that fails come just before its members of the relations of errors
+    why = {"said": [], "other": False}
+    told = False  # (has such a member come since?)
     for _ in range(1 << 30):
         got = recv()
         if got is None:
@@ -386,8 +399,26 @@ def _exchange(server, lines):
             got = got[1:] if got.startswith("%") else got
             log.append(got)
             print(got)
+            if got.startswith("Error"):
+                if told:
+                    why = {"said": [], "other": False}
+                    told = False
+                if not got.startswith(FAILED):
+                    why["other"] = why["other"] or got.startswith("Error: ") or got.startswith("Error in ")
+                elif got[len(FAILED):] not in why["said"]:
+                    why["said"].append(got[len(FAILED):])
             continue
         name, sep, text = got[1:].partition(" ")
+        of = name[:-len("_error")] if name.endswith("_error") else ""
+        if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
+            x = parse_value(text[len("+ "):])
+            server["refused"].append(_refusal(of, x[0] if x else None, why))
+            told = True
+            if name in server["why"] and x:
+                server["why"][name][repr(_id(x[0]))] = why["said"]
+        else:
+            why = {"said": [], "other": False}
+            told = False
         if name not in server["reactives"]:
             continue  # (the copy's own: _serve_transaction, _serve_sync)
         op, sep, text = text.partition(" ")
@@ -420,6 +451,14 @@ def _exchange(server, lines):
         changed[name] = True
     server["changed"].update(changed)
     return changed, log
+
+def _refusal(of, e, why):
+    """A None that made an update fail: e, the new member of the relation of
+    errors of variable of. why: what the errors of the update that were
+    printed said, {said: the texts given to fail(), other: was there an
+    error of another kind}."""
+    field = (e.get("field") ?? "") if type(e) == "dict" else ""
+    return {"of": of, "field": field, "said": why["said"], "other": why["other"]}
 
 def _reactives(server):
     """server["reactives"], of its type (serve.ray_t): what start's analyze
@@ -973,8 +1012,14 @@ def _post(server, req, name, me = None):
 def _failures(server, changed, me):
     """What failed in the update just sent, in order: (variable, field), the
     field "" for the whole of it. As transaction says, or, in a program
-    that has its own, the relations of errors that changed."""
+    that has its own, the relations of errors that changed, and the lone
+    variables that failed."""
     out = []
+    if not server["reactives"][TRANSACTION].transaction:
+        for e in server["refused"]:
+            x = (e["of"] ?? "", e["field"] ?? "")
+            if x not in out:
+                out.append(x)
     for e in (_transaction(server, me) ?? {}).get("errors") ?? []:
         if type(e) == "dict" and (e.get("field") ?? "") != "write_file":  # (a None given to write_file: the log says it)
             x = (e.get("variable") ?? "", e.get("field") ?? "")
@@ -1149,7 +1194,7 @@ def _program_errors(log, failed):
     nones = []
     for l in log:
         why = ""
-        for start in ("Error in fail: fail: ", "Error: ", "Error in ", "<stdin>:"):
+        for start in (FAILED, "Error: ", "Error in ", "<stdin>:"):
             if l.startswith(start):
                 why = l[len(start):] if start != "<stdin>:" else l.partition(": ")[2] or l
                 break
@@ -1166,6 +1211,8 @@ def _program_errors(log, failed):
         if why != "" and why not in out:
             out.append(why)
     return out or nones or ["%s.%s would be None" % (v, f) for v, f in failed if f != ""] or [NOT_APPLIED]
+
+FAILED = "Error in fail: fail: "  # (how the text given to fail() is printed)
 
 NOT_APPLIED_AS = "update not applied: "
 
@@ -2038,13 +2085,13 @@ def _admin_post(server, req, me):
         if wrong is None:
             before = server["values"][name]
             changed, log = _exchange(server, ["%s : %s" % (name, _source(v))])
-            failed = [n for n in changed if server["reactives"][n].errors_of != ""]
+            failed = _failures(server, changed, me)
             if not failed and not [l for l in log if l.startswith("<stdin>:")]:
                 _record(server, {"time": req["time"], "user": me.get("name", "") if me is not None else "", "action": "changed", "name": name, "id": None,
                                  "label": name, "change": "Changed %s." % name if not same(before, server["values"][name]) else "No change.", "via": "admin"})
                 said = _said(server, changed)
                 return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
-            wrong = "; ".join(_program_errors(log, _failures(server, changed, me)))
+            wrong = "; ".join(_program_errors(log, failed))
         else:
             wrong = "%s %s" % (name, wrong)
         status, headers, body = _value_page(server, me, name, {}, req["time"], [], wrong)
