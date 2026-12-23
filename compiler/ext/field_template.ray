@@ -25,7 +25,8 @@
 # it writes.
 
 load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
-load("../resolve.ray", "free_names")
+load("../resolve.ray", "free_names", "plain_name")
+load("matching.ray", "expand_previous")
 
 def expand_field_templates(stmts, known = {}, listed = None):
     """Expand the field templates of the struct blocks in stmts (and in
@@ -36,6 +37,7 @@ def expand_field_templates(stmts, known = {}, listed = None):
     names) for each template without a list of fields that read such a
     name, the fields it was expanded to."""
     errors = []
+    expand_previous(stmts, errors)  # (previous(x).f reads field f of x)
     _expand_scope(stmts, {}, errors, known, listed)
     return errors
 
@@ -197,7 +199,7 @@ def _base_name(d):
     n = b.get("id") if type(b) == "dict" else None
     if type(n) != "string":
         fail("field templates: not a name's field: " + repr(d))
-    return n
+    return plain_name(n)
 
 def _is(a, want):
     """Is a, any value (a field of a node, None included), the string want?"""

@@ -1,0 +1,4 @@
+# error: k is not a reactive variable: previous(x) is the value of reactive variable x before the update
+n: 1
+k = 3
+x on n: previous(k)

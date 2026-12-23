@@ -1,0 +1,11 @@
+# previous(x): x's type, and None where there may have been none
+n: 1
+s on n: previous(late) + 1
+late: str(n)
+order:
+    id: 1
+    qty: 0
+a line on from(line, order):
+    id order_id: order.id
+    big: True if previous(order).qty > 3 else False
+bad: previous(n)

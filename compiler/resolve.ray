@@ -30,10 +30,26 @@ def module_name(name):
     """The name that MODULE_NAME + n stands for, n; None for any other."""
     return name[len(MODULE_NAME):] if name.startswith(MODULE_NAME) else None
 
+# `previous(x)`, reactive variable x's value before the update, is a name
+# of its own, which source code can't write either (ext/matching.ray's
+# expand_previous makes them): so nothing takes it for a read of x.
+PREVIOUS = "previous("
+
+def previous_name(name):
+    """The name that stands for `previous(name)`."""
+    return PREVIOUS + name + ")"
+
+def previous_of(name):
+    """x, of the name that stands for `previous(x)`; "" for any other."""
+    return name[len(PREVIOUS):-1] if name.startswith(PREVIOUS) else ""
+
 def plain_name(name):
-    """name as the source has it: without MODULE_NAME."""
+    """The variable that name reads, as the source has it: without
+    MODULE_NAME, and x for `previous(x)`."""
     n = module_name(name)
-    return name if type(n) == "NoneType" else n
+    if type(n) != "NoneType":
+        return n
+    return previous_of(name) or name
 
 def target_names(t, out):
     """Names bound by assignment target t, appended to out."""
@@ -159,11 +175,13 @@ def called_names(x, out):
 
 def dotted_names(x, out):
     """out[name] = True for every name that AST x reads a field of
-    (`name.field`)."""
+    (`name.field`, `previous(name).field`)."""
     t = type(x)
     if t == "dict":
         if _kind_is(x, "dot") and _kind_is(x["x"], "name"):
-            out[x["x"]["id"]] = True
+            n = x["x"]["id"]
+            if type(n) == "string":
+                out[plain_name(n)] = True
         for k, v in x.items():
             if not _is(k, "pos"):
                 dotted_names(v, out)
@@ -304,13 +322,14 @@ def _fields_expr(e, scopes, what, is_builtin, relation, errors):
     _mark_dot_bases(e, False)
 
 def read_fields(x, name, out, guarded = False):
-    """out[field] = True if every read of name.field in AST x is in the
+    """out[field] = True if every read of name.field (or of
+    previous(name).field) in AST x is in the
     left operand of a `??` (where a missing field just gives the default,
     with contagious None), False if one isn't. (For an implicit relation:
     the fields its members must have, and those they may lack.)"""
     t = type(x)
     if t == "dict":
-        if _kind_is(x, "dot") and _kind_is(x["x"], "name") and _is(x["x"]["id"], name):
+        if _kind_is(x, "dot") and _kind_is(x["x"], "name") and (_is(x["x"]["id"], name) or _is(x["x"]["id"], previous_name(name))):
             out[x["name"]] = out.get(x["name"], True) and guarded
         if _kind_is(x, "binop") and _is(x.get("op"), "??"):
             read_fields(x["x"], name, out, True)

@@ -1,0 +1,6 @@
+# error: previous can only be used in a reactive definition, or in a function that is one return of an expression
+n: 1
+def f(a):
+    b = previous(a)
+    return b
+x on n: f(n)

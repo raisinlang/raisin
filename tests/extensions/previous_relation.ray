@@ -1,0 +1,35 @@
+# previous(x) in a relation: in the block, the member of x that matches
+# the one being computed, as it was before the update (None if there was
+# none), and of the relation itself, that member before; in `on`, x's
+# value before; iterated over, x's members before. Never an event, nor a
+# dependency; x may be defined later. Input: previous_relation.in.
+# option:changes
+order:                                # an event: orders, by id
+    of: 0
+    qty: 0
+fill:
+    pos_id: 0
+    n: 0
+buy if order.of > 0: struct(pos_id = order.of, qty = order.qty)
+a pos on from(pos, buy) or matching(pos, fill):
+    id: (buy ?? pos).pos_id
+    pos_id: (buy ?? pos).pos_id
+    qty: buy.qty ?? qty
+    change: buy.qty - (previous(line).qty ?? 0) if buy is not None else 0
+    filled: filled + (fill.n if fill is not None else 0)
+    left: qty - filled
+    # (left, above, is the new one)
+    moved: left - (previous(pos).left if previous(pos) is not None else 0)
+    new: previous(pos) is None
+    known: len([l for l in previous(line)])
+    # buy came for this member, or didn't: its last one either way
+    last: previous(buy).qty ?? 0
+a line on from(line, buy):            # (defined after pos, which reads it)
+    id pos_id: buy.pos_id
+    qty: buy.qty
+
+# in `on`: made only while there were fewer than 2 before
+a kept on kept is None and order.of > 0 and len([k for k in previous(kept)]) < 2 and previous(limit) > 0:
+    of: order.of
+    held: previous(order).of
+limit: 3 - order.of

@@ -1,0 +1,16 @@
+# previous(x) has x's type; None too where x may have had no member (a
+# relation), or none that matches (in a relation's block).
+n: 1
+seen on n: previous(late)
+late: str(n)
+order:
+    id: 1
+    qty: 0
+a line on from(line, order):
+    id order_id: order.id
+    qty: order.qty
+    was: previous(order).qty ?? 0
+    more: qty - previous(line).qty if previous(line) is not None else 0
+count on n: len([l for l in previous(line)])
+last on n: previous(line).qty ?? None
+both on n, order: previous(n) + previous(order).qty

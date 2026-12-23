@@ -6,14 +6,13 @@
 #
 # In raisin a definition sees the values of this transaction: what is
 # above it in the program is already recomputed. A definition with
-# triggers can read a variable defined below it, and then gets its value
-# from before the update (a forward reference): the order of the
-# definitions chooses. Below, the click updates count; `seen` (above
-# count) sees the old count, as Sodium's snapshot does, and `after`
-# (below it) the new one.
+# triggers can read the value that a variable had before the update,
+# `previous(x)`, wherever x is defined. Below, the click updates count;
+# `seen` sees the old count, as Sodium's snapshot does, and `after`
+# the new one.
 click:
     clicked: True
-seen on click: count          # (count: below, before this click)
+seen on click: previous(count)
 count on click: (count if count else 0) + 1
 after on click: count
 shown1 : ("before the click:", seen ?? 0, "| after:", after ?? 0)
