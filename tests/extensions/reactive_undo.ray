@@ -1,0 +1,30 @@
+# option:changes
+# Updates that fail put a relation's members back as they were, in order,
+# after edits (which put a member last), deletions and additions: what
+# lists them, now (all) or before the update (earlier), finds them by a field
+# (tot) or takes the last one (latest) reads the same as if they never came.
+keep req
+def chk(n):
+    if n == 13:
+        fail("unlucky")
+    return n
+an order:
+    id id: req.id
+    id req_id: req.id
+    grp: req.grp
+    n: chk(req.n)
+    old: previous(order).n ?? -1
+    del: req.how == "del"
+a tot on from(tot, order):
+    id id: order.grp
+    id grp: order.grp
+    last: order.id
+    was: previous(order).n ?? -1
+    sum: chk(((tot.sum ?? 0) + order.n) % 40)
+a note on new(note, req):
+    id req_id: req.id
+    n: req.n
+latest : order.id
+all : repr([(o.id, o.n) for o in order])
+earlier on req : repr([(o.id, o.n) for o in previous(order)]) + repr([t.id for t in previous(tot)])
+sums : len(tot)
