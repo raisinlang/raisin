@@ -129,32 +129,18 @@ export function joinFile(history, gaps = new Map()) {
   return text;
 }
 
-// ---- which file: {repo: "owner/name", ref: branch, path}
+// ---- which file: a name, the page's URL's ?file=, for DIR/<name>.ray
 
-const REPO = /^[\w.-]+\/[\w.-]+$/;
+/** A new one, at random (50 bits). */
+export const newName = () => [...crypto.getRandomValues(new Uint8Array(10))].map((b) => "abcdefghijkmnpqrstuvwxyz23456789"[b % 32]).join("");
 
-/** The file that a page's URL names (?repo=&branch=&file=), or null. */
-export function fileOfUrl(url) {
-  const q = new URL(url).searchParams;
-  const f = { repo: q.get("repo") ?? "", ref: q.get("branch") ?? "", path: q.get("file") ?? "" };
-  return REPO.test(f.repo) && f.ref && goodPath(f.path) ? f : null;
+export function nameOfUrl(url) {
+  const name = new URL(url).searchParams.get("file") ?? "";
+  return /^[\w-]{1,80}$/.test(name) ? name : null;
 }
-export function urlOfFile(base, f) {
+export function urlOfName(base, name) {
   const u = new URL(base);
   u.hash = "";
-  u.search = f ? `?${new URLSearchParams({ repo: f.repo, branch: f.ref, file: f.path })}` : "";
+  u.search = name === null ? "" : `?file=${name}`;
   return u.href;
-}
-export const goodPath = (p) => p !== "" && !p.split("/").some((s) => s === "" || s === "." || s === "..");
-export const idOf = (f) => `${f.repo}:${f.ref}:${f.path}`;
-
-/**
- * What was typed for the repository: "owner/name", or a github.com URL of
- * it or of a file in it: {repo, rest} (rest: "branch/path", undivided, as a
- * branch's name may have slashes; "" without), or null.
- */
-export function parseRepo(text) {
-  text = text.trim().replace(/^(https?:\/\/)?(www\.)?github\.com\//, "").replace(/[?#].*$/, "").replace(/\/+$/, "");
-  const m = /^([\w.-]+)\/([\w.-]+?)(?:\.git)?(?:\/(?:blob|tree|edit|raw)\/(.+))?$/.exec(text);
-  return m ? { repo: `${m[1]}/${m[2]}`, rest: decodeURIComponent(m[3] ?? "") } : null;
 }

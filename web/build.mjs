@@ -30,7 +30,7 @@ const files = new Map();
 for (const f of ["index.html", "repl.js", "repl_worker.js", "snapshot_worker.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
 for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
-// (web/github/: files on GitHub; its README.md, relay/ and test/ stay here)
+// (web/github/: saving on GitHub; its README.md and test/ stay here)
 const GITHUB = ["api.js", "auth.js", "config.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js"];
 for (const f of GITHUB) files.set(`github/${f}`, readFileSync(join(ROOT, "web/github", f), "utf8"));
 

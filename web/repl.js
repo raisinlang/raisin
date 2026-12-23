@@ -20,8 +20,8 @@
 // by this browser: bin/raisinserve's serve/serve.ray and the program, run
 // by a service worker (web/serve_sw.js; NOTES.md, "Serving in a browser"),
 // with the site's data kept in the browser (IndexedDB).
-// With a file of a GitHub repository open (web/github/), the session is the
-// file's: it starts by running the file, and is saved there as it changes.
+// Signed in to GitHub (web/github/), the session is a file's, in a pull
+// request: it is saved there as it changes, and may start by running it.
 import { needsMore, nextIndent, pastedInput } from "./host/repl_core.mjs";
 import * as github from "./github/github.js";
 

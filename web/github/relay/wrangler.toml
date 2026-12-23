@@ -1,8 +1,0 @@
-name = "raisin-github-signin"
-main = "worker.js"
-compatibility_date = "2026-01-01"
-
-[vars]
-ALLOWED_ORIGINS = "https://raisinlang.github.io"
-CLIENT_ID = "" # as in ../config.js
-# and: npx wrangler secret put CLIENT_SECRET

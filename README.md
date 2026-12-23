@@ -13,7 +13,7 @@ The web repl has amenities:
 * local storage for persistence
 * tab completion and type checking
 * previous lines can be edited
-* files in GitHub repositories can be opened, edited and saved, directly or in a pull request
+* sessions can be saved as you go in a GitHub pull request, given a token
 * run the web server in the browser locally
 
 Still working on documentation written by humans for humans:
