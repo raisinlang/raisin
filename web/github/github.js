@@ -497,7 +497,14 @@ document.body.append(dialog);
 
 function openDialog() {
   const keep = el("input", { type: "checkbox" });
-  const secret = el("input", { type: "password", autocomplete: "off", placeholder: "github_pat_… or ghp_…", ariaLabel: "GitHub token", id: "github-token" });
+  // (not a password field, for which browsers offer the passwords they have
+  // saved, whatever autocomplete says: a text field whose characters
+  // github.css hides, where the browser can)
+  const hides = CSS.supports("-webkit-text-security", "disc");
+  const secret = el("input", { type: hides ? "text" : "password", autocomplete: "off", autocapitalize: "off", spellcheck: false,
+    placeholder: "github_pat_… or ghp_…", ariaLabel: "GitHub token", id: "github-token",
+    data: { "1pIgnore": "true", lpignore: "true", bwignore: "true" } }); // (and password managers' own)
+  secret.setAttribute("autocorrect", "off");
   const error = el("p", { className: "err", id: "github-error" });
   const classic = `${config.web}/settings/tokens/new?${new URLSearchParams({ scopes: "public_repo", description: "raisin REPL" })}`;
   const [owner, name] = config.repo.split("/");

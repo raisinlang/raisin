@@ -185,6 +185,12 @@ session cleared
 ("foo", "bar")
 ("foo", 3)
 session cleared
+[1, 2]
+None
+[None]
+None
+2
+session cleared
 drag = struct(at = 3, id = 1)
 drag = struct(at = 4, id = 1)
 [struct(at = 4, id = 1)]

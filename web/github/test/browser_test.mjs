@@ -86,6 +86,9 @@ async function testAnn() {
   await ann.click("#github-open");
   await shot(ann, "sign-in");
   await ann.fill("#github-token", "wrong");
+  // (no password field, so no saved passwords offered; still not shown)
+  assert.deepEqual(await ann.$eval("#github-token", (e) => [e.type, getComputedStyle(e).webkitTextSecurity]), ["text", "disc"]);
+  await shot(ann, "token");
   await ann.click("#github-dialog form button");
   await ann.waitForFunction(() => /doesn't know/.test(document.getElementById("github-error").textContent));
   await ann.click("[aria-label=Close]");

@@ -619,7 +619,7 @@ def _tid_stmt(name, deps, relation, posn):
     args = [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), names, _name("True" if relation else "False", posn)]
     return _assign(target, _prelude_call("_r_tid", args, posn), posn)
 
-def _global_checks(stmts, reactive):
+def _global_checks(stmts, reactive, repl):
     """[(name, its literal Nones)] for the globals that the main module
     assigns at top level (not in an if or a loop; not those whose
     assignment says `?? None`), which startup checks for an unhandled
@@ -627,14 +627,22 @@ def _global_checks(stmts, reactive):
     are those written in the top-level statements that assign or change
     it (`g = ...`, `g[k] = ...`, `g.append(...)`): a None that came from
     one of them is explicit; any other (from an error, or passed along:
-    `{}.get(k)`, a function's) isn't."""
+    `{}.get(k)`, a function's) isn't. In a REPL session (repl), `_`, the
+    last value, may hold any None but an error's (`xs.append(3)`), whatever
+    the inputs say: its literals are {"*": True}."""
     names = []
     allowed = {}
     lits = {}
     for s in stmts:
         for n in _global_touched(s, reactive, names, allowed):
             _literal_nones(s, lits.setdefault(n, {}))
-    return [(n, lits.get(n, {})) for n in names if not allowed.get(n, False)]
+    checks = []
+    for n in names:
+        if repl and n == "_":
+            checks.append((n, {"*": True}))
+        elif not allowed.get(n, False):
+            checks.append((n, lits.get(n, {})))
+    return checks
 
 def _global_touched(s, reactive, names, allowed):
     """For _global_checks: the globals that top-level statement s assigns
@@ -1242,7 +1250,7 @@ def transform(cg, mc):
             out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_redefine", args, s["colon"])})
     p = stmts[-1]["pos"]
     # its globals: a None from an error left in one makes startup fail
-    gs = _global_checks(stmts, reactive)
+    gs = _global_checks(stmts, reactive, mc["repl"])
     if gs:
         entries = []
         for g, lits in gs:
@@ -3043,7 +3051,8 @@ def _r_globals(state, gs):
     or change it)} for its globals (those assigned at top level, but those
     whose assignment says `?? None`). An unhandled None in one, at any
     depth, makes startup fail (_r_startup): one that isn't a literal None
-    written in those statements."""
+    written in those statements, or, for a REPL session's `_` ({"*":
+    True}), one from an error."""
     for g, vl in gs.items():
         x = _r_global_none(state, vl[0], vl[1], 0)
         if x != _unset:
@@ -3051,8 +3060,12 @@ def _r_globals(state, gs):
 
 def _r_global_none(state, v, lits, depth):
     """An unhandled None in v (at any depth), else _unset: lits, the
-    literal Nones that are explicit there ("line:col")."""
+    literal Nones that are explicit there ("line:col"; "*": every None but
+    an error's)."""
     if _n_none(v):
+        if "*" in lits:
+            origin = _n_origin(v)
+            return v if origin and origin[0] == "error" else _unset
         t = _n_trace(v)
         if t and t[-1][0] == "literal" and not [e for e in t if e[0] == "function"]:
             _, _, file, line, col = t[-1]

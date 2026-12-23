@@ -18,7 +18,8 @@ dialog.github :is(input:not([type="checkbox"], [type="radio"]), textarea) {
   font: 14px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--fg); background: var(--bg);
   border: 1px solid var(--line); border-radius: 6px; padding: 5px 8px; min-width: 0;
 }
-dialog.github input[type="password"] { flex: 1; }
+dialog.github #github-token { flex: 1; -webkit-text-security: disc; }
+dialog.github #github-token:placeholder-shown { -webkit-text-security: none; }
 dialog.github textarea { width: 100%; resize: vertical; tab-size: 4; white-space: pre; margin-top: 8px; }
 
 /* viewer.js: a file of the repository beside the terminal (below it, in a narrow window) */
