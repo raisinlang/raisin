@@ -231,6 +231,7 @@ def start(config):
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
+        "keys": {},  # relation -> the keys (_key) of its members in "values"
         "templates": config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
         "query_names": _query_names(config["templates"]),
@@ -302,12 +303,20 @@ def _exchange(server, lines):
         v = x[0] if x else text  # (not data: its repr)
         if op == "=":
             server["values"][name] = v
+            server["keys"][name] = {_key(_id(m)): True for m in v} if type(v) == "list" else {}
         else:
             # a member of a relation, by its id: changed (it moves to the
             # end, as in the program's list) or removed
             key = _id(v) if op == "+" else v
             old = server["values"][name] if type(server["values"][name]) == "list" else []
-            server["values"][name] = [m for m in old if not same(_id(m), key)] + ([v] if op == "+" else [])
+            keys = server["keys"].setdefault(name, {})
+            if _key(key) in keys:  # (else it is new: no need to look for it)
+                old = [m for m in old if not same(_id(m), key)]
+                keys.pop(_key(key))
+            if op == "+":
+                old = old + [v]
+                keys[_key(key)] = True
+            server["values"][name] = old
         changed[name] = True
     server["changed"].update(changed)
     return changed, log
@@ -320,6 +329,13 @@ def _reactives(server):
 def _id(m):
     """A member's id (a struct is a dict here), or None."""
     return m.get("id") if type(m) == "dict" else None
+
+def _key(id):
+    """What stands for a member's id in server["keys"] (an id may be None;
+    1.0 and 1 are the same key, as in the program)."""
+    if type(id) == "float" and abs(id) < 1e15 and id == int(id):
+        id = int(id)
+    return repr([id])
 
 def tick(server):
     """Called every few milliseconds (by host/serve/main.go): if the

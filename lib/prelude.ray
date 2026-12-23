@@ -371,6 +371,8 @@ def bytes(x):
 # set([...]), struct(name = value, ...) and range(...). What repr writes
 # as <...> (functions, methods) has no literal form: an error. Spaces
 # between tokens are allowed; the containers made are new (not frozen).
+# (A snapshot is one long text, so nothing here may cost its whole length
+# for each value: no `for _ in range(len(s))`, no search to its end.)
 
 _UR_DIGITS = "0123456789"
 _UR_HEX = "0123456789abcdefABCDEF"
@@ -395,9 +397,8 @@ def _ur_fail(p, msg):
 def _ur_space(p):
     s = p["s"]
     i = p["i"]
-    for _ in range(len(s)):
-        if i >= len(s) or s[i] not in " \t\n\r":
-            break
+    n = len(s)
+    while i < n and s[i] in " \t\n\r":
         i += 1
     p["i"] = i
 
@@ -414,15 +415,12 @@ def _ur_items(p, close, item):
     """item(p) for each item of a sequence ending with close, after commas
     (a trailing one allowed); returns whether there was a comma at all."""
     comma = False
-    for n in range(len(p["s"])):
+    while _ur_peek(p) != close:
+        item(p)
         if _ur_peek(p) == close:
             break
-        if n > 0:
-            _ur_expect(p, ",")
-            comma = True
-            if _ur_peek(p) == close:
-                break
-        item(p)
+        _ur_expect(p, ",")
+        comma = True
     _ur_expect(p, close)
     return comma
 
@@ -459,9 +457,7 @@ def _ur_value(p):
         return _ur_number(p)
     if c in _UR_NAME:
         j = i
-        for _ in range(len(s)):
-            if j >= len(s) or s[j] not in _UR_NAME:
-                break
+        while j < len(s) and s[j] in _UR_NAME:
             j += 1
         name = s[i:j]
         p["i"] = j
@@ -509,9 +505,7 @@ def _ur_field(p, fields):
     s = p["s"]
     i = p["i"]
     j = i
-    for _ in range(len(s)):
-        if j >= len(s) or s[j] not in _UR_NAME:
-            break
+    while j < len(s) and s[j] in _UR_NAME:
         j += 1
     if j == i or s[i] in _UR_DIGITS:
         _ur_fail(p, "want a field name (struct(name = value, ...))")
@@ -527,9 +521,7 @@ def _ur_number(p):
     s = p["s"]
     start = p["i"]
     i = start
-    for _ in range(len(s)):
-        if i >= len(s) or s[i] not in _UR_NUMBER:
-            break
+    while i < len(s) and s[i] in _UR_NUMBER:
         if (s[i] == "+" or s[i] == "-") and i > start and s[i - 1] not in "eE":
             break
         i += 1
@@ -561,13 +553,13 @@ def _ur_string(p):
     start = p["i"]
     i = start + 1
     parts = []
-    for _ in range(len(s)):
-        e = s.find("\\", i)
+    while True:
         end = s.find(q, i)
+        e = s.find("\\", i, end) if end >= 0 else -1
         if end < 0:
             p["i"] = start
             _ur_fail(p, "unterminated string")
-        if e < 0 or end < e:
+        if e < 0:
             parts.append(s[i:end])
             p["i"] = end + 1
             return "".join(parts)
@@ -609,7 +601,6 @@ def _ur_string(p):
         else:
             p["i"] = e
             _ur_fail(p, "invalid escape \\" + c)
-    _ur_fail(p, "unterminated string")
 
 # ---------------------------------------------------------------- string search
 

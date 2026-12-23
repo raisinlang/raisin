@@ -110,7 +110,7 @@ func main() {
 			secret = strings.TrimPrefix(a, "--secret=")
 		case strings.HasPrefix(a, "--journal="):
 			journal = strings.TrimPrefix(a, "--journal=")
-			run = append(run, a)
+			run = append(run, a, "--savestate") // (a restart needn't replay it all)
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
