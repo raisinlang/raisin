@@ -1,0 +1,40 @@
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:14:6: in <toplevel>
+Error: key 5 not in dict
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:15:6: in <toplevel>
+Error: key 5 not in dict
+  via + at tests/extensions/reactive_errors_all.ray:15:10
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:14:6: in <toplevel>
+Error: key 5 not in dict
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:15:6: in <toplevel>
+Error: key 5 not in dict
+  via + at tests/extensions/reactive_errors_all.ray:15:10
+<stdin>:4:5: n should be an int, not a string like "x"
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:19:10: in <toplevel>
+Error: key 7 not in dict
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:21:32: in <toplevel>
+Error: key 7 not in dict
+  via + at tests/extensions/reactive_errors_all.ray:21:29
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:19:10: in <toplevel>
+Error: key 9 not in dict
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:21:32: in <toplevel>
+Error: key 9 not in dict
+  via + at tests/extensions/reactive_errors_all.ray:21:29
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:26:13: in <toplevel>
+Error: key 3 not in dict
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:33:10: in <toplevel>
+Error: key 3 not in dict
+  via > at tests/extensions/reactive_errors_all.ray:33:21
+Traceback (most recent call last):
+  tests/extensions/reactive_errors_all.ray:39:12: in <toplevel>
+Error: key 70 not in dict
+<stdin>:11: update not applied: piece.size would be None (after a change of scale): error key 70 not in dict at tests/extensions/reactive_errors_all.ray:39:12

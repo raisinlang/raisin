@@ -16,3 +16,9 @@ an order:
     fruit: buy.fruit
     qty: buy.qty
     left: left(buy.fruit, buy.qty)
+
+# (of a fruit that isn't sold, both order and price fail, and each is said)
+COST = {"pear": 2, "plum": 3}
+a price:
+    id buy_id: buy.id
+    total: COST.get(buy.fruit) * buy.qty

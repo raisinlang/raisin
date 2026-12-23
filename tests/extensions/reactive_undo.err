@@ -1,4 +1,5 @@
 <stdin>:8: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
+<stdin>:11: update not applied: no member of note takes req (req_id 6): `on` isn't True for the one it belongs to, with id 6
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -7,6 +8,7 @@ Error in fail: fail: unlucky
 <stdin>:13: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
 <stdin>:14: update not applied: no member of note takes req (req_id 10): `on` isn't True for the one it belongs to, with id 9
 <stdin>:17: update not applied: no member of note takes req (req_id 16): `on` isn't True for the one it belongs to, with id 11
+<stdin>:18: update not applied: no member of note takes req (req_id 1): `on` isn't True for the one it belongs to, with id 5
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -22,6 +24,7 @@ Error in fail: fail: unlucky
 <stdin>:36: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
 <stdin>:37: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
 <stdin>:38: update not applied: no member of note takes req (req_id 16): `on` isn't True for the one it belongs to, with id 11
+<stdin>:39: update not applied: no member of note takes req (req_id 10): `on` isn't True for the one it belongs to, with id 9
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -42,6 +45,7 @@ Error in fail: fail: unlucky
 <stdin>:57: update not applied: no member of note takes req (req_id 8): `on` isn't True for the one it belongs to, with id 24
 <stdin>:58: update not applied: no member of note takes req (req_id 4): `on` isn't True for the one it belongs to, with id 3
 <stdin>:59: update not applied: no member of note takes req (req_id 7): `on` isn't True for the one it belongs to, with id 20
+<stdin>:60: update not applied: no member of note takes req (req_id 15): `on` isn't True for the one it belongs to, with id 2
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk

@@ -1,0 +1,93 @@
+computed 21
+computed 2
+%req = []
+%req_error = []
+%put = []
+%put_error = []
+%scale = []
+%scale_error = []
+%transaction = None
+%transaction_error = []
+%n_error = []
+%n = 1
+%a_error = []
+%a = 10
+%b_error = []
+%b = 11
+%sum_error = []
+%sum = 21
+%more_error = []
+%more = 31
+%m_error = []
+%m = 1
+%other_error = []
+%other = 10
+%half_error = []
+%half = 2
+%was_error = []
+%was = None
+%order = []
+%order_error = []
+%bill = []
+%bill_error = []
+%check = []
+%check_error = []
+%piece = []
+%piece_error = []
+%errors_error = []
+%errors = []
+%a_error + struct(a_id = None, field = "", id = 1, trigger = "n", value = None)
+%b_error + struct(b_id = None, field = "", id = 1, trigger = "n", value = None)
+%transaction = struct(errors = [struct(field = "", trigger = "n", value = None, variable = "a", variable_id = None), struct(field = "", trigger = "n", value = None, variable = "b", variable_id = None)], event = 5, event_name = "n")
+%errors = [("a", ""), ("b", "")]
+computed 41
+%n = 2
+%a = 20
+%b = 21
+%sum = 41
+%more = 61
+%transaction = struct(errors = [], event = 2, event_name = "n")
+%errors = []
+computed 4
+%a_error + struct(a_id = None, field = "", id = 2, trigger = "n", value = None)
+%b_error + struct(b_id = None, field = "", id = 2, trigger = "n", value = None)
+%transaction = struct(errors = [struct(field = "", trigger = "n", value = None, variable = "a", variable_id = None), struct(field = "", trigger = "n", value = None, variable = "b", variable_id = None)], event = 2, event_name = "m")
+%errors = [("a", ""), ("b", "")]
+computed 14
+%n_error + struct(field = "", id = 1, n_id = None, trigger = "n", value = None)
+%other_error + struct(field = "", id = 1, other_id = None, trigger = "m", value = None)
+%was_error + struct(field = "", id = 1, trigger = "m", value = None, was_id = None)
+%transaction = struct(errors = [struct(field = "", trigger = "n", value = None, variable = "n", variable_id = None), struct(field = "", trigger = "m", value = None, variable = "other", variable_id = None), struct(field = "", trigger = "m", value = None, variable = "was", variable_id = None)], event = 7, event_name = "m")
+%errors = [("n", ""), ("other", ""), ("was", "")]
+computed 18
+%other_error + struct(field = "", id = 2, other_id = None, trigger = "m", value = None)
+%was_error + struct(field = "", id = 2, trigger = "m", value = None, was_id = None)
+%transaction = struct(errors = [struct(field = "", trigger = "m", value = None, variable = "other", variable_id = None), struct(field = "", trigger = "m", value = None, variable = "was", variable_id = None)], event = 9, event_name = "m")
+%errors = [("other", ""), ("was", "")]
+computed 4
+%m = 2
+%other = 20
+%half = 4
+%was = 40
+%transaction = struct(errors = [], event = 2, event_name = "m")
+%errors = []
+%order_error + struct(field = "price", id = 1, order_id = 1, trigger = "req", value = None)
+%check_error + struct(check_id = 1, field = "ok", id = 1, trigger = "req", value = None)
+%transaction = struct(errors = [struct(field = "price", trigger = "req", value = None, variable = "order", variable_id = 1), struct(field = "ok", trigger = "req", value = None, variable = "check", variable_id = 1)], event = struct(id = 1, kind = 3), event_name = "req")
+%errors = [("order", "price"), ("check", "ok")]
+%req + struct(id = 1, kind = 2)
+%order + struct(id = 1, note = "none", price = 20)
+%bill + struct(due = 40, id = 1, order_id = 1)
+%check + struct(id = 1, ok = True, req_id = 1)
+%transaction = struct(errors = [], event = struct(id = 1, kind = 2), event_name = "req")
+%errors = []
+%put + struct(grp = 1, id = 1)
+%piece + struct(grp = 1, id = 1, put_id = 1, size = 10)
+%transaction = struct(errors = [], event = struct(grp = 1, id = 1), event_name = "put")
+%put + struct(grp = 1, id = 2)
+%piece + struct(grp = 1, id = 2, put_id = 2, size = 10)
+%transaction = struct(errors = [], event = struct(grp = 1, id = 2), event_name = "put")
+%piece_error + struct(field = "size", id = 1, piece_id = 1, trigger = "scale", value = None)
+%piece_error + struct(field = "size", id = 2, piece_id = 2, trigger = "scale", value = None)
+%transaction = struct(errors = [struct(field = "size", trigger = "scale", value = None, variable = "piece", variable_id = 1), struct(field = "size", trigger = "scale", value = None, variable = "piece", variable_id = 2)], event = struct(by = 7, grp = 1, id = 1), event_name = "scale")
+%errors = [("piece", "size"), ("piece", "size")]

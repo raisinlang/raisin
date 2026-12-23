@@ -205,8 +205,9 @@ def request(server, m, fields):
                 if type(v) == "dict" and same(v.get(g["keys"][m]), rid):
                     g["ready"].append(_ready(m, rid, v))
                     return rid
-        why = errors[-1] if errors else "the program didn't take the request"
+        why = "; ".join(errors) if errors else "the program didn't take the request"
         code = "ALREADY_EXISTS" if came is not None or came_other(errors) else "INVALID_ARGUMENT"
+        nones = []
         for x in sorted(changed):
             # (an update that fails gives a member to the relation of
             # errors of the variable that would have been None)
@@ -214,9 +215,11 @@ def request(server, m, fields):
             last = e[-1] if e else None
             if type(last) == "dict" and not errors:
                 f = last.get("field")
-                why = "%s would be None" % (x[:-len("_error")] + ("." + f if f ?? "" else ""))
-                if x == m + "_response_error":
-                    code = "INTERNAL"  # (the answer, not the request)
+                nones.append("%s would be None" % (x[:-len("_error")] + ("." + f if f ?? "" else "")))
+        if [x for x in changed if x.endswith("_error")] == [m + "_response_error"] and nones:
+            code = "INTERNAL"  # (the answer, not the request: nothing else failed)
+        if nones:
+            why = "; ".join(nones)
         return (code, why)
     members = _members(server["values"][rel])
     last = members[-1] if members else None
