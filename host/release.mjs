@@ -39,7 +39,9 @@
 //   number, date   (when it was first run)
 //   id             tells releases apart: a hash of the program, its
 //                  arguments and the files of --release_with
-//   program, args  run.mjs's programKey, and the arguments
+//   program, args  recording.mjs's programKey, and the arguments
+//   shards         how it was partitioned (--shards: router.mjs's shardsOf()),
+//                  if it was; a run partitioned otherwise is a new release
 //   files, reads   [[path, sha256 or null if it couldn't be read]]: those
 //                  of --release_with, and those the top level read, as of
 //                  the release's last start (another content of the latter
@@ -194,6 +196,17 @@ export function beginRelease(path, before, rec, bytes, contents, more = {}) {
     if (/^[0-9]+$/.test(d) && Number(d) < number - 1) rmSync(join(rootOf(path), d), { recursive: true, force: true });
   }
   return { number, ...rec, dir };
+}
+
+// Is the journal at path the one that release rel began in: does it still
+// have the bytes before the release's start? (through: the last segment in
+// its snapshot.) (At its very start there are
+// none: then it is another if there is no journal at all.)
+export function sameJournal(path, { start: { segment, offset, check } }, through) {
+  const last = Math.max(through, ...segments(path));
+  if (last < segment) return false;
+  if (last > segment) return checkAt(`${path}.${segment + 1}`, offset) === check;
+  return checkAt(path, offset) === check;
 }
 
 // The current release was started again, and its top level read other

@@ -2247,7 +2247,7 @@ def _reactive_input(values, nodes, state, before):
                 # (and what is left, if only the time, is no event)
                 quiet = quiet or not [n for n, _ in assigns if n != "time"]
                 if not assigns:
-                    if state.get("report", False):
+                    if state.get("report", False) and not state.get("results", False):
                         _hprint("applied 1")
                     continue
         # (_n_tag, _n_none, _n_skip: ext/none.ray; a None assigned here
@@ -2263,10 +2263,10 @@ def _reactive_input(values, nodes, state, before):
         ])
         state["quiet_event"] = False
         state["telling"] = False
-        if state.get("report", False):
-            _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
-        elif state.get("results", False):
+        if state.get("results", False):
             _hprint("applied " + ("0" if not state["applied"] else "1" if done else "part"))
+        elif state.get("report", False):
+            _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
 
 # ---- snapshots
 #
@@ -2289,7 +2289,8 @@ def _reactive_input(values, nodes, state, before):
 #                         value: it prints a NUL byte, "transaction ", and
 #                         repr of the value instead, one line (_r_event);
 #                         and after a line's event, a NUL byte, "applied ",
-#                         and 1 if it stood, else 0
+#                         and 1 if it stood, else 0 (after "results", as
+#                         that says it)
 #   "\x00alarms <t>"     fire the alarms due by time t (as a line giving
 #                         time that value would, first: _r_alarms)
 #   "\x00results"        from now on, say what became of each line's event:

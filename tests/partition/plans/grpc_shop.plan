@@ -1,4 +1,6 @@
 partition 1 Place_request Quote_call
 root Place_request id
+key Quote_call id
 partition 2 Place_response Quote_reply
+key Place_response id
 root Quote_reply Quote_call_id

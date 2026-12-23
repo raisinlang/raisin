@@ -1,0 +1,176 @@
+// recording.mjs — the releases that a run of a program adds to its
+// journal's record (host/run.mjs's --releases: "Releases" there;
+// release.mjs says how the record is laid out), whether it runs as one
+// (journaled() in run.mjs) or partitioned (shards.mjs).
+import { createHash } from "node:crypto";
+import { readFileSync, unlinkSync } from "node:fs";
+import { replaceFile, syncDir } from "./files.mjs";
+import { segments, snapshotThrough } from "./journal.mjs";
+import {
+  addReplaced, beginRelease, checkAt, contentsNow, currentRelease, endStatePath, forgetReleases, notRunning, nowRunning,
+  readFiles, readReplaced, releaseId, runningNow, sameJournal, updateRelease,
+} from "./release.mjs";
+import { withoutHeader } from "./wasmcache.mjs";
+
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+export const programKey = (bytes, progArgs) =>
+  sha256(Buffer.concat([Buffer.from(sha256(withoutHeader(bytes))), Buffer.from(JSON.stringify(progArgs))]));
+
+// What the program's top level reads: files (path -> contents, or null for
+// one that can't be read) and the clock's times, and runModule's options
+// that note them, until done().
+export function capturing() {
+  const reads = new Map();
+  const clock = [];
+  let on = true;
+  return {
+    reads,
+    clock,
+    done: () => (on = false),
+    opts: {
+      readFile: (f) => {
+        let data = null;
+        try {
+          return (data = readFileSync(f));
+        } finally {
+          if (on) reads.set(f, data);
+        }
+      },
+      clock: (t) => {
+        if (on) clock.push(t);
+      },
+    },
+  };
+}
+
+// The journal at path's releases, for a run of a program on it: {bytes,
+// progArgs, shards: how it is partitioned (router.mjs's shardsOf()) or
+// null, stderr, resume: the recorded release that is run, or null, releases:
+// {files: those of --release_with, publishes, site, and, by the time of
+// begin(), reads and clock: what the top level read}, endState(release,
+// segment, size): the state a release has at the end of the journal}.
+export class Recording {
+  constructor(path, run) {
+    this.path = path;
+    this.run = run;
+    this.release = null; // the current one
+  }
+
+  // The journal is about to be read; through: the last segment in its
+  // snapshot.
+  open(through) {
+    const { path, run } = this;
+    const other = runningNow(path);
+    if (other?.what === "rollback") throw new Error(`journal ${path}: it is being rolled back (process ${other.pid})`);
+    this.release = currentRelease(path);
+    if (this.release && !sameJournal(path, this.release, through)) {
+      run.stderr(`run.mjs: ${path} isn't the journal that ${path}.releases was made for: its releases are forgotten\n`);
+      forgetReleases(path);
+      this.release = null;
+    }
+    if (this.release) nowRunning(path, "run");
+  }
+
+  // The program that is run, as a release
+  given() {
+    const { bytes, progArgs, releases } = this.run;
+    const program = programKey(bytes, progArgs);
+    const { files, contents } = readFiles(releases.files);
+    return { program, files, contents, id: releaseId(program, files) };
+  }
+
+  // Is the one with this id the current one?
+  isCurrent(id) {
+    const { release, run } = this;
+    return !!release && release.id === id && JSON.stringify(release.shards ?? null) === JSON.stringify(run.shards ?? null);
+  }
+
+  // Does the program go on from a state of its own, if from any?
+  continues() {
+    return !!this.run.resume || this.isCurrent(this.given().id);
+  }
+
+  // The journal, which is size bytes into the file after segment `segment`,
+  // is replayed: if this program isn't the release it was run with last,
+  // a new release begins here.
+  begin(segment, size) {
+    if (!this.run.resume) this.record(segment, size);
+    nowRunning(this.path, "run");
+  }
+
+  record(segment, size) {
+    const { path, run } = this;
+    const { program, files, contents, id } = this.given();
+    const { clock, publishes, site } = run.releases;
+    const reads = [...run.releases.reads].map(([f, data]) => {
+      if (data === null) return [f, null];
+      const k = sha256(data);
+      contents.set(k, data);
+      return [f, k];
+    });
+    const now = { reads, clock, cwd: process.cwd(), publishes, site };
+    if (this.isCurrent(id)) {
+      if (Object.entries(now).some(([k, v]) => JSON.stringify(this.release[k] ?? null) !== JSON.stringify(v))) {
+        this.release = updateRelease(this.release, now, contents);
+      }
+      return;
+    }
+    if (this.release) {
+      try {
+        replaceFile(endStatePath(this.release), run.endState(this.release, segment, size));
+      } catch (e) {
+        throw new Error(`journal ${path}: this program is another release, which couldn't be rolled back: the state of the one before it can't be saved: ${e.message} (to run it all the same, remove ${path}.releases)`);
+      }
+    }
+    const through = snapshotThrough(path);
+    this.release = beginRelease(path, this.release, {
+      date: new Date().toISOString(), id, program, args: run.progArgs, ...(run.shards && { shards: run.shards }), files, ...now,
+      start: { segment, offset: size, check: checkAt(path, size) }, through,
+    }, run.bytes, contents);
+    for (const n of segments(path)) if (n <= through) unlinkSync(`${path}.${n}`); // (the release before it needed them)
+    syncDir(path);
+  }
+
+  close() {
+    notRunning(this.path);
+  }
+}
+
+// What the files that a run writes held before its release first wrote
+// them, noted before they are written (before()).
+export class Replacing {
+  constructor() {
+    this.held = new Map(); // until the release is recorded: path -> contents, or null
+    this.noted = null; // then: the paths that are
+    this.release = null;
+  }
+
+  // The release is recorded: release.
+  begin(release) {
+    const known = readReplaced(release);
+    addReplaced(release, [...this.held].filter(([p]) => !known.has(p)));
+    this.noted = new Set([...known.keys(), ...this.held.keys()]);
+    this.held.clear();
+    this.release = release;
+  }
+
+  before(paths) {
+    const { noted, held, release } = this;
+    const now = [];
+    for (const p of paths) {
+      if (noted ? noted.has(p) : held.has(p)) continue;
+      const data = contentsNow(p);
+      if (data === undefined) continue; // (no plain file)
+      if (noted) {
+        noted.add(p);
+        now.push([p, data]);
+      } else held.set(p, data);
+    }
+    if (!noted) return;
+    try {
+      addReplaced(release, now);
+    } catch (e) {
+      throw new Error(`${release.dir}/replaced: ${e.message} (the files were not written)`);
+    }
+  }
+}

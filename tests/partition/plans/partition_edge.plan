@@ -1,4 +1,5 @@
 partition 1 ticket ticket_request
+key ticket id
 root ticket_request id
 excluded item tag reads item
 excluded item_request item reads item_request

@@ -9,6 +9,8 @@
 #   partition <n> <relation>...     relations that share a key space
 #   root <relation> <field>         an input relation of it, and the field
 #                                   of a line's struct that is the key
+#   key <relation> <field>          a relation made from another, and the
+#                                   field that holds the root's key
 #   once <relation>                 a root each of whose events must have a
 #                                   key (`once fill.id`): run.mjs gives none
 #   excluded <relation> <reason>    a relation that can't be partitioned
@@ -393,6 +395,8 @@ def plan(src, path):
                 out.append("root %s %s" % (n, route[n]))
                 if n in once:
                     out.append("once " + n)
+            else:
+                out.append("key %s %s" % (n, src_of[n][2]))
     for n in sorted(excluded):
         if n in known:
             out.append("excluded %s %s" % (n, excluded[n]))

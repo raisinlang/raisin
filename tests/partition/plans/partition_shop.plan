@@ -1,4 +1,6 @@
 partition 1 fill shipment
 root fill order_id
+key shipment order_id
 partition 2 order order_request
+key order id
 root order_request id
