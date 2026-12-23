@@ -1030,6 +1030,11 @@ Startup is a transaction, and so is each update. Within a transaction:
    `x_error`, a line on stderr says why the update was not applied. A
    failed startup is always reported, and ends the program with exit
    status 1.
+
+   A variable that gets an unhandled None doesn't stop the update from
+   being computed: the others are, for their errors, but for those that
+   read a variable that failed, directly or through others. Each
+   variable that failed gets its members of `x_error`, all in one update.
 5. The files written during a transaction are written once it has
    succeeded, all of them or, if one can't be, none. An update stands
    even so: the failure is reported on stderr, and a source named
@@ -1081,10 +1086,10 @@ stood or failed, the runtime assigns it, in an update of its own:
   assignment is the event.
 - `event_name` is the variable that was given that value.
 - `errors` lists the unhandled Nones that made the event's update fail, in
-  order. It is `[]` if the event succeeded. An update stops at the first
-  variable that would hold one, so they are that variable's (one for each
-  field, of each member) and those given to `write_file` until then. Each
-  is a struct:
+  order: one for each field, of each member, of every variable that
+  failed, and those given to `write_file`. It is `[]` if the event
+  succeeded. What reads a variable that failed isn't computed, and has
+  none. Each is a struct:
 
       struct(variable = "order", variable_id = 7, trigger = "request", field = "price", value = None)
 

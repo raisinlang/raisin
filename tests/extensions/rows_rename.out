@@ -24,3 +24,5 @@
 %single + struct(clordid = "Z", id = 2, qty = 9)
 %order + struct(clordid = "Z", filled = 0, id = 2, qty = 9)
 %order_error + struct(field = "on", id = 3, order_id = None, trigger = "report", value = None)
+%order_error + struct(field = "on", id = 4, order_id = None, trigger = "replace", value = None)
+%order_error + struct(field = "on", id = 5, order_id = None, trigger = "report", value = None)

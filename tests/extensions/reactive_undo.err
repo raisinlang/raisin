@@ -18,6 +18,7 @@ Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:11: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:26:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -34,6 +35,7 @@ Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:18: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:26:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -82,6 +84,7 @@ Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:39: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:26:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -126,6 +129,7 @@ Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:23:13: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:54: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:26:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
@@ -138,3 +142,4 @@ Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:60: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13

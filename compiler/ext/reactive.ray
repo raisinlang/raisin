@@ -1195,7 +1195,7 @@ def transform(cg, mc):
                 unset[name] = True
             if redefined.get(name, False):
                 # its kind, field shapes and condition are this definition's
-                # (_r_apply, _r_reject)
+                # (_reactive_update, _r_reject)
                 block = _flag(s["value"], "block")
                 args = [_name(STATE, posn), _str(name, posn), _shape(s["value"], posn) if relation else _none(posn),
                         _name("True" if type(cond) != "NoneType" else "False", posn),
@@ -2883,7 +2883,7 @@ def _r_transact(values, nodes, state, assigns, depth):
             else:
                 _r_report(nodes, state, aborted)
         _report_error(None)
-        if aborted and depth == 0 and ok:
+        if aborted and depth == 0:
             state["txn_errors"] += [_r_txn_error(name, mid, trigger, f, x) for name, mid, trigger, f, x in aborted]
             _r_transact(values, nodes, state, [
                 (name + "_error", struct(**{name + "_id": mid, "trigger": trigger, "field": f, "value": x}))
@@ -3188,12 +3188,15 @@ def _reactive_update(values, nodes, state, assigns):
     one with the same id (_r_upsert); it always counts as changed: an
     update removes a member and adds one. With contagious None, a value
     that is None, or has a None field, where its definition doesn't allow
-    it (_r_bad, _r_reject) stops the update: _r_transact undoes it. A node
-    that reads a variable not
+    it (_r_bad, _r_reject) fails the update: _r_transact undoes it. The
+    rest is computed all the same, for its errors, but for what reads a
+    variable that failed, or one left out for that: whether it would fail
+    too isn't known. A node that reads a variable not
     set yet (without contagious None: a relation with no member, or a lone
     variable computed from one) is skipped."""
     rels = state["relations"]
     changed = {}
+    failed = {}  # what failed, or wasn't computed as it reads what did
     state["changed"] = changed  # for _r_tid
     state["touched"] = {}       # relations' members added or changed (_r_rel)
     state["removed"] = {}
@@ -3213,45 +3216,56 @@ def _reactive_update(values, nodes, state, assigns):
         if due:
             state["event"] = (name, v)
         state["trigger"] = name
+        failed[name] = True  # (till it is known to be fit)
         if _r_input_bad(values, state, name, v):
-            return
+            continue
         if refused:
             _r_failed(state, name, _r_k(name, v) if keyed else None, state["once"][name], refused)
-            return
+            continue
         if name in rels:
             if _r_reject(values, state, name, [v]):
-                return
+                continue
             _r_upsert(values, state, name, v)
             if _r_unique(values, state, name, [_r_k(name, v)]):
-                return
+                continue
             _r_touch(state, name, [_r_k(name, v)], [])
         else:
             if _r_bad(values, state, name, v):
-                return
+                continue
             values[name] = v
+        failed.pop(name)
         changed[name] = True
     sent = state.get("sent")  # ("\x00sent")
     for name, f, deps, required in nodes[:]:  # a copy: an error would leave nodes marked as iterated
         hit = False
         for d in state["asks"].get(name) or state["on"].get(name, deps):  # (`x on expr: ...`: only what expr reads)
-            if changed.get(d, False):
+            if changed.get(d, False) or d in failed:
                 hit = True
                 break
         if not hit:
             continue
+        if failed and [d for d in deps if d in failed]:
+            failed[name] = True
+            continue
         # (_n_try: an error in f gives a None that carries it)
         state["computing"] = name  # for _r_write_file
         state["trigger"] = [d for d in deps if changed.get(d, False)][0]  # for _r_reject
+        aborts = len(state["abort"])
         v = _n_try(f)
         if name in rels:
-            _r_apply(values, state, name, v, changed)
-            if state["abort"]:
-                return
+            if v == None:  # (state["abort"] says why, unless it is an error in the runtime itself, such as a key that can't be one)
+                failed[name] = True
+                if len(state["abort"]) == aborts:
+                    state["abort"].append((name, None, state["trigger"], "", v))
+                continue
+            if v:  # _r_rel changed it
+                changed[name] = True
             if sent and sent.get(name):
                 _r_put_sent(values, state, name, changed)
             continue
         if _r_bad(values, state, name, v):
-            return
+            failed[name] = True
+            continue
         if v != values[name] or _n_changed(values[name], v):
             changed[name] = True
         elif name in state["on"] and not state["kept"]:
@@ -4587,6 +4601,7 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                 taken[ti] = True
             new.append((env, hit))
     filtered = []
+    lost = False
     for t, vs in came.items():
         for i, v in enumerate(vs):
             if (t, i) not in taken:
@@ -4595,10 +4610,12 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                 if t in stored and _r_rows_ours(state, name, None if k == None else have[k], {t: True}, {t: True}):
                     filtered.append((k, t, v))
                     continue
+                lost = True
                 _r_failed(state, name, k, "on", "no member of " + name + " takes " + _r_says(state, name, t, v) + ": " +
                           ("there is none that it belongs to, and `on` makes none" if k == None else
                            "`on` isn't True for the one it belongs to, with id " + repr(k)))
-                return None
+    if lost:
+        return None
     state["trigger"] = trigger
     done = _r_rel_do(values, state, name, [t for t in events if t not in loose], work, new, fields, _r_rows_named(state, name, stored, loose))
     if done == None:
@@ -4642,6 +4659,7 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
     last one. Two members with the same value of an id field fail the
     update. Returns as _r_rel does."""
     ix = _r_ix(values, state, name)
+    bad = False  # (the others are computed all the same, for their errors)
     made = []  # (the member's key as it was or None, the member as it was or None, the member, whether it is kept)
     for k, (came, hit) in work.items():
         prev = ix["have"][k]
@@ -4649,7 +4667,8 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
         r = _r_rel_member(values, state, name, fields, k, prev, came, hit, events)
         state["last"] = {}
         if r == None:
-            return None
+            bad = True
+            continue
         made.append((k, prev, r[0], r[1]))
     top = _r_top(ix) if new else 0
     for came, hit in new:
@@ -4668,8 +4687,11 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
         r = _r_rel_member(values, state, name, fields, mid, None, came, hit, events)
         state["last"] = {}
         if r == None:
-            return None
+            bad = True
+            continue
         made.append((None, None, r[0], r[1]))
+    if bad:
+        return None
     state["did"] = [(k, m, keep) for k, _, m, keep in made]
     if not made:
         return False
@@ -5199,6 +5221,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
             if not stays and not owners and not [k for k in ask if k in before]:
                 homeless.append((place, t, rk, v))
     done = []
+    bad = False  # (every member that fails is reported)
     lost = {}   # rows that a member has no more
     top = _r_top(ix) if homeless else 0
     work = list(todo.items())
@@ -5244,12 +5267,15 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
         steps = sorted(steps, key = lambda s: s[0])
         r = _r_rows_run(values, state, name, on, fields, mid, old, steps, fixed, was, loose)
         if r == None:
-            return None
+            bad = True
+            continue
         cur, steps2, mid, gone = r
         cor = len([1 for s in steps for t, rk in s[1].items() if (t, rk) in corrected]) > 0
         for x in gone:
             lost[x] = lost.get(x, False) or cor
         done.append((k, old, cur, steps2, mid))
+    if bad:
+        return None
     # rows that nobody has now
     has = {}
     for k, old, cur, steps, mid in done:
@@ -5257,8 +5283,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
             for x in s[1].items():
                 has[x] = True
     redo = {d[0]: True for d in done if d[0] != None}
-    left = {}
-    for x in list(lost) + list(corrected):
+    for x in list(lost) + [x for x in corrected if x not in lost]:
         t, rk = x
         if x in has or [k for k in of.get(t, {}).get(rk, {}) if k not in redo and k != None]:
             continue
@@ -5269,7 +5294,9 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                 _r_failed(state, name, None, "on", "no member of " + name + " takes " + _r_says(state, name, t, v) + ": `on` isn't True for any")
             else:
                 _r_failed(state, name, None, "on", _r_says(state, name, t, v) + " would belong to no member of " + name + " after the correction")
-            return None
+            bad = True
+    if bad:
+        return None
     made = []
     for k, old, cur, steps, mid in done:
         if cur == None:
@@ -5278,11 +5305,14 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
             continue
         r = _r_rel_kept(state, name, mid, cur)
         if r == None:
-            return None
+            bad = True
+            continue
         m, stays = r
         if stays and old != None and m == old and not [f for f in dir(m) if _n_changed(getattr(old, f), getattr(m, f))]:
             continue
         made.append((k, old, m, stays))
+    if bad:
+        return None
     # the steps, by the members' keys as they are now
     for k in list(redo) + [None]:
         if k != None:
@@ -5467,12 +5497,6 @@ def _unset():
 
 def _is_unset(x):
     return type(x) == "builtin_function_or_method" and x == _unset
-
-def _r_apply(values, state, name, v, changed):
-    """v, what relation name's update (_r_rel) gave: whether it changed
-    (None: it failed, and state["abort"] says why)."""
-    if v == True:  # _r_rel changed it
-        changed[name] = True
 
 def _r_meta(state, name, shape, when, fields, nullable):
     """Relation name's kind as its (re)definition says (--globalreassign):

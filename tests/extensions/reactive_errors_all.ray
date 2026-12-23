@@ -1,0 +1,41 @@
+# An update that fails is computed to its end, for all its errors
+# (EXTENSIONS.md, "Atomic updates"): each variable that fails by itself has
+# them in its relation of errors, and transaction.errors has them all. What
+# reads one that failed is left out, and what reads that. Nothing of the
+# update stays.
+# option:changes
+T = {1: 10, 2: 20}
+
+def shown(x):
+    print("computed", x)
+    return x
+
+n : 1
+a : T[n]
+b : T[n] + 1
+sum : a + b                    # left out if either fails
+more : shown(sum) + T[n]       # so is this, though it would fail by itself
+m : 1
+other : T[m]                   # it reads nothing that failed: its own error
+half : shown(m * 2)
+was on from(m): previous(a) + T[m]   # a's value before the update can't fail
+
+# several fields, and several relations, of one event
+an order:
+    id id: req.id
+    price: T[req.kind]
+    note: {}.get(req.kind) ?? "none"
+a bill:
+    id order_id: order.id      # left out if order fails
+    due: order.price + T[req.kind]
+a check:
+    id req_id: req.id
+    ok: T[req.kind] > 0
+
+# each member of a relation that an event updates, whatever the others do
+a piece on new(piece, put) or ((scale.grp == piece.grp) ?? False):
+    id put_id: put.id
+    grp: put.grp
+    size: T[(piece.size ?? 1) * (scale.by ?? 1)]
+
+errors : [(e.variable, e.field) for e in transaction.errors] if transaction is not None else []

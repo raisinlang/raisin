@@ -1,3 +1,5 @@
 <stdin>:8: update not applied: report (clordid "B") would belong to no member of order after the correction
 <stdin>:9: update not applied: no member of order takes report (clordid "A"): `on` isn't True for any
 <stdin>:11: update not applied: report (clordid "A") would belong to no member of order after the correction
+<stdin>:11: update not applied: replace (clordid "B") would belong to no member of order after the correction
+<stdin>:11: update not applied: report (clordid "B") would belong to no member of order after the correction

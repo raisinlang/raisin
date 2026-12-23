@@ -65,6 +65,7 @@
 %all = "[(15, 2), (4, 16), (13, 4), (1, 14), (5, 1), (10, 7)]"
 %earlier = "[(15, 2), (4, 16), (13, 4), (1, 14), (5, 1)][3, 5, 2, 1]"
 %order_error + struct(field = "n", id = 1, order_id = 6, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 5, note_id = 7, trigger = "req", value = None)
 %req + struct(grp = 3, how = "", id = 1, n = 14)
 %order + struct(grp = 3, id = 1, n = 14, old = 14, req_id = 1)
 %tot + struct(grp = 2, id = 2, last = 15, sum = 2, was = 14)
@@ -72,7 +73,7 @@
 %latest = 1
 %all = "[(15, 2), (4, 16), (13, 4), (5, 1), (10, 7), (1, 14)]"
 %earlier = "[(15, 2), (4, 16), (13, 4), (1, 14), (5, 1), (10, 7)][5, 2, 1, 3]"
-%note_error + struct(field = "n", id = 5, note_id = 5, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 6, note_id = 5, trigger = "req", value = None)
 %req + struct(grp = 5, how = "", id = 10, n = 1)
 %order + struct(grp = 5, id = 10, n = 1, old = 7, req_id = 10)
 %tot + struct(grp = 3, id = 3, last = 1, sum = 30, was = 14)
@@ -81,8 +82,8 @@
 %latest = 10
 %all = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1)]"
 %earlier = "[(15, 2), (4, 16), (13, 4), (5, 1), (10, 7), (1, 14)][5, 1, 2, 3]"
-%note_error + struct(field = "n", id = 6, note_id = 7, trigger = "req", value = None)
 %note_error + struct(field = "n", id = 7, note_id = 7, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 8, note_id = 7, trigger = "req", value = None)
 %req + struct(grp = 2, how = "", id = 16, n = 2)
 %order + struct(grp = 2, id = 16, n = 2, old = -1, req_id = 16)
 %tot + struct(grp = 2, id = 2, last = 16, sum = 4, was = 2)
@@ -91,8 +92,9 @@
 %all = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1), (16, 2)]"
 %earlier = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1)][1, 2, 3, 5]"
 %order_error + struct(field = "n", id = 2, order_id = 1, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 8, note_id = 8, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 9, note_id = 8, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 9, note_id = 4, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 10, note_id = 8, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 11, note_id = 8, trigger = "req", value = None)
 %req + struct(grp = 2, how = "", id = 23, n = 7)
 %order + struct(grp = 2, id = 23, n = 7, old = -1, req_id = 23)
 %tot + struct(grp = 2, id = 2, last = 23, sum = 11, was = 2)
@@ -100,12 +102,12 @@
 %latest = 23
 %all = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1), (16, 2), (23, 7)]"
 %earlier = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1), (16, 2)][1, 3, 5, 2]"
-%note_error + struct(field = "n", id = 10, note_id = 9, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 11, note_id = 9, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 12, note_id = 2, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 12, note_id = 9, trigger = "req", value = None)
 %note_error + struct(field = "n", id = 13, note_id = 9, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 14, note_id = 9, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 14, note_id = 2, trigger = "req", value = None)
 %note_error + struct(field = "n", id = 15, note_id = 9, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 16, note_id = 9, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 17, note_id = 9, trigger = "req", value = None)
 %req + struct(grp = 3, how = "", id = 22, n = 10)
 %order + struct(grp = 3, id = 22, n = 10, old = -1, req_id = 22)
 %tot + struct(grp = 3, id = 3, last = 22, sum = 0, was = 14)
@@ -116,8 +118,8 @@
 %req + struct(grp = 2, how = "del", id = 3, n = 10)
 %note + struct(id = 10, n = 10, req_id = 3)
 %earlier = "[(15, 2), (4, 16), (13, 4), (5, 1), (1, 14), (10, 1), (16, 2), (23, 7), (22, 10)][1, 5, 2, 3]"
-%note_error + struct(field = "n", id = 16, note_id = 11, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 17, note_id = 11, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 18, note_id = 11, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 19, note_id = 11, trigger = "req", value = None)
 %req + struct(grp = 4, how = "", id = 15, n = 5)
 %order + struct(grp = 4, id = 15, n = 5, old = 2, req_id = 15)
 %tot + struct(grp = 2, id = 2, last = 23, sum = 9, was = 7)
@@ -150,7 +152,7 @@
 %latest = 5
 %all = "[(13, 4), (1, 14), (10, 1), (16, 2), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14)]"
 %earlier = "[(13, 4), (5, 1), (1, 14), (10, 1), (16, 2), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14)][5, 4, 1, 3, 2]"
-%note_error + struct(field = "n", id = 18, note_id = 5, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 20, note_id = 5, trigger = "req", value = None)
 %req + struct(grp = 3, how = "", id = 16, n = 16)
 %order + struct(grp = 3, id = 16, n = 16, old = 2, req_id = 16)
 %tot + struct(grp = 2, id = 2, last = 23, sum = 21, was = 14)
@@ -160,9 +162,10 @@
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16)]"
 %earlier = "[(13, 4), (1, 14), (10, 1), (16, 2), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14)][5, 4, 3, 2, 1]"
 %order_error + struct(field = "n", id = 3, order_id = 10, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 19, note_id = 2, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 20, note_id = 13, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 21, note_id = 13, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 21, note_id = 6, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 22, note_id = 2, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 23, note_id = 13, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 24, note_id = 13, trigger = "req", value = None)
 %req + struct(grp = 3, how = "", id = 25, n = 2)
 %order + struct(grp = 3, id = 25, n = 2, old = -1, req_id = 25)
 %tot + struct(grp = 3, id = 3, last = 25, sum = 2, was = 16)
@@ -170,7 +173,7 @@
 %latest = 25
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16), (25, 2)]"
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16)][5, 4, 1, 2, 3]"
-%note_error + struct(field = "n", id = 22, note_id = 14, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 25, note_id = 14, trigger = "req", value = None)
 %tot_error + struct(field = "sum", id = 1, tot_id = 3, trigger = "order", value = None)
 %req + struct(grp = 1, how = "", id = 19, n = 16)
 %order + struct(grp = 1, id = 19, n = 16, old = -1, req_id = 19)
@@ -179,8 +182,8 @@
 %latest = 19
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16)]"
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16), (25, 2)][5, 4, 1, 2, 3]"
-%note_error + struct(field = "n", id = 23, note_id = 15, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 24, note_id = 15, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 26, note_id = 15, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 27, note_id = 15, trigger = "req", value = None)
 %req + struct(grp = 3, how = "", id = 21, n = 14)
 %order + struct(grp = 3, id = 21, n = 14, old = 16, req_id = 21)
 %tot + struct(grp = 1, id = 1, last = 19, sum = 30, was = 16)
@@ -189,8 +192,8 @@
 %latest = 21
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14)]"
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (21, 16), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16)][5, 4, 2, 3, 1]"
-%note_error + struct(field = "n", id = 25, note_id = 15, trigger = "req", value = None)
-%note_error + struct(field = "n", id = 26, note_id = 15, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 28, note_id = 15, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 29, note_id = 15, trigger = "req", value = None)
 %req + struct(grp = 4, how = "", id = 12, n = 10)
 %order + struct(grp = 4, id = 12, n = 10, old = -1, req_id = 12)
 %tot + struct(grp = 4, id = 4, last = 12, sum = 15, was = 5)
@@ -198,9 +201,10 @@
 %latest = 12
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14), (12, 10)]"
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14)][5, 4, 2, 1, 3]"
-%note_error + struct(field = "n", id = 27, note_id = 16, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 30, note_id = 16, trigger = "req", value = None)
 %tot_error + struct(field = "sum", id = 2, tot_id = 5, trigger = "order", value = None)
-%note_error + struct(field = "n", id = 28, note_id = 12, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 31, note_id = 6, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 32, note_id = 12, trigger = "req", value = None)
 %req + struct(grp = 2, how = "del", id = 8, n = 2)
 %note + struct(id = 16, n = 2, req_id = 8)
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14), (12, 10)][5, 2, 1, 3, 4]"
@@ -209,8 +213,9 @@
 %tot + struct(grp = 2, id = 2, last = 8, sum = 23, was = 14)
 %latest = 8
 %all = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14), (12, 10), (8, 2)]"
-%note_error + struct(field = "n", id = 29, note_id = 2, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 33, note_id = 2, trigger = "req", value = None)
 %req + struct(grp = 5, how = "del", id = 7, n = 2)
 %note + struct(id = 12, n = 2, req_id = 7)
 %earlier = "[(13, 4), (1, 14), (10, 1), (23, 7), (22, 10), (15, 5), (4, 14), (5, 14), (16, 16), (25, 2), (19, 16), (21, 14), (12, 10), (8, 2)][5, 1, 3, 4, 2]"
 %order_error + struct(field = "n", id = 4, order_id = 15, trigger = "req", value = None)
+%note_error + struct(field = "n", id = 34, note_id = 1, trigger = "req", value = None)

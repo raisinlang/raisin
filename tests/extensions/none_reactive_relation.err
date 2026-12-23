@@ -1,4 +1,12 @@
 Traceback (most recent call last):
+  tests/extensions/none_reactive_relation.ray:25:22: in <toplevel>
+Error: key "kiwi" not in dict
+  via * at tests/extensions/none_reactive_relation.ray:25:37
+Traceback (most recent call last):
+  tests/extensions/none_reactive_relation.ray:25:22: in <toplevel>
+Error: key "kiwi" not in dict
+  via * at tests/extensions/none_reactive_relation.ray:25:37
+Traceback (most recent call last):
   tests/extensions/none_reactive_relation.ray:48:15: in <toplevel>
   tests/extensions/none_reactive_relation.ray:40:38: in per
 Error in fail: fail: division by zero
