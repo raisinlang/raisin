@@ -57,8 +57,9 @@ function withHeader(wasm, header) {
   return Buffer.concat([wasm, Buffer.from([0]), uleb(body.length), body]);
 }
 
-/** The header of cached Wasm bytes, or null. */
-export function readHeader(bytes) {
+// The header's section in cached Wasm bytes: [where it starts, its JSON],
+// or null.
+function findHeader(bytes) {
   const uint = (p) => {
     let n = 0, shift = 0, b;
     do {
@@ -70,22 +71,35 @@ export function readHeader(bytes) {
   };
   const p = { at: 8 }; // past magic and version
   while (p.at < bytes.length) {
+    const start = p.at;
     const id = bytes[p.at++];
     const size = uint(p);
     const end = p.at + size;
     if (id === 0) {
       const n = uint(p);
       if (bytes.toString("utf8", p.at, p.at + n) === SECTION) {
-        try {
-          return JSON.parse(bytes.toString("utf8", p.at + n, end));
-        } catch {
-          return null;
-        }
+        return [start, bytes.toString("utf8", p.at + n, end)];
       }
     }
     p.at = end;
   }
   return null;
+}
+
+/** The header of cached Wasm bytes, or null. */
+export function readHeader(bytes) {
+  try {
+    return JSON.parse(findHeader(bytes)?.[1] ?? "null");
+  } catch {
+    return null;
+  }
+}
+
+/** Cached Wasm bytes as compiled, without the header (which has the times of
+ *  the files: it differs when nothing in them does). */
+export function withoutHeader(bytes) {
+  const found = findHeader(bytes);
+  return found ? bytes.subarray(0, found[0]) : bytes;
 }
 
 // ---- freshness

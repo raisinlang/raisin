@@ -38,6 +38,13 @@
 //                   the snapshot, then replays the lines after it (see
 //                   "Snapshots" below)
 //
+//   --savestate[=BYTES]
+//                   with --journal, saves the program's state in
+//                   FILE.state now and then, in the background, so that a
+//                   restart needn't replay the whole journal; the journal
+//                   keeps every line (see "Saved states" below).
+//                   bin/raisinserve gives it
+//
 // A line `.echo TEXT` of standard input isn't passed on to the program
 // either (nor journaled): TEXT is printed on standard output when the
 // program asks for its next line, after the output of the lines before
@@ -68,10 +75,11 @@ import {
   closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, readdirSync, renameSync,
   unlinkSync, writeSync,
 } from "node:fs";
+import { createHash } from "node:crypto";
 import { basename, dirname } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { loadModule, runModule } from "./wasmhost.mjs";
-import { CompileError, compileStar } from "./wasmcache.mjs";
+import { CompileError, compileStar, withoutHeader } from "./wasmcache.mjs";
 import { checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
 import { runSharded } from "./shards.mjs";
@@ -146,7 +154,25 @@ function stdinLines() {
 // starts with a NUL byte is dropped (with a message on stderr): such lines
 // are the host's commands to the program.
 //
-// snap: {bytes, progArgs, stderr}, the program, for the snapshots' worker
+// Saved states (--savestate): unlike a snapshot, FILE.state only saves
+// time. The journal keeps every line, and a restart whose program has
+// changed (or that has no --savestate) replays them all, as if there were
+// no FILE.state; it can be deleted at any time. It holds the state after
+// the first so many bytes of FILE, and is used only if replaying them
+// would give that state: if FILE still starts with the same bytes (their
+// hash), no snapshot was taken since (the number of FILE's segments), and
+// the program, its arguments and the files its top level read are the same
+// (hashes). A program that reads the clock (at its top level: a
+// definition can't) has no saved states, as a replay gives another one.
+// One is made whenever the lines after the last one take more bytes than
+// it did (and than BYTES, 1 MiB by default), by a worker thread that runs
+// the program apart, as for a snapshot (stateSaver() below); so they cost
+// a constant factor, however long the journal. One that fails is reported
+// on stderr, and no more are made in this run. After a `.snapshot` none
+// are made in the same run either.
+//
+// snap: {bytes, progArgs, stderr, save}, the program (and --savestate's
+// BYTES, or 0 without it), for the snapshots' worker
 // thread. The reader has a close(): when the program is done, the worker
 // finishes the snapshots asked for, then ends.
 const SNAPSHOT_HEADER = "raisin snapshot 1 ";
@@ -209,6 +235,61 @@ function readSnapshot(path) {
   return { through, text: data.subarray(nl + 1, data.length - 1) };
 }
 
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
+const programKey = (bytes, progArgs) => sha256(Buffer.concat([Buffer.from(sha256(withoutHeader(bytes))), Buffer.from(JSON.stringify(progArgs))]));
+const STATE_HEADER = "raisin state 1 ";
+const SAVE_MIN = 1 << 20;
+
+// The hash of the file at path as it is now, or null if it can't be read.
+function fileKey(path) {
+  try {
+    return sha256(readFileSync(path));
+  } catch {
+    return null;
+  }
+}
+
+// The hash of the first n bytes of the file at path, or null if it is shorter.
+function prefixKey(path, n) {
+  const hash = createHash("sha256");
+  const buf = Buffer.alloc(1 << 20);
+  const fd = openSync(path, "r");
+  try {
+    for (let off = 0; off < n; ) {
+      const k = readSync(fd, buf, 0, Math.min(buf.length, n - off), off);
+      if (k === 0) return null;
+      hash.update(buf.subarray(0, k));
+      off += k;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+// The journal at path's saved state, if it can stand for a replay (see
+// "Saved states"): {offset: how much of the journal it holds, reads: the
+// files the program's top level read, [[path, hash]], text: the state (a
+// Buffer)}; else null. seq: the last segment's number; key: programKey.
+function readState(path, seq, key) {
+  let data;
+  try {
+    data = readFileSync(`${path}.state`);
+  } catch {
+    return null;
+  }
+  const nl = data.indexOf(10);
+  if (nl < 0 || data[data.length - 1] !== 10 || !data.subarray(0, STATE_HEADER.length).equals(Buffer.from(STATE_HEADER))) return null;
+  try {
+    const { offset, journal, segment, program, reads } = JSON.parse(data.subarray(STATE_HEADER.length, nl).toString());
+    if (segment !== seq || program !== key || prefixKey(path, offset) !== journal) return null;
+    if (reads.some(([f, k]) => fileKey(f) !== k)) return null;
+    return { offset, reads, text: data.subarray(nl + 1, data.length - 1) };
+  } catch {
+    return null; // (not what this version writes, or no journal)
+  }
+}
+
 // The journal at path's segments: their numbers, ascending.
 function segments(path) {
   const base = basename(path) + ".";
@@ -256,6 +337,15 @@ function journaled(path, readLine, snap) {
   let seq = 0; // the last segment's number
   let leftover = false; // segments not yet in a snapshot, found on start
   let worker = null; // the snapshots' thread, once one is asked for
+  const save = snap?.save ?? 0;
+  const key = save ? programKey(snap.bytes, snap.progArgs) : "";
+  let saver = null; // the saved states' thread, once one is due
+  let saving = false;
+  let saved = 0; // how much of the journal the last saved state holds,
+  let savedSize = 0; // and its size
+  // [is one being made (1), made (2) or failed (3), its offset, its size]:
+  // this thread never returns to its event loop, so no message would reach it
+  const progress = new BigInt64Array(new SharedArrayBuffer(24));
   const open = () => {
     const snapshot = readSnapshot(path);
     const through = snapshot?.through ?? 0;
@@ -291,7 +381,13 @@ function journaled(path, readLine, snap) {
       syncFd(fd);
     }
     if (created) syncDir(path); // make the new file's directory entry durable too
-    replay.push(...validLines(data.subarray(0, size)));
+    const state = save ? readState(path, seq, key) : null;
+    if (state) {
+      saved = state.offset;
+      savedSize = state.text.length;
+      replay = [restoreLine(state.text)]; // (in place of the lines it holds)
+    }
+    replay.push(...validLines(data.subarray(saved, size)));
     replay.reverse(); // pop() takes the first
   };
   const append = (line) => {
@@ -326,10 +422,33 @@ function journaled(path, readLine, snap) {
     });
     worker.postMessage(seq);
   };
+  // a saved state, if one is due (see "Saved states")
+  const saveState = () => {
+    if (saving) {
+      const status = Atomics.load(progress, 0);
+      if (status === 1n) return;
+      saving = false;
+      if (status === 3n) saved = Infinity; // (it failed: no more)
+      else {
+        saved = Number(progress[1]);
+        savedSize = Number(progress[2]);
+      }
+    }
+    if (worker || size - saved <= Math.max(save, savedSize)) return;
+    saver ??= new Worker(new URL(import.meta.url), {
+      workerData: { role: "state", path, bytes: snap.bytes, progArgs: snap.progArgs, key, progress },
+      resourceLimits: { stackSizeMb: 256 }, // as the program's own thread
+    });
+    saver.on("error", () => {}); // (then it stays "being made": no more)
+    saving = true;
+    Atomics.store(progress, 0, 1n);
+    saver.postMessage({ offset: size, seq });
+  };
   const reader = (before) => {
     if (before !== 0) return null; // nothing due at sync points
     if (fd < 0) open();
     if (replay.length > 0) return replay.pop();
+    if (save) saveState();
     for (;;) {
       const line = readLine(before);
       if (line !== null && isSnapshotCommand(line)) {
@@ -347,7 +466,10 @@ function journaled(path, readLine, snap) {
       return line;
     }
   };
-  reader.close = () => worker?.postMessage(null);
+  reader.close = () => {
+    worker?.postMessage(null);
+    saver?.terminate(); // (one not finished isn't missed: the journal has it all)
+  };
   reader.replaying = () => replay.length > 0;
   return reader;
 }
@@ -377,6 +499,85 @@ function snapshotter() {
   });
 }
 
+// The saved states' worker thread (journaled() above): for each {offset,
+// seq} it is sent, it writes FILE.state, the state after the first offset
+// bytes of FILE, made from the one before it where that still holds.
+function stateSaver() {
+  const { path, bytes, progArgs, key, progress } = workerData;
+  const module = loadModule(bytes);
+  parentPort.on("message", ({ offset, seq }) => {
+    try {
+      const size = takeState(module, path, progArgs, key, offset, seq);
+      progress[1] = BigInt(offset);
+      progress[2] = BigInt(size);
+      Atomics.store(progress, 0, 2n);
+    } catch (e) {
+      if (e !== CLOCK) writeSync(2, `run.mjs: the state of ${path} wasn't saved (a restart replays the journal): ${e.message}\n`);
+      Atomics.store(progress, 0, 3n);
+    }
+  });
+}
+
+const CLOCK = new Error("the program reads the clock");
+
+function takeState(module, path, progArgs, key, offset, seq) {
+  const run = (old) => {
+    const lines = [];
+    if (old) lines.push(restoreLine(old.text));
+    else {
+      const base = readSnapshot(path);
+      if (base) lines.push(restoreLine(base.text));
+      for (const k of segments(path)) if (k > (base?.through ?? 0)) lines.push(...validLines(readFileSync(`${path}.${k}`)));
+    }
+    const from = old?.offset ?? 0;
+    const data = Buffer.alloc(offset - from);
+    const fd = openSync(path, "r");
+    try {
+      for (let off = 0; off < data.length; ) {
+        const n = readSync(fd, data, off, data.length - off, from + off);
+        if (n === 0) throw new Error("the journal is shorter than it was");
+        off += n;
+      }
+    } finally {
+      closeSync(fd);
+    }
+    lines.push(...validLines(data));
+    const reads = new Map();
+    let clock = false;
+    const opts = {
+      readFile: (f) => {
+        let data;
+        try {
+          data = readFileSync(f);
+        } catch (e) {
+          reads.set(f, null);
+          throw e;
+        }
+        reads.set(f, sha256(data));
+        return data;
+      },
+      clock: () => {
+        clock = true;
+        lines.length = 0; // (no need to go on)
+      },
+    };
+    let text;
+    try {
+      text = stateAfter(module, progArgs, lines, opts);
+    } catch (e) {
+      throw clock ? CLOCK : e;
+    }
+    return { text, reads: [...reads] };
+  };
+  let old = readState(path, seq, key);
+  let got = run(old);
+  // (a file changed since: the old state isn't what a replay gives now)
+  if (old && JSON.stringify(old.reads) !== JSON.stringify(got.reads)) got = run(null);
+  const head = { offset, journal: prefixKey(path, offset), segment: seq, program: key, reads: got.reads };
+  replaceFile(`${path}.state`, Buffer.concat([Buffer.from(`${STATE_HEADER}${JSON.stringify(head)}\n`), got.text]));
+  return got.text.length;
+}
+
 function takeSnapshot(module, path, progArgs, n) {
   const old = readSnapshot(path);
   const through = old?.through ?? 0;
@@ -384,12 +585,22 @@ function takeSnapshot(module, path, progArgs, n) {
   const segs = segments(path).filter((k) => k > through && k <= n);
   const lines = old ? [restoreLine(old.text)] : [];
   for (const k of segs) lines.push(...validLines(readFileSync(`${path}.${k}`)));
+  const text = stateAfter(module, progArgs, lines);
+  replaceFile(`${path}.snapshot`, Buffer.concat([Buffer.from(`${SNAPSHOT_HEADER}${n}\n`), text]));
+  for (const k of segs) unlinkSync(`${path}.${k}`);
+  syncDir(path);
+}
+
+// The state (a line, with its "\n") of the program after lines, run apart:
+// its output dropped, no files written. opts: more of runModule's.
+function stateAfter(module, progArgs, lines, opts = {}) {
   lines.push(Buffer.from("\0dump"));
   lines.reverse();
   let dumping = false;
   const out = [];
   let err = "";
   const status = runModule(module, {
+    ...opts,
     progArgs,
     host: (t) => dumping && out.push(Buffer.from(t)),
     stderr: (t) => dumping && (err += t),
@@ -406,18 +617,20 @@ function takeSnapshot(module, path, progArgs, n) {
   if (status !== 0 || !dump.subarray(0, prefix.length).equals(prefix) || dump.indexOf(10) !== dump.length - 1) {
     throw new Error(err.trim().split("\n").pop() || `the program ended (exit status ${status}) before its state was printed`);
   }
-  const tmp = `${path}.snapshot.tmp`;
+  return dump.subarray(prefix.length);
+}
+
+// Write data to the file at path, whole or (after a crash) not at all.
+function replaceFile(path, rec) {
+  const tmp = `${path}.tmp`;
   const fd = openSync(tmp, "w");
   try {
-    const rec = Buffer.concat([Buffer.from(`${SNAPSHOT_HEADER}${n}\n`), dump.subarray(prefix.length)]);
     for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, off);
     fsyncSync(fd);
   } finally {
     closeSync(fd);
   }
-  renameSync(tmp, `${path}.snapshot`);
-  syncDir(path);
-  for (const k of segs) unlinkSync(`${path}.${k}`);
+  renameSync(tmp, path);
   syncDir(path);
 }
 
@@ -437,8 +650,8 @@ function writeAll(fd, data) {
   }
 }
 
-const USAGE = `usage: node host/run.mjs [--journal=FILE] <file.wasm> [export [args...]] [-- program args...]
-       node host/run.mjs [--journal=FILE] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
+const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate]] <file.wasm> [export [args...]] [-- program args...]
+       node host/run.mjs [--journal=FILE [--savestate]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
 `;
 
@@ -454,6 +667,7 @@ function main() {
   let journal = null;
   let shards = 0;
   let feed = false;
+  let save = 0;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -466,6 +680,8 @@ function main() {
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else if (/^--shards=[1-9][0-9]*$/.test(a)) shards = Number(a.slice("--shards=".length));
     else if (a === "--changes") feed = true;
+    else if (a === "--savestate") save = SAVE_MIN;
+    else if (/^--savestate=[1-9][0-9]*$/.test(a)) save = Number(a.slice("--savestate=".length));
     else {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
@@ -519,7 +735,7 @@ function main() {
   const told = [];
   const stdin = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
   const input = (before) => (before === 0 && told.length > 0 ? told.shift() : stdin(before));
-  const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr }) : unjournaled(input, stderr);
+  const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save }) : unjournaled(input, stderr);
   const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
   let asked = !feed;
   const readLine = (before) => {
@@ -548,6 +764,8 @@ function main() {
 
 if (workerData?.role === "snapshot") {
   snapshotter();
+} else if (workerData?.role === "state") {
+  stateSaver();
 } else if (isMainThread) {
   const w = new Worker(new URL(import.meta.url), { argv: process.argv.slice(2), resourceLimits: { stackSizeMb: 256 } });
   w.on("message", (code) => (process.exitCode = code));

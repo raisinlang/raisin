@@ -1972,6 +1972,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("earlier", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("was", posn), _none(posn)),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("replaced", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("asked", posn), _none(posn)),
         (_str("hit", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -2610,8 +2611,8 @@ def _r_baseline(values):
 
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
-    a relation, the members it touched or removed: _r_touch), but for
-    what it left as it was (by repr)."""
+    a relation, the members it touched or removed: _r_touch, and as they
+    were: _r_ix_drop), but for what it left as it was (by repr)."""
     for k in _r_names(values):
         if not changed.get(k, False):
             continue
@@ -2619,12 +2620,8 @@ def _r_feed(state, saved, values, changed):
             if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)
                 _hprint("%" + k + " = " + _r_text(values[k]))
             continue
-        old = {}
-        for m in saved.get(k + "[]", []):
-            old[getattr(m, "id", None)] = m
-        cur = {}
-        for m in values[k + "[]"]:
-            cur[getattr(m, "id", None)] = m
+        old = state["replaced"].get(k, {})  # (only what changed is looked at, not every member)
+        cur = _r_ix(values, state, k)["have"]
         said = {}
         for key in state["touched"].get(k, []):
             if key in said or key not in cur:
@@ -2803,6 +2800,7 @@ def _reactive_update(values, nodes, state, assigns):
     state["changed"] = changed  # for _r_tid
     state["touched"] = {}       # relations' members added or changed (_r_rel)
     state["removed"] = {}
+    state["replaced"] = {}      # relation -> key -> the member before the update (_r_ix_drop)
     ats = state.get("at") or []  # (from _reactive_input: this update's only)
     state["at"] = None
     due = state["event_due"]  # (an event's own update, not its errors': _r_event)
@@ -2812,7 +2810,7 @@ def _reactive_update(values, nodes, state, assigns):
         state["inat"] = ats[i] if i < len(ats) else None
         refused = _r_once(values, state, name, v)[1] if name in state["once"] else ""
         keyed = type(v) == "struct" and hasattr(v, "id")
-        v = _r_with_id(values, name, v, name in rels)
+        v = _r_with_id(values, state, name, v, name in rels)
         if due:
             state["event"] = (name, v)
         state["trigger"] = name
@@ -3449,8 +3447,13 @@ def _r_by_put(tab, f, k, m):
     else:
         tab[h] = [k]
 
-def _r_ix_drop(ix, k):
+def _r_ix_drop(state, name, ix, k):
+    """Take the member with key k out of relation name's index (ix), and
+    note it as it was before the update, for the change feed (_r_feed)."""
     m = ix["have"].pop(k)
+    was = state["replaced"].setdefault(name, {})
+    if k not in was:
+        was[k] = m
     ix["at"].pop(k)
     if type(k) == "int" and k == ix["top"]:
         ix["top"] = None
@@ -3867,7 +3870,7 @@ def _r_rel_do(values, state, name, events, work, new, gone, fields):
     old = values[name + "[]"]
     removed = [ix["have"][k] for k in gone]
     for k in list(gone) + list(work):
-        _r_ix_drop(ix, k)
+        _r_ix_drop(state, name, ix, k)
     if gone or work:
         old = [m for m in old if _r_k(name, m) not in gone and _r_k(name, m) not in work]
     touched = []
@@ -4266,7 +4269,7 @@ def _r_reject(values, state, name, members):
     state["abort"] += found
     return len(found) > 0
 
-def _r_with_id(values, name, v, relation):
+def _r_with_id(values, state, name, v, relation):
     """v, assigned to name on standard input: if it is a struct without
     its key, with one as a struct block would have: for a relation, its
     field id, the next free one (the largest + 1: a new member); for a
@@ -4275,7 +4278,7 @@ def _r_with_id(values, name, v, relation):
     if type(v) != "struct" or hasattr(v, f):
         return v
     if relation:
-        id = _r_rel_id(values, {"tid": None}, name)
+        id = _r_top(_r_ix(values, state, name)) + 1
     elif hasattr(values[name], f) and type(getattr(values[name], f)) == "int":
         id = getattr(values[name], f) + 1
     else:
@@ -4294,7 +4297,7 @@ def _r_upsert(values, state, name, v):
     out = values[name + "[]"]
     if k in ix["have"]:
         out = [m for m in out if _r_k(name, m) != k]
-        _r_ix_drop(ix, k)
+        _r_ix_drop(state, name, ix, k)
     values[name + "[]"] = out + [v]  # a new list: an update that fails restores the old one
     values[name] = v
     _r_ix_put(ix, k, v)

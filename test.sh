@@ -86,6 +86,7 @@ tests/write_failed.sh || fail=1
 # Partitions: plans, and runs with --shards.
 tests/partition.sh || fail=1
 tests/snapshot.sh || fail=1
+tests/savestate.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:
 # each must type check, and print its expected output.
 tests/frp.sh || fail=1

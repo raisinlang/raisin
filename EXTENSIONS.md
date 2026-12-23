@@ -1564,6 +1564,26 @@ diagnostics.
   - Without `--journal`, `.snapshot` is refused (a message on stderr).
   Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
   test: tests/snapshot.sh.
+- Saved states: with `--journal=FILE --savestate` (bin/raisinserve gives
+  it), the program's state is written to FILE.state now and then, in the
+  background, and a restart starts from it and replays only the lines
+  after it. Unlike a snapshot, it takes nothing out of the journal: FILE
+  keeps every line, and FILE.state may be deleted at any time.
+  - It is used only where replaying the lines it holds would give the same
+    state: the same program (as compiled), arguments and files read by the
+    top level (by their contents), the journal still starting with those
+    lines, and no `.snapshot` since. Else, as after the program is changed,
+    a restart replays the whole journal. A program whose top level reads
+    the clock has no saved states.
+  - What the lines it holds printed isn't printed again, nor the files they
+    wrote written again.
+  - One is made when the lines after the last take more bytes than it did,
+    and at least 1 MiB (`--savestate=BYTES`: at least BYTES), by a worker
+    that runs the program apart, as for a snapshot. One that fails is
+    reported on stderr, and that run makes no more.
+  - Not with `--shards`, where it is ignored.
+  Code: "Saved states" in host/run.mjs (`readState`, `stateSaver`,
+  `takeState`); test: tests/savestate.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -3873,7 +3893,9 @@ reads no other becomes a line of the program's standard input.
     a proxy that sets both: otherwise a client could claim its own.
   - `--journal` keeps the data (and, beside it, `<journal>.secret`, the
     key of the session cookies: keep it private, and with the journal);
-    a restart replays it. SIGTERM stops the program between updates.
+    a restart replays it, from the last state saved in `<journal>.state`
+    if the program is the same ("Saved states"; not with `--shards`). The
+    journal itself keeps every line, so it grows. SIGTERM stops the program between updates.
   - The server reads a request's headers within 10 s and its body within
     60 s, and closes idle connections after 2 minutes; a body is at most
     1 MB.
