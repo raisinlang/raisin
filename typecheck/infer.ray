@@ -2687,7 +2687,9 @@ def _record_entry(fc, e):
             if lit["kind"] == "list":
                 n = len(lit["elems"])
                 return i["kind"] == "int" and i["val"] < n and i["val"] >= -n
-            return len([1 for key, _ in lit["entries"] if key["kind"] == i["kind"] and key["val"] == i["val"]]) > 0
+            if lit["kind"] == "dict":
+                return len([1 for key, _ in lit["entries"] if key["kind"] == i["kind"] and (key["kind"] == "string" or key["kind"] == "int") and key["val"] == i["val"]]) > 0
+            return False  # (_records keeps only list and dict literals)
         scope = scope["parent"]
     return False
 
@@ -3953,7 +3955,8 @@ def _family_node(st, fc, e, fid, items, ctx):
     kt = _fresh(st, fc)
     i = 0
     for key, val in e["entries"]:
-        if key["kind"] == "string" and key["val"] == "kind":
+        kname = key["val"] if key["kind"] == "string" else ""  # (each is: infer_expr's dict literals)
+        if kname == "kind":
             b = _find(fc["scope"], val["id"]) if val["kind"] == "name" else None  # (a parameter: _family_of)
             if type(b) != "NoneType":
                 kt = b["type"]
@@ -3964,7 +3967,7 @@ def _family_node(st, fc, e, fid, items, ctx):
                 # (an entry the maker leaves None: of the type the nodes'
                 # writes of it give, or None)
                 t = mk_opt(new_var(st, "type", 0))  # (level 0: the family's, as its entries are)
-            dict_field(st, sh, key["val"], 0, ctx, t)
+            dict_field(st, sh, kname, 0, ctx, t)
             i += 1
     return fam_type(fid, kt, ctx)
 
