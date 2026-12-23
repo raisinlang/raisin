@@ -15,7 +15,6 @@ a Quote_call:
     customer: Place_request.customer
     qty: total(Place_request.items)
     rush: "rush" in [n.value for n in Place_request.notes]
-    new: True
 
 a Place_response:
     id id: Quote_reply.Quote_call_id

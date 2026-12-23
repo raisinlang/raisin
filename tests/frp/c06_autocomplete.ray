@@ -48,8 +48,7 @@ paused : (ev == idle_at) ?? False
 picking : (ev == picked) ?? False
 query : text if (paused or (pressed and code == 9)) and text else (query if query else "")
 a Lookup_call:
-    q: query
-    new: True                 # (each query is a call)
+    q: query                  # (each query is a call)
 shown1 : ("lookup", repr(Lookup_call.q)) if Lookup_call else None
 
 # the pop-up: the last reply's items, unless the server echoes the query;
@@ -64,6 +63,5 @@ popup : [] if hide else shown(Lookup_reply.items, Lookup_reply.q)
 entered : ev.city if picking else (text if pressed and code == 13 else (entered if entered else ""))
 a Details_call:
     city: entered
-    new: True
 shown2 : ("details lookup", repr(Details_call.city)) if Details_call else None
 shown3 : ("info:", Details_reply.city, Details_reply.info) if Details_reply else None

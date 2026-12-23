@@ -55,14 +55,14 @@ per update and in source order (a topological order), when something it
 reads changes. A **definition with triggers** (`x on t1, t2: expr`) is
 a stream: it is computed only when a trigger fires, its other reads are
 snapshots, a trigger that didn't fire reads as None, and it counts as
-changed each time it fires. A **relation** (`a x on t:`) is a
-reactive keyed collection of structs: each firing of a trigger (without
-`on`, of anything its block reads) makes a member or recomputes the one
-with its key, each member has fields of its own (which may have
-triggers of their own), and a field `del` deletes a member when it is
+changed each time it fires. A **relation** (`a x on cond:`) is a
+reactive keyed collection of structs: its `on` says which members an
+update is for, and whether it makes one (without `on`, an event makes a
+member or recomputes the one that has its key), each member has fields of
+its own, and a field `del` deletes a member when it is
 True, so members are created and removed as the program runs. **Components** (a
 `def` of reactive definitions, instantiated as `s1 : spinner(...)`)
-package logic; in a **relation of instances** (`a d on press:
+package logic; in a **relation of instances** (`a d on new(d, press):
 dragging(...)`) each member is an instance of a component, with state of
 its own, made by an event and ending itself by returning `del = True`.
 `on` says what drives a definition, and `del` when a member goes. **Splits** (`n :
@@ -90,7 +90,7 @@ How the primitives map:
 | `never` | not needed (n/a) |
 | `sample` | a definition that reads the cell |
 | `switch` (one of a known set) | a relation of zero or one instances of a component |
-| `switch` (many, created at run time) | a relation with triggers (of instances, or with fields of its own), deleting members with `del` |
+| `switch` (many, created at run time) | a relation (of instances, or with fields of its own), deleting members with `del` |
 | `send` / `listen` | an input line / the change feed (or a definition) |
 | `updates` / `value` | `x on y` / a definition that reads y |
 | `split` / `defer` | `n : *list` / `n on t: *[v]` |
@@ -194,7 +194,7 @@ How the primitives map:
   `text on typed, plus, minus`.
 - Form validation: each email row is a component, so an edit recomputes
   only its row. Instances are written out one by one: the book's loop
-  building rows has no counterpart for components (a relation with triggers
+  building rows has no counterpart for components (a relation of instances
   source would be the run-time version).
 
 ## Chapter 4: Writing a real application (the petrol pump)
@@ -282,8 +282,9 @@ with two constructs:
 
 - **One of a known set** (the TV channels, the screens, the drag): a
   relation of zero or one instances of a component, made by an event
-  (`a tuned on pick: channel(...)`, keyed by the channel; `a dr on grab:
-  drag(...)`) and ended by `del` in what the instance returns. Once
+  (`a tuned on new(tuned, pick) or ...: channel(...)`, keyed by the
+  channel; `a dr on (dr is None) == (mouse.kind == "down" and grab !=
+  ""): drag(...)`: a press where there is no drag makes one) and ended by `del` in what the instance returns. Once
   deleted nothing in it is computed (a channel not shown costs nothing);
   a new one begins with fresh state (a new game); while it lives it can
   assume it should (the drag logic needs no "am I dragging?" check, and
@@ -291,7 +292,8 @@ with two constructs:
   description is a condition (the selected channel), it takes an event
   to make the instance and the condition's negation to end it.
 - **Many of a kind, created at run time** (the zombies): a relation,
-  `a char on arrival, tick:`, whose field `new` says that an arrival
+  `a char on new(char, arrival) or (char is not None and tick.n >
+  char.at):`, which says that an arrival
   makes a character and a tick (which names none) steps every one,
   each from its own fields as they were, reading all the others as they
   were before the tick (`[c for c in char]`, Sodium's snapshot of the
@@ -303,8 +305,8 @@ with two constructs:
   update that changes what it reads (a paint), or the change feed, which
   the host reads after each update.
 
-What differs from Sodium: a relation's members are visited on every
-change their block reads (each field is recomputed only if what it reads
+What differs from Sodium: an update of a relation recomputes the members
+its `on` is True for (each field only if what it reads
 changed), where Sodium's per-character graph recomputes only what a
 change reaches; and a member is data in one relation, not a graph of its
 own (it can't hold a relation; it can be an instance of a component,
@@ -351,8 +353,7 @@ with state of its own). The big merges of 7.6 don't arise.
 - **Addressing** is better than Sodium's: a relation reading another
   routes by key (a bite with a `human_id` updates that human only),
   where each Sodium character filters every bite (O(N²)). The runtime
-  currently scans the members; the program states the routing, and an
-  index could make it O(1).
+  finds a member by an index of the key, in O(1).
 
 ## Chapter 9: Continuous time
 
@@ -418,7 +419,7 @@ message".
   alike; lift is a plain definition, None until both are delivered
   (written `?? None`, as a definition that may be None must say).
 - **The map viewer**: the tiles a scroll newly needs are split, and the
-  calls a relation triggered by each tile, one call each (Sodium's spark, an event
+  calls a relation with a member for each tile, one call each (Sodium's spark, an event
   conjured from a constant, isn't needed: the list of tiles is a value).
   The workaround is in two places: a fetch can't be cancelled (a call
   made is made; a tile that arrives after scrolling away is kept), and
@@ -455,10 +456,11 @@ message".
 - **The pausable clock**: the pause state is a fold triggered by pause
   and resume only, reading the clock as a snapshot; the game clock is a
   lift.
-- **The junction**: a relation triggered by registrations
-  (`a client on register, notify, leave:`: a notification or a leave
-  carries the client's key, `client_id`, which picks the member it
-  updates; a leave deletes it, `del: (leave.client_id ?? 0) > 0`), a member per
+- **The junction**: a relation made by registrations
+  (`a client on new(client, register) or matching(client, notify) or
+  matching(client, leave):`: each carries the client's key, `client_id`,
+  which says whose it is; a leave deletes it, `del: matching(client,
+  leave)`), a member per
   application, updated by notify events for its id, removed when it
   leaves; the notification area is a definition over all members
   (`for c in client`), as CellJunction's combination is.
@@ -555,7 +557,7 @@ reactive variable's type (15.7, visualization and debugging).
   line is one update, recomputed in topological order, the change feed
   after.
 - **Keyed collections**: relations route by key (c08_addressing), and a
-  relation with triggers gives many-of-a-kind logic without the book's
+  relation gives many-of-a-kind logic without the book's
   maps of streams re-merged on every change (7.6).
 - **I/O and persistence**: gRPC relations are the book's I/O action
   shape; the journal is persistence with no code; alarms give exact
@@ -566,8 +568,8 @@ reactive variable's type (15.7, visualization and debugging).
 ### Where it differs, and what that costs
 
 - **The graph is compiled.** Variables are named, top-level and finite;
-  there are no cells of cells. Run-time structure is a relation with
-  triggers (members are data in one relation, visited on every change
+  there are no cells of cells. Run-time structure is a relation
+  (members are data in one relation, visited on every change
   its block reads), its members instances of components or not. Sodium's
   graph built at run time is more general: a member can't hold a
   relation of its own, and logic can't be passed around as a value.

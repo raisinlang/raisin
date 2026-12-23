@@ -1,0 +1,15 @@
+%input_error = []
+%input = struct(id = 1, kind = "tick")
+%sc_error = []
+%sc = "tick"
+%game = []
+%game_error = []
+%input = struct(id = 2, kind = "play")
+%sc = "play"
+%game + struct(id = 1, n = "play", was = "play")
+%input = struct(id = 3, kind = "pause")
+%sc = "pause"
+%game + struct(id = 1, n = "pause", was = "pause")
+%input = struct(id = 4, kind = "quit")
+%sc = "quit"
+%game - 1

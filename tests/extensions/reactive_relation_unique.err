@@ -1,1 +1,1 @@
-<stdin>:6: update not applied: the id fields of booking find different members for request: request.booking_id 1 that with id 1, booking.slot (as computed for request) 3 that with id 2
+<stdin>:6: update not applied: asked (booking_id 1, slot 3) belongs to more than one member of booking: those with id 1 and 2

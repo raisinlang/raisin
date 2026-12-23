@@ -76,12 +76,12 @@ request:
     qty: 1
 
 an order:
-    id id: request.id
+    id request_id: request.id
     product: request.name
     size: request.qty
 
 a product_request:
-    id id: order.id
+    id order_id: order.id
     product: order.product
 
 response:
@@ -97,7 +97,7 @@ order
 product_request
 response
 a big_order:
-    id id: order.id
+    id order_id: order.id
     product: order.product
     size: order.size
     del: big_order.size <= 3
@@ -121,7 +121,7 @@ purchase
 .type purchase
 .reset
 an order:
-	id id: request.id
+	id request_id: request.id
 	qty: request.qty
 
 request : struct(id=1, qty=100)
@@ -129,7 +129,7 @@ request : struct(id=2, qty=5)
 order
 .reset
 an order:
-	id id: request.id
+	id request_id: request.id
 	qty: request.qty
 	size: request.size.w
 
@@ -172,7 +172,6 @@ execution_report:
 	clordid: ""
 
 a replace:
-	new: True
 	clordid: ""
 	quantity: 0
 	acked: replace.clordid == execution_report.clordid
@@ -181,7 +180,6 @@ new:
 	quantity: 0
 
 an order:
-	new: True
 	quantity: replace.quantity if replace.acked else new.quantity
 	filled_quantity: order.filled_quantity + (execution.quantity ?? 0)
 
@@ -222,3 +220,27 @@ nothing()
 {}.get("a")
 n : 2
 n
+.reset
+def track(kind, x):
+	return:
+		at: x
+		del: kind == "up"
+
+mouse:
+	kind: "up"
+	x: 0
+
+a drag on (drag is None) == (mouse.kind == "down"): track(mouse.kind, mouse.x)
+mouse : struct(kind = "down", x = 3)
+mouse : struct(kind = "move", x = 4)
+drag
+mouse : struct(kind = "up", x = 5)
+a stop on new(stop, order) or (
+	stop is not None and matching(stop, trade)):
+	id order_id: order.order_id
+	left: trade.left if trade is not None else order.qty
+
+order : struct(order_id = 7, qty = 5)
+trade : struct(order_id = 7, left = 2)
+trade : struct(order_id = 8, left = 2)
+stop

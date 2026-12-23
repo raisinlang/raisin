@@ -1,0 +1,11 @@
+newordersingle : struct(clordid = "A", qty = 1)
+newordersingle : struct(clordid = "B", qty = 2)
+newordersingle : struct(clordid = "C", qty = 3)
+executionreport : struct(clordid = "A", status = "filled")
+newordersingle : struct(clordid = "A", qty = 4)
+executionreport : struct(clordid = "Z", status = "filled")
+# no clordid at all, or None: for none of them
+executionreport : struct(status = "filled")
+executionreport : struct(clordid = None, status = "filled")
+# a report's own id isn't an order's (that is order_id)
+executionreport : struct(id = 2, order_id = 3, status = "open")

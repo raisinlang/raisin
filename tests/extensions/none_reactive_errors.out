@@ -18,6 +18,8 @@
 %count = 2
 %safe_error = []
 %safe = 25
+%now_error = []
+%now = struct(id = 1, n = 4, row_id = 1)
 %row = []
 %row_error = []
 %shown1_error = []
@@ -56,6 +58,7 @@
 %ok = 5
 %both = 22
 %safe = 20
+%now = struct(id = 2, n = 5, row_id = 1)
 %row + struct(id = 1, n = 5, r = 20)
 %shown1 = "half 20 []"
 %shown3 = "pair 5 []"
@@ -73,6 +76,7 @@
 %ok = 4
 %both = 27
 %safe = 25
+%now = struct(id = 3, n = 4, row_id = 1)
 %row + struct(id = 1, n = 4, r = 25)
 %shown1 = "half 25 []"
 %shown3 = "pair 3 []"

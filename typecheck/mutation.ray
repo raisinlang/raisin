@@ -831,6 +831,8 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
             _expr(cx, rf, s["value"], {})
             if type(s.get("cond")) != "NoneType":
                 _expr(cx, rf, s["cond"], {})
+            if type(s.get("on_expr")) != "NoneType":
+                _expr(cx, rf, s["on_expr"], {})
         # top-level variables that end up holding a mutating function
         for s in top:
             module["escape"] = None

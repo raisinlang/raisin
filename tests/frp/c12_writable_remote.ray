@@ -58,8 +58,7 @@ wy : year.wrote
 wm : month.wrote
 wd : day.wrote
 latest : wy ?? wm ?? wd
-a Write_call if latest.n > 0:      # (n 0: a field made before it wrote anything)
-    new: True
+a Write_call on Write_call is None and latest is not None and latest.n > 0:      # (n 0: a field made before it wrote anything)
     year: latest.date.year
     month: latest.date.month
     day: latest.date.day

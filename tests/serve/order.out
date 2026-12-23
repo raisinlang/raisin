@@ -277,7 +277,7 @@ HTTP/1.1 405 Method Not Allowed
 == http://localhost:18473/api/order?id=4
 HTTP/1.1 200 OK
 
-{"clordid":"4","id":4,"lastupdate":"2026-11-13T12:00:00Z","price":99.5,"qty":20,"symbol":"IBM","version":2}
+{"clordid":"4","id":4,"lastupdate":"2026-11-13T12:00:00Z","order_request_id":4,"price":99.5,"qty":20,"symbol":"IBM","version":2}
 
 == http://localhost:18473/api/order?id=99
 HTTP/1.1 404 Not Found

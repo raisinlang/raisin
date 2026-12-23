@@ -1,0 +1,6 @@
+# A match written out: a replace names the order in origclordid and has
+# its new clordid. (`==` with a None is None: ?? False.)
+# option:changes
+an order on new(order, newordersingle) or ((replace.origclordid == order.clordid) ?? False):
+    id clordid: (replace ?? newordersingle ?? order).clordid
+    qty: (replace ?? newordersingle ?? order).qty

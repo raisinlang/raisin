@@ -1,0 +1,2 @@
+<stdin>:4: update not applied: no member of order takes replace (clordid "C"): there is none that it belongs to, and `on` makes none
+<stdin>:7: update not applied: order.clordid "B" is already that of the member with id 1 (an id field: each member's differs)

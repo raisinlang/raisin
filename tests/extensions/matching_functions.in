@@ -1,0 +1,4 @@
+request : struct(clordid = "A", qty = 10)
+request : struct(clordid = "B", qty = 1)
+request : struct(clordid = "A", qty = 1)
+request : struct(clordid = "C", qty = 100)

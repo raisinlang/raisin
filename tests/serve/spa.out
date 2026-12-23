@@ -298,6 +298,7 @@ HTTP/1.1 200 OK
     <li><a href="/admin/message">message</a></li>
     <li><a href="/admin/slots">slots</a></li>
     <li><a href="/admin/time">time</a></li>
+    <li><a href="/admin/wanted">wanted</a></li>
   </ul></section>
 </nav>
 <main id="content">

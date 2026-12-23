@@ -179,20 +179,25 @@ def booking(request, appointments, configs):
             fail("%s on %s was just taken: please pick another time" % (request.at, request.day))
     return iso(day), m
 
+# ---- what is asked for, with whose appointment it is
+wanted:
+    appointment_id: digits(appointment_request.contact)
+    request: appointment_request
+
 # ---- the appointments: one per contact (a new one replaces it)
-an appointment on appointment_request:
-    id id: digits(appointment_request.contact)
+an appointment:
+    id id: wanted.appointment_id
     owner: ""                        # no one's: only the admins see it
-    contact: digits(appointment_request.contact)
-    when: booking(appointment_request, [a for a in appointment], [c for c in day_config])
+    contact: wanted.appointment_id
+    when: booking(wanted.request, [a for a in appointment], [c for c in day_config])
     day: appointment.when[0]
     minute: appointment.when[1]
-    arrival: appointment_request.at
-    prep: appointment_request.prep ?? "athome"
-    textable: appointment_request.textconfirm == "yes"
-    payment: appointment_request.payment
-    notes: appointment_request.notes
-    created: appointment_request.time
+    arrival: wanted.request.at
+    prep: wanted.request.prep ?? "athome"
+    textable: wanted.request.textconfirm == "yes"
+    payment: wanted.request.payment
+    notes: wanted.request.notes
+    created: wanted.request.time
 
 slots : all_slots(time, [a for a in appointment], [c for c in day_config])
 days : upcoming_days(time)

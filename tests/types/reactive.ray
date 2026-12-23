@@ -15,13 +15,11 @@ request:
 an order:
     product: request.name
     size: request.qty
-    new: True
 
 a line:
     product: order.product
     count: line.count + order.size
     del: line.count <= 0
-    new: True
 
 summary:
     last: order.product
@@ -50,7 +48,6 @@ an offer:
     item: request.name
     have: stock[request.name]
     left: stock.get(request.name + "-left") ?? None
-    new: True
     detail:
         price: stock[request.name] * 2
 def entry(d, k):

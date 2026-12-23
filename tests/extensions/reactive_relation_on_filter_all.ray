@@ -1,0 +1,14 @@
+# A relation that takes some of the values of a variable: those are
+# filtered in a variable of their own, None where one isn't taken (which
+# is no event); each other value makes a member, as nothing that the block
+# reads shares an id field with it.
+# option:changes
+reading:
+    v: 0
+
+high : reading if reading.v > 100 else None
+
+a big:
+    v: high.v
+
+shown1 : ("big", [b.v for b in big])

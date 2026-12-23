@@ -385,7 +385,7 @@ diagnostics.
   field), nor a builtin's (`len: len(xs)` calls len, on the field xs),
   nor `del`. In a relation's block, `f.attr` with f a field that isn't a
   nested block still reads relation f (an implicit one, which standard
-  input fills: `item: item.name` in `an order on item:`); a nested
+  input fills: `item: item.name` in `an order:`); a nested
   block's (`size.w`) is the field. The type checker reads them the same
   way. Code: resolve.ray (`resolve_fields`, run by reactive.ray's
   `transform` and typecheck/infer.ray); test:
@@ -398,17 +398,17 @@ diagnostics.
   block). The names are the fields that every reactive variable the line
   reads as `x.f` has in common, x defined by a struct block (or by
   `struct(...)` with named arguments), but the keys (`id`, and the
-  fields `<name>_id` naming another variable's member), `del`, `new` and the fields the block defines itself (which win); or those listed: `*f in quantity,
+  fields `<name>_id` naming another variable's member), `del` and the fields the block defines itself (which win); or those listed: `*f in quantity,
   side: value`. So
 
-      an order:
+      an order on new(order, new) or matching(order, replace):
           *f: replace.f if replace is not None and replace.acked else new.f if new is not None else f
           side: new.side
 
   with replace's fields clordid, quantity, acked and new's clordid,
   quantity, side, is
 
-      an order:
+      an order on new(order, new) or matching(order, replace):
           clordid: replace.clordid if replace is not None and replace.acked else new.clordid if new is not None else clordid
           quantity: replace.quantity if replace is not None and replace.acked else new.quantity if new is not None else quantity
           side: new.side
@@ -450,11 +450,11 @@ diagnostics.
         name: "foo"
         qty: 1
       an order:
-        id id: request.id
+        id request_id: request.id
         product: request.name
         size: request.qty
       a product_request:
-        id id: order.id
+        id order_id: order.id
         product: order.product
       response:
         name: order.product
@@ -462,62 +462,37 @@ diagnostics.
 
   After `request : struct(id = 1, name = "foo", qty = 2)`, then the
   same with `id = 2, name = "bar", qty = 3` and with `id = 1, name =
-  "foo", qty = 4`, `order` is `[struct(id = 2, product = "bar", size =
-  3), struct(id = 1, product = "foo", size = 4)]`, `product_request` is
-  `[struct(id = 2, product = "bar"), struct(id = 1, product = "foo")]`
+  "foo", qty = 4`, `order` is `[struct(id = 2, request_id = 2, product =
+  "bar", size = 3), struct(id = 1, request_id = 1, product = "foo", size =
+  4)]`, `product_request` has a member for each of the two orders,
   and `response` is `struct(id = 1, name = "foo", qty = 4)`: each order
-  takes its request's key (`id id: request.id`), so request 1 again
-  updates order 1 (tests/extensions/reactive_relation.ray).
+  says which request it is of (`id request_id: request.id`), so request 1
+  again updates order 1 (tests/extensions/reactive_relation.ray).
   - A relation starts empty, and its definition isn't evaluated on
     startup: only an update evaluates it. So a relation whose definition
     reads no reactive variable (`a fill:` with `qty: 0`) is never
     evaluated: it only declares the relation and its fields, and gets its
     members from standard input.
-  - Triggers: what updates the relation. `a name on t1, t2:` names
-    them; without `on`, everything the block reads is a trigger
-    (what `new` reads aside). Each firing of a trigger is an *event*: a
-    lone trigger's new value, or a relation trigger's member added or
-    changed in the update. An event updates the member it matches,
-    makes a member, or recomputes every member (see "Keys" and "New
-    members"). A member made or updated this way goes to the end of the
+  - What updates it: its `on`, or if it has none, what its block reads
+    that names its members, and which member an event is for: all under
+    "Matching events to members", below. A member made or updated goes to
+    the end of the
     list (members made in the update after those updated), and the last
     one is the relation's *current member*; the relation counts as
     changed (even if the member is the same as before), so what reads it
-    is recomputed. With `on`, what the block's other fields read is read
-    when a trigger fires, as in a lone `x on t:`, and a change of it
-    alone doesn't recompute members: in `a task on task_request:` a field
-    `who: user.display` keeps the name the user had when the task was
-    made (a page that wants the user's name now looks it up in `user`).
-    In the member an event makes or updates, its
-    trigger reads as the event (a relation trigger as its member that
-    fired), and the other triggers as unfired (None, so `t is not None`
-    says which fired), even one that fired in the same update for other
-    members.
+    is recomputed. With an `on`, what the block reads and the `on` doesn't
+    is read when a member is updated, as in a lone `x on t:`, and a change
+    of it alone doesn't update members: a field `who: user.display` keeps
+    the name the user had when the member was made (a page that wants the
+    user's name now looks it up in `user`).
   - Keys: a relation x's members are keyed by their field `id`, x's
     implicit id field (as a lone struct block's implicit key is); outside
-    x, x's key is called `x_id`, so `order_id` names an order. An event
-    finds the member it updates through x's id fields only (`id`, and
-    the fields written `id f:`, below), each seen as it is seen from
-    outside: `x_id` for x's `id`, f for `id f`. For each of them, the
-    value is the event's field of that name (an order member's
-    `request_id`, or a field f; a relation t's member is seen with its
-    own key as `t_id`), else what the block computes for it for this
-    event (`id id: request.id`, `id sku: item.sku ?? sale.sku`): the
-    member is the one with that value. If two id fields find different
-    members, the update fails: x_error gets a member and every variable
-    stays as it was. An event that finds no member (no value, or none
-    with it) makes one (see "New members"): its key is what the block
-    computes for `id` (`id id: request.id`, so a member keeps its
-    request's key), else the largest int key + 1. A key can be
-    any value (a string: `id id: item.name` keeps a member per name, made
-    by the first item with that name and updated by the next ones). E.g.
-    with `an account:` reading `deposit` (`struct(id = 3, account_id = 7,
-    amount = 4)`), the deposit updates account 7
-    (tests/extensions/reactive_relation_ref.ray). Nothing else matches:
-    not the event's own key, nor another trigger's current member. A
-    member that comes from a relation t, as a cascade or a chain of
-    relations needs, says so with an id field: `id zombie_id: zombie.id`
-    (or `id id: zombie.id`, to take its key).
+    x, x's key is called `x_id`, so `order_id` names an order. A new
+    member's key is what the block computes for `id` (`id id:
+    request.name` gives a member the name for a key: a key can be any
+    value), else the one an event names it by (its `x_id`), else the
+    largest int key + 1. An `id` written so is a key like any other: a
+    second member with the key of one there is fails the update.
   - Id fields: `id f: value` in a relation's block (`id` and whitespace
     before the field's name) makes f an id field. It is an ordinary field
     (read as `x.f`, typed as usual), with two more rules:
@@ -526,73 +501,17 @@ diagnostics.
       gets a member (field f, a None saying which value is repeated) and
       every variable stays as it was; so does a member assigned on
       standard input;
-    - an event or a member with a field of the same name matches by it,
-      for keys (above) and for keyed reads (below). With `id sku:` in
-      `a stock:`, `sale : struct(id = 4, sku = "A1", qty = 2)` updates
-      the stock whose sku is "A1"; with several id fields, all that the
-      event has must agree on the member.
+    - an event or a member with a field of the same name belongs to the
+      member with that value ("Matching events to members"; keyed reads,
+      below). With `id sku:` in `a stock:`, `sale : struct(id = 4, sku =
+      "A1", qty = 2)` belongs to the stock whose sku is "A1"; with
+      several id fields, all that the event has must agree on the member.
     Only a relation's block has id fields, but for `id id:`, which any
     struct block may write (others in a lone block, or in a nested block,
-    are an error; `id del` and `id new` too). Tests:
+    are an error; `id del` too). Tests:
     tests/extensions/reactive_relation_idfields.ray,
     reactive_relation_idfields_disagree.ray, reactive_relation_unique.ray,
     reactive_relation_err_idfield_*.ray.
-  - New members: a field named `new` (like `del`, not a field of the
-    member) says what an event that finds no member does. It is computed
-    for the event, and must be a bool (or unfired: False). True makes a
-    member. False: an event with a value for one of x's id fields that
-    finds no member fails the update (x_error gets a member, field
-    `new`); an event without one (a tick, an event of a trigger with no
-    field naming x's members) recomputes every member instead, each
-    from what it was and keeping its place (the members as they were
-    before the update: not one made in it). Without a field `new` an
-    event that finds no member makes one. What `new` reads isn't a
-    trigger. So
-
-        an account on open, deposit:
-            id number: open.number if open is not None else deposit.number
-            balance: balance + (deposit.amount if deposit is not None else 0)
-            new: open is not None
-
-    makes an account only when one is opened (`open` didn't fire for a
-    deposit: None): a deposit to a number that has none fails. And
-
-        a char on arrival, tick:
-            kind: arrival.kind if arrival is not None else turn(char, [c for c in char])
-            body: arrival.body if arrival is not None else step(char, tick.n)
-            new: arrival is not None
-            del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES
-
-    makes a character per arrival, and steps every character on each tick
-    (tests/frp/c07_zombies.ray). The type checker requires a field `new`
-    when an event of a trigger can find no member: x has no id field
-    but its implicit key, and the trigger's values have no field `x_id`
-    (`an order:` reading `request`, a lone variable or a relation of
-    requests: is each request a new order, or a change to every order?).
-    `new: True` makes a member each time. Only a relation's block has
-    `new`, at the top; in a relation of instances, the component's block
-    writes it. Tests:
-    tests/extensions/reactive_relation_new.ray,
-    tests/types/err_reactive_new.ray.
-  - Condition: `a name if cond:`, or `a name on t1, t2 if cond:` (after
-    the triggers), is one expression (join conditions with `and`; a
-    comma is an error) that narrows the events that update the relation:
-    for each event, after its key is found, cond is evaluated with the
-    trigger as its value (a relation trigger as its member that fired),
-    the other triggers unfired (None, so `t is not None` says which
-    fired), and the relation's name (and the block's fields by name) the
-    member the event would update (the identity for a new one). When cond isn't True the
-    event does nothing. A condition doesn't choose members, which keys
-    and id fields do; it doesn't need `on`.
-
-        a stock on item, sale if sale is None or sale.minprice < (price.amount ?? 0):
-            id name: item.name if item is not None else sale.name
-            total: stock.total + (item.qty if item is not None else 0) - (sale.qty if sale is not None else 0)
-
-    An item makes or updates the stock with its name, a sale updates it
-    if the price is high enough. Tests:
-    tests/extensions/reactive_relation_if.ray, reactive_relation_if_fields.ray,
-    reactive_relation_if_alone.ray, reactive_relation_if_err_*.ray.
   - Members are computed field by field, in dependency order, as a lone
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
@@ -601,22 +520,32 @@ diagnostics.
     reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
     whenever its member is; another, when something it reads changed (a
     field of the member that it reads included); a new member's,
-    always. (A nested block's fields each so.)
+    always. (A nested block's fields each so.) So a field that adds up
+    what events bring adds each once, wherever it reads no more than that
+    event: `filled: order.filled + (fill.qty ?? 0)`.
   - Deleting members: a field named `del` (a reserved word anywhere
     else) says whether to delete the member. It is computed as the other
     fields are (after the fields it reads as `name.field`), and must be a
     bool: True deletes the member, False
     keeps it, and anything else fails the update ("x.del is an int, not a
-    bool"); one that isn't computed (in a relation of instances, a
-    definition with triggers that haven't fired) keeps it. A deleted
-    member of t takes with it the members of each relation that t
-    triggers and that has an id field `t_id` (`id zombie_id: zombie.id`)
-    equal to its key (a cascade). A
+    bool"). A deleted
+    member of t takes with it the members of each relation that name it by
+    an id field `t_id` (`id zombie_id: zombie.id`) and that the relation's
+    `on` is True for, with that member of t as what came (a cascade). So a
+    default `on`, a `from` or a `matching` deletes them; `new(x, t)`, which
+    is never True for a member there is, doesn't; and what refers to t by
+    a field that isn't an id field stays. A deletion makes no member, and
+    is never an error (tests/extensions/matching_delete.ray). A
     member deleted at creation is never seen; one deleted and made again
-    (its trigger fires again) comes back, fresh. `del` isn't a field of
+    (what it is made from comes again) comes back, fresh. An event stays
+    what a lone variable is until the next one, so say that it is the
+    event which deletes, not that there has been one: `del:
+    matching(client, leave)` is True when a leave comes for a client that
+    there is, and False for one made after it with the same key
+    (tests/frp/c12_junction.ray). `del` isn't a field of
     the member (it can't be read as `name.del`), and it only deletes:
-    what it reads is read as any field's is (with `on`, when a trigger
-    fires: a change of it alone doesn't recompute the members). Only a relation's block has it (in a lone variable's,
+    what it reads is read as any field's is (with `on`, when a member is
+    updated: a change of it alone doesn't recompute the members). Only a relation's block has it (in a lone variable's,
     or a nested block, it is an error). The fields are all computed
     before the member is deleted, so they must make sense either way (a
     division by a field that may be 0 needs a guard, as the type checker
@@ -629,14 +558,18 @@ diagnostics.
   - A field can't have triggers of its own (`f on t:` in a block is an
     error: "a field of a struct block can't have triggers (on)"). State
     that each member keeps and steps on its own events is the member's
-    own fields, stepped by an event that names no member with `new`
-    False ("New members"): `a char on arrival, tick:` steps every
-    character on each tick, each from what it was (so does a relation of
-    instances, `a zombie on spawn, tick: new_zombie(spawn, tick, ...)`:
-    tests/extensions/reactive_relation_instances.ray). In a member,
-    the relation's own triggers read as None unless they fired for it:
-    an existing member never takes the value of an event that made
-    another.
+    own fields, stepped by an `on` that is True for each member there is:
+
+        a char on new(char, arrival) or (char is not None and tick.n > char.at):
+            id id: arrival.char_id
+            at: tick.n
+            body: arrival.body if new(char, arrival) else step(char, tick.n)
+
+    makes a character for each arrival, and steps every character on each
+    tick, each from what it was (tests/frp/c07_zombies.ray; so does a
+    relation of instances: tests/extensions/reactive_relation_instances.ray).
+    `at` says which ticks a member has seen, so that an arrival, or
+    whatever else `on` reads, doesn't step the others.
   - In the block, iterating over the relation itself (`[z.pos for z in
     zombie]`) gives its members as they were before the update, so every
     member computes from the same picture (all the zombies move at once).
@@ -650,7 +583,7 @@ diagnostics.
     `_r_rel`, `_r_key`, `_r_rel_member`), typecheck/infer.ray
     (`_infer_on_relation`, `_on_shape`). Tests:
     tests/extensions/reactive_relation*.ray
-    (reactive_relation_on_relation.ray: a relation triggered by a
+    (reactive_relation_on_relation.ray: a relation updated by a
     relation, its state in a component), reactive_relation_err_*.ray.
   - Read in a definition, a relation is its *current member*, the one
     last added; iterated over (a comprehension's `for m in x`, or the
@@ -669,18 +602,18 @@ diagnostics.
     of a y member that disagree make the read a None (and so the update
     fail, when it isn't handled). So with
 
-        an order on request, fill:
-            id id: request.id
+        an order on from(order, request) or matching(order, fill):
+            id id: request.order_id if request is not None else order.id
             qty: request.qty if request is not None else order.qty
             executed: order.executed + (fill.qty if fill is not None else 0)
-        a shipment on fill:
+        a shipment on from(shipment, fill):
             id order_id: fill.order_id
             of: order.qty
 
     `fill : struct(id = 2, order_id = 5, qty = 30)` updates order 5 (its
     field `order_id` is order's `id` seen from outside) and makes a
     shipment whose `of` is order 5's quantity, not the latest order's.
-    The trigger itself is always found (it is the member just added). A
+    What came for the member is always found. A
     new member made without a key reads current members, as lone
     definitions do.
   - No member: a relation that has no member for the update (it is
@@ -697,8 +630,7 @@ diagnostics.
     relation's member: its implicit key is the current member's key of the
     first relation it reads that changed (else of the first one it reads),
     whatever it was before.
-  - Self-reference in a relation reads the member being replaced: the one
-    the event found, or the identity if there is none (the member is
+  - Self-reference in a relation reads the member being updated, or the identity if there is none (the member is
     new). So `balance: account.balance + deposit.amount`
     keeps a balance per id.
   - Standard input can assign a relation (`order : struct(id = 3,
@@ -707,12 +639,12 @@ diagnostics.
     its key; its id fields must be unique as for an evaluated one.
   - Only struct blocks can be relations: `an x : expr` is an error, "a
     relation (an x) must be defined by a struct block".
-  - Implicit relations: a name that a relation's definition (its block)
-    reads and that nothing defines is a relation
+  - Implicit relations: a name that a relation's definition (its block
+    or its `on`) reads and that nothing defines is a relation
     too, one without a definition:
 
         an order:
-            id id: request.id
+            id request_id: request.id
             product: request.name
             size: request.qty
 
@@ -732,8 +664,11 @@ diagnostics.
     which is `order.qty`). A member is a struct, and a misspelling
     shouldn't silently become a relation that never has a member. An implicit relation is there from the start of the
     program, so any definition may read it, even above the relation that
-    makes it one; a name that only lone definitions read is still
-    "undefined". It is a relation like any other:
+    makes it one. So is a name that a lone definition reads a field of, if a relation
+    reads that definition, itself or by way of others (`fill:
+    executionreport if executionreport.qty > 0 else None`, for `an order`
+    that reads `fill`); one that only other lone definitions read is
+    still "undefined". It is a relation like any other:
     it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
@@ -802,7 +737,8 @@ diagnostics.
 
     `<x>_id` is x's key, as seen from outside x, so it names x's member
     (a relation defined from x_error with `id id: order_error.order_id`
-    is keyed by it); `trigger` is the name of the
+    is keyed by it; an event that is for no member, or a match that
+    is for several, is a None of the field `on`); `trigger` is the name of the
     first variable the definition reads that changed in
     this update, or x itself when the member was assigned on standard
     input; `field` is `"cost.total"` for a field of a nested block, and
@@ -862,9 +798,8 @@ diagnostics.
   - Code: parser.ray (`starts_relation`, `parse_struct_def`; it sets
     `relation`), reactive.ray (`transform`; at run time `_r_relation`,
     `_r_upsert`, `_r_tid`, `_r_rel_id`, `_r_lone_id`, `_r_rel_self`,
-    `_r_apply`; matching: `_r_rel`, `_r_key`, `_r_idval`, `_r_alone`;
-    keyed reads: `_r_read`, `_r_member`; the type checker's rule on
-    `new`: typecheck/infer.ray, `_check_new`). In a
+    `_r_apply`; keyed reads: `_r_read`, `_r_member`; matching: see
+    below). In a
     self-referencing definition the `_r_*` operations pass a None
     through, as any operation does. Values: `%reactive["x"]` is the
     current member (the prelude's `_unset` while there is none, which a
@@ -872,6 +807,99 @@ diagnostics.
     builds a new list, so a failed update restores the old one.
     Tests: tests/extensions/reactive_relation*.ray, the end of
     tests/repl/session.in.
+- Matching events to members: a relation's `on` says which members an
+  update is for, and whether it makes one.
+
+      an order on new(order, newordersingle) or matching(order, executionreport):
+          id clordid: (newordersingle ?? order).clordid
+          qty: (newordersingle ?? order).qty
+          status: executionreport.status ?? "new"
+
+  - `on` is one expression, an ordinary one, True or False (a None or
+    anything else is an error). When something it reads changes, it is
+    asked, in effect, of each member x that there is, and once more with x
+    None, which stands for a member that doesn't exist yet: where it is
+    True, the block is computed, and the member updated, or made.
+    Everything that the update brings is there at once, so a member is
+    updated once, whatever came for it.
+  - `from(x, y)` is True if x is the member that y belongs to: the one
+    whose id fields equal y's fields of the same names, as both are seen
+    from outside (x's own `id` as `x_id`, y's own as `y_id`), of the fields
+    that y has and that aren't None; or None, if there is no such member.
+    So with x None it says that y belongs to no member. If y is None it is
+    False; if y belongs to several members (two id fields that disagree),
+    the update fails. x and y with no id field name in common are a
+    compile error (or, where the program doesn't say what fields y has, an
+    error when it comes). y may be any expression, x also a field that
+    holds a member (`matching(order.replace, executionreport)`). `from` is
+    a reserved word, so nothing else has the name.
+  - Every program has the functions
+
+        def matching(x, y): return x is not None and from(x, y)
+        def new(x, y): return x is None and from(x, y)
+
+    (unless it binds the name itself), and may define more: a def whose
+    body is one `return` of an expression with `from` in it is put where it
+    is called. It isn't a value, and `from` is only for a relation's `on`
+    and block.
+  - In `on`, what shares an id field with x is an *event*: it reads as
+    None unless it came in this update. Anything else (a price, a clock, a
+    lone number) reads as it is, whether it changed or not, and a change of
+    it asks `on` too. An operation on a None is a None, as everywhere:
+    outside new, matching and from, test for it, or give a default:
+    `(replace.origclordid == order.clordid) ?? False`.
+  - In the block, an event is what came for the member, else the member of
+    it that matches this one, whether `on` names it or not (if it isn't in
+    `on`, a change of it alone doesn't update x). So `t is not None`
+    doesn't say that t came just now; `new(x, t)` says that the member is
+    being made from it, and a field that reads t is computed again only
+    when t, or something else that it reads, changed.
+  - Without `on`, it is `from(x, y1) or from(x, y2) or ...`, over
+    everything the block reads that shares an id field with x: an event
+    updates the member that it belongs to, or makes one. If nothing that
+    the block reads shares one, each change of anything it reads makes a
+    member:
+
+        a log:                        # one for each message
+            text: message.text
+        an order:                     # one for each request: one again changes its order
+            id request_id: request.id
+            qty: request.qty
+
+    An `id id: request.id` alone gives an order its request's key, but
+    doesn't match them (request's key is `request_id`, order's `order_id`):
+    a request that comes again would make a second order with that key,
+    which fails. To keep the key and match, write both (`id id:
+    request.id` and `id request_id: request.id`: examples/order/order.ray).
+  - An event that `on` is True for no x with is an error: the update
+    fails, and x_error gets a member (field `on`) that says what came. (An
+    order that there is already, for `new`; a report for an order that
+    there isn't, for `matching`.) What shares no id field with x is
+    ignored where it is for nobody. An event that isn't to count is
+    filtered in a variable of its own, where None is no event:
+
+        fill: executionreport if executionreport.qty > 0 else None
+        an order on new(order, newordersingle) or matching(order, fill):
+            ...
+
+    So is a key that goes by another name, in a variable with a field that
+    has the member's, which holds everything the member needs (one whose
+    value is the same as before is no change):
+
+        change: struct(clordid = replace.origclordid, to = replace)
+        an order on new(order, newordersingle) or matching(order, change):
+            ...
+  - An event is found by its id fields: each has an index, so an event
+    costs a lookup for each id field it has, however many members there
+    are. `on` is asked of every member only where it can be True for one
+    without an event that belongs to it, or an equality with one of its id
+    fields (`x is not None and tick.n > x.at`).
+  - Code: compiler/ext/matching.ray (`expand_matching`, `on_info`,
+    `shares`), reactive.ray (`_on_uses`, `_froms`; at run time `_r_rel`,
+    `_r_ask`, `_r_from`, `_r_block_from`, `_r_owners`, `_r_ix`),
+    typecheck/infer.ray (`_infer_on`). Tests:
+    tests/extensions/matching*.ray, reactive_relation_on_*.ray,
+    tests/types/err_reactive_on.ray.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
   last definition replaces the earlier one everywhere:
@@ -989,8 +1017,8 @@ diagnostics.
   is refused: "want : after name"); blank lines and `#` comments are
   ignored. A line is one update, so it gives a lone variable at most one
   value (`x : 1; x : 2` is refused: "x is given a value twice on this
-  line"); a relation may be given several members (`fill : ...; fill :
-  ...`). Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
+  line"), and a relation at most one member. Different variables on a line
+  are one update. Test: tests/extensions/reactive_input_twice.ray. A value is a literal, nothing else: an int or float (with an
   optional sign; any Starlark spelling, `0x10`, `1e2`), a string (any
   quoting, raw or not), `True`, `False`, `None`, a list of values
   (`[1, "a"]`), or `struct(name = value, ...)`. No expressions, names,
@@ -1075,12 +1103,9 @@ diagnostics.
       total on click, price: (click and (count * 100)) ?? price
 
   - In expr, a trigger that didn't fire in the update reads as None (its
-    provenance: `("absent", t, file, line, col)`). So does a relation
-    trigger, in a member made or recomputed for another trigger's event
-    (and in the block's id fields, which find the member), rather than
-    its member for this one: `a payment on card, bank:` with `*field:
-    card.field if card is not None else bank.field` takes the fields of
-    whichever fired (test: tests/extensions/reactive_on_relations.ray). If expr is None only
+    provenance: `("absent", t, file, line, col)`): `paid on card, bank:`
+    with `*field: card.field if card is not None else bank.field` takes the
+    fields of whichever came (examples/payment/payment.ray). If expr is None only
     because of that, x keeps its value and doesn't count as changed; in a
     struct block, each field that is keeps its previous value (a field
     with none yet, whose trigger hasn't fired, is None). So `total` above
@@ -1112,8 +1137,9 @@ diagnostics.
     `_r_bad` take it), and reads itself as the identity: the type checker
     makes x a `T | None`. A struct block's implicit id counts the updates
     it took. The REPL finds these definitions as the parser does
-    (`guardedDef`, host/repl_core.mjs), relations' `a x if cond:` too. Not
-    allowed: a condition for a split (filter its list instead), or for a
+    (`guardedDef`, host/repl_core.mjs). Not
+    allowed: a condition for a relation (it has `on`: "Matching events to
+    members"), for a split (filter its list instead), or for a
     definition that is redefined (--globalreassign).
   - When x is computed, it counts as changed even if its value is the
     same: `cleared on click: ""` fires on every click.
@@ -1141,8 +1167,9 @@ diagnostics.
   - Rules: x's triggers are reactive variables defined before it (not
     x), and it isn't redefined; this needs contagious None (the default
     in a reactive program). Standard input can't assign x (it is
-    computed), nor can bin/raisinserve's forms. A relation's triggers
-    (`a name on t:`) make members: see "Relations". `on` is a keyword
+    computed), nor can bin/raisinserve's forms. A relation's `on`
+    is an expression, not a list of triggers: see "Matching events to
+    members". `on` is a keyword
     only in a definition's head: a relation named `on` (`a on:`)
     is as before.
   - Code: parser.ray (`parse_on_def`), reactive.ray (`transform`: the
@@ -1161,7 +1188,7 @@ diagnostics.
 
   Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
   (the change feed has each). Logic downstream deals in single events and
-  knows nothing of the batch: a fold, `x on n`, `a zombie on n` (one
+  knows nothing of the batch: a fold, `x on n`, `a zombie:` reading n (one
   member per element, so two spawns in a packet make two zombies), a
   component.
   - The items come right after the update that made the list, before the next input line, in order. A split
@@ -1238,7 +1265,7 @@ diagnostics.
     (no `*args`).
   - An instance is a reactive definition whose value is a call of the
     component: lone (`x: f(args)`, `x on t: f(args)`, `x if c:
-    f(args)`) or a relation (`a x on t: f(args)`, `a x if c: f(args)`).
+    f(args)`) or a relation (`a x: f(args)`, `a x on cond: f(args)`).
     It is expanded where it stands, at compile time, into that
     definition with the component's struct block as its value, the
     arguments in place of the parameters: `s1 on plus1, minus1:` + the
@@ -1252,7 +1279,7 @@ diagnostics.
     `x on t:`, an instance with triggers is None until one fires (`s1.text
     ?? "[0]"`). A field of the block that is itself an instance (`sp:
     spinner(plus, minus, init = x)` in `labeled`) is a nested block
-    (`l1.sp.value`), which can't have `new`, `del`, `id` or id fields.
+    (`l1.sp.value`), which can't have `del`, `id` or id fields.
   - The arguments replace the parameters wherever the block reads them:
     a reactive variable given is read by reference (a dependency, or,
     named in the instance's header, a trigger); any other expression is
@@ -1271,7 +1298,7 @@ diagnostics.
     returning a struct ("a component is a struct block with
     parameters"), `return on t:` ("a component's block has no
     triggers"), and a field with triggers.
-  - Relations of instances: `a name on t: component(args)` is the
+  - Relations of instances: `a name on cond: component(args)` is the
     relation whose block is the component's, each member an instance
     made and deleted as the program runs (Sodium's switch:
     flatMapLatest's drag that exists only while dragging, a game's
@@ -1279,38 +1306,27 @@ diagnostics.
 
         def dragging(press, mouse):
             return:
-                new: press is not None
                 x0: press.x
                 y0: press.y
-                moves: moves + 1 if mouse is not None and mouse.kind == "move" else (moves ?? 0)
-                by: (mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (by ?? (0, 0))
-                del: mouse is not None and mouse.kind == "up"
+                moves: moves + 1 if mouse.kind == "move" else (moves ?? 0)
+                by: (mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (by ?? (0, 0))
+                del: mouse.kind == "up"
 
-        a drag on press, mouse: dragging(press, mouse)
+        a drag on new(drag, press) or (drag is not None and mouse.kind != "none"): dragging(press, mouse)
 
-    Which events make a member is the block's field `new` ("New
-    members"): a press makes a drag; a mouse event (which names no
-    drag, and for which `new` is False) recomputes every member, each
-    from what it was; `del` ends one. Each event is one trigger firing:
-    in it the others read None, so a field reading the mouse first tests
-    `mouse is not None`, which narrows it ("Triggers that didn't fire",
-    under "Static types"). A field that reads one trigger and no other
-    field (`x0: press.x`) is recomputed only when that trigger fires: it
-    keeps the event the member was made by. Only what the header names
-    is a trigger: `a drag on press: dragging(press, mouse)` would read
-    the mouse when a press comes, and get no mouse events.
-  - A field reads the trigger, not the value it had: to read a trigger's
-    current value in an event it didn't fire for, give the component a
-    plain copy of it (`feeds : struct(one = one, two = two)` in
-    tests/frp/c07_tv_remote.ray, `current : remote` in
-    c12_writable_remote.ray). A field that reads no trigger that fired
-    isn't recomputed (partial updates), so a counter on ticks reads the
-    tick (`left - 1 if tick is not None else left`).
+    Which events make a member, and which update those there are, is the
+    relation's `on` (press has a `drag_id`): a press makes a drag; the
+    mouse, which names no drag, is for each that there is, and is nobody's
+    business when there is none; `del` ends one. `x0: press.x` is
+    recomputed only when a press comes for the drag, so it keeps where the
+    drag began. (tests/extensions/reactive_relation_instances_drag.ray)
   - Logic that exists only for a while, one of a known set, is a relation
     of zero or one instances: an event makes it, keyed so that there is
     at most one (`pick on button: struct(tuned_id = button.channel, ...)`,
-    for `a tuned on pick, button, one, two:`), and `del` ends it
-    (`del: button is not None and button.channel != ch`).
+    for `a tuned on new(tuned, pick) or ...:`, tests/frp/c07_tv_remote.ray),
+    or an `on` that makes one only where there is none (`a dr on (dr is
+    None) == (mouse.kind == "down" and grab != ""):`,
+    tests/frp/c10_battle.ray), and `del` ends it.
   - For now components are defined in the main file only.
   - Code: compiler/ext/component.ray (`expand_components`, run first by
     reactive.ray's `transform`, and by the type checker's
@@ -1656,7 +1672,7 @@ would be reported.
     assignment to a frozen list, `fail`): the call of that function is
     None;
   - anything else in a definition: its value is None; in a relation's
-    condition: there is no member (the condition failed as a whole).
+    `on`: a None, which fails the update (`on` is True or False).
   - An error in a statement of the top level, such as `if` or `for` on a
     None, has no value to become: it fails the transaction as an error, with
     its traceback.
@@ -1787,10 +1803,14 @@ value. So an event that fails can still have an answer, made from its
         qty: request.qty
         cost: COSTS.get(request.qty)       # None for a qty without a cost: the update fails
 
-    a refused on transaction if transaction.errors:
-        id id: transaction.event.id ?? 0   # (an event that wasn't a struct with a key: 0)
+    failed on transaction if transaction.errors:
+        refused_id: transaction.event.id ?? 0   # (an event that wasn't a struct with a key: 0)
         what: transaction.event_name
         why: ", ".join(transaction.errors)
+    a refused:
+        id id: failed.refused_id
+        what: failed.what
+        why: failed.why
 
 After `request : struct(qty = 0)`, order has no new member, order_error
 has one, and refused gets `struct(id = 2, what = "request", why =
@@ -1819,9 +1839,12 @@ relations that
 
 - are made from one input relation (a *root*: an implicit relation, or a
   source relation, a struct block that reads nothing), each by its
-  key: a relation with one id field, `id k: src.g`, src in the set, that
-  reads no reactive variable but src and itself (header, condition,
-  fields). So each event of it is an event of the root, for one key;
+  key: a relation with one id field, `id k: src.g` (or that and `id id:
+  src.g`), src in the set, that
+  reads no reactive variable but src and itself (`on` and
+  fields), and whose members src's are matched to by that field, or that
+  makes one for each of src's. So each event of it is an event of the
+  root, for one key;
 - are read by nothing else: no lone variable, no relation outside the
   set, nor are their `x_error`s (a host sees them whole: the change
   feed, see below);
@@ -1833,6 +1856,7 @@ are the global copy's (below).
 
     an order:                         # a partition: order_request (its root) and order
         id id: order_request.id
+        id order_request_id: order_request.id
         total: PRICES[order_request.size]
 
     a shipment:                       # another: fill, routed by order_id, and shipment
@@ -1860,7 +1884,7 @@ at once; output is put back in the order of the lines (a line's output is
 its copy's; startup's, copy 0's).
 
 - `transaction`: each event gives it a value, which the rest of the
-  program may read (`a refused on transaction ...`, raisinserve's
+  program may read (`failed on transaction ...`, raisinserve's
   pages). A shard doesn't give it: it says what it would give (the
   host's command `\0report`: ext/reactive.ray, "snapshots"), and copy 0
   gives it (`\0transaction <value>`) in the order of the lines. So copy
@@ -2029,9 +2053,8 @@ restart; tests/partition/timed.ray, with time, alarms and a reader of
     comparisons: they bind as `==` does and don't chain (`x is None ==
     True` is an error). An unfired trigger, a relation with no member for
     the update, and in a self-referencing definition the variable with no
-    previous value (the identity) are None to it, as to `??`: `new:
-    arrival is not None` (tests/frp/c07_zombies.ray), `log: [] if log is
-    None else log + [x]`. The type checker narrows on it, as on `x ==
+    previous value (the identity) are None to it, as to `??`: `log: [] if
+    log is None else log + [x]`. The type checker narrows on it, as on `x ==
     None` without contagious None: `if v is not None: return v + 1` takes
     v as an int there (and an unannotated v as `int | None`). Code:
     parser.ray (`parse_binop_expr`), ext/none.ray (`_is_test`),
@@ -2487,32 +2510,28 @@ types (but see None below) and no classes; types are structural.
   values of different types (a walk over any value: `return {k:
   copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
   Tests: tests/types/narrow_type.ray, walk_any.ray.
-- **Triggers that didn't fire**: in a definition with several triggers
-  (`x on t1, t2:`, and a relation's block), a trigger that may not have
-  fired in the update is a `T | None`, and `t is not None` (or `t is
-  None`) narrows it, in a conditional expression or after `and`
-  (`mouse is not None and mouse.kind == "move"`). In a relation's block
-  each event is one trigger firing, so where one of two triggers didn't
-  fire the other did: `card.amount if card is not None else
-  bank.amount` needs nothing more. Reading through a trigger that may
-  not have fired, untested, is an error: "mouse may not have fired in
-  this update: test `mouse is not None` before reading it", in a
-  relation's block, but for a trigger that fired for every event that
-  recomputes the field (the only trigger, and a field reading one
-  trigger and no other field, such as `x0: press.x`), and not inside
-  `??`. To keep a field's value when no trigger it wants fired, say so:
-  `replace.quantity if replace is not None and replace.acked else
-  new.quantity if new is not None else quantity`. (UNFIRED_READ_IS_ERROR
-  turns the error off.) In the left operand of `??` the read is a warning
-  instead ("?? hides that mouse may not have fired in this update: test
-  `mouse is not None` instead"): the `??` replaces its None, and with it
-  any other None, so a mistake goes unnoticed. In the right operand,
-  read only when the left is None, it is neither (`card.amount ??
-  bank.amount`), and so is `self ?? init`, which reads no trigger. Tests:
-  tests/types/reactive_unfired.ray, err_unfired_read.ray.
-  Code:
-  typecheck/infer.ray (`_unfired`, `_unfired_read`, `_other_fired`,
-  `_alone_trigger`; `_cond_narrow`, `_narrowable`).
+- **Triggers that didn't fire, and events that didn't come**: in a
+  definition with several triggers (`x on t1, t2:`), a trigger that may
+  not have fired in the update is a `T | None`; so is, in a relation's
+  `on` and its block, an event that may not have come for the member
+  ("Matching events to members"). `t is not None` (or `t is None`)
+  narrows it, in a conditional expression or after `and` (`mouse is not
+  None and mouse.kind == "move"`), as `new(x, t)`, `matching(x, t)` and
+  `from(x, t)` do where they are True. What the `on` says is known in the
+  block: where one of two events that it takes didn't come the other did,
+  so `card.amount if card is not None else bank.amount` needs nothing
+  more, and one it can't be True without is there. In a relation's block,
+  reading through an event that may not have come, untested, is an error:
+  "replace may be None here (none may have come for this member): test
+  `replace is not None` before reading it, or give a default (`replace.f
+  ?? ...`)"; but a field that reads one event and no other field (`x0:
+  press.x`) is computed only when that comes, if none is made without it,
+  and in the left operand of `??` the default is given: `filled:
+  order.filled + (fill.qty ?? 0)`. (UNFIRED_READ_IS_ERROR turns the error
+  off.) Tests: tests/types/reactive_unfired.ray, err_unfired_read.ray,
+  err_reactive_on.ray. Code:
+  typecheck/infer.ray (`_infer_on`, `_unfired`, `_unfired_read`,
+  `_other_fired`, `_alone_event`; `_cond_narrow`, `_narrowable`).
 - **Fallible operations** (with contagious None: on, as the compiler
   has it, unless `--starlarkcompat`, which the REPL passes from its
   dialect; and only in a reactive program, or the REPL, whose updates
@@ -2566,7 +2585,7 @@ types (but see None below) and no classes; types are structural.
   error ("the condition of if may be None (it is bool | None): give a
   value that isn't None (x ?? default)"): what is tested for its truth
   (None is never taken for False): the condition of `if`, `while`, a
-  conditional expression, a comprehension's `if` and a relation's `if`,
+  conditional expression, a comprehension's `if` and a relation's `on`,
   the operand of `not` and the left operand of `and` and `or` (`x or y`
   is `y`'s type, None and all, where x isn't: `(d.get(k) ?? 0) or 1`); and
   an argument of a builtin that Starlark would fail on if it were None
@@ -3042,10 +3061,8 @@ notes) are not errors: the program is still checked, run and served. With
 errors they are listed among them; without, they are printed (on standard
 output) and kept as comments after the header of `prog.ray_it` (and of the
 types `--print` prints). The browser REPL marks them in what is typed as
-it marks type errors, in a softer color (amber, a dotted line). There is
-one so far: a `??` whose left operand reads through a trigger that may not
-have fired, which hides the error that read would be (below, "Triggers
-that didn't fire").
+it marks type errors, in a softer color (amber, a dotted line). No check
+gives one now.
 
 The checker also reports operators mixed without parentheses where their
 precedence is not a shared convention (`a & b == c`, `not x == y`,
@@ -3243,6 +3260,7 @@ reads no other becomes a line of the program's standard input.
 
     an order:                 # order_request: what the forms send
         id id: order_request.id   # an order's key is its request's
+        id order_request_id: order_request.id   # (and a request with a key changes its order)
         clordid: str(order_request.id)
         symbol: order_request.symbol
         qty: order_request.qty
@@ -3342,16 +3360,17 @@ reads no other becomes a line of the program's standard input.
   forms post to are known (the forms', its key and `time`), so a field
   template can read it without listing them (see "Field templates"):
 
-      a payment on card, bank:                  # card.html posts to /card, bank.html to /bank
-          id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
+      paid on card, bank:                       # card.html posts to /card, bank.html to /bank
+          key: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
           *field: card.field if card is not None else bank.field   # amount, time: what both forms send
           account: card.number if card is not None else bank.iban
 
   raisinserve lists them in its copy of the program (`*field in amount,
   time:`), and the type checker (`--forms`) expands the template the same
-  way. The relation that didn't fire reads as None ("Triggers"); the
-  payment has its own key, as card's and bank's both count from 1 (a
-  key from the trigger would make bank 1 replace card 1). Example:
+  way. The relation that didn't fire reads as None ("Triggers"). Each
+  makes a payment (`a payment:` with `id id: paid.key`, `amount:
+  paid.amount`...), with a key of its own, as card's and bank's both
+  count from 1. Example:
   examples/payment/, whose page shows one form or the other by a
   reactive variable, `<div $if="method" $else="card.html bank.html"/>`.
   Code: ext/field_template.ray (`known`, `listed`), serve.ray

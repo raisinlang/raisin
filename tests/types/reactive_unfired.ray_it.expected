@@ -1,10 +1,10 @@
 # Types inferred from reactive_unfired.ray by raisin's type checker (typecheck/main.ray).
 # Rewritten by every check: put annotations in reactive_unfired.ray_t instead.
 
-press: struct[id: int, x: int]
-mouse: struct[id: int, kind: str, x: int]
-card: struct[id: int, amount: float]
-bank: struct[id: int, amount: float]
+press: struct[id: int, drag_id: int, x: int]
+mouse: struct[id: int, drag_id: int, kind: str, x: int]
+card: struct[id: int, payment_id: str, amount: float]
+bank: struct[id: int, payment_id: str, amount: float]
 drag: list[struct[id: int, x0: int, moved: bool, x: int]]
 drag_error: list[struct[id: int, drag_id: int | None, trigger: str, field: str, value: None]]
 payment: list[struct[id: int, amount: float]]

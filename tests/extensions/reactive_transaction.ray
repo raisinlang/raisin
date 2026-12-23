@@ -21,10 +21,14 @@ an order:
     qty: request.qty
     cost: COSTS.get(request.qty)                   # None for a qty without a cost
 
-a refused on transaction if transaction.errors:
-    id id: transaction.event.id ?? 0
+failed on transaction if transaction.errors:
+    refused_id: transaction.event.id ?? 0
     what: transaction.event_name
     why: ", ".join(transaction.errors)
+a refused:
+    id id: failed.refused_id
+    what: failed.what
+    why: failed.why
 
 said : "%s: %s" % (transaction.event_name, "ok" if not transaction.errors else ", ".join(transaction.errors)) if transaction is not None else "nothing yet"
 shown1 : ("refused:", [(r.id, r.what, r.why) for r in refused])

@@ -1,6 +1,6 @@
-# A relation triggered by a relation: a job per request (an implicit relation, given
-# members on standard input); a request that names a job (job_id, the
-# job's key) recomputes it. A job counts down on each tick, and is
+# A relation made from a relation: a job per request (an implicit relation,
+# given members on standard input); a request that names a job (job_id,
+# the job's key) updates it. A job counts down on each tick, and is
 # removed when it is done; busy sums over every job.
 # option:changes
 def total(xs):
@@ -11,19 +11,25 @@ def total(xs):
 
 tick : 0
 
-# (a component: a job is made by a request that names none (`new`), and
-# remade by one that names it; on each tick, which names no job, every
-# job counts down (left reads tick: a field reading no trigger that fired
-# isn't recomputed). The request reads as None in a job it didn't make or
-# remake, and the tick in one it did.)
-def countdown(request, tick):
+# what a request asks for, and the tick that it came at
+asked on request:
+    job_id: request.job_id ?? None
+    name: request.name
+    qty: request.qty
+    at: tick
+
+# (a component: a job is made by a request that names none, and remade by
+# one that names it; a tick, which shares no id field with a job, is for
+# every job there is.)
+def countdown(asked, tick):
     return:
-        new: request is not None
-        name: request.name if request is not None else name
-        left: request.qty if request is not None else left - 1 if tick is not None else left
+        name: asked.name
+        qty: asked.qty
+        at: asked.at
+        left: qty - (tick - at)
         del: left <= 0
 
-a job on request, tick: countdown(request, tick)
+a job on from(job, asked) or (job is not None and tick > job.at): countdown(asked, tick)
 
 busy : total([j.left for j in job])
 

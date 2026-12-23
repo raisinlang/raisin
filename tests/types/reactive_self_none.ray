@@ -1,5 +1,5 @@
 # A field that reads its own previous value and allows None (`... ?? None`)
-# is T | None, and so is that previous value: in a relation with triggers,
+# is T | None, and so is that previous value: in a relation with an `on`,
 # in one without, and in a lone block.
 new:
 	clordid: ""
@@ -10,14 +10,12 @@ replace:
 	price: 0.
 	acked: False
 
-an order on new, replace if replace is not None and ((clordid == replace.clordid) ?? False):
-	new: new is not None and new.clordid != ""
+an order on new(order, new) or matching(order, replace):
 	acked: replace is not None and replace.acked
-	clordid: new.clordid if new is not None else clordid
+	id clordid: new.clordid if new is not None else clordid
 	price: (replace.price if replace is not None and acked else new.price if new is not None else price) ?? None
 
 a quote:
-	new: True
 	price: (new.price ?? price) ?? None
 
 last:

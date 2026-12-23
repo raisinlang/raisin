@@ -1,5 +1,5 @@
-opened : True
+opened : struct(dialog_id = 1)
 price : 11
-closed : True
+closed : struct(dialog_id = 1)
 price : 12
 price : 13

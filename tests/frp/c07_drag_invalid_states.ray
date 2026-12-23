@@ -8,10 +8,11 @@
 #
 # Here the drag logic is a component, and each drag an instance of it,
 # a member of a relation of instances made by a press on a shape
-# (`new: grab is not None`): it exists only while dragging, begins
+# (its `on`: a press on a shape, where there is no drag; else the mouse
+# is for the drag that there is): it exists only while dragging, begins
 # fresh on each press, deletes itself on the release (`del`:
-# flatMapLatest's takeUntil), and needs no "am I dragging?" check (only
-# whether the mouse fired for this event). The document takes what the
+# flatMapLatest's takeUntil), and needs no "am I dragging?" check. The
+# document takes what the
 # drag made of it just before the release (a forward reference, as
 # Sodium's hold of the dragged document).
 mouse:                        # kind: "down", "move" or "up"
@@ -36,23 +37,22 @@ NO_DRAG = struct(id = 0, shape = "", doc = [])
 released on mouse: (dr ?? NO_DRAG).doc if mouse.kind == "up" and (dr ?? NO_DRAG).shape else None
 document : released ?? DOC
 
-# a press on a shape grabs it (a press elsewhere is no event)
-grab on mouse: struct(shape = find(document, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y) if mouse.kind == "down" and find(document, mouse.x, mouse.y) != "" else None
+# what a press is on ("" for no shape, or no press)
+grab: find(document, mouse.x, mouse.y) if mouse.kind == "down" else ""
 
 def drag(grab, mouse, document):
     """The drag of a grabbed shape: it exists only while dragging, so it
-    can assume it is; the release ends it. (shape, x0, y0 and base read
-    the grab, which fires only when the drag is made.)"""
+    can assume it is; the release ends it. (shape, x0, y0 and base are
+    what they were when the drag was made.)"""
     return:
-        new: grab is not None
-        shape: grab.shape
-        x0: grab.x0
-        y0: grab.y0
-        base: document if grab is not None else base
-        doc: shift(base, shape, mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (doc ?? base)
-        del: mouse is not None and mouse.kind == "up"
+        shape: shape ?? grab
+        x0: x0 ?? mouse.x
+        y0: y0 ?? mouse.y
+        base: base ?? document
+        doc: shift(base, shape, mouse.x - x0, mouse.y - y0)
+        del: mouse.kind == "up"
 
-a dr on grab, mouse: drag(grab, mouse, document)
+a dr on (dr is None) == (mouse.kind == "down" and grab != ""): drag(grab, mouse, document)
 d : dr ?? NO_DRAG
 shown : d.doc if d.shape else document
 dragging : d.shape

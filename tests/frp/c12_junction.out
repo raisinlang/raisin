@@ -1,5 +1,5 @@
 %register_error = []
-%register = struct(id = 1, name = "", notification = "")
+%register = struct(client_id = 0, id = 1, name = "", notification = "")
 %notify_error = []
 %notify = struct(client_id = 0, id = 1, text = "")
 %leave_error = []
@@ -8,13 +8,13 @@
 %client_error = []
 %area_error = []
 %area = []
-%register = struct(id = 1, name = "updates", notification = "1 update available")
+%register = struct(client_id = 1, id = 2, name = "updates", notification = "1 update available")
 %client + struct(id = 1, name = "updates", notification = "1 update available")
 %area = ["updates: 1 update available"]
-%register = struct(id = 2, name = "player", notification = "Playing: One Day You Will Cry")
+%register = struct(client_id = 2, id = 3, name = "player", notification = "Playing: One Day You Will Cry")
 %client + struct(id = 2, name = "player", notification = "Playing: One Day You Will Cry")
 %area = ["updates: 1 update available", "player: Playing: One Day You Will Cry"]
-%register = struct(id = 3, name = "messenger", notification = "Raining! Bring in the washing.")
+%register = struct(client_id = 3, id = 4, name = "messenger", notification = "Raining! Bring in the washing.")
 %client + struct(id = 3, name = "messenger", notification = "Raining! Bring in the washing.")
 %area = ["updates: 1 update available", "player: Playing: One Day You Will Cry", "messenger: Raining! Bring in the washing."]
 %notify = struct(client_id = 2, id = 2, text = "Paused")
@@ -23,3 +23,9 @@
 %leave = struct(client_id = 2, id = 2)
 %client - 2
 %area = ["updates: 1 update available", "messenger: Raining! Bring in the washing."]
+%register = struct(client_id = 2, id = 5, name = "player", notification = "Stopped")
+%client + struct(id = 2, name = "player", notification = "Stopped")
+%area = ["updates: 1 update available", "messenger: Raining! Bring in the washing.", "player: Stopped"]
+%notify = struct(client_id = 1, id = 3, text = "Up to date")
+%client + struct(id = 1, name = "updates", notification = "Up to date")
+%area = ["messenger: Raining! Bring in the washing.", "player: Stopped", "updates: Up to date"]

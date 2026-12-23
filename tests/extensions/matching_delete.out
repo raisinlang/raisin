@@ -1,0 +1,38 @@
+%order_request = []
+%order_request_error = []
+%fill = []
+%fill_error = []
+%order = []
+%order_error = []
+%implied = []
+%implied_error = []
+%matched = []
+%matched_error = []
+%made = []
+%made_error = []
+%filled = []
+%filled_error = []
+%noted = []
+%noted_error = []
+%named = []
+%named_error = []
+%order_request + struct(clordid = "A", id = 1, order_id = 5)
+%order + struct(clordid = "A", id = 5)
+%implied + struct(id = 1, order_id = 5)
+%matched + struct(id = 1, order_id = 5)
+%made + struct(id = 1, order_id = 5)
+%noted + struct(id = 1, order_id = 5)
+%named + struct(clordid = "A", id = 1)
+%order_request + struct(clordid = "B", id = 2, order_id = 6)
+%order + struct(clordid = "B", id = 6)
+%implied + struct(id = 2, order_id = 6)
+%matched + struct(id = 2, order_id = 6)
+%made + struct(id = 2, order_id = 6)
+%noted + struct(id = 2, order_id = 6)
+%named + struct(clordid = "B", id = 2)
+%fill + struct(id = 1, order_id = 5)
+%filled + struct(id = 1, of = "A", order_id = 5)
+%order_request + struct(cancel = True, clordid = "A", id = 3, order_id = 5)
+%order - 5
+%implied - 1
+%matched - 1

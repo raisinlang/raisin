@@ -5,19 +5,21 @@
 # option:changes
 prices = {"apple": 3, "pear": 2}
 request:
+    order_id: 1
+    parcel_id: 1
     item: "apple"
     qty: 1
 
-# by id: the member with the request's id is replaced, or not at all
+# the member that the request names (order_id) is updated, or not at all
 an order:
-    id id: request.id
+    id id: request.order_id
     item: request.item
     price: prices.get(request.item)
     count: order.count + 1
 
 # a None in a nested block counts too
 a parcel:
-    id id: request.id
+    id id: request.parcel_id
     item: request.item
     cost:
         total: prices[request.item] * request.qty
@@ -38,10 +40,13 @@ def per(a, b):
     return a // b if b != 0 else fail("division by zero")
 
 rate : 1
+rated:
+    line_id: 1
+    rate: rate
 a line:
-    id id: 1
-    share: per(100, rate - line.qty)
-    qty: line.qty + 1 if line.qty <= rate else line.qty
+    id id: rated.line_id
+    share: per(100, rated.rate - line.qty)
+    qty: line.qty + 1 if line.qty <= rated.rate else line.qty
 
 
 # Each relation has a relation of errors, <name>Error: a member for the

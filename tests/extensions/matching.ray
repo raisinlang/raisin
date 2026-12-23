@@ -1,0 +1,11 @@
+# new, matching and from (EXTENSIONS.md, "Matching events to members"): a
+# new order makes a member, a report updates the one with its clordid; an
+# order that there is already, and a report for none, are for nobody:
+# errors, which leave everything as it was.
+# option:changes
+an order on new(order, newordersingle) or matching(order, executionreport):
+    id clordid: (newordersingle ?? order).clordid
+    qty: (newordersingle ?? order).qty
+    status: executionreport.status ?? "new"
+
+shown1 : ([(o.clordid, o.status) for o in order], [(e.order_id, e.trigger, e.field) for e in order_error])

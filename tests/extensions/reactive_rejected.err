@@ -1,5 +1,5 @@
-<stdin>:1: update not applied: human.bites would be None (after a change of person): relation bite at tests/extensions/reactive_rejected.ray:13:32
-  via .human_id at tests/extensions/reactive_rejected.ray:13:36
-  via if-else at tests/extensions/reactive_rejected.ray:13:29
-  via + at tests/extensions/reactive_rejected.ray:13:24
-<stdin>:2: update not applied: view would be None (after a change of closed): builtin get at tests/extensions/reactive_rejected.ray:20:8
+<stdin>:1: update not applied: human.bites would be None (after a change of person): relation bite at tests/extensions/reactive_rejected.ray:14:32
+  via .human_id at tests/extensions/reactive_rejected.ray:14:36
+  via if-else at tests/extensions/reactive_rejected.ray:14:29
+  via + at tests/extensions/reactive_rejected.ray:14:24
+<stdin>:2: update not applied: view would be None (after a change of closed): builtin get at tests/extensions/reactive_rejected.ray:21:8

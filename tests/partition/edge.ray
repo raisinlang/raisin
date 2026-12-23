@@ -4,20 +4,24 @@
 # A pair that is partitioned: ticket from ticket_request, by its key.
 a ticket:
     id id: ticket_request.id
+    id ticket_request_id: ticket_request.id
     title: str(ticket_request.title)
 
 # A relation that reads something besides its source: not partitioned.
 a stock:
     id id: stock_request.id
+    id stock_request_id: stock_request.id
     n: str(stock_request.n)
 a line:
     id id: line_request.id
+    id line_request_id: line_request.id
     ok: len(stock) > 0
 
 # A key that isn't its source's key: a tag is made from an item by the
 # item's owner.
 a item:
     id id: item_request.id
+    id item_request_id: item_request.id
     owner: str(item_request.owner)
 a tag:
     id owner: item.owner
@@ -26,11 +30,13 @@ a tag:
 # A relation that a global variable reads.
 a note:
     id id: note_request.id
+    id note_request_id: note_request.id
     text: str(note_request.text)
 notes : len(note)
 
 # A relation that a write of a file reads.
 a log:
     id id: log_request.id
+    id log_request_id: log_request.id
     text: str(log_request.text)
 logged : write_file("out/partition_edge.log", repr([l for l in log]))

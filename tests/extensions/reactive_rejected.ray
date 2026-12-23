@@ -6,9 +6,10 @@
 
 # a field reading a relation with no member yet
 a person:
+    human_id: 0
     name: ""
 a human:
-    id id: person.id
+    id id: person.human_id
     name: person.name
     bites: human.bites + (1 if bite.human_id else 0)
 shown1 : ("humans:", [h.name for h in human])

@@ -35,19 +35,20 @@
 #                              (the key);
 #                              relation: True for `a name:` / `an name:`;
 #                              on: the triggers ({id, pos}) of
-#                              `name on t1, t2: ...` or `a name on t1, t2:`;
+#                              `name on t1, t2: ...`;
+#                              on_expr: the expression of a relation's
+#                              `a name on expr:`, which says which members
+#                              an event is for;
 #                              cond (and ifpos): the condition of
-#                              `a name if cond:` / `a name on t if cond:`;
+#                              `name if cond:` / `name on t if cond:`;
 #                              a field written `id f: value` has
 #                              idfield: True (an id field);
 #                              A struct block's field may be named `del`
 #                              (a reserved word elsewhere), and so may a
 #                              keyword argument (`struct(del = ...)`). A
-#                              relation with triggers may be defined by a
-#                              call, `a name on t: component(args)` (value:
-#                              the call), and cond: the expression of
-#                              `a name [on t] if cond:` (ifpos: the if's
-#                              position).
+#                              relation may be defined by a
+#                              call, `a name on expr: component(args)`
+#                              (value: the call).
 #                              In a struct block, a field `f on t1, t2: v`
 #                              has on: its triggers (as {id, pos});
 #                              a field template `*f: v` (or `*f in a, b: v`)
@@ -232,8 +233,7 @@ def parse_stmt(p, out):
     elif k == "name" and (peek(p)["val"] == "a" or peek(p)["val"] == "an") and starts_relation(p):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
-        # `a name on t1, t2 :`, its triggers (`a name if cond:`, `a name on
-        # t if cond:`, which events update it)
+        # `a name on expr :`, which members an event is for
         if p["toks"][p["i"] + 2]["kind"] not in ("name", "if") and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
@@ -261,22 +261,16 @@ def parse_stmt(p, out):
 def parse_struct_def(p, relation, article = None):
     """`name :` + newline + indented `field : value` lines: sugar for
     `name : struct(field = value, ...)` (extension: reactive variables).
-    relation: it was preceded by `a` or `an` (article), and may have
-    triggers, `a name on t1, t2 :`, and a condition, `a name if cond:` or
-    `a name on t1 if cond:` (which events update it)."""
+    relation: it was preceded by `a` or `an` (article), and may say
+    which members an event is for, `a name on expr:`."""
     t = advance(p)
     n = node("reactive", t)
     n["name"] = text(t)
     if relation and tok(p) == "name" and peek(p)["val"] == "on":
         advance(p)
-        n["on"] = _parse_triggers(p)
+        n["on_expr"] = _parse_on_expr(p, n["name"])
     if relation and tok(p) == "if":
-        n["ifpos"] = pos(advance(p))
-        n["cond"] = parse_test(p)
-        if tok(p) == ",":
-            error_here(p, "a relation's condition (if) is a single expression: join conditions with `and`")
-        if tok(p) == "name" and peek(p)["val"] == "on":
-            error_here(p, "a relation's triggers (on) come before its condition: `a name on t if cond:`")
+        error_here(p, "a relation has no condition (if): " + NO_CONDITION)
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
         error_here(p, "a relation's member is deleted by a field of its block, `del: cond`, not by `when`")
     n["colon"] = pos(peek(p))
@@ -299,6 +293,37 @@ def parse_struct_def(p, relation, article = None):
     if relation:
         n["relation"] = True
     return n
+
+NO_CONDITION = ("say which members an event is for with `on` (`a x on matching(x, y):`), " +
+                "and filter the events in a variable of their own (`z: y if cond else None`)")
+
+def _parse_on_expr(p, name):
+    """The expression after `on` in the header of relation name: True for
+    the members an event is for (None: a new one)."""
+    start = p["i"]
+    parse_test_nocond(p)
+    if tok(p) == "if":
+        # (a conditional expression has an else; else it is a condition)
+        depth = 0
+        found = False
+        for i in range(p["i"], len(p["toks"])):
+            k = p["toks"][i]["kind"]
+            if k in ("(", "[", "{"):
+                depth += 1
+            elif k in (")", "]", "}"):
+                depth -= 1
+            elif depth == 0 and k in (":", "newline", "eof"):
+                break
+            elif depth == 0 and k == "else":
+                found = True
+        if not found:
+            error_here(p, "a relation has no condition (if): " + NO_CONDITION)
+    p["i"] = start
+    e = parse_test(p)
+    if tok(p) == ",":
+        error_here(p, "`on` in a relation is one expression, True for the members an event is for: `a " + name +
+                      " on new(" + name + ", x) or matching(" + name + ", y):`")
+    return e
 
 def starts_relation(p):
     """At `a name :`, `an name :`, `a name on`, `a name when` (or with
@@ -491,7 +516,7 @@ def parse_struct_block(p, t, relation = False, top = False):
                 error_here(p, "only a relation's block has id fields (id f: value): each member's value of f differs from the others'")
             advance(p)
             ft = peek(p)
-            if ft["kind"] != "name" or ft["val"] in ("del", "new"):
+            if ft["kind"] != "name" or ft["val"] == "del":
                 error_here(p, "got " + (token_name(ft["kind"]) if ft["kind"] != "name" else ft["val"]) + ", want the name of an id field (id f: value)")
             if starts_struct_block(p):
                 error_here(p, "an id field (id " + ft["val"] + ": value) can't be a nested block")
@@ -975,6 +1000,13 @@ def parse_primary(p):
         advance(p)
         n = node("name", t)
         n["id"] = text(t)
+        return n
+    if k == "from" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "(":
+        # `from(x, y)`, is y for member x of a relation? (a reserved word;
+        # extension: reactive variables, compiler/ext/matching.ray)
+        advance(p)
+        n = node("name", t)
+        n["id"] = "from"
         return n
     if k == "int" or k == "float" or k == "string" or k == "bytes":
         advance(p)

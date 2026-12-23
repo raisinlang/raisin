@@ -13,12 +13,12 @@
 # maps from id to cells and streams, merged and sequenced again on every
 # change (7.6 discusses the cost).
 #
-# Here each character is a member of a relation triggered by arrivals
-# and ticks (`a char on arrival, tick:`). Neither has a field that names
-# a character (char_id), so `new` says what such an event does: an
-# arrival (the four at the start, given on standard input, and the
-# portal's) makes a character, and a tick, for which it is False,
-# recomputes every character, each from what it was (char.body). A
+# Here each character is a member of a relation, whose `on` says what is
+# for it: an arrival (the four at the start, given on standard input, and
+# the portal's) makes the character it names (char_id: `new(char,
+# arrival)`), and a tick, which names none, recomputes every character
+# that there is (`char is not None`) and hasn't seen it, each from what
+# it was (char.body). A
 # character is destroyed when its field del is True (a zombie in a
 # hole). A character reads the others as `[c for c in char]`: all of
 # them, as they were before the tick (Sodium's snapshot of the scene). A
@@ -76,6 +76,7 @@ def turn(c, chars):
     return "zombie" if c.kind == "zombie" or (c.body.x, c.body.y) in zs else "human"
 
 start:                        # standard input: a character comes in
+    char_id: 0
     kind: "human"
     body:
         x: 0
@@ -85,18 +86,17 @@ start:                        # standard input: a character comes in
         t0: 0
         period: 2
         seed: 1
-portal on tick: struct(kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
+portal on tick: struct(char_id = 4 + tick.n // 6, kind = "human", body = struct(x = PORTAL[0], y = PORTAL[1], dx = 1, dy = 0, t0 = tick.n, period = 2, seed = tick.n)) if tick.n % 6 == 0 else None
 arrival : start ?? portal
 
-# (arrival is not None: a character being made takes the arrival's kind
-# and body; one that exists steps on a tick, and sees no arrival, even
-# one in the same update (the portal's): only the tick fired for it, so
-# it reads tick.n. char is the character as it was, its kind as computed
-# in this update once that is.)
-a char on arrival, tick:
-    kind: arrival.kind if arrival is not None else turn(char, [c for c in char])
-    body: arrival.body if arrival is not None else chase(char.body, tick.n, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n)
-    new: arrival is not None                 # an arrival makes a character; a tick doesn't
+# (new(char, arrival): a character being made takes the arrival's kind and
+# body; one that exists steps on a tick. char is the character as it was,
+# its kind as computed in this update once that is.)
+a char on new(char, arrival) or (char is not None and tick.n > char.at):
+    id id: arrival.char_id
+    at: tick.n
+    kind: arrival.kind if new(char, arrival) else turn(char, [c for c in char])
+    body: arrival.body if new(char, arrival) else chase(char.body, tick.n, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n)
     del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES   # (7.5: destroyed)
 
 def show(t, chars):

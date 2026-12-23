@@ -1,7 +1,7 @@
 # Field templates (compiler/ext/field_template.ray): `*f: value` in a
 # struct block is a field per name, f standing for it: `x.f` is x's field
 # of that name, a bare f the block's own (a self-reference). The names are
-# the fields every variable read as x.f has in common (but id, del, new, the relation's key and the
+# the fields every variable read as x.f has in common (but id, del, the relation's key and the
 # block's own fields), or those listed: `*f in a, b: value`. Each field is
 # what it would be written out by hand (partial updates included).
 # option:changes
@@ -41,8 +41,7 @@ nested:
         *f: f ?? replace.f
 
 # in a relation's block
-a fill on execution_report:
+a fill:
     *g: execution_report.g
     seen: True
-    new: True
 

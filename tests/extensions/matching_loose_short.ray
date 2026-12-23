@@ -1,0 +1,11 @@
+# What a relation's `on` reads that shares no id field with it (sc: a
+# string) reads its value there and in its block, and a change of it is one
+# to the member's fields, whether `on` got as far as reading it or not.
+# option:changes
+input:
+    kind: "tick"
+sc : input.kind
+a game on (game is None) == (input.kind == "play" and sc == "play"):
+    n: input.kind
+    was: sc
+    del: sc == "quit"

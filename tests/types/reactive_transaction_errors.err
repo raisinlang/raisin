@@ -4,7 +4,7 @@ tests/types/reactive_transaction_errors.ray:6:22: error: struct has no field 'ev
 tests/types/reactive_transaction_errors.ray:6:11: note: the struct is struct[event: Data, event_name: str, errors: list[str]] (what the runtime says of an event (transaction))
     6 |     what: transaction.event_nam
       |           ^
-tests/types/reactive_transaction_errors.ray:9:20: error: argument 1 of len() may be None (it is list[str] | None): give a value that isn't None (x ?? default)
-    9 | n : len(transaction.errors) + 1
+tests/types/reactive_transaction_errors.ray:8:20: error: argument 1 of len() may be None (it is list[str] | None): give a value that isn't None (x ?? default)
+    8 | n : len(transaction.errors) + 1
       |                    ^
 2 type errors in tests/types/reactive_transaction_errors.ray

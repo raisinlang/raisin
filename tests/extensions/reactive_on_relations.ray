@@ -1,18 +1,28 @@
-# A relation with two relation triggers (EXTENSIONS.md, "Triggers"): in
-# the member made for one's event, the other reads as None (not as its
-# member with the key), in the member's own id too, which picks it. So
-# each field tests which fired (`card is not None`); card and bank, whose
-# ids both count from 1, each make their own payment; and a field
-# template takes the fields of whichever fired.
+# A relation made from two others (EXTENSIONS.md, "Matching events to
+# members"): in the member made for one's event, the other reads as None,
+# as none of it belongs to the member. So each field tests which came
+# (`card is not None`); card and bank, whose ids both count from 1, each
+# make their own payment, by a key that by_card and by_bank give them; and
+# a field template takes the fields of whichever came.
 # option:changes
 
-a payment on card, bank:
-    id id: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
-    *field in amount, time: card.field if card is not None else bank.field
-    account: card.number if card is not None else bank.iban
+by_card on card:
+    payment_id: "card-%d" % card.id
+    amount: card.amount
+    time: card.time
+    account: card.number
+by_bank on bank:
+    payment_id: "bank-%d" % bank.id
+    amount: bank.amount
+    time: bank.time
+    account: bank.iban
 
-# without an id field that card or bank has, an event matches no member:
-# each makes its own (card 1 and bank 1 are different events)
-a total on card, bank:
-    amount: card.amount if card is not None else bank.amount
+a payment on from(payment, by_card) or from(payment, by_bank):
+    id id: by_card.payment_id if by_card is not None else by_bank.payment_id
+    *field in amount, time, account: by_card.field if by_card is not None else by_bank.field
 
+# each payment makes a total (card 1 and bank 1 are different events): paid
+# is a merge, the one that came, and shares no id field with total
+paid : by_card ?? by_bank
+a total:
+    amount: paid.amount

@@ -11,17 +11,17 @@
 %said_error = []
 %said = "price is 10"
 %order_request + struct(id = 1, size = "small")
-%order + struct(id = 1, size = "small", total = 5, version = 1)
+%order + struct(id = 1, order_request_id = 1, size = "small", total = 5, version = 1)
 %order_request + struct(id = 2, size = "big")
-%order + struct(id = 2, size = "big", total = 50, version = 1)
+%order + struct(id = 2, order_request_id = 2, size = "big", total = 50, version = 1)
 %order_request + struct(id = 3, size = "small")
-%order + struct(id = 3, size = "small", total = 5, version = 1)
+%order + struct(id = 3, order_request_id = 3, size = "small", total = 5, version = 1)
 %price = 11
 %said = "price is 11"
 %order_request + struct(id = 2, size = "small")
-%order + struct(id = 2, size = "small", total = 5, version = 2)
+%order + struct(id = 2, order_request_id = 2, size = "small", total = 5, version = 2)
 %order_request + struct(id = 4, size = "big")
-%order + struct(id = 4, size = "big", total = 50, version = 1)
+%order + struct(id = 4, order_request_id = 4, size = "big", total = 50, version = 1)
 %fill + struct(id = 1, order_id = 1)
 %shipment + struct(fills = 1, id = 1, order_id = 1)
 %fill + struct(id = 1, order_id = 3)
@@ -33,10 +33,10 @@
 %order - 3
 %price_error + struct(field = "", id = 1, price_id = None, trigger = "price", value = None)
 %order_request + struct(id = 5, size = "small")
-%order + struct(id = 5, size = "small", total = 5, version = 1)
+%order + struct(id = 5, order_request_id = 5, size = "small", total = 5, version = 1)
 %order_error + struct(field = "total", id = 1, order_id = 1, trigger = "order_request", value = None)
 %order_request + struct(id = 6, size = "big")
-%order + struct(id = 6, size = "big", total = 50, version = 1)
+%order + struct(id = 6, order_request_id = 6, size = "big", total = 50, version = 1)
 %price = 13
 %said = "price is 13"
 %order_request_error + struct(field = "", id = 1, order_request_id = "x", trigger = "order_request", value = None)

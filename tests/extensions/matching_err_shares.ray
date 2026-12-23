@@ -1,0 +1,5 @@
+# error: order and price have no id field name in common
+price:
+    amount: 0
+an order on matching(order, price):
+    qty: price.amount

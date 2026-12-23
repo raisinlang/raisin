@@ -1,19 +1,19 @@
 %request_error = []
-%request = struct(id = 1, name = "foo", qty = 1)
+%request = struct(id = 1, name = "foo", order_id = 0, qty = 1)
 %order = []
 %order_error = []
 %product_request = []
 %product_request_error = []
 %response_error = []
 %response = struct(id = 1, name = None, qty = None)
-%request = struct(id = 1, name = "foo", qty = 2)
+%request = struct(id = 2, name = "foo", order_id = 1, qty = 2)
 %order + struct(id = 1, product = "foo", size = 2)
-%product_request + struct(id = 1, product = "foo")
+%product_request + struct(id = 1, order_id = 1, product = "foo")
 %response = struct(id = 1, name = "foo", qty = 2)
-%request = struct(id = 2, name = "bar", qty = 3)
+%request = struct(id = 3, name = "bar", order_id = 2, qty = 3)
 %order + struct(id = 2, product = "bar", size = 3)
-%product_request + struct(id = 2, product = "bar")
+%product_request + struct(id = 2, order_id = 2, product = "bar")
 %response = struct(id = 2, name = "bar", qty = 3)
-%request = struct(id = 1, name = "foo", qty = 4)
+%request = struct(id = 4, name = "foo", order_id = 1, qty = 4)
 %order + struct(id = 1, product = "foo", size = 4)
 %response = struct(id = 1, name = "foo", qty = 4)
