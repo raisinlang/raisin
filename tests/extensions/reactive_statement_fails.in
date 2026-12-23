@@ -1,0 +1,4 @@
+qty : 500
+request : struct(id = 1, qty = 7)
+request : struct(id = 2, qty = 700)
+qty : 6

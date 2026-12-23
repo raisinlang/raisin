@@ -1,0 +1,12 @@
+# status: 1
+# option:unchecked (type error: the condition of a conditional may be None)
+# A top-level statement whose value is a None from an error ends the
+# program, with that error's traceback, as an `if` that fails does.
+def look(k):
+    return {"a": True}[k]
+
+q : 5
+write_file("out/never_written.txt", "x")
+print("yes") if look("a") else None
+print("never") if look("b") else None
+print("never")

@@ -34,9 +34,8 @@ shown1 : ("y is", y, "log", log)
 z : [x, y]  # a reactive value is not frozen by the module's freezing
 log_len : len(log) + x
 # each fails when it runs: the update gets a None from the error, and
-# is undone (but m4: inside remember, the error makes seen.append(x)
-# None, which remember drops: it returns len(seen), still 1, and the
-# update stands, with nothing reported)
+# is undone (m4 too: inside remember, seen.append(x) fails, and with it the
+# call of remember)
 m2 : log.append(x) if x == 2 else 0
 m3 : counts.update(n = x) if x == 3 else 0
 m4 : remember(x) if x == 4 else 0

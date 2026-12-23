@@ -2106,7 +2106,8 @@ would be reported.
   - an operator, an index, a slice, a field, a builtin call: that
     expression is None (`xs[i]` above);
   - anything else in a function (a statement: an unpacking, an
-    assignment to a frozen list, `fail`): the call of that function is
+    assignment to a frozen list, `fail`, or a call alone on a line that
+    fails: "Failed statements" below): the call of that function is
     None;
   - anything else in a definition: its value is None; in a relation's
     `on`: a None, which fails the update (`on` is True or False).
@@ -2116,10 +2117,50 @@ would be reported.
 - When it is reported: only when its None is rejected, at the end of
   the transaction, with the same traceback as if it had ended the
   program (where the error happened). An error whose None is replaced
-  (`??`), dropped (`print`'s argument, a value a function doesn't
-  return), or allowed (`?? None`) isn't reported at
+  (`??`), dropped (`print`'s argument, a value assigned in a function
+  and not used), or allowed (`?? None`) isn't reported at
   all. The runtime's host keeps each error's traceback until the
   transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
+- **Failed statements.** A None from an error isn't dropped by a
+  statement that is only an expression: the statement fails with that
+  error. So a check can be a call alone on its line, as in Starlark:
+
+      def check(n):
+          if n > 100: fail("too big")
+
+      def price(n):
+          check(n)             # price(500) stops here
+          return n
+
+      p : price(request.qty)   # a qty of 500 is refused, with "too big"
+
+  `check(500)` is None, with the error; so then is `price(500)`, with the
+  same error (its traceback is the first one's: `check`, called by
+  `price`), and so on up to the definition, or to a `??`.
+  - Only a None that came from an error (its provenance starts with an
+    `"error"`) counts. Any other is dropped: a function that returns
+    nothing, `xs.append(3)`, `d.get(k)`.
+  - A builtin's call counts as a def's does: `xs.pop(9)`, `xs.remove(v)`
+    of a v not in xs, `LOG.append(x)` in an update, LOG being a frozen global.
+  - So does an expression around the call that is that None
+    (`n > 5 and check(n)`), and each element of a list, a tuple or a list
+    comprehension that is a statement (`[check(x) for x in xs]`).
+  - `check(n) ?? None` as a statement goes on after a failure, and so
+    does `ok = check(n)`, whose value is used, or not, later.
+  - A call of `print` never fails so, whatever it is given.
+  - At the top level, on startup, there is no call to become None: the
+    program ends there, as for a failed `if`, with the error's traceback
+    and exit status 1. (The type checker finds most of these first: what
+    `x if c else None` tests can't be None.)
+  - In a program that isn't reactive an error ends the program anyway,
+    but for one about a None (above), whose None a statement drops.
+  - The error leaves the function by the `throw` that any error in it
+    does: a `for` loop it cuts short is as after any other (below).
+
+  Code: compiler/ext/none.ray (`_mark_dropped`, `rt_none_pass`);
+  typecheck/infer.ray (`_dropped`: such a def may give None, so its result
+  is `T | None`). Tests: tests/extensions/reactive_statement_fails.ray,
+  reactive_statement_startup.ray, tests/types/reactive_statement_fails.ray.
 - `print` is for diagnostics: it prints what it is given, a None as
   `None`, and never fails a transaction or undoes one. A file written
   with `write_file` is an effect: it is written only once the
@@ -3389,7 +3430,10 @@ types (but see None below) and no classes; types are structural.
   outside an expression: one that may read a variable before it is
   assigned (`for x in xs: pass` then `return x`; or a global that the
   module doesn't always assign), and, in a reactive program (as for
-  fallible operations, above), a recursive one (a call may go too
+  fallible operations, above), one with an expression statement that may
+  give a None from an error (`check(n)`, of a def that may fail or whose
+  result is `T | None`: "Failed statements" under "Errors in a reactive
+  program"), a recursive one (a call may go too
   deep) and one that assigns an item (`x[k] = v`, `x[k] += v`) of
   anything but a dict it made itself, not while looping over it, or a
   list it made, by an index each of its literals has, that it doesn't
@@ -3414,7 +3458,7 @@ types (but see None below) and no classes; types are structural.
   wanted, as an element or value too, nor as a function's result); `x ?? y` gives an `Any` that isn't
   None, shown as `Any`, which is also what `Any` means in a `.ray_t` file.
   Code: typecheck/infer.ray (`_fallible_op`, `_fallible_call`, `STORES`,
-  `_maybe_fails`, `_records`, `_record_entry`, `assign_target`,
+  `_maybe_fails`, `_dropped`, `_records`, `_record_entry`, `assign_target`,
   `_committed`, `maybe_none`, `_calls_builtin`, `_recursive`,
   `_hashable`), typecheck/nones.ray (unassigned reads, item
   assignments), typecheck/unify.ray (the `contagious` cases in

@@ -75,6 +75,26 @@ beyond about 1.8e308: "int too large to convert to float". The checker
 types them as `float`. Making every int-to-float conversion `| None` would
 cost every program for ints almost none has.
 
+### 1.4 A statement that calls a function value, or stores in what is looped over (update)
+
+A call alone on a line that fails makes the def around it give None
+(EXTENSIONS.md, "Failed statements"). The checker sees that for a def
+called by name, but the type of a function value doesn't say that a
+function that returns nothing may fail. Nor does it see a method such as
+`.append` failing on a list that is being looped over:
+
+```python
+def check(n):
+    if n > 100: fail("too big")
+
+def each(xs, f):           # -> int
+    for x in xs: f(x)
+    return len(xs)         # each([500], check) in an update  ->  None
+```
+
+A function value that returns something is fine: `each([500], price)` is
+`int | None` where price gives an `int | None`.
+
 ---
 
 ## 2. In reactive programs
