@@ -451,9 +451,9 @@ compiler as compiler.wasm. Differences from the terminal REPL:
   --starlarkcompat) starts over. Then too, as after .reset, the inputs on
   the screen can't be edited any more.
 
-- With a file of a GitHub repository open (GitHub…), the session is the
-  file's: started by running it (Session.start), and saved there as it
-  changes, by commits to its branch or in a pull request. web/github/, with
+- Signed in to GitHub (with a token), the session is a file of its own in a
+  pull request, repl/<a random name>.ray: committed there as it changes, and
+  opened again by running it (Session.start). web/github/, with
   its own README.md; web/repl.js and web/repl_worker.js call it.
 
 Locally: `node web/build.mjs` (into out/site; builds the compiler if

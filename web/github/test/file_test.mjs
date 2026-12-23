@@ -5,7 +5,7 @@ import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
 import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
 import { loadModule } from "../../../host/wasmhost.mjs";
-import { fileOfUrl, joinFile, parseRepo, splitFile, urlOfFile } from "../file.js";
+import { joinFile, nameOfUrl, newName, splitFile, urlOfName } from "../file.js";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
 const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
@@ -162,12 +162,11 @@ print(xs, total_)
 }
 
 // ---- which file
-assert.deepEqual(parseRepo("a/b"), { repo: "a/b", rest: "" });
-assert.deepEqual(parseRepo("https://github.com/a/b.git"), { repo: "a/b", rest: "" });
-assert.deepEqual(parseRepo("https://github.com/a/b/blob/main/x%20y/z.ray#L3"), { repo: "a/b", rest: "main/x y/z.ray" });
-assert.equal(parseRepo("nonsense"), null);
-const f = { repo: "a/b", ref: "x/y", path: "d/e f&.ray" };
-assert.deepEqual(fileOfUrl(urlOfFile("https://h/p/?z=1#q", f)), f);
-assert.equal(urlOfFile("https://h/p/?z=1#q", null), "https://h/p/");
-assert.equal(fileOfUrl(urlOfFile("https://h/", { ...f, path: "../x" })), null);
+const name = newName();
+assert.match(name, /^[a-z2-9]{10}$/);
+assert.notEqual(newName(), name);
+assert.equal(nameOfUrl(urlOfName("https://h/p/?z=1#q", name)), name);
+assert.equal(urlOfName("https://h/p/?z=1#q", null), "https://h/p/");
+assert.equal(nameOfUrl("https://h/p/"), null);
+assert.equal(nameOfUrl("https://h/p/?file=../x"), null);
 console.log("github files: ok");
