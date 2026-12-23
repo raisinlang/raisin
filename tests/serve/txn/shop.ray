@@ -1,8 +1,8 @@
 # tests/serve.sh: `transaction` (EXTENSIONS.md, "Transactions"), what a
 # POST did, for the page it answers with: `buy` is an implicit relation
 # (index.html's form); buying more than there is fails (stock[...]
-# would be None), and the page says which relation of errors got the
-# failure, and what was asked.
+# would be None), and the page says which field of which member
+# would have been None, and what was asked.
 
 STOCK = {"pear": 3, "plum": 1}
 

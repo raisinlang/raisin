@@ -2211,17 +2211,34 @@ done, whether they stood or failed:
 - `event_name`: the variable it gave it to (of a line that gives several
   their values, `a : 1; b : 2`, which is one event, the last one: here
   `b`);
-- `errors`: the relations of errors (`x_error`, see "Atomic updates")
-  that got a member in the course of the event, in order; `[]` if the
-  event succeeded.
+- `errors`: the unhandled Nones that made the event's update fail, in
+  order; `[]` if the event succeeded. An update stops at the first
+  variable that would hold one ("Atomic updates"), so they are that
+  variable's: one for each field that would have been None, of each member.
+  What a variable after it would have got isn't known. Each is what the
+  member of the variable's relation of errors, `x_error`, says, but with
+  the variable as a field of its own, so that all have the same fields:
+
+      struct(variable = "order", variable_id = 2, trigger = "request", field = "cost", value = None)
+
+  `variable_id` is the key of the member that wasn't applied (`x_error`'s
+  `x_id`; None for a lone variable), and `provenance(e.value)` says why it
+  would have been None (its first entry: where the None started, with the
+  message if that was an error). There is no `id`: the key of the member in
+  `x_error` is that relation's own. A None given to `write_file`, for which
+  no relation of errors gets a member, is there too, with the variable
+  whose definition gave it and `field = "write_file"`.
+  Ask whether an event failed with `len(transaction.errors) > 0`:
+  `transaction.errors != []` is a type error, since the entries hold Nones.
 
 It is None until the first event (it hasn't fired), so what reads it
 tests that first (`transaction is not None and ...`, or a trigger: `on
 transaction`, which fires after every event, even one that failed).
-Its type is `struct[event: Data, event_name: str, errors: list[str]] |
-None`. A program that reads it nowhere doesn't have it (nothing is done
-for it); one that defines `transaction` itself has its own, an ordinary
-variable. Standard input can't give it a value ("transaction is given
+Its type is `struct[event: Data, event_name: str, errors:
+list[struct[variable: str, variable_id: Data | None, trigger: str, field:
+str, value: None]]] | None`. A program that reads it nowhere doesn't have
+it (nothing is done for it); one that defines `transaction` itself has its
+own, an ordinary variable. Standard input can't give it a value ("transaction is given
 its value after each event, by raisin: it can't be given one"). Giving
 `transaction` its value is an update of its own, after the event's:
 what reads it is recomputed then; if that update
@@ -2234,10 +2251,10 @@ value. So an event that fails can still have an answer, made from its
         qty: request.qty
         cost: COSTS.get(request.qty)       # None for a qty without a cost: the update fails
 
-    failed on from(transaction) and transaction.errors != []:
+    failed on from(transaction) and len(transaction.errors) > 0:
         refused_id: transaction.event.id ?? 0   # (an event that wasn't a struct with a key: 0)
         what: transaction.event_name
-        why: ", ".join(transaction.errors)
+        why: ", ".join(["%s.%s" % (e.variable, e.field) for e in transaction.errors])
     a refused:
         id id: failed.refused_id
         what: failed.what
@@ -2245,11 +2262,9 @@ value. So an event that fails can still have an answer, made from its
 
 After `request : struct(qty = 0)`, order has no new member, order_error
 has one, and refused gets `struct(id = 2, what = "request", why =
-"order_error")`. (A failed request's key is free again: the next request
+"order.cost")`. (A failed request's key is free again: the next request
 gets it. bin/raisinserve's gRPC requests are given keys of their own,
-"gRPC", for that reason.) `errors` lists only the relations of errors: an
-event that fails without a None that is rejected, such as one that gives
-`write_file` a None, has `errors == []`.
+"gRPC", for that reason.)
 
 bin/raisinserve gives each page the transaction of the POST it answers
 ("Serving reactive programs"), and gRPC can answer a request whose update
@@ -2257,7 +2272,7 @@ failed with a response made from `transaction` ("gRPC").
 
 Code: ext/reactive.ray (`_r_event`, `_r_transaction`, `_r_transact`,
 `_reactive_update`), typecheck/infer.ray (`_implicit_transaction`). Tests:
-tests/extensions/reactive_transaction.ray,
+tests/extensions/reactive_transaction.ray, reactive_transaction_write.ray,
 tests/types/reactive_transaction.ray, reactive_transaction_errors.ray.
 
 ### Partitions
@@ -2320,7 +2335,8 @@ its copy's; startup's, copy 0's).
   program may read (`failed on transaction ...`, raisinserve's
   pages). A shard doesn't give it: it says what it would give (the
   host's command `\0report`: ext/reactive.ray, "snapshots"), and copy 0
-  gives it (`\0transaction <value>`) in the order of the lines. So copy
+  gives it (`\0transaction <text>`: the value, and the provenance of its
+  errors' Nones, which a literal lacks) in the order of the lines. So copy
   0 takes a line that a shard applies only once the shard is done with
   it; the shards don't wait (the benchmark below takes the same time
   with raisinserve reading `transaction`).
@@ -4227,8 +4243,9 @@ reads no other becomes a line of the program's standard input.
 - Transactions: a page's `transaction` ("Transactions" under
   "Contagious None") is that of the POST it answers, not the program's
   last one (which may be someone else's): on the page a POST that fails
-  renders again (`errors` says which relations of errors got a member:
-  `<p $for="transaction.errors">failed: $transaction.errors</p>`), and on
+  renders again (`errors` says which fields of which members would have
+  been None: `<p $for="transaction.errors">failed:
+  $transaction.errors.variable $transaction.errors.field</p>`), and on
   the page a POST that works redirects to (in a signed cookie, for one
   page, as `messages`; with users, without a password's hash); on any
   other page it is None (shown as nothing: put what reads its fields

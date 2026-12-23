@@ -1,0 +1,12 @@
+Traceback (most recent call last):
+  tests/extensions/reactive_transaction_write.ray:20:13: in <toplevel>
+  tests/extensions/reactive_transaction_write.ray:15:62: in save
+  tests/extensions/reactive_transaction_write.ray:10:13: in line
+Error in fail: fail: no line for 2
+<stdin>:2: update not applied: write_file got None
+Traceback (most recent call last):
+  tests/extensions/reactive_transaction_write.ray:23:15: in <toplevel>
+  tests/extensions/reactive_transaction_write.ray:15:62: in save
+  tests/extensions/reactive_transaction_write.ray:10:13: in line
+Error in fail: fail: no line for 3
+<stdin>:3: update not applied: write_file got None

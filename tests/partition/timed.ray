@@ -17,4 +17,4 @@ an order:
 a refused on refused is None and transaction is not None and len(transaction.errors) > 0:
     id id: transaction.event.id ?? 0
     what: transaction.event_name
-    why: ", ".join(transaction.errors)
+    why: ", ".join(["%s.%s: %s" % (e.variable, e.field, provenance(e.value)[0][1]) for e in transaction.errors])

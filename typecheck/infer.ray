@@ -679,10 +679,18 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             # struct(event, event_name, errors), after each event; None
             # until the first (compiler/ext/reactive.ray, _r_event)
             ectx = _ctx(fc, pos, "what the runtime says of an event (transaction)")
+            # (each error: as a member of x_error, but of any variable)
+            failed = rec(row([
+                field(lit("variable"), con("str", [], ectx), ectx),
+                field(lit("variable_id"), mk_opt(any_of([], some = True, at = ectx)), ectx),
+                field(lit("trigger"), con("str", [], ectx), ectx),
+                field(lit("field"), con("str", [], ectx), ectx),
+                field(lit("value"), con("None", [], ectx), ectx),
+            ]), ectx)
             t = rec(row([
                 field(lit("event"), any_of([], some = True, at = ectx), ectx),
                 field(lit("event_name"), con("str", [], ectx), ectx),
-                field(lit("errors"), con("list", [con("str", [], ectx)], ectx), ectx),
+                field(lit("errors"), con("list", [failed], ectx), ectx),
             ]), ectx)
             vb = var_binding(mk_opt(t), pos)
             vb["declared"] = True

@@ -324,7 +324,8 @@ export class Router {
     const after = txns.map((t, i) => {
       // (a line whose last value is the time: that is its event, as
       // one program has it, with the errors of the shard's event)
-      if (i === 0 && time?.last) {
+      if (i === 0 && time?.last && t.startsWith("[")) return `\0transaction ${t.slice(0, -1)}, struct(event = ${time.value}, event_name = "time")]`;
+      if (i === 0 && time?.last) { // (a release compiled when errors were names: "struct(...)")
         const m = /^struct\(errors = (\[.*?\]), event = /.exec(t);
         if (m) return `\0transaction struct(errors = ${m[1]}, event = ${time.value}, event_name = "time")`;
       }

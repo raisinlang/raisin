@@ -1,10 +1,16 @@
-tests/types/reactive_transaction_errors.ray:6:22: error: struct has no field 'event_nam' (did you mean 'event_name'?); it has 'event', 'event_name', 'errors'
-    6 |     what: transaction.event_nam
+tests/types/reactive_transaction_errors.ray:7:22: error: struct has no field 'event_nam' (did you mean 'event_name'?); it has 'event', 'event_name', 'errors'
+    7 |     what: transaction.event_nam
       |                      ^
-tests/types/reactive_transaction_errors.ray:6:11: note: the struct is struct[event: Data, event_name: str, errors: list[str]] (what the runtime says of an event (transaction))
-    6 |     what: transaction.event_nam
+tests/types/reactive_transaction_errors.ray:7:11: note: the struct is struct[event: Data, event_name: str, errors: list[struct[variable: str, variable_id: Data, trigger: str, field: str, value: None]]] (what the runtime says of an event (transaction))
+    7 |     what: transaction.event_nam
       |           ^
-tests/types/reactive_transaction_errors.ray:8:20: error: argument 1 of len() may be None (it is list[str] | None): give a value that isn't None (x ?? default)
-    8 | n : len(transaction.errors) + 1
+tests/types/reactive_transaction_errors.ray:9:20: error: argument 1 of len() may be None (it is list[struct[variable: str, variable_id: Data, trigger: str, field: str, value: None]] | None): give a value that isn't None (x ?? default)
+    9 | n : len(transaction.errors) + 1
       |                    ^
-2 type errors in tests/types/reactive_transaction_errors.ray
+tests/types/reactive_transaction_errors.ray:11:30: error: argument 'elements' of .join(): expected str, got struct[variable: str, variable_id: Data | None, trigger: str, field: str, value: None]
+   11 | names : ", ".join(transaction.errors) if transaction is not None else ""
+      |                              ^
+tests/types/reactive_transaction_errors.ray:7:11: note: struct[variable: str, variable_id: Data | None, trigger: str, field: str, value: None] comes from here (what the runtime says of an event (transaction))
+    7 |     what: transaction.event_nam
+      |           ^
+3 type errors in tests/types/reactive_transaction_errors.ray

@@ -3,7 +3,7 @@
 <p role="alert" $if="error">$error</p>
 <div $if="transaction">
   <p>$transaction.event_name: $transaction.event.qty $transaction.event.fruit</p>
-  <p $for="transaction.errors">failed: $transaction.errors</p>
+  <p $for="transaction.errors">failed: $transaction.errors.variable $transaction.errors.variable_id, $transaction.errors.field</p>
 </div>
 <ul>
   <li $for="order">$order.id $order.fruit $order.qty ($order.left left)</li>

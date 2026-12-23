@@ -1,6 +1,7 @@
 # transaction (EXTENSIONS.md, "Transactions"): implicit, a lone variable of
-# struct[event: Data, event_name: str, errors: list[str]], None until the
-# first event; a trigger, a test for None, and narrowing through `and`;
+# struct[event: Data, event_name: str, errors: list[struct[variable: str,
+# variable_id: Data | None, trigger: str, field: str, value: None]]], None
+# until the first event; a trigger, a test for None, and narrowing through `and`;
 # not an implicit relation, though a relation's definition reads its fields;
 # `%` formats Data as text.
 
@@ -13,6 +14,7 @@ an order:
 a refused on refused is None and transaction is not None and failed:
     id id: transaction.event.id ?? 0
     what: "refused %s" % transaction.event
-    why: ", ".join(transaction.errors)
+    why: ", ".join(["%s.%s" % (e.variable, e.field) for e in transaction.errors])
+    member: transaction.errors[0].variable_id ?? 0
 
 last : transaction.event_name if transaction is not None else ""

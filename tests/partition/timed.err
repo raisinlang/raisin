@@ -5,3 +5,6 @@ Error: key "huge" not in dict
 Traceback (most recent call last):
   tests/partition/timed.ray:15:18: in <toplevel>
 Error: key "huge" not in dict
+Traceback (most recent call last):
+  tests/partition/timed.ray:15:18: in <toplevel>
+Error: key "huge" not in dict
