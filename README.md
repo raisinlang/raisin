@@ -49,7 +49,8 @@ A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.
 
 For a lot more detail, see Claude's [NOTES as it goes along](NOTES.md) and its
-[attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its
+[attempt to document EXTENSIONS to starlark](EXTENSIONS.md);
+[ON](ON.md) is its short guide to which events update which members of a relation. You might be interested in its
 [comparison to Sodium FRP and other reactive platforms](https://github.com/raisinlang/raisin/blob/main/tests/frp/ANALYSIS.md).
 
 The [design docs](design/README.md) say why the larger features work the way they do,

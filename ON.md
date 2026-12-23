@@ -1,0 +1,322 @@
+# Which events update what: `on`
+
+When an event arrives, `on` decides which member of a relation it belongs to:
+an existing one, a new one, or none. This guide is about relations, such as
+`an order`. Lone variables use `x on t1, t2:` and `x if cond:` instead.
+
+Every example here is run by [tests/guide.mjs](tests/guide.mjs), so it works as
+shown. The full reference is "Matching events to members" in
+[EXTENSIONS.md](EXTENSIONS.md).
+
+## A first example
+
+A `newordersingle` creates an order, and an `executionreport` updates one:
+
+```raisin
+an order on new(order, newordersingle) or matching(order, executionreport):
+    id clordid: (newordersingle ?? order).clordid
+    qty: (newordersingle ?? order).qty
+    status: executionreport.status ?? "new"
+```
+
+Here are two events (after `>`), and what `run.mjs --changes` says happened to
+the order:
+
+```text
+> newordersingle : struct(clordid="A", qty=10)
+%order + struct(clordid = "A", id = 1, qty = 10, status = "new")
+> executionreport : struct(clordid="A", status="filled")
+%order + struct(clordid = "A", id = 1, qty = 10, status = "filled")
+```
+
+The `on` line reads as a question about one order: *is this event for you?*
+Raisin asks it of every existing order, and once more of `None`, which stands
+for an order that doesn't exist yet.
+
+- **True for an existing order:** that order is updated.
+- **True for `None`:** a new order is created.
+- **True for nobody:** it's an error, and the event changes nothing.
+
+Say orders A and B exist. Each row below is a separate event:
+
+| Event | Order A | Order B | `None` | Result |
+|---|---|---|---|---|
+| `newordersingle` for C | False | False | **True** | Creates C |
+| `executionreport` for A | **True** | False | False | Updates A |
+| `newordersingle` for A again | False | False | False | Error: A already exists |
+| `executionreport` for Z | False | False | False | Error: there is no Z |
+
+That is how to think about it, not how it runs. Raisin looks the order up by
+its id fields instead of trying them all.
+
+## `new`, `matching` and `from`
+
+| Write | When the event should |
+|---|---|
+| `new(order, event)` | only create an order |
+| `matching(order, event)` | only update an existing order |
+| `from(order, event)` | update the order if it exists, otherwise create it |
+
+`from` does the work. `from(x, y)` is True if `x` is the one that `y` belongs
+to: the `x` whose id fields equal the fields of the same name in `y`, or `None`
+if there isn't one. If `y` is `None`, the answer is False. The other two are
+built on it: `matching(x, y)` is `x is not None and from(x, y)`, and `new(x, y)`
+is `x is None and from(x, y)`.
+
+**Which fields count?** The ones marked `id` in `x`, such as `id clordid` above.
+Every relation also has a built-in `id`, which others refer to by the relation's
+name: an event with an `order_id` field matches on the order's `id`.
+
+**Inside the block,** the event's name means the one that belongs to this order.
+In order A's block, `executionreport.status` is the status from A's report,
+never B's.
+
+## Leaving out `on`
+
+Without an `on`, Raisin uses `from` for everything the block reads that shares
+an id field name with the relation. So this means
+`an order on from(order, newordersingle):`
+
+```raisin
+an order:
+    id clordid: newordersingle.clordid
+    qty: newordersingle.qty
+    value: int(newordersingle.qty) * int(price.amount)
+```
+
+The first message for A creates it, and a second one updates it. `price` has no
+`clordid`, so it isn't part of the `on`, and a new price alone doesn't
+recalculate any order:
+
+```text
+> price : struct(amount=3)
+> newordersingle : struct(clordid="A", qty=10)
+%order + struct(clordid = "A", id = 1, qty = 10, value = 30)
+> price : struct(amount=4)
+> newordersingle : struct(clordid="A", qty=20)
+%order + struct(clordid = "A", id = 1, qty = 20, value = 80)
+```
+
+If nothing in the block shares an id field, each change to anything the block
+reads adds a new member. That suits a log:
+
+```raisin
+an alert:
+    text: price.message
+```
+
+## Counting, and comparing with before
+
+`previous(order)` in an order's block is that same order as it was before the
+event. A new order has none, so give the value to start from with `??`:
+
+```raisin
+an order:
+    id clordid: newordersingle.clordid
+    qty: newordersingle.qty
+    version: (previous(order).version ?? 0) + 1
+```
+
+```text
+> newordersingle : struct(clordid="A", qty=10)
+%order + struct(clordid = "A", id = 1, qty = 10, version = 1)
+> newordersingle : struct(clordid="A", qty=20)
+%order + struct(clordid = "A", id = 1, qty = 20, version = 2)
+```
+
+## What a name means in `on`
+
+| The name | In `on` it is |
+|---|---|
+| shares an id field with the relation, like `executionreport` | `None`, unless it just arrived |
+| shares none, like `price` | its current value |
+
+So `on` can test the latest price while it matches a report:
+
+```raisin
+an order on new(order, newordersingle) or (matching(order, executionreport) and int(price.amount) > 3):
+    id clordid: (newordersingle ?? order).clordid
+    status: executionreport.status ?? "new"
+```
+
+A new price with no report is simply ignored. It isn't an error, because `price`
+shares no id field with the order. But a report that comes while the price is 3
+or less is an error, because `on` is True for nobody.
+
+## Reading something that isn't in `on`
+
+A block can read a relation that its `on` doesn't mention. If the two share an
+id field, the name means the matching member, not the latest one:
+
+```raisin
+an order:
+    id id: order_request.id
+    id order_request_id: order_request.id
+    qty: int(order_request.qty)
+
+a shipment on from(shipment, fill):
+    id order_id: fill.order_id
+    left: order.qty - int(fill.qty)
+```
+
+```text
+> order_request : struct(id=5, qty=10)
+> order_request : struct(id=7, qty=100)
+> fill : struct(order_id=5, qty=4)
+%shipment + struct(id = 1, left = 6, order_id = 5)
+```
+
+When a fill arrives for order 5, `order.qty` is order 5's quantity. A later
+change to order 5 alone doesn't update the shipment, because only `on` decides
+what triggers an update.
+
+**Events are forgotten once used.** `order` above is defined by the program, so
+its members stay. `fill` and `order_request` are plain inputs: in a later update
+they are `None`. To read an input when something else arrives, write
+`keep order_request` at the top of the program.
+
+## Recipes
+
+### Ignore some events
+
+Filter them in a small variable of their own, then match on that:
+
+```raisin
+fill: executionreport if int(executionreport.qty) > 0 else None
+
+an order on new(order, newordersingle) or matching(order, fill):
+    id clordid: (newordersingle ?? order).clordid
+    filled: int(fill.qty) if fill is not None else 0
+```
+
+```text
+> newordersingle : struct(clordid="A")
+%order + struct(clordid = "A", filled = 0, id = 1)
+> executionreport : struct(clordid="A", qty=0)
+> executionreport : struct(clordid="A", qty=4)
+%order + struct(clordid = "A", filled = 4, id = 1)
+```
+
+A report with quantity 0 makes `fill` `None`, so nothing happens to any order.
+If the test were in the `on` instead, it would be True for nobody, and that
+report would be an error.
+
+### Match a key that has another name
+
+Here the request's `id` should become the order's `id`. Write the key twice:
+
+```raisin
+an order:
+    id id: order_request.id
+    id order_request_id: order_request.id
+    qty: order_request.qty
+```
+
+The second line is what matches, because `order_request_id` is how an order sees
+the request's `id`. With only the first line, a repeated request would try to
+make a second order with the same `id`, which is an error.
+
+### Write the match yourself
+
+`on` takes any expression. A `replace` message names the order it replaces in
+`origclordid` and carries the new `clordid`:
+
+```raisin
+an order on new(order, newordersingle) or ((replace.origclordid == order.clordid) ?? False):
+    id clordid: (replace ?? newordersingle ?? order).clordid
+    qty: (replace ?? newordersingle ?? order).qty
+```
+
+```text
+> newordersingle : struct(clordid="A", qty=10)
+%order + struct(clordid = "A", id = 1, qty = 10)
+> replace : struct(origclordid="A", clordid="B", qty=11)
+%order + struct(clordid = "B", id = 1, qty = 11)
+```
+
+The `?? False` is needed because `replace` is `None` when some other event
+arrives, and comparing with `None` gives `None`, not False. `new`, `matching` and
+`from` handle `None` for you. Keep the parentheses: `??` binds more loosely than
+`or`.
+
+### Ignore an event that is sent twice
+
+A sender that isn't sure its event arrived sends it again. `once` ignores the
+repeat, so that it isn't counted twice:
+
+```raisin
+once fill.id
+
+an order:
+    id order_id: fill.order_id
+    filled: (previous(order).filled ?? 0) + int(fill.qty)
+```
+
+```text
+> fill : struct(id=1, order_id=5, qty=4)
+%order + struct(filled = 4, id = 5, order_id = 5)
+> fill : struct(id=1, order_id=5, qty=4)
+> fill : struct(id=2, order_id=5, qty=4)
+%order + struct(filled = 8, id = 5, order_id = 5)
+```
+
+## When something is deleted
+
+A member whose `del` is True is deleted. Whatever belongs to it goes too, and
+`on` decides what that is. Take a shipment that is made from an order:
+
+```raisin
+an order:
+    id id: order_request.id
+    id order_request_id: order_request.id
+    qty: order_request.qty
+    del: order_request.cancel ?? False
+
+a shipment:
+    id order_id: order.id
+    qty: order.qty
+```
+
+```text
+> order_request : struct(id=5, qty=10)
+%order + struct(id = 5, order_request_id = 5, qty = 10)
+%shipment + struct(id = 1, order_id = 5, qty = 10)
+> order_request : struct(id=5, qty=10, cancel=True)
+%order - 5
+%shipment - 1
+```
+
+When order 5 is deleted, Raisin checks each shipment's `on` with order 5 as the
+event. If it's True, that shipment is deleted too:
+
+| The shipment's `on` | When order 5 is deleted, its shipment |
+|---|---|
+| none, or `matching(shipment, order)` | is deleted |
+| `new(shipment, order)` | stays, because `new` is False once the shipment exists |
+| `matching(shipment, fill)` | stays, because `order` isn't mentioned |
+
+A deletion never creates anything, and it isn't an error if nothing matches.
+
+**Only the deleted thing's own key counts.** For an order, that is `order_id`.
+Another field that both happen to have, such as `clordid`, doesn't count, and
+neither does an ordinary `order_id` field, one not marked `id`.
+
+## When several things arrive at once
+
+One event can reach a relation by two routes. Say `price_check` and
+`credit_check` are both computed from the same `order_request`, both have a
+`clordid`, and the relation is
+`an order on from(order, price_check) or from(order, credit_check):`. One request
+can then change both. Raisin still asks `on` once per order, with both checks
+visible, so the order is updated once and its block can read both.
+
+Two events for the same relation can't share an input line, so two fills go on
+two lines.
+
+## When it's an error
+
+| What happened | When you find out |
+|---|---|
+| Something named in `on` that shares an id field arrives with a value, and `on` is True for nobody | While running, in `order_error` |
+| An event's id fields point to two different orders | While running, in `order_error` |
+| `from`, `new` or `matching` is given two things with no id field name in common | When compiling |
