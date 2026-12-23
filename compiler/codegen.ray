@@ -445,9 +445,9 @@ def lookup(mc, fc, name, posn, early = None):
     if type(fs) != "NoneType":
         b = fs["bindings"].get(name)
         if type(b) != "NoneType":
-            if b["cell"]:
+            if _flag(b, "cell"):
                 return ("cell", cell_local(name))
-            if b["param"]:
+            if _flag(b, "param"):
                 return ("param", name)
             return ("local", name)
         if type(fs["free_index"].get(name)) != "NoneType":
@@ -514,7 +514,8 @@ def visible_names(mc, fc):
     for _ in range(1000):
         if type(fs) == "NoneType":
             break
-        for n in fs["bindings"]:
+        bs = fs["bindings"]
+        for n in (bs if type(bs) != "NoneType" else {}):
             names[n] = True
         fs = fs["parent"]
     mod = mc["mod"]
