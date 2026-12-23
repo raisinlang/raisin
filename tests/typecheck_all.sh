@@ -61,8 +61,7 @@
 # tests/typecheck_all.expected says. DIALECT: the modules also checked
 # in raisin's own dialect (contagious None, no --starlarkcompat), a line
 # "<file> (raisin's dialect): ok"; a module joins it when it reaches 0
-# there. NOT_YET: the files whose raisin's dialect line isn't checked
-# yet (the server: not at 0). Only test programs' results are recorded
+# there. Only test programs' results are recorded
 # in tests/typecheck_all.expected (those meant to fail with their errors).
 # Files that are meant to fail (tests/types/err_*, the error tests) are in
 # it with their errors; tests/types.sh and tests/frp.sh check their
@@ -71,7 +70,6 @@ cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
 DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/method.ray compiler/ext/none.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/builtins.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/serve.ray serve/grpc.ray serve/main.ray"
-NOT_YET=""
 
 # implementation <file>: is it raisin's code, not a test program?
 implementation() {
@@ -104,10 +102,7 @@ one() {
   host=""
   case "$src" in serve/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
-  case " $NOT_YET " in
-    *" $src "*) : > "out/typecheck_all/$key.line" ;;  # (not checked yet)
-    *) result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line" ;;
-  esac
+  result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
   case "$src" in
     serve/*) result "$src --lax_any" "$key.lax" --lax_any $host $ds $forms >> "out/typecheck_all/$key.line" ;;
   esac

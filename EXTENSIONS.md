@@ -3219,8 +3219,7 @@ reproduce itself);
 checked as it is run (`--starlarkcompat` for the tools and for
 starlark-go's programs). raisin's own code is a gate: each of its
 checks must be ok (0 errors), and the modules that have reached 0 in
-raisin's dialect are checked so too (its list DIALECT; serve/'s
-raisin's dialect check, not yet at 0, is left out: NOT_YET). No count of
+raisin's dialect are checked so too (its list DIALECT). No count of
 errors is recorded for raisin's code. A test program must give its
 result recorded in `tests/typecheck_all.expected`: ok, or its errors
 (`--update` records a change). The note at the top of the script says
