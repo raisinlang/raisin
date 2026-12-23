@@ -31,7 +31,7 @@ for (const f of ["index.html", "repl.js", "repl_worker.js", "snapshot_worker.js"
 for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
-const GITHUB = ["api.js", "auth.js", "config.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js"];
+const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js", "viewer.js"];
 for (const f of GITHUB) files.set(`github/${f}`, readFileSync(join(ROOT, "web/github", f), "utf8"));
 
 // The example sites the REPL can open (.serve NAME): examples/<name>/,

@@ -288,6 +288,7 @@ function start(note) {
   if (note) write(note, "note");
   const saved = load("journal");
   const journal = saved && JSON.stringify(saved.flags) === JSON.stringify(flags()) && github.hasJournal(saved.journal) ? saved.journal : null;
+  entered = journal?.history ?? [];
   loading = true;
   status.textContent = journal ? "restoring the session…" : "loading the compiler…";
   input.disabled = true;
@@ -322,6 +323,7 @@ function start(note) {
       }
     } else if (m.type === "journal") {
       save("journal", m.journal.history.length ? { flags: flags(), journal: m.journal } : null);
+      entered = m.journal.history;
       github.changed(m.journal);
     } else if (m.type === "reset") forgetInputs();
     else if (m.type === "completions") completed(m);
@@ -888,6 +890,129 @@ function showTranscript(transcript) {
   }
 }
 
+// ---- control-click: the definition of the name under the pointer (or the
+// file that a load()'s path names, ...), found by web/github/definitions.js
+// in the session's text; one in the session is selected on the screen, one
+// in the repository opens beside the terminal.
+
+let entered = []; // the session's inputs (Session.journal's history)
+
+// The text on the screen of an input's lines (els), without the prompts, and
+// where in it the caret is (at: {node, offset}, or null).
+function typedText(els, at = null) {
+  let raw = "", offset = null;
+  for (const el of els) {
+    if (at && el.contains(at.node)) {
+      const r = document.createRange();
+      r.setStart(el, 0);
+      r.setEnd(at.node, at.offset);
+      offset = raw.length + r.toString().length;
+    }
+    raw += el.textContent;
+  }
+  const lines = raw.replace(/\n$/, "").split("\n");
+  if (offset !== null) {
+    const before = raw.slice(0, offset).split("\n");
+    offset = lines.slice(0, before.length - 1).reduce((n, l) => n + Math.max(0, l.length - PROMPT) + 1, 0) + Math.max(0, before.at(-1).length - PROMPT);
+  }
+  return { text: lines.map((l) => l.slice(PROMPT)).join("\n"), offset };
+}
+
+// Select [offset, offset + length) of an input's text on the screen.
+function selectTyped(els, offset, length) {
+  const { text } = typedText(els);
+  const line = text.slice(0, offset).split("\n").length;
+  let from = offset + line * PROMPT; // (as an offset of what is shown)
+  for (const el of els) {
+    if (from >= el.textContent.length) {
+      from -= el.textContent.length;
+      continue;
+    }
+    const r = document.createRange();
+    const walk = document.createTreeWalker(el, NodeFilter.SHOW_TEXT);
+    let left = from, started = false;
+    for (let t = walk.nextNode(); t; t = walk.nextNode()) {
+      if (!started && left < t.length) { r.setStart(t, left); started = true; left += length; }
+      if (started && left <= t.length) { r.setEnd(t, left); break; }
+      left -= t.length;
+    }
+    el.scrollIntoView({ block: "nearest" });
+    getSelection().removeAllRanges();
+    getSelection().addRange(r);
+    return;
+  }
+}
+
+github.onFollow(term, async (e) => {
+  const at = github.caretAt(e);
+  if (!at) return;
+  // the session's text: its inputs, and the one pointed at as it is there
+  const parts = entered.filter((c) => c.snapshot === undefined).map((c) => ({ num: c.num, text: c.typed ?? c.src }));
+  const put = (part, before = Infinity) => {
+    const i = parts.findIndex((p) => p.num >= before);
+    if (i < 0) parts.push(part);
+    else parts.splice(i, parts[i].num === before ? 1 : 0, part);
+    return part;
+  };
+  const echoed = echoes.map(({ span }) => span);
+  const box = at.node.closest?.(".editor");
+  const el = (at.node.closest ? at.node : at.node.parentElement).closest("#out > span");
+  let mine, offset; // the part that is pointed at, and where
+  if (box) {
+    const num = box.dataset.refused ? refusedNum(box.dataset.refused) : Number(box.dataset.num);
+    mine = put({ field: at.node, num, text: at.node.value }, num ?? undefined);
+    offset = at.offset;
+  } else if (at.node === input) {
+    const above = echoed.length ? typedText(echoed).text + "\n" : "";
+    mine = put({ text: above + input.value, els: echoed });
+    offset = above.length + at.offset;
+  } else if (!el) return;
+  else if (el.dataset.num || el.dataset.refused || echoed.includes(el)) {
+    const els = el.dataset.num ? [...out.querySelectorAll(`[data-num="${el.dataset.num}"]`)]
+      : el.dataset.refused ? [...out.querySelectorAll(`[data-refused="${el.dataset.refused}"]`)] : echoed;
+    const typed = typedText(els, at);
+    const num = Number(el.dataset.num) || refusedNum(el.dataset.refused);
+    mine = put({ num, text: typed.text, els }, num || undefined);
+    offset = typed.offset;
+  }
+  const say = (text) => { status.textContent = text; };
+  try {
+    if (!mine) {
+      const r = document.createRange();
+      r.setStart(el, 0);
+      r.setEnd(at.node, at.offset);
+      // (an input from before a .reset, or printed text)
+      const old = el.classList.contains("echo") ? typedText([el], at) : null;
+      if (!(await github.follow(old?.text ?? el.textContent, old?.offset ?? r.toString().length, { printed: !old }))) say("nothing found there");
+      return;
+    }
+    let text = "";
+    for (const p of parts) {
+      p.from = text.length;
+      text += p.text.replace(/\n+$/, "") + "\n";
+    }
+    const to = await github.follow(text, mine.from + offset);
+    if (to === false) return say("no definition found");
+    say("");
+    if (to === true) return;
+    const part = parts.findLast((p) => p.from <= to.offset);
+    const from = to.offset - part.from;
+    if (part.field) {
+      part.field.focus();
+      part.field.setSelectionRange(from, from + to.length);
+      return;
+    }
+    const els = part.els ?? [...out.querySelectorAll(`[data-num="${part.num}"]`)];
+    const shown = els.filter((s) => !s.hidden);
+    if (shown.length && from < typedText(shown).text.length) selectTyped(shown, from, to.length);
+    else if (part === mine) input.setSelectionRange(from - (part.text.length - input.value.length), from - (part.text.length - input.value.length) + to.length);
+    else if (editor) say(`defined in input ${part.num}`); // (what is in the text box stays)
+    else worker.postMessage({ type: "source", num: part.num }); // (cleared from the screen: in a text box)
+  } catch (e) {
+    say(e.message);
+  }
+});
+
 // the previous visit: its dialect and screen
 const saved = load("journal");
 let dropped = [];
@@ -913,5 +1038,5 @@ if (Array.isArray(shown)) {
   }
 }
 if (dropped.length) forgetInputs();
-await github.open({ write, clear: clearScreen, restart: () => start() });
+await github.open({ write, clear: clearScreen, restart: () => start(), fileEdited: (path, text) => worker?.postMessage({ type: "edit-file", path, text }) });
 start(dropped.length ? `\n(the saved session used ${dropped.join(" ")}, which this REPL no longer offers; the session starts over)\n` : undefined);

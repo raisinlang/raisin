@@ -22,6 +22,37 @@ when the page is left, or with "save now".
 `config.js` has the repository, branch and directory. tests/typecheck_all.sh
 leaves `repl/` out: what is merged there needn't type check.
 
+## Control-click
+
+Control-clicking (on a Mac, also ⌘-clicking) a name in the session, in the
+line being typed or in a file shows its definition. One in the session is
+selected on the screen; one in the repository opens in a pane beside the
+terminal, at its line. No sign-in is needed (GitHub answers 60 requests an
+hour without one; a file is asked for once per page).
+
+- A builtin or method: its def in lib/prelude.ray, or else the function in
+  lib/ that writes its Wasm. `math.sqrt`: lib/math.ray's. A name from a
+  `load()`: the file's that defines it.
+- A path in a string or a comment, a markdown link (with its `#heading` or
+  `#L10`), a relative link in HTML (`href`, `src`, `action`, ...; `/pick_time`
+  is pick_time.html, as raisinserve has it), `$name` in a template (the
+  program's next to it). A link to another site opens in a tab.
+- The pane's path can be typed over to open any other file.
+
+It reads the text, not types (`definitions.js`): `x.count` of an x it can't
+tell to be a struct is the builtin method. Code in other languages isn't
+followed, only the paths in it.
+
+A file shown can be changed. Signed in, it is committed at its own path in
+the session's pull request, so merging that changes the real file; signed
+out, the change stays in the browser, and goes there after signing in.
+"revert" undoes it. If the file changed in the pull request meanwhile, the
+header offers either version. A session that load()s the file reads it as
+changed from its next input on (which replays the session: what earlier
+inputs print differently is printed again). The builtins that run are those
+the site was built with: a change to lib/prelude.ray has no effect in the
+REPL until it is merged and published.
+
 ## The token
 
 The dialog links to GitHub's page for either, filled in:
@@ -71,10 +102,13 @@ that uses `_`, the last value, doesn't run when the file is opened elsewhere.
     github.js       the page: header, dialogs; what web/repl.js calls
     file.js         a session as a file's text, and back; names
     saver.js        when to commit, the branch, the pull request, conflicts
+    definitions.js  what a name, link or path refers to
+    viewer.js       the pane with a file of the repository
     api.js auth.js  GitHub's REST API; the token
     repo_reader.js  the repository's files, in the REPL's worker
     config.js       where the files go
-    test/           file_test.mjs and saver_test.mjs (test.sh runs them);
+    test/           file_test.mjs, saver_test.mjs and definitions_test.mjs
+                    (test.sh runs them);
                     browser_test.mjs, the built site in Chromium
 
 Outside: `Session.start` in host/repl_core.mjs, the calls in web/repl.js and

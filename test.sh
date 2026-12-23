@@ -234,7 +234,7 @@ else
   echo "repl edit: FAILED"; fail=1
 fi
 # The web REPL's files on GitHub (web/github/), against a fake GitHub.
-if node web/github/test/file_test.mjs out/stage2.wasm > /dev/null && node web/github/test/saver_test.mjs > /dev/null; then
+if node web/github/test/file_test.mjs out/stage2.wasm > /dev/null && node web/github/test/saver_test.mjs > /dev/null && node web/github/test/definitions_test.mjs > /dev/null; then
   echo "repl github: ok"
 else
   echo "repl github: FAILED"; fail=1

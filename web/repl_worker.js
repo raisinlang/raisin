@@ -10,6 +10,8 @@
 // it is (web/github/github.js's toRun()): {path, inputs, from}: without a
 // journal, its inputs are run (Session.start), answered with {type:
 // "started", error, transcript}; the files of its repository can be read,
+// {type: "edit-file", path, text} saying what the user made of one (null: it is
+// as on GitHub again): what runs from then on reads it,
 // then {type: "line", line} for each line typed, and {type: "complete", id,
 // text, cursor, at?} for Tab (at: in an earlier input being edited, {num,
 // lines}), answered with {type: "completions", id, from, to,
@@ -70,6 +72,7 @@ function toBase64(bytes) {
   return btoa(s);
 }
 const fromBase64 = (s) => Uint8Array.from(atob(s), (c) => c.charCodeAt(0));
+let inRepo = null; // reads the repository's files (repo_reader.js), if a file is open
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
 
@@ -77,7 +80,7 @@ async function init(flags, journal, schema, file) {
   // (at its own path, which load()'s paths are relative to)
   const sessionPath = file?.path ?? "session.ray";
   SESSION_FILES.add(sessionPath);
-  const inRepo = file ? repoReader(file.from) : () => null;
+  if (file) inRepo = repoReader(file.from);
   if (schema) files.set(SCHEMA, schema);
   let compiler;
   try {
@@ -104,7 +107,7 @@ async function init(flags, journal, schema, file) {
     sessionPath,
     wasmPath: "session.wasm",
     readFile(p) {
-      const f = files.get(p.replace(/^\.\//, "")) ?? inRepo(p);
+      const f = files.get(p.replace(/^\.\//, "")) ?? inRepo?.(p);
       if (!f) throw new Error(`${p}: no such file`);
       return f;
     },
@@ -188,6 +191,7 @@ onmessage = ({ data: m }) => {
       post({ type: "checked", id: m.id, marks });
     });
   }
+  else if (m.type === "edit-file") busy = busy.then(() => inRepo?.edit(m.path, m.text));
   else if (m.type === "source") {
     busy = busy.then(() => post({ type: "source", num: m.num, src: session?.source(m.num) ?? null }));
   }

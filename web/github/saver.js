@@ -1,7 +1,9 @@
 // saver.js — keeps one file on GitHub the same as the session's text: a new
 // file of config.js's repository, on a branch of its own with a pull
 // request, both made at the first save; then a commit a little after the
-// text last changed. One file, one branch, one pull request.
+// text last changed. One session, one branch, one pull request. The
+// repository's own files that the user changes (viewer.js) are committed
+// there too, each at its own path.
 // No page here: github.js shows the state, test/saver_test.mjs runs it.
 import { config } from "./config.js";
 
@@ -10,9 +12,10 @@ export const LONGEST = 60000; // ... but no later than this after the first
 
 /** The file on GitHub isn't the one the session started from. */
 export class Conflict extends Error {
-  constructor(theirs) {
-    super("the file changed on GitHub meanwhile");
+  constructor(theirs, path = null) {
+    super(`${path ?? "the file"} changed on GitHub meanwhile`);
     this.theirs = theirs; // its blob's sha there, or null
+    this.path = path; // which of state.files (null: the session's)
   }
 }
 
@@ -37,11 +40,15 @@ export class Saver {
    *   work   {repo, branch}: its branch, once made
    *   pull   {number, url}, once made
    *   over   "merged" or "closed", if the pull request is
+   *   files  the repository's files changed: path -> {text, saved (as last
+   *          read or committed), sha (that one's blob), base (the blob it
+   *          was before any change)}
    * onState(): after the state changes. say(text): news for the user.
    * page: the REPL's URL for the file, for the pull request.
    */
   constructor({ api, login, state, page = "", onState = () => {}, say = () => {}, wait }) {
     Object.assign(this, { api, login, state, page, onState, say, wait });
+    state.files ??= {};
     this.running = null; // the save going on
     this.paused = false; // the text isn't known to run: it stays here
     this.error = null; // why the last one failed
@@ -49,9 +56,16 @@ export class Saver {
     this.since = null; // when the text first differed
   }
 
-  get dirty() { return this.state.text !== this.state.saved && this.state.text !== this.state.origin; }
+  get sessionDirty() {
+    const { text, saved, origin } = this.state;
+    return text !== saved && text !== origin && (text !== "" || saved !== null);
+  }
+  /** The paths of the files changed since they were saved. */
+  get changedFiles() { return Object.keys(this.state.files).filter((p) => this.state.files[p].text !== this.state.files[p].saved); }
+  get dirty() { return this.sessionDirty || this.changedFiles.length > 0; }
   // (an empty session isn't saved over a file: .reset, then thinking again)
-  get due() { return this.dirty && this.login !== null && !this.paused && !this.state.over && this.state.text !== ""; }
+  get sessionDue() { return this.sessionDirty && !this.paused && this.state.text !== ""; }
+  get due() { return this.login !== null && !this.state.over && (this.sessionDue || this.changedFiles.length > 0); }
 
   /** The session's text changed: save it soon. */
   touch() {
@@ -81,15 +95,16 @@ export class Saver {
   async run() {
     try {
       while (this.due) {
-        const { text } = this.state;
-        if (!(await this.commit(text))) break;
-        this.state.saved = text;
+        const what = this.sessionDue ? this.state : this.state.files[this.changedFiles[0]];
+        const { text } = what;
+        if (!(await this.commit(what === this.state ? pathOf(this.state.name) : this.changedFiles[0], what))) break;
+        what.saved = text;
         this.error = null;
         this.since = null;
         this.onState();
       }
       // (made even if a commit before went without: the page was closed)
-      if (this.state.work && this.state.sha && !this.state.pull && this.login !== null) await this.openPull();
+      if (this.state.work && (this.state.sha || Object.values(this.state.files).some((f) => f.sha !== f.base)) && !this.state.pull && this.login !== null) await this.openPull();
       this.error = null;
       return !this.dirty;
     } catch (e) {
@@ -100,10 +115,11 @@ export class Saver {
     }
   }
 
-  // Commit text; false if the pull request is over.
-  async commit(text) {
+  // Commit a file, `what` being the state or one of its files ({text,
+  // sha}); false if the pull request is over.
+  async commit(path, what) {
     const { api, state } = this;
-    const path = pathOf(state.name);
+    const { text } = what;
     if (state.pull) {
       const p = await api.pull(config.repo, state.pull.number);
       if (p.state !== "open") {
@@ -113,13 +129,13 @@ export class Saver {
     }
     if (!state.work) await this.makeBranch();
     try {
-      state.sha = await api.write(state.work.repo, state.work.branch, path, text, state.sha, `${state.sha ? "Edit" : "Add"} ${path} in the web REPL`);
+      what.sha = await api.write(state.work.repo, state.work.branch, path, text, what.sha, `${what.sha ? "Edit" : "Add"} ${path} in the web REPL`);
     } catch (e) {
       if (e.status === 403 || e.status === 404) throw this.refused(e);
       if (e.status !== 409 && e.status !== 422) throw e;
       const now = await api.read(state.work.repo, state.work.branch, path);
-      if (now?.text === text) state.sha = now.sha; // (it was saved: the answer was lost)
-      else if ((now?.sha ?? null) !== state.sha) throw new Conflict(now?.sha ?? null);
+      if (now?.text === text) what.sha = now.sha; // (it was saved: the answer was lost)
+      else if ((now?.sha ?? null) !== what.sha) throw new Conflict(now?.sha ?? null, what === state ? null : path);
       else throw e;
     }
     this.onState();
@@ -167,7 +183,7 @@ export class Saver {
     let p;
     try {
       p = await this.api.createPull(config.repo, {
-        title: `REPL session ${state.name}`,
+        title: state.sha ? `REPL session ${state.name}` : `Edit ${Object.keys(state.files).join(", ")} in the web REPL`,
         head: state.work.repo === config.repo ? state.work.branch : `${owner}:${state.work.branch}`,
         base: config.base,
         body: `Written in the web REPL, which adds a commit as the session changes.${this.page ? ` [Open it there](${this.page}).` : ""}`,
@@ -183,16 +199,22 @@ export class Saver {
     this.onState();
   }
 
-  /** After a Conflict: the session's text replaces what is on GitHub. */
+  /** After a Conflict: the text here replaces what is on GitHub. */
   overwrite() {
     if (!(this.error instanceof Conflict)) return;
-    this.state.sha = this.error.theirs;
+    (this.error.path === null ? this.state : this.state.files[this.error.path]).sha = this.error.theirs;
     this.error = null;
     return this.save();
   }
 
   /** Go on in a new file, with a new pull request (when this one's is over). */
   renew(name) {
+    // The files as changed go along: from what was merged, or, the pull
+    // request closed, from what they were before it.
+    for (const [path, f] of Object.entries(this.state.files)) {
+      if (this.state.over !== "merged") Object.assign(f, { saved: null, sha: f.base });
+      else if (f.text === f.saved) delete this.state.files[path];
+    }
     Object.assign(this.state, { name, saved: null, origin: null, sha: null, work: null, pull: null, over: null });
     this.error = null;
     this.touch();

@@ -72,6 +72,11 @@ export class Api {
       throw new ApiError(0, `${path} is not a text file (UTF-8)`);
     }
   }
+  /** The paths of all of the files on a branch. */
+  async paths(repo, branch) {
+    const t = await this.call("GET", `/repos/${repo}/git/trees/${encodeURIComponent(branch)}?recursive=1`);
+    return t.tree.filter((f) => f.type === "blob").map((f) => f.path);
+  }
   /** Commit a file's text to a branch; sha: the blob it replaces, or null. Its new blob's sha. */
   async write(repo, branch, path, text, sha, message) {
     const r = await this.call("PUT", `/repos/${repo}/contents/${segments(path)}`,

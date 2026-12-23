@@ -20,3 +20,33 @@ dialog.github :is(input:not([type="checkbox"], [type="radio"]), textarea) {
 }
 dialog.github input[type="password"] { flex: 1; }
 dialog.github textarea { width: 100%; resize: vertical; tab-size: 4; white-space: pre; margin-top: 8px; }
+
+/* viewer.js: a file of the repository beside the terminal (below it, in a narrow window) */
+#viewer {
+  flex: 1; min-width: 0; min-height: 0; display: flex; flex-direction: column; margin: 12px 16px 12px 0;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; overflow: hidden;
+}
+#viewer[hidden] { display: none; }
+#viewer .bar { display: flex; gap: 8px; align-items: center; padding: 6px 8px; font-size: 13px; }
+#viewer-path {
+  flex: 1; min-width: 0; font: 13px ui-monospace, "SF Mono", Menlo, Consolas, monospace; color: var(--fg);
+  background: transparent; border: 1px solid transparent; border-radius: 6px; padding: 3px 6px;
+}
+#viewer-path:is(:hover, :focus) { border-color: var(--line); outline: 0; }
+#viewer-status { padding: 0 14px 6px; font-size: 13px; color: var(--muted); border-bottom: 1px solid var(--line); overflow-wrap: anywhere; }
+#viewer-status.err { color: var(--err); }
+#viewer-body { flex: 1; min-height: 0; display: flex; font: 13px/20px ui-monospace, "SF Mono", Menlo, Consolas, monospace; }
+#viewer-numbers { margin: 0; padding: 6px 8px 6px 10px; font: inherit; text-align: right; color: var(--muted); overflow: hidden; user-select: none; }
+#viewer-code { flex: 1; min-width: 0; position: relative; overflow: hidden; }
+#viewer-band { position: absolute; left: 0; right: 0; top: 6px; height: 20px; background: color-mix(in srgb, var(--accent) 16%, transparent); pointer-events: none; }
+#viewer-text {
+  position: absolute; inset: 0; width: 100%; height: 100%; resize: none; border: 0; outline: 0; margin: 0; padding: 6px 8px;
+  font: inherit; color: var(--fg); background: transparent; white-space: pre; overflow: auto; tab-size: 4;
+}
+body.following :is(#out, #input, #viewer-text, .editor textarea) { cursor: pointer; }
+@media (max-width: 1000px) {
+  #main { flex-direction: column; }
+  #main #term { min-height: 0; }
+  #viewer { margin: 0 16px 12px; }
+}
+@media (pointer: coarse) { #viewer-text, #viewer-path { font-size: 16px; } }

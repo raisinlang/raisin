@@ -46,7 +46,7 @@ jobs:
       - name: Check a site as the browser serves it (.serve spa)
         run: node tests/serve_web.mjs
       - name: Check files on GitHub (web/github/), against a fake one
-        run: node web/github/test/file_test.mjs _site/compiler.wasm && node web/github/test/saver_test.mjs
+        run: node web/github/test/file_test.mjs _site/compiler.wasm && node web/github/test/saver_test.mjs && node web/github/test/definitions_test.mjs
       - uses: actions/configure-pages@v5
       - uses: actions/upload-pages-artifact@v3
         with:

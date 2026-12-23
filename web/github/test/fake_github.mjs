@@ -59,6 +59,10 @@ export class FakeGitHub {
     let x;
     if (rest === "") return { status: 200, body: repoOf(m[1]) };
     if ((x = /^\/git\/ref\/heads\/(.+)$/.exec(rest))) return repo.branches.has(x[1]) ? { status: 200, body: { object: { sha: repo.branches.get(x[1]) } } } : no(404, "Not Found");
+    if ((x = /^\/git\/trees\/(.+)$/.exec(rest))) {
+      if (!repo.branches.has(x[1])) return no(404, "Not Found");
+      return { status: 200, body: { truncated: false, tree: [...this.files(m[1], x[1]).keys()].map((path) => ({ path, type: "blob" })) } };
+    }
     if (rest === "/git/refs" && method === "POST") {
       if (!may) return no(404, "Not Found");
       const name = body.ref.slice("refs/heads/".length);
