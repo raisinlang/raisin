@@ -1,2 +1,4 @@
 def foo(x):
 	print(abs(x))
+
+print(dir())
