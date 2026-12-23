@@ -44,8 +44,9 @@ saving $d/in; [ -s $d/j.state ] || { bad "no state saved: $(cat $d/err)"; exit 1
 cmp -s $d/j $d/in || bad "the journal isn't the whole input"
 same "restart" used
 exact "first state"
-# a state made from the one before it
-awk 'BEGIN { for (i = 61; i <= 120; i++) printf "fill : struct(id = %d, order_id = %d, qty = %d)\n", i, i % 6 + 1, i }' > $d/in2
+# a state made from the one before it (enough lines that one is due,
+# wherever in the first input that one was made)
+awk 'BEGIN { for (i = 61; i <= 300; i++) printf "fill : struct(id = %d, order_id = %d, qty = %d)\n", i, i % 6 + 1, i }' > $d/in2
 cp $d/j.state $d/first
 (cat $d/in2; for _ in $(seq 600); do cmp -s $d/first $d/j.state || break; sleep 0.1; done) | run --savestate=500 $d/p.ray > /dev/null 2>&1
 cmp -s $d/first $d/j.state && bad "no second state saved"
