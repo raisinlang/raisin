@@ -9,11 +9,12 @@
 //   list(dir)    the names of the files in a directory
 //   compiler, checker   WebAssembly.Modules of compiler/main.ray and
 //                typecheck/main.ray, compiled from the same files
-//   go(args)     runs bin/raisinhost (starlark-go): a promise of {status,
-//                stdout, stderr}
+//   go(args, edits)   runs bin/raisinhost (starlark-go): a promise of
+//                {status, stdout, stderr}; edits: path -> text, read instead
 // }
 import { changes, hostLines } from "../../host/changes.mjs";
-import { loadModule, runModule } from "../../host/wasmhost.mjs";
+import { callers, loadModule, runModule } from "../../host/wasmhost.mjs";
+import { checkCases, compileErrorCases, errorCases, outputCases, traceChecks, typeCases, typeErrorCases, untraced } from "./cases.js";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
@@ -76,9 +77,9 @@ class CantTell extends Error {}
 const DEEP = "it needs a deeper stack than a browser gives";
 
 // env.go(args)
-async function runGo(env, args) {
+async function runGo(env, args, edits = {}) {
   try {
-    return await env.go(args);
+    return await env.go(args, edits);
   } catch (e) {
     if (/call stack|recursion/i.test(e.message)) throw new CantTell(DEEP);
     throw e;
@@ -93,15 +94,25 @@ function concat(parts) {
 }
 
 // runModule, with the output as text; feed: and the changes (run.mjs's
-// --changes); lines: its input. The files it writes, it reads back.
-function run(env, module, { progArgs = [], feed = false, lines = [] } = {}) {
+// --changes); lines: its input. The files it writes, it reads back. writes:
+// a list to put what cases.js's outputCases wants in.
+function run(env, module, { progArgs = [], feed = false, lines = [], writes = null } = {}) {
   const out = [];
-  const print = feed ? changes((b) => out.push(b)) : null;
+  let frames = null; // where the program is, while it prints
+  const write = (b) => {
+    out.push(b);
+    writes?.push({ text: decoder.decode(b), frames });
+  };
+  const print = feed ? changes(write) : null;
   let stderr = "";
   const written = new Map();
   const status = runModule(module, {
     progArgs,
-    stdout: print ? print.stdout : (b) => out.push(b.slice()),
+    stdout(b) {
+      if (writes) frames = callers(module);
+      (print ? print.stdout : write)(b);
+      frames = null;
+    },
     readFile(path) {
       const data = written.get(path) ?? env.read(path);
       if (data === null) throw Object.assign(new Error(`ENOENT: no such file or directory, open '${path}'`), { code: "ENOENT" });
@@ -141,9 +152,9 @@ function check(env, src, options) {
 /**
  * `run.mjs [flags] [--changes] src < input`: {status, stdout, stderr}.
  * unchecked: without the type check (as it runs a .wasm). bytes: src
- * compiled, if it is.
+ * compiled, if it is. writes: run()'s.
  */
-export function runProgram(env, src, flags, { input = "", feed = false, unchecked = false, bytes = null } = {}) {
+export function runProgram(env, src, flags, { input = "", feed = false, unchecked = false, bytes = null, writes = null } = {}) {
   let error = null;
   if (!bytes) ({ bytes, error } = compile(env, src, flags));
   if (error !== null) return { status: 1, stdout: "", stderr: error };
@@ -153,7 +164,7 @@ export function runProgram(env, src, flags, { input = "", feed = false, unchecke
   }
   const lines = input === "" ? [] : input.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, ""));
   if (feed) lines.unshift("\0changes");
-  return run(env, loadModule(bytes), { feed, lines });
+  return run(env, loadModule(bytes), { feed, lines, writes });
 }
 
 // ---- the kinds
@@ -163,8 +174,13 @@ const fail = (note, diffs = []) => ({ state: "fail", note, diffs });
 // (path: the file with what is expected, if a file has it)
 const diff = (title, want, got, path = null) => ({ title, want, got, path });
 
-/** Run a test (testOf's): a promise of {state: "pass" | "fail" | "unknown", note, diffs: [{title, want, got, path}], blocks (the guide's)}. */
-export async function runTest(env, { kind, src }) {
+/**
+ * Run a test (testOf's): a promise of {state: "pass" | "fail" | "unknown",
+ * note, diffs: [{title, want, got, path}], blocks (the guide's), cases}.
+ * cases: the individual tests in it (cases.js), if the test has detail: true
+ * (which its page wants).
+ */
+export async function runTest(env, { kind, src, detail = false }) {
   const text = (path) => {
     const data = env.read(path);
     return data === null ? null : decoder.decode(data);
@@ -173,15 +189,23 @@ export async function runTest(env, { kind, src }) {
   if (source === null) return fail(`there is no ${src}`);
   const beside = (end) => src.replace(/\.ray$/, end);
   try {
-    return await { guide, unit, extensions, frp, types, compile: compiled, errors: compiled, compile_errors: compileErrors }[kind]({ env, src, source, text, beside });
+    return await { guide, unit, extensions, frp, types, compile: compiled, errors: compiled, compile_errors: compileErrors }[kind]({ env, src, source, text, beside, detail });
   } catch (e) {
     if (e instanceof CantTell) return { state: "unknown", note: `not run: ${e.message}`, diffs: [] };
     throw e;
   }
 }
 
-async function unit({ env, src }) {
-  const r = await runGo(env, ["--recursion", src]);
+async function unit({ env, src, source, detail }) {
+  const plain = () => runGo(env, ["--recursion", src]);
+  const traced = detail ? traceChecks(src, source) : null;
+  if (!traced) return unitResult(await plain());
+  const r = await runGo(env, ["--recursion", src], { [src]: traced.text });
+  const cases = checkCases(traced.sites, r.stdout);
+  // (what a failure says is of the test's own text, with its lines)
+  return { ...unitResult(r.status === 0 ? { ...r, stdout: untraced(r.stdout) } : await plain()), cases };
+}
+function unitResult(r) {
   return r.status === 0 ? pass(r.stdout.trim()) : fail(`exit status ${r.status}`, [diff("what it says", null, r.stdout + r.stderr)]);
 }
 
@@ -197,29 +221,42 @@ function output(r, want, wantErr, beside) {
   return null;
 }
 
-function extensions({ env, src, source, text, beside }) {
+function extensions({ env, src, source, text, beside, detail }) {
   const flags = optionsOf(source, [...DIALECT, "starlarkcompat"]);
   const want = wantedError(source);
   const { bytes, error } = compile(env, src, flags);
-  if (want !== null) return wrongError(want, error) ?? pass("the error expected");
+  if (want !== null) return { ...(wrongError(want, error) ?? pass("the error expected")), cases: compileErrorCases(src, want, error) };
   if (error !== null) return fail("it doesn't compile", [diff("the error", null, error)]);
-  const r = runProgram(env, src, flags, { input: text(beside(".in")) ?? "", feed: hasOption(source, "changes"), unchecked: hasOption(source, "unchecked"), bytes });
+  const writes = detail ? [] : null;
+  const r = runProgram(env, src, flags, { input: text(beside(".in")) ?? "", feed: hasOption(source, "changes"), unchecked: hasOption(source, "unchecked"), bytes, writes });
+  const cases = programCases({ src, source, text, beside }, r, writes);
   const status = Number(/^# status: (.*)/m.exec(source)?.[1] ?? 0);
-  if (r.status !== status) return fail(`exit status ${r.status}, not ${status}`, [diff("standard error", text(beside(".err")) ?? "", r.stderr, beside(".err"))]);
-  return output(r, text(beside(".out")) ?? "", text(beside(".err")) ?? "", beside) ?? pass(`${r.stdout.split("\n").length - 1} lines`);
+  if (r.status !== status) return { ...fail(`exit status ${r.status}, not ${status}`, [diff("standard error", text(beside(".err")) ?? "", r.stderr, beside(".err"))]), cases };
+  return { ...(output(r, text(beside(".out")) ?? "", text(beside(".err")) ?? "", beside) ?? pass(`${r.stdout.split("\n").length - 1} lines`)), cases };
 }
 
-function frp({ env, src, source, text, beside }) {
+function programCases({ src, source, text, beside }, r, writes) {
+  if (!writes) return [];
+  const [out, err] = [text(beside(".out")), text(beside(".err"))];
+  return [...outputCases(src, source, out ?? "", writes, out === null ? null : beside(".out")), ...errorCases(src, source, err ?? "", r.stderr, err === null ? null : beside(".err"))];
+}
+
+function frp({ env, src, source, text, beside, detail }) {
   const verdict = /^# frp: [^ ]* ([a-z/]*)/m.exec(source)?.[1];
   if (!["direct", "workaround", "gap", "n/a"].includes(verdict)) return fail("no \"# frp: <section> direct|workaround|gap|n/a\" line");
   const want = wantedError(source);
-  if (want !== null) return wrongError(want, compile(env, src, []).error) ?? pass(`${verdict}; the error expected`);
+  if (want !== null) {
+    const { error } = compile(env, src, []);
+    return { ...(wrongError(want, error) ?? pass(`${verdict}; the error expected`)), cases: compileErrorCases(src, want, error) };
+  }
   const typeError = /^# typecheck: (.*)/m.exec(source)?.[1] ?? null;
   const types = check(env, src, ["--print"]);
   if (types.status === 0 ? typeError !== null : typeError === null || !types.text.includes(typeError)) return fail("type errors", [diff("the type checker", typeError ?? "", types.text)]);
-  const r = runProgram(env, src, [], { input: text(beside(".in")) ?? "", feed: true, unchecked: typeError !== null });
-  if (r.status !== 0) return fail(`exit status ${r.status}`, [diff("standard error", text(beside(".err")) ?? "", r.stderr, beside(".err"))]);
-  return output(r, text(beside(".out")) ?? "", text(beside(".err")) ?? "", beside) ?? pass(verdict);
+  const writes = detail ? [] : null;
+  const r = runProgram(env, src, [], { input: text(beside(".in")) ?? "", feed: true, unchecked: typeError !== null, writes });
+  const cases = programCases({ src, source, text, beside }, r, writes);
+  if (r.status !== 0) return { ...fail(`exit status ${r.status}`, [diff("standard error", text(beside(".err")) ?? "", r.stderr, beside(".err"))]), cases };
+  return { ...(output(r, text(beside(".out")) ?? "", text(beside(".err")) ?? "", beside) ?? pass(verdict)), cases };
 }
 
 // (by the compiled checker; tests/types.sh also runs it in starlark-go, and
@@ -233,34 +270,39 @@ function types({ env, src, source, text, beside }) {
   const [want, path] = errors !== null ? [errors, beside(".err")] : [text(beside(".ray_it.expected")) ?? "", beside(".ray_it.expected")];
   const got = r.status === 0 ? r.out : r.text;
   const ok = got === want && r.status === (errors !== null ? 1 : 0);
-  return ok ? pass(errors !== null ? "the errors expected" : "the types expected") : fail(r.status === 0 ? "other types" : "other errors", [diff(errors !== null ? "errors" : "types", want, got, path)]);
+  const cases = errors !== null || r.status !== 0 ? typeErrorCases(errors ?? "", r.text, path) : typeCases(src, source, want, got, path);
+  return { cases, ...(ok ? pass(errors !== null ? "the errors expected" : "the types expected") : fail(r.status === 0 ? "other types" : "other errors", [diff(errors !== null ? "errors" : "types", want, got, path)])) };
 }
 
 const GO_OPTIONS = (source) => optionsOf(source, DIALECT);
 
-async function compiled({ env, src, source }) {
+async function compiled({ env, src, source, detail }) {
   const flags = [...GO_OPTIONS(source), "--descriptor_set=tests/proto/test.binpb"];
   const want = await runGo(env, [...flags, src]);
   const mayFail = src.startsWith("tests/errors/") || /\/err_[^/]*$/.test(src);
   const { bytes, error } = compile(env, src, [...flags, "--starlarkcompat"]);
   if (error !== null) return fail("it doesn't compile", [diff("the error", null, error)]);
-  const got = runProgram(env, src, [...flags, "--starlarkcompat"], { bytes });
+  const writes = detail ? [] : null;
+  const got = runProgram(env, src, [...flags, "--starlarkcompat"], { bytes, writes });
+  const cases = detail ? [...outputCases(src, source, want.stdout, writes, null), ...errorCases(src, source, want.stderr, got.stderr, null)] : [];
   const diffs = [];
   if (got.stdout !== want.stdout) diffs.push(diff("output (expected: starlark-go's)", want.stdout, got.stdout));
   if ((got.status === 0) !== (want.status === 0) || (want.status !== 0 && got.stderr !== want.stderr)) diffs.push(diff("standard error (expected: starlark-go's)", want.stderr, got.stderr));
-  if (diffs.length) return fail("not as in starlark-go", diffs);
-  if (mayFail && want.status === 0) return fail("it was expected to fail");
-  return pass(mayFail ? "the same traceback" : "the same output");
+  if (diffs.length) return { ...fail("not as in starlark-go", diffs), cases };
+  if (mayFail && want.status === 0) return { ...fail("it was expected to fail"), cases };
+  return { ...pass(mayFail ? "the same traceback" : "the same output"), cases };
 }
 
 async function compileErrors({ env, src, source }) {
   const flags = GO_OPTIONS(source);
   const { error } = compile(env, src, ["--starlarkcompat", ...flags]);
-  const wrong = wrongError(/^(?:# error: )?(.*)/.exec(source)[1], error);
-  if (wrong) return wrong;
+  const want = /^(?:# error: )?(.*)/.exec(source)[1];
+  const cases = compileErrorCases(src, want, error);
+  const wrong = wrongError(want, error);
+  if (wrong) return { ...wrong, cases };
   const theirs = (await runGo(env, [...flags, src])).stderr.split("\n")[0];
   if (theirs.startsWith(`${src}:`) && theirs !== error.trimEnd().split("\n").pop()) return fail("not as in starlark-go", [diff("the error (expected: starlark-go's)", theirs, error)]);
-  return pass("the error expected");
+  return { ...pass("the error expected"), cases };
 }
 
 // ---- ON.md (tests/guide.mjs runs this too)
