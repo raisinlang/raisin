@@ -427,6 +427,8 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       });
       const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, hrecv: "", snaps: [] };
       copies.push(c);
+      // (no two shards give the same key)
+      if (k > 0) send(c, { n: -1, text: router.keysOf(k) });
       // a shard says its events' transactions, instead of giving them
       if (k > 0 && router.reports) send(c, { n: -1, text: "\0report" });
       // (each says what its lines change; copy 0, every value first)

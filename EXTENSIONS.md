@@ -2303,9 +2303,12 @@ What differs from a run as one:
   even when its update failed or its member was deleted (where one
   program would give the largest + 1 again: "Atomic updates"). The
   journal records the members with their keys.
-- Each shard has its keys of its own for the members of a relation that
-  aren't its root's key: a shipment's `id`, which shipment doesn't route
-  by (`id order_id: ...`), is 1 in each shard.
+- A shard numbers the members that aren't keyed by their root's key (a
+  shipment's `id`, which shipment doesn't route by: `id order_id: ...`)
+  so that no other gives the same key: of three, the first gives 1, 4,
+  7..., the second 2, 5, 8... (the host's command `\0keys`:
+  ext/reactive.ray, "snapshots"). A journal's snapshot from before that
+  may hold members of two shards with one key.
 - Lines the router refuses, with a message on stderr (`run.mjs: line
   19: it gives values to variables that run apart (...): not applied`):
   one that gives values to more than one copy's variables (`fill :
