@@ -1670,6 +1670,44 @@ diagnostics.
   - Not with `--shards`, where it is ignored.
   Code: "Saved states" in host/run.mjs (`readState`, `stateSaver`,
   `takeState`); test: tests/savestate.sh.
+- Releases: with `--journal=FILE --releases` (bin/raisinserve gives it),
+  running a changed program on a journal is a new release, and
+  FILE.releases keeps what going back to the one before it takes. (Only
+  the record so far: nothing reads it yet.)
+  - A release is the program as compiled, its arguments, and the files
+    given with `--release_with=FILE`: bin/raisinserve gives the program's
+    source, its templates, the files served as they are (but .txt, .json
+    and .pdf files beside the templates, which may be data) and the
+    descriptor set. The other files the top level reads are kept too, as
+    of the last start, but a change of one is no release: the program may
+    have written it.
+  - It begins when the new program has replayed the journal, before it
+    takes a new event; one that fails before that leaves no trace. Then
+    the state that the release before it ended with is saved, by running
+    that release's own program, with the files and the clock its top level
+    read, on the journal (or from FILE.state). If that can't be done
+    (say, a variable holds a `time` value, which has no literal form), the
+    new program isn't run, as it couldn't be rolled back; without
+    FILE.releases it runs, and begins the record again.
+  - What starts from the journal is as without `--releases`: a changed
+    program still replays it all, or what came after the last `.snapshot`.
+  - A `.snapshot` keeps the segments with the current release's events,
+    so the journal's files grow until the next release.
+  - The events aren't marked as accepted or refused, nor with the keys
+    they were given: running the release again on them tells (with the files its top
+    level read at its last start).
+  - What the program had sent to other systems can't be found again so, and
+    is recorded: before bin/raisinserve makes a gRPC call or answers one,
+    the values of `M_call` and `M_response` it sends (or the failure it
+    answers) are written to FILE.releases/<n>/sent, with the place in the
+    journal, and synced to disk. The line `.sent {"NAME": ["VALUE"]}` of
+    standard input does it. Pages, `/api`, the change feed, printed output
+    and files written aren't recorded.
+  - The current release and the one before it are kept. If FILE is replaced
+    by another journal, or removed, they are forgotten, with a message.
+  - Not with `--shards`, where it is ignored.
+  Code: "Releases" in host/run.mjs, host/release.mjs, `sending` in
+  serve/serve.ray; tests: tests/releases.sh, tests/grpc_refire.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -3755,7 +3793,8 @@ reads no other becomes a line of the program's standard input.
   another program's templates and link it.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
-  (host/run.mjs's: the data is back after a restart), `--shards=N`
+  (host/run.mjs's: the data is back after a restart; what a rollback
+  needs is kept in FILE.releases: "Releases"), `--shards=N`
   (host/run.mjs's: "Partitions"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.

@@ -43,7 +43,7 @@
 
 load("../compiler/reflect.ray", "parse_value", "program")
 load("host.ray", "same")
-load("serve.ray", "came_before", "came_other", "exchange", "source")
+load("serve.ray", "came_before", "came_other", "exchange", "sending", "source")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, input, output, streaming}) the
@@ -127,6 +127,8 @@ def setup(server, plan):
         "next": {},  # method -> the last request key given (_next_id)
     }
     server["changed"] = {}
+    # (the variables whose values are sent: sending() wants their texts)
+    server["texts"] = {n: [] for n in [m["name"] + "_call" for m in plan["called"]] + [m["name"] + "_response" for m in plan["served"]]}
 
 def _ready(m, id = None, value = None, error = None):
     """An answer found, as after() gives them: (method, request id, value,
@@ -315,4 +317,12 @@ def after(server):
             calls.append((m, k[0], v))
     ready = g["ready"]
     g["ready"] = []
+    # (on disk before any is sent; an answer that is a failure, as its code
+    # and message)
+    sending(server, [
+        (m + "_response", v) if error is None
+        else (m + "_response_error", {"request_id": rid, "code": error[0], "message": error[1]})
+        for m, rid, v, error in ready
+    ] + [(m + "_call", v) for m, _, v in calls])
+    server["texts"] = {name: [] for name in server["texts"]}
     return {"ready": ready, "calls": calls}

@@ -34,7 +34,7 @@
 # prints up to `%serve sync <n>` is that update's output. (<n> names this
 # run of the server too: a journal replays the lines of earlier runs.)
 
-load("host.ray", "append_file", "check_password", "hash_password", "is_file", "json_decode", "json_encode", "list_dir", "now", "recv", "same", "send", "sign", "spawn", "unsign")
+load("host.ray", "append_file", "check_password", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "now", "recv", "same", "send", "sign", "spawn", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
@@ -197,9 +197,33 @@ def _list_template_fields(src, path, reactives):
         lines[line - 1] = text[:at] + " in " + ", ".join(names) + text[at:]
     return "\n".join(lines)
 
+def _release_files(program, templates):
+    """The files that are part of a release of the program, as its code is
+    (host/run.mjs's --release_with): its source (pages show it), the
+    templates, and the files served as they are. (Those beside the
+    templates that hold data are left out: the program may write them
+    itself, and each restart would be a new release.)"""
+    out = [program]
+    for n in sorted(list_dir(templates)):
+        ext = "." + n.rpartition(".")[2]
+        if (ext == ".html" or (ext in STATIC and ext not in (".txt", ".json", ".pdf"))) and is_file(templates + "/" + n):
+            out.append(templates + "/" + n)
+    dirs = [templates + "/static"]
+    for _ in range(1 << 30):
+        dirs = [d for d in dirs if is_dir(d)]
+        if not dirs:
+            break
+        paths = [d + "/" + n for d in dirs for n in sorted(list_dir(d))]
+        out += [p for p in paths if is_file(p)]
+        dirs = [p for p in paths if not is_file(p)]
+    return out
+
 def start(config):
     """Starts the program config["program"] (run by the command
     config["run"]; config["id"] names this run) and returns the server's state, for handle().
+    config["releases"] (optional): the files that are part of a release
+    besides the program's and the templates; the run records releases then
+    (host/run.mjs's --releases), and what grpc.ray sends (sending()).
     config["extra"] (optional): implicit relations of the program to
     observe as well (serve/grpc.ray's), each with its relation of errors."""
     path = config["program"]
@@ -227,7 +251,11 @@ def start(config):
         src += "_serve_transaction : transaction\n"
     copy = (path[:-len(".ray")] if path.endswith(".ray") else path) + ".serve.ray"
     write_file(copy, src)
-    spawn(config["run"] + ["--changes", copy])
+    releases = config.get("releases")
+    recording = []
+    if releases is not None:
+        recording = ["--releases"] + ["--release_with=" + f for f in list(releases) + _release_files(path, config["templates"])]
+    spawn(config["run"] + recording + ["--changes", copy])
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
@@ -248,6 +276,11 @@ def start(config):
         "run": config["id"],
         "seq": 0,
         "changed": {},  # the variables changed since grpc.ray last looked
+        # what grpc.ray sends is recorded (sending()): the values as the
+        # program wrote them, of the variables it may send, since it last
+        # looked: name -> {key (_key): text}
+        "records": releases is not None,
+        "texts": {},
         # time (EXTENSIONS.md, "Time"): a source `time` gets the time, in
         # seconds since 1970 (UTC), on startup and with each update; with a
         # variable `alarm`, tick() sends it when the alarm is due
@@ -330,6 +363,8 @@ def _exchange(server, lines):
         if name not in server["reactives"]:
             continue  # (the copy's own: _serve_transaction, _serve_sync)
         op, sep, text = text.partition(" ")
+        if name in server["texts"] and op in ("=", "+"):
+            server["texts"][name].append(text)
         x = parse_value(text)
         v = x[0] if x else text  # (not data: its repr)
         if op == "~":  # (an event that has come before: nothing changed)
@@ -408,6 +443,30 @@ def exchange(server, lines):
 
 def source(v):
     """_source, for serve/grpc.ray."""
+    return _source(v)
+
+def sending(server, sent):
+    """Notes that values of the program's variables are about to be sent to
+    another system: [(variable, value)], in the journal's record of the
+    release (host/run.mjs's `.sent`). They are on disk when this returns;
+    if they can't be written, the program has stopped, and it fails."""
+    if not server["records"] or not sent:
+        return
+    by_name = {}
+    for name, v in sent:
+        by_name.setdefault(name, []).append(_sent_text(server, name, v))
+    repeated = server["repeated"]
+    send(".sent " + json_encode(by_name))
+    _exchange(server, [])
+    server["repeated"] = repeated
+
+def _sent_text(server, name, v):
+    """Value v of variable name as the program wrote it (_exchange), which
+    tells a struct from a dict, as v doesn't; else as source writes it."""
+    for text in reversed(server["texts"].get(name, [])):
+        x = parse_value(text)
+        if x and repr(x[0]) == repr(v):
+            return text
     return _source(v)
 
 # ------------------------------------------------------------------ values
