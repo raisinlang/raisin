@@ -8,8 +8,8 @@
 # A test whose first line is "# error: <text>" must instead fail to compile
 # with a message containing <text>. One with a line "# status: N" must
 # exit with status N (a startup that fails: 1).
-# A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion"
-# or "# option:starlarkcompat" is compiled with that option. One with a line
+# A test with a line "# option:globalreassign", "# option:globalredefine", "# option:recursion",
+# "# option:starlarkcompat" or "# option:descriptor_set=FILE" is compiled with that option. One with a line
 # "# option:changes" is run with --changes (it prints the change feed:
 # EXTENSIONS.md, "The change feed"). One with a line "# option:unchecked" has
 # type errors (host/run.mjs checks a program with reactive variables
@@ -25,7 +25,7 @@ for src in tests/extensions/*.ray; do
   name=$(basename "$src" .ray)
   case " $RUNFLAGS " in *" --globalreassign "*) grep -q '^# skip:globalreassign' "$src" && continue;; esac
   want=$(head -1 "$src" | sed -n 's/^# error: //p')
-  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')"
+  opts="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign')$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine')$(grep -q '^# option:recursion' "$src" && printf ' --recursion')$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat')$(sed -n 's/^# option:descriptor_set=/ --descriptor_set=/p' "$src")"
   prog=$src
   grep -q '^# option:unchecked' "$src" && prog=$(node tests/wasm_of.mjs "$src" $RUNFLAGS $opts)
   if [ -n "$want" ]; then

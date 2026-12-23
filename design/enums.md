@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: case values and `match` are built; protobuf is approved, and next.** What the language does is in [EXTENSIONS.md](../EXTENSIONS.md#case-values-and-match).
+**Status: built.** What the language does is in [EXTENSIONS.md](../EXTENSIONS.md#case-values-and-match).
 
 The design adds two things: a **case value**, written `.name` or `.name(x)`, and **`match`**, which must handle every case. Nothing is declared. Instead, **each case is created in exactly one place in the program**, as a reactive variable is defined in one place. The checker infers which cases a value can have, as it infers a struct's fields today. A protobuf enum or `oneof` becomes the same kind of value, created by the `.proto` file.
 
@@ -96,7 +96,7 @@ The `.proto` file is the one place that creates its cases, so the program doesn'
 | In the `.proto` file | In Raisin |
 | --- | --- |
 | `enum Side { SIDE_UNSPECIFIED = 0; BUY = 1; SELL = 2; }` | `.SIDE_UNSPECIFIED \| .BUY \| .SELL \| .UNRECOGNIZED(int)` |
-| A closed enum | The same, without `.UNRECOGNIZED` |
+| A closed enum | The same: the server's protobuf library hands on unknown numbers of these too |
 | `oneof contact { string email = 1; string phone = 2; }` | One field, `contact`: `.email(str) \| .phone(str) \| None` (None if it isn't set) |
 
 To send one, the program names it through the schema, as often as it likes: `p3.Side.BUY`, as in the `proto` module today, and `p3.SignUp.contact.email("a@b.com")`. The types come from the descriptor set. Two messages may use the same case name, and so may the program, since the checker tells the sets apart by their types.
@@ -118,7 +118,7 @@ an order:
 
 The refusal needs no new work. `fail()` in a field already undoes the update, and a gRPC caller gets `INVALID_ARGUMENT`. An unset `oneof` copied into a required field is refused the same way, since it is None.
 
-**This changes existing gRPC programs.** An enum arrives as the string `"BUY"` today, and each member of a `oneof` as its own field. Both are typed too optimistically: an unknown enum number is typed `str`, and a member that isn't set is typed as if it were there.
+**This changed existing gRPC programs.** An enum used to arrive as the string `"BUY"`, and each member of a `oneof` as its own field. Both were typed too optimistically: an unknown enum number was typed `str`, and a member that isn't set was typed as if it were there. In the `proto` module an enum's value was an object with `.name` and `.number`; it still is with `--starlarkcompat`.
 
 ## The talk's ideas in Raisin
 
@@ -170,4 +170,4 @@ What it does:
 ## Building it
 
 1. **Case values and `match`: built.** Parser, the one-place rule, run time, standard input, `unrepr`, web forms, and checking with `.ray_t` support.
-2. **Protobuf: next.** Enums and `oneof` in the `proto` module and in gRPC, with the examples updated.
+2. **Protobuf: built.** Enums and `oneof` in the `proto` module and in gRPC, with the examples updated.

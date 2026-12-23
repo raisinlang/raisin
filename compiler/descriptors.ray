@@ -1,0 +1,340 @@
+# descriptors.ray — the schema in a descriptor set (the binary
+# FileDescriptorSet that a program is compiled, checked and run with).
+#
+# For the compiler: the cases that the .proto files create (proto_cases;
+# ext/case.ray). For the type checker: all of the schema (decode_pool;
+# typecheck/proto.ray). The proto module reads the same bytes at run time
+# (lib/proto.ray).
+
+def _varint(o, i):
+    """(value, next index) of the varint at o[i] (o: the bytes as ints).
+    Only the low 32 bits are kept, as a signed int32 if the varint is
+    negative (10 bytes): what a descriptor's numbers need."""
+    v = 0
+    shift = 0
+    n = len(o)
+    for _ in range(10):
+        if i >= n:
+            fail("invalid descriptor set")
+        b = o[i]
+        i += 1
+        if shift < 32:
+            v |= (b & 127) << shift
+        shift += 7
+        if b < 128:
+            break
+    v &= 4294967295
+    if v >= 2147483648:
+        v -= 4294967296
+    return v, i
+
+def _fields(d, o, lo, hi):
+    """The fields of the message encoded in o[lo:hi]: (number, wire type,
+    varint, span), the varint's value for a varint (else 0), (start, end)
+    for a length-delimited field (else (0, 0)); others are skipped."""
+    out = []
+    i = lo
+    for _ in range(hi - lo + 1):
+        if i >= hi:
+            break
+        tag, i = _varint(o, i)
+        num = (tag & 4294967295) >> 3
+        wt = tag & 7
+        if wt == 0:
+            v, i = _varint(o, i)
+            out.append((num, wt, v, (0, 0)))
+        elif wt == 2:
+            n, i = _varint(o, i)
+            if n < 0 or i + n > hi:
+                fail("invalid descriptor set")
+            out.append((num, wt, 0, (i, i + n)))
+            i += n
+        elif wt == 1:
+            i += 8
+        elif wt == 5:
+            i += 4
+        else:
+            fail("invalid descriptor set")
+    return out
+
+def _join(prefix, name):
+    return prefix + "." + name if prefix else name
+
+def decode_pool(data):
+    """The schema of the binary FileDescriptorSet data (a string):
+    {files: name -> file, msgs: full name -> msg, enums: full name -> enum}.
+      file   {name, members}
+      msg    {full, name, fields: [field], by_name, members, map_entry, required,
+              oneofs: [name] (those the .proto file writes), oneof_fields}
+      enum   {full, name, values: [name], by_name: name -> number, numbers: number -> its first name}
+      field  {name, label, type, type_name, containing ("" if not given), required,
+              oneof (the name of the one it is a member of, or "")}
+    cases, oneof_fields: False and {} here (typecheck/proto.ray, schema).
+    members: name -> ("msg" | "enum" | "ext", full name), the nested
+    types and extensions (a file's top-level ones); ext_fields: full name
+    -> the field of each extension."""
+    o = list(data.elem_ords())
+    pool = {"files": {}, "msgs": {}, "enums": {}, "exts": [], "ext_fields": {}, "methods": {}, "cases": False}
+    for num, wt, n, v in _fields(data, o, 0, len(o)):
+        if num == 1 and wt == 2:
+            _file(pool, data, o, v)
+    for f in pool["exts"]:
+        m = pool["msgs"].get(f["containing"])
+        if type(m) != "NoneType":
+            m["exts"].append(f)
+    # a message requires its required fields, and those of the messages it holds
+    for _ in range(len(pool["msgs"]) + 1):
+        more = False
+        for m in pool["msgs"].values():
+            if m["required"]:
+                continue
+            for f in m["fields"]:
+                sub = pool["msgs"].get(f["type_name"])
+                if f["required"] or (type(sub) != "NoneType" and sub["required"] and not sub["map_entry"]) or \
+                   (type(sub) != "NoneType" and sub["map_entry"] and _map_value_required(pool, sub)):
+                    m["required"] = True
+                    more = True
+                    break
+        if not more:
+            break
+    return pool
+
+def _map_value_required(pool, entry):
+    for f in entry["fields"]:
+        sub = pool["msgs"].get(f["type_name"])
+        if f["name"] == "value" and type(sub) != "NoneType" and sub["required"]:
+            return True
+    return False
+
+def _str(data, v):
+    return data[v[0]:v[1]]
+
+def _file(pool, data, o, span):
+    fd = {"name": "", "package": "", "members": {}}
+    raw = _fields(data, o, span[0], span[1])
+    for num, wt, n, v in raw:
+        if num == 1 and wt == 2:
+            fd["name"] = _str(data, v)
+        elif num == 2 and wt == 2:
+            fd["package"] = _str(data, v)
+    for num, wt, n, v in raw:
+        if num == 4 and wt == 2:
+            m = _message(pool, data, o, v, fd["package"])
+            fd["members"].setdefault(m["name"], ("msg", m["full"]))
+        elif num == 5 and wt == 2:
+            e = _enum(pool, data, o, v, fd["package"])
+            fd["members"].setdefault(e["name"], ("enum", e["full"]))
+        elif num == 7 and wt == 2:
+            f = _field(data, o, v, "")
+            fd["members"].setdefault(f["name"], ("ext", _ext(pool, fd["package"], f)))
+        elif num == 6 and wt == 2:
+            _service(pool, data, o, v, fd["package"])
+    pool["files"].setdefault(fd["name"], fd)
+
+def _ext(pool, prefix, f):
+    """Extension f, declared in prefix (a package or a message's full
+    name): its full name, by which pool["ext_fields"] has it."""
+    full = _join(prefix, f["name"])
+    pool["exts"].append(f)
+    pool["ext_fields"].setdefault(full, f)
+    return full
+
+def _service(pool, data, o, span, prefix):
+    """A service's methods go in pool["methods"]: name -> [{service, name,
+    input, output (full names), streaming}] (several services may have a
+    method of a name)."""
+    name = ""
+    raw = _fields(data, o, span[0], span[1])
+    for num, wt, n, v in raw:
+        if num == 1 and wt == 2:
+            name = _str(data, v)
+    for num, wt, n, v in raw:
+        if num != 2 or wt != 2:
+            continue
+        m = {"service": _join(prefix, name), "name": "", "input": "", "output": "", "streaming": False}
+        for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
+            if n2 == 1 and w2 == 2:
+                m["name"] = _str(data, v2)
+            elif n2 == 2 and w2 == 2:
+                m["input"] = _str(data, v2).removeprefix(".")
+            elif n2 == 3 and w2 == 2:
+                m["output"] = _str(data, v2).removeprefix(".")
+            elif (n2 == 5 or n2 == 6) and w2 == 0 and v2 != 0:
+                m["streaming"] = True
+        pool["methods"].setdefault(m["name"], []).append(m)
+
+def _message(pool, data, o, span, prefix):
+    m = {"full": "", "name": "", "fields": [], "by_name": {}, "members": {}, "exts": [], "map_entry": False, "required": False, "oneofs": [], "oneof_fields": {}}
+    raw = _fields(data, o, span[0], span[1])
+    for num, wt, n, v in raw:
+        if num == 1 and wt == 2:
+            m["name"] = _str(data, v)
+        elif num == 7 and wt == 2:
+            for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
+                if n2 == 7 and w2 == 0:
+                    m["map_entry"] = v2 != 0
+    m["full"] = _join(prefix, m["name"])
+    oneofs = [_str(data, v2) for num, wt, _, v in raw if num == 8 and wt == 2
+              for n2, w2, _, v2 in _fields(data, o, v[0], v[1]) if n2 == 1 and w2 == 2]
+    for num, wt, n, v in raw:
+        if wt != 2:
+            continue
+        if num == 2:
+            f = _field(data, o, v, m["full"], oneofs)
+            if f["oneof"] != "" and f["oneof"] not in m["oneofs"]:
+                m["oneofs"].append(f["oneof"])
+            m["fields"].append(f)
+            m["by_name"].setdefault(f["name"], f)
+            if f["required"]:
+                m["required"] = True
+        elif num == 3:
+            sub = _message(pool, data, o, v, m["full"])
+            m["members"].setdefault(sub["name"], ("msg", sub["full"]))
+        elif num == 4:
+            e = _enum(pool, data, o, v, m["full"])
+            m["members"].setdefault(e["name"], ("enum", e["full"]))
+        elif num == 6:
+            f = _field(data, o, v, "")
+            m["members"].setdefault(f["name"], ("ext", _ext(pool, m["full"], f)))
+    pool["msgs"].setdefault(m["full"], m)
+    return m
+
+def _enum(pool, data, o, span, prefix):
+    e = {"full": "", "name": "", "values": [], "by_name": {}, "numbers": {}}
+    raw = _fields(data, o, span[0], span[1])
+    for num, wt, n, v in raw:
+        if num == 1 and wt == 2:
+            e["name"] = _str(data, v)
+        elif num == 2 and wt == 2:
+            name = ""
+            number = 0
+            for n2, w2, i2, v2 in _fields(data, o, v[0], v[1]):
+                if n2 == 1 and w2 == 2:
+                    name = _str(data, v2)
+                elif n2 == 2 and w2 == 0:
+                    number = i2
+            if name not in e["by_name"]:
+                e["values"].append(name)
+                e["by_name"][name] = number
+            e["numbers"].setdefault(number, name)
+    e["full"] = _join(prefix, e["name"])
+    pool["enums"].setdefault(e["full"], e)
+    return e
+
+def _field(data, o, span, containing, oneofs = []):
+    f = {"name": "", "label": 1, "type": 0, "type_name": "", "containing": containing, "required": False, "oneof": ""}
+    optional = False
+    for num, wt, n, v in _fields(data, o, span[0], span[1]):
+        if num == 1 and wt == 2:
+            f["name"] = _str(data, v)
+        elif num == 2 and wt == 2:
+            f["containing"] = _str(data, v)
+        elif num == 4 and wt == 0:
+            f["label"] = n
+        elif num == 5 and wt == 0:
+            f["type"] = n
+        elif num == 6 and wt == 2:
+            f["type_name"] = _str(data, v)
+        elif num == 9 and wt == 0 and n >= 0 and n < len(oneofs):
+            f["oneof"] = oneofs[n]
+        elif num == 17 and wt == 0:
+            optional = n != 0
+        elif num == 8 and wt == 2:
+            # FieldOptions.features.field_presence == LEGACY_REQUIRED
+            for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
+                if n2 == 21 and w2 == 2:
+                    for n3, w3, i3, _ in _fields(data, o, v2[0], v2[1]):
+                        if n3 == 1 and w3 == 0 and i3 == 3:
+                            f["required"] = True
+    f["type_name"] = f["type_name"].removeprefix(".")
+    f["containing"] = f["containing"].removeprefix(".")
+    if f["label"] == 2:
+        f["required"] = True
+    if optional:
+        f["oneof"] = ""  # (proto3's `optional`: a oneof that no one wrote)
+    return f
+
+# ---------------------------------------------------------------- cases
+
+UNRECOGNIZED = "UNRECOGNIZED"  # the case of an enum's number that has no name, which it holds
+
+def enum_cases(e):
+    """The cases that a value of enum e may be: [(name, how many values it
+    holds)]. (Of names for one number, the first: what is read has that one.)"""
+    out = [(v, 0) for v in e["values"] if e["numbers"][e["by_name"][v]] == v]
+    return out + ([] if UNRECOGNIZED in e["by_name"] else [(UNRECOGNIZED, 1)])
+
+def proto_cases(pool):
+    """The cases that the schema creates: name -> [how many values it
+    holds] (two enums or oneofs may have one of a name)."""
+    out = {}
+    for e in pool["enums"].values():
+        for name, n in enum_cases(e):
+            _add_case(out, name, n)
+    for m in pool["msgs"].values():
+        for f in m["fields"]:
+            if f["oneof"] != "":
+                _add_case(out, f["name"], 1)
+    return out
+
+def _add_case(out, name, n):
+    if name not in out:
+        out[name] = []
+    if n not in out[name]:
+        out[name].append(n)
+
+# ---------------------------------------------------------------- gRPC
+
+# The relations of a gRPC method M (EXTENSIONS.md, "gRPC"), and which of its
+# messages their members are.
+GRPC_ROLES = {"_request": "input", "_reply": "output", "_failure": "", "_response": "output", "_call": "input"}
+GRPC_OUT = ("_response", "_call")  # (those that a program gives; it is given the others)
+
+def grpc_role(pool, name):
+    """(method, role suffix, message full name or "") if name is one of
+    the relations of a gRPC method (unary, of one service only), else
+    None."""
+    if type(pool) == "NoneType":
+        return None
+    for suffix in GRPC_ROLES:
+        if name.endswith(suffix):
+            ms = pool["methods"].get(name[:-len(suffix)])
+            if type(ms) == "NoneType" or len(ms) != 1 or ms[0]["streaming"]:
+                return None
+            which = GRPC_ROLES[suffix]
+            return (ms[0], suffix, ms[0]["input"] if which == "input" else ms[0]["output"] if which == "output" else "")
+    return None
+
+def grpc_nones(pool, name):
+    """Where a member of name, a relation that bin/raisinserve gives the
+    program, may have a None: its oneofs, none of whose members may be set.
+    The paths of fields, "f", "f.g", "f[].g" (in an element)."""
+    out = []
+    r = grpc_role(pool, name)
+    if type(r) != "NoneType" and r[1] not in GRPC_OUT and r[2] != "":
+        _oneof_paths(pool, r[2], "", 0, out)
+    return out
+
+def _oneof_paths(pool, full, path, depth, out):
+    m = pool["msgs"].get(full)
+    if type(m) == "NoneType" or depth > 6:  # (as deep as their types go: typecheck/proto.ray, grpc_struct)
+        return
+    for f in m["fields"]:
+        at = _join(path, f["name"])
+        if f["oneof"] != "":
+            one = _join(path, f["oneof"])
+            if one not in out:
+                out.append(one)
+            at = one + "." + f["name"] + "[]"
+        elif f["label"] == 3:
+            at += "[]"
+        if f["type_name"] in pool["msgs"]:
+            _oneof_paths(pool, f["type_name"], at, depth + 1, out)
+
+def grpc_call_of(name):
+    """The relation of the calls that name's members, replies or failures,
+    give the fields of back, or ""."""
+    for suffix in ("_reply", "_failure"):
+        if name.endswith(suffix):
+            return name[:-len(suffix)] + "_call"
+    return ""

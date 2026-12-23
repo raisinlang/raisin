@@ -2281,10 +2281,12 @@ def add_prelude(mc):
         stmts = stmts + parse_file(TIME_PRELUDE, "lib/time.ray")
     if uses_math:
         stmts = stmts + parse_file(MATH_PRELUDE, "lib/math.ray")
-    # case values, the cases that the program creates (ext/case.ray)
+    # case values: the cases that the program and its .proto files create
+    # (ext/case.ray), and whether the proto module's values have them
     cases = mc["ext"].get("cases", {})
     uses_cases = mc["ext"].get("uses_cases", False)
-    stmts = stmts + parse_file("_CASES = {" + ", ".join([repr(n) + ": " + str(cases[n]) for n in sorted(cases)]) + "}\n", "lib/prelude.ray")
+    stmts = stmts + parse_file("_CASES = {" + ", ".join([repr(n) + ": " + repr(cases[n]) for n in sorted(cases)]) + "}\n" +
+                               "_PR_CASES = " + ("False" if mc["starlarkcompat"] else "True") + "\n", "lib/prelude.ray")
     if uses_proto or uses_time or uses_math or uses_cases:
         # every operation on a library object comes here: to the module
         # the object is of, by its kind (& 224: proto's 0, time's 32,

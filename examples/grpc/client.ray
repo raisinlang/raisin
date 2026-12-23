@@ -9,6 +9,8 @@
 # Place_reply (with Place_call_id), or, if it fails, of Place_failure
 # (code, message).
 
+shop = proto.file("shop.proto")
+
 an order:            # what the form posts
     customer: "ann"
     sku: "apple"
@@ -16,7 +18,8 @@ an order:            # what the form posts
 
 a Place_call:        # each new order makes a call
     customer: order.customer
-    side: "BUY"
+    side: shop.Side.BUY
+    contact: shop.OrderRequest.contact.email(order.customer + "@example.com")
     items: [struct(sku = order.sku, qty = order.qty), struct(sku = "plum", qty = 1)]
     notes: [struct(key = "via", value = "web")]
 

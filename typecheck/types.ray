@@ -181,6 +181,10 @@ def case_items(t):
     type t."""
     return flatten(_row_of(con_args(t)[0]))
 
+def case_names(t):
+    """The names of the cases of case type t."""
+    return [_str(label_name(it["label"])) for it in case_items(t) if it["kind"] == "tf"]
+
 def show_cases(t, nm):
     """`.email(str) | .phone(str)`. In a signature's parameters, `| _`:
     others too."""

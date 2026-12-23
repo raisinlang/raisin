@@ -512,7 +512,7 @@ def _parse_prim(p):
 SIMPLE = {"int": True, "float": True, "str": True, "bytes": True, "bool": True, "None": True, "Any": True, "range": True}
 ARITY = {"list": 1, "set": 1, "dict": 2}
 KNOWN = ["int", "float", "str", "bytes", "bool", "None", "Any", "Data", "range", "list", "set", "dict", "tuple", "struct", "Literal", "Optional", "Callable",
-         "type", "NonZero", "math.Module", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.RepeatedField", "proto.MapField"]
+         "type", "NonZero", "math.Module", "proto.Module", "proto.FileDescriptor", "proto.FieldDescriptor", "proto.OneofDescriptor", "proto.RepeatedField", "proto.MapField"]
 # PEP 484's capitalized names for the builtin generic types
 SYNONYMS = {"List": "list", "Dict": "dict", "Set": "set", "Tuple": "tuple"}
 MISNOMERS = {
@@ -826,6 +826,12 @@ def _proto_type(cv, name, args, pos):
             return pb.file_type(f)
         _err(cv, pos, name + " takes " + ("no type arguments" if name == pb.MODULE else "a file name: " + name + "[\"f.proto\"]"))
         return T_ANY
+    if name == pb.ONEOF:
+        of = args[0]["name"] if type(args) != "NoneType" and len(args) == 1 and args[0]["kind"] == "named" else ""
+        if type(pool) != "NoneType" and not pb.is_oneof(pool, of):
+            _err(cv, pos, name + " takes the full name of a oneof: " + name + "[pkg.Msg.field]")
+            return T_ANY
+        return con(name, [con(of, [], at)], at)
     if name in PROTO_ARITY:
         n = PROTO_ARITY[name]
         if type(args) == "NoneType" or len(args) != n:
@@ -836,7 +842,9 @@ def _proto_type(cv, name, args, pos):
         if type(args) == "NoneType" or len(args) != 1:
             _err(cv, pos, "type takes 1 type argument: type[pkg.Msg], a message or enum descriptor")
             return T_ANY
-        x = to_type(cv, args[0])
+        # (an enum's descriptor is of the enum: its values are cases)
+        of = args[0]["name"] if args[0]["kind"] == "named" else ""
+        x = con(of, [], at) if type(pool) != "NoneType" and of in pool["enums"] else to_type(cv, args[0])
         r = resolve(x)
         if r["kind"] != "tvar" and not (r["kind"] == "tcon" and r["name"] == "Any") and type(pb.kind(pool, r)) == "NoneType":
             _err(cv, pos, "type[...] is the type of a message or enum descriptor: type[pkg.Msg]")
@@ -845,7 +853,7 @@ def _proto_type(cv, name, args, pos):
     if type(pool) != "NoneType" and (name in pool["msgs"] or name in pool["enums"]):
         if type(args) != "NoneType":
             _err(cv, pos, name + " takes no type arguments")
-        return con(name, [], at)
+        return pb.enum_type(pool, name) if name in pool["enums"] and pool["cases"] else con(name, [], at)
     if type(pool) != "NoneType" and "." in name:
         cands = list(pool["msgs"].keys()) + list(pool["enums"].keys())
         _err(cv, pos, "no message or enum '" + name + "' in the descriptor set" + pb.hint(name, cands))

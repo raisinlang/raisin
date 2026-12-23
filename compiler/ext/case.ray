@@ -12,8 +12,12 @@
 # them, in all of the program's modules, are checked against each other, as
 # the source has them: before components, field templates and reactive
 # definitions are expanded, which may copy one. In the type checker too
-# (typecheck/infer.ray).
+# (typecheck/infer.ray). The .proto files of the program's descriptor set are
+# a place too, for the cases of their enums and oneofs (../descriptors.ray):
+# the program names those through the schema, p.Side.BUY, and may have cases
+# of its own of the same names.
 
+load("../descriptors.ray", "decode_pool", "proto_cases")
 load("../spell.ray", "nearest")
 
 def case_uses(stmts, out, repl = False):
@@ -76,12 +80,13 @@ def _int(x):
         return x
     fail("cases: not a number: " + repr(x))
 
-def check_cases(files, repl = False):
+def check_cases(files, repl = False, given = {}):
     """What is wrong with the case values of a program's modules (files:
     [(path, case_uses)], those that others load first): [(path, position,
-    message, note, [the (path, position) it is about, if any])]; and the cases it
-    creates, {name: how many values it holds}. repl: a case that nothing
-    creates yet may be typed later."""
+    message, note, [the (path, position) it is about, if any])]; and the cases
+    there are, {name: [how many values it may hold]}. repl: a case that
+    nothing creates yet may be typed later. given: the cases that the .proto
+    files create, likewise."""
     made = {}  # name -> (path, position, n)
     errors = []
     for path, uses in files:
@@ -106,15 +111,25 @@ def check_cases(files, repl = False):
             if c["use"] == "new":
                 continue
             name = c["name"]
-            if name not in made:
-                if repl:
-                    continue
-                errors.append((path, at, "nothing in the program creates ." + name + _hint(name, sorted(made)), "", []))
-            elif made[name][2] != c["n"]:
-                n = made[name][2]
-                errors.append((path, at, "." + name + " holds " + (str(n) if n else "no") + " value" + ("" if n == 1 else "s") + ", not " + str(c["n"]),
-                               "it is created at " + _place(made[name]), [(made[name][0], made[name][1])]))
-    return errors, {name: made[name][2] for name in made}
+            if name in given and c["n"] in given[name]:
+                continue
+            if name in made:
+                if made[name][2] != c["n"]:
+                    errors.append((path, at, _holds(name, made[name][2], c["n"]), "it is created at " + _place(made[name]), [(made[name][0], made[name][1])]))
+            elif name in given:
+                errors.append((path, at, _holds(name, given[name][0], c["n"]), "", []))
+            elif not repl:
+                errors.append((path, at, "nothing in the program creates ." + name + _hint(name, sorted(list(made) + list(given))), "", []))
+    cases = {name: list(given[name]) for name in given}
+    for name in made:
+        if name not in cases:
+            cases[name] = []
+        if made[name][2] not in cases[name]:
+            cases[name].append(made[name][2])
+    return errors, cases
+
+def _holds(name, n, not_n):
+    return "." + name + " holds " + (str(n) if n else "no") + " value" + ("" if n == 1 else "s") + ", not " + str(not_n)
 
 def _place(x):
     """file:line:col of x, whose first parts are a file and a position."""
@@ -133,9 +148,13 @@ def transform(cg, mc):
             fail(mod["path"] + ":" + str(uses[0][0][0]) + ":" + str(uses[0][0][1]) + ": case values (." + uses[0][1]["name"] + ") aren't Starlark's: not with --starlarkcompat")
         if uses:
             files.append((mod["path"], uses))
-    errors, cases = check_cases(files, mc["repl"])
+    data = mc["descriptor_set"]
+    pool = decode_pool(data if type(data) == "string" else "")
+    mc["ext"]["schema"] = pool  # (reactive.ray: gRPC's relations)
+    given = {} if mc["starlarkcompat"] else proto_cases(pool)
+    errors, cases = check_cases(files, mc["repl"], given)
     if errors:
         path, at, msg, note, _ = errors[0]
         fail(path + ":" + str(at[0]) + ":" + str(at[1]) + ": " + msg + ("; " + note if note else ""))
     mc["ext"]["cases"] = cases
-    mc["ext"]["uses_cases"] = len(files) > 0
+    mc["ext"]["uses_cases"] = len(files) > 0 or len(given) > 0

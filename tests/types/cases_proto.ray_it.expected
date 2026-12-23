@@ -1,0 +1,24 @@
+# Types inferred from cases_proto.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in cases_proto.ray_t instead.
+
+p3: proto.FileDescriptor["p3.proto"]
+C: type[sw.p3.Color]
+Choice: proto.OneofDescriptor[sw.p3.Node.choice]
+red: .RED
+by_name: .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)
+descriptor: type[sw.p3.Color]
+s: sw.p3.Scalars
+color: .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)
+colors: proto.RepeatedField[.COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)]
+swatches: proto.MapField[bool, .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)]
+def show[T: Contagious](c: .RED | .GREEN | .BLUE | .COLOR_UNSPECIFIED | .UNRECOGNIZED(T)) -> str
+shown: str
+def side(c: .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)) -> .stop | .go
+own: .stop | .go
+def text_of[T: (int, float), U, **R](choice: .num(T) | .text(str) | .sub(struct[x: U, **R]) | None) -> str
+n: sw.p3.Node
+choice: .num(int) | .text(str) | .sub(sw.p3.Node.Inner) | None
+made: .text(str)
+text: str
+def set_choice[T: SetAttr["choice", U], U](node: T, c: U) -> T | None
+stored: sw.p3.Node | None

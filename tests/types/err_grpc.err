@@ -13,4 +13,19 @@ tests/types/err_grpc.ray:9:3: error: Quote_call (as a shop.PriceRequest, for sho
 tests/types/err_grpc.ray:13:49: error: Quote_reply has no field 'weight': it has the reply's, and Quote_call's
    13 |     cents: Quote_reply.price * 100 + Quote_reply.weight
       |                                                 ^
-5 type errors in tests/types/err_grpc.ray
+tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected a value of shop.Side (.SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)) for side, got str
+   22 | a Place_call:
+      |   ^
+tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): email is a member of the oneof contact: give `contact`, the case .email(...)
+   22 | a Place_call:
+      |   ^
+tests/types/err_grpc.ray:22:3: error: Place_call (as a shop.OrderRequest, for shop.Shop/Place): expected .email(...) or .phone(...) for contact, got int
+   22 | a Place_call:
+      |   ^
+tests/types/err_grpc.ray:28:34: error: argument 'side' of side_name(): no case for .SIDE_UNSPECIFIED: expected .BUY | .SELL, got .SIDE_UNSPECIFIED | .BUY | .SELL | .UNRECOGNIZED(int)
+   28 |     side: side_name(Place_request.side)
+      |                                  ^
+tests/types/err_grpc.ray:17:14: note: .BUY | .SELL is all that it may be here (a match's cases)
+   17 |         case .BUY:
+      |              ^
+9 type errors in tests/types/err_grpc.ray

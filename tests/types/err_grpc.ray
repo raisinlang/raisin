@@ -11,3 +11,18 @@ a Quote_call:
 
 a priced:
     cents: Quote_reply.price * 100 + Quote_reply.weight
+
+def side_name(side):
+    match side:
+        case .BUY:
+            return "buy"
+        case .SELL:
+            return "sell"
+
+a Place_call:
+    side: "BUY"
+    email: "a@b.com"
+    contact: 5
+
+a named:
+    side: side_name(Place_request.side)

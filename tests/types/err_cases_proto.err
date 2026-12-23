@@ -1,0 +1,37 @@
+tests/types/err_cases_proto.ray:6:24: error: argument 'color' of .Scalars(): expected .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int) | None, got str (str vs .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int))
+    6 | a = p3.Scalars(color = "RED")
+      |                        ^
+tests/types/err_cases_proto.ray:7:25: error: type[sw.p3.Color] has no .REDD member (did you mean 'RED'?)
+    7 | b = p3.Scalars(color = C.REDD)
+      |                         ^
+tests/types/err_cases_proto.ray:8:30: error: argument 'color' of .Scalars(): no case for .num: expected .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int) | None, got .num(int)
+    8 | c = p3.Scalars(color = Choice.num(1))
+      |                              ^
+tests/types/err_cases_proto.ray:9:33: error: argument 'num' of .num(): expected int, got str
+    9 | d = p3.Node(choice = Choice.num("one"))
+      |                                 ^
+tests/types/err_cases_proto.ray:10:22: error: argument 'choice' of .Node(): expected .num(int) | .text(str) | .sub(sw.p3.Node.Inner) | None, got int (int vs .num(int) | .text(str) | .sub(sw.p3.Node.Inner))
+   10 | e = p3.Node(choice = 5)
+      |                      ^
+tests/types/err_cases_proto.ray:11:11: error: oneof sw.p3.Node.choice has no .nmu member
+   11 | f = Choice.nmu(1)
+      |           ^
+tests/types/err_cases_proto.ray:12:7: error: invalid name "PURPLE" for enum sw.p3.Color
+   12 | g = C("PURPLE")
+      |       ^
+tests/types/err_cases_proto.ray:19:22: error: argument 'c' of show(): no case for .COLOR_UNSPECIFIED: expected .RED | .GREEN | .BLUE, got .COLOR_UNSPECIFIED | .RED | .GREEN | .BLUE | .UNRECOGNIZED(int)
+   19 | h = show(p3.Scalars().color)
+      |                      ^
+tests/types/err_cases_proto.ray:16:14: note: .RED | .GREEN | .BLUE is all that it may be here (a match's cases)
+   16 |         case .RED | .GREEN | .BLUE:
+      |              ^
+tests/types/err_cases_proto.ray:28:19: error: argument 'choice' of text(): expected .num(_), got .num(int) | .text(str) | .sub(sw.p3.Node.Inner) | None: the value may be None
+   28 | i = text(p3.Node().choice)
+      |                   ^
+tests/types/err_cases_proto.ray:23:14: note: .num(_) is expected because of this (a match's cases)
+   23 |         case .num(_):
+      |              ^
+tests/types/err_cases_proto.ray:29:33: error: 3000000000 is out of range for field .num (int32)
+   29 | j = p3.Node(choice = Choice.num(3000000000))
+      |                                 ^
+10 type errors in tests/types/err_cases_proto.ray

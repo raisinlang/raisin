@@ -1,0 +1,29 @@
+# Mistakes with the enums and oneofs of protocol buffers.
+p3 = proto.file("p3.proto")
+C = p3.Color
+Choice = p3.Node.choice
+
+a = p3.Scalars(color = "RED")
+b = p3.Scalars(color = C.REDD)
+c = p3.Scalars(color = Choice.num(1))
+d = p3.Node(choice = Choice.num("one"))
+e = p3.Node(choice = 5)
+f = Choice.nmu(1)
+g = C("PURPLE")
+
+def show(c):
+    match c:
+        case .RED | .GREEN | .BLUE:
+            return 1
+
+h = show(p3.Scalars().color)
+
+def text(choice):
+    match choice:
+        case .num(_):
+            return 1
+        case _:
+            return 2
+
+i = text(p3.Node().choice)
+j = p3.Node(choice = Choice.num(3000000000))
