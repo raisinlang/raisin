@@ -91,6 +91,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages
+    examples/exchange/    a stock exchange over gRPC with FIX's messages
+                          (fix.proto): matches orders, and shows the book
     examples/demo.ray    milestone 1 demo (i64 factorial)
     tests/*_test.ray     Starlark unit tests (encoder bytes vs. spec)
     tests/runtime/        differential test: expect.ray (starlark-go) vs
@@ -108,6 +110,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           responses (tests/serve/order.out)
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.ray, three servers
+    tests/exchange.sh     test of examples/exchange/, over gRPC
     tests/types/          tests of the type checker: programs with their
                           expected inferred types (.ray_it.expected) or diagnostics
                           (.err) (tests/types.sh)

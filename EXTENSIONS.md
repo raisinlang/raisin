@@ -4511,6 +4511,8 @@ reading these relations:
   (`_grpc_inputs`, `_grpc_outputs`) and proto.ray (`grpc_struct`).
   Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
   -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
-  shop.proto`). Tests: tests/grpc.sh (three servers: prices, shop and
+  shop.proto`), and examples/exchange/, a stock exchange whose messages are
+  FIX's (fix.proto): an order that comes in changes each order in the book
+  that it trades with, in one update. Tests: tests/exchange.sh, tests/grpc.sh (three servers: prices, shop and
   tests/grpc/caller.ray, driven by forms), tests/types/grpc.ray,
   err_grpc.ray.

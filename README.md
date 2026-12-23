@@ -43,6 +43,8 @@ at the top of the checkout:
     bin/raisinserve examples/order/order.ray             # a reactive program as a web site: http://localhost:8080/
     bin/raisinserve --addr=none --descriptor_set=examples/grpc/shop.binpb \
         --grpc=localhost:50061 examples/grpc/prices.ray  # ... or a gRPC client and server
+    bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
+        --grpc=localhost:50071 examples/exchange/exchange.ray  # a stock exchange: FIX's messages over gRPC, and its book as a web page
 
     ./test.sh                                            # build and test everything
 

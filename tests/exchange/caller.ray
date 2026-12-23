@@ -1,0 +1,65 @@
+# tests/exchange.sh's client: each form posted makes a call of
+# fix.Exchange (examples/exchange/exchange.ray), and index.html shows the
+# ExecutionReports and failures, in order.
+fix = proto.file("fix.proto")
+
+an enter:
+    cl_ord_id: ""
+    symbol: "ACME"
+    side: "SIDE_BUY"
+    qty: 1
+    price: 1.0
+    ord_type: "ORD_TYPE_LIMIT"
+
+a cancel:
+    cl_ord_id: ""
+    orig_cl_ord_id: ""
+
+a status:
+    cl_ord_id: ""
+
+an Enter_call:
+    cl_ord_id: enter.cl_ord_id
+    symbol: enter.symbol
+    side: fix.Side(enter.side)
+    transact_time: "20261223-21:30:00"
+    order_qty: enter.qty
+    ord_type: fix.OrdType(enter.ord_type)
+    price: enter.price
+
+a Cancel_call:
+    cl_ord_id: cancel.cl_ord_id
+    orig_cl_ord_id: cancel.orig_cl_ord_id
+    symbol: "ACME"
+    side: fix.Side.SIDE_BUY
+    transact_time: "20261223-21:31:00"
+
+a Status_call:
+    cl_ord_id: status.cl_ord_id
+    symbol: "ACME"
+    side: fix.Side.SIDE_BUY
+
+def show(r):
+    fills = ", ".join(["%s: %d at %s" % (f.fill_exec_id, f.fill_qty, f.fill_px) for f in r.fills])
+    return "%s order %s, report %s: %s %s, %s %d %s at %s, traded %d, left %d [%s]" % (
+        r.cl_ord_id, r.order_id, r.exec_id, r.exec_type, r.ord_status, r.side, r.order_qty, r.symbol, r.price, r.cum_qty, r.leaves_qty, fills)
+
+an entered:
+    call: Enter_reply.Enter_call_id
+    text: show(Enter_reply)
+
+a canceled:
+    text: "%s, canceling %s" % (show(Cancel_reply), Cancel_reply.orig_cl_ord_id)
+
+a told:
+    call: Status_reply.Status_call_id
+    text: show(Status_reply)
+
+a refused_enter:
+    text: "%s refused: %s: %s" % (Enter_failure.cl_ord_id, Enter_failure.code, Enter_failure.message)
+
+a refused_cancel:
+    text: "%s refused: %s: %s" % (Cancel_failure.cl_ord_id, Cancel_failure.code, Cancel_failure.message)
+
+a refused_status:
+    text: "%s refused: %s: %s" % (Status_failure.cl_ord_id, Status_failure.code, Status_failure.message)

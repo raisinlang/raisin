@@ -1,0 +1,94 @@
+// The messages of examples/exchange/exchange.ray: four of FIX's (FIX Latest,
+// the FIX Trading Community's data dictionary: https://fiximate.fixtrading.org).
+//
+// A field has its FIX name, in lower case, and its tag as its number. An
+// enum's value has its FIX code as its number (F, a letter, is 15 and I is
+// 18: they go on after 9). Fields that FIX requires say so. The standard
+// header and trailer are left out, as gRPC does their job, and so are the
+// optional fields and the codes that this exchange has no use for.
+syntax = "proto3";
+
+package fix;
+
+service Exchange {
+  rpc Enter(NewOrderSingle) returns (ExecutionReport);
+  rpc Cancel(OrderCancelRequest) returns (ExecutionReport);
+  rpc Status(OrderStatusRequest) returns (ExecutionReport);
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;   // (not FIX's: proto3 wants a 0)
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+enum OrdType {
+  ORD_TYPE_UNSPECIFIED = 0;   // (not FIX's)
+  ORD_TYPE_LIMIT = 2;
+}
+
+enum OrdStatus {
+  ORD_STATUS_NEW = 0;
+  ORD_STATUS_PARTIALLY_FILLED = 1;
+  ORD_STATUS_FILLED = 2;
+  ORD_STATUS_CANCELED = 4;
+}
+
+enum ExecType {
+  EXEC_TYPE_NEW = 0;
+  EXEC_TYPE_CANCELED = 4;
+  EXEC_TYPE_TRADE = 15;          // F
+  EXEC_TYPE_ORDER_STATUS = 18;   // I
+}
+
+// MsgType D
+message NewOrderSingle {
+  string cl_ord_id = 11;       // required: the client's name for the order
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  string transact_time = 60;   // required: 20261223-21:30:00
+  int64 order_qty = 38;        // required
+  OrdType ord_type = 40;       // required
+  double price = 44;           // required for a limit order
+}
+
+// MsgType F
+message OrderCancelRequest {
+  string orig_cl_ord_id = 41;  // the order to cancel
+  string cl_ord_id = 11;       // required: the client's name for this request
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  string transact_time = 60;   // required
+}
+
+// MsgType H
+message OrderStatusRequest {
+  string cl_ord_id = 11;       // the order
+  string symbol = 55;          // required
+  Side side = 54;              // required
+}
+
+// MsgType 8
+message ExecutionReport {
+  string order_id = 37;        // required: the exchange's name for the order
+  string cl_ord_id = 11;
+  string orig_cl_ord_id = 41;  // of a canceled order
+  string exec_id = 17;         // required: this report's name ("0" for a status)
+  ExecType exec_type = 150;    // required: what happened
+  OrdStatus ord_status = 39;   // required: how the order is now
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  int64 order_qty = 38;
+  double price = 44;
+  int64 leaves_qty = 151;      // required: still open
+  int64 cum_qty = 14;          // required: traded so far
+  double avg_px = 6;
+  repeated Fill fills = 1362;  // NoFills: the trades
+}
+
+// An entry of the group FillsGrp
+message Fill {
+  string fill_exec_id = 1363;
+  double fill_px = 1364;
+  int64 fill_qty = 1365;
+}

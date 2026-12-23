@@ -31,7 +31,8 @@
 #                     tests/serve/host_json.ray: it is compiled in raisin's
 #                     own dialect, and checked so.)
 #   --descriptor_set  tests/proto/test.binpb (the gRPC examples and tests:
-#                     examples/grpc/shop.binpb), or the file's own
+#                     examples/grpc/shop.binpb; the exchange and its
+#                     test: examples/exchange/fix.binpb), or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the server (serve/*: serve/main.ray's test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
@@ -78,6 +79,7 @@ one() {
   esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
   ds=--descriptor_set=tests/proto/test.binpb
+  case "$src" in examples/exchange/*|tests/exchange/*) ds=--descriptor_set=examples/exchange/fix.binpb ;; esac
   case "$src" in examples/grpc/*|tests/grpc*/*) ds=--descriptor_set=examples/grpc/shop.binpb ;; esac
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own" ] && ds=--descriptor_set=$own
