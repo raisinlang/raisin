@@ -1192,6 +1192,7 @@ tests/types/err_reactive_data.ray: 11 type errors
 tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
+tests/types/err_reads.ray: 18 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_struct.ray: 12 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
@@ -1215,6 +1216,7 @@ tests/types/modules/blocks.ray: 1 type error
 tests/types/modules/broken.ray: 1 type error
 tests/types/modules/casts.ray: ok
 tests/types/modules/chain.ray: ok
+tests/types/modules/clock.ray: ok
 tests/types/modules/journal.ray: ok
 tests/types/modules/nodes.ray: ok
 tests/types/modules/notes.ray: ok
@@ -1245,6 +1247,7 @@ tests/types/reactive_self_none.ray: ok
 tests/types/reactive_transaction.ray: ok
 tests/types/reactive_transaction_errors.ray: 2 type errors
 tests/types/reactive_unfired.ray: ok
+tests/types/reads.ray: ok
 tests/types/records.ray: ok
 tests/types/records_any.ray: ok
 tests/types/recursion.ray: ok
