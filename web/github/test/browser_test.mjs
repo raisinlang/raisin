@@ -250,7 +250,8 @@ async function follow(page, selector, find) {
 // (and is in view) matching.
 const shows = (page, path, line) => page.waitForFunction(([path, line]) => {
   const a = document.getElementById("viewer-text");
-  if (document.getElementById("viewer").hidden || document.getElementById("viewer-path").value !== path) return false;
+  // (a path just typed isn't the file's shown yet: then the text has the focus)
+  if (document.getElementById("viewer").hidden || document.activeElement !== a || document.getElementById("viewer-path").value !== path) return false;
   const n = a.value.slice(0, a.selectionStart).split("\n").length, y = (n - 1) * 20 - a.scrollTop;
   return new RegExp(line).test(a.value.split("\n")[n - 1]) && y >= -6 && y < a.clientHeight;
 }, [path, line]);
