@@ -635,7 +635,7 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
         if (type(r) != "NoneType" and r.get("relation", False)) or (type(imp) != "NoneType" and imp["kind"] == "members"):
             t = _fresh(st, fc)
             optional = imp["optional"] if type(imp) != "NoneType" else []
-            if name in (st["forms"] or {}):
+            if type(st["forms"]) != "NoneType" and name in st["forms"]:
                 optional = []  # (the forms say its members' fields: _form_inputs)
             if st["contagious"] and optional:
                 # an implicit relation's members need only have the fields
@@ -3147,7 +3147,8 @@ def _widen_elements(st, ct, t):
     if (el["kind"] == "tvar" and not el["num"] and type(el["lit"]) == "NoneType") or is_con(el, "opt"):
         return t  # (it widens: an int or string literal's type doesn't)
     at = h.get("at")
-    if type(at) == "NoneType" or not WIDENABLE.get(at.get("role"), False):
+    role = at.get("role") if type(at) != "NoneType" else None
+    if type(role) == "NoneType" or not WIDENABLE.get(role, False):
         return t
     st["widen"][at["file"] + ":" + str(at["pos"])] = True
     return el
@@ -3446,8 +3447,11 @@ def _infer_on_relation(st, fc, s, b):
             continue
         ffc = dict(rfc)
         _copy_flow(ffc, _flow(fc))
-        trig = [tr["id"] for tr in a.get("on", None) or []]
-        for tr in a.get("on", None) or []:
+        on = a.get("on", None)
+        if type(on) == "NoneType":
+            on = []
+        trig = [tr["id"] for tr in on]
+        for tr in on:
             if tr["id"] not in lone and type(_find(fc["scope"], tr["id"])) != "NoneType":
                 tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
                 stripped = _strip_opt(tt)
@@ -4984,7 +4988,8 @@ def _calls_builtin(fc, f, ft):
     (also as a value: f = abs)?"""
     h = resolve(ft)
     o = h.get("at") if h["kind"] == "tfn" else None
-    if type(o) != "NoneType" and (o.get("role") or "").startswith("builtin"):
+    role = o.get("role") if type(o) != "NoneType" else None
+    if type(role) != "NoneType" and role.startswith("builtin"):
         return True
     return f["kind"] == "name" and _special(fc, f["id"])
 
@@ -5483,7 +5488,8 @@ def apply(st, fc, ft, args, pos, fname):
             continue
         if j < i:
             continue
-        missing.append("'" + p["name"] + "'" if type(p["name"]) != "NoneType" else "#" + str(j + 1))
+        pn = p["name"]
+        missing.append("'" + pn + "'" if type(pn) == "string" else "#" + str(j + 1))
     for p in params:
         if p["kw"] and p["star"] == "" and not p["opt"] and not used.get(p["name"], False) and not any_kw:
             if shape:
