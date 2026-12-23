@@ -32,6 +32,7 @@ load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
 load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "shares", "sure_events")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_reads")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
@@ -590,7 +591,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         inputs = [n for n in order if type(bound[n]["implicit"]) != "NoneType" and bound[n]["implicit"]["kind"] == "members"]
-        for at, msg in once_errors(stmts, inputs):
+        st["forgotten"] = forgotten(stmts, inputs)
+        for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs):
             report(st, _ctx(fc, at), msg)
         _implicit_transaction(stmts, scope, bound, order)
         if [s for s in stmts if s["kind"] == "reactive"]:
@@ -2969,7 +2971,16 @@ def _infer_stmt(st, fc, s):
             rfc = dict(fc)
             rfc["reactive"] = True
             infer_expr(st, rfc, s["x"])
+        _infer_secs(st, fc, s)
+    elif k == "keep":
+        _infer_secs(st, fc, s)
     # load: bound by declare_scope; pass, break, continue: nothing
+
+def _infer_secs(st, fc, s):
+    """The number of seconds of `keep x for secs`, `once x.f for secs`."""
+    if type(s["secs"]) != "NoneType":
+        ctx = _ctx(fc, s["secs"]["pos"], "how long, in seconds")
+        flow_report(st, infer_expr(st, fc, s["secs"]), con("float", [], ctx), ctx)
 
 def _infer_as_value(st, fc, b):
     """Infer def b where it stands, without generalizing it."""
@@ -3485,6 +3496,14 @@ def _infer_on_relation(st, fc, s, b, oi):
         rfc["exclusive"] = ex
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
+    # (a forgotten input that the block reads and `on` doesn't: there only if
+    # it comes with what `on` asks)
+    absent = {}
+    for n in st["forgotten"]:
+        if n not in oi["events"] and shares(st["matching"], s, n) == "yes":
+            t = _event_type(st, fc, n, s["on_expr"]["pos"])
+            if type(t) != "NoneType":
+                absent[n] = mk_opt(t)
     told = _infer_on(st, rfc, s, oi, full, events)
     sure = sure_events(oi)
     made = sure_events(oi, new = True)
@@ -3493,6 +3512,8 @@ def _infer_on_relation(st, fc, s, b, oi):
             continue
         ffc = dict(rfc)
         _copy_flow(ffc, _flow(fc))
+        ffc["narrow"].update(absent)
+        _unfired(ffc, list(absent))
         ffc["narrow"].update(told)
         alone = _alone_event(s, a, events)
         for n, t in events.items():
@@ -3539,6 +3560,7 @@ def _infer_reactive(st, fc, s):
     value = s["value"]
     errors = []
     check_previous(st["matching"], s, errors)
+    errors += keep_reads(st["forgotten"], s, {n: True for n in st["forgotten"] if s.get("relation", False) and shares(st["matching"], s, n) == "yes"})
     if not errors:
         fc = _infer_previous(st, fc, s)
     if type(s.get("on_expr")) != "NoneType":

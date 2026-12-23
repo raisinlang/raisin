@@ -43,7 +43,7 @@
 
 load("../compiler/reflect.ray", "parse_value", "program")
 load("host.ray", "same")
-load("serve.ray", "came_before", "exchange", "source")
+load("serve.ray", "came_before", "came_other", "exchange", "source")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, input, output, streaming}) the
@@ -188,7 +188,7 @@ def request(server, m, fields):
                     g["ready"].append(_ready(m, rid, v))
                     return rid
         why = errors[-1] if errors else "the program didn't take the request"
-        code = "INVALID_ARGUMENT" if came is None else "ALREADY_EXISTS"
+        code = "ALREADY_EXISTS" if came is not None or came_other(errors) else "INVALID_ARGUMENT"
         for x in sorted(changed):
             # (an update that fails gives a member to the relation of
             # errors of the variable that would have been None)

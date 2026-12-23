@@ -264,3 +264,14 @@ fill : struct(id = 1, qty = 5)
 fill : struct(id = 1, qty = 6)
 order
 once fil.id
+.reset
+an order:
+	id fill_id: fill.id
+	n: fill.qty
+
+fill : struct(id = 1, qty = 5)
+fill : struct(id = 2, qty = 7)
+fill
+keep fill
+fill
+keep fil

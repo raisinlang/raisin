@@ -1114,7 +1114,8 @@ def form_types(files):
     """What the forms of templates post, by target: files is a list of
     (name, text). Returns (targets, errors): targets maps the name a form
     posts to to {fields: [(field, kind, optional)], at: {field: (file,
-    pos)}, forms: [(file, pos)]}. A field is optional if some form may
+    pos)}, forms: [(file, pos)], edits: [(file, pos)], those of the
+    forms that name the member they change (an input named id)}. A field is optional if some form may
     send nothing for it, or a form without a key (one that makes a new
     member) doesn't have it. Forms that disagree on a field's kind are an
     error, (file, pos, message)."""
@@ -1154,7 +1155,8 @@ def form_types(files):
                         optional[fname] = True
                         checks[fname] = dict(checks[fname], required = False)
         out[target] = {"fields": [(fname, kinds[fname], optional[fname]) for fname in order], "at": at,
-                       "forms": [(f["file"], f["pos"]) for f in forms], "checks": checks}
+                       "forms": [(f["file"], f["pos"]) for f in forms], "checks": checks,
+                       "edits": [(f["file"], f["pos"]) for f in forms if f["edits"]]}
     return out, errors
 
 # The names that sign up, log in and out (bin/raisinserve): a form posting to

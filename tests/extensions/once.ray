@@ -2,7 +2,10 @@
 # `once fill.id` (EXTENSIONS.md, "Repeated events"): a fill that has come
 # before is ignored, wherever fill is read; one with its id and another
 # content, or without an id, fails; one that failed may come again. And
-# `once report.exec_id`: by another field than the key.
+# `once report.exec_id`: by another field than the key. (Of inputs that
+# keep their events: keep_once.ray has one that doesn't.)
+keep fill
+keep report
 once fill.id
 once report.exec_id
 

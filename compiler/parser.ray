@@ -58,9 +58,12 @@
 #                              compiler/ext/field_template.ray);
 #                              spread: the position of the "*" of
 #                              `name : *expr` (a split)
-#   once {x, name, field}   `once fill.id` (extension: reactive
+#   once {x, name, field, secs}   `once fill.id` (extension: reactive
 #                              variables, compiler/ext/once.ray): x is the
-#                              dot node, name fill, field id
+#                              dot node, name fill, field id; secs: the
+#                              expression of `once fill.id for secs`, or None
+#   keep {x, name, secs}    `keep fill`, `keep fill for secs` (the same,
+#                              compiler/ext/keep.ray): x is the name node
 
 # A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
 # grammar, error messages and positions. Assignment targets and parameter
@@ -254,6 +257,8 @@ def parse_stmt(p, out):
         out.append(parse_struct_def(p, False))
     elif k == "name" and peek(p)["val"] == "once" and p["toks"][p["i"] + 1]["kind"] == "name":
         out.append(_parse_once(p))
+    elif k == "name" and peek(p)["val"] == "keep" and p["toks"][p["i"] + 1]["kind"] == "name":
+        out.append(_parse_keep(p))
     elif k == "while":
         t = advance(p)
         n = node("while", t)
@@ -270,14 +275,40 @@ def _parse_once(p):
     n = node("once", advance(p))
     start = peek(p)
     x = parse_test(p)
-    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof"):
+    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
         error_at(p, start, "once names an input and the field that tells its events apart: `once fill.id`")
     n["x"] = x
     n["name"] = text(start)
     n["field"] = x["name"]
+    n["secs"] = _parse_for_secs(p, "once fill.id for 7 * 86400")
+    return n
+
+def _parse_keep(p):
+    """`keep fill`: input fill's events stay (extension: reactive
+    variables; compiler/ext/keep.ray)."""
+    n = node("keep", advance(p))
+    start = peek(p)
+    x = parse_test(p)
+    if x["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
+        error_at(p, start, "keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)")
+    n["x"] = x
+    n["name"] = text(start)
+    n["secs"] = _parse_for_secs(p, "keep fill for 30 * 86400")
+    return n
+
+def _parse_for_secs(p, example):
+    """The rest of the line of a `once` or `keep`: `for` and a number of
+    seconds (its expression), or nothing (None)."""
+    secs = None
+    if tok(p) == "for":
+        advance(p)
+        start = peek(p)
+        secs = parse_test(p)
+        if tok(p) not in ("newline", "eof"):
+            error_at(p, start, "`for` takes a number of seconds: `" + example + "`")
     if tok(p) != "eof":
         advance(p)
-    return n
+    return secs
 
 def parse_struct_def(p, relation, article = None):
     """`name :` + newline + indented `field : value` lines: sugar for

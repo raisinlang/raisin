@@ -671,8 +671,9 @@ diagnostics.
     reads that definition, itself or by way of others (`fill:
     executionreport if executionreport.qty > 0 else None`, for `an order`
     that reads `fill`); one that only other lone definitions read is
-    still "undefined". It is a relation like any other:
-    it has its relation of errors (`request_error`), and the type checker
+    still "undefined". It has its newest member only, once an update is
+    over, unless the program says `keep request` ("Which events are kept").
+    Else it is a relation like any other: it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
     with every field that the relations' definitions read from it other
@@ -853,8 +854,10 @@ diagnostics.
     `(replace.origclordid == order.clordid) ?? False`.
   - In the block, an event is what came for the member, else the member of
     it that matches this one, whether `on` names it or not (if it isn't in
-    `on`, a change of it alone doesn't update x). So `t is not None`
-    doesn't say that t came just now; `new(x, t)` says that the member is
+    `on`, a change of it alone doesn't update x). (Of an input that the
+    program neither defines nor keeps, only what came: the others are
+    gone, "Which events are kept".) So `t is not None` doesn't always say
+    that t came just now; `new(x, t)` says that the member is
     being made from it, and a field that reads t is computed again only
     when t, or something else that it reads, changed.
   - Without `on`, it is `from(x, y1) or from(x, y2) or ...`, over
@@ -929,10 +932,11 @@ diagnostics.
     again, it is taken as new.
   - Any field will do: `once fill.exec_id`, for one whose name isn't
     `id`. The key that such an event is given isn't part of its content;
-    one that it brings is, and may not be another event's.
-  - What has come is what the input's members are, so an id is known for as
-    long as its member is there: after a restart too, from the
-    journal or a snapshot. Nothing else is kept.
+    one that it brings is, for an input that is kept, and may not be
+    another event's.
+  - An id is known for ever, though the event is gone ("Which events are
+    kept"), unless `once fill.id for 7 * DAY` says for how long: after a
+    restart too, from the journal or a snapshot.
   - On a line that gives several values, only the repeated event is left out
     (`time : 5; fill : ...` moves the time all the same).
   - `once` is at top level, anywhere in the main file, once for an input: an
@@ -940,7 +944,8 @@ diagnostics.
     the REPL it holds for the events after it. The word is an ordinary
     name anywhere else.
   - A POST that repeats an event has the answer of one that works, with
-    the member that there is (without `transaction`, nor messages); one
+    the member that there is, or, if it is gone, what was sent, with
+    the first one's key (without `transaction`, nor messages); one
     with another content is a 409. A field `time` that the
     server gave the first doesn't make the second differ. A gRPC request
     that repeats one (`once Place_request.order_ref`) has its answer, when
@@ -954,6 +959,87 @@ diagnostics.
     (`request`). Tests: tests/extensions/once*.ray, tests/types/once.ray,
     err_once.ray, tests/partition/once.ray, tests/serve/once/,
     tests/grpc_once.sh.
+- Which events are kept: an input that the program doesn't define (an
+  implicit relation) is a stream of events, and what matters of them is
+  what the program made of them. So each is gone once it is used: when
+  an update is over, such an input has its newest member only. `keep`
+  says otherwise:
+
+      keep request                # all of them
+      keep quote for 30 * DAY     # those of the last 30 days
+
+      an order on new(order, request) or matching(order, fill):
+          id order_id: (request ?? order).order_id
+          filled: (order.filled ?? 0) + (fill.qty ?? 0)
+
+  - What was made from an event stays: forgetting `request` 1 deletes no
+    order (it isn't a deletion, which `on` sees), and recomputes nothing.
+    A relation that the program defines (`an order:`, `a user:`) keeps
+    its members, as do relations of errors.
+  - The newest is there to read, whatever changes: `last : fill.price`,
+    `scaled : factor * fill.price`.
+  - In a relation's block, one that shares an id field with it is None
+    unless it has just come (as in `on`). An input that is kept is its
+    stored member that matches ("Matching events to members"). So this,
+    which looks a request up when a fill comes, needs `keep request`:
+
+        left: (request.qty ?? 0) - (fill.qty ?? 0)
+
+    Without it, `request` is None when a fill comes, and `?? 0` makes the
+    field -30 for a fill of 30, without an error: a field that is
+    computed for one event from another one must have that one kept, or
+    in a field of its own (`qty: (request ?? order).qty`). Without
+    the `??`, it is a type error, "request may be None here".
+  - What needs the old ones is a compile error that says to write `keep`:
+    listing them (`[f for f in fill]`, `len(fill)`), and
+    `previous(fill)` in a block that matches it. A REPL expression, the
+    admin's pages, /api and the templates show the newest.
+  - A key is never given twice: an event without one gets one more than
+    the largest there has been, forgotten or not. An event with a
+    forgotten one's key is as any with that key: it updates what was made
+    from the other.
+  - `for` takes a number of seconds (an int or a float, computed at
+    startup), by the program's `time`, which it must have: never the
+    clock, so a journal's replay forgets the same events. An event is as
+    old as the `time` when it came. They go when an update moves the
+    time, or when the next event comes, before that is listed. The
+    newest always stays.
+  - `once fill.id` still knows every event that has come: their ids stay,
+    each with a hash of the content. `once fill.id for 7 * DAY` forgets
+    those too, and an event sent again later counts as new. An event's
+    `time`, and its key if `once` names another field, aren't compared
+    then (a retry may have others), and an event with another content
+    is said to have "different content" once the first is gone. (32 bits
+    of hash: of 4 billion such mistakes one is taken for a repeat. Two
+    different ids are never taken for one.) An input that is kept needs no
+    `for`: it has its events.
+  - bin/raisinserve doesn't start if a form changes an event that is gone
+    (one with an input `id`): the member's other fields, and who posted
+    it, would be too. So examples/order and examples/tasks say
+    `keep order_request` and `keep task_request`. In a program with users,
+    a POST that names such an event by `id` is a 404 but for the admins.
+    A page that lists one (`$for="fill"`) gets a warning. The admin has
+    no delete button where `del` is asked by such an input.
+  - `keep` is at top level, anywhere in the main file, once for an input
+    that a relation reads and nothing defines. The word is an ordinary
+    name anywhere else. In the REPL, whose session runs again from its
+    start, a `keep` typed later brings back those that came before it.
+  - A journal has every event still, and its replay gives the same
+    state. A snapshot (or a saved state) has what the program has: with
+    `keep` added to the program later, those forgotten before the
+    snapshot don't come back.
+  - With `--shards`, each shard has its newest one (the change feed is
+    one program's, but after a restart from a snapshot it starts with
+    each shard's). An input with a `for` isn't partitioned.
+  - The change feed (`--changes`) says nothing when an event goes because
+    the next has come: a host knows that a `+` of such an input replaces
+    what it had. One that `for` lets go is a `-`.
+  - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_reads`),
+    parser.ray (`_parse_keep`), reactive.ray (at run time `_r_forgets`,
+    `_r_forget`, `_r_upsert`, `_r_matching`), typecheck/infer.ray
+    (`_infer_on_relation`), serve/serve.ray (`_check_edits`). Tests:
+    tests/extensions/keep*.ray, tests/types/keep.ray, err_keep.ray,
+    tests/partition/keep.ray, tests/serve/keep/.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
   last definition replaces the earlier one everywhere:

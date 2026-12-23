@@ -1,0 +1,22 @@
+# option:changes
+# Partitions of inputs whose events are gone once used, and (part) of one
+# that is kept: the output is one copy's. One kept for a time isn't
+# partitioned (it goes by `time`).
+time : 0
+keep part
+keep quote for 100
+
+a shipment:
+    id id: fill.id
+    id fill_id: fill.id
+    qty: fill.qty
+
+a stock:
+    id id: part.id
+    id part_id: part.id
+    left: part.qty
+
+a price:
+    id id: quote.id
+    id quote_id: quote.id
+    px: quote.px

@@ -17,9 +17,9 @@ def _text(x):
         return x
     fail("once: not a name: " + repr(x))
 
-def nested_once(stmts):
-    """The `once` statements inside the blocks of stmts (an if, a for, a
-    def...): not at top level, where they must be."""
+def nested_once(stmts, kind = "once"):
+    """The `once` statements (or those of kind) inside the blocks of stmts
+    (an if, a for, a def...): not at top level, where they must be."""
     out = []
     for s in stmts:
         k = s["kind"]
@@ -29,7 +29,7 @@ def nested_once(stmts):
         elif k == "if":
             blocks = [s["body"], s["else_"]]
         for b in blocks:
-            out += [t for t in b if t["kind"] == "once"] + nested_once(b)
+            out += [t for t in b if t["kind"] == kind] + nested_once(b, kind)
     return out
 
 def once_fields(stmts):

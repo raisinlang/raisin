@@ -646,7 +646,9 @@ member is updated once.
   reads as its current value. Operations on a None give None, so a test
   outside `from`, `matching` and `new` needs a guard or a `??`.
 - In the block, an event reads as what came for the member, else as the
-  member of it that matches this one, even if `expr` doesn't read it.
+  member of it that matches this one, even if `expr` doesn't read it. (An
+  implicit relation that isn't kept has none but what came: "Kept
+  events".)
 - Without `on`, `expr` is `from(x, y1) or from(x, y2) or ...`, over the
   variables that the block reads that share an id field name with `x`. If
   none does, each change of anything the block reads makes a member.
@@ -693,16 +695,35 @@ definition, and standard input gives it members:
 is a whole program: `request` is filled from standard input. A bare
 undefined name, or one that is called, is still "undefined".
 
+#### Kept events
+
+An implicit relation has its newest member only once an update is over:
+the events before it are forgotten. That deletes nothing made from them,
+and recomputes nothing. In the block of a relation it shares an id field
+with, it reads as None unless one has just come. Iterating over it in a
+definition is an error.
+
+    keep request
+    keep quote for 30 * 86400
+
+`keep x`, at top level, keeps every member of the implicit relation `x`.
+`keep x for s` keeps those that came at most `s` seconds ago by the
+program's variable `time`, and the newest. A key given to an event is
+greater than any int key that `x` has had, forgotten ones too.
+
 #### Repeated events
 
 `once fill.id`, at top level, says that the field `id` names the events of
 the input `fill` (an implicit relation, or one whose block reads no
-reactive variable). An event that repeats one of `fill`'s members, with
+reactive variable). An event that repeats one that has come, with
 that field and all the others equal, is then ignored: it is no update,
 and no error. One with an equal `id` and another content, or without an
 `id`, fails: `fill_error` gets a member. The field may be another than the
 key (`once fill.exec_id`); then the key that an event is given isn't
-compared.
+compared. If `fill` isn't kept, its events' ids still are, and neither a
+key that isn't the field named nor a field `time` is compared. `once
+fill.id for s` forgets the ids of events that came more than `s` seconds
+ago, by `time`; it is for an input that isn't kept for ever.
 
 #### Relations of errors
 

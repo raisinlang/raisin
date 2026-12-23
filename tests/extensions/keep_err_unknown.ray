@@ -1,0 +1,5 @@
+# error: keep is for an input, and fil isn't one: no relation reads a field of it
+keep fil
+an s:
+    id fill_id: fill.id
+    q: fill.qty

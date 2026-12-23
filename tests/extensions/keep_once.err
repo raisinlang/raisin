@@ -1,0 +1,5 @@
+<stdin>:5: update not applied: fill 7 has come before, with different content
+<stdin>:7: update not applied: fill 8 has come before, with different qty
+<stdin>:8: update not applied: fill has no id, which tells whether it has come before (once fill.id)
+<stdin>:9:45: fill.qty should be an int, not a string like "x"
+<stdin>:16: update not applied: report with exec_id "y" has come before, with different content

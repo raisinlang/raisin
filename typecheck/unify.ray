@@ -120,6 +120,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "needed_fields": [],
         "reactive_program": False,
         "matching": program_info([], []),
+        "forgotten": {},  # the inputs whose events are gone once used (ext/keep.ray)
         "probe": None,
         "read": read if type(read) != "NoneType" else _no_file,
         "has_start": has_start if type(has_start) != "NoneType" else _no_start,

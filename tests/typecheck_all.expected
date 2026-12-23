@@ -847,11 +847,24 @@ tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
 tests/extensions/dir_reactive.ray: ok
 tests/extensions/dir_scope.ray: ok
+tests/extensions/keep.ray: ok
+tests/extensions/keep_err_defined.ray: 1 type error
+tests/extensions/keep_err_list.ray: 1 type error
+tests/extensions/keep_err_name.ray: tests/extensions/keep_err_name.ray:2:6: keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)
+tests/extensions/keep_err_nested.ray: 1 type error
+tests/extensions/keep_err_once_for.ray: 1 type error
+tests/extensions/keep_err_plain.ray: 1 type error
+tests/extensions/keep_err_previous.ray: 1 type error
+tests/extensions/keep_err_reactive.ray: 1 type error
+tests/extensions/keep_err_time.ray: 1 type error
+tests/extensions/keep_err_twice.ray: 1 type error
+tests/extensions/keep_err_unknown.ray: 1 type error
+tests/extensions/keep_once.ray: ok
 tests/extensions/matching.ray: ok
 tests/extensions/matching_both.ray: ok
 tests/extensions/matching_default.ray: ok
 tests/extensions/matching_delete.ray: ok
-tests/extensions/matching_err_args.ray: 1 type error
+tests/extensions/matching_err_args.ray: 2 type errors
 tests/extensions/matching_err_recursive.ray: 4 type errors
 tests/extensions/matching_err_relation.ray: 1 type error
 tests/extensions/matching_err_shares.ray: 1 type error
@@ -1133,6 +1146,7 @@ tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/parser_test.ray: ok
 tests/partition/edge.ray: ok
+tests/partition/keep.ray: ok
 tests/partition/once.ray: ok
 tests/partition/shop.ray: ok
 tests/partition/timed.ray: ok
@@ -1145,6 +1159,7 @@ tests/selfhost/gen_frontend_test.ray: ok
 tests/serve/admin/shop.ray: ok
 tests/serve/forms/forms.ray: ok
 tests/serve/host_json.ray: ok
+tests/serve/keep/notes.ray: ok
 tests/serve/once/fills.ray: ok
 tests/serve/txn/shop.ray: ok
 tests/types/among_bound.ray: ok
@@ -1196,6 +1211,7 @@ tests/types/err_family_params.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
 tests/types/err_grpc.ray: 5 type errors
+tests/types/err_keep.ray: 4 type errors
 tests/types/err_lambda.ray: 3 type errors
 tests/types/err_literal_nodes.ray: 1 type error
 tests/types/err_load.ray: 3 type errors
@@ -1232,6 +1248,7 @@ tests/types/generic.ray: ok
 tests/types/grpc.ray: ok
 tests/types/infer.ray: ok
 tests/types/is_none.ray: ok
+tests/types/keep.ray: ok
 tests/types/lambdas.ray: ok
 tests/types/language.ray: ok
 tests/types/later_kind.ray: 1 type error

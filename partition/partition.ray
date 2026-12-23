@@ -53,6 +53,7 @@
 
 load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/keep.ray", "keeps")
 load("../compiler/ext/once.ray", "once_fields")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of")
@@ -291,11 +292,20 @@ def plan(src, path):
     for n in roots:
         if once.get(n, "id") != "id":
             excluded[n] = "its repeated events are told by " + n + "." + once[n] + ", not by its key"
+    # `keep fill for 30 * DAY`, `once fill.id for ...`: they go by the
+    # program's time, which only the global copy has
+    timed = {n: "keep" for n, always in keeps(stmts).items() if not always}
+    for s in stmts:
+        if s["kind"] == "once" and type(s["secs"]) != "NoneType":
+            timed.setdefault(_str(s["name"]), "once")
+    for n in roots:
+        if n in timed:
+            excluded[n] = "`" + timed[n] + " ... for` goes by time"
     # readers outside: every statement but the candidates' own definitions
     def outside_readers(cand):
         out = {}
         for s in stmts:
-            if s["kind"] == "def" or s["kind"] == "once":
+            if s["kind"] in ("def", "once", "keep"):
                 continue
             if s["kind"] == "reactive" and s["name"] in cand:
                 continue

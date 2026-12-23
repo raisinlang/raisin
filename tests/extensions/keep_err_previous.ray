@@ -1,0 +1,5 @@
+# error: previous(fill) is never there in s's block: fill's events are gone once used (to keep them, write `keep fill`)
+an s on from(s, fill):
+    id fill_id: fill.id
+    was: previous(fill).fill_id ?? 0
+    x: fill.fill_id

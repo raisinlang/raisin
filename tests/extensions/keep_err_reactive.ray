@@ -1,0 +1,6 @@
+# error: how long is a number of seconds, the same for ever: it can't read reactive variable time
+time : 0
+keep fill for time
+an s:
+    id fill_id: fill.id
+    q: fill.qty

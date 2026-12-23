@@ -1,0 +1,68 @@
+%request = []
+%request_error = []
+%fill = []
+%fill_error = []
+%invoice = []
+%invoice_error = []
+%payment = []
+%payment_error = []
+%quote = []
+%quote_error = []
+%time_error = []
+%time = 0
+%order = []
+%order_error = []
+%account = []
+%account_error = []
+%last_payment_error = []
+%last_payment = None
+%factor_error = []
+%factor = 1
+%scaled_error = []
+%scaled = None
+%price = []
+%price_error = []
+%quotes_error = []
+%quotes = []
+%request + struct(id = 1, order_id = "A", qty = 100)
+%time = 1000
+%order + struct(filled = 0, id = "A", left = 100, order_id = "A")
+%request + struct(id = 2, order_id = "B", qty = 50)
+%order + struct(filled = 0, id = "B", left = 50, order_id = "B")
+%fill + struct(id = 1, order_id = "A", qty = 30)
+%order + struct(filled = 30, id = "A", left = 70, order_id = "A")
+%fill + struct(id = 2, order_id = "B", qty = 20)
+%order + struct(filled = 20, id = "B", left = 30, order_id = "B")
+%fill + struct(id = 3, order_id = "A", qty = 5)
+%order + struct(filled = 35, id = "A", left = 65, order_id = "A")
+%invoice + struct(account_id = "A", amount = 100, id = 1)
+%account + struct(account_id = "A", id = "A", left = 100, paid = 0)
+%invoice + struct(account_id = "B", amount = 50, id = 7)
+%account + struct(account_id = "B", id = "B", left = 50, paid = 0)
+%payment + struct(account_id = "A", amount = 30, id = 1)
+%account + struct(account_id = "A", id = "A", left = -30, paid = 30)
+%last_payment = 30
+%scaled = 30
+%factor = 2
+%scaled = 60
+%invoice + struct(account_id = "C", amount = 1, id = 8)
+%account + struct(account_id = "C", id = "C", left = 1, paid = 0)
+%quote + struct(id = 1, px = 1, symbol = "X")
+%price + struct(id = 1, px = 1, symbol = "X")
+%quotes = [1]
+%quote + struct(id = 2, px = 2, symbol = "Y")
+%time = 4000
+%price + struct(id = 2, px = 2, symbol = "Y")
+%quotes = [1, 2]
+%time = 8200
+%time = 8201
+%quote - 1
+%quote + struct(id = 3, px = 3, symbol = "X")
+%price + struct(id = 1, px = 3, symbol = "X")
+%quotes = [2, 3]
+%time = 90000
+%quote - 2
+%quote + struct(id = 4, px = 4, symbol = "X")
+%price + struct(id = 1, px = 4, symbol = "X")
+%quotes = [4]
+%quote - 3

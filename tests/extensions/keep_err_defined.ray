@@ -1,0 +1,5 @@
+# error: keep is for an input that the program doesn't define: s is defined, and so keeps its value (or its members)
+keep s
+an s:
+    id fill_id: fill.id
+    q: fill.qty
