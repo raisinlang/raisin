@@ -1,0 +1,5 @@
+# error: once is said twice of fill
+once fill.id
+once fill.id
+a s:
+    id fill_id: fill.id

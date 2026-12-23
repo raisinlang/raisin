@@ -9,6 +9,8 @@
 #   partition <n> <relation>...     relations that share a key space
 #   root <relation> <field>         an input relation of it, and the field
 #                                   of a line's struct that is the key
+#   once <relation>                 a root each of whose events must have a
+#                                   key (`once fill.id`): run.mjs gives none
 #   excluded <relation> <reason>    a relation that can't be partitioned
 #   transaction                     the program reads transaction (run.mjs
 #                                   gives it in the global copy)
@@ -51,6 +53,7 @@
 
 load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/once.ray", "once_fields")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name")
 
@@ -274,11 +277,17 @@ def plan(src, path):
             excluded[n] = "its members aren't matched by its key, " + src + "." + g
             continue
         src_of[n] = (src, g, key)
+    # `once fill.exec_id`: an event that has come before is to be found by
+    # another field than its key, in whichever shard it went to
+    once = once_fields(stmts)
+    for n in roots:
+        if once.get(n, "id") != "id":
+            excluded[n] = "its repeated events are told by " + n + "." + once[n] + ", not by its key"
     # readers outside: every statement but the candidates' own definitions
     def outside_readers(cand):
         out = {}
         for s in stmts:
-            if s["kind"] == "def":
+            if s["kind"] == "def" or s["kind"] == "once":
                 continue
             if s["kind"] == "reactive" and s["name"] in cand:
                 continue
@@ -364,6 +373,8 @@ def plan(src, path):
         for n in members:
             if n in roots:
                 out.append("root %s %s" % (n, route[n]))
+                if n in once:
+                    out.append("once " + n)
     for n in sorted(excluded):
         if n in known:
             out.append("excluded %s %s" % (n, excluded[n]))

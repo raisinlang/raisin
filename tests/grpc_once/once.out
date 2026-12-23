@@ -1,0 +1,5 @@
+early: 0
+<p>Place 1: bob, placed 1 time (1; )</p>
+<p>Place 2: bob, placed 1 time (1; )</p>
+<p>Place 3: bob, placed 1 time (1; )</p>
+<p>Place 4 failed: ALREADY_EXISTS: &lt;stdin&gt;:5: update not applied: Place_request with customer "bob" has come before, with different items (customer bob)</p>

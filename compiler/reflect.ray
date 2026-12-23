@@ -23,6 +23,7 @@
 load("parser.ray", "parse_file")
 load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
+load("ext/once.ray", "once_fields")
 
 def _none(x):
     return type(x) == "NoneType"
@@ -282,6 +283,7 @@ def program(src, path):
         path = path,
         vars = [_var(s, lines, blocks, feeds) for s in stmts if s["kind"] == "reactive"],
         names = names,
+        once = once_fields(stmts),
     )
 
 def parse_value(text):

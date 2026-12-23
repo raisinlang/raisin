@@ -1,0 +1,3 @@
+# error: once is for an input relation, which keeps its events: x is a lone variable
+once x.id
+x : 1

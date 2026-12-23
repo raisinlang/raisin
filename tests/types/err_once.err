@@ -1,0 +1,10 @@
+tests/types/err_once.ray:2:11: error: struct has no field 'exec_id'; it has 'id', 'qty'
+    2 | once trade.exec_id
+      |           ^
+tests/types/err_once.ray:5:3: note: the struct is struct[id: int, qty: _] (a member of relation 'trade')
+    5 | a trade:
+      |   ^
+tests/types/err_once.ray:3:1: error: once is for an input: sold is computed from other reactive variables (trade)
+    3 | once sold.id
+      | ^
+2 type errors in tests/types/err_once.ray

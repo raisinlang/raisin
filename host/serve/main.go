@@ -207,7 +207,7 @@ func main() {
 		if err != nil {
 			die(err)
 		}
-		g = &grpcHost{sv: sv, byName: map[string]*method{}, served: map[string]*method{}, waiting: map[string]chan answer{},
+		g = &grpcHost{sv: sv, byName: map[string]*method{}, served: map[string]*method{}, waiting: map[string][]chan answer{},
 			conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout}
 		ms := []any{}
 		all := map[string]*method{}

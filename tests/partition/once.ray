@@ -1,0 +1,19 @@
+# tests/partition.sh: `once` of a partition's root: a repeated event goes to
+# the shard that had it, which ignores it; one without a key isn't given
+# one. (audit's events are told apart by another field than their key: it
+# isn't partitioned.) (Run with --changes.)
+once fill.id
+once audit.ref
+
+time : 0
+
+a shipment:
+    id id: fill.id
+    id fill_id: fill.id
+    qty: (shipment.qty ?? 0) + (fill.qty ?? 0)
+
+a checked:
+    id audit_id: audit.id
+    ref: audit.ref
+
+seen on transaction: (seen ?? 0) + 1

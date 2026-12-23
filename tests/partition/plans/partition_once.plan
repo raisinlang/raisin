@@ -1,0 +1,7 @@
+partition 1 fill shipment
+root fill id
+once fill
+excluded audit its repeated events are told by audit.ref, not by its key
+excluded checked it is made from audit, which can't be partitioned
+transaction
+time

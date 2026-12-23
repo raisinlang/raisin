@@ -13,6 +13,7 @@ import (
 	"fmt"
 	"math"
 	"os"
+	"slices"
 	"sort"
 	"strconv"
 	"strings"
@@ -404,11 +405,11 @@ type answer struct {
 // grpcHost runs serve/grpc.ray's side: it is called under the lock
 // (*mu) that serves the program one update at a time.
 type grpcHost struct {
-	sv      *serveRay  // serve.ray (and grpc.ray), whose state is the server's
+	sv      *serveRay // serve.ray (and grpc.ray), whose state is the server's
 	mu      *sync.Mutex
-	byName  map[string]*method // the methods served and called, by name
-	served  map[string]*method // the methods served, by path
-	waiting map[string]chan answer
+	byName  map[string]*method       // the methods served and called, by name
+	served  map[string]*method       // the methods served, by path
+	waiting map[string][]chan answer // (several: a request repeated, `once M_request.id`)
 	conns   map[string]*grpc.ClientConn
 	targets map[string]string // service ("" for any) -> address
 	timeout time.Duration
@@ -463,8 +464,8 @@ func (g *grpcHost) after() {
 	for _, r := range listOf(d["ready"]) {
 		t := listOf(r) // (method, id, value, error)
 		name, _ := t[0].(string)
-		ch := g.waiting[waitKey(name, t[1])]
-		if ch == nil {
+		chs := g.waiting[waitKey(name, t[1])]
+		if chs == nil {
 			continue
 		}
 		delete(g.waiting, waitKey(name, t[1]))
@@ -478,7 +479,9 @@ func (g *grpcHost) after() {
 		} else if a.data, err = proto.Marshal(m); err != nil {
 			a.err = status.Error(codes.Internal, err.Error())
 		}
-		ch <- a
+		for _, ch := range chs {
+			ch <- a
+		}
 	}
 	for _, c := range listOf(d["calls"]) {
 		t := listOf(c) // (method, id, value)
@@ -576,7 +579,7 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			err = status.Error(codeOf(c), msg)
 		} else {
 			id = res
-			g.waiting[waitKey(m.name, id)] = ch
+			g.waiting[waitKey(m.name, id)] = append(g.waiting[waitKey(m.name, id)], ch)
 			g.after()
 		}
 	} else {
@@ -600,8 +603,13 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		return stream.SendMsg(&a.data)
 	case <-ctx.Done():
 		g.mu.Lock()
-		delete(g.waiting, waitKey(m.name, id))
-		g.call("forget", m.name, id)
+		key := waitKey(m.name, id)
+		if left := slices.DeleteFunc(g.waiting[key], func(c chan answer) bool { return c == ch }); len(left) > 0 {
+			g.waiting[key] = left
+		} else {
+			delete(g.waiting, key)
+			g.call("forget", m.name, id)
+		}
 		g.mu.Unlock()
 		idText, _ := json.Marshal(id)
 		return status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, idText)

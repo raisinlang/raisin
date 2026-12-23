@@ -777,6 +777,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           let key;
           if (fields[field] === undefined) {
             if (field !== "id") { refused = `${a.name}'s member has no ${field}, the field it is routed by`; break; }
+            if (plan.once[a.name]) { owners.add(1); continue; } // (`once fill.id`: it needs a key of its own; the program refuses it, in any shard)
             const id = (next[a.name] ?? 0n) + 1n;
             next[a.name] = id;
             key = `n:${id}`;

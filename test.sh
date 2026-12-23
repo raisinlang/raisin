@@ -100,6 +100,7 @@ node tests/serve_web.mjs || fail=1
 node tests/serve_crawl.mjs || fail=1
 tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
+tests/grpc_once.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
 tests/types.sh || fail=1

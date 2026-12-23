@@ -1,0 +1,4 @@
+# error: once is for an input, and fil isn't one: no relation reads a field of it
+once fil.id
+a s:
+    id fill_id: fill.id

@@ -1,0 +1,4 @@
+# error: once is for an input: s is computed from other reactive variables (fill)
+once s.id
+a s:
+    id fill_id: fill.id

@@ -12,7 +12,8 @@ export const PARTITIONER = fileURLToPath(new URL("../partition/partition.ray", i
 /**
  * The plan for the program at file: {text (the plan's lines), partitions:
  * [{relations: [name], roots: {name: field}}], excluded: [[name, reason]],
- * off: reason or null, transaction: whether the program reads it, time:
+ * once: {root: true} for those whose events must have a key (`once
+ * fill.id`), off: reason or null, transaction: whether the program reads it, time:
  * whether it has a source time}. Throws if the partitioner fails (a syntax error).
  */
 export function partitionPlan(file) {
@@ -25,11 +26,12 @@ export function partitionPlan(file) {
   });
   if (code !== 0) throw new Error(err.trimEnd().split("\n").pop() || `the partitioner failed (status ${code})`);
   const text = Buffer.concat(out).toString();
-  const plan = { text, partitions: [], excluded: [], off: null, transaction: false, time: false };
+  const plan = { text, partitions: [], excluded: [], off: null, transaction: false, time: false, once: {} };
   for (const line of text.split("\n")) {
     const [kind, ...rest] = line.split(" ");
     if (kind === "partition") plan.partitions.push({ relations: rest.slice(1), roots: {} });
     else if (kind === "root") plan.partitions[plan.partitions.length - 1].roots[rest[0]] = rest[1];
+    else if (kind === "once") plan.once[rest[0]] = true;
     else if (kind === "excluded") plan.excluded.push([rest[0], rest.slice(1).join(" ")]);
     else if (kind === "off") plan.off = rest.join(" ");
     else if (kind === "transaction") plan.transaction = true;

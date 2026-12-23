@@ -87,6 +87,8 @@ TPL = "a pay:\n    *f: card.f ?? bank.f\n"
 check_eq("template_lists", template_lists(TPL, "t", {"card": ["id", "amount"], "bank": ["id", "amount", "time"]}),
          [((2, 6), "f", ["amount"])])
 
+check_eq("once", program("once fill.ref\na s:\n    id fill_id: fill.id\n", "t").once, {"fill": "ref"})
+
 # ------------------------------------------------- the served programs
 
 PROGRAMS = [
