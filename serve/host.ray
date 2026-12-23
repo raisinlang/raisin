@@ -44,6 +44,9 @@ def now():
 def is_file(path):
     return (_ask("is_file", path) ?? "") == "1"
 
+def is_dir(path):
+    return _ask("list_dir", path) is not None
+
 def list_dir(path):
     """The names of the entries of directory path, sorted."""
     text = _ask("list_dir", path)

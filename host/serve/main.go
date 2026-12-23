@@ -69,6 +69,7 @@ func main() {
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
+	shards := false
 	proxy := false // behind a reverse proxy: trust its X-Forwarded-* headers
 	targets := map[string]string{}
 	timeout := 30 * time.Second
@@ -114,6 +115,7 @@ func main() {
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
+			shards = true
 			run = append(run, a)
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
@@ -272,6 +274,16 @@ func main() {
 		"templates": templates,
 		"journal":   journal,
 		"run":       append([]any{"node", filepath.Join(root, "host", "run.mjs")}, run...),
+	}
+	if journal != "" && !shards {
+		// what a rollback needs is recorded beside the journal, for each
+		// release of the program (host/run.mjs's --releases; not with
+		// --shards yet)
+		files := []any{}
+		if descriptorSet != "" {
+			files = append(files, descriptorSet)
+		}
+		config["releases"] = files
 	}
 	if _, _, err := sv.call("start", config); err != nil {
 		die(err)

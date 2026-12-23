@@ -785,7 +785,9 @@ export function loadModule(bytes) {
  *                    writes are written all or none (writeFiles) by
  *                    default, and one by one, up to one that fails, with
  *                    opts.writeFile
- *   opts.clock()     called whenever the program asks for the time
+ *   opts.clock(t)    called whenever the program asks for the time (t: the
+ *                    clock's answer); what it returns, if anything, is the
+ *                    answer instead
  * Returns the exit status: 0 ok, 1 Starlark error or exit(1), 3 internal
  * error (a Wasm trap), 2 no such export.
  */
@@ -950,8 +952,8 @@ export function runModule(module, opts = {}) {
       float_mod: (x, y) => x % y,
       time_query(ptr, len) {
         const q = utf8.decode(mem(ptr, len));
-        if (q === "now") opts.clock?.();
-        const answer = timeQuery(q);
+        let answer = timeQuery(q);
+        if (q === "now") answer = opts.clock?.(answer) ?? answer;
         if (answer === null) return -1;
         const b = encode(answer);
         mem(0, b.length).set(b);
