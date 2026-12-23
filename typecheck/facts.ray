@@ -94,6 +94,11 @@ def meet(a, b):
         return b
     if type(b) == "NoneType":
         return a
+    return meet_facts(a, b)
+
+def meet_facts(a, b):
+    """What holds when both facts a and b do (neither None, so the result
+    isn't either)."""
     lo, los = _tighter_lo(a["lo"], a["los"], b["lo"], b["los"])
     hi, his = _tighter_hi(a["hi"], a["his"], b["hi"], b["his"])
     return fact(lo, los, hi, his, a["nz"] or b["nz"])

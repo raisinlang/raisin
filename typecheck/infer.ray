@@ -37,7 +37,7 @@ load("envs.ray", env = "node")
 load("bindings.ray", binding = "node")
 load("implicits.ray", implicit = "node")
 load("names.ray", bound_name = "node")
-load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
+load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compared", "fact", "length_key", "max_", "may_mutate", "meet", "meet_facts", "mentions", "min_", "mul", "neg", "nonzero", "point", "sub", fact_key = "key", fact_join = "join")
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.ray", "check_stmts")
@@ -1479,15 +1479,15 @@ def _none_free(st, fc, e):
     return e["id"], con(t["name"], [args[i] if type(args[i]) != "NoneType" else t["args"][i] for i in range(len(args))], t["at"])
 
 def cond_narrow(st, fc, e):
-    """What test e tells, when it holds and when it doesn't: each a dict of
-    narrow (names -> types, of optional variables: _cond_narrow) and, with
-    contagious None, facts (keys -> facts, of numbers: _test_facts). What
+    """What test e tells, when it holds and when it doesn't: each a tuple
+    (narrow (names -> types, of optional variables: _cond_narrow), facts
+    (with contagious None, keys -> facts, of numbers: _test_facts)). What
     is told goes into a context with _enter."""
     yes, no = _cond_narrow(st, fc, e)
     fy, fn_ = {}, {}
     if st["contagious"]:
         fy, fn_ = _test_facts(st, fc, e)
-    return {"narrow": yes, "facts": fy}, {"narrow": no, "facts": fn_}
+    return (yes, fy), (no, fn_)
 
 def _merge(a, b):
     """Narrowings a and b, both holding (b's types over a's), as a new dict."""
@@ -1500,37 +1500,39 @@ def _meet_facts(a, b):
     dict."""
     out = dict(a)
     for k, v in b.items():
-        out[k] = meet(out[k], v) if k in out else v
+        out[k] = meet_facts(out[k], v) if k in out else v
     return out
 
 # What tests and assignments have told so far, in a context: its narrow
 # (names -> types: a variable, or an entry of one, narrowed), facts ("#"
 # keys -> facts: facts.ray) and aliases ("@" + a variable assigned type(x)
 # -> x's name: _type_aliases; "%" + one assigned x["kind"] -> x's path:
-# _kind_aliases). A flow is the three dicts, to set back (_set_flow), copy
-# (_copy_flow) or join with another branch's (_join_flow).
+# _kind_aliases). A flow is the three dicts, a tuple (narrow, facts,
+# aliases), to set back (_set_flow), copy (_copy_flow) or join with another
+# branch's (_join_flow); what a test tells (cond_narrow) is (narrow,
+# facts). (Tuples, not dicts: each place has a type of its own.)
 
 def _flow(fc):
     """fc's narrow, facts and aliases: the dicts themselves."""
-    return {"narrow": fc["narrow"], "facts": fc["facts"], "aliases": fc["aliases"]}
+    return (fc["narrow"], fc["facts"], fc["aliases"])
 
 def _set_flow(fc, f):
-    fc["narrow"] = f["narrow"]
-    fc["facts"] = f["facts"]
-    fc["aliases"] = f["aliases"]
+    fc["narrow"] = f[0]
+    fc["facts"] = f[1]
+    fc["aliases"] = f[2]
 
 def _copy_flow(fc, f):
     """fc's narrow, facts and aliases: copies of flow f's."""
-    fc["narrow"] = dict(f["narrow"])
-    fc["facts"] = dict(f["facts"])
-    fc["aliases"] = dict(f["aliases"])
+    fc["narrow"] = dict(f[0])
+    fc["facts"] = dict(f[1])
+    fc["aliases"] = dict(f[2])
 
 def _enter(fc, f, told):
     """fc's flow: flow f and what a test told (one side of cond_narrow),
     both holding, as new dicts."""
-    fc["narrow"] = _merge(f["narrow"], told["narrow"])
-    fc["facts"] = _meet_facts(f["facts"], told["facts"])
-    fc["aliases"] = dict(f["aliases"])
+    fc["narrow"] = _merge(f[0], told[0])
+    fc["facts"] = _meet_facts(f[1], told[1])
+    fc["aliases"] = dict(f[2])
 
 def _test_facts(st, fc, e):
     """What test e tells about numbers (facts.ray): (keys -> facts when it
@@ -2096,18 +2098,18 @@ def _join_flow(a, b):
     """What holds after two branches, of flows a and b at their ends: what
     holds at the end of both (a fact joined with the other's)."""
     narrow = {}
-    for n, t in a["narrow"].items():
-        u = b["narrow"].get(n)
+    for n, t in a[0].items():
+        u = b[0].get(n)
         if type(u) != "NoneType" and (not (is_fam(resolve(t)) or is_fam(resolve(u))) or _same_kinds(t, u)):
             narrow[n] = t
     facts = {}
-    for n, f in a["facts"].items():
-        if n in b["facts"]:
-            j = fact_join(f, b["facts"][n])
+    for n, f in a[1].items():
+        if n in b[1]:
+            j = fact_join(f, b[1][n])
             if type(j) != "NoneType":
                 facts[n] = j
-    aliases = {n: v for n, v in a["aliases"].items() if n in b["aliases"] and b["aliases"][n] == v}
-    return {"narrow": narrow, "facts": facts, "aliases": aliases}
+    aliases = {n: v for n, v in a[2].items() if n in b[2] and b[2][n] == v}
+    return (narrow, facts, aliases)
 
 def _same_kinds(a, b):
     """Are a and b nodes of the same kinds (as a variable narrowed to each
@@ -4544,7 +4546,7 @@ def _infer_lambda(st, fc, e):
     inner = new_scope(fc["scope"], fc["scope"]["level"], fc["mod"])
     lfc = dict(fc)
     lfc["scope"] = inner
-    _set_flow(lfc, {"narrow": {}, "facts": {}, "aliases": {}})
+    _set_flow(lfc, ({}, {}, {}))
     # what makes a call of the lambda fail (and give None): its own
     # (_fails), not the enclosing def's
     lam = binding("anon", e["pos"])
