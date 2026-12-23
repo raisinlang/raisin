@@ -1,0 +1,6 @@
+# Type annotations for mutation.ray, for the type checker checking itself.
+
+type Pos = tuple[int, int]
+type Error = tuple[str, Pos, str, list[dict[file: str, pos: Pos, msg: str]]]    # (file, pos, message, notes)
+
+def _error(name: str, what: str, w) -> Error

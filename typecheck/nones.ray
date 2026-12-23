@@ -49,6 +49,9 @@ def bound_names(stmts, out):
             out[n["id"]] = True
 
 def param_names(node):
+    """The names of the parameters of a def or lambda node."""
+    if node["kind"] not in ("def", "lambda"):
+        fail("typecheck: the parameters of a " + node["kind"])
     return [p["name"] for p in node["params"] if type(p["name"]) != "NoneType"]
 
 # ---------------------------------------------------------------- unbound reads
@@ -251,6 +254,8 @@ def unbound_def(node, outer, key):
     nested in it: what it may find unassigned}.) outer: the names of the
     scopes around it that may be unassigned (unbound_module, or what the
     enclosing def noted)."""
+    if node["kind"] != "def":
+        fail("typecheck: not a def: a " + node["kind"])
     names = {}
     bound_names(node["body"], names)
     params = param_names(node)
@@ -262,6 +267,8 @@ def unbound_def(node, outer, key):
 
 def unbound_lambda(node, outer, key):
     """As unbound_def, for a lambda node."""
+    if node["kind"] != "lambda":
+        fail("typecheck: not a lambda: a " + node["kind"])
     params = param_names(node)
     cx = {"locals": {p: True for p in params}, "outer": outer, "bad": [], "nested": {}, "key": key}
     _ua_expr(node["body"], {p: True for p in params}, cx, {})
@@ -385,9 +392,10 @@ def _list_lengths(stmts, name, out):
         k = s["kind"]
         if k == "assign" and s["op"] == "=" and s["lhs"]["kind"] == "name" and s["lhs"]["id"] == name:
             out.append(len(s["rhs"]["elems"]) if s["rhs"]["kind"] == "list" else None)
-        for key in ["body", "else_"]:
-            if k != "def" and key in s:
-                _list_lengths(s[key], name, out)
+        if k == "if" or k == "for" or k == "while":
+            _list_lengths(s["body"], name, out)
+        if k == "if":
+            _list_lengths(s["else_"], name, out)
 
 def _shrinkable(x, name):
     """Can AST x remove elements of the list name holds: call .pop,
@@ -444,6 +452,8 @@ def _list(x):
 def safe_setitems(node):
     """{position of an item assignment target in def node's body: True}:
     the ones that can't fail. An item assignment not listed may."""
+    if node["kind"] != "def":
+        fail("typecheck: not a def: a " + node["kind"])
     fresh = {}
     _fresh_locals(node["body"], param_names(node), fresh)
     found = []
