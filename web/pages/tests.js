@@ -222,7 +222,7 @@ function output(r, want, wantErr, beside) {
 }
 
 function extensions({ env, src, source, text, beside, detail }) {
-  const flags = optionsOf(source, [...DIALECT, "starlarkcompat"]);
+  const flags = [...optionsOf(source, [...DIALECT, "starlarkcompat"]), ...[...source.matchAll(/^# option:(descriptor_set=.*)/gm)].map((m) => `--${m[1]}`)];
   const want = wantedError(source);
   const { bytes, error } = compile(env, src, flags);
   if (want !== null) return { ...(wrongError(want, error) ?? pass("the error expected")), cases: compileErrorCases(src, want, error) };
