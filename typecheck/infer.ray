@@ -2009,6 +2009,8 @@ def _type_test(st, fc, e):
     if type(names) == "NoneType" or (op in ("==", "!=") and y["kind"] != "string"):
         return None
     name, t = _narrowable(st, fc, subject)
+    if (type(name) == "NoneType" or type(t) == "NoneType") and names == ["NoneType"]:
+        name, t = _entry_none_tested(st, fc, subject, e["pos"])
     if type(name) == "NoneType" or type(t) == "NoneType":
         name, t = _any_named(st, fc, subject, "NoneType" in names)
     if (type(name) == "NoneType" or type(t) == "NoneType") and "NoneType" not in names and type(entry_path(subject)) != "NoneType" and is_con(resolve(infer_expr(st, fc, subject)), "Any"):
@@ -2024,6 +2026,53 @@ def _type_test(st, fc, e):
     else:
         holds, fails = {name: _of_type_name(t, names)}, {}
     return (holds, fails) if op in ("==", "in") else (fails, holds)
+
+def _entry_none_tested(st, fc, e, pos):
+    """If e is a variable of the def's own, assigned once, an entry of
+    something (v = x["k"]), whose type isn't known yet, tested against None
+    only (type(v) == "NoneType"): the entry may be None, as v is None says
+    (_infer_binop), so its type is T | None, and (name, T); else (None,
+    None). (Only such a variable: another's type, a call's result say, may
+    be shared with what isn't tested.)"""
+    d = _def_of(fc)
+    if e["kind"] != "name" or e["id"] in fc["narrow"] or type(d) == "NoneType" or d["kind"] != "fn":
+        return None, None
+    rhs = []
+    _assigned_values(d["node"]["body"], e["id"], rhs)
+    if len(rhs) != 1 or type(rhs[0]) == "NoneType" or rhs[0]["kind"] != "index":
+        return None, None  # (assigned once: a variable assigned again holds what isn't that entry)
+    b = _find(fc["scope"], e["id"])
+    if type(b) == "NoneType" or b["kind"] != "var" or b["param"]:
+        return None, None
+    r = resolve(b["type"])
+    if r["kind"] != "tvar" or r["rigid"] or type(r["lit"]) != "NoneType" or r["num"] or r["level"] < fc["scope"]["level"] or r["preds"]:
+        return None, None
+    inner = new_var(st, "type", r["level"])
+    unify(st, r, mk_opt(inner), _ctx(fc, pos, "a test for None"))
+    return e["id"], inner
+
+def _assigned_values(stmts, name, out):
+    """out gets, for each statement among stmts (and in their blocks, not
+    nested defs') that binds name, the value assigned to it, or None if it
+    isn't a plain `name = value`."""
+    for s in stmts:
+        k = s["kind"]
+        if k == "assign":
+            names = []
+            _targets(s["lhs"], names)
+            if len([n for n in names if n["id"] == name]) > 0:
+                out.append(s["rhs"] if s["op"] == "=" and s["lhs"]["kind"] == "name" else None)
+        elif k == "for":
+            names = []
+            _targets(s["target"], names)
+            if len([n for n in names if n["id"] == name]) > 0:
+                out.append(None)
+            _assigned_values(s["body"], name, out)
+        elif k == "if":
+            _assigned_values(s["body"], name, out)
+            _assigned_values(s["else_"], name, out)
+        elif k == "while":
+            _assigned_values(s["body"], name, out)
 
 def _known_named(fc, e):
     """If e is a variable whose type is known (not None, not Any): (name,
