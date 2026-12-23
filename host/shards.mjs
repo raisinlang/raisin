@@ -13,7 +13,7 @@
 // order of the lines (a line's output is its copy's), and startup's is
 // copy 0's (each copy prints the same).
 //
-// The router (here) also gives each root member without a key its key, one
+// The router (router.mjs) also gives each root member without a key its key, one
 // more than any it has seen for that root (so a key isn't given twice,
 // even if the member it was given to wasn't made: the update failed, or
 // it was deleted), and refuses (with a message) what it can't route: a
@@ -46,29 +46,50 @@
 // the segments it holds are removed. A restart
 // restores each copy's state ("\0restore"), and the router's, then
 // replays the segments after it and FILE. It needs the same --shards=N.
-import {
-  closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, readdirSync, renameSync, unlinkSync, writeSync,
-} from "node:fs";
+//
+// --releases: as run.mjs's (its "Releases"; recording.mjs). The release is
+// recorded once every copy is done with the journal's lines, and standard
+// input is read only then. Copy 0, which writes the files, notes what they
+// held (Replacing), and what the top level read. How the program is
+// partitioned is part of the record (router.mjs's shardsOf()).
+import { closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { createReadStream } from "node:fs";
-import { basename, dirname } from "node:path";
 import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData } from "node:worker_threads";
+import { replaceFile, syncDir } from "./files.mjs";
+import { readSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
+import { Recording, Replacing, capturing } from "./recording.mjs";
+import { recordedInputs, sentLog } from "./release.mjs";
+import { Router } from "./router.mjs";
+import { listed } from "./values.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
 // ------------------------------------------------------------ the copies
 
 function shardWorker() {
-  const { k, bytes, progArgs, exportName, rawArgs, signal, port } = workerData;
+  const { k, bytes, progArgs, exportName, rawArgs, signal, port, resume, restoring, recording } = workerData;
   const sig = new Int32Array(signal);
   let seen = 0;
   let line = -1; // the line being applied (-1: startup)
   let got = 0; // the messages read (each done when the next is asked for)
+  const inputs = recording && !resume ? capturing() : null;
+  const replacing = recording ? new Replacing() : null;
+  let begun = false; // has it asked for its first line?
   const readLine = (before) => {
     if (before !== 0) return null;
+    if (!begun && inputs) {
+      inputs.done();
+      port.postMessage({ t: "inputs", reads: inputs.reads, clock: inputs.clock });
+    }
+    begun = true;
     port.postMessage({ t: "next", line, got });
     for (;;) {
       const m = receiveMessageOnPort(port);
       if (m) {
         if (m.message.eof) return null;
+        if (m.message.release) {
+          replacing.begin(m.message.release);
+          continue;
+        }
         line = m.message.n;
         got++;
         return Buffer.from(m.message.text);
@@ -90,6 +111,12 @@ function shardWorker() {
       // (every copy runs the startup; copy 0 writes its files, so that a slow
       // shard's don't replace what an update wrote since)
       ...(k > 0 && { writeFile: () => {} }),
+      ...(resume ? recordedInputs(resume) : inputs?.opts),
+      beforeWrite: (paths, update) => {
+        // (startup's, which a state of the program's own supersedes: run.mjs)
+        if (update && restoring && !begun) return false;
+        replacing?.before(paths);
+      },
     });
   } catch (e) {
     port.postMessage({ t: "out", fd: 2, data: Buffer.from(`${e.stack || e}\n`), line });
@@ -100,254 +127,38 @@ function shardWorker() {
 
 if (!isMainThread && workerData?.role === "shard") shardWorker();
 
-// --------------------------------------------------------- input lines
-
-const IDSTART = /[A-Za-z_]/;
-const IDCHAR = /[A-Za-z0-9_]/;
-
-// The tokens of a line of standard input (as compiler/ext/reactive.ray's
-// _r_tokens): {k: "num" | "str" | "name" | "op", v, text, at, end}; null
-// if there is one it doesn't know (the program then says what is wrong).
-function tokens(s) {
-  const out = [];
-  let i = 0;
-  while (i < s.length) {
-    const c = s[i];
-    if (c === " " || c === "\t") { i++; continue; }
-    if (c === "#") break;
-    const at = i;
-    if (/[0-9]/.test(c) || (c === "." && /[0-9]/.test(s[i + 1] ?? ""))) {
-      while (i < s.length && (IDCHAR.test(s[i]) || s[i] === "." || ((s[i] === "+" || s[i] === "-") && /[eE]/.test(s[i - 1]) && !/^0[xX]/.test(s.slice(at, i))))) i++;
-      out.push({ k: "num", text: s.slice(at, i), at, end: i });
-      continue;
-    }
-    let raw = false;
-    let q = c;
-    if ((c === "r" || c === "b") && (s[i + 1] === '"' || s[i + 1] === "'")) { if (c === "b") return null; raw = true; q = s[++i]; }
-    if (q === '"' || q === "'") {
-      const triple = s.slice(i, i + 3) === q.repeat(3);
-      const close = triple ? q.repeat(3) : q;
-      let j = i + close.length;
-      let v = "";
-      for (;;) {
-        if (j >= s.length) return null;
-        if (s.startsWith(close, j)) { j += close.length; break; }
-        if (s[j] === "\\") {
-          const d = s[j + 1];
-          if (raw) { v += s.slice(j, j + 2); j += 2; continue; }
-          const simple = { n: "\n", t: "\t", r: "\r", "\\": "\\", "'": "'", '"': '"', a: "\x07", b: "\b", f: "\f", v: "\v", "0": "\0" };
-          if (d in simple && !(d === "0" && /[0-7]/.test(s[j + 2] ?? ""))) { v += simple[d]; j += 2; continue; }
-          return null; // (\x, \u, octal...: the program decodes those; the router doesn't route by them)
-        }
-        v += s[j++];
-      }
-      out.push({ k: "str", v, text: s.slice(at, j), at, end: j });
-      i = j;
-      continue;
-    }
-    if (IDSTART.test(c)) {
-      while (i < s.length && IDCHAR.test(s[i])) i++;
-      out.push({ k: "name", v: s.slice(at, i), text: s.slice(at, i), at, end: i });
-      continue;
-    }
-    if (s.startsWith("??", i) || s.startsWith("//", i) || s.startsWith("==", i)) return null;
-    if ("+-[](),:;=".includes(c)) { out.push({ k: "op", v: c, text: c, at, end: i + 1 }); i++; continue; }
-    return null;
-  }
-  return out;
-}
-
-// The canonical text of a key (a value as a line writes it: tokens from
-// at), as the program compares keys (1 == 1.0), and where it ends:
-// [text, next] or null.
-function keyText(toks, at) {
-  const t = toks[at];
-  if (!t) return null;
-  let sign = "";
-  let k = at;
-  if (t.k === "op" && (t.v === "-" || t.v === "+")) { sign = t.v; k++; }
-  const u = toks[k];
-  if (!u) return null;
-  if (u.k === "num") {
-    const text = u.text.replace(/_/g, "");
-    let n;
-    if (/^0[xob]/i.test(text) || /^[0-9]+$/.test(text)) {
-      try { n = BigInt(text); } catch { return null; }
-      return [`n:${sign === "-" ? -n : n}`, k + 1];
-    }
-    const f = Number(text);
-    if (Number.isNaN(f)) return null;
-    const g = sign === "-" ? -f : f;
-    return [Number.isInteger(g) && Math.abs(g) < 2 ** 53 ? `n:${BigInt(g)}` : `f:${g}`, k + 1];
-  }
-  if (sign) return null;
-  if (u.k === "str") return [`s:${u.v}`, k + 1];
-  if (u.k === "name" && (u.v === "True" || u.v === "False")) return [`b:${u.v}`, k + 1];
-  return null;
-}
-
-// Skip a value (tokens from at): the index after it, or -1.
-function skipValue(toks, at) {
-  let depth = 0;
-  for (let i = at; i < toks.length; i++) {
-    const t = toks[i];
-    if (t.k === "op" && (t.v === "(" || t.v === "[")) depth++;
-    else if (t.k === "op" && (t.v === ")" || t.v === "]")) { if (--depth < 0) return -1; if (depth === 0) return i + 1; }
-    else if (depth === 0 && t.k === "op" && (t.v === ";" || t.v === ",")) return i === at ? -1 : i;
-    else if (depth === 0 && !(t.k === "op" && (t.v === "-" || t.v === "+")) && !(t.k === "name" && t.v === "struct" && toks[i + 1]?.v === "(")) return i + 1;
-  }
-  return depth === 0 ? toks.length : -1;
-}
-
-// The assignments of a line: [{name, value: {struct: {field: token index},
-// close: the offset of its ")", empty: no fields} or null}], or null if
-// it isn't one the router understands.
-function assignments(s) {
-  const toks = tokens(s);
-  if (toks === null) return null;
-  const out = [];
-  let i = 0;
-  while (i < toks.length) {
-    const n = toks[i];
-    if (n.k !== "name" || toks[i + 1]?.v !== ":") return null;
-    const a = { name: n.v, value: null, start: n.at, stop: 0, valueAt: toks[i + 2]?.at ?? n.at };
-    let j = i + 2;
-    if (toks[j]?.k === "name" && toks[j].v === "struct" && toks[j + 1]?.v === "(") {
-      const fields = {};
-      let k = j + 2;
-      while (toks[k] && toks[k].v !== ")") {
-        if (toks[k].k !== "name" || toks[k + 1]?.v !== "=") return null;
-        fields[toks[k].v] = k + 2;
-        k = skipValue(toks, k + 2);
-        if (k < 0 || !toks[k]) return null;
-        if (toks[k].v === ",") k++;
-        else if (toks[k].v !== ")") return null;
-      }
-      if (!toks[k]) return null;
-      a.value = { fields, close: toks[k].at, empty: Object.keys(fields).length === 0, toks };
-      j = k + 1;
-    } else {
-      j = skipValue(toks, j);
-      if (j < 0) return null;
-    }
-    a.stop = toks[j - 1].end;
-    out.push(a);
-    if (j < toks.length && toks[j].v !== ";") return null;
-    i = j + 1;
-  }
-  return out;
-}
-
 // the line numbers of a copy's messages "\0trydump" and "\0restore"
 const DUMP = -3;
 const RESTORE = -4;
 
-// FNV-1a: which of n shards a key's text goes to (1..n)
-function shardOf(text, n) {
-  let h = 0x811c9dc5;
-  for (const b of Buffer.from(text)) h = Math.imul(h ^ b, 0x01000193) >>> 0;
-  return 1 + (h % n);
-}
-
-// ---------------------------- partition relations, merged (--changes)
-
-// The elements of a list's repr, as texts; null if text isn't one.
-function listItems(text) {
-  if (!text.startsWith("[") || !text.endsWith("]")) return null;
-  const out = [];
-  let depth = 0;
-  let q = null;
-  let start = 1;
-  for (let i = 1; i < text.length - 1; i++) {
-    const c = text[i];
-    if (q) {
-      if (c === "\\") i++;
-      else if (c === q) q = null;
-      continue;
-    }
-    if (c === '"' || c === "'") q = c;
-    else if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth--;
-    else if (c === "," && depth === 0) {
-      out.push(text.slice(start, i).trim());
-      start = i + 1;
-    }
-  }
-  const last = text.slice(start, text.length - 1).trim();
-  if (last !== "") out.push(last);
-  return depth === 0 && !q ? out : null;
-}
-
 // --------------------------------------------------------------- journal
 
-const SNAPSHOT_HEADER = "raisin shards snapshot 1 "; // + through, shards
-
-function syncDir(path) {
-  let dir = -1;
-  try {
-    dir = openSync(dirname(path), "r");
-    fsyncSync(dir);
-  } catch (e) {
-    if (!["EISDIR", "EPERM", "EACCES", "EINVAL", "EBADF"].includes(e.code)) throw e;
-  } finally {
-    if (dir >= 0) closeSync(dir);
-  }
-}
-
-function validLines(data) {
-  const lines = [];
-  const end = data.lastIndexOf(10) + 1;
-  for (let at = 0; at < end; ) {
-    const nl = data.indexOf(10, at);
-    lines.push(Buffer.from(data.subarray(at, nl)));
-    at = nl + 1;
-  }
-  return lines;
-}
-
-// The journal at path, opened: {snapshot: {through, router, states} or
-// null, lines: those to replay after it, append(line), rotate(): the
-// segment the journal so far became (null if it has no line since the
-// last), write(through, router, states), close()}.
-function journalOpen(path, shards) {
-  const base = basename(path) + ".";
-  const segments = () => readdirSync(dirname(path))
-    .filter((f) => f.startsWith(base) && /^[1-9][0-9]*$/.test(f.slice(base.length)))
-    .map((f) => Number(f.slice(base.length)))
-    .sort((a, b) => a - b);
+// The journal at path, opened (recording: its releases, or null):
+// {snapshot: {router, states} or null, lines: those to replay after it,
+// segment and size: the segment before FILE, and FILE's bytes,
+// append(line), rotate(): the segment the journal so far became (null if it
+// has no line since the last), write(through, router, states), close()}.
+function journalOpen(path, shards, recording) {
+  const held = readSnapshot(path, shards);
   let snapshot = null;
-  let data = null;
-  try {
-    data = readFileSync(`${path}.snapshot`);
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
+  if (held) {
+    const lines = held.text.toString().split("\n");
+    if (lines.length !== shards + 2) throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
+    snapshot = { router: JSON.parse(lines[0]), states: lines.slice(1) };
   }
-  if (data !== null) {
-    const lines = validLines(data).map((l) => l.toString());
-    const head = (lines[0] ?? "").split(" ");
-    if (!lines[0]?.startsWith(SNAPSHOT_HEADER)) {
-      throw new Error(lines[0]?.startsWith("raisin snapshot ")
-        ? `journal ${path}: its snapshot was taken by a run as one (without --shards): run it so`
-        : `journal ${path}: ${path}.snapshot is not a snapshot`);
-    }
-    const through = Number(head[4]);
-    const n = Number(head[5]);
-    if (n !== shards) throw new Error(`journal ${path}: its snapshot was taken with --shards=${n}: run it so`);
-    if (!Number.isInteger(through) || lines.length !== n + 3 || data[data.length - 1] !== 10) {
-      throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
-    }
-    snapshot = { through, router: JSON.parse(lines[1]), states: lines.slice(2) };
-  }
-  let seq = snapshot?.through ?? 0;
+  let seq = held?.through ?? 0;
+  recording?.open(seq);
+  // (with releases, the segments since the current one began stay)
+  const dropped = (through) => (k) => k <= Math.min(through, recording?.release?.through ?? through);
   const replay = [];
   let leftover = false; // segments no snapshot holds yet (a crash's)
-  for (const k of segments()) {
-    if (k <= seq && snapshot) {
-      unlinkSync(`${path}.${k}`); // (held by the snapshot: a crash came before its removal)
+  for (const k of segments(path)) {
+    if (k <= (held?.through ?? 0)) {
+      if (dropped(held.through)(k)) unlinkSync(`${path}.${k}`); // (held by the snapshot: a crash came before its removal)
       continue;
     }
     replay.push(...validLines(readFileSync(`${path}.${k}`)));
-    seq = Math.max(seq, k);
+    seq = k;
     leftover = true;
   }
   let fd;
@@ -373,6 +184,8 @@ function journalOpen(path, shards) {
   return {
     snapshot,
     lines: replay,
+    get segment() { return seq; },
+    get size() { return size; },
     append(line) {
       if (line.includes(10)) throw new Error(`journal ${path}: a line can't contain "\\n"`);
       const rec = Buffer.concat([line, Buffer.from("\n")]);
@@ -397,18 +210,8 @@ function journalOpen(path, shards) {
       return seq;
     },
     write(through, router, states) {
-      const tmp = `${path}.snapshot.tmp`;
-      const out = openSync(tmp, "w");
-      try {
-        const rec = Buffer.from(`${SNAPSHOT_HEADER}${through} ${shards}\n${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`);
-        for (let off = 0; off < rec.length; ) off += writeSync(out, rec, off, rec.length - off, off);
-        fsyncSync(out);
-      } finally {
-        closeSync(out);
-      }
-      renameSync(tmp, `${path}.snapshot`);
-      syncDir(path);
-      for (const k of segments()) if (k <= through) unlinkSync(`${path}.${k}`);
+      replaceFile(`${path}.snapshot`, Buffer.from(`${snapshotHeader(through, shards)}${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`));
+      for (const k of segments(path).filter(dropped(through))) unlinkSync(`${path}.${k}`);
       syncDir(path);
     },
     close() { closeSync(fd); },
@@ -417,34 +220,15 @@ function journalOpen(path, shards) {
 
 // ---------------------------------------------------------------- router
 
-// text with assignment a (and a ";" beside it) blanked out: what is left
-// keeps its columns
-function blank(text, a) {
-  let from = a.start;
-  let to = a.stop;
-  const after = /^\s*;/.exec(text.slice(to));
-  if (after) to += after[0].length;
-  else {
-    const before = /;\s*$/.exec(text.slice(0, from));
-    if (before) from -= before[0].length;
-  }
-  return text.slice(0, from) + " ".repeat(to - from) + text.slice(to);
-}
-
 /**
- * Run the program (its module's bytes) partitioned as plan says (host/
- * partition.mjs's partitionPlan), in shards + 1 copies. Resolves to the
- * exit status (copy 0's, or 3 if a copy failed inside).
+ * Run the program (its module's bytes) partitioned as `sharded` says
+ * (router.mjs's shardsOf()). releases, resume and endState: recording.mjs's
+ * (releases null: they aren't recorded). Resolves to the exit status (copy
+ * 0's, or 3 if a copy failed inside).
  */
-export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs, journal, feed, write }) {
-  const roots = {}; // root -> the field its lines are routed by
-  const merged = {}; // relation (or its errors) of a partition: each copy has some of its members
-  for (const p of plan.partitions) {
-    Object.assign(roots, p.roots);
-    for (const r of p.relations) merged[r] = merged[r + "_error"] = true;
-  }
-  const next = {}; // root -> the last key given
-  const placed = {}; // root (routed by another field) -> key -> shard
+export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write, releases, resume, endState }) {
+  const { n: shards, plan } = sharded;
+  const router = new Router(sharded);
   const copies = [];
   return new Promise((resolve) => {
     let status = null;
@@ -479,6 +263,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     // whether copy c is done with its idx-th message
     const doneWith = (c, idx) => copies[c].got >= idx || copies[c].exited;
     const pump = () => {
+      if (status !== null) return;
       if (!startupDone) {
         if (copies.some((c) => !doneWith(c.k, startIdx[c.k] ?? 0))) return;
         startupDone = true;
@@ -488,11 +273,11 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         // partition has each copy's members)
         for (const l of restoreOut[0] ?? []) {
           const m = /^%([A-Za-z_][A-Za-z0-9_]*) = (\[.*\])$/s.exec(l);
-          if (m && merged[m[1]]) {
+          if (m && router.isMerged(m[1])) {
             const items = [];
             for (const lines of restoreOut) {
               const mine = (lines ?? []).find((x) => x.startsWith(`%${m[1]} = `));
-              if (mine) items.push(...(listItems(mine.slice(m[1].length + 4)) ?? []));
+              if (mine) items.push(...listed(mine.slice(m[1].length + 4)));
             }
             write(1, Buffer.from(`%${m[1]} = [${items.join(", ")}]\n`));
           } else {
@@ -524,13 +309,13 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
             const rank = (o) => defined.get(/^%([A-Za-z_][A-Za-z0-9_]*)/.exec(o.data.data.toString())[1]) ?? Infinity;
             const a = feedOf(line0);
             const b = feedOf(own);
-            const merged = [];
-            while (a.length && b.length) merged.push(rank(a[0]) <= rank(b[0]) ? a.shift() : b.shift());
+            const both = [];
+            while (a.length && b.length) both.push(rank(a[0]) <= rank(b[0]) ? a.shift() : b.shift());
             order = [
               ...e.outs.filter((o) => o.copy === 0 && o.seq < e.line0),
               ...line0.filter((o) => !o.data.feed),
               ...own.filter((o) => !o.data.feed),
-              ...merged, ...a, ...b,
+              ...both, ...a, ...b,
               ...e.outs.filter((o) => o.copy === 0 && o.seq > e.line0),
             ];
           }
@@ -545,6 +330,13 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         e.outs = null;
         emitted++;
       }
+      if (!live && startupDone && emitted === entries.length) {
+        if (copies.some((c) => c.exited)) {
+          failed = true; // (a line of the journal ended it)
+          return finish();
+        }
+        goLive();
+      }
       if (ended && emitted === entries.length && !closed) {
         closed = true;
         for (const c of copies) send(c, null);
@@ -556,7 +348,9 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       if (status !== null) return;
       status = failed ? 3 : (copies[0].status ?? 0);
       for (const c of copies) if (!c.exited) c.worker.terminate();
+      sent?.close();
       journalFile?.close();
+      recording?.close();
       resolve(status);
     };
     // send a message to a copy: its number (1, 2, ...), which the copy is
@@ -573,7 +367,6 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
     // snapshots asked for, oldest first: each is written once every copy
     // has printed its state, and every line before it is done with
     const snaps = [];
-    let restored = null; // the router's state from the journal's snapshot
     const saveSnapshots = () => {
       while (snaps.length > 0 && snaps[0].got === copies.length && snaps[0].reached) {
         const snap = snaps.shift();
@@ -588,7 +381,6 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         }
       }
     };
-    const reports = plan.transaction || plan.time; // (shards say what their events did)
     const feed0 = () => {
       while (queue0.length > 0) {
         const q = queue0[0];
@@ -599,25 +391,11 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
           const e = q.wait;
           if (!doneWith(e.owner, e.need[e.owner])) return;
           const c0 = copies[0];
-          let line = "";
-          if (e.time && e.applied !== undefined) {
-            send(c0, { n: e.n, text: "\0alarms " + e.time.value });
-            if (e.applied) {
-              if (plan.transaction) send(c0, { n: e.n, text: "\0quiet" });
-              line = e.time.text;
-            }
-          }
+          const { before, line, after } = router.forGlobal(e.time, e.applied, e.txns);
+          for (const text of before) send(c0, { n: e.n, text });
           e.need[0] = send(c0, { n: e.n, text: line });
           e.line0 = e.need[0]; // (what copy 0 prints before: the alarms'; after: the transactions')
-          e.txns.forEach((t, i) => {
-            // (a line whose last value is the time: that is its event, as
-            // one program has it, with the errors of the shard's event)
-            if (i === 0 && e.time?.last) {
-              const m = /^struct\(errors = (\[.*?\]), event = /.exec(t);
-              if (m) t = `struct(errors = ${m[1]}, event = ${e.time.value}, event_name = "time")`;
-            }
-            e.need[0] = send(c0, { n: e.n, text: "\0transaction " + t });
-          });
+          for (const text of after) e.need[0] = send(c0, { n: e.n, text });
           e.wait = false;
         } else {
           const idx = send(copies[0], q.msg);
@@ -626,18 +404,31 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         queue0.shift();
       }
     };
+    let journalFile = null;
+    const recording = journal && releases && new Recording(journal, { bytes, progArgs, shards: sharded, stderr: (text) => write(2, Buffer.from(text)), releases, resume, endState });
+    let sent = null; // sentLog, once something is sent
+    if (journal) {
+      try {
+        journalFile = journalOpen(journal, shards, recording);
+      } catch (e) {
+        write(2, Buffer.from(`run.mjs: ${e.message}\n`));
+        resolve(3);
+        return;
+      }
+    }
+    const restoring = !!journalFile?.snapshot && !!recording?.continues();
     for (let k = 0; k <= shards; k++) {
       const { port1, port2 } = new MessageChannel();
       const signal = new SharedArrayBuffer(4);
       const worker = new Worker(new URL(import.meta.url), {
-        workerData: { role: "shard", k, bytes, progArgs, exportName, rawArgs, signal, port: port2 },
+        workerData: { role: "shard", k, bytes, progArgs, exportName, rawArgs, signal, port: port2, resume, restoring, recording: !!recording && k === 0 },
         transferList: [port2],
         resourceLimits: { stackSizeMb: 256 },
       });
       const c = { k, worker, port: port1, sig: new Int32Array(signal), got: -1, sent: 0, exited: false, status: null, hrecv: "", snaps: [] };
       copies.push(c);
       // a shard says its events' transactions, instead of giving them
-      if (k > 0 && reports) send(c, { n: -1, text: "\0report" });
+      if (k > 0 && router.reports) send(c, { n: -1, text: "\0report" });
       // (each says what its lines change; copy 0, every value first)
       if (feed) send(c, { n: -1, text: "\0changes" });
       startIdx[k] = c.sent;
@@ -662,7 +453,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
             else if (l.startsWith("write_failed ")) {
               // (files not written, for the program to know: see run.mjs.
               // The line comes after those already sent.)
-              if (m.line >= liveFrom) route(Buffer.from(l.replace(" ", " : ")), false);
+              if (m.line >= liveFrom) take(Buffer.from(l.replace(" ", " : ")));
             } else if (l.startsWith("applied ")) { if (e) e.applied = l.endsWith("1"); }
             else if (l.startsWith("snapshot ")) {
               const snap = c.snaps.shift();
@@ -683,6 +474,8 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
               } else if (e && (e.owner === k || k === 0)) e.outs.push({ copy: k, seq: m.seq, data: chunk });
             }
           }
+        } else if (m.t === "inputs") {
+          Object.assign(releases, { reads: m.reads, clock: m.clock });
         } else if (m.t === "next") {
           c.got = m.got;
         } else if (m.t === "exit") {
@@ -721,11 +514,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         if (seq === null) return;
         const snap = {
           seq,
-          router: {
-            n,
-            next: Object.fromEntries(Object.entries(next).map(([r, v]) => [r, String(v)])),
-            placed: Object.fromEntries(Object.entries(placed).map(([r, m]) => [r, [...m]])),
-          },
+          router: router.state(n),
           states: [],
           got: 0,
           failed: false,
@@ -740,6 +529,12 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         pump();
         return;
       }
+      if (recording && text.startsWith(".sent ")) {
+        // (about to be sent to other systems: run.mjs, "Releases")
+        sent ??= sentLog(recording.release);
+        sent.add(journalFile.segment, journalFile.size, text.slice(".sent ".length));
+        return;
+      }
       if (line[0] === 0) {
         write(2, Buffer.from("run.mjs: a line of standard input starting with a NUL byte: ignored\n"));
         return;
@@ -749,72 +544,7 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
         pump();
         return;
       }
-      let owner = 0;
-      let out = text;
-      let timeAt = null; // the time it gives with a shard's event (plan.time)
-      let refused = null;
-      const as = assignments(text);
-      if (as === null) {
-        // (not a line the router understands: the program says what is
-        // wrong with it, unless it may be a root's member)
-        // (any of its parts: `time : 1; x : ...` too)
-        for (const m of text.matchAll(/(?:^|;)\s*([A-Za-z_][A-Za-z0-9_]*)\s*:/g)) {
-          if (roots[m[1]] !== undefined) refused = "can't read it: a root's line is read by the router, and this one has a syntax error, or what the router doesn't read (an escape such as \\x or \\u, bytes)";
-        }
-      } else {
-        const owners = new Set();
-        for (let ai = as.length - 1; ai >= 0; ai--) {
-          // (from the last: a key added doesn't move what is before it)
-          const a = as[ai];
-          const field = roots[a.name];
-          if (field === undefined) {
-            if (plan.time && a.name === "time" && timeAt === null) timeAt = a;
-            else owners.add(0);
-            continue;
-          }
-          if (a.value === null) { refused = `${a.name}'s member isn't a struct(...)`; break; }
-          const { fields, toks } = a.value;
-          let key;
-          if (fields[field] === undefined) {
-            if (field !== "id") { refused = `${a.name}'s member has no ${field}, the field it is routed by`; break; }
-            if (plan.once[a.name]) { owners.add(1); continue; } // (`once fill.id`: it needs a key of its own; the program refuses it, in any shard)
-            const id = (next[a.name] ?? 0n) + 1n;
-            next[a.name] = id;
-            key = `n:${id}`;
-            // (the key, before the struct's ")": nothing before it moves)
-            const add = (a.value.empty ? "" : ", ") + `id = ${id}`;
-            out = out.slice(0, a.value.close) + add + out.slice(a.value.close);
-            if (timeAt !== null && timeAt.start > a.value.close) {
-              timeAt = { start: timeAt.start + add.length, stop: timeAt.stop + add.length, valueAt: timeAt.valueAt + add.length };
-            }
-          } else {
-            const kt = keyText(toks, fields[field]);
-            if (kt === null) { refused = `${a.name}'s ${field} isn't a plain key (a number, a string, a bool)`; break; }
-            key = kt[0];
-          }
-          if (fields.id !== undefined) {
-            const it = keyText(toks, fields.id);
-            if (it && it[0].startsWith("n:")) {
-              const v = BigInt(it[0].slice(2));
-              if (v > (next[a.name] ?? 0n)) next[a.name] = v;
-            }
-          }
-          const s = shardOf(key, shards);
-          if (field !== "id" && fields.id !== undefined) {
-            const it = keyText(toks, fields.id);
-            const at = (placed[a.name] ??= new Map());
-            if (it) {
-              if (at.has(it[0]) && at.get(it[0]) !== s) { refused = `${a.name} ${it[0].slice(2)} would move to another shard`; break; }
-              at.set(it[0], s);
-            }
-          }
-          owners.add(s);
-        }
-        if (timeAt !== null && (owners.size === 0 || owners.has(0))) { owners.add(0); timeAt = null; }
-        if (!refused && owners.size > 1) refused = "it gives values to variables that run apart (a line can give one shard's, or the rest of the program's)";
-        if (!refused && owners.size === 1) owner = [...owners][0];
-      }
-      if (refused) { owner = 0; out = text; timeAt = null; }
+      const { owner, out, own, time, refused } = router.route(text);
       const outLine = out === text ? line : Buffer.from(out);
       if (journalFile && !journaled) journalFile.append(outLine);
       const entry = { n, owner, outs: [], need: {}, txns: [], wait: false, refused: refused && `run.mjs: line ${n + 1}: ${refused}: not applied\n` };
@@ -829,19 +559,12 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       } else {
         // (the time to copy 0, the event to its shard: each blanks out the
         // other's part)
-        const own = timeAt === null ? out : blank(out, timeAt);
         for (const c of copies.slice(1)) {
           const idx = send(c, { n, text: c.k === owner ? own : "" });
           if (c.k === owner) entry.need[owner] = idx;
         }
-        if (timeAt !== null) {
-          entry.time = {
-            text: out.slice(0, timeAt.stop).replace(/[^\s]/g, (ch, i) => (i < timeAt.start ? " " : ch)),
-            value: out.slice(timeAt.valueAt, timeAt.stop),
-            last: out.slice(timeAt.stop).trim() === "",
-          };
-        }
-        if (reports) {
+        entry.time = time;
+        if (router.reports) {
           entry.wait = true;
           queue0.push({ wait: entry });
         } else {
@@ -852,50 +575,62 @@ export function runSharded({ bytes, plan, shards, progArgs, exportName, rawArgs,
       feed0();
       pump();
     };
-    let journalFile = null;
-    if (journal) {
-      try {
-        journalFile = journalOpen(journal, shards);
-      } catch (e) {
-        write(2, Buffer.from(`run.mjs: ${e.message}\n`));
-        for (const c of copies) c.worker.terminate();
-        resolve(3);
-        return;
+    // Standard input is taken once the journal is replayed, if a release
+    // is to be recorded there; else at once.
+    let live = false;
+    const waiting = [];
+    const take = (line) => (live ? route(line, false) : waiting.push(line));
+    const goLive = () => {
+      live = true;
+      if (recording) {
+        try {
+          recording.begin(journalFile.segment, journalFile.size);
+        } catch (e) {
+          write(2, Buffer.from(`run.mjs: ${e.message}\n`));
+          failed = true;
+          return finish();
+        }
+        send(copies[0], { release: recording.release });
+        copies[0].sent--; // (it isn't counted: not a line)
       }
-      const snap = journalFile.snapshot;
-      if (snap) {
-        restored = snap.router;
-        n = restored.n;
-        for (const [r, v] of Object.entries(restored.next)) next[r] = BigInt(v);
-        for (const [r, m] of Object.entries(restored.placed)) placed[r] = new Map(m);
-        for (const c of copies.slice(1)) startIdx[c.k] = send(c, { n: RESTORE, text: "\0restore " + snap.states[c.k] });
-        startIdx[0] = send(copies[0], { n: RESTORE, text: "\0restore " + snap.states[0] });
+      for (const line of waiting.splice(0)) route(line, false);
+      read();
+    };
+    if (journalFile) {
+      const { snapshot, lines } = journalFile;
+      if (snapshot) {
+        router.restore(snapshot.router);
+        n = snapshot.router.n;
+        for (const c of [...copies.slice(1), copies[0]]) startIdx[c.k] = send(c, { n: RESTORE, text: "\0restore " + snapshot.states[c.k] });
       }
-      liveFrom = n + Math.max(0, journalFile.lines.length - 1);
-      for (const l of journalFile.lines) route(l, true);
+      liveFrom = n + Math.max(0, lines.length - 1);
+      for (const l of lines) route(l, true);
     }
     // standard input, read as it comes (copies apply lines meanwhile)
     let rest = Buffer.alloc(0);
-    const input = createReadStream(null, { fd: 0, autoClose: false });
-    input.on("data", (chunk) => {
-      rest = Buffer.concat([rest, chunk]);
-      for (let nl = rest.indexOf(10); nl >= 0; nl = rest.indexOf(10)) {
-        let line = rest.subarray(0, nl);
-        if (line[line.length - 1] === 13) line = line.subarray(0, line.length - 1);
-        rest = rest.subarray(nl + 1);
-        route(Buffer.from(line), false);
-      }
-    });
-    const end = () => {
-      if (ended) return;
-      if (rest.length) route(Buffer.from(rest[rest.length - 1] === 13 ? rest.subarray(0, rest.length - 1) : rest), false);
-      ended = true;
-      pump();
+    const read = () => {
+      const input = createReadStream(null, { fd: 0, autoClose: false });
+      input.on("data", (chunk) => {
+        rest = Buffer.concat([rest, chunk]);
+        for (let nl = rest.indexOf(10); nl >= 0; nl = rest.indexOf(10)) {
+          let line = rest.subarray(0, nl);
+          if (line[line.length - 1] === 13) line = line.subarray(0, line.length - 1);
+          rest = rest.subarray(nl + 1);
+          route(Buffer.from(line), false);
+        }
+      });
+      const end = () => {
+        if (ended) return;
+        if (rest.length) route(Buffer.from(rest[rest.length - 1] === 13 ? rest.subarray(0, rest.length - 1) : rest), false);
+        ended = true;
+        pump();
+      };
+      input.on("end", end);
+      input.on("error", (e) => {
+        if (e.code !== "EOF") write(2, Buffer.from(`run.mjs: standard input: ${e.message}\n`));
+        end();
+      });
     };
-    input.on("end", end);
-    input.on("error", (e) => {
-      if (e.code !== "EOF") write(2, Buffer.from(`run.mjs: standard input: ${e.message}\n`));
-      end();
-    });
+    if (!recording) goLive();
   });
 }

@@ -811,7 +811,7 @@ diagnostics.
     builds a new list, so a failed update restores the old one.
     Tests: tests/extensions/reactive_relation*.ray, the end of
     tests/repl/session.in.
-- Matching events to members: a relation's `on` says which members an
+- Matching events to members (ON.md is a guide to it): a relation's `on` says which members an
   update is for, and whether it makes one.
 
       an order on new(order, newordersingle) or matching(order, executionreport):
@@ -1680,8 +1680,9 @@ diagnostics.
   running a changed program on a journal is a new release, and
   FILE.releases keeps what going back to the one before it takes ("Rolling
   back", below).
-  - A release is the program as compiled, its arguments, and the files
-    given with `--release_with=FILE`: bin/raisinserve gives the program's
+  - A release is the program as compiled, its arguments, how it is
+    partitioned (`--shards`, "Partitions"), and the files given with
+    `--release_with=FILE`: bin/raisinserve gives the program's
     source, its templates, the files served as they are (but .txt, .json
     and .pdf files beside the templates, which may be data) and the
     descriptor set. The other files the top level reads are kept too, as
@@ -1712,9 +1713,11 @@ diagnostics.
   - What each file held before the release first wrote it is recorded too.
   - The current release and the one before it are kept. If FILE is replaced
     by another journal, or removed, they are forgotten, with a message.
-  - Not with `--shards`, where it is ignored.
-  Code: "Releases" in host/run.mjs, host/release.mjs, `sending` in
-  serve/serve.ray; tests: tests/releases.sh, tests/grpc_refire.sh.
+  - With `--shards`, standard input is read once every copy has replayed
+    the journal; the state saved is every copy's, and the router's.
+  Code: "Releases" in host/run.mjs, host/recording.mjs, host/release.mjs,
+  `sending` in serve/serve.ray; tests: tests/releases.sh,
+  tests/grpc_refire.sh.
 - Rolling back: `bin/raisinserve --journal=FILE --rollback` (or node
   host/run.mjs, the same) goes back to the release before the current one,
   and keeps the events received since. A server that runs goes on
@@ -1765,11 +1768,18 @@ diagnostics.
   - A field of an event that the old release doesn't read isn't pointed out.
   - A release recorded by a version of raisin before this can't be gone back
     to: its program doesn't have the commands that this takes.
+  - With `--shards`, each release is worked out as it ran: its copies one
+    after another, each from its own state. What was sent goes to the shard
+    that has its key. The old release runs with its own number of shards
+    afterwards (or as one, if it did), whatever `--shards` says; as after a
+    `.snapshot`, a program that follows it on the journal has to be run
+    with that number too.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
-  Code: host/rollback.mjs, `finishRollback` in host/release.mjs,
+  Code: host/rollback.mjs, host/apart.mjs (which runs a release again),
+  `finishRollback` in host/release.mjs,
   host/serve/rollback.go (a server that runs),
   `\0results`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
-  tests: tests/rollback.sh, tests/rollback_grpc.sh.
+  tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -2223,7 +2233,8 @@ relations that
   key: a relation with one id field, `id k: src.g` (or that and `id id:
   src.g`), src in the set, that
   reads no reactive variable but src and itself (`on` and
-  fields), nor `previous(...)`, and whose members src's are matched to by that field, or that
+  fields), nor `previous(...)` but a field of its own member before
+  (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;
 - are read by nothing else: no lone variable, no relation outside the
@@ -2249,8 +2260,9 @@ are the global copy's (below).
 
 `node host/partition.mjs prog.ray` prints the plan: `partition <n>
 <relations>`, `root <relation> <field>` (the field its members are
-routed by: `id`, or the `g` of `id k: root.g`), and `excluded
-<relation> <why>` for each relation left out (`board reads task`),
+routed by: `id`, or the `g` of `id k: root.g`), `key <relation> <field>`
+for each other relation of it (its field that holds the root's key), and
+`excluded <relation> <why>` for each relation left out (`board reads task`),
 `transaction` if the program reads it, `time` if it has a source
 `time`; or `off <why>`. A plan with no partition runs the program as one, with a
 message (`run.mjs: --shards: no relations can be partitioned: run as
@@ -2340,9 +2352,11 @@ ids being the server's.)
 `--shards=2`, 0.9 s with `--shards=4` (on 4 cores, startup included),
 and the same with a variable that reads `transaction`.
 
+Releases are recorded and rolled back as without shards ("Rolling back").
+
 Code: partition/partition.ray (`plan`), host/partition.mjs
-(`partitionPlan`), host/shards.mjs (`runSharded`), host/run.mjs
-(`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
+(`partitionPlan`), host/router.mjs (which copy a line goes to),
+host/shards.mjs (`runSharded`), host/run.mjs (`--shards`). Test: tests/partition.sh (plans in tests/partition/plans/,
 tests/partition/shop.ray with its output, a run as one, and a journal's
 restart; tests/partition/timed.ray, with time, alarms and a reader of
 `transaction`).
@@ -3647,7 +3661,7 @@ reads no other becomes a line of the program's standard input.
         qty: order_request.qty
         price: order_request.price
         lastupdate: order_request.time
-        version: order.version + 1
+        version: (previous(order).version ?? 0) + 1
 
 - Routes; nothing is named by convention but `/user`, `/login`,
   `/logout` (with users), `/admin` and `/api`, below:
@@ -3899,7 +3913,7 @@ reads no other becomes a line of the program's standard input.
     examples/spa/, whose visitors book without an account). Signing
     up is open only if `"user"` is among them, or for the first user. Who may
     do what is the program's to say, with `fail`: in examples/tasks/,
-    only a task's owner may change it (`owner: owner(task.owner ?? "",
+    only a task's owner may change it (`owner: owner(previous(task).owner ?? "",
     task_request.user)`).
   - Owners: a member with a field `owner`, or `user` (who posted it),
     is its owner's alone: to everyone else, it isn't there. A page's

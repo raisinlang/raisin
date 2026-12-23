@@ -1,4 +1,5 @@
 partition 1 order request
+key order id
 root request id
 excluded refused it is made from failed, which can't be partitioned
 transaction

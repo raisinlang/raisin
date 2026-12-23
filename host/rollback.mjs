@@ -7,7 +7,7 @@
 // release.mjs keeps, with nothing printed, written or sent:
 //
 // 1. The current release's program is run again on its events, which gives
-//    what became of each (run(), with "\0results": compiler/ext/reactive.ray,
+//    what became of each (runApart(), with "\0results": compiler/ext/reactive.ray,
 //    "snapshots", says what these commands are), and which of them produced
 //    each value that was sent to another system (FILE.releases/<n>/sent).
 // 2. The old release's program is run from its state on the accepted ones.
@@ -22,14 +22,14 @@
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
-import { hostLines } from "./changes.mjs";
+import { reason, runApart } from "./apart.mjs";
 import { replaceFile } from "./files.mjs";
-import { SNAPSHOT_HEADER, restoreLine, segments, validLines } from "./journal.mjs";
+import { parseSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
 import {
   beginRelease, contentOf, contentsNow, currentRelease, endStatePath, finishRollback, notRunning, nowRunning, readReplaced,
-  readSent, recordedInputs, releaseAt, releaseProgram, runningNow,
+  readSent, releaseAt, releaseProgram, runningNow,
 } from "./release.mjs";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { field, listed, parts } from "./values.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 const MAX_CRASHES = 20;
@@ -37,43 +37,13 @@ const MAX_STEPS = 5; // while the program runs
 const MAX_LISTED = 50; // of a kind, in the report
 const PUT = /^%(\S+) [+=] (.*)$/s; // (what "\0changes" says: name, value)
 
-// The parts of text between its commas that are in no bracket or string
-// (text: what is inside a list, or struct(...), as repr writes it).
-export function parts(text) {
-  const out = [];
-  let depth = 0;
-  let from = 0;
-  for (let i = 0; i < text.length; i++) {
-    const c = text[i];
-    if (c === '"') {
-      for (i++; i < text.length && text[i] !== '"'; i++) if (text[i] === "\\") i++;
-    } else if ("([{".includes(c)) depth++;
-    else if (")]}".includes(c)) depth--;
-    else if (c === "," && depth === 0) {
-      out.push(text.slice(from, i).trim());
-      from = i + 1;
-    }
-  }
-  const last = text.slice(from).trim();
-  if (last) out.push(last);
-  return out;
-}
-
-// Field f of the struct that text writes, as text, or undefined.
-export function field(text, f) {
-  if (!text.startsWith("struct(")) return undefined;
-  const p = parts(text.slice("struct(".length, -1)).find((x) => x.startsWith(`${f} = `));
-  return p?.slice(f.length + 3);
-}
-
 // The journal's lines since release rel began: [{line, segment, offset}],
-// where each ends (as sentLog counts); and before: the lines, and state,
-// that the journal had before those.
+// where each ends (as sentLog counts); and before: what the journal had
+// before those, {base: a state (a Buffer) or null, lines: those after it}.
 function eventsOf(path, rel) {
   const { start } = rel;
   const events = [];
-  const before = [];
-  if (rel.through > 0) before.push(restoreLine(readState(join(rel.dir, "start"))));
+  const before = { base: rel.through > 0 ? parseSnapshot(join(rel.dir, "start")).text : null, lines: [] };
   const lastSegment = () => Math.max(rel.through, ...segments(path));
   const last = lastSegment();
   for (let k = rel.through + 1; k <= last + 1; k++) {
@@ -88,7 +58,7 @@ function eventsOf(path, rel) {
     let offset = 0;
     for (const line of validLines(data)) {
       offset += line.length + 1;
-      if (k <= start.segment || (k === start.segment + 1 && offset <= start.offset)) before.push(line);
+      if (k <= start.segment || (k === start.segment + 1 && offset <= start.offset)) before.lines.push(line);
       else events.push({ line, segment: k - 1, offset });
     }
   }
@@ -96,96 +66,15 @@ function eventsOf(path, rel) {
   return lastSegment() === last ? { before, events, last } : eventsOf(path, rel);
 }
 
-// The state in a file that starts with a line about it (a snapshot).
-function readState(file) {
-  const data = readFileSync(file);
-  return data.subarray(data.indexOf(10) + 1, data.length - 1);
-}
-
-// Run release rel's program apart: on the lines of before, then on steps,
-// [{commands, line or null, after}] (commands and after: the host's, without
-// their NUL byte). Returns {said: for each step, the lines the program told
-// its host, errors: for each, what it wrote on standard error, values: the
-// variables at the start of the steps and end: at their end (name -> text),
-// state (a Buffer; own: before starts with a state of the program's own),
-// writes: path -> contents, all of them, crash: the number
-// of the step that it didn't get through, or null, and why}.
-function run(rel, before, steps, own) {
-  const queue = [];
-  for (const line of before) queue.push([-2, line]);
-  const command = (i, text) => queue.push([i, Buffer.from(`\0${text}`)]);
-  command(-2, "results");
-  command(-1, "changes");
-  steps.forEach((s, i) => {
-    for (const c of s.commands) command(i, c);
-    if (s.line) queue.push([i, s.line]);
-    for (const c of s.after) command(i, c);
-  });
-  command(steps.length, "changes");
-  command(steps.length + 1, "dump");
-  const said = steps.map(() => []);
-  const errors = steps.map(() => "");
-  const values = new Map();
-  const end = new Map();
-  const writes = new Map();
-  let state = null;
-  let at = -2;
-  let next = 0;
-  let last = "";
-  let ended = false;
-  const status = runModule(loadModule(releaseProgram(rel)), {
-    ...recordedInputs(rel),
-    progArgs: rel.args,
-    stderr: (t) => {
-      last += t;
-      if (at >= 0 && at < steps.length) errors[at] += t;
-    },
-    host: hostLines((l) => {
-      if (at === steps.length + 1) state = Buffer.from(l.slice("snapshot ".length) + "\n");
-      else if (at >= 0 && at < steps.length) said[at].push(l);
-      else if (at !== -2) {
-        const m = /^%(\S+) = (.*)$/s.exec(l);
-        if (m) (at === -1 ? values : end).set(m[1], m[2]);
-      }
-    }),
-    writeFile: (p, data) => writes.set(p, Buffer.from(data)),
-    // (as host/run.mjs: not startup's, if a state of its own comes next)
-    beforeWrite: (paths, update) => !(update && own && next === 0),
-    readLine: (b) => {
-      if (b !== 0) return null;
-      if (next === queue.length) {
-        ended = true;
-        return null;
-      }
-      const [i, line] = queue[next++];
-      queue[next - 1] = null;
-      at = i;
-      last = "";
-      return line;
-    },
-  });
-  const crash = ended && status === 0 ? null : at;
-  if (last.includes("unknown command from the host")) {
-    throw new Error(`release ${rel.number} was recorded by a raisin that couldn't roll back yet`);
-  }
-  if (crash !== null && (crash < 0 || crash >= steps.length)) {
-    throw new Error(`release ${rel.number}'s program can't be run on its own state: ${reason(last) || `exit status ${status}`}`);
-  }
-  if (crash === null && !state) throw new Error(`release ${rel.number}'s state can't be written: ${reason(last)}`);
-  return { said, errors, values, end, writes, state, crash, why: reason(last) || `it ended with status ${status}` };
-}
-
-const reason = (text) => (text.trim().split("\n").pop() ?? "").replace(/^<stdin>:\d+(:\d+)?: /, "").replace(/^update not applied: /, "");
-
 // What became of a line's event, from what the program said of it.
 function outcome(said) {
-  const out = { applied: null, keys: [], repeated: null };
+  const out = { applied: null, keys: Object.create(null), repeated: null };
   for (const l of said) {
     if (l.startsWith("applied ")) out.applied = l.slice("applied ".length);
     else if (l.startsWith("repeated ")) out.repeated = l.slice("repeated ".length);
     else if (l.startsWith("key ")) {
       const [, name, ...key] = l.split(" ");
-      out.keys.push(`"${name}": ${key.join(" ")}`);
+      out.keys[name] = key.join(" ");
     }
   }
   return out;
@@ -332,12 +221,11 @@ class Rehearsal {
     const { cur, prev, publishes, counts } = this;
     this.events = all.slice(0, to);
     const fresh = all.slice(from, to);
-    const going = (state) => [restoreLine(state.subarray(0, -1))];
     let said = fresh.map(() => []);
     let known = 0;
     if (this.dead === null) {
-      const now = run(cur, this.now ? going(this.now.state) : before, fresh.map((e) => ({ commands: [], line: e.line, after: [] })),
-        !!this.now || !!cur.rolledBack);
+      const { base, lines } = this.now ? { base: this.now.state.subarray(0, -1), lines: [] } : before;
+      const now = runApart(cur, base, lines, fresh.map((e) => ({ line: e.line, given: null, sent: null })), !!this.now || !!cur.rolledBack);
       said = now.said;
       known = now.crash ?? fresh.length;
       if (now.crash !== null) this.dead = from + now.crash;
@@ -353,13 +241,11 @@ class Rehearsal {
 
     const steps = [];
     const given = []; // for each step: {event, taken}
-    const step = (i, line, commands, taken) => {
-      const names = by.get(i);
-      const sent = names && `sent {${[...names].map(([n, ts]) => `"${n}": [${ts.join(", ")}]`).join(", ")}}`;
-      steps.push({ commands: sent ? [...commands, sent] : commands, line, after: sent ? ["settle"] : [] });
+    const step = (i, line, what, taken) => {
+      steps.push({ line, given: what, sent: by.get(i) ?? null });
       given.push({ event: i, taken });
     };
-    if (by.has(from - 1)) step(from - 1, null, [], false);
+    if (by.has(from - 1)) step(from - 1, null, null, false);
     for (let k = 0; k < known; k++) {
       const i = from + k;
       const { applied, keys, repeated: again } = became[k];
@@ -369,19 +255,18 @@ class Rehearsal {
       }
       const taken = applied === "1" || applied === "part";
       if (!taken) again ? counts.repeated++ : counts.refused++;
-      const what = taken ? [keys.length && `"keys": {${keys.join(", ")}}`, again && `"repeated": ${again}`].filter(Boolean) : ['"refused": True'];
       // (a line that is no event to the current release isn't given: only
       // what was sent for it is put in place)
-      step(i, applied === null && again === null ? null : fresh[k].line, what.length ? [`given {${what.join(", ")}}`] : [], taken);
+      if (applied === null && again === null) step(i, null, null, taken);
+      else step(i, fresh[k].line, taken ? { keys: this.keysGiven(keys), repeated: again, refused: false } : { keys: {}, repeated: null, refused: true }, taken);
     }
     // (an event that ends the old release's program is left out, and it is
     // run again without it)
     const ends = new Map(); // step -> why
-    const base = this.old ? this.old.state : readFileSync(endStatePath(prev));
+    const base = (this.old ? this.old.state : readFileSync(endStatePath(prev))).subarray(0, -1);
     let old;
     for (;;) {
-      old = run(prev, going(base),
-        steps.map((s, i) => (ends.has(i) ? { ...s, line: null, commands: s.commands.filter((c) => c.startsWith("sent ")) } : s)), true);
+      old = runApart(prev, base, [], steps.map((s, i) => (ends.has(i) ? { ...s, line: null, given: null } : s)), true);
       if (old.crash === null) break;
       if (ends.has(old.crash) || ends.size === MAX_CRASHES) throw new Error(`release ${prev.number}'s program ends at ${this.event(given[old.crash].event)}: ${old.why}`);
       ends.set(old.crash, old.why);
@@ -409,6 +294,18 @@ class Rehearsal {
       this.aside.push(fresh[k].line);
     }
     for (const l of [...old.said, ...said].flat()) if (l.startsWith("key ")) this.inputs.add(l.split(" ")[1]);
+  }
+
+  // The keys that the current release gave an event's members, for the old
+  // one to give. (Each shard counts for itself where members are routed by
+  // another field than their key: to a program that isn't partitioned the
+  // same, those say nothing.)
+  keysGiven(keys) {
+    const { cur, prev } = this;
+    if (!cur.shards || JSON.stringify(cur.shards) === JSON.stringify(prev.shards ?? null)) return keys;
+    const out = { ...keys };
+    for (const { roots } of cur.shards.plan.partitions) for (const [name, f] of Object.entries(roots)) if (f !== "id") delete out[name];
+    return out;
   }
 
   // What the old release did with an event, and with what was sent for it.
@@ -497,8 +394,6 @@ class Rehearsal {
       aside: this.aside, state: old.state, theirs: now.state, writes };
   }
 }
-
-const listed = (text) => (text.startsWith("[") ? parts(text.slice(1, -1)) : [text]);
 
 // The files the old release is to have written: what it wrote since, else
 // what they held before the current one first wrote them. One that holds
@@ -659,7 +554,7 @@ function change(path, cur, r, say) {
     ...rec, date: new Date().toISOString(), start: { segment: through, offset: 0, check: sha256("") }, through,
     cwd: cur.cwd, rolledBack: { number: cur.number, id: cur.id, of: rolledBack?.of ?? prev.number }, pending: true,
   }, releaseProgram(prev), contents, {
-    start: Buffer.concat([Buffer.from(`${SNAPSHOT_HEADER}${through}\n`), r.state]),
+    start: Buffer.concat([Buffer.from(snapshotHeader(through, prev.shards?.n)), r.state]),
     writes: Buffer.from(JSON.stringify(writes)),
     aside: Buffer.concat(r.aside.flatMap((l) => [l, Buffer.from("\n")])),
     replaced: Buffer.from(held.map(([p, d]) => JSON.stringify({ path: p, key: d && sha256(d) }) + "\n").join("")),

@@ -89,9 +89,11 @@ tests/snapshot.sh || fail=1
 tests/savestate.sh || fail=1
 tests/releases.sh || fail=1
 tests/rollback.sh || fail=1
+tests/rollback_shards.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:
 # each must type check, and print its expected output.
 tests/frp.sh || fail=1
+node tests/guide.mjs || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1
@@ -104,6 +106,7 @@ node tests/serve_crawl.mjs || fail=1
 tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
 tests/rollback_grpc.sh || fail=1
+tests/rollback_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
