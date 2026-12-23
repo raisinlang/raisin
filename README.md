@@ -52,4 +52,5 @@ For a lot more detail, see Claude's [NOTES as it goes along](NOTES.md) and its
 [attempt to document EXTENSIONS to starlark](EXTENSIONS.md). You might be interested in its
 [comparison to Sodium FRP and other reactive platforms](https://github.com/raisinlang/raisin/blob/main/tests/frp/ANALYSIS.md).
 
-
+The [design docs](design/README.md) say why the larger features work the way they do,
+and what is proposed next.

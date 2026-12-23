@@ -1,0 +1,17 @@
+# Design docs
+
+Why Raisin's larger features work the way they do, and what is proposed
+next. Each says at the top how much of it is built. They record a design as
+it was decided; what the language does now is in
+[SPECIFICATION.md](../SPECIFICATION.md) and [EXTENSIONS.md](../EXTENSIONS.md).
+
+| Doc | What it covers | Status |
+| --- | --- | --- |
+| [previous.md](previous.md) | `previous(x)`: reading a value from before the update | Built |
+| [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
+| [rollback.md](rollback.md) | Going back to a program's last release | Mostly built |
+| [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, storage | Rules for `on` approved, the rest proposed |
+| [enums.md](enums.md) | `enum` and `match`, with protobuf | Proposed |
+
+How events are matched to a relation's members (`on`, `from`, `matching` and
+`new`) has a guide of its own, [ON.md](../ON.md).
