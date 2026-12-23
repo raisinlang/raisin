@@ -647,7 +647,9 @@ changes need tests.
 - What can't be checked is as small as possible, ideally one bucket:
   the run time's `cast` and the builtins that make data of unknown
   shape (`unrepr`, JSON, what the program prints). Users don't see it.
-  Declarations are kept to a minimum (no building on .ray_t files).
+  Declarations are kept to a minimum: the checker's own plain data (a
+  number's bounds, the proto schema, what forms post) has a few, in small
+  typecheck/*.ray_t files; nodes have none.
 - The biggest source of what can't be checked is the syntax tree: dicts
   told apart by "kind", in about 620 places (parser, resolve, codegen,
   the extensions, template.ray, the checker). The plan gives the checker
@@ -1004,12 +1006,36 @@ which loads it (6 errors of its own). Both are still checked with
 - What would get there: a way for a def's parameter to be known as the
   checker's state or a context without a kind test in each def, or
   declarations of their types, which the plan keeps out. Until then
-  infer.ray and main.ray stay out of DIALECT.
+  infer.ray and main.ray stay out of DIALECT. (Done since: next.)
 - Gone with this: --lax_any (the experimental mode in which an Any isn't
   None unless a None went into it; on gated modules it found fewer
   mutants than the default checker, no key typos at all) and
   typecheck_all's NOT_YET (empty since serve/ reached 0). The notes
   above that mention --lax_any are as they were written.
+
+Step 4, done (December 2026): infer.ray (166 errors by then) and main.ray
+are at 0 in raisin's dialect and in DIALECT, so every module of raisin
+is. No casts, and nothing new in the .ray_t language:
+- Small .ray_t files (facts, proto, unify, mutation, infer) declare plain
+  data: Fact, the schema (Msg, Field, ...), Form. A parameter that is a
+  node is left without a type there: the .ray_t language can't name a
+  node, and needn't. A type with a name in one is an alias, a shorthand;
+  it can't be loaded, so Fact and Field are written in two files.
+- Nodes are known by a test of their kind where they come out of the
+  checker's state or an extension: _find (the scope), _expr, _statements,
+  param_names, _infer_def_node, ... Each fails loudly if it is wrong. A
+  kind test goes in a small def of its own, given the node: a parameter
+  so tested is a node, a local isn't; and its callers must then know the
+  kind too.
+- Values that may be None are told so once: proto.ray's kind, containing
+  and grpc_role give "" for nothing; facts are read into locals and tested.
+- Comparisons of an Any go through _same, _is, _kind_is and _true.
+- The checker: a variable narrowed from a node or None to a node stays so
+  after an if whose branches both leave it a node (_same_kinds).
+- A trap: a kind that two families have ("for": the syntax tree's, a
+  template's tokens') depends on which one is loaded first, so main.ray
+  loads template.ray after infer.ray, and a declaration made by a stub's
+  def is of kind "sig", not "def".
 
 Step 5: tests/mutate_serve.mjs, run again
 after step 2's first changes (8 of each kind, as the first run):

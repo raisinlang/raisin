@@ -1,0 +1,18 @@
+# Type annotations for infer.ray, for the type checker checking itself:
+# plain data that it passes about, and what its recursive defs give. (A
+# parameter with no type is a node, of a syntax tree, a type term, a scope
+# or a context: inferred, or known by a test of its kind.)
+
+# what is known of a number (facts.ray)
+type Fact = dict[lo: float | None, los: bool, hi: float | None, his: bool, nz: bool]
+# template.ray's form_types: by target, what its forms post
+type Form = dict[fields: list[tuple[str, str, bool]], at: dict[str, tuple[str, tuple[int, int]]], forms: list[tuple[str, tuple[int, int]]],
+                 checks: dict[str, Any], edits: list[tuple[str, Any]]]
+
+def _fact(st, fc, e) -> Fact | None
+def _int_expr(st, fc, e) -> bool
+def _forms(st) -> dict[str, Form]
+
+# a field of a message (proto.ray_t's Field)
+type Field = dict[name: str, label: int, type: int, type_name: str, containing: str, required: bool]
+def _pb_check_value(st, fc, f: Field, x, whole: bool = ...)

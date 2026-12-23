@@ -157,9 +157,9 @@ def _file_of(ctx):
     """The file where ctx is: a str (a place comes from the checker's
     callers, as data whose type the checker can't see)."""
     file = ctx["file"]
-    if type(file) != "string":
-        fail("typecheck: a place in no file: " + repr(ctx))
-    return file
+    if type(file) == "string":
+        return file
+    fail("typecheck: a place in no file: " + repr(ctx))
 
 def note_at(origin, msg):
     return {"file": origin["file"], "pos": origin["pos"], "msg": msg}
@@ -1391,10 +1391,7 @@ def _is_msg(st, t):
 def _pb_kind(st, t):
     """What resolved type t is in the proto schema (proto.ray): "msg",
     "enum", or ""."""
-    k = pb_kind(st["pb"], t)
-    if type(k) == "NoneType":
-        return ""
-    return k
+    return pb_kind(st["pb"], t)
 
 def _flow(st, actual, expected, ctx):
     a = resolve(actual)
@@ -1543,7 +1540,7 @@ def _literal_widens(st, a, e, ctx):
                type(at) != "NoneType" and WIDENABLE.get(_role_of(at), False) and type(flow(st, ae, ee, ctx)) == "NoneType":
                 if i == 1 and type(unify(st, a["args"][0], e["args"][0], ctx)) != "NoneType":
                     return False
-                st["widen"][at["file"] + ":" + str(at["pos"])] = True
+                st["widen"][_file_of(at) + ":" + str(at["pos"])] = True
                 return True
     return False
 
@@ -3189,6 +3186,8 @@ def setter(st, t, level, ctx):
     string for bytes, an int, name or value of an enum, a dict for a
     message, any iterable for a repeated field, a dict for a map. (A whole
     field may also be set to None, which clears it: mk_opt of this.)"""
+    if t["kind"] == "trec":
+        return t  # (a struct: no field's)
     r = resolve(t)
     if r["kind"] != "tcon":
         return t
