@@ -1,0 +1,4 @@
+# error: the `on` of relation x reads no reactive variable
+n: 1
+a x on previous(n) > 1:
+    v: n

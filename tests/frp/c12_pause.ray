@@ -10,7 +10,7 @@
 # that didn't fire reads as None (`pause ?? False`). (The book's two
 # cells, the pause time and the time lost, would work as two definitions
 # too: the time lost, defined first, reading the pause time as it was
-# before the resume, a forward reference.) The game clock is then a lift,
+# before the resume, `previous(...)`.) The game clock is then a lift,
 # as in the book. (The book's listener prints on each
 # transaction, including the pause and resume themselves; an observer
 # prints only when a value changes.)

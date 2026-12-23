@@ -276,8 +276,9 @@ diagnostics.
     runs once, at startup (to see what each update changes, run the
     program with --changes)"; the REPL evaluates an expression typed once,
     where the session is), and only after its definition (or in it: see self-reference
-    below; a definition with triggers may also read a later one, its
-    value from before the update: see "Triggers"). So there are no
+    below; a definition with triggers, or a relation, may read the value
+    that any variable had before the update, a later one's too,
+    `previous(x)`: see "Values from before the update"). So there are no
     cycles, and source order is a valid order for recomputing.
 - Self-reference: a definition may read the variable it defines, e.g.
   `total : total + n` or, with `b : "foo"`,
@@ -1235,17 +1236,44 @@ diagnostics.
     from 0. A definition that reads x before it fires is None too, an
     explicit None (see "Contagious None"), on startup and after, until x
     fires: write `x ?? default` for a value till then.
-  - Forward references: in a definition with triggers, a read of a
-    reactive variable defined later in the program (not a trigger) is
-    that variable's value from before the update, and not a dependency.
-    That closes loops, as Sodium's CellLoop does, without cycles: a
-    keypad whose gate reads `active`, computed below from the keypad's
-    own value (`value on key: ... if active else None`, then `active :
-    value < 100`), sees `active` as it was before the key. (A definition
-    with triggers isn't computed on startup, so the later variable
-    always has a value by then.) A plain definition can't read a later
-    variable: "used before its definition". Test:
-    tests/extensions/reactive_on_forward.ray.
+  - Values from before the update: `previous(x)` is the value that
+    reactive variable x had before the update, wherever x is defined, and
+    not a dependency. That closes loops, as Sodium's CellLoop does,
+    without cycles: a keypad whose gate reads `previous(active)`, where
+    active is computed below from the keypad's own value (`value on key:
+    ... if previous(active) else None`, then `active : value < 100`), sees
+    it as it was before the key. A plain read of a later variable is an
+    error, "used before its definition", so moving a definition can't
+    change what another one means.
+    - It is for definitions with triggers, and relations (`on` and
+      block): those aren't computed on startup, so there always is a
+      value from before. In any other definition it is an error, but for
+      x's own, where it is a self-reference (the identity, the first
+      time).
+    - In a struct block, x is the block so far, `previous(x)` the block
+      before: `a: previous(fib).b` and `b: previous(fib).a +
+      previous(fib).b` aren't a cycle.
+    - In a relation's block, `previous(y)` is y's member that matches the
+      member being computed, and `previous(x)`, x the relation, that
+      member itself, as they were: `qty: order.qty - (previous(order).qty
+      ?? 0)`. None if there was none. In `on`, `previous(y)` is y's value
+      (its current member) before the update, never an event. `[m for m
+      in previous(y)]` is the list of its members before.
+    - A field that reads nothing but `previous(...)` is computed each
+      time its member is, as any that has no dependency.
+    - Its type is x's, or `T | None` where a member may not have been
+      there: x a relation, or matched by an id field.
+    - A def that is one return of an expression with `previous` is put
+      where it is called, as those made of `from` are ("Matching events
+      to members"): `def rose(x): return x > previous(x)`. A program that
+      binds `previous` has its own.
+    - A relation that reads it isn't partitioned ("Partitions").
+    - Code: compiler/ext/matching.ray (`expand_previous` gives
+      `previous(x)` a name of its own, which no other analysis takes for a
+      read of x; `check_previous`), reactive.ray (`_previous`; at run time
+      `_r_prev`, `_r_was`, `_r_matching`), typecheck/infer.ray
+      (`_infer_previous`). Tests: tests/extensions/previous*.ray,
+      reactive_on_forward.ray, tests/types/previous.ray, err_previous.ray.
   - Its type (host/typecheck.mjs) is `T | None`; in its definition, with
     several triggers, each is `T | None` too (a lone trigger has always
     fired), and x itself, read as its previous value, is `T`.
@@ -1948,7 +1976,7 @@ relations that
   key: a relation with one id field, `id k: src.g` (or that and `id id:
   src.g`), src in the set, that
   reads no reactive variable but src and itself (`on` and
-  fields), and whose members src's are matched to by that field, or that
+  fields), nor `previous(...)`, and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;
 - are read by nothing else: no lone variable, no relation outside the

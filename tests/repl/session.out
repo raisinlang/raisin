@@ -201,6 +201,16 @@ stop_error = struct(field = "on", id = 1, stop_id = None, trigger = "trade", val
 <input 11>:1: update not applied: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
 [struct(id = 1, left = 2, order_id = 7)]
 session cleared
+late = 20
+seen = (2, 10, 20)
+(2, 10, 20)
+<input 6>:1:1: error: previous can only be used in a reactive definition, or in a function that is one return of an expression (`def f(x): return previous(x) != x`)
+      | previous(late)
+      | ^
+<input 7>:1:11: error: previous(n) can only be read in a definition with triggers (diff on t: ...) or a relation: diff is computed on startup too, when there is no value before
+      | diff: n - previous(n)
+      |           ^
+session cleared
 order = struct(fill_id = 1, id = 1, n = 5)
 order = struct(fill_id = 1, id = 1, n = 10)
 # fill 1 has come before: ignored

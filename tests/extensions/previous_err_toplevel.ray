@@ -1,0 +1,3 @@
+# error: previous can only be used in a reactive definition
+n: 1
+k = previous(n)

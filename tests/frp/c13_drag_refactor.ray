@@ -13,7 +13,7 @@
 # DrawFloating (floating), and the document, updated by the drop. The
 # loop (the document depends on the drop, the drop on the drag, the drag
 # on the pending phase, and the pending phase on the document, to find
-# the element pressed) is closed by forward references, as Sodium closes
+# the element pressed) is closed by `previous`, as Sodium closes
 # it with a CellLoop: pending reads the document as it was before the
 # update, and drop reads dragging as it was before the mouse-up. Each is
 # a definition with triggers (the mouse; the document: the drop), so
@@ -40,14 +40,14 @@ NONE_D = struct(active = False, elt = find([], 0, 0), x0 = 0, y0 = 0, x = 0, y =
 
 # DragPending: pressed on an element (found in the document as it was
 # before this update: doc is defined below)
-pending on mouse: (struct(active = True, elt = find(doc, mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
-                   if find(doc, mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
+pending on mouse: (struct(active = True, elt = find(previous(doc), mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
+                   if find(previous(doc), mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
 p : pending ?? NONE_P
 
 # Dragging: started once the mouse has moved THRESHOLD from where it was
 # pressed; the drop, on mouse-up, moves the element where it was dragged
-# to (dragging as it was before the mouse-up: a forward reference)
-drop on mouse: moved((dragging ?? NONE_D).elt, (dragging ?? NONE_D).x - (dragging ?? NONE_D).x0, (dragging ?? NONE_D).y - (dragging ?? NONE_D).y0) if mouse.kind == "up" and (dragging ?? NONE_D).active else None
+# to (dragging as it was before the mouse-up)
+drop on mouse: moved((previous(dragging) ?? NONE_D).elt, (previous(dragging) ?? NONE_D).x - (previous(dragging) ?? NONE_D).x0, (previous(dragging) ?? NONE_D).y - (previous(dragging) ?? NONE_D).y0) if mouse.kind == "up" and (previous(dragging) ?? NONE_D).active else None
 
 def follow(d, p, m):
     if m.kind == "up":

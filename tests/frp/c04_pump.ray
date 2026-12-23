@@ -19,10 +19,10 @@
 # snapshots, with the events that didn't fire reading as None), and is
 # None until one fires: the pump reads it through `??` (lc, fl, ke). The
 # keypad's gate reads keypadActive, which Preset computes from the
-# keypad's value: a loop, a CellLoop in Sodium. Here it is a forward
-# reference: the keypad is given `pr.active`, the preset instance defined
-# after it, and as an instance with triggers it reads that as its value
-# before the update (as Sodium's snapshot of the loop does). The point of
+# keypad's value: a loop, a CellLoop in Sodium. Here `previous`
+# closes it: the keypad is given `previous(pr).active`, pr the preset
+# instance defined after it: its value before the update (as Sodium's
+# snapshot of the loop has it). The point of
 # sale's notification and the outputs are at top level.
 
 # ---- inputs
@@ -124,7 +124,7 @@ lc : cycle.p ?? P0
 starts : lc.starts
 meter_ on pulses, clear_sale, starts: fill(pulses, clear_sale, starts, calibration, price1, price2, price3, lc)
 fl : meter_ ?? F0
-kp on keypad, clear_sale: keypad(keypad, clear_sale, pr.active)   # (pr: below, a forward reference)
+kp on keypad, clear_sale: keypad(keypad, clear_sale, previous(pr).active)
 ke : kp.k ?? K0
 pr : preset(ke, lc, fl)
 

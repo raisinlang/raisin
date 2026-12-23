@@ -7,7 +7,7 @@
 # {"kind": "once", "name": "fill", "field": "id", ...}; what it does to an event is
 # done at run time (reactive.ray, `_r_once`).
 
-load("../resolve.ray", "free_names")
+load("../resolve.ray", "free_names", "plain_name")
 
 NESTED = "once must be at top level"
 
@@ -72,7 +72,8 @@ def once_errors(stmts, implicit):
         uses = []
         for part in [d["value"], d.get("on_expr")]:
             free_names(part, {}, uses)
-        reads = sorted({_text(u["id"]): True for u in uses if _text(u["id"]) != n and _text(u["id"]) in known})
+        names = [plain_name(_text(u["id"])) for u in uses]  # (x, for previous(x))
+        reads = sorted({m: True for m in names if m != n and m in known})
         if reads:
             errors.append((pos, "once is for an input: " + n + " is computed from other reactive variables (" + ", ".join(reads) + ")"))
     return errors
