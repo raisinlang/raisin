@@ -28,6 +28,9 @@
 //                              it from (materialize())
 // FILE.releases/events-<n>-<date>/  the journal's segments up to the rollback
 //                              of release n: nothing reads or removes them
+// FILE.releases/server         where the server that runs it can be asked for
+//                              a rollback: a Unix socket's path
+//                              (host/serve/rollback.go)
 // FILE.releases/running        the process that runs the journal's program,
 //                              or rolls it back, now: which of the two ("run",
 //                              "rollback"), its number and when it started

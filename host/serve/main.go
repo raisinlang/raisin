@@ -40,7 +40,8 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s)
 //	--rollback         with --journal=FILE, and no program: go back to the
-//	                   program's last release, which must be stopped, and end;
+//	                   program's last release, and end; a server that runs
+//	                   does it itself, and goes on (rollback.go);
 //	                   --rollback=check only says what it would do, and
 //	                   --rollback=accept:LIST does it despite the problems of
 //	                   that list (EXTENSIONS.md, "Rolling back")
@@ -63,6 +64,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -155,6 +157,12 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raisinserve: --rollback doesn't work with --shards")
 			os.Exit(2)
 		}
+		if rollback != "--rollback=check" {
+			// (a server that runs does it, without a stop)
+			if status, ok := askRollback(journal, rollback); ok {
+				os.Exit(status)
+			}
+		}
 		cmd := exec.Command("node", runMjs, "--journal="+journal, rollback)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
@@ -226,109 +234,51 @@ func main() {
 		prog.stop()
 		os.Exit(1)
 	}
+	back := &rollbacks{runMjs: runMjs, journal: journal}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		back.close()
 		prog.stop()
 		sv.stop()
 		os.Exit(1)
 	}
 
-	// What a rollback needs is recorded beside the journal, for each release
-	// of the program (host/run.mjs's --releases; not with --shards yet).
-	// After one, this program may be the release that was rolled back: the
-	// one that was gone back to is served then, from the files recorded.
-	config := map[string]any{
-		"id":   fmt.Sprintf("%x", time.Now().UnixNano()),
-		"data": templates,
-		"run":  append([]any{"node", runMjs}, run...),
-	}
 	recording := journal != "" && !shards
-	if recording {
-		files := []any{}
-		if descriptorSet != "" {
-			files = append(files, descriptorSet)
-		}
-		config["releases"] = files
-	}
-	if recording && !release && rolledBack(journal) {
-		config["program"], config["templates"], config["journal"] = program, templates, journal
-		res, _, err := sv.call("release_args", config)
-		if err != nil {
-			die(err)
-		}
-		argv := []string{runMjs, "--which"}
-		for _, a := range append(run, listOf(res)...) {
-			argv = append(argv, fmt.Sprint(a))
-		}
-		cmd := exec.Command("node", argv...)
-		cmd.Stderr = os.Stderr
-		out, err := cmd.Output()
-		if err != nil {
-			die(fmt.Errorf("host/run.mjs --which: %v", err))
-		}
-		var site struct{ Program, Templates, Descriptor string }
-		if len(out) > 0 {
-			if err := json.Unmarshal(out, &site); err != nil {
-				die(fmt.Errorf("host/run.mjs --which: %v", err))
-			}
-		}
-		if site.Program != "" {
-			program, templates, descriptorSet = site.Program, site.Templates, site.Descriptor
-			config["resume"] = true
-			config["run"] = []any{"node", runMjs, "--journal=" + journal, "--savestate"}
-		}
-	}
-
-	// gRPC: the methods of the descriptor set's services that the program
-	// serves and calls (serve/grpc.ray's plan)
+	var mu sync.Mutex // the program takes one update at a time
 	var g *grpcHost
-	extra := []any{}
-	var grpcPlan any
 	if grpcAddr != "" || len(targets) > 0 {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		files, err := readPool(descriptorSet)
-		if err != nil {
-			die(err)
+		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout}
+	}
+	// prepare says what to run: the program given; or, recorded, the
+	// journal's current release, as recorded, whatever the program is now.
+	var config map[string]any
+	var grpcPlan any
+	prepare := func(recorded bool) error {
+		var err error
+		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release, recorded)
+		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
+			err = fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)")
 		}
-		g = &grpcHost{sv: sv, byName: map[string]*method{}, served: map[string]*method{}, waiting: map[string][]chan answer{},
-			conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout}
-		ms := []any{}
-		all := map[string]*method{}
-		for _, m := range methods(files) {
-			all[m.path] = m
-			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming})
+		return err
+	}
+	// launch runs it (under the lock)
+	launch := func() error {
+		if _, _, err := sv.call("start", config); err != nil {
+			return err
 		}
-		grpcPlan, err = g.call("plan", program, ms, targets)
-		if err != nil {
-			die(err)
-		}
-		pd, _ := grpcPlan.(map[string]any)
-		if es := listOf(pd["errors"]); len(es) > 0 {
-			for _, e := range es {
-				fmt.Fprintln(os.Stderr, "raisinserve: grpc:", e)
+		if g != nil {
+			if _, err := g.call("setup", grpcPlan); err != nil {
+				return err
 			}
-			prog.stop()
-			sv.stop()
-			os.Exit(1)
+			g.after() // (calls startup makes)
 		}
-		for _, role := range []string{"served", "called"} {
-			for _, m := range listOf(pd[role]) {
-				md, _ := m.(map[string]any)
-				ps, _ := md["path"].(string)
-				g.byName[all[ps].name] = all[ps]
-				if role == "served" {
-					g.served[ps] = all[ps]
-				}
-			}
-		}
-		if x := listOf(pd["extra"]); x != nil {
-			extra = x
-		}
-		if grpcAddr != "" && len(listOf(pd["served"])) == 0 {
-			die(fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)"))
-		}
+		return nil
+	}
+	if err := prepare(false); err != nil {
+		die(err)
 	}
 
 	// Listen before starting the program: an address in use is found at once.
@@ -350,38 +300,24 @@ func main() {
 			die(err)
 		}
 	}
-	config["extra"], config["program"], config["templates"], config["journal"] = extra, program, templates, journal
-	if recording && config["resume"] == nil {
-		// what it is served from, and what it sends to other systems
-		site, err := json.Marshal(map[string]string{"program": program, "templates": templates, "descriptor": descriptorSet})
-		if err != nil {
-			die(err)
-		}
-		argv := append(config["run"].([]any), "--release_site="+string(site))
-		pd, _ := grpcPlan.(map[string]any)
-		keys, _ := pd["keys"].(map[string]any)
-		for _, m := range listOf(pd["served"]) {
-			name := fmt.Sprint(m.(map[string]any)["name"])
-			argv = append(argv, fmt.Sprintf("--publishes=%s_response:%v", name, keys[name]))
-		}
-		for _, m := range listOf(pd["called"]) {
-			argv = append(argv, fmt.Sprintf("--publishes=%s_call", m.(map[string]any)["name"]))
-		}
-		config["run"] = argv
-	}
-	if _, _, err := sv.call("start", config); err != nil {
+	mu.Lock()
+	err = launch()
+	mu.Unlock()
+	if err != nil {
 		die(err)
 	}
-
-	var mu sync.Mutex // the program takes one update at a time
-	if g != nil {
-		g.mu = &mu
-		if _, err := g.call("setup", grpcPlan); err != nil {
-			die(err)
+	if recording {
+		// a rollback may be asked for while the program is served
+		back.mu, back.stop, back.die = &mu, prog.stop, die
+		back.relaunch = func() error {
+			if err := prepare(true); err != nil {
+				return err
+			}
+			return launch()
 		}
-		mu.Lock()
-		g.after() // (calls startup makes)
-		mu.Unlock()
+		if err := back.listen(); err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
+		}
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) {
 		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
@@ -493,6 +429,7 @@ func main() {
 	go func() {
 		<-signals
 		mu.Lock() // not in the middle of an update
+		back.close()
 		prog.stop()
 		sv.stop()
 		os.Exit(0)
@@ -516,6 +453,131 @@ func main() {
 		IdleTimeout:       120 * time.Second,
 	}
 	die(srv.Serve(listener))
+}
+
+// prepared is what serves the program: serve.ray's start()'s config, and
+// grpc.ray's plan (if g, whose methods are set).
+//
+// What a rollback needs is recorded beside the journal, for each release of
+// the program (host/run.mjs's --releases; not with --shards yet:
+// recording). After one, this program may be the release that was rolled
+// back: the one that was gone back to is served then, from the files
+// recorded, unless release says to serve this one. recorded: so is the
+// current release, whatever the program is.
+func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorSet, journal string, run []any,
+	recording, release, recorded bool) (map[string]any, any, error) {
+	config := map[string]any{
+		"id":      fmt.Sprintf("%x", time.Now().UnixNano()),
+		"data":    templates,
+		"journal": journal,
+		"run":     append([]any{"node", runMjs}, run...),
+	}
+	if recording {
+		files := []any{}
+		if descriptorSet != "" {
+			files = append(files, descriptorSet)
+		}
+		config["releases"] = files
+	}
+	if recorded || (recording && !release && rolledBack(journal)) {
+		argv := []string{runMjs, "--which"}
+		if recorded {
+			argv = append(argv, "--journal="+journal, "--releases", "--resume")
+		} else {
+			config["program"], config["templates"] = program, templates
+			res, _, err := sv.call("release_args", config)
+			if err != nil {
+				return nil, nil, err
+			}
+			for _, a := range append(slices.Clone(run), listOf(res)...) {
+				argv = append(argv, fmt.Sprint(a))
+			}
+		}
+		cmd := exec.Command("node", argv...)
+		cmd.Stderr = os.Stderr
+		out, err := cmd.Output()
+		if err != nil {
+			return nil, nil, fmt.Errorf("host/run.mjs --which: %v", err)
+		}
+		var site struct{ Program, Templates, Descriptor string }
+		if len(out) > 0 {
+			if err := json.Unmarshal(out, &site); err != nil {
+				return nil, nil, fmt.Errorf("host/run.mjs --which: %v", err)
+			}
+		}
+		if site.Program != "" {
+			program, templates = site.Program, site.Templates
+			if site.Descriptor != "" {
+				descriptorSet = site.Descriptor
+			}
+			config["resume"] = true
+			config["run"] = []any{"node", runMjs, "--journal=" + journal, "--savestate"}
+		} else if recorded {
+			return nil, nil, fmt.Errorf("the current release was recorded without what it is served from")
+		}
+	}
+	config["program"], config["templates"] = program, templates
+	config["extra"] = []any{}
+
+	// gRPC: the methods of the descriptor set's services that the program
+	// serves and calls (serve/grpc.ray's plan)
+	var pd map[string]any
+	if g != nil {
+		files, err := readPool(descriptorSet)
+		if err != nil {
+			return nil, nil, err
+		}
+		ms := []any{}
+		all := map[string]*method{}
+		for _, m := range methods(files) {
+			all[m.path] = m
+			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming})
+		}
+		plan, err := g.call("plan", program, ms, g.targets)
+		if err != nil {
+			return nil, nil, err
+		}
+		pd, _ = plan.(map[string]any)
+		if es := listOf(pd["errors"]); len(es) > 0 {
+			texts := []string{}
+			for _, e := range es {
+				texts = append(texts, fmt.Sprint("grpc: ", e))
+			}
+			return nil, nil, fmt.Errorf("%s", strings.Join(texts, "\nraisinserve: "))
+		}
+		g.byName, g.served = map[string]*method{}, map[string]*method{}
+		for _, role := range []string{"served", "called"} {
+			for _, m := range listOf(pd[role]) {
+				md, _ := m.(map[string]any)
+				ps, _ := md["path"].(string)
+				g.byName[all[ps].name] = all[ps]
+				if role == "served" {
+					g.served[ps] = all[ps]
+				}
+			}
+		}
+		if x := listOf(pd["extra"]); x != nil {
+			config["extra"] = x
+		}
+	}
+	if recording && config["resume"] == nil {
+		// what it is served from, and what it sends to other systems
+		site, err := json.Marshal(map[string]string{"program": program, "templates": templates, "descriptor": descriptorSet})
+		if err != nil {
+			return nil, nil, err
+		}
+		argv := append(config["run"].([]any), "--release_site="+string(site))
+		keys, _ := pd["keys"].(map[string]any)
+		for _, m := range listOf(pd["served"]) {
+			name := fmt.Sprint(m.(map[string]any)["name"])
+			argv = append(argv, fmt.Sprintf("--publishes=%s_response:%v", name, keys[name]))
+		}
+		for _, m := range listOf(pd["called"]) {
+			argv = append(argv, fmt.Sprintf("--publishes=%s_call", m.(map[string]any)["name"]))
+		}
+		config["run"] = argv
+	}
+	return config, any(pd), nil
 }
 
 // rolledBack says whether the current release of the journal is one that a
