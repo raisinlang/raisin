@@ -502,22 +502,15 @@ function openDialog() {
   // github.css hides, where the browser can)
   const hides = CSS.supports("-webkit-text-security", "disc");
   const secret = el("input", { type: hides ? "text" : "password", autocomplete: "off", autocapitalize: "off", spellcheck: false,
-    placeholder: "github_pat_… or ghp_…", ariaLabel: "GitHub token", id: "github-token",
+    placeholder: "ghp_…", ariaLabel: "GitHub token", id: "github-token",
     data: { "1pIgnore": "true", lpignore: "true", bwignore: "true" } }); // (and password managers' own)
   secret.setAttribute("autocorrect", "off");
   const error = el("p", { className: "err", id: "github-error" });
-  const classic = `${config.web}/settings/tokens/new?${new URLSearchParams({ scopes: "public_repo", description: "raisin REPL" })}`;
-  const [owner, name] = config.repo.split("/");
-  const fine = `${config.web}/settings/personal-access-tokens/new?${new URLSearchParams({
-    name: "raisin REPL", target_name: owner, contents: "write", pull_requests: "write" })}`;
+  const make = `${config.web}/settings/tokens/new?${new URLSearchParams({ scopes: "public_repo", description: "raisin REPL" })}`;
   dialog.replaceChildren(
     el("div", { className: "bar" }, el("h2", { textContent: "Save on GitHub" }), button("✕", "Close", () => dialog.close(), { ariaLabel: "Close" })),
-    el("p", {}, `This session, and what you enter from then on, goes in a public pull request to ${config.repo}, as a new file. Make a token on GitHub and paste it here:`),
-    el("ul", {},
-      el("li", {}, `If you can write to ${config.repo}: `, link(fine, "a token for it alone"),
-        `. Under Repository access choose "Only select repositories" and ${name}; the rest is filled in.`),
-      el("li", {}, "Otherwise: ", link(classic, "a token for public repositories"),
-        ". All is filled in. It can write to every public repository of yours: GitHub has none narrower for this. The pull request comes from a fork of yours.")),
+    el("p", {}, `This session, and what you enter from then on, goes in a public pull request to ${config.repo}, as a new file.`),
+    el("p", {}, link(make, "Make a token on GitHub"), ` (press "Generate token" at the end of its page) and paste it here. The token can write to all your public repositories.`),
     el("form", { onsubmit: async (e) => {
       e.preventDefault();
       const value = secret.value.trim();
