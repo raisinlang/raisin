@@ -141,6 +141,25 @@ r = await session.insert(1, "  # nothing");
 assert.ok(!r.ok);
 session.checking = false;
 
+// with a reactive variable, `_` may hold a None, but not an error's
+await feed(".reset");
+await feed("xs = []");
+await feed("n : 1");
+await feed("xs.append(3)");
+shown = "";
+await feed("xs");
+assert.equal(shown, "[3]\n");
+const at = session.history.length;
+await feed('{}.get("a") ?? None');
+assert.equal(session.history.length, at + 1);
+shown = "";
+await feed('{}["a"]');
+assert.match(shown, /key "a" not in dict/);
+assert.equal(session.history.length, at + 1);
+r = await session.edit(session.history[at].num, '{}["a"]');
+assert.ok(!r.ok);
+assert.match(r.error, /key "a" not in dict/);
+
 // an unfinished input is in the way
 await feed("def h():");
 r = await session.edit(1, "a : 2");

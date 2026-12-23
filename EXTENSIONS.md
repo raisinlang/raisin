@@ -1623,7 +1623,9 @@ relation that reads an empty relation).
 2. A transaction fails if, when it ends, an unhandled None would remain
    in a reactive variable or a relation's member (a field, a nested
    block's field), in a global (on startup: globals are frozen after
-   it), or given to `write_file`.
+   it), or given to `write_file`. (Not in the REPL's `_`, the last
+   value, unless the None came from an error: `xs.append(3)` is fine
+   at the prompt.)
 3. So a None that lasts past its transaction is an explicit one.
 4. A lone reactive variable may hold an explicit None; so may a field of
    a relation's member, but never the member itself (a relation has no
