@@ -6,3 +6,5 @@ print(type(a
 ))
 
 print(type(str(123)))
+print(type(str(123)) == 'str')
+print(type(str(123)) == 'string')
