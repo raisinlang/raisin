@@ -1,52 +1,145 @@
-<stdin>:8: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
-<stdin>:11: update not applied: no member of note takes req (req_id 6): `on` isn't True for the one it belongs to, with id 6
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
-<stdin>:12: update not applied: no member of note takes req (req_id 1): `on` isn't True for the one it belongs to, with id 5
-<stdin>:13: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
-<stdin>:14: update not applied: no member of note takes req (req_id 10): `on` isn't True for the one it belongs to, with id 9
-<stdin>:17: update not applied: no member of note takes req (req_id 16): `on` isn't True for the one it belongs to, with id 11
-<stdin>:18: update not applied: no member of note takes req (req_id 1): `on` isn't True for the one it belongs to, with id 5
+<stdin>:11: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
-<stdin>:22: update not applied: no member of note takes req (req_id 25): `on` isn't True for the one it belongs to, with id 8
-<stdin>:24: update not applied: no member of note takes req (req_id 4): `on` isn't True for the one it belongs to, with id 3
-<stdin>:27: update not applied: no member of note takes req (req_id 11): `on` isn't True for the one it belongs to, with id 17
-<stdin>:29: update not applied: no member of note takes req (req_id 3): `on` isn't True for the one it belongs to, with id 10
-<stdin>:30: update not applied: no member of note takes req (req_id 6): `on` isn't True for the one it belongs to, with id 6
-<stdin>:31: update not applied: no member of note takes req (req_id 2): `on` isn't True for the one it belongs to, with id 16
-<stdin>:32: update not applied: no member of note takes req (req_id 15): `on` isn't True for the one it belongs to, with id 2
-<stdin>:35: update not applied: no member of note takes req (req_id 4): `on` isn't True for the one it belongs to, with id 3
-<stdin>:36: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
-<stdin>:37: update not applied: no member of note takes req (req_id 5): `on` isn't True for the one it belongs to, with id 7
-<stdin>:38: update not applied: no member of note takes req (req_id 16): `on` isn't True for the one it belongs to, with id 11
-<stdin>:39: update not applied: no member of note takes req (req_id 10): `on` isn't True for the one it belongs to, with id 9
+<stdin>:18: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
-<stdin>:40: update not applied: no member of note takes req (req_id 4): `on` isn't True for the one it belongs to, with id 3
-<stdin>:41: update not applied: no member of note takes req (req_id 11): `on` isn't True for the one it belongs to, with id 17
-<stdin>:43: update not applied: no member of note takes req (req_id 25): `on` isn't True for the one it belongs to, with id 8
-<stdin>:45: update not applied: no member of note takes req (req_id 9): `on` isn't True for the one it belongs to, with id 21
-<stdin>:46: update not applied: no member of note takes req (req_id 19): `on` isn't True for the one it belongs to, with id 13
-<stdin>:47: update not applied: no member of note takes req (req_id 11): `on` isn't True for the one it belongs to, with id 17
-<stdin>:48: update not applied: no member of note takes req (req_id 17): `on` isn't True for the one it belongs to, with id 15
-<stdin>:49: update not applied: no member of note takes req (req_id 21): `on` isn't True for the one it belongs to, with id 19
-<stdin>:50: update not applied: no member of note takes req (req_id 6): `on` isn't True for the one it belongs to, with id 6
-<stdin>:51: update not applied: no member of note takes req (req_id 17): `on` isn't True for the one it belongs to, with id 15
-<stdin>:52: update not applied: no member of note takes req (req_id 12): `on` isn't True for the one it belongs to, with id 22
-<stdin>:54: update not applied: no member of note takes req (req_id 10): `on` isn't True for the one it belongs to, with id 9
-<stdin>:55: update not applied: no member of note takes req (req_id 7): `on` isn't True for the one it belongs to, with id 20
-<stdin>:57: update not applied: no member of note takes req (req_id 8): `on` isn't True for the one it belongs to, with id 24
-<stdin>:58: update not applied: no member of note takes req (req_id 4): `on` isn't True for the one it belongs to, with id 3
-<stdin>:59: update not applied: no member of note takes req (req_id 7): `on` isn't True for the one it belongs to, with id 20
-<stdin>:60: update not applied: no member of note takes req (req_id 15): `on` isn't True for the one it belongs to, with id 2
+<stdin>:39: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:23:13: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:23:13: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+<stdin>:54: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
+Traceback (most recent call last):
+  tests/extensions/reactive_undo.ray:26:11: in <toplevel>
+  tests/extensions/reactive_undo.ray:9:13: in chk
+Error in fail: fail: unlucky
 Traceback (most recent call last):
   tests/extensions/reactive_undo.ray:15:11: in <toplevel>
   tests/extensions/reactive_undo.ray:9:13: in chk
 Error in fail: fail: unlucky
+<stdin>:60: update not applied: note.n would be None (after a change of req): error fail: unlucky at tests/extensions/reactive_undo.ray:9:13

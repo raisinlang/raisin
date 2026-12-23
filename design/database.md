@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables (done), then `on` itself. The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
+**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables (done), then `on` itself (done; reference: “Rows and events” in [EXTENSIONS.md](../EXTENSIONS.md)). The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
 
 Raisin is already a query language: a comprehension over relations is a SELECT, it is type checked, and its answer stays up to date. What stops it from replacing a relational database on one host is four things: lookups by key, views that are updated row by row, queries asked while the program runs, and a storage engine whose writes don’t slow down as tables grow.
 
@@ -174,10 +174,13 @@ The scan found 22 fields in the examples and tests that read their own past in a
 
 The scan is a rough text search. Running the full test suite on an implementation is the real check.
 
-#### Still to work out
+#### Settled while building
 
-- A relation that sends gRPC calls, such as `Quote_call`: a correction that changes a call already sent would send another. Release rollback has the same concern, so the two should agree.
-- A relation whose own id changes over time, as when an order is replaced: finding the rows to rerun needs a record of which rows each member took.
+- **The list keeps its order of changes.** A corrected row keeps its place when members are worked out again (rule 2). In its own relation’s list it still moves to the end and counts as the latest, as before.
+- **A gRPC call is made once.** A correction changes the member that made the call, not the call: a key that was called isn’t called again. Release rollback works the same way.
+- **An id that changes over time** (an order that a `replace` renames) needs no record of its own. Each member keeps the rows it took, so a report from before the replacement can still be corrected.
+- **What can’t be corrected was narrowed.** Events alone don’t stop a correction. It is refused only if a field that adds up reads both the row and an event, or if `on` reads a field that an event changed.
+- **Speed, inside Raisin.** A new row costs one step. A correction costs one for each row of the members concerned, about 0.01 ms each: 0.5 ms for a customer with 10 orders, 70 ms for one with 8,000. So one total over a very large relation is slow to correct. Adjusting a sum by the difference would fix that, and isn’t built.
 
 The `for` form below is the fallback, if this turns out to be too much for one construct.
 
