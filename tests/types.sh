@@ -29,9 +29,7 @@ ds0=--descriptor_set=tests/proto/test.binpb
 # a program whose first lines say "# forms: DIR" is checked with the forms
 # of DIR's templates (--forms=DIR; the interpreted checker: --form=FILE...)
 # a program with a line "# option:starlarkcompat" is checked without
-# contagious None (--starlarkcompat), as starlark-go's programs are compiled;
-# one with "# option:lax_any", with --lax_any (experimental: an Any is None
-# only if a None went into it)
+# contagious None (--starlarkcompat), as starlark-go's programs are compiled
 
 # interpreted <file.ray> [--start=...]: prints what the driver would
 # (types on stdout; else diagnostics and the summary line)
@@ -58,7 +56,6 @@ for src in tests/types/*.ray; do
   fi
   sc=""
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
-  grep -q '^# option:lax_any' "$src" && sc=--lax_any
   own=""
   [ -f "tests/types/$name.ray_t" ] && own="--start=tests/types/$name.ray_t"
   s1=0; interpreted $own $starts "$src" > "out/types_$name.interp" || s1=1

@@ -1,7 +1,7 @@
 // typecheck.mjs — check the types of Starlark programs (EXTENSIONS.md,
 // "Static types").
 //
-//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--lax_any] [--descriptor_set=FILE] [--forms=DIR] <file.ray>...
+//   node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.ray>...
 //
 // For each program: infers its types, checking them against the
 // annotations in <file>.ray_t if that file exists, and writes the
@@ -51,18 +51,13 @@ function write(fd, data) {
   }
 }
 
-// --lax_any (experimental; EXTENSIONS.md "Static types"): with contagious
-// None, an Any is taken as not None unless a None went into it, and a dict
-// indexed by strings written out is a record. Far fewer errors in code full
-// of syntax trees and JSON (serve/*: about 500 each -> none), but a None
-// inside an Any made from values of other types is missed.
 const USAGE = "usage: node host/typecheck.mjs [--print] [--types-too] [--starlarkcompat] [--host=serve] [--descriptor_set=FILE] [--forms=DIR] <file.ray>...\n";
 
 function main() {
   const args = process.argv.slice(2);
   let options = args.filter((a) => a.startsWith("--"));
   const files = args.filter((a) => !a.startsWith("--"));
-  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && a !== "--lax_any" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
+  if (files.length === 0 || options.some((a) => a !== "--print" && a !== "--types-too" && a !== "--starlarkcompat" && !a.startsWith("--host=") && !a.startsWith("--descriptor_set=") && !a.startsWith("--forms="))) {
     write(2, USAGE);
     return 2;
   }

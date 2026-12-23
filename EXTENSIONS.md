@@ -2463,25 +2463,6 @@ types (but see None below) and no classes; types are structural.
   values of different types (a walk over any value: `return {k:
   copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
   Tests: tests/types/narrow_type.ray, walk_any.ray.
-- **`--lax_any`** (experimental; with contagious None): an `Any` is
-  taken not to be None, unless a None went into it (a dict's entry that
-  holds a None and values of other types, the parameter of a walk over
-  any value), and a dict indexed by strings written out is a record, as
-  without contagious None (only an entry that a None is stored in may be
-  None). Most of what a program's syntax trees and JSON hold is then
-  not taken to be None: serve/* check without errors (rather than about
-  500 each: tests/typecheck_all.sh keeps both), and an error is still found
-  where a `.get()` may give None, or an entry may hold one; but not
-  where a None is inside an `Any` made from values of other types (a
-  record with entries of several shapes). Also with it: a None written
-  out in a tuple appended to a list is a `T | None` (as without
-  contagious None); a record passed where one is wanted is checked entry
-  by entry, not against the values its stores made the wanted one's; and
-  a variable whose type is asked takes what may be None.
-  tests/mutate_serve.mjs measures what it finds (NOTES.md), with the
-  crawler, tests/serve_crawl.mjs. Tests:
-  tests/types/lax_any.ray, err_lax_any.ray. Code: typecheck/unify.ray
-  (`maybe_any`, `_soft_any`), infer.ray (`_record_dicts`, `_any_named`).
 - **Triggers that didn't fire**: in a definition with several triggers
   (`x on t1, t2:`, and a relation's block), a trigger that may not have
   fired in the update is a `T | None`, and `t is not None` (or `t is

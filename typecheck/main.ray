@@ -271,7 +271,7 @@ def names(st, mod):
             out.append(n)
     return out
 
-def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = "", lax_any = False):
+def check(path, starts, all_starts, repl = False, contagious = True, pool = None, forms = [], reactive_only = False, host = ""):
     """Check the program at path. Returns (st, module record). contagious:
     check for contagious None (EXTENSIONS.md, "Fallible operations"), as
     the compiler has it unless --starlarkcompat.
@@ -282,18 +282,17 @@ def check(path, starts, all_starts, repl = False, contagious = True, pool = None
     forms: the HTML templates whose forms post to the program's reactive
     variables (bin/raisinserve's), as file names: they type those variables
     (infer.ray, _form_inputs). host: the host whose builtins the program
-    has too (builtins.ray, HOSTS), or "". lax_any (experimental): an Any
-    may be None only if a None was lost into it (unify.maybe_any)."""
+    has too (builtins.ray, HOSTS), or ""."""
     widen = {}
     for _ in range(8):
-        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host, lax_any)
+        st, mod = _check(path, starts, all_starts, repl, contagious, widen, pool, forms, reactive_only, host)
         if len(st["widen"]) == len(widen):
             break
         widen = st["widen"]
     return st, mod
 
-def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = "", lax_any = False):
-    st = new_state(contagious, lax_any, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
+def _check(path, starts, all_starts, repl, contagious, widen, pool, forms = [], reactive_only = False, host = ""):
+    st = new_state(contagious, host, reactive_only, pool, widen, repl, read_file, lambda p: all_starts or p in starts)
     builtins = new_scope(None, 0, new_module("<builtins>", contagious))
     for name, (kind, t) in load_builtins(st).items():
         b = builtin_binding(t, (0, 0)) if kind == "def" else var_binding(t, (0, 0))
@@ -331,7 +330,6 @@ def main():
     reactive_only = False
     types_too = False
     host = ""
-    lax_any = False
     for a in argv:
         if a == "--print":
             printing = True
@@ -363,8 +361,6 @@ def main():
             contagious = False
         elif a.startswith("--host="):
             host = a[len("--host="):]
-        elif a == "--lax_any":
-            lax_any = True
         elif a.startswith("--"):
             fail("typecheck: unknown option " + a)
         else:
@@ -372,7 +368,7 @@ def main():
     if len(files) != 1:
         fail("usage: typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] [--form=FILE]... <program.ray>")
     path = files[0]
-    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host, lax_any)
+    st, mod = check(path, starts, all_starts, repl, contagious, pool, forms, reactive_only, host)
     if mod["skipped"]:
         return  # (--reactive_only, and the program has no reactive variables: not checked)
     if type(attrs) != "NoneType" or type(params) != "NoneType" or probe != "" or listing:

@@ -26,23 +26,9 @@
 #                     errors, upstream), as tests/compile_one.sh compiles
 #                     them; and for any file with a line
 #                     "# option:starlarkcompat"
-#   --lax_any         for a file with a line "# option:lax_any"
 #                     (Not for the server, serve/* and
 #                     tests/serve/host_json.ray: it is compiled in raisin's
-#                     own dialect, and checked so. serve.ray, grpc.ray and
-#                     main.ray walk dicts of
-#                     anything, whose every value the checker takes for one
-#                     that may be None: their counts of errors, hundreds,
-#                     are a tripwire, which a new None problem trips. They
-#                     count the errors of the modules they load, which serve
-#                     runs in raisin's dialect too (compiler/reflect.ray,
-#                     parser.ray, resolve.ray, ext/field_template.ray,
-#                     template/template.ray), so a change there moves them
-#                     too. Look at what changed in out/typecheck_all/
-#                     before --update.) The server is also checked with
-#                     --lax_any (experimental: an Any is None only if a None
-#                     went into it), a line "<file> --lax_any: ...": all ok,
-#                     so that any error there is a new one to read.
+#                     own dialect, and checked so.)
 #   --descriptor_set  tests/proto/test.binpb, or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
 #   --host=serve      for the server (serve/*: serve/main.ray's test_catch)
@@ -89,7 +75,6 @@ one() {
     *) sc="" ;;
   esac
   grep -q '^# option:starlarkcompat' "$src" && sc=--starlarkcompat
-  grep -q '^# option:lax_any' "$src" && sc=--lax_any
   ds=--descriptor_set=tests/proto/test.binpb
   own=$(sed -n '1s/^# descriptor_set: //p' "$src")
   [ -n "$own" ] && ds=--descriptor_set=$own
@@ -103,9 +88,6 @@ one() {
   case "$src" in serve/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
   result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
-  case "$src" in
-    serve/*) result "$src --lax_any" "$key.lax" --lax_any $host $ds $forms >> "out/typecheck_all/$key.line" ;;
-  esac
   case " $DIALECT " in
     *" $src "*) result "$src (raisin's dialect)" "$key.dialect" $host $ds $forms >> "out/typecheck_all/$key.line" ;;
   esac
