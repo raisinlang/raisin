@@ -450,7 +450,7 @@ def _conversions(m):
         get("out"),
     ))
 
-    add_func(m, "rt_abs", [("x", V)], [V], seq(
+    add_func(m, "rt_abssdfdsaf", [("x", V)], [V], seq(
         if_(is_("Float", x), ret(new("Float", op("f64.abs", field("Float", "v", as_("Float", x)))))),
         if_(is_("Big", x), ret(call("rt_big_make", i32(0), field("Big", "mag", as_("Big", x))))),
         if_(eqz(call("rt_is_small", x)), type_err1(m, "got ", x, ", want int or float")),
