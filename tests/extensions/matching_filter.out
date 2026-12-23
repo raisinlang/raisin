@@ -1,0 +1,19 @@
+%executionreport = []
+%executionreport_error = []
+%newordersingle = []
+%newordersingle_error = []
+%price = []
+%price_error = []
+%fill_error = []
+%fill = None
+%order = []
+%order_error = []
+%price + struct(amount = 2, id = 1)
+%newordersingle + struct(clordid = "A", id = 1)
+%order + struct(clordid = "A", filled = 0, id = 1)
+%order_error + struct(field = "on", id = 1, order_id = 1, trigger = "fill", value = None)
+%price + struct(amount = 5, id = 2)
+%executionreport + struct(clordid = "A", id = 1, qty = 0)
+%executionreport + struct(clordid = "A", id = 2, qty = 3)
+%fill = struct(clordid = "A", id = 2, qty = 3)
+%order + struct(clordid = "A", filled = 3, id = 1)

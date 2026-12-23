@@ -1,6 +1,6 @@
-deposit : struct(id = 1, account = "ann", amount = 10)
-deposit : struct(id = 2, account = "bob", amount = 5)
-deposit : struct(id = 1, account = "ann", amount = 7)
+deposit : struct(account_id = 1, account = "ann", amount = 10)
+deposit : struct(account_id = 2, account = "bob", amount = 5)
+deposit : struct(account_id = 1, account = "ann", amount = 7)
 tick : 3
 tick : 4
 # a relation computed from others can't be assigned

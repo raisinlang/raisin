@@ -847,6 +847,23 @@ tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
 tests/extensions/dir_reactive.ray: ok
 tests/extensions/dir_scope.ray: ok
+tests/extensions/matching.ray: ok
+tests/extensions/matching_both.ray: ok
+tests/extensions/matching_default.ray: ok
+tests/extensions/matching_delete.ray: ok
+tests/extensions/matching_err_args.ray: 1 type error
+tests/extensions/matching_err_recursive.ray: 4 type errors
+tests/extensions/matching_err_relation.ray: 1 type error
+tests/extensions/matching_err_shares.ray: 1 type error
+tests/extensions/matching_err_toplevel.ray: 2 type errors
+tests/extensions/matching_field.ray: ok
+tests/extensions/matching_filter.ray: ok
+tests/extensions/matching_functions.ray: ok
+tests/extensions/matching_key.ray: ok
+tests/extensions/matching_loose.ray: ok
+tests/extensions/matching_loose_short.ray: ok
+tests/extensions/matching_read.ray: ok
+tests/extensions/matching_replace.ray: ok
 tests/extensions/method_args.ray: 1 type error
 tests/extensions/method_basic.ray: ok
 tests/extensions/method_err_recursive.ray: ok
@@ -934,7 +951,7 @@ tests/extensions/reactive_err_nested_function.ray: ok
 tests/extensions/reactive_err_rebind.ray: ok
 tests/extensions/reactive_err_rebind_def.ray: 1 type error
 tests/extensions/reactive_err_redefine_cycle.ray: ok
-tests/extensions/reactive_err_redefine_kind.ray: 1 type error
+tests/extensions/reactive_err_redefine_kind.ray: ok
 tests/extensions/reactive_err_starlarkcompat.ray: ok
 tests/extensions/reactive_err_twice.ray: ok
 tests/extensions/reactive_err_when.ray: tests/extensions/reactive_err_when.ray:3:3: an instance that exists for a while is a member of a relation of instances: `a name on event: component(args)`, which returns `struct(..., del = cond)`
@@ -971,22 +988,17 @@ tests/extensions/reactive_relation_del.ray: ok
 tests/extensions/reactive_relation_del_bool.ray: ok
 tests/extensions/reactive_relation_err_block.ray: tests/extensions/reactive_relation_err_block.ray:3:3: a relation (an order) must be defined by a struct block
 tests/extensions/reactive_relation_err_del_lone.ray: ok
-tests/extensions/reactive_relation_err_errors.ray: 1 type error
+tests/extensions/reactive_relation_err_errors.ray: ok
 tests/extensions/reactive_relation_err_field_on.ray: 1 type error
 tests/extensions/reactive_relation_err_idfield_lone.ray: tests/extensions/reactive_relation_err_idfield_lone.ray:4:7: only a relation's block has id fields (id f: value): each member's value of f differs from the others'
 tests/extensions/reactive_relation_err_idfield_nested.ray: tests/extensions/reactive_relation_err_idfield_nested.ray:4:12: an id field (id size: value) can't be a nested block
+tests/extensions/reactive_relation_err_if.ray: tests/extensions/reactive_relation_err_if.ray:4:11: a relation has no condition (if): say which members an event is for with `on` (`a x on matching(x, y):`), and filter the events in a variable of their own (`z: y if cond else None`)
 tests/extensions/reactive_relation_err_implicit.ray: ok
 tests/extensions/reactive_relation_err_implicit_bare.ray: 1 type error
 tests/extensions/reactive_relation_err_implicit_call.ray: 1 type error
-tests/extensions/reactive_relation_err_new_block.ray: 1 type error
 tests/extensions/reactive_relation_err_when.ray: tests/extensions/reactive_relation_err_when.ray:3:9: a relation's member is deleted by a field of its block, `del: cond`, not by `when`
 tests/extensions/reactive_relation_idfields.ray: ok
 tests/extensions/reactive_relation_idfields_disagree.ray: ok
-tests/extensions/reactive_relation_if.ray: ok
-tests/extensions/reactive_relation_if_alone.ray: ok
-tests/extensions/reactive_relation_if_err_comma.ray: tests/extensions/reactive_relation_if_err_comma.ray:4:30: a relation's condition (if) is a single expression: join conditions with `and`
-tests/extensions/reactive_relation_if_err_head.ray: tests/extensions/reactive_relation_if_err_head.ray:3:23: a relation's triggers (on) come before its condition: `a name on t if cond:`
-tests/extensions/reactive_relation_if_fields.ray: ok
 tests/extensions/reactive_relation_implicit.ray: ok
 tests/extensions/reactive_relation_instances.ray: ok
 tests/extensions/reactive_relation_instances_drag.ray: ok
@@ -996,7 +1008,11 @@ tests/extensions/reactive_relation_keyed.ray: ok
 tests/extensions/reactive_relation_more.ray: ok
 tests/extensions/reactive_relation_new.ray: ok
 tests/extensions/reactive_relation_new_step.ray: ok
-tests/extensions/reactive_relation_on_err_trigger.ray: ok
+tests/extensions/reactive_relation_on_err_comma.ray: tests/extensions/reactive_relation_on_err_comma.ray:4:17: `on` in a relation is one expression, True for the members an event is for: `a stock on new(stock, x) or matching(stock, y):`
+tests/extensions/reactive_relation_on_err_trigger.ray: 1 type error
+tests/extensions/reactive_relation_on_fields.ray: ok
+tests/extensions/reactive_relation_on_filter.ray: ok
+tests/extensions/reactive_relation_on_filter_all.ray: ok
 tests/extensions/reactive_relation_on_relation.ray: ok
 tests/extensions/reactive_relation_ref.ray: ok
 tests/extensions/reactive_relation_unique.ray: ok
@@ -1172,7 +1188,7 @@ tests/types/err_proto.ray: 28 type errors
 tests/types/err_reactive_any.ray: 2 type errors
 tests/types/err_reactive_data.ray: 11 type errors
 tests/types/err_reactive_guard.ray: 2 type errors
-tests/types/err_reactive_new.ray: 2 type errors
+tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_struct.ray: 12 type errors

@@ -1,11 +1,12 @@
-# A relation of instances: `a name on t: component(args)` is the relation
+# A relation of instances: `a name on expr: component(args)` is the relation
 # whose block is the component's (a struct block with parameters), the
 # arguments in place of the parameters. Every definition of the component
-# is a field of each member (pos, moves); `new` says which events make a
-# member (a spawn), and the others (a tick) step every member; `del`
-# deletes one (and the scene entry with its id). Fields read the relation
-# itself (the other zombies) and other variables (human) when an event
-# comes.
+# is a field of each member (pos, moves). An arrival makes a member; a
+# tick, which shares no id field with a zombie, is for every zombie there
+# is; `del` deletes one (and the scene entry with its id). A field that
+# reads both says which it is by new(zombie, arrived). Fields read the
+# relation itself (the other zombies) and other variables (human) when an
+# event comes.
 # option:changes
 HOLES = [5]
 
@@ -15,20 +16,24 @@ def step(p, human, others):
         return p
     return p + d
 
-def new_zombie(spawn, tick, human, others):
+def new_zombie(zombie, arrived, tick, human, others):
     return:
-        new: spawn is not None
-        pos: step(pos, human, others) if tick is not None else spawn
-        moves: moves + 1 if tick is not None else 0
+        at: tick
+        pos: arrived.pos if new(zombie, arrived) else step(pos, human, others) if tick > 0 else pos
+        moves: 0 if zombie is None else moves + (1 if tick > 0 else 0)
         del: pos in HOLES
 
 human : 10
 spawn : 0
 tick : 0
 
-a zombie on spawn, tick: new_zombie(spawn, tick, human, [z.pos for z in zombie])
+arrived on spawn:
+    zombie_id: zombie_id + 1
+    pos: spawn
 
-a scene on zombie:
+a zombie on new(zombie, arrived) or (zombie is not None and tick > zombie.at): new_zombie(zombie, arrived, tick, human, [z.pos for z in zombie])
+
+a scene:
     id zombie_id: zombie.id
     label: "z" + str(zombie.id) + "@" + str(zombie.pos)
 

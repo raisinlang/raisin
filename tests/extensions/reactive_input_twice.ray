@@ -1,5 +1,5 @@
 # An input line is one update: a lone variable is given at most one value
-# on it (a relation may be given several members).
+# on it, and a relation at most one member.
 # option:changes
 s : 0
 a fill:

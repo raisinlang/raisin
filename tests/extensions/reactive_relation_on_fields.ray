@@ -1,0 +1,20 @@
+# A relation's `on` names the fields of its block unqualified: `quantity`
+# is order.quantity, the member's (compiler/resolve.ray, resolve_fields).
+# The orders are keyed by an id field, clordid. A report that would
+# overfill its order, and one for no order, are for nobody: errors, which
+# leave the orders as they were. (The names new and matching are functions
+# here, and so is `new` where it is called, though it is a variable too.)
+# option:changes
+
+new:
+    clordid: ""
+    quantity: 0
+execution_report:
+    clordid: ""
+    lastqty: 0
+an order on new(order, new) and new.clordid != "" or matching(order, execution_report) and ((execution_report.lastqty <= quantity - filled) ?? False):
+    id clordid: (new ?? order).clordid
+    quantity: new.quantity if new is not None else quantity
+    filled: filled + (execution_report.lastqty if execution_report is not None else 0)
+
+shown1 : ([(o.clordid, o.quantity, o.filled) for o in order], [e.field for e in order_error])

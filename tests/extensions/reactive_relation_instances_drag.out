@@ -6,7 +6,7 @@
 %drag_error = []
 %mouse = struct(id = 2, kind = "move", x = 1, y = 1)
 %mouse = struct(id = 3, kind = "down", x = 10, y = 10)
-%press = struct(x = 10, y = 10)
+%press = struct(drag_id = 1, id = 1, x = 10, y = 10)
 %drag + struct(by = (0, 0), id = 1, moves = 0, x0 = 10, y0 = 10)
 %mouse = struct(id = 4, kind = "move", x = 15, y = 12)
 %drag + struct(by = (5, 2), id = 1, moves = 1, x0 = 10, y0 = 10)
@@ -16,7 +16,7 @@
 %drag - 1
 %mouse = struct(id = 7, kind = "move", x = 30, y = 30)
 %mouse = struct(id = 8, kind = "down", x = 0, y = 0)
-%press = struct(x = 0, y = 0)
-%drag + struct(by = (0, 0), id = 1, moves = 0, x0 = 0, y0 = 0)
+%press = struct(drag_id = 2, id = 2, x = 0, y = 0)
+%drag + struct(by = (0, 0), id = 2, moves = 0, x0 = 0, y0 = 0)
 %mouse = struct(id = 9, kind = "move", x = 1, y = 0)
-%drag + struct(by = (1, 0), id = 1, moves = 1, x0 = 0, y0 = 0)
+%drag + struct(by = (1, 0), id = 2, moves = 1, x0 = 0, y0 = 0)

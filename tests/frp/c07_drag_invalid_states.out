@@ -5,7 +5,7 @@
 %document_error = []
 %document = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]
 %grab_error = []
-%grab = None
+%grab = ""
 %dr = []
 %dr_error = []
 %d_error = []
@@ -18,12 +18,13 @@
 %shown1 = ("doc:", ["cat@50,50", "dog@150,60"], "| dragging:", "\"\"")
 %mouse = struct(id = 2, kind = "move", x = 60, y = 60)
 %mouse = struct(id = 3, kind = "down", x = 60, y = 60)
-%grab = struct(shape = "cat", x0 = 60, y0 = 60)
+%grab = "cat"
 %dr + struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
 %d = struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
 %dragging = "cat"
 %shown1 = ("doc:", ["cat@50,50", "dog@150,60"], "| dragging:", "\"cat\"")
 %mouse = struct(id = 4, kind = "move", x = 70, y = 65)
+%grab = ""
 %dr + struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
 %d = struct(base = [struct(h = 80, id = "cat", w = 70, x = 50, y = 50), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], doc = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)], id = 1, shape = "cat", x0 = 60, y0 = 60)
 %shown = [struct(h = 80, id = "cat", w = 70, x = 60, y = 55), struct(h = 70, id = "dog", w = 80, x = 150, y = 60)]

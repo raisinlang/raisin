@@ -1,0 +1,9 @@
+# What shares no id field with the relation reads as it is in `on`
+# (price); a report that isn't to count is filtered in a variable of its
+# own (fill: None is no event); one that `on` is False for is an error.
+# option:changes
+fill: executionreport if executionreport.qty > 0 else None
+
+an order on new(order, newordersingle) or matching(order, fill) and price.amount > 3:
+    id clordid: (newordersingle ?? order).clordid
+    filled: order.filled + (fill.qty if fill is not None else 0)

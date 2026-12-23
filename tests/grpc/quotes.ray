@@ -6,8 +6,8 @@
 
 PRICES = {"apple": 0.5, "pear": 0.75, "plum": 1.25}
 
-a Quote_response on Quote_request, transaction if Quote_request is not None or (
-        transaction is not None and transaction.event_name == "Quote_request" and len(transaction.errors) > 0):
+a Quote_response on new(Quote_response, Quote_request) or (
+        Quote_response is None and transaction is not None and transaction.event_name == "Quote_request" and len(transaction.errors) > 0):
     id Quote_request_id: Quote_request.id if Quote_request is not None else transaction.event.id
     sku: Quote_request.sku if Quote_request is not None else "no price for %s" % transaction.event.sku
     price: PRICES[Quote_request.sku] if Quote_request is not None else None

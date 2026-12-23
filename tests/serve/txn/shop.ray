@@ -12,6 +12,7 @@ def left(fruit, qty):
 
 an order:
     id id: buy.id
+    id buy_id: buy.id
     fruit: buy.fruit
     qty: buy.qty
     left: left(buy.fruit, buy.qty)

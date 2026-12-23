@@ -27,11 +27,14 @@
 #     defined by nothing), or a source relation (a struct block that reads
 #     no reactive variable);
 #   - any other x is a relation whose value is a struct block with one id
-#     field, `id k: src.g`, where src is a relation of the partition, and
-#     which reads no reactive variable but src and itself (in its header,
-#     its condition and its fields, and in the functions it calls,
-#     transitively): every event of x is then an event of src, and x's
-#     member is the one for the key of src's member just made. g is the
+#     field, `id k: src.g` (or that and `id id: src.g`), where src is a relation of the partition, and
+#     which reads no reactive variable but src and itself (in its `on`
+#     and its fields, and in the functions it calls,
+#     transitively): every event of x is then an event of src. That event
+#     makes a member, or is matched to the one with its key (its `on`,
+#     written or implied, is made of from(x, src), and src.g is named as
+#     x's id field is, each from outside: order_id, or clordid), and no other:
+#     x's member is the one for the key of src's member just made. g is the
 #     field src's events are routed by (a root's: the same for each
 #     relation made from it; another's: the name of its own id field);
 #   - nothing else reads x, nor x_error: no lone variable, no relation
@@ -46,6 +49,7 @@
 # (`time : t; x : ...`, bin/raisinserve's) goes to the global copy, and
 # the event to its shard.
 
+load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name")
@@ -75,7 +79,7 @@ def _names(x, out):
     if t == "dict":
         k = _kind(x)
         if k == "reactive":
-            _names([x.get("on"), x.get("cond"), x["value"]], out)
+            _names([x.get("on"), x.get("on_expr"), x.get("cond"), x["value"]], out)
             return
         if k == "expr":
             _names(x["x"], out)
@@ -107,10 +111,31 @@ def _is_block(v):
     f = v["fn"]
     return f["kind"] == "name" and f["id"] == "struct" and v.get("block", False)
 
+def _str(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("partition: not a name: " + repr(x))
+
+def _id_fields(block):
+    """The id fields of a struct block, `id k: src.g`: [(k, src, g)]; src
+    and g "" where the value isn't `name.field`."""
+    out = []
+    if block["kind"] == "call":
+        for a in block["args"]:
+            if a.get("idfield", False):
+                v = a["value"]
+                src, g = "", ""
+                if v["kind"] == "dot" and v["x"]["kind"] == "name":
+                    src, g = _str(v["x"]["id"]), _str(v["name"])
+                out.append((_str(a["name"]), src, g))
+    return out
+
 def plan(src, path):
     """The partitions of the program src: (lines of the plan, as above)."""
     stmts = parse_file(src, path)
     method_calls(stmts)  # x.f(y): f(x, y), as the compiler has it
+    stmts = expand_matching(stmts, [])  # (matching, new: what they return)
     reactive = {}
     for s in stmts:
         if s["kind"] == "reactive":
@@ -126,20 +151,26 @@ def plan(src, path):
     # implicit relations: read with a field by a relation, defined by nothing
     # (as the compiler finds them: ext/reactive.ray's transform)
     implicit = {}
-    for s in reactive.values():
-        if s.get("relation", False):
-            uses = []
-            free_names(s["value"], {}, uses)
-            called = {}
-            called_names([s["value"]], called)
-            dotted = {}
-            dotted_names([s["value"]], dotted)
-            for u in uses:
-                if u["kind"] != "name":
-                    continue  # (none is not)
-                n = u["id"]
-                if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
-                    implicit[n] = True
+    for s in feeds_relations(stmts):
+        parts = [s["value"], s.get("on_expr")]
+        uses = []
+        for part in parts:
+            free_names(part, {}, uses)
+        called = {}
+        called_names(parts, called)
+        dotted = {}
+        dotted_names(parts, dotted)
+        given = []
+        from_args(parts, given)
+        for n in given:
+            dotted[n] = True
+        for u in uses:
+            if u["kind"] != "name":
+                continue  # (none is not)
+            n = u["id"]
+            if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
+                implicit[n] = True
+    info = program_info(stmts, list(implicit))
     known = dict(implicit)
     for n in reactive:
         known[n] = True
@@ -210,29 +241,39 @@ def plan(src, path):
         if [a for a in block["args"] if a["star"] != ""]:
             excluded[n] = "it has a field template"
             continue
-        on = s.get("on")
-        r = closure([on, s.get("cond"), block])
+        r = closure([s.get("on_expr"), s.get("cond"), block])
         r.pop(n, None)
-        ids = [a for a in block["args"] if a.get("idfield", False)]
-        if not r and (type(on) == "NoneType" or len(on) == 0) and type(s.get("cond")) == "NoneType":
+        ids = _id_fields(block)
+        if not r and type(s.get("on_expr")) == "NoneType":
             roots[n] = True  # (a source relation)
             continue
+        key = ids[0][0] if len(ids) == 1 else "id"
+        if len(ids) == 2 and "id" in (ids[0][0], ids[1][0]) and ids[0][1] == ids[1][1] and ids[0][2] == ids[1][2] and ids[0][1] != "":
+            # (`id id: src.id; id src_id: src.id`: one key by two names)
+            ids = [i for i in ids if i[0] != "id"]
         if len(ids) != 1:
             excluded[n] = "it hasn't one id field (`id k: source.field`)"
             continue
-        v = ids[0]["value"]
-        if v["kind"] != "dot" or v["x"]["kind"] != "name":
+        kname, src, g = ids[0]
+        if src == "":
             excluded[n] = "its id field isn't `source.field`"
             continue
-        src = v["x"]["id"]
         others = sorted([k for k in r if k != src])
         if others:
             excluded[n] = "it reads " + ", ".join(others) + " (besides " + src + ")"
             continue
-        kname = ids[0]["name"]
-        if type(kname) == "NoneType":
-            fail("an id field without a name")  # (the parser makes none)
-        src_of[n] = (src, v["name"], kname)
+        # an event finds x's member by the key (or makes one): not any of
+        # them, by a scan or another field (one that src has but the
+        # program doesn't read isn't known here)
+        oi = on_info(info, s, [])
+        by_id = kname != "id" and shares_id(info, n, src)
+        if oi["mode"] not in ("each", "either") and (by_id or outside(src, g) != outside(n, kname) or not all([
+            not w["old"] or (type(w["find"]) != "NoneType" and w["find"][0] == "from")
+            for w in oi["ways"]
+        ])):
+            excluded[n] = "its members aren't matched by its key, " + src + "." + g
+            continue
+        src_of[n] = (src, g, key)
     # readers outside: every statement but the candidates' own definitions
     def outside_readers(cand):
         out = {}
@@ -308,13 +349,13 @@ def plan(src, path):
             a, b = find(n), find(src)
             if a != b:
                 group[a] = b
-    parts = {}
+    groups = {}
     for n in sorted(cand):
-        parts.setdefault(find(n), []).append(n)
+        groups.setdefault(find(n), []).append(n)
     out = []
     i = 0
-    for top in sorted(parts):
-        members = parts[top]
+    for top in sorted(groups):
+        members = groups[top]
         if len(members) < 2:  # (an input that nothing is made from: nothing to gain)
             excluded[members[0]] = "nothing is made from it" if members[0] in roots else "alone"
             continue

@@ -1,4 +1,4 @@
 partition 1 order request
 root request id
-excluded refused its id field isn't `source.field`
+excluded refused it is made from failed, which can't be partitioned
 transaction

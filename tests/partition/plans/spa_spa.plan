@@ -1,5 +1,5 @@
 off no relations can be partitioned
-excluded appointment its id field isn't `source.field`
-excluded appointment_request appointment reads appointment_request
+excluded appointment it reads day_config, days (besides wanted)
+excluded appointment_request wanted reads appointment_request
 excluded day_config appointment reads day_config
 excluded user nothing is made from it

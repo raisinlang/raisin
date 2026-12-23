@@ -15,7 +15,7 @@ a balance:
     total: balance.total + payment.amount
 
 # a relation read keyed by an id field it has
-a total_of on payment:
+a total_of on from(total_of, payment):
     id customer_id: payment.customer_id
     amount: (total_of.amount ?? 0) + payment.amount
 
@@ -29,5 +29,4 @@ a receipt:
 # no id field that payment has: each payment makes a note
 a note:
     amount: payment.amount
-    new: True
 

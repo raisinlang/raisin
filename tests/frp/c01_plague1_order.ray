@@ -6,14 +6,21 @@
 # transaction, and the cursor is computed once, after both.
 #
 # Here, the items are a relation (a member per item, from standard
-# input), and the cursor an observer of its list. An input line is one
-# transaction: the two changes on the second line below give one
-# output, an arrow; given on separate lines, they are two transactions
+# input), each on where it is the chosen one, and the cursor an observer
+# of its list. An input line is one transaction: choosing the octagon
+# changes both items in one update, and gives one output, an arrow;
+# choosing none and then the triangle, on two lines, is two transactions,
 # and the crosshair shows in between, as in Sodium with two separate
 # send()s outside a transaction.
-a selection:
+item:
+    selection_id: 0
     name: ""
-    on: False
+chosen : 1
+
+a selection on new(selection, item) or (selection is not None and selection.on != (selection.id == chosen)):
+    id id: item.selection_id
+    name: item.name
+    on: selection.id == chosen
 
 def cursor(items):
     return "arrow" if [i for i in items if i.on] else "crosshair"

@@ -1,0 +1,11 @@
+# In a block, what shares an id field with the relation is the one of it
+# that matches the member, in `on` or not: a shipment reads the order of
+# its fill, not the latest; a change of that order alone doesn't update it.
+# option:changes
+an order:
+    id id: order_request.order_id
+    qty: int(order_request.qty)
+
+a shipment on from(shipment, fill):
+    id order_id: fill.order_id
+    left: order.qty - int(fill.qty)

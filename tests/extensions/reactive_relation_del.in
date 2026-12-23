@@ -1,8 +1,8 @@
-task : struct(id = 1, name = "a", left = 2)
-task : struct(id = 2, name = "b", left = 1)
+task : struct(todo_id = 1, name = "a", left = 2)
+task : struct(todo_id = 2, name = "b", left = 1)
 # done: its todo and its note go
-task : struct(id = 1, name = "a", left = 0)
+task : struct(todo_id = 1, name = "a", left = 0)
 # not again: a new todo, with the same key
-task : struct(id = 1, name = "a", left = 5)
+task : struct(todo_id = 1, name = "a", left = 5)
 # a task done from the start never has a todo
-task : struct(id = 3, name = "c", left = 0)
+task : struct(todo_id = 3, name = "c", left = 0)

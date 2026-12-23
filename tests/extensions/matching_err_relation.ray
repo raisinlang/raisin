@@ -1,0 +1,5 @@
+# error: the first argument of from (of matching, new) must be a relation
+price:
+    amount: 0
+a order on from(price, order_request):
+    qty: order_request.qty

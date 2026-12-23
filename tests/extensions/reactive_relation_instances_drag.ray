@@ -1,26 +1,28 @@
 # Logic that exists only for a while is a member of a relation of
-# instances: a press makes a drag (`new: press is not None`), which begins
-# with fresh fields, and deletes itself on mouse-up (`del`). Here the drag
-# logic exists only while the button is down (flatMapLatest's "removing
-# invalid states"), counting the moves of each drag from 0; where the
-# press was (x0, y0) is fixed for its life: those fields read only press,
-# which doesn't fire again while the member lives. A trigger that may not
-# have fired in this update is tested (`mouse is not None`) before it is
-# read through.
+# instances: a press makes a drag, which begins with fresh fields, and
+# deletes itself on mouse-up (`del`). Here the drag logic exists only
+# while the button is down (flatMapLatest's "removing invalid states"),
+# counting the moves of each drag from 0; where the press was (x0, y0) is
+# fixed for its life: those fields read only press, which doesn't come
+# again while the member lives. The mouse shares no id field with a drag:
+# in `on`, it reads as it is, and what it does is for each drag there is
+# (without one, nothing happens).
 # option:changes
 mouse:
     kind: "none"
     x: 0
     y: 0
-press on mouse: struct(x = mouse.x, y = mouse.y) if mouse.kind == "down" else None
+press on mouse if mouse.kind == "down":
+    drag_id: drag_id + 1
+    x: mouse.x
+    y: mouse.y
 
 def dragging(press, mouse):
     return:
-        new: press is not None
         x0: press.x
         y0: press.y
-        moves: moves + 1 if mouse is not None and mouse.kind == "move" else (moves ?? 0)
-        by: (mouse.x - x0, mouse.y - y0) if mouse is not None and mouse.kind == "move" else (by ?? (0, 0))
-        del: mouse is not None and mouse.kind == "up"
+        moves: moves + 1 if mouse.kind == "move" else (moves ?? 0)
+        by: (mouse.x - x0, mouse.y - y0) if mouse.kind == "move" else (by ?? (0, 0))
+        del: mouse.kind == "up"
 
-a drag on press, mouse: dragging(press, mouse)
+a drag on new(drag, press) or (drag is not None and mouse.kind != "none"): dragging(press, mouse)

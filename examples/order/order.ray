@@ -5,8 +5,10 @@
 # The pages are index.html (the orders), new.html and edit.html?order=<id>;
 # their forms post to /order_request, a relation that reads no other
 # reactive variable. A request without a key (id) is a new one; one with a
-# key replaces that request, and so updates the order with that key (an
-# order's key is its request's: `id id: order_request.id`).
+# key replaces that request, and so updates the order that it made: the
+# one whose order_request_id is that key (EXTENSIONS.md, "Matching events to
+# members"). An order's own key is its request's too, so its page keeps
+# its address.
 
 # order_request is defined by the forms that post to it (new.html and
 # edit.html): it is an implicit relation, whose fields and their types
@@ -27,6 +29,7 @@ def checked(qty, price):
 
 an order:
     id id: order_request.id
+    id order_request_id: order_request.id
     clordid: str(order_request.id)
     symbol: order_request.symbol
     qty: checked(order_request.qty, order_request.price)

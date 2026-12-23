@@ -1,21 +1,22 @@
 # A relation's field del (`del: cond`; a reserved word elsewhere) says
 # whether to delete the member: after each computation of a member, one
 # whose del is True is removed, and so are the members of relations
-# triggered by it that have its key (todo_id). A member computed again (its trigger
-# changed) comes back if del is False again. del isn't one of the member's
+# whose `on` (here implied: from(note, todo)) is True for it, by its key (todo_id). A
+# member computed again (a task for it) comes back if del is False again. del isn't one of the member's
 # fields; it must be a bool (reactive_relation_del_bool.ray).
 # option:changes
 a task:                       # from standard input
+    todo_id: 0
     name: ""
     left: 0
 
 a todo:
-    id id: task.id
+    id id: task.todo_id
     name: task.name
     left: task.left
     del: todo.left <= 0       # done: deleted
 
-a note on todo:               # a member per todo, gone with it
+a note:                       # a member per todo, gone with it
     id todo_id: todo.id
     text: todo.name + ": " + str(todo.left) + " left"
 

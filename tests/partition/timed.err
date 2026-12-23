@@ -1,7 +1,7 @@
 run.mjs: line 7: can't read it: a root's line is read by the router, and this one has a syntax error, or what the router doesn't read (an escape such as \x or \u, bytes): not applied
 Traceback (most recent call last):
-  tests/partition/timed.ray:14:18: in <toplevel>
+  tests/partition/timed.ray:15:18: in <toplevel>
 Error: key "huge" not in dict
 Traceback (most recent call last):
-  tests/partition/timed.ray:14:18: in <toplevel>
+  tests/partition/timed.ray:15:18: in <toplevel>
 Error: key "huge" not in dict

@@ -1,0 +1,3 @@
+input : struct(kind = "play")
+input : struct(kind = "pause")
+input : struct(kind = "quit")

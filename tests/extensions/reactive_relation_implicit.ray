@@ -5,7 +5,7 @@
 limit = 10
 
 an order:
-    id id: request.id
+    id id: request.order_id ?? None
     product: request.name
     size: min(request.qty, limit)
 

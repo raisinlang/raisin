@@ -1,7 +1,0 @@
-tests/types/err_reactive_new.ray:11:14: error: an event of request can match no member of relation order (it has no field order_id): say whether it makes one with a field new (`new: True` makes one each time; False recomputes every member)
-   11 |     product: request.name
-      |              ^
-tests/types/err_reactive_new.ray:13:10: error: an event of order can match no member of relation log (it has no field log_id): say whether it makes one with a field new (`new: True` makes one each time; False recomputes every member)
-   13 | a log on order:
-      |          ^
-2 type errors in tests/types/err_reactive_new.ray

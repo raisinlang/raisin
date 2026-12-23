@@ -1,0 +1,6 @@
+price : struct(amount = 2)
+newordersingle : struct(clordid = "A")
+executionreport : struct(clordid = "A", qty = 3)
+price : struct(amount = 5)
+executionreport : struct(clordid = "A", qty = 0)
+executionreport : struct(clordid = "A", qty = 3)

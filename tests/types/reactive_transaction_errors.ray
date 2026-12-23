@@ -2,8 +2,7 @@
 # reading it without the test for None it needs (it is None before the
 # first event).
 
-a log on transaction:
+a log:
     what: transaction.event_nam
-    new: True
 
 n : len(transaction.errors) + 1

@@ -1,0 +1,8 @@
+newordersingle : struct(clordid = "A", qty = 30)
+replace : struct(clordid = "B", origclordid = "A", qty = 31)
+# A is no more
+replace : struct(clordid = "C", origclordid = "A", qty = 32)
+newordersingle : struct(clordid = "X", qty = 30)
+# B is taken
+replace : struct(clordid = "B", origclordid = "X", qty = 31)
+replace : struct(clordid = "C", origclordid = "B", qty = 32)

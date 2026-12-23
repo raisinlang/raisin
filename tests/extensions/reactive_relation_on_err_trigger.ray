@@ -1,3 +1,4 @@
-# error: spawn is not a reactive variable (a trigger of zombie)
-a zombie on spawn:
+# error: spawn is not a reactive variable: from (matching, new) matches a relation's members to one
+spawn = 1
+a zombie on new(zombie, spawn):
     pos: 0

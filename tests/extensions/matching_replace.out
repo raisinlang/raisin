@@ -1,0 +1,16 @@
+%replace = []
+%replace_error = []
+%newordersingle = []
+%newordersingle_error = []
+%order = []
+%order_error = []
+%newordersingle + struct(clordid = "A", id = 1, qty = 30)
+%order + struct(clordid = "A", id = 1, qty = 30)
+%replace + struct(clordid = "B", id = 1, origclordid = "A", qty = 31)
+%order + struct(clordid = "B", id = 1, qty = 31)
+%order_error + struct(field = "on", id = 1, order_id = None, trigger = "replace", value = None)
+%newordersingle + struct(clordid = "X", id = 2, qty = 30)
+%order + struct(clordid = "X", id = 2, qty = 30)
+%order_error + struct(field = "clordid", id = 2, order_id = 2, trigger = "replace", value = None)
+%replace + struct(clordid = "C", id = 2, origclordid = "B", qty = 32)
+%order + struct(clordid = "C", id = 1, qty = 32)

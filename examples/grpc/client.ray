@@ -14,12 +14,11 @@ an order:            # what the form posts
     sku: "apple"
     qty: 1
 
-a Place_call:
+a Place_call:        # each new order makes a call
     customer: order.customer
     side: "BUY"
     items: [struct(sku = order.sku, qty = order.qty), struct(sku = "plum", qty = 1)]
     notes: [struct(key = "via", value = "web")]
-    new: True        # each one makes a call
 
 a placed:
     call: Place_reply.Place_call_id

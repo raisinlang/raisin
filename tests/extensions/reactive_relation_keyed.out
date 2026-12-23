@@ -8,9 +8,9 @@
 %shipment_error = []
 %shown1_error = []
 %shown1 = ("shipment errors", [])
-%request + struct(id = 5, qty = 100)
+%request + struct(id = 1, order_id = 5, qty = 100)
 %order + struct(executed = 0, id = 5, qty = 100)
-%request + struct(id = 6, qty = 200)
+%request + struct(id = 2, order_id = 6, qty = 200)
 %order + struct(executed = 0, id = 6, qty = 200)
 %fill + struct(id = 2, order_id = 5, qty = 30, shipment_id = 5)
 %order + struct(executed = 30, id = 5, qty = 100)

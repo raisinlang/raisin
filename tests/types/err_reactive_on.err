@@ -1,0 +1,19 @@
+tests/types/err_reactive_on.ray:11:13: error: the `on` of relation order is asked of each of its members, True for those that an event is for: `on from(order, request)`, or new or matching (or no `on`, if each request makes one)
+   11 | an order on request:
+      |             ^
+tests/types/err_reactive_on.ray:11:13: error: the `on` of relation 'order' may be None (it is struct[id: int, clordid: str, num: int] | None): give a value that isn't None (x ?? default)
+   11 | an order on request:
+      |             ^
+tests/types/err_reactive_on.ray:11:13: error: the `on` of relation 'order' (True for a member that the update is for): expected bool, got struct[id: int, clordid: str, num: int]
+   11 | an order on request:
+      |             ^
+tests/types/err_reactive_on.ray:5:1: note: struct[id: int, clordid: str, num: int] comes from here (definition of 'request')
+    5 | request:
+      | ^
+tests/types/err_reactive_on.ray:14:35: error: the `on` of relation 'note' may be None (it is bool | None): give a value that isn't None (x ?? default)
+   14 | a note on matching(note, request) or request.num > 2:
+      |                                   ^
+tests/types/err_reactive_on.ray:20:11: error: line and price have no id field name in common: from (matching, new) needs a field of price named line_id or clordid, as an id field of line is
+   20 | a line on matching(line, price):
+      |           ^
+5 type errors in tests/types/err_reactive_on.ray

@@ -1,5 +1,5 @@
-# A condition in a definition's header, `x if cond: ...` (as a relation's,
-# `a x if cond:`): an update in which cond doesn't hold leaves x as it is.
+# A condition in a definition's header, `x if cond: ...`: an
+# update in which cond doesn't hold leaves x as it is.
 # With triggers, `x on t if cond: ...`, that is "no event": x doesn't
 # change (until one fires, it is None). Without, x keeps its value; until
 # cond first holds, x is None, as one with triggers before it fires. A
@@ -15,9 +15,8 @@ last if n > 0:
     v: n
     double: n * 2
 rising if n > (rising ?? -100): n
-a log on n:
+a log:
     v: n
-    new: True
 shown1 : ("value", value ?? "-", "big", big ?? "-", "inverse", inverse ?? "-", "log", [e.v for e in log])
 shown2 : ("last", last ?? "-", "rising", rising)
 

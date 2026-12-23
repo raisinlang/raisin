@@ -1,0 +1,17 @@
+# from(x, y), x a field that holds a member of a relation: an order keeps
+# the replace that is asked of it (pending), and takes a report on either's
+# clordid; one on the pending one's makes the order what it asked for.
+# option:changes
+a newordersingle:
+    clordid: ""
+    qty: 0
+a replace:
+    id clordid: replacerequest.clordid
+    origclordid: str(replacerequest.origclordid)
+    qty: int(replacerequest.qty)
+
+an order on new(order, newordersingle) or ((replace.origclordid == order.clordid) ?? False) or matching(order, executionreport) or matching(order.pending, executionreport):
+    pending: replace ?? order.pending ?? None
+    acked: matching(order.pending, executionreport) and executionreport.status == "replaced"
+    id clordid: order.pending.clordid if order.acked else (newordersingle ?? order).clordid
+    qty: order.pending.qty if order.acked else (newordersingle ?? order).qty

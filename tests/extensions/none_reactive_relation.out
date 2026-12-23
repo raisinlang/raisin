@@ -1,5 +1,5 @@
 %request_error = []
-%request = struct(id = 1, item = "apple", qty = 1)
+%request = struct(id = 1, item = "apple", order_id = 1, parcel_id = 1, qty = 1)
 %order = []
 %order_error = []
 %parcel = []
@@ -10,6 +10,8 @@
 %last = None
 %rate_error = []
 %rate = 1
+%rated_error = []
+%rated = struct(id = 1, line_id = 1, rate = 1)
 %line = []
 %line_error = []
 %shown1_error = []
@@ -24,7 +26,7 @@
 %shown5 = ("line ids", [])
 %complaint_error = []
 %complaint = struct(about = None, id = 1, what = None)
-%request = struct(id = 1, item = "apple", qty = 2)
+%request = struct(id = 1, item = "apple", order_id = 1, parcel_id = 1, qty = 2)
 %order + struct(count = 1, id = 1, item = "apple", price = 3)
 %parcel + struct(cost = struct(total = 6), id = 1, item = "apple")
 %last = "apple"
@@ -32,11 +34,11 @@
 %shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]"
 %shown2 = ("order ids", [1])
 %complaint = struct(about = 1, id = 1, what = "price of order, after request")
-%order_error + struct(field = "price", id = 2, order_id = 2, trigger = "request", value = None)
+%order_error + struct(field = "price", id = 2, order_id = 1, trigger = "request", value = None)
 %shown1 = "order_error 1 request \"price\" [(\"builtin\", \"get\")]\norder_error 2 request \"price\" [(\"builtin\", \"get\")]"
-%shown2 = ("order ids", [1, 2])
-%complaint = struct(about = 2, id = 2, what = "price of order, after request")
-%request = struct(id = 1, item = "pear", qty = 4)
+%shown2 = ("order ids", [1, 1])
+%complaint = struct(about = 1, id = 2, what = "price of order, after request")
+%request = struct(id = 1, item = "pear", order_id = 1, parcel_id = 1, qty = 4)
 %order + struct(count = 2, id = 1, item = "pear", price = 2)
 %parcel + struct(cost = struct(total = 8), id = 1, item = "pear")
 %last = "pear"
@@ -44,12 +46,16 @@
 %shown4 = "sale_error 1 sale \"price\" [(\"literal\", \"None\")]"
 %sale + struct(id = 7, item = "fig", price = 9)
 %rate = 5
+%rated = struct(id = 2, line_id = 1, rate = 5)
 %line + struct(id = 1, qty = 1, share = 25)
 %rate = 3
+%rated = struct(id = 3, line_id = 1, rate = 3)
 %line + struct(id = 1, qty = 2, share = 100)
 %rate = 2
+%rated = struct(id = 4, line_id = 1, rate = 2)
 %line + struct(id = 1, qty = 3, share = -100)
-%line_error + struct(field = "share", id = 1, line_id = 1, trigger = "rate", value = None)
+%line_error + struct(field = "share", id = 1, line_id = 1, trigger = "rated", value = None)
 %shown5 = ("line ids", [(1, "share")])
 %rate = 9
+%rated = struct(id = 5, line_id = 1, rate = 9)
 %line + struct(id = 1, qty = 4, share = 20)

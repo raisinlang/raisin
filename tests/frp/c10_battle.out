@@ -7,7 +7,7 @@
 %doc_error = []
 %doc = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 60, y = 10)]
 %grab_error = []
-%grab = None
+%grab = ""
 %dr = []
 %dr_error = []
 %d_error = []
@@ -17,11 +17,12 @@
 %shown1_error = []
 %shown1 = ("doc:", ["tri@10,10", "hex@60,10"], "| dragging:", "\"\"", "| lock:", False)
 %mouse = struct(id = 2, kind = "down", x = 65, y = 15)
-%grab = struct(elem = "hex", x0 = 65, y0 = 15)
+%grab = "hex"
 %dr + struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 65, y0 = 15)
 %d = struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 65, y0 = 15)
 %shown1 = ("doc:", ["tri@10,10", "hex@60,10"], "| dragging:", "\"hex\"", "| lock:", False)
 %mouse = struct(id = 3, kind = "move", x = 90, y = 25)
+%grab = ""
 %dr + struct(dx = 25, dy = 10, elem = "hex", id = 1, x0 = 65, y0 = 15)
 %d = struct(dx = 25, dy = 10, elem = "hex", id = 1, x0 = 65, y0 = 15)
 %shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 85, y = 20)]
@@ -44,11 +45,12 @@
 %d = struct(dx = 0, dy = 0, elem = "", id = 0, x0 = 0, y0 = 0)
 %shown1 = ("doc:", ["tri@10,10", "hex@90,35"], "| dragging:", "\"\"", "| lock:", False)
 %mouse = struct(id = 6, kind = "down", x = 92, y = 42)
-%grab = struct(elem = "hex", x0 = 92, y0 = 42)
+%grab = "hex"
 %dr + struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
 %d = struct(dx = 0, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
 %shown1 = ("doc:", ["tri@10,10", "hex@90,35"], "| dragging:", "\"hex\"", "| lock:", False)
 %mouse = struct(id = 7, kind = "move", x = 82, y = 42)
+%grab = ""
 %dr + struct(dx = -10, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
 %d = struct(dx = -10, dy = 0, elem = "hex", id = 1, x0 = 92, y0 = 42)
 %shown = [struct(h = 20, id = "tri", w = 20, x = 10, y = 10), struct(h = 20, id = "hex", w = 20, x = 80, y = 35)]

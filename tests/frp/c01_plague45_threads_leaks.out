@@ -1,31 +1,26 @@
 %opened_error = []
-%opened = False
+%opened = struct(dialog_id = 0, id = 1)
 %closed_error = []
-%closed = False
+%closed = struct(dialog_id = 0, id = 1)
 %price_error = []
 %price = 10
-%latest_error = []
-%latest = 10
 %dialog = []
 %dialog_error = []
 %d_error = []
 %d = []
 %shown1_error = []
 %shown1 = ("(closed)", "- computed", "no more", "times")
-%opened = True
-%dialog + struct(computed = 0, id = 1, text = "price: 10")
+%opened = struct(dialog_id = 1, id = 2)
+%dialog + struct(computed = 0, id = 1, seen = 10, text = "price: 10")
 %d = [("price: 10", 0)]
 %shown1 = ("price: 10", "- computed", "0", "times")
 %price = 11
-%latest = 11
-%dialog + struct(computed = 1, id = 1, text = "price: 11")
+%dialog + struct(computed = 1, id = 1, seen = 11, text = "price: 11")
 %d = [("price: 11", 1)]
 %shown1 = ("price: 11", "- computed", "1", "times")
-%closed = True
+%closed = struct(dialog_id = 1, id = 2)
 %dialog - 1
 %d = []
 %shown1 = ("(closed)", "- computed", "no more", "times")
 %price = 12
-%latest = 12
 %price = 13
-%latest = 13

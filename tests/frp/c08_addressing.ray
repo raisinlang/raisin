@@ -6,14 +6,14 @@
 #
 # A relation is a keyed collection, and a relation reading another
 # routes by key: here each bite has a human_id, and only the member of
-# human with that id is updated (EXTENSIONS.md "Relations", "Keys": the
-# bite has the relation's key, human_id). Whether the
-# runtime finds the member in O(1) is an implementation question (it
-# currently scans the members); the program says the routing directly.
+# human with that id is updated (EXTENSIONS.md "Matching events to
+# members": the bite has the human's key, human_id). The runtime finds the
+# member by an index of the key, not a scan.
 a person:                     # people arriving (from standard input)
     name: ""
 a human:                      # each person, and the bites they got
     id id: person.id
+    id person_id: person.id
     name: person.name
     bites: human.bites + (1 if (bite.human_id ?? 0) else 0)   # (?? 0: no bite yet)
 

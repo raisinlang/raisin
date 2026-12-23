@@ -1,0 +1,688 @@
+# ext/matching.ray — which members of a relation an event is for
+# (EXTENSIONS.md, "Matching events to members").
+#
+#   an order on new(order, newordersingle) or matching(order, executionreport):
+#       id clordid: (newordersingle ?? order).clordid
+#       status: executionreport.status ?? "new"
+#
+# A relation's `on` is one expression, asked of each of its members, and
+# once more of None, which stands for a member that doesn't exist yet:
+# where it is True, the member is updated, or made. In it, from(x, y) is
+# True if x is the member that y belongs to: the one whose id fields
+# equal y's fields of the same name (x's key, id, is seen from outside as
+# x_id, and so is y's own as y_id), or None if there is none.
+#
+# Here: the functions made of `from` (matching, new, and the program's
+# own: a def whose body is one return) are put where they are called, on
+# the AST, before anything is compiled (expand_matching, run by
+# component.ray's expand_components, so that the compiler and the type
+# checker see the same program); and what an `on` says is worked out for
+# both (on_info): which variables are events in it, which of them must
+# have come for it to be True, and which members it could be True for,
+# so that the runtime looks those up by their id fields rather than ask
+# them all (ext/reactive.ray, _r_rel).
+
+load("../parser.ray", "node", "parse_file")
+load("../resolve.ray", "collect_bindings", "free_names", "target_names")
+
+FROM = "from"  # (a reserved word: nothing else can have the name)
+
+# the functions every program has, unless it binds the name itself
+FUNCTIONS = """\
+def matching(x, y): return x is not None and from(x, y)
+def new(x, y): return x is None and from(x, y)
+"""
+
+def _is(a, want):
+    """Is a, any value (a field of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    """Is x, any value, a node (a dict) of kind want?"""
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _str(x):
+    """x, a name the parser gave (an entry of a node): a str."""
+    if type(x) == "string":
+        return x
+    fail("matching: not a name: " + repr(x))
+
+def _name_of(x):
+    """The name that x, any value, is if it is a name node, else ""."""
+    return _str(x["id"]) if _kind_is(x, "name") else ""
+
+def _get(x, key):
+    """Entry key of x, any value, if it is a node that has it, else None."""
+    return x.get(key) if type(x) == "dict" else None
+
+def _list(x):
+    """x, any value, if it is a list (or tuple), as a list, else []."""
+    return [v for v in x] if type(x) == "list" or type(x) == "tuple" else []
+
+def _sub(x):
+    """x, an entry of a node that holds a node."""
+    if type(x) != "dict":
+        fail("matching: not a node: " + repr(x))
+    return x
+
+# ---------------------------------------------------------------- functions
+
+def expand_matching(stmts, errors):
+    """stmts (a module's) without its functions made of `from`, their calls
+    in reactive definitions replaced by what they return. Appends to
+    errors (pos, message)s."""
+    bound = {}
+    collect_bindings(stmts, bound)
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                bound[_str(local)] = True
+    fns = {}
+    for d in parse_file(FUNCTIONS, "<matching>"):
+        n = _str(_get(d, "name"))
+        if n not in bound:
+            fns[n] = d
+    # the program's own: what calls `from`, or a function made of it
+    own = {}
+    defs = [s for s in stmts if s["kind"] == "def"]
+    for _ in range(len(defs) + 1):
+        grew = False
+        for d in defs:
+            n = _str(_get(d, "name"))
+            if n in own or not _one_return(d):
+                continue
+            if _calls_any(_get(d, "body"), fns):
+                own[n] = True
+                fns[n] = d
+                grew = True
+        if not grew:
+            break
+    out = [s for s in stmts if not (s["kind"] == "def" and _str(_get(s, "name")) in own)]
+    cx = {"fns": fns, "errors": errors}
+    for i, s in enumerate(out):
+        if s["kind"] == "reactive":
+            out[i] = _expand_def(s, cx)
+        else:
+            u = _call_of(s, fns)
+            if type(u) != "NoneType":
+                n = _name_of(u["fn"])
+                errors.append((u["pos"], n + " can only be used in a reactive definition, or in a function that is one return of an expression " +
+                                         "(`def f(x, y): return ... and " + n + "(x, y)`)"))
+    return out
+
+def _expand_def(s, cx):
+    """Reactive definition s with its calls of the functions made of `from`
+    replaced by what they return (cx: expand_matching's)."""
+    if s["kind"] == "reactive":
+        out = dict(s, value = _sub(_expand(s["value"], cx, [])))
+        if type(s.get("on_expr")) != "NoneType":
+            out["on_expr"] = _sub(_expand(s["on_expr"], cx, []))
+        return out
+    fail("matching: not a reactive definition: " + s["kind"])
+
+def _one_return(d):
+    """Is the body of def d one return of a value (after a docstring)?"""
+    body = _list(_get(d, "body"))
+    if len(body) == 2 and _kind_is(body[0], "expr") and _kind_is(_get(body[0], "x"), "string"):
+        body = body[1:]
+    return len(body) == 1 and _kind_is(body[0], "return") and type(_get(body[0], "value")) != "NoneType" and not _flag(body[0], "block_return")
+
+def _returned(d):
+    """What def d, with one return, returns."""
+    return _get(_list(_get(d, "body"))[-1], "value")
+
+def _calls_any(x, fns):
+    return type(_call_of(x, fns)) != "NoneType"
+
+def _call_of(x, fns):
+    """A call of `from`, or of one of fns, in AST x, or None."""
+    t = type(x)
+    if t == "dict":
+        if _kind_is(x, "call"):
+            n = _name_of(x.get("fn"))
+            if n == FROM or n in fns:
+                return x
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                r = _call_of(v, fns)
+                if type(r) != "NoneType":
+                    return r
+    elif t == "list" or t == "tuple":
+        for v in x:
+            r = _call_of(v, fns)
+            if type(r) != "NoneType":
+                return r
+    return None
+
+def _expand(x, cx, stack):
+    """A copy of AST x with each call of a function made of `from`
+    replaced by what the function returns."""
+    t = type(x)
+    if t == "list":
+        return [_expand(v, cx, stack) for v in x]
+    if t == "tuple":
+        return tuple([_expand(v, cx, stack) for v in x])
+    if t != "dict":
+        return x
+    e = {k: v if _is(k, "pos") else _expand(v, cx, stack) for k, v in x.items()}
+    if not _kind_is(e, "call"):
+        return e
+    n = _name_of(_get(e, "fn"))
+    d = cx["fns"].get(n)
+    if type(d) == "NoneType":
+        return e
+    if n in stack:
+        cx["errors"].append((e["pos"], n + " calls itself (" + " -> ".join(stack + [n]) + ")"))
+        return e
+    params = [_str(_get(p, "name")) for p in _list(_get(d, "params")) if type(_get(p, "name")) != "NoneType"]
+    env = {}
+    i = 0
+    for a in _list(_get(e, "args")):
+        an = _str(_get(a, "name")) if type(_get(a, "name")) != "NoneType" else ""
+        if an == "" and _is(_get(a, "star"), "") and i < len(params):
+            an = params[i]
+            i += 1
+        if an == "" or an not in params or an in env:
+            cx["errors"].append((e["pos"], n + " takes " + str(len(params)) + " arguments (" + ", ".join(params) + ")"))
+            return {"kind": "name", "id": "False", "pos": e["pos"]}
+        env[an] = _get(a, "value")
+    for p in _list(_get(d, "params")):
+        pn = _get(p, "name")
+        if type(pn) != "NoneType" and _str(pn) not in env and type(_get(p, "default")) != "NoneType":
+            env[_str(pn)] = _get(p, "default")
+    if len(env) != len(params):
+        cx["errors"].append((e["pos"], n + " takes " + str(len(params)) + " arguments (" + ", ".join(params) + "), got " + str(len(env))))
+        return {"kind": "name", "id": "False", "pos": e["pos"]}
+    body = _expand(_put(_returned(d), env, e["pos"]), cx, stack + [n])
+    body["paren"] = True
+    return body
+
+def _put(x, env, posn):
+    """A copy of x, what a function returns, with its parameters (env)
+    replaced by the arguments, and at the position of the call. (A name
+    that a comprehension or lambda in it binds hides a parameter.)"""
+    t = type(x)
+    if t == "list":
+        return [_put(v, env, posn) for v in x]
+    if t == "tuple":
+        return tuple([_put(v, env, posn) for v in x])
+    if t != "dict":
+        return x
+    given = env.get(_name_of(x))
+    if type(given) != "NoneType":
+        return _copy(given)
+    hidden = []
+    if _kind_is(x, "lambda"):
+        hidden = [_str(_get(p, "name")) for p in _list(_get(x, "params")) if type(_get(p, "name")) != "NoneType"]
+    elif _kind_is(x, "comp"):
+        for c in _list(_get(x, "clauses")):
+            if _kind_is(c, "for"):
+                target_names(_sub(_get(c, "target")), hidden)
+    seen = {k: v for k, v in env.items() if k not in hidden}
+    return {k: posn if _is(k, "pos") else _put(v, seen, posn) for k, v in x.items()}
+
+def _copy(x):
+    t = type(x)
+    if t == "dict":
+        return {k: _copy(v) for k, v in x.items()}
+    if t == "list":
+        return [_copy(v) for v in x]
+    if t == "tuple":
+        return tuple([_copy(v) for v in x])
+    return x
+
+def from_args(x, out):
+    """Append to out the names given to `from` in AST x as they are
+    (`from(order, fill)`: order, fill)."""
+    t = type(x)
+    if t == "dict":
+        if is_from(x):
+            for a in _list(_get(x, "args")):
+                if _name_of(_get(a, "value")) != "":
+                    out.append(_name_of(_get(a, "value")))
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                from_args(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            from_args(v, out)
+
+def feeds_relations(stmts):
+    """The reactive definitions among stmts whose reads can make a name an
+    implicit relation: the relations, and the lone variables that they
+    read (`fill: report if report.qty > 0 else None`, read by an order),
+    at any remove."""
+    defs = [s for s in stmts if s["kind"] == "reactive"]
+    fed = {_str(_get(s, "name")): True for s in defs if _flag(s, "relation")}
+    for _ in range(len(defs) + 1):
+        n = len(fed)
+        for s in defs:
+            if _str(_get(s, "name")) in fed:
+                uses = []
+                for part in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
+                    free_names(part, {}, uses)
+                for u in uses:
+                    fed[_str(u["id"])] = True
+        if len(fed) == n:
+            break
+    return [s for s in defs if _str(_get(s, "name")) in fed]
+
+def is_from(e):
+    """Is e, any value, a call `from(x, y)`?"""
+    return _kind_is(e, "call") and _name_of(_get(e, "fn")) == FROM
+
+def from_parts(e):
+    """x and y of e, `from(x, y)`; None if it isn't given two values."""
+    args = _list(_get(e, "args"))
+    if len(args) != 2 or [a for a in args if type(_get(a, "name")) != "NoneType" or not _is(_get(a, "star"), "")]:
+        return None
+    return (_sub(_get(args[0], "value")), _sub(_get(args[1], "value")))
+
+# ---------------------------------------------------------------- fields
+
+def program_info(stmts, implicit, known = {}):
+    """What on_info needs of the program: its reactive definitions by name,
+    the names that nothing defines but that are reactive (implicit), and
+    the fields the program reads of each name. known: name -> its fields,
+    for implicit ones whose fields something says (a site's forms)."""
+    defs = {}
+    reads = {}
+    for s in stmts:
+        if _kind_is(s, "reactive"):
+            defs[_str(_get(s, "name"))] = s
+            _reads([_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")], reads)
+    return {"defs": defs, "implicit": {n: True for n in implicit}, "reads": reads, "known": known}
+
+def _reads(x, out):
+    """out[n][f] = True for each `n.f` in AST x (and `(n ?? m).f`)."""
+    t = type(x)
+    if t == "dict":
+        if _kind_is(x, "dot"):
+            for n in _either(x.get("x")):
+                out.setdefault(n, {})[_str(x["name"])] = True
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _reads(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _reads(v, out)
+
+def _either(e):
+    """The names that expression e is the value of one of."""
+    if _name_of(e) != "":
+        return [_name_of(e)]
+    if _kind_is(e, "cond"):
+        return _either(e["then"]) + _either(e["else_"])
+    if _kind_is(e, "binop") and _is(e["op"], "??"):
+        return _either(e["x"]) + _either(e["y"])
+    return []
+
+ERROR_FIELDS = ["id", "trigger", "field", "value"]
+
+def _fields(info, n, seen):
+    """The fields of reactive variable n's value (or members) as far as the
+    program says: ({name: True}, whether those are all). Of one that it
+    doesn't define, or whose value it doesn't spell out, those it reads."""
+    s = info["defs"].get(n)
+    read = info["reads"].get(n, {})
+    if type(s) == "NoneType":
+        if n.endswith("_error") and (n[:-6] in info["defs"] or n[:-6] in info["implicit"]):
+            return {f: True for f in ERROR_FIELDS + [n[:-6] + "_id"]}, True
+        if n == "transaction":
+            return {"event": True, "event_name": True, "errors": True}, True
+        fs = {"id": True}
+        fs.update({f: True for f in info["known"].get(n, [])})
+        fs.update(read)
+        return fs, n in info["known"]  # (else its members may have more)
+    if n in seen:
+        return {}, True
+    seen = dict(seen)
+    seen[n] = True
+    if type(s.get("spread")) != "NoneType":
+        return dict(read), False
+    fs, closed = _value_fields(info, _sub(_get(s, "value")), seen)
+    fs = dict(fs)
+    if _flag(s, "implicit_id"):
+        fs["id"] = True
+    if not closed:
+        fs.update(read)
+    return fs, closed
+
+def _value_fields(info, v, seen):
+    """The fields of the struct that expression v gives, and whether those
+    are all."""
+    k = v["kind"]
+    if k == "call" and _name_of(_get(v, "fn")) == "struct":
+        fs = {}
+        closed = True
+        for a in v["args"]:
+            if type(a["name"]) == "NoneType":
+                closed = False
+            elif not (_flag(v, "block") and _is(a["name"], "del")):
+                fs[_str(a["name"])] = True
+        return fs, closed
+    if k == "cond":
+        parts = [_sub(v["then"]), _sub(v["else_"])]
+    elif k == "binop" and v["op"] == "??":
+        parts = [_sub(v["x"]), _sub(v["y"])]
+    elif k in ("int", "float", "string", "bytes", "list", "tuple", "dict", "comp"):
+        return {}, True
+    elif k == "name" and v["id"] in ("None", "True", "False"):
+        return {}, True
+    elif k == "name" and (v["id"] in info["defs"] or v["id"] in info["implicit"]):
+        return _fields(info, _str(v["id"]), seen)
+    elif k == "binop" and v["op"] not in ("and", "or"):
+        return {}, True
+    else:
+        return {}, False
+    fs = {}
+    closed = True
+    for p in parts:
+        f, c = _value_fields(info, p, seen)
+        fs.update(f)
+        closed = closed and c
+    return fs, closed
+
+def id_fields(s):
+    """Relation s's id fields: its key, id, then those its block writes
+    `id f: value`."""
+    out = ["id"]
+    for a in s["value"].get("args", []):
+        if _flag(a, "idfield") and a["name"] not in out:
+            out.append(_str(a["name"]))
+    return out
+
+def outside(x, f):
+    """Field f of x, as it is seen from outside x."""
+    return x + "_id" if f == "id" else f
+
+def shares(info, s, y):
+    """Does y have a field named as one of relation s's id fields: "yes",
+    "no", or "maybe" (the program doesn't say)?"""
+    x = _str(s["name"])
+    fs, closed = _fields(info, y, {})
+    seen = {outside(y, f) if f == "id" else f: True for f in fs}
+    if [f for f in id_fields(s) if outside(x, f) in seen]:
+        return "yes"
+    return "no" if closed else "maybe"
+
+def shares_id(info, x, y):
+    """Does y have a field named as relation x's key, id, is seen from
+    outside (x_id), as far as the program says?"""
+    fs, _ = _fields(info, y, {})
+    return outside(x, "id") in fs or y == x
+
+def is_reactive(info, n):
+    return n in info["defs"] or n in info["implicit"]
+
+def relation_of(info, e, x = None, seen = {}):
+    """The relation that expression e gives a member of, if the program
+    says: a relation's name, or a field of a struct block that holds a
+    member (`order.replace`, defined `replace: replace ?? order.replace
+    ?? None`). None if it doesn't (or says more than one). x: the
+    variable whose value is being followed."""
+    k = e["kind"]
+    if k == "name":
+        n = _str(e["id"])
+        if n == "None":
+            return ""
+        s = info["defs"].get(n)
+        if type(s) == "NoneType":
+            return n if n in info["implicit"] else None
+        return n if s.get("relation", False) else None
+    if k == "dot" and _name_of(_get(e, "x")) != "":
+        n = _name_of(_get(e, "x"))
+        f = _str(e["name"])
+        s = info["defs"].get(n)
+        if type(s) == "NoneType":
+            return None
+        if (n + "." + f) in seen:
+            return ""  # (itself, as it was)
+        for a in _list(_get(_get(s, "value"), "args")):
+            if _flag(_get(s, "value"), "block") and _is(_get(a, "name"), f):
+                inner = dict(seen)
+                inner[n + "." + f] = True
+                return relation_of(info, _sub(_get(a, "value")), n, inner)
+        return None
+    if k == "cond":
+        parts = [e["then"], e["else_"]]
+    elif k == "binop" and e["op"] == "??":
+        parts = [e["x"], e["y"]]
+    else:
+        return None
+    found = ""
+    for p in parts:
+        r = relation_of(info, _sub(p), x, seen)
+        if type(r) == "NoneType" or (r != "" and found != "" and r != found):
+            return None
+        if r != "":
+            found = r
+    return found
+
+# ---------------------------------------------------------------- on
+
+def on_info(info, s, errors):
+    """What decides which members of relation s an update is for:
+
+      mode    "on": its `on`; "from": without one, from(s, y) for each y
+              that its block reads and that shares an id field with it;
+              "each": there is none, so each change of what the block
+              reads makes a member; "either": the program doesn't say
+              whether there is one (maybe), so it is as "from" where what
+              has come has such a field, else as "each"
+      expr    the expression ("on", "from")
+      events  the variables that are events in it: they share an id field
+              with s, and are None in it unless they came in the update
+      maybe   those of them that share one only if their values say so
+      asked   those that `from` is asked of
+      reads   the variables a change of which updates it, in the order
+              they are read
+      ways    the ways in which it can be True: each {needs: the events
+              that must have come, find: how to find the members: None
+              (ask each of them), ("from", y) or ("eq", id field, the
+              value it equals), old: may it be True for a member, new:
+              for None}
+
+    Appends to errors (pos, message)s."""
+    name = _str(s["name"])
+    e = s.get("on_expr")
+    mode = "on"
+    if type(e) == "NoneType":
+        mode = "from"
+        uses = []
+        free_names(s["value"], {}, uses)
+        reads = []
+        events = []
+        for u in uses:
+            n = _str(u["id"])
+            if n == name or not is_reactive(info, n):
+                continue
+            if n not in reads:
+                reads.append(n)
+            if n not in events and not _flag(u, "iter") and shares(info, s, n) != "no":
+                events.append(n)
+                f = _from(name, n, s["pos"])
+                e = f if type(e) == "NoneType" else {"kind": "binop", "op": "or", "x": e, "y": f, "pos": s["pos"]}
+        if type(e) == "NoneType":
+            return {"mode": "each", "expr": None, "events": [], "maybe": {}, "asked": [], "reads": reads, "ways": []}
+        if [n for n in events if shares(info, s, n) == "yes"]:
+            reads = events
+        else:
+            mode = "either"
+    else:
+        uses = []
+        free_names(e, {}, uses)
+        reads = []
+        events = []
+        for u in uses:
+            n = _str(u["id"])
+            if n == name or not is_reactive(info, n):
+                continue
+            if n not in reads:
+                reads.append(n)
+        for n in reads:
+            if [u for u in uses if _is(u["id"], n) and not _flag(u, "iter")] and shares(info, s, n) != "no":
+                events.append(n)
+        _check_from(info, s, e, errors)
+        n = _name_of(_sub(e))
+        d = info["defs"].get(n)
+        if n != name and is_reactive(info, n) and (type(d) == "NoneType" or _flag(d, "relation") or _flag(_get(d, "value"), "block")):
+            errors.append((e["pos"], "the `on` of relation " + name + " is asked of each of its members, True for those that an event is for: `on from(" +
+                                     name + ", " + n + ")`, or new or matching (or no `on`, if each " + n + " makes one)"))
+    cx = {"x": name, "events": events, "ids": id_fields(s), "asked": []}
+    ways = _ways(_sub(e), cx)
+    return {"mode": mode, "expr": e, "events": events, "maybe": {n: True for n in events if shares(info, s, n) == "maybe"},
+            "asked": cx["asked"], "reads": reads, "ways": ways}
+
+def _from(x, y, posn):
+    """from(x, y), of two names."""
+    args = [{"name": None, "star": "", "value": {"kind": "name", "id": n, "pos": posn}, "pos": posn} for n in (x, y)]
+    return {"kind": "call", "fn": {"kind": "name", "id": FROM, "pos": posn}, "args": args, "pos": posn, "lparen": posn}
+
+def _check_from(info, s, e, errors):
+    """Each `from(x, y)` in e, a part of relation s's definition: its x a
+    relation (or a member that a field holds), sharing an id field with y."""
+    t = type(e)
+    if t == "list" or t == "tuple":
+        for v in e:
+            _check_from(info, s, v, errors)
+        return
+    if t != "dict":
+        return
+    for k, v in e.items():
+        if not _is(k, "pos"):
+            _check_from(info, s, v, errors)
+    if not is_from(e):
+        return
+    xy = from_parts(e)
+    if type(xy) == "NoneType":
+        errors.append((e["pos"], "from takes two values, from(x, y): is x the member of a relation that y belongs to?"))
+        return
+    x, y = xy
+    r = relation_of(info, x)
+    if type(r) == "NoneType" or r == "":
+        errors.append((x["pos"], "the first argument of from (of matching, new) must be a relation, or a field that holds a member of one"))
+        return
+    if not _kind_is(y, "name"):
+        return  # (what it is, its value says: _r_from)
+    if _is(y["id"], "None"):
+        return
+    if not is_reactive(info, _str(y["id"])):
+        errors.append((y["pos"], _str(y["id"]) + " is not a reactive variable: from (matching, new) matches a relation's members to one"))
+        return
+    d = info["defs"].get(r)
+    if type(d) == "NoneType":
+        d = {"kind": "reactive", "name": r, "value": {"kind": "none", "args": []}, "pos": e["pos"]}
+    if shares(info, d, _str(y["id"])) == "no":
+        errors.append((e["pos"], r + " and " + _str(y["id"]) + " have no id field name in common: from (matching, new) needs a field of " + _str(y["id"]) + " named " +
+                                 " or ".join([outside(r, f) for f in id_fields(d)]) + ", as an id field of " + r + " is"))
+
+def check_froms(info, s, errors):
+    """The `from`s in relation or lone variable s's value."""
+    _check_from(info, s, s["value"], errors)
+
+MANY = 24  # ways, at most, that _ways tells apart
+
+def _way(needs = {}, find = None, old = True, new = True):
+    return {"needs": needs, "find": find, "old": old, "new": new}
+
+def _ways(e, cx):
+    """The ways in which e can be True (on_info's ways)."""
+    k = e["kind"]
+    if k == "binop" and e["op"] == "or":
+        out = _ways(_sub(e["x"]), cx) + _ways(_sub(e["y"]), cx)
+        return out if len(out) <= MANY else [_way()]
+    if k == "binop" and e["op"] == "and":
+        a = _ways(_sub(e["x"]), cx)
+        b = _ways(_sub(e["y"]), cx)
+        if len(a) * len(b) > MANY:
+            return [_way()]
+        out = []
+        for p in a:
+            for q in b:
+                needs = dict(p["needs"])
+                needs.update(q["needs"])
+                w = _way(needs, p["find"] if type(p["find"]) != "NoneType" else q["find"], p["old"] and q["old"], p["new"] and q["new"])
+                if w["old"] or w["new"]:
+                    out.append(w)
+        return out
+    if k == "binop" and e["op"] == "??" and _name_of(_get(e, "y")) in ("False", "None"):
+        return _ways(_sub(e["x"]), cx)
+    if k == "name" and _is(e["id"], "False"):
+        return []
+    if is_from(e):
+        xy = from_parts(e)
+        if type(xy) == "NoneType":
+            return []
+        y = _name_of(xy[1])
+        needs = {y: True} if y in cx["events"] else {}
+        if _name_of(xy[0]) == cx["x"] and y in cx["events"]:
+            if y not in cx["asked"]:
+                cx["asked"].append(y)
+            return [_way(needs, ("from", y))]
+        return [_way(needs)]
+    if k == "binop" and (e["op"] == "is" or e["op"] == "is not"):
+        n = _name_of(_get(e, "x"))
+        if _name_of(_get(e, "y")) == "None" and n == cx["x"]:
+            return [_way(old = e["op"] == "is not", new = e["op"] == "is")]
+        if _name_of(_get(e, "y")) == "None" and e["op"] == "is not":
+            return [_way(_strict(_sub(e["x"]), cx, "events") if not _kind_is(e["x"], "name") else {n: True for m in [n] if m in cx["events"]})]
+        return [_way()]
+    needs = _strict(e, cx, "events")
+    new = not _strict(e, cx, "self")
+    if k == "binop" and e["op"] == "==":
+        for this, that in ((_sub(e["x"]), _sub(e["y"])), (_sub(e["y"]), _sub(e["x"]))):
+            if _kind_is(this, "dot") and _name_of(_get(this, "x")) == cx["x"] and _str(_get(this, "name")) in cx["ids"] and not _reads_name(that, cx["x"]):
+                return [_way(needs, ("eq", _str(_get(this, "name")), that), True, False)]
+    return [_way(needs, None, True, new)]
+
+def _reads_name(e, n):
+    uses = []
+    free_names(e, {}, uses)
+    return len([u for u in uses if _is(u["id"], n)]) > 0
+
+def _strict(e, cx, what):
+    """The events (what: "events"), or the relation itself ("self"), that
+    expression e is None without: {name: True}."""
+    k = e["kind"]
+    if k == "name":
+        n = _str(e["id"])
+        return {n: True} if (n in cx["events"] if what == "events" else n == cx["x"]) else {}
+    if k == "dot" or k == "unop":
+        return _strict(_sub(e["x"]), cx, what)
+    if k == "index":
+        parts = [e["x"], e["i"]]
+    elif k == "binop" and e["op"] not in ("and", "or", "??", "is", "is not", "in", "not in"):
+        parts = [e["x"], e["y"]]
+    else:
+        return {}
+    out = {}
+    for p in parts:
+        out.update(_strict(_sub(p), cx, what))
+    return out
+
+def sure_events(oi, new = False):
+    """The events that must have come for a member to be updated or made
+    (new: to be made)."""
+    out = None
+    for w in oi["ways"]:
+        if new and not w["new"]:
+            continue
+        needs = w["needs"]
+        out = dict(needs) if type(out) == "NoneType" else {n: True for n in out if n in needs}
+    return out if type(out) != "NoneType" else {}
+
+def either_event(oi):
+    """If a member is only updated or made for one of two events, those
+    (where one didn't come, the other did), else []."""
+    ev = oi["events"]
+    if len(ev) != 2 or not oi["ways"] or [w for w in oi["ways"] if not w["needs"]]:
+        return []
+    return sorted(ev)

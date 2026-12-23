@@ -1,0 +1,4 @@
+order_request : struct(order_id = 5, clordid = "A")
+order_request : struct(order_id = 6, clordid = "B")
+fill : struct(order_id = 5)
+order_request : struct(order_id = 5, clordid = "A", cancel = True)

@@ -1,0 +1,11 @@
+%request = []
+%request_error = []
+%order = []
+%order_error = []
+%request + struct(clordid = "A", id = 1, qty = 10)
+%order + struct(big = False, clordid = "A", first = True, id = 1, none = False, qty = 10)
+%order_error + struct(field = "on", id = 1, order_id = None, trigger = "request", value = None)
+%request + struct(clordid = "A", id = 2, qty = 1)
+%order + struct(big = False, clordid = "A", first = False, id = 1, none = False, qty = 1)
+%request + struct(clordid = "C", id = 3, qty = 100)
+%order + struct(big = True, clordid = "C", first = True, id = 2, none = False, qty = 100)

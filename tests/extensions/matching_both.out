@@ -1,0 +1,20 @@
+%order_request = []
+%order_request_error = []
+%price_check_error = []
+%price_check = struct(clordid = None, id = 1, ok = None)
+%credit_check_error = []
+%credit_check = struct(clordid = None, id = 1, ok = None)
+%order = []
+%order_error = []
+%order_request + struct(clordid = "A", id = 1, price = 3, qty = 3)
+%price_check = struct(clordid = "A", id = 1, ok = True)
+%credit_check = struct(clordid = "A", id = 1, ok = True)
+%order + struct(clordid = "A", id = 1, ok = True, updates = 1)
+%order_request + struct(clordid = "A", id = 2, price = 13, qty = 3)
+%price_check = struct(clordid = "A", id = 2, ok = False)
+%credit_check = struct(clordid = "A", id = 2, ok = True)
+%order + struct(clordid = "A", id = 1, ok = False, updates = 2)
+%order_request + struct(clordid = "B", id = 3, price = 3, qty = 13)
+%price_check = struct(clordid = "B", id = 3, ok = True)
+%credit_check = struct(clordid = "B", id = 3, ok = False)
+%order + struct(clordid = "B", id = 2, ok = False, updates = 1)

@@ -30,6 +30,7 @@
 
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
+load("../compiler/ext/matching.ray", "check_froms", "either_event", "feeds_relations", "from_args", "is_from", "on_info", "program_info", "sure_events")
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
@@ -322,8 +323,8 @@ def check_module(st, path, from_ctx = None):
             ndefs[s["name"]] = ndefs.get(s["name"], 0) + 1
     for s in stmts:
         if s["kind"] == "reactive" and s.get("relation", False) and _block(s["value"]) and ndefs[s["name"]] == 1:
-            # (a relation: its members' fields, before a condition or a
-            # field reads them)
+            # (a relation: its members' fields, before its `on` or a field
+            # reads them)
             b = scope["vars"].get(s["name"])
             if type(b) != "NoneType" and b["kind"] == "relation":
                 unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -339,7 +340,7 @@ def check_module(st, path, from_ctx = None):
                 items = [field(lit(f), mk_opt(_fresh(st, fc)), fctx) for f in marked]
                 unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), fctx), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
             continue
-        if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("spread")) != "NoneType" or (type(s.get("cond")) != "NoneType" and not s.get("relation", False))):
+        if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("spread")) != "NoneType" or type(s.get("cond")) != "NoneType"):
             b = scope["vars"].get(s["name"])
             if type(b) != "NoneType" and b["kind"] == "var":
                 unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -462,28 +463,32 @@ def collect_bound(stmts, bound, order, top = True):
 
 def _implicit_relations(stmts, scope, bound, order):
     """Implicit relations (EXTENSIONS.md): a name that a relation's
-    definition reads and that nothing defines (the module doesn't bind it,
-    and it is no builtin) is a relation too, with its relation of errors."""
-    for s in stmts:
-        if s["kind"] != "reactive" or not s.get("relation", False):
-            continue
+    definition (or that of a lone variable a relation reads) reads and that
+    nothing defines (the module doesn't bind it, and it is no builtin) is a
+    relation too, with its relation of errors."""
+    readers = feeds_relations(stmts)
+    for s in readers:
         uses = []
-        free_names(s["value"], {}, uses)
-        # only a name whose fields are read, and that isn't called
+        parts = [s["value"], s.get("on_expr")]
+        for part in parts:
+            free_names(part, {}, uses)
+        # only a name whose fields are read (or that `from` is given), and
+        # that isn't called
         called = {}
-        called_names([s["value"]], called)
+        called_names(parts, called)
         dotted = {}
-        dotted_names([s["value"]], dotted)
+        dotted_names(parts, dotted)
+        given = []
+        from_args(parts, given)
         for u in uses:
             if u["kind"] != "name":
                 continue  # (free_names gives name nodes)
             n = _str(u["id"])
-            if called.get(n, False) or not dotted.get(n, False) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
+            if called.get(n, False) or not (dotted.get(n, False) or n in given) or n in bound or type(_find(scope, n)) != "NoneType" or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: _implicit_transaction)
             fields = {}
-            for r in stmts:
-                if r["kind"] == "reactive" and r.get("relation", False):
-                    read_fields([r["value"]], n, fields)
+            for r in readers:
+                read_fields([r["value"], r.get("on_expr")], n, fields)
             members = implicit("members", u["pos"])
             members["optional"] = sorted([_str(f) for f, g in fields.items() if g])
             members["needed"] = sorted([_str(f) for f, g in fields.items() if not g])
@@ -501,7 +506,7 @@ def _implicit_transaction(stmts, scope, bound, order):
     for s in stmts:
         ons = []
         if s["kind"] == "reactive":
-            parts = [s.get("cond"), s["value"]]
+            parts = [s.get("cond"), s.get("on_expr"), s["value"]]
             if type(s.get("on")) == "list":
                 ons = s["on"]
         elif s["kind"] == "expr":
@@ -580,6 +585,8 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         _implicit_transaction(stmts, scope, bound, order)
+        if [s for s in stmts if s["kind"] == "reactive"]:
+            st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation
             # of errors too (as a relation does: collect_bound)
@@ -673,7 +680,6 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             vb = var_binding(mk_opt(t), pos)
             vb["declared"] = True
             _declare(scope, name, vb)
-            st["reactive_vars"][name] = True
             continue
         d = ann_vars.get(name)
         lam = _let_lambda(info)
@@ -722,7 +728,6 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             vb["scheme"] = scheme
         _declare(scope, name, vb)
         if type(info["reactive"]) != "NoneType":
-            st["reactive_vars"][name] = True  # (_check_new)
             _reactive_data(st, fc, t, pos, name)
     for kind, anns in [("variable", ann_vars), ("function", ann_defs)]:
         for name, d in anns.items():
@@ -1320,7 +1325,9 @@ def lookup(st, fc, e):
         return con("bool", [], _ctx(fc, pos, name))
     t = fc["narrow"].get(name)
     if type(t) != "NoneType":
-        return t
+        of = _find(fc["scope"], name) if e.get("iter", False) else None
+        if type(of) == "NoneType" or of["kind"] != "relation":
+            return t  # (else the list, not the member that came)
     sf = fc["self_full"]
     if type(sf) != "NoneType" and sf[0] == name and not e.get("iter", False):
         return sf[1]  # (a relation of instances, in its block: hidden fields too)
@@ -1601,6 +1608,9 @@ def _test_facts(st, fc, e):
 def _cond_narrow(st, fc, e):
     k = e["kind"]
     if k == "call":
+        if is_from(e) and len(e["args"]) == 2:
+            # (where from(x, y) is True, y isn't None)
+            return _cond_narrow(st, fc, e["args"][1]["value"]) if e["args"][1]["value"]["kind"] == "name" else ({}, {})
         got = _call_narrow(st, fc, e)
         return got if type(got) != "NoneType" else ({}, {})
     if k == "name" or k == "index":
@@ -3307,41 +3317,34 @@ def destructure(st, fc, t, n, pos):
     report(st, ctx, "cannot unpack " + show(h) + " into " + str(n) + " variables")
     return [T_ANY] * n
 
-def _on_optional(s, a):
-    """Is field a of relation s, which has triggers, None until a trigger
-    fires (it has triggers, none of them the relation's: a relation's
-    trigger fires for the member it makes)?"""
-    if type(a.get("on")) == "NoneType" or type(s.get("on")) == "NoneType":
-        return False
-    if _writes_none(a["value"]):
-        return True  # (`... else None`: maybe no event when the member is made)
-    heads = [tr["id"] for tr in s["on"]]
-    return len([tr for tr in a["on"] if tr["id"] in heads]) == 0
-
-def _alone_trigger(s, a, lone):
-    """The one trigger of relation s that field a reads, if it reads no
-    other trigger and no other field of the block: such a field is
-    recomputed only when that trigger fires (a change of what else it
-    reads doesn't recompute it), so there it has fired. Else None."""
+def _alone_event(s, a, events):
+    """The one event of relation s that field a reads, if it reads no
+    other and no other field of the block: such a field is recomputed only
+    when that event comes (a change of what else it reads doesn't recompute
+    it), so there, if the member isn't being made, it has. Else None."""
     uses = []
     free_names(a["value"], {}, uses)
-    fields = {f["name"]: True for f in s["value"]["args"] if type(f["name"]) != "NoneType"}
-    trigs = {}
-    for u in uses:
-        if u["id"] in lone:
-            trigs[u["id"]] = True
-        elif u["id"] == s["name"] or (fields.get(u["id"], False) and u["id"] != a["name"]):
-            return None  # (it reads the block's fields: recomputed when they change)
-    return list(trigs.keys())[0] if len(trigs) == 1 else None
+    read = {u["id"]: True for u in uses if u["id"] in events}
+    own = {}
+    read_fields(a["value"], s["name"], own)
+    if len(read) != 1 or [f for f in own if f != a["name"]] or len([u for u in uses if u["id"] == s["name"]]) != _dots(a["value"], s["name"]):
+        return None
+    return list(read.keys())[0]
 
-def _writes_none(v):
-    """Is value v None written in the program, or a conditional with such a
-    branch (`v if cond else None`: "no event")?"""
-    if _name_of(v) == "None":
-        return True
-    if _kind_is(v, "cond") and type(v) == "dict":
-        return _writes_none(v.get("then")) or _writes_none(v.get("else_"))
-    return False
+def _dots(x, name):
+    """How many times AST x reads a field of name (name.f)."""
+    t = type(x)
+    n = 0
+    if t == "list" or t == "tuple":
+        for v in x:
+            n += _dots(v, name)
+    elif t == "dict":
+        if _kind_is(x, "dot") and _name_of(x["x"]) == name:
+            n = 1
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                n += _dots(v, name)
+    return n
 
 def _id_type(st, fc, s, at):
     """The type of the keys of relation s's members (its field id):
@@ -3350,132 +3353,117 @@ def _id_type(st, fc, s, at):
         return _fresh(st, fc)
     return con("int", [], at)
 
-def _not_member_field(s, f):
-    """Is f, a field of relation s's block, not a field of its members as
-    written (its key, given its own type, or del or new)?"""
-    return type(f) == "NoneType" or f == "id" or f == "del" or f == "new"
+def _not_member_field(f):
+    """Is f, a field of a relation's block, not a field of its members as
+    written (its key, given its own type, or del)?"""
+    return type(f) == "NoneType" or f == "id" or f == "del"
 
-def _copies_unfired(s, v):
-    """Is v, a field's value in relation s, a read of another of its fields
-    that has triggers and may not have fired (s.f)? Then it may be None:
-    an unfired value passes through (a returned field of a component's
-    `return:` block, say)."""
-    if not _kind_is(v, "dot") or type(v) != "dict" or not _is(s["name"], _name_of(v.get("x"))):
-        return False
-    f = v.get("name")
-    for a in s["value"]["args"]:
-        if type(f) == "string" and _is(a["name"], f):
-            return _on_optional(s, a)
-    return False
-
-def _field_may_be_none(st, s, a):
-    """May field a of relation s, which has triggers, hold None, as its
-    members are declared before inferring them: None until a trigger
-    fires (_on_optional), a copy of such a field (_copies_unfired), or,
-    with contagious None, a field that allows it (`... ?? None`:
-    _marked_none). (So a field that reads itself, `price: (... ?? price)
-    ?? None`, reads its previous value as maybe None, as it may be.)"""
-    if _on_optional(s, a) or _copies_unfired(s, a["value"]):
-        return True
-    return st["contagious"] and _marked_none(a["value"])
-
-def _on_shape(st, fc, s, hidden = False):
+def _on_shape(st, fc, s):
     """The members' type of relation s, as far as its block says before
-    inferring it: its fields (and id), those with triggers maybe None
-    (_on_optional): so it is that before anything reads it. hidden: with
-    the hidden fields of a relation of instances ("%name"), as the
-    member's own fields read it."""
+    inferring it: its fields (and id), those that allow None (`... ??
+    None`: _marked_none, with contagious None) maybe None: so it is that
+    before anything reads it. (So a field that reads itself, `price: (...
+    ?? price) ?? None`, reads its previous value as maybe None, as it may
+    be.)"""
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
     for a in s["value"]["args"]:
-        if not _not_member_field(s, a["name"]) and (hidden or not a["name"].startswith("%")):
+        if not _not_member_field(a["name"]):
             v = _fresh(st, fc)
-            items.append(field(lit(a["name"]), mk_opt(v) if _field_may_be_none(st, s, a) else v, at))
+            items.append(field(lit(a["name"]), mk_opt(v) if st["contagious"] and _marked_none(a["value"]) else v, at))
     return rec(row(items), at)
 
-def _infer_on_relation(st, fc, s, b):
-    """`a name on t1, t2 [when cond]:` + a struct block: the members' type,
-    field by field. A lone trigger of the relation reads as having fired
-    if it is the only one (in a field with triggers, if it is that field's
-    only one too); else as maybe None (it may not have fired for this
-    member). A field with triggers that don't include the relation's is
-    None until one fires; name, a self-reference, is a member."""
+def _event_type(st, fc, n, pos):
+    """The type of what comes of reactive variable n (a relation's member,
+    a lone one's value), without None; None if it isn't known."""
+    b = _find(fc["scope"], n)
+    if type(b) == "NoneType" or b["kind"] not in ("var", "relation"):
+        return None
+    t = lookup(st, fc, {"kind": "name", "id": n, "pos": pos})
+    if b["kind"] == "relation":
+        t = resolve(t)
+        if t["kind"] != "tcon" or t["name"] != "list":
+            return None
+        t = t["args"][0]
+    s = _strip_opt(t)
+    return s if type(s) != "NoneType" else t
+
+def _infer_on(st, fc, s, oi, member, events):
+    """The `on` of relation s: a bool. In it, s is a member (of type
+    member) or None, and each of events (name -> type) what came in the
+    update, or None. Returns what it says, where it is True, of what isn't
+    an event (which reads the same in the block): name -> type."""
+    ofc = dict(fc)
+    _copy_flow(ofc, _flow(fc))
+    ofc["narrow"][s["name"]] = mk_opt(member)
+    for n, t in events.items():
+        ofc["narrow"][n] = mk_opt(t)
+    _unfired(ofc, [s["name"]] + list(events), strict = False)
+    e = s["on_expr"]
+    where = "the `on` of relation '" + s["name"] + "'"
+    t = infer_expr(st, ofc, e)
+    _not_none(st, ofc, t, e["pos"], where)
+    ctx = _ctx(fc, e["pos"], where + " (True for a member that the update is for)")
+    m_t = maybe_none(st, t)
+    flow_report(st, m_t if type(m_t) != "NoneType" else t, con("bool", [], ctx), ctx)
+    yes, _ = cond_narrow(st, ofc, e)
+    return {n: t for n, t in yes[0].items() if n != s["name"] and n not in oi["events"] and n in oi["reads"]}
+
+def _infer_on_relation(st, fc, s, b, oi):
+    """`a name on expr:` + a struct block: the members' type, field by
+    field. An event of its `on` (oi: on_info) reads as having come if no
+    member is updated or made without it (in a field that reads no other,
+    if none is made without it); else as maybe None (none that belongs to
+    this member may have come yet). name, a self-reference, is a member."""
     rfc = dict(fc)
     rfc["reactive"] = True
     at0 = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     ftypes = {}  # each field's type, as the member's fields read it
     fitems = [field(lit("id"), _id_type(st, fc, s, at0), at0)]
     for a in s["value"]["args"]:
-        if not _not_member_field(s, a["name"]):
+        if not _not_member_field(a["name"]):
             v = _fresh(st, fc)
-            ftypes[a["name"]] = mk_opt(v) if _field_may_be_none(st, s, a) else v
+            ftypes[a["name"]] = mk_opt(v) if st["contagious"] and _marked_none(a["value"]) else v
             fitems.append(field(lit(a["name"]), ftypes[a["name"]], at0))
     full = rec(row(fitems), at0)
     if type(b) != "NoneType" and b["kind"] == "relation":
-        rfc["self_full"] = (s["name"], full)  # (in its block, the member with its hidden fields)
-    heads = [tr for tr in s["on"] if type(_find(fc["scope"], tr["id"])) != "NoneType"]
-    lone = {}
-    for tr in heads:
-        b2 = _find(fc["scope"], tr["id"])
-        if type(b2) == "NoneType":
-            continue  # (not so: heads are found)
-        if b2["kind"] == "var":
-            lone[tr["id"]] = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
-        elif b2["kind"] == "relation" and tr["id"] != s["name"]:
-            # (a relation that triggers it reads as its member that fired:
-            # None in a member it didn't make or remake)
-            lt = resolve(lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]}))
-            if lt["kind"] == "tcon" and lt["name"] == "list":
-                lone[tr["id"]] = lt["args"][0]
-    if len(lone) == 2 and len(s["on"]) == 2:
-        # (each event is one trigger's firing: where one didn't fire, the
-        # other did: _cond_narrow)
-        rfc["exclusive"] = sorted(lone.keys())
+        rfc["self_full"] = (s["name"], full)
+    events = {}
+    for n in oi["events"]:
+        t = _event_type(st, fc, n, s["on_expr"]["pos"])
+        if type(t) != "NoneType" and (n in oi["asked"] or n not in oi["maybe"]):
+            # (one that may share no id field, as far as the program says,
+            # is taken to be there)
+            events[n] = t
+    ex = either_event(oi)
+    if len([n for n in ex if n in events]) == 2:
+        # (a member is there for one or the other: where one is None, the
+        # other isn't: _cond_narrow)
+        rfc["exclusive"] = ex
     at = _ctx(fc, s["pos"], "a member of relation '" + s["name"] + "'")
     items = [field(lit("id"), _id_type(st, fc, s, at), at)]
-    if type(s.get("cond")) != "NoneType":
-        # (the condition: a lone trigger reads as maybe None, if there are
-        # several; a relation it reads is its member)
-        cfc = dict(rfc)
-        _copy_flow(cfc, _flow(fc))
-        for t0, tt in lone.items():
-            stripped = _strip_opt(tt)
-            cfc["narrow"][t0] = (stripped if type(stripped) != "NoneType" else tt) if len(s["on"]) == 1 else mk_opt(tt)
-            if len(s["on"]) != 1:
-                _unfired(cfc, [t0])
-        _not_none(st, cfc, infer_expr(st, cfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
+    told = _infer_on(st, rfc, s, oi, full, events)
+    sure = sure_events(oi)
+    made = sure_events(oi, new = True)
     for a in s["value"]["args"]:
         if type(a["name"]) == "NoneType":
             continue
         ffc = dict(rfc)
         _copy_flow(ffc, _flow(fc))
-        on = a.get("on", None)
-        if type(on) == "NoneType":
-            on = []
-        trig = [tr["id"] for tr in on]
-        for tr in on:
-            if tr["id"] not in lone and type(_find(fc["scope"], tr["id"])) != "NoneType":
-                tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
-                stripped = _strip_opt(tt)
-                ffc["narrow"][tr["id"]] = mk_opt(tt) if len(trig) > 1 else (stripped if type(stripped) != "NoneType" else tt)
-                if len(trig) > 1:
-                    _unfired(ffc, [tr["id"]])
-        alone = _alone_trigger(s, a, lone) if type(a.get("on")) == "NoneType" else None
-        for t0, tt in lone.items():
-            stripped = _strip_opt(tt)
-            sure = stripped if type(stripped) != "NoneType" else tt
-            only = (len(s["on"]) == 1 and (type(a.get("on")) == "NoneType" or trig == [t0])) or alone == t0
-            ffc["narrow"][t0] = sure if only else mk_opt(tt)
-            if not only:
-                _unfired(ffc, [t0])
+        ffc["narrow"].update(told)
+        alone = _alone_event(s, a, events)
+        for n, t in events.items():
+            if n in sure or (alone == n and n in made):
+                ffc["narrow"][n] = t
+            else:
+                ffc["narrow"][n] = mk_opt(t)
+                _unfired(ffc, [n])
         t = infer_expr(st, ffc, a["value"])
-        if a["name"] == "del" or a["name"] == "new":
+        if a["name"] == "del":
             _check_del(st, fc, a, t)
             continue
-        if st["contagious"] and not _copies_unfired(s, a["value"]):
+        if st["contagious"]:
             t = _committed(st, a["value"], t)
-        if _on_optional(s, a):
-            t = mk_opt(t)  # None until a trigger fires
         if a["name"] == "id":
             items[0] = field(lit(a["name"]), t, at)
             continue
@@ -3489,68 +3477,16 @@ def _infer_on_relation(st, fc, s, b):
     if st["contagious"]:
         st["committed"].append(t)  # (_pin_committed)
     flow_report(st, t, full, _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
-    seen = [it for it in items if it["kind"] == "tf" and (resolve_label(it["label"])["kind"] != "tlit" or not label_name(it["label"]).startswith("%"))]  # (items: fields)
-    flow_report(st, rec(row(seen), at), b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+    flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
 
 def _check_del(st, fc, a, t):
-    """A relation's field del (True deletes the member), or new (True
-    makes one), is a bool (or, with contagious None, maybe None: not
-    computed, or not fired)."""
+    """A relation's field del (True deletes the member) is a bool (or, with
+    contagious None, maybe None: not computed)."""
     m_t = maybe_none(st, t)
     if st["contagious"] and type(m_t) != "NoneType":
         t = m_t
-    ctx = _ctx(fc, a["pos"], "field 'del' (True deletes the member)" if a["name"] == "del" else "field 'new' (True makes a member)")
+    ctx = _ctx(fc, a["pos"], "field 'del' (True deletes the member)")
     flow_report(st, t, con("bool", [], ctx), ctx)
-
-def _check_new(st, fc, s):
-    """A relation whose trigger can match no member (its events have no
-    field x_id nor one of x's id fields, and x computes none of its id
-    fields: one computed, for any event, from the trigger or from the
-    others as they are, may find a member) must say, with a field new,
-    whether such an event makes a member (else it recomputes every
-    member): it can't be forgotten, and each event makes a member
-    unasked. A trigger whose type isn't known yet (an open struct: an
-    implicit relation) is let be."""
-    args = [a for a in s["value"]["args"] if type(a["name"]) != "NoneType"]
-    if [a for a in args if a["name"] == "new" or a.get("idfield", False)]:
-        return
-    x = s["name"]
-    ids = {x + "_id": True}
-    if type(s.get("on")) != "NoneType":
-        heads = [(tr["id"], tr["pos"]) for tr in s["on"]]
-    else:
-        uses = []
-        for a in args:
-            free_names(a["value"], {}, uses)
-        heads = []
-        for u in uses:
-            if u["id"] != x and u["id"] not in [h[0] for h in heads]:
-                heads.append((u["id"], u["pos"]))
-    for t, tpos in heads:
-        b = _find(fc["scope"], t)
-        if type(b) == "NoneType" or (b["kind"] != "relation" and not (b["kind"] == "var" and st["reactive_vars"].get(t, False))) or \
-           (t + "_id") in ids:
-            continue
-        tt = resolve(lookup(st, fc, {"kind": "name", "id": t, "pos": tpos}))
-        if b["kind"] == "relation":
-            if tt["kind"] != "tcon" or tt["name"] != "list":
-                continue
-            tt = resolve(tt["args"][0])
-        stripped = _strip_opt(tt)
-        if type(stripped) != "NoneType":
-            tt = resolve(stripped)
-        h = head(st, tt)
-        if h["kind"] == "trec":
-            items = flatten(h["row"])
-            if [it for it in items if it["kind"] != "tf"]:
-                continue  # (open: it may have one)
-            if [it for it in items if it["kind"] == "tf" and resolve_label(it["label"])["kind"] == "tlit" and label_name(it["label"]) in ids]:
-                continue
-        elif h["kind"] != "tcon":
-            continue  # (not known yet)
-        report(st, _ctx(fc, tpos), "an event of " + t + " can match no member of relation " + x + " (it has no field " +
-               " or ".join(sorted(ids)) + "): say whether it makes one with a field new (`new: True` makes one each time; " +
-               "False recomputes every member)")
 
 def _infer_reactive(st, fc, s):
     """`name : expr` and struct blocks (the reactive extension)."""
@@ -3558,24 +3494,26 @@ def _infer_reactive(st, fc, s):
         return  # (it is given reactive definitions only)
     b = fc["scope"]["vars"].get(s["name"])
     value = s["value"]
-    if s.get("relation", False) and _block(value):
-        _check_new(st, fc, s)
-    if s.get("relation", False) and type(s.get("on")) != "NoneType":
-        _infer_on_relation(st, fc, s, b)
+    errors = []
+    if type(s.get("on_expr")) != "NoneType":
+        oi = on_info(st["matching"], s, errors)
+        check_froms(st["matching"], s, errors)
+        for at, msg in errors:
+            report(st, _ctx(fc, at), msg)
+        _infer_on_relation(st, fc, s, b, oi)
         return
-    if s.get("relation", False) and value["kind"] == "call" and _block(value) and (type(s.get("cond")) != "NoneType" or
-                                                                                            [a for a in value["args"] if a["name"] in ("del", "new")]):
-        # del and new aren't fields of the members: checked, then left out;
-        # the condition only checked (a struct block is a call)
+    check_froms(st["matching"], s, errors)
+    for at, msg in errors:
+        report(st, _ctx(fc, at), msg)
+    if s.get("relation", False) and value["kind"] == "call" and _block(value) and [a for a in value["args"] if a["name"] == "del"]:
+        # del isn't a field of the members: checked, then left out
         dfc = dict(fc)
         dfc["reactive"] = True
         for a in value["args"]:
-            if type(a["name"]) != "NoneType" and a["name"] in ("del", "new"):
+            if a["name"] == "del":
                 _check_del(st, fc, a, infer_expr(st, dfc, a["value"]))
-        if type(s.get("cond")) != "NoneType":
-            _not_none(st, dfc, infer_expr(st, dfc, s["cond"]), s["cond"]["pos"], "the condition of relation '" + s["name"] + "'")
         s = dict(s)
-        s["value"] = dict(value, args = [a for a in value["args"] if a["name"] not in ("del", "new")])
+        s["value"] = dict(value, args = [a for a in value["args"] if a["name"] != "del"])
     rfc = dict(fc)
     rfc["reactive"] = True
     own = None
@@ -3586,7 +3524,9 @@ def _infer_reactive(st, fc, s):
         _copy_flow(rfc, _flow(fc))
         for tr in s["on"]:
             if tr["id"] != s["name"] and type(_find(fc["scope"], tr["id"])) != "NoneType":
-                tt = lookup(st, fc, {"kind": "name", "id": tr["id"], "pos": tr["pos"]})
+                tt = _event_type(st, fc, tr["id"], tr["pos"])  # (of a relation: a member's)
+                if type(tt) == "NoneType":
+                    continue
                 if len(s["on"]) > 1:
                     rfc["narrow"][tr["id"]] = mk_opt(tt)
                     _unfired(rfc, [tr["id"]], strict = False)
@@ -3596,7 +3536,7 @@ def _infer_reactive(st, fc, s):
                     rfc["narrow"][tr["id"]] = stripped if type(stripped) != "NoneType" else tt
         own = _fresh(st, fc)
         rfc["narrow"][s["name"]] = own
-    if type(s.get("cond")) != "NoneType" and not s.get("relation", False):
+    if type(s.get("cond")) != "NoneType":
         # `name if c: ...`: an update in which c doesn't hold leaves name as
         # it is; without triggers, it is None till c first holds (as one
         # with triggers is till one fires), and reads itself as one does
@@ -3859,6 +3799,10 @@ def infer_expr(st, fc, e):
         _set_flow(fc, saved)
         return join(st, a, b, _ctx(fc, e["else_"]["pos"], "the branches of a conditional expression have different types"))
     if k == "call":
+        if is_from(e):
+            for a in e["args"]:
+                infer_expr(st, fc, a["value"])
+            return con("bool", [], _ctx(fc, pos, "from"))
         return infer_call(st, fc, e)
     if k == "index":
         _unfired_read(st, fc, e["x"])
@@ -4051,37 +3995,24 @@ def _other_fired(fc, name):
         return None
     return {o: _strip_opt(t)}
 
-# Whether reading through a trigger that may not have fired, untested, is
-# an error (_unfired_read). Off, such a read is None, and a field that is
-# None only because of it keeps its value; on, the program says so
-# (`... else new.quantity if new is not None else quantity`,
-# EXTENSIONS.md "Triggers that didn't fire").
-UNFIRED_READ_IS_ERROR = True
-
 def _unfired_read(st, fc, x):
-    """x, read through (x.f, x[i]): if it is a trigger that may not have
-    fired in this update (_unfired), it must be tested first (when
-    UNFIRED_READ_IS_ERROR). In a `??`, which replaces its None, that is a
-    warning instead: the `??` hides the error (and any other None the
-    read gives, a missing field's)."""
+    """x, read through (x.f, x[i]): if it is an event of a relation's `on`
+    that may not have come for the member (_unfired), it must be tested
+    first, or be in the left operand of a `??`, which replaces its None
+    (`report.status ?? "new"`)."""
     if x["kind"] != "name" or not fc["unfired"].get(x["id"], False):
         return
     t = fc["narrow"].get(x["id"])
     if type(t) == "NoneType" or type(_strip_opt(t)) == "NoneType":
         return
-    c = fc["coalesce"]
-    if c == "fallback":
-        return
-    if c == "hide":
-        warn(st, _ctx(fc, x["pos"]), "?? hides that " + x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` instead")
-    elif UNFIRED_READ_IS_ERROR:
-        report(st, _ctx(fc, x["pos"]), x["id"] + " may not have fired in this update: test `" + x["id"] + " is not None` before reading it")
+    if fc["coalesce"] == "":
+        report(st, _ctx(fc, x["pos"]), x["id"] + " may be None here (none may have come for this member): test `" + x["id"] + " is not None` before reading it, or give a default (`" + x["id"] + ".f ?? ...`)")
 
 def _unfired(fc, names, strict = True):
-    """fc, where triggers names may not have fired in this update: each
-    reads as maybe None, which `t is not None` narrows (_narrowable).
-    strict (in a relation's block): a read through it is an error until
-    it is tested (_unfired_read)."""
+    """fc, where triggers names may not have fired: each reads as maybe
+    None, which `t is not None` narrows (_narrowable). strict (events, in
+    a relation's block): a read through it is an error until it is tested
+    (_unfired_read)."""
     u = dict(fc["unfired"])
     for n in names:
         u[n] = strict
@@ -4240,9 +4171,9 @@ def _infer_binop(st, fc, e):
     op = e["op"]
     pos = e["pos"]
     if op == "??":
-        # x ?? y: x unless it is None, else y (a trigger that may not have
-        # fired, read through in x: its None is replaced, which hides the
-        # error: a warning, _unfired_read)
+        # x ?? y: x unless it is None, else y (an event that may not have
+        # come, read through in x: its None is replaced, so that is no
+        # error, _unfired_read)
         was = fc["coalesce"]
         fc["coalesce"] = "hide"
         a = infer_expr(st, fc, e["x"])

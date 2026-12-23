@@ -1,0 +1,2 @@
+<stdin>:3: update not applied: no member of order takes execution_report (clordid "a"): `on` isn't True for the one it belongs to, with id 1
+<stdin>:5: update not applied: no member of order takes execution_report (clordid "zz"): there is none that it belongs to, and `on` makes none

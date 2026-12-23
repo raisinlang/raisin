@@ -1,5 +1,5 @@
-# A dependency with a field <name>_id refers to a member of <name>: the
-# definition of <name> matches on that field instead of the dependency's id.
+# A dependency with a field <name>_id refers to a member of <name>: it
+# is for that member, and not the one with the dependency's id.
 # option:changes
 deposit:
     account_id: 0
@@ -10,11 +10,10 @@ an account:
     balance: account.balance + deposit.amount
     deposits: account.deposits + 1
 
-# the field must be named after the definition: ledger matches on id, and
-# its members carry report_id
+# the field must be named after the definition: a deposit names no
+# ledger, so each makes one; its members carry report_id
 a ledger:
     amount: deposit.amount
-    new: True
     report_id: 5
 
 # a lone struct block reading a relation: its implicit id is the member's

@@ -128,6 +128,8 @@ def _ua_stmt(s, d, cx):
     if k == "reactive":
         if type(s.get("cond")) != "NoneType":
             _ua_expr(s["cond"], d, cx, {})
+        if type(s.get("on_expr")) != "NoneType":
+            _ua_expr(s["on_expr"], d, cx, {})
         _ua_expr(s["value"], d, cx, {})
         d = dict(d)
         d[s["name"]] = True

@@ -136,11 +136,11 @@ HTTP/1.1 200 OK
       <span class="action-counter" data-total="3" aria-live="polite">0 of 3 selected</span>
     </div>
     <div class="results"><table id="result_list">
-      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-item_id"><a href="/admin/product?sort=item_id">Item id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
       <tbody>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td class="num">1</td><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td class="num">2</td><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td class="num">3</td><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
       </tbody>
     </table></div>
   </form>
@@ -230,11 +230,11 @@ HTTP/1.1 200 OK
       <span class="action-counter" data-total="3" aria-live="polite">0 of 3 selected</span>
     </div>
     <div class="results"><table id="result_list">
-      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?f.kind=book&amp;sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?f.kind=book&amp;sort=name">Name</a></th><th scope="col" class="column-price sorted descending" aria-sort="descending"><a href="/admin/product?f.kind=book&amp;sort=price">Price <span class="sortarrow" aria-hidden="true">▼</span></a></th><th scope="col" class="column-kind"><a href="/admin/product?f.kind=book&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?f.kind=book&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?f.kind=book&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?f.kind=book&amp;sort=notes">Notes</a></th></tr></thead>
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?f.kind=book&amp;sort=id">Id</a></th><th scope="col" class="column-item_id"><a href="/admin/product?f.kind=book&amp;sort=item_id">Item id</a></th><th scope="col" class="column-name"><a href="/admin/product?f.kind=book&amp;sort=name">Name</a></th><th scope="col" class="column-price sorted descending" aria-sort="descending"><a href="/admin/product?f.kind=book&amp;sort=price">Price <span class="sortarrow" aria-hidden="true">▼</span></a></th><th scope="col" class="column-kind"><a href="/admin/product?f.kind=book&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?f.kind=book&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?f.kind=book&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?f.kind=book&amp;sort=notes">Notes</a></th></tr></thead>
       <tbody>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td class="num">1</td><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td class="num">2</td><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td class="num">3</td><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
       </tbody>
     </table></div>
   </form>
@@ -325,9 +325,9 @@ HTTP/1.1 200 OK
       <span class="action-counter" data-total="1" aria-live="polite">0 of 1 selected</span>
     </div>
     <div class="results"><table id="result_list">
-      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=notes">Notes</a></th></tr></thead>
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=id">Id</a></th><th scope="col" class="column-item_id"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=item_id">Item id</a></th><th scope="col" class="column-name"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?d.available=today&amp;q=lego&amp;sort=notes">Notes</a></th></tr></thead>
       <tbody>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="1" aria-label="Select Lego set"></td><th scope="row" class="num"><a href="/admin/product/1">1</a></th><td class="num">1</td><td>Lego set</td><td class="num">49.5</td><td>toy</td><td><span class="bool yes" title="True"><span class="visually-hidden">True</span></span></td><td><time datetime="2026-11-13" title="2026-11-13">2026-11-13</time></td><td>Bricks, 500</td></tr>
       </tbody>
     </table></div>
   </form>
@@ -359,10 +359,10 @@ HTTP/1.1 200 OK
 HTTP/1.1 200 OK
 Content-Disposition: attachment; filename="product.csv"
 
-id,name,price,kind,on_sale,available,notes
-1,Lego set,49.5,toy,true,2026-11-13,"Bricks, 500"
-2,Atlas,20.0,book,false,2026-10-01,
-3,Apples,0.0,food,false,,A <dozen>
+id,item_id,name,price,kind,on_sale,available,notes
+1,1,Lego set,49.5,toy,true,2026-11-13,"Bricks, 500"
+2,2,Atlas,20.0,book,false,2026-10-01,
+3,3,Apples,0.0,food,false,,A <dozen>
 
 == http://localhost:18473/admin/item/new
 HTTP/1.1 200 OK
@@ -561,6 +561,7 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
   </form>
   <section class="module related"><h2>Related</h2><ul>
     <li>Makes <a href="/admin/product/1">product 1</a> <span class="mini quiet">Lego castle</span></li>
+    <li>Referenced by <a href="/admin/product/1">product 1</a></li>
   </ul></section>
 </main>
 </div>
@@ -611,6 +612,7 @@ HTTP/1.1 200 OK
   <p class="doc">What is for sale: a product for each item index.html posts.</p>
   <fieldset class="module aligned">
     <div class="form-row field-id readonly"><span class="label">Id</span><div class="readonly">1<div class="help">a product&#39;s key is its item&#39;s</div></div></div>
+    <div class="form-row field-item_id readonly"><span class="label">Item id</span><div class="readonly">1<div class="help">(a change of an item is one of its product)</div></div></div>
     <div class="form-row field-name readonly"><span class="label">Name</span><div class="readonly">Lego castle<div class="help">what the shop calls it</div></div></div>
     <div class="form-row field-price readonly"><span class="label">Price</span><div class="readonly">49.5</div></div>
     <div class="form-row field-kind readonly"><span class="label">Kind</span><div class="readonly">toy</div></div>
@@ -687,9 +689,9 @@ Set-Cookie: messages=VGhlIHByb2R1Y3Qg4oCcTGVnbyBjYXN0bGXigJ0gd2FzIGRlbGV0ZWQgc3V
 HTTP/1.1 200 OK
 Content-Disposition: attachment; filename="product.csv"
 
-id,name,price,kind,on_sale,available,notes
-2,Atlas,20.0,book,false,2026-10-01,
-3,Apples,0.0,food,false,,A <dozen>
+id,item_id,name,price,kind,on_sale,available,notes
+2,2,Atlas,20.0,book,false,2026-10-01,
+3,3,Apples,0.0,food,false,,A <dozen>
 
 == -b out/serve_admin.jar -c out/serve_admin.jar -e http://localhost:18473/admin/product -d action=delete_selected http://localhost:18473/admin/product/actions
 HTTP/1.1 303 See Other
@@ -762,10 +764,10 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
       <span class="action-counter" data-total="2" aria-live="polite">0 of 2 selected</span>
     </div>
     <div class="results"><table id="result_list">
-      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
+      <thead><tr><th scope="col" class="action-checkbox-column"><input type="checkbox" id="action-toggle" aria-label="Select all"></th><th scope="col" class="column-id"><a href="/admin/product?sort=id">Id</a></th><th scope="col" class="column-item_id"><a href="/admin/product?sort=item_id">Item id</a></th><th scope="col" class="column-name"><a href="/admin/product?sort=name">Name</a></th><th scope="col" class="column-price"><a href="/admin/product?sort=price">Price</a></th><th scope="col" class="column-kind"><a href="/admin/product?sort=kind">Kind</a></th><th scope="col" class="column-on_sale"><a href="/admin/product?sort=on_sale">On sale</a></th><th scope="col" class="column-available"><a href="/admin/product?sort=available">Available</a></th><th scope="col" class="column-notes"><a href="/admin/product?sort=notes">Notes</a></th></tr></thead>
       <tbody>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
-        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="2" aria-label="Select Atlas"></td><th scope="row" class="num"><a href="/admin/product/2">2</a></th><td class="num">2</td><td>Atlas</td><td class="num">20.0</td><td>book</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><time datetime="2026-10-01" title="2026-10-01">2026-10-01</time></td><td><span class="none" title="empty">“”</span></td></tr>
+        <tr><td class="action-checkbox"><input type="checkbox" name="_selected" value="3" aria-label="Select Apples"></td><th scope="row" class="num"><a href="/admin/product/3">3</a></th><td class="num">3</td><td>Apples</td><td class="num">0.0</td><td>food</td><td><span class="bool no" title="False"><span class="visually-hidden">False</span></span></td><td><span class="none" title="empty">“”</span></td><td>A &lt;dozen&gt;</td></tr>
       </tbody>
     </table></div>
   </form>

@@ -1,0 +1,4 @@
+<stdin>:5: update not applied: no member of order takes newordersingle (clordid "A"): `on` isn't True for the one it belongs to, with id 1
+<stdin>:6: update not applied: no member of order takes executionreport (clordid "Z"): there is none that it belongs to, and `on` makes none
+<stdin>:8: update not applied: executionreport has no field order_id or clordid, so it can't be matched to a member of order
+<stdin>:9: update not applied: executionreport.clordid would be None: None at <stdin>:9:36

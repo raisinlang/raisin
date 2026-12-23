@@ -31,10 +31,13 @@ type Var = struct[
     pos: Pos,
     doc: str,               # the comment lines just above it, as a paragraph
     relation: bool,
-    triggers: list[str],    # `a name on t1, t2: ...`
-    cond: list[str],        # the names its condition reads (`a name if cond:`)
-    names: list[str],       # the names its value reads, each once, in order
-    dotted: list[str],      # the names whose fields its value reads (x.f)
+    feeds: bool,            # a relation, or a lone variable that one reads
+    triggers: list[str],    # `name on t1, t2: ...`
+    cond: list[str],        # the names its condition reads (`name if cond:`)
+    names: list[str],       # the names its value reads (and a relation's
+                            # `on`), each once, in order
+    dotted: list[str],      # of those, the names whose fields it reads (x.f),
+                            # or that it gives to `from`, `matching` or `new`
     literal: Literal,
     block: bool,            # its value is a struct (a block)
     fields: list[Field],    # a block's named fields, in order
