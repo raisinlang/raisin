@@ -1,0 +1,78 @@
+# ext/once.ray — `once fill.id`: an input whose repeated events are ignored
+# (EXTENSIONS.md, "Repeated events").
+#
+# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# reflect.ray share: which inputs the program's `once` statements name, and
+# what is wrong with them. The statement (compiler/parser.ray) is
+# {"kind": "once", "name": "fill", "field": "id", ...}; what it does to an event is
+# done at run time (reactive.ray, `_r_once`).
+
+load("../resolve.ray", "free_names")
+
+NESTED = "once must be at top level"
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("once: not a name: " + repr(x))
+
+def nested_once(stmts):
+    """The `once` statements inside the blocks of stmts (an if, a for, a
+    def...): not at top level, where they must be."""
+    out = []
+    for s in stmts:
+        k = s["kind"]
+        blocks = []
+        if k in ("def", "for", "while"):
+            blocks = [s["body"]]
+        elif k == "if":
+            blocks = [s["body"], s["else_"]]
+        for b in blocks:
+            out += [t for t in b if t["kind"] == "once"] + nested_once(b)
+    return out
+
+def once_fields(stmts):
+    """{input: the field that names its events}, as the `once` statements
+    among stmts say (the first, for an input that several name)."""
+    out = {}
+    for s in stmts:
+        if s["kind"] == "once":
+            n = _text(s["name"])
+            if n not in out:
+                out[n] = _text(s["field"])
+    return out
+
+def once_errors(stmts, implicit):
+    """What is wrong with the `once` statements of the program stmts, whose
+    implicit relations are implicit (names): [(position, message)]."""
+    errors = [(s["pos"], NESTED) for s in nested_once(stmts)]
+    defs = {_text(s["name"]): s for s in stmts if s["kind"] == "reactive"}
+    known = {n: True for n in implicit}
+    for n in defs:
+        known[n] = True
+    seen = {}
+    for s in stmts:
+        if s["kind"] != "once":
+            continue
+        n = _text(s["name"])
+        pos = s["pos"]
+        if n in seen:
+            errors.append((pos, "once is said twice of " + n))
+            continue
+        seen[n] = True
+        if n not in defs:
+            if n not in implicit:
+                errors.append((pos, "once is for an input, and " + n + " isn't one: no relation reads a field of it"))
+            continue
+        d = defs[n]
+        if not d.get("relation", False):
+            errors.append((pos, "once is for an input relation, which keeps its events: " + n + " is a lone variable"))
+            continue
+        uses = []
+        for part in [d["value"], d.get("on_expr")]:
+            free_names(part, {}, uses)
+        reads = sorted({_text(u["id"]): True for u in uses if _text(u["id"]) != n and _text(u["id"]) in known})
+        if reads:
+            errors.append((pos, "once is for an input: " + n + " is computed from other reactive variables (" + ", ".join(reads) + ")"))
+    return errors

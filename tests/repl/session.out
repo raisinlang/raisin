@@ -200,3 +200,12 @@ stop_error = struct(field = "on", id = 1, stop_id = None, trigger = "trade", val
 # stop.on failed: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
 <input 11>:1: update not applied: no member of stop takes trade (order_id 8): there is none that it belongs to, and `on` makes none
 [struct(id = 1, left = 2, order_id = 7)]
+session cleared
+order = struct(fill_id = 1, id = 1, n = 5)
+order = struct(fill_id = 1, id = 1, n = 10)
+# fill 1 has come before: ignored
+<input 6>:1: update not applied: fill 1 has come before, with different qty
+[struct(fill_id = 1, id = 1, n = 10)]
+<input 8>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
+      | once fil.id
+      | ^

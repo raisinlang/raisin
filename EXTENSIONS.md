@@ -902,6 +902,57 @@ diagnostics.
     typecheck/infer.ray (`_infer_on`). Tests:
     tests/extensions/matching*.ray, reactive_relation_on_*.ray,
     tests/types/err_reactive_on.ray.
+- Repeated events: a system that isn't told that its event arrived sends
+  it again, and what adds up events (`filled: order.filled + fill.qty`)
+  would count it twice. `once` says which field of an input names its
+  events, and one that has come before is then ignored:
+
+      once fill.id
+
+      an order on new(order, request) or matching(order, fill):
+          id clordid: (request ?? order).clordid
+          filled: (order.filled ?? 0) + (fill.qty ?? 0)
+
+  - An event with the same id and the same content (its other fields) as
+    one that has come changes nothing: no definition is computed,
+    `fill` hasn't fired, and `transaction` gets no value. It isn't an
+    error. The change feed says so (`%fill ~ 7`), and the REPL in a
+    comment.
+  - The same id with another content is an error: the update fails, and
+    `fill_error` gets a member (field `id`) that says which fields differ.
+    So does an event without an id, which couldn't be told from
+    another (it isn't given one). So an input whose events
+    are edited by sending them again (order_request in
+    examples/order/order.ray) isn't one for `once`.
+  - An event whose update failed was undone, so it hasn't come: sent
+    again, it is taken as new.
+  - Any field will do: `once fill.exec_id`, for one whose name isn't
+    `id`. The key that such an event is given isn't part of its content;
+    one that it brings is, and may not be another event's.
+  - What has come is what the input's members are, so an id is known for as
+    long as its member is there: after a restart too, from the
+    journal or a snapshot. Nothing else is kept.
+  - On a line that gives several values, only the repeated event is left out
+    (`time : 5; fill : ...` moves the time all the same).
+  - `once` is at top level, anywhere in the main file, once for an input: an
+    implicit relation, or one whose block reads no reactive variable. In
+    the REPL it holds for the events after it. The word is an ordinary
+    name anywhere else.
+  - A POST that repeats an event has the answer of one that works, with
+    the member that there is (without `transaction`, nor messages); one
+    with another content is a 409. A field `time` that the
+    server gave the first doesn't make the second differ. A gRPC request
+    that repeats one (`once Place_request.order_ref`) has its answer, when
+    it comes if it hasn't yet; one with another content is
+    `ALREADY_EXISTS`.
+  - With `--shards`, an input with `once x.id` is partitioned as any; one
+    with another field isn't (the event it repeats could be in any shard).
+  - Code: compiler/ext/once.ray (`once_fields`, `once_errors`),
+    parser.ray (`_parse_once`), reactive.ray (at run time `_r_once`,
+    `_r_repeated`), serve/serve.ray (`_came`, `_post`), serve/grpc.ray
+    (`request`). Tests: tests/extensions/once*.ray, tests/types/once.ray,
+    err_once.ray, tests/partition/once.ray, tests/serve/once/,
+    tests/grpc_once.sh.
 - Redefinitions: with `--globalreassign` (in the browser REPL, "allow
   redefining globals"), a reactive variable may be defined again, and the
   last definition replaces the earlier one everywhere:
@@ -1409,6 +1460,7 @@ diagnostics.
       %size = 40                       a lone variable's new value (repr)
       %order + struct(id = 2, ...)     a relation's member, added or changed
       %order - 2                       the member with id 2, removed
+      %fill ~ 7                        an event ignored: it repeated the member with id 7 ("Repeated events")
 
   First every variable, with its value (a relation's list of members:
   `%order = []`), in the order they are defined in; then, after each
@@ -3474,6 +3526,7 @@ reads no other becomes a line of the program's standard input.
   name="order.version" value="$order.version">`) is a precondition: the
   relation's member with the posted key must still have that value (as
   text), else 409. So a form filled in before someone else's change fails.
+- A POST sent twice: "Repeated events" (`once fill.exec_id`).
 - Answers: a POST that works redirects (303) to the page it came from
   (its Referer, if on this server; else `/`). One that fails renders that
   page again with the variable `error` (422, or 409): the field that

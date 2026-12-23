@@ -44,7 +44,12 @@ type Var = struct[
     delete: list[DeleteRule],
 ]
 
-type Program = struct[path: str, vars: list[Var], names: list[str]]
+type Program = struct[
+    path: str,
+    vars: list[Var],
+    names: list[str],
+    once: dict[str, str],   # `once fill.id`: input -> the field that names its events
+]
 
 def program(src: str, path: str) -> Program
 def parse_value(text: str) -> Literal

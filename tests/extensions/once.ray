@@ -1,0 +1,25 @@
+# option:changes
+# `once fill.id` (EXTENSIONS.md, "Repeated events"): a fill that has come
+# before is ignored, wherever fill is read; one with its id and another
+# content, or without an id, fails; one that failed may come again. And
+# `once report.exec_id`: by another field than the key.
+once fill.id
+once report.exec_id
+
+def small(qty):
+    if qty > 100:
+        fail("too many")
+    return qty
+
+an order on new(order, request) or matching(order, fill):
+    id clordid: (request ?? order).clordid
+    filled: (order.filled ?? 0) + (small(fill.qty) if fill is not None else 0)
+
+total on fill: (total ?? 0) + (fill.qty ?? 0)
+
+a status:
+    id clordid: report.clordid
+    reports: (status.reports ?? 0) + (1 if report is not None else 0)
+    text: report.text
+
+count on transaction: (count ?? 0) + 1

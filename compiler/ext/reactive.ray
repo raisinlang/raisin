@@ -55,6 +55,7 @@ load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
 load("matching.ray", "check_froms", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "on_info", "program_info", "relation_of", "shares")
+load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "read_fields", "resolve_fields", "start_of", "target_names")
 
 V = EQREF
@@ -830,6 +831,14 @@ def transform(cg, mc):
     for s in stmts:
         if s["kind"] == "reactive":
             _note_def(main, mc, s, reactive, redefined, relations)
+    for mod in mc["mods"]:
+        for s in nested_once(mod["stmts"]):
+            _err(mod, s["pos"], NESTED)
+        for s in mod["stmts"]:
+            if s["kind"] == "once" and mod["id"] != 0:
+                _err(mod, s["pos"], "once can only be said in the main file, not in a loaded module")
+            if s["kind"] == "once" and not reactive:
+                _err(mod, s["pos"], "once is for an input of a reactive program, and this one has no reactive variables")
     if not reactive:
         return
     if mc["contagious_none"] == False:
@@ -899,6 +908,9 @@ def transform(cg, mc):
             reactive[n] = _implicit(n, True, u["pos"])
             relations[n] = True
             implicit.append(n)
+    # `once fill.id`: inputs whose repeated events are ignored (_r_once)
+    for at, msg in once_errors(stmts, implicit):
+        _err(main, at, msg)
     # transaction: a lone variable that the runtime gives a value after
     # each event (_r_event), implicit where a definition, a top-level expression (the REPL's) or a top-level
     # assignment (the REPL's `_ = (...)`) reads it and nothing defines it
@@ -1189,6 +1201,12 @@ def transform(cg, mc):
                 if keyed:
                     body = [_tid_stmt(name, deps, relation, posn)] + body
                 thunk = (body, _str(name, posn))
+        elif k == "once":
+            # (from here on: in a REPL session, the updates before it stay
+            # as they were)
+            p = s["pos"]
+            args = [_name(STATE, p), _str(_text(s["name"]), p), _str(_text(s["field"]), p)]
+            out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_once_def", args, p)})
         elif k == "expr" and cx["repl"]:
             # (a REPL session's input, as `h` or `print(h)`: evaluated once,
             # where the session is; what changes later, the session echoes
@@ -1811,10 +1829,13 @@ def _needed(stmts, implicit):
     relations' definitions, and the lone ones that they read, read other than in the left operand of a `??`
     (read_fields: where a missing field just gives the default)."""
     out = {}
+    once = once_fields(stmts)  # (what `once` names, each event must have)
     for n in implicit:
         fields = {}
         for s in feeds_relations(stmts):
             read_fields([s["value"], s.get("on_expr")], n, fields)
+        if n in once:
+            fields[once[n]] = False
         out[n] = sorted([_text(f) for f, guarded in fields.items() if not guarded])
     return out
 
@@ -1929,6 +1950,7 @@ def _state_dict(reactive, relations, whens, need, posn, path):
         (_str("sofar", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("trigger", posn), _none(posn)),
         (_str("changed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("once", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("ctors", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("need", posn), {"kind": "dict", "pos": posn, "colons": [posn for _ in need],
                               "entries": [(_str(n, posn), {"kind": "tuple", "pos": posn, "elems": [_str(f, posn) for f in fs]}) for n, fs in sorted(need.items())]}),
@@ -2153,12 +2175,25 @@ def _reactive_input(values, nodes, state, before):
         if not assigns:
             continue
         _r_alarms(values, nodes, state, assigns)
+        ats = p["ats"]
+        if state["once"]:
+            # (`once fill.id`: an event that has come before is left out)
+            keep = [i for i in range(len(assigns)) if not _r_repeated(values, state, assigns[i][0], assigns[i][1])]
+            if len(keep) < len(assigns):
+                assigns = [assigns[i] for i in keep]
+                ats = [ats[i] for i in keep]
+                # (and what is left, if only the time, is no event)
+                quiet = quiet or not [n for n, _ in assigns if n != "time"]
+                if not assigns:
+                    if state.get("report", False):
+                        _hprint("applied 1")
+                    continue
         # (_n_tag, _n_none, _n_skip: ext/none.ray; a None assigned here
         # passed through the variable, at this line)
-        state["at"] = p["ats"]  # (where each value is on the line: _r_col)
+        state["at"] = ats  # (where each value is on the line: _r_col)
         state["quiet_event"] = quiet
         _r_event(values, nodes, state, [
-            (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], p["ats"][i][""] + 1))
+            (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], ats[i][""] + 1))
             for i in range(len(assigns))
         ])
         state["quiet_event"] = False
@@ -2505,6 +2540,8 @@ def _r_transact(values, nodes, state, assigns, depth):
 #   %x = <repr>      lone variable x's new value
 #   %x + <repr>      a member of relation x added, or changed (with its key)
 #   %x - <repr>      the member of relation x with that key went
+#   %x ~ <repr>      an event of input x repeated the member with that
+#                    key, and was ignored (`once x.f`: _r_repeated)
 # and first, and after a restore, every variable's value: `%x = <repr>`,
 # a relation's as the list of its members. (A None: `None`.) Variables come
 # in the order they were defined in, a relation's members in the order of
@@ -2727,11 +2764,16 @@ def _reactive_update(values, nodes, state, assigns):
     for i in range(len(assigns)):
         name, v = assigns[i]
         state["inat"] = ats[i] if i < len(ats) else None
+        refused = _r_once(values, state, name, v)[1] if name in state["once"] else ""
+        keyed = type(v) == "struct" and hasattr(v, "id")
         v = _r_with_id(values, state, name, v, name in rels)
         if due:
             state["event"] = (name, v)
         state["trigger"] = name
         if _r_input_bad(values, state, name, v):
+            return
+        if refused:
+            _r_failed(state, name, _r_k(name, v) if keyed else None, state["once"][name], refused)
             return
         if name in rels:
             if _r_reject(values, state, name, [v]):
@@ -2768,6 +2810,60 @@ def _reactive_update(values, nodes, state, assigns):
         elif name in state["on"] and not state["kept"]:
             changed[name] = True  # it fired: an event, even with the same value
         values[name] = v
+
+# ---- repeated events (`once fill.id`; EXTENSIONS.md, "Repeated events")
+#
+# An input's events are its members, so those are the ids that have come.
+# state["once"]: input -> the field that names its events.
+
+def _r_once_def(state, name, f):
+    state["once"][name] = f
+
+def _r_once(values, state, name, v):
+    """Is v, an event of input name (as given: maybe without a key), one
+    that has come before? (the member that it repeats, or None; why it
+    can't be taken, or ""). One with another content than the one before,
+    or without what names it, can't be."""
+    f = state["once"][name]
+    if type(v) != "struct":
+        return None, ""  # (_r_input_bad says what is wrong)
+    x = getattr(v, f, None)
+    if x == None or _n_none(x):
+        return None, name + " has no " + f + ", which tells whether it has come before (once " + name + "." + f + ")"
+    ix = _r_ix(values, state, name)
+    ks = _r_find(ix, f, x)
+    what = name + (" " if f == "id" else " with " + f + " ") + repr(x)
+    if not ks:
+        k = getattr(v, "id", None)
+        if f != "id" and k != None and _r_find(ix, "id", k):
+            # (it would replace that event, which then could come again)
+            return None, name + " " + repr(k) + " has come before, with a different " + f
+        return None, ""
+    m = ix["have"][ks[-1]]
+    fields = {k: True for k in dir(m)}
+    for k in dir(v):
+        fields[k] = True
+    differ = []
+    for k in sorted(fields):
+        if k == "id" and not hasattr(v, "id"):
+            continue  # (the key it was given)
+        if not hasattr(m, k) or not hasattr(v, k) or getattr(m, k) != getattr(v, k):
+            differ.append(k)
+    if differ:
+        return None, what + " has come before, with different " + ", ".join(differ)
+    return m, ""
+
+def _r_repeated(values, state, name, v):
+    """Is v, given to name on standard input, an event that has come before,
+    to be ignored? A host is told so (the change feed)."""
+    if name not in state["once"]:
+        return False
+    m = _r_once(values, state, name, v)[0]
+    if m == None:
+        return False
+    if state.get("feed", False):
+        _hprint("%" + name + " ~ " + _r_text(_r_k(name, m)))
+    return True
 
 def _r_bad(values, state, name, v):
     """With contagious None: does v, lone variable name's new value, have a

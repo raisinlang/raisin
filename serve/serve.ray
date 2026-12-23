@@ -252,6 +252,11 @@ def start(config):
         # seconds since 1970 (UTC), on startup and with each update; with a
         # variable `alarm`, tick() sends it when the alarm is due
         "timed": "time" in reactives and reactives["time"].source,
+        # `once fill.id`: input -> the field that names its events; and of
+        # the last lines sent, input -> the key of the member that its event
+        # repeated (it was ignored)
+        "once": program(src, path).once,
+        "repeated": {},
     }
     # startup's output (and a journal's replay), and the time now
     _exchange(server, ["time : %r" % now()] if server["timed"] else [])
@@ -280,6 +285,7 @@ def _exchange(server, lines):
         send(("time : %r; " % now() + line) if server["timed"] and not gives_time else line)
     send(".echo %ssync %s" % (MARK, seq))
     changed = {}
+    server["repeated"] = {}
     log = []
     for _ in range(1 << 30):
         got = recv()
@@ -301,6 +307,9 @@ def _exchange(server, lines):
         op, sep, text = text.partition(" ")
         x = parse_value(text)
         v = x[0] if x else text  # (not data: its repr)
+        if op == "~":  # (an event that has come before: nothing changed)
+            server["repeated"][name] = v
+            continue
         if op == "=":
             server["values"][name] = v
             server["keys"][name] = {_key(_id(m)): True for m in v} if type(v) == "list" else {}
@@ -326,6 +335,15 @@ def _reactives(server):
     made."""
     return server["reactives"]
 
+def _came(server, name, f, v):
+    """The member of input name whose field f is v (`once name.f`: the event
+    that one with this f repeats), or None."""
+    found = None
+    for m in _members(server, name):
+        if type(m) == "dict" and v is not None and same(m.get(f), v):
+            found = m
+    return found
+
 def _id(m):
     """A member's id (a struct is a dict here), or None."""
     return m.get("id") if type(m) == "dict" else None
@@ -346,6 +364,10 @@ def tick(server):
     a = server["values"].get("alarm")
     if type(a) in ("int", "float") and a <= now() and a > (server["values"].get("time") ?? 0):
         _exchange(server, ["time : %r" % now()])
+
+def came_before(server, name, f, v):
+    """_came, for serve/grpc.ray."""
+    return _came(server, name, f, v)
 
 def exchange(server, lines):
     """_exchange, for serve/grpc.ray."""
@@ -616,11 +638,12 @@ def _check(checks, text, v):
 def _num(x):
     return str(int(x)) if x == int(x) else str(x)
 
-def _next(req, server, name):
+def _next(req, server, name, key = None):
     """Where a POST's answer goes: the query's next (a path of this server;
     {id} in it is the key ("id") of the member the update made or
     changed, so `action="/order_request?next=/edit?order={id}"` goes to
-    the new order, whose order_id is that order_request_id),
+    the new order, whose order_id is that order_request_id; or key, if
+    given: the member that a repeated event was),
     else the page it came from (_back)."""
     nxt = req["query"].get("next", "")
     if nxt == "":  # (a login page's, as /login?next=/x was asked for)
@@ -630,6 +653,7 @@ def _next(req, server, name):
     if "{id}" in nxt:
         members = server["values"].get(name)
         id = members[-1].get("id") if type(members) == "list" and members and type(members[-1]) == "dict" else None
+        id = key ?? id
         nxt = nxt.replace("{id}", str(id) if id is not None else "")
     return nxt
 
@@ -699,6 +723,7 @@ def _post(server, req, name, me = None):
         problems.append("%s %s" % (field, what))
         invalid.append(field)
     line = None
+    came = None
     if not rel.has_fields:
         if name not in form or _empty(rel, name, form[name]):
             bad(name, "is missing")
@@ -710,6 +735,13 @@ def _post(server, req, name, me = None):
             line = "%s : %s" % (name, _source(v))
     else:
         args = [key + " = " + _source(id)] if id is not None else []
+        # `once name.f`: the event that this one repeats, if it has come
+        once = server["once"].get(name, "")
+        if once == "id":
+            came = member
+        elif once != "" and once in form:
+            kinds = [k for f, k, _ in rel.fields if f == once]
+            came = _came(server, name, once, _convert(kinds[0], form[once])[0] if kinds else form[once])
         for fname, kind, _ in rel.fields:
             c = checks.get(fname)
             if fname == "user" and server["users"] and not signup:
@@ -738,7 +770,8 @@ def _post(server, req, name, me = None):
             elif kind == "bool" and same(rel.form.get(fname), ("bool", False)):
                 v = False  # (a checkbox not checked)
             elif fname == "time":
-                v = req["time"]
+                # (a repeated event's is the first one's: it is the same)
+                v = came["time"] if came is not None and "time" in came else req["time"]
             elif member is not None and fname in member:
                 v = member[fname]
             else:
@@ -748,6 +781,16 @@ def _post(server, req, name, me = None):
     if not problems:
         doomed = _doomed(server, name, form, member)
         changed, log = _exchange(server, [line] if line is not None else [])
+        if name in server["repeated"]:
+            # (it has come before, and was ignored: the answer is the one
+            # it had then, but for what the program said of it)
+            again = server["repeated"][name]
+            if req["api"]:
+                v = _came(server, name, "id", again)
+                return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
+            return 303, {"Location": _next(req, server, name, again)}, ""
+        if came is not None or (member is not None and name in server["once"]):
+            status = 409  # (if it fails: it isn't the event that came before)
         failed = [n for n in changed if server["reactives"][n].errors_of != ""]
         for n in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
             if type(n) == "string" and n not in failed and n in server["reactives"]:

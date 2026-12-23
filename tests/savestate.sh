@@ -22,7 +22,7 @@ awk 'BEGIN { for (i = 1; i <= 5; i++) printf "request : struct(id = %d, order_id
   for (i = 1; i <= 60; i++) printf "fill : struct(id = %d, order_id = %d, qty = %d)\n", i, i % 6 + 1, i }' > $d/in
 run() { node host/run.mjs --changes --journal=$d/j "$@"; }
 # feed lines, and keep the input open until a state is saved
-saving() { rm -f $d/j.state; (cat "$1"; for _ in $(seq 100); do [ -s $d/j.state ] && break; sleep 0.1; done; [ -z "$2" ] || echo "$2") | run --savestate=${3:-500} ${4:-$d/p.ray} > $d/out 2> $d/err; }
+saving() { rm -f $d/j.state; (cat "$1"; for _ in $(seq 600); do [ -s $d/j.state ] && break; sleep 0.1; done; [ -z "$2" ] || echo "$2") | run --savestate=${3:-500} ${4:-$d/p.ray} > $d/out 2> $d/err; }
 state() { echo 'fill : struct(id = 99, order_id = 1, qty = 1)' > $d/more; cp $d/j $d/j0; run "$@" $d/p.ray < $d/more > $d/got 2> $d/goterr; cp $d/j0 $d/j; }
 used() { [ "$(grep -c '^%request = ' $d/got)" = 2 ]; } # (the values are printed again after a restore)
 exact() { # a saved state is the state of a snapshot of the lines it holds
@@ -39,6 +39,7 @@ same() { # same <what> <used|replayed>: as a replay of everything
   if [ $u = replayed ]; then cmp -s $d/got $d/got1 || bad "$1: a different replay"; fi
 }
 
+node host/run.mjs $d/p.ray < /dev/null > /dev/null 2>&1 # (compiled, and the compiler too, if need be)
 saving $d/in; [ -s $d/j.state ] || { bad "no state saved: $(cat $d/err)"; exit 1; }
 cmp -s $d/j $d/in || bad "the journal isn't the whole input"
 same "restart" used
@@ -46,7 +47,7 @@ exact "first state"
 # a state made from the one before it
 awk 'BEGIN { for (i = 61; i <= 120; i++) printf "fill : struct(id = %d, order_id = %d, qty = %d)\n", i, i % 6 + 1, i }' > $d/in2
 cp $d/j.state $d/first
-(cat $d/in2; for _ in $(seq 100); do cmp -s $d/first $d/j.state || break; sleep 0.1; done) | run --savestate=500 $d/p.ray > /dev/null 2>&1
+(cat $d/in2; for _ in $(seq 600); do cmp -s $d/first $d/j.state || break; sleep 0.1; done) | run --savestate=500 $d/p.ray > /dev/null 2>&1
 cmp -s $d/first $d/j.state && bad "no second state saved"
 cmp -s $d/j <(cat $d/in $d/in2) || bad "the journal isn't the whole input (2)"
 same "second state" used
@@ -63,6 +64,12 @@ same "the journal edited" replayed; cp $d/full $d/j
 cp $d/j.state $d/keep; echo garbage > $d/j.state; same "a damaged state" replayed; cp $d/keep $d/j.state
 echo .snapshot | run $d/p.ray > /dev/null 2>&1 # (the journal starts again, with the same lines)
 cp $d/full $d/j; run --savestate=1000000 $d/p.ray < /dev/null 2> /dev/null | tail -1 > $d/a; run $d/p.ray < /dev/null 2> /dev/null | tail -1 | cmp -s - $d/a || bad "a snapshot since: a different state"
+# events that have come before (once) are still known
+rm -f $d/j $d/j.*
+{ echo 'once fill.id'; cat $d/p0; } > $d/once.ray
+saving $d/in "" 500 $d/once.ray; [ -s $d/j.state ] || bad "once: no state saved: $(cat $d/err)"
+echo 'fill : struct(id = 1, order_id = 2, qty = 1)' | run --savestate=1000000 $d/once.ray 2> /dev/null > $d/got
+used && [ "$(tail -1 $d/got)" = '%fill ~ 1' ] || bad "once: a repeat after a restart: $(tail -1 $d/got)"
 # a program that reads the clock
 rm -f $d/j $d/j.*
 { echo 'T = time.now().year'; cat $d/p0; } > $d/clock.ray

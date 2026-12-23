@@ -1,0 +1,10 @@
+# `once`: an input it can't be said of, and a field that the input hasn't.
+once trade.exec_id
+once sold.id
+
+a trade:
+    qty: 0
+
+a sold:
+    id trade_id: trade.id
+    qty: trade.qty

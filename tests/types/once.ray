@@ -1,0 +1,17 @@
+# `once fill.exec_id`: each fill must have the field, which is a read of it
+# as any other (its type: what the program does with it).
+once fill.exec_id
+once trade.id
+
+a trade:
+    qty: 0
+
+a shipment:
+    id order_id: fill.order_id
+    qty: (shipment.qty ?? 0) + fill.qty
+    last: fill.exec_id + "!"
+    note: fill.note ?? ""
+
+a sold:
+    id trade_id: trade.id
+    qty: trade.qty
