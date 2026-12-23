@@ -1,0 +1,6 @@
+order_request : struct(id = 1, paid = .no)
+order_request : struct(id = 2, paid = .card("12, 34"))
+order_request : struct(paid = .cash, id = 3)
+order_request : struct(id = 1, paid = .cheque)
+order_request : struct(paid = .card("(5"), id = 4)
+order_request : struct( paid = .no , id = 2)

@@ -1,0 +1,4 @@
+# error: .email is already created at tests/extensions/case_err_twice.ray:2:17; create it in one def and call that: def email(x): return .email(x)
+def f(): return .email("a@b.com")
+def g(): return .email("c@d.com")
+print(f(), g())

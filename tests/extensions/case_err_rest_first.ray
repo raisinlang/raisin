@@ -1,0 +1,6 @@
+# error: no case comes after `case _:`
+def f(x):
+    match x:
+        case _: return 1
+        case .a: return 2
+print(f(.a))

@@ -169,6 +169,38 @@ else
   exit 1
 fi
 
+# case values (EXTENSIONS.md, "Case values and match"): a form's field whose
+# value is a case takes its name; pages and the API have cases as names, or
+# {name: value}; the admin shows them as the program writes them
+program=tests/serve/cases/pay.ray
+journal=out/serve_cases.journal
+rm -f "$journal" "$journal.history"
+start
+{
+  req $u/
+  req -d 'amount=3&method=cheque' $u/payment
+  req -L -d 'amount=x&method=cheque' $u/payment
+  req $u/
+  req -H "$json" -d '{"amount": 4, "method": "cash"}' $u/api/payment
+  req -H "$json" -d '{"amount": 4, "method": "cash"}' $u/api/payment
+  req -H "$json" -d '{"amount": 5, "method": "check"}' $u/api/payment
+  req -H "$json" -d '{"amount": 5, "method": "a b"}' $u/api/payment
+  req $u/api/payment
+  req $u/api/receipt
+  echo "== the admin"
+  curl -s "$u/admin/payment" | grep -o '<code class="literal">[^/]*</code>'
+  curl -s "$u/admin/payment?f.method=.cheque" | grep -c '<th scope="row" class="num">'
+  curl -s "$u/admin/payment/1" | grep -o '<input[^>]*name="method"[^>]*>'
+} > out/serve_cases.got
+stop
+if cmp -s tests/serve/cases.out out/serve_cases.got; then
+  echo "serve cases: ok ($(grep -c '^== ' out/serve_cases.got) requests)"
+else
+  echo "serve cases: MISMATCH (expected vs got)"
+  diff tests/serve/cases.out out/serve_cases.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
 # a form that changes an event which the program forgets: it doesn't start
 bin/raisinserve --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
 if [ $fail_keep = 0 ] && grep -q "tests/serve/keep/edit.html:2:1: the form changes the note_request that its .id. names, but note_request's events are gone once used: write .keep note_request. in tests/serve/keep/notes.ray" out/serve_keep.log; then

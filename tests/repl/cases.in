@@ -1,0 +1,27 @@
+.draft
+def show(c):
+    match c:
+        case .draft: return "d"
+        case .sent(n): return "s%d" % n
+
+show(.draft)
+show(.sent(3))
+show(.sent(4))
+.lost
+show(.lost)
+def sent(n): return .sent(n)
+def again(n): return .sent(n)
+def sent(n): return .sent(n + 1)
+show(sent(5))
+post : .draft
+a note:
+    id post_in: post_in.id
+    match post_in.state:
+        case .draft:
+            text: "draft"
+        case .sent(n):
+            text: "sent %d" % n
+
+post_in : struct(id = 1, state = .sent(7))
+note
+post_in : struct(id = 2, state = .senf(7))

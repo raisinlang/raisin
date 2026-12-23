@@ -1,0 +1,9 @@
+<!doctype html>
+<title>Payments</title>
+<p role="alert" $if="error">$error</p>
+<p $for="payment">$payment.amount by $payment.method</p>
+<p $for="receipt">paid: $receipt.text</p>
+<form method="post" action="/payment">
+  <input name="amount" type="number" required>
+  <select name="method"><option>cash</option><option>cheque</option></select>
+</form>

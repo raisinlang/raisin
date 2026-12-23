@@ -1,0 +1,35 @@
+%surcharge_error = []
+%surcharge = 5
+%payment_in_error = []
+%payment_in = struct(amount = 0, how = .unknown, id = 0)
+%last_error = []
+%last = struct(base = 1, fee = 0, id = 1)
+%payment = []
+%payment_error = []
+%cash_error = []
+%cash = .cash
+%inland_error = []
+%inland = .inland
+%cash_dues_error = []
+%cash_dues = []
+%parcel = []
+%parcel_error = []
+%payment_in = struct(amount = 10, how = .cash, id = 1)
+%last = struct(base = 1, fee = 0, id = 2)
+%payment + struct(due = 10, how = .cash, id = 1, payment_in = 1, text = "cash")
+%cash_dues = [10]
+%parcel + struct(id = 1, label = struct(lines = [], size = 0), payment_id = 1)
+%payment_in = struct(amount = 20, how = .card("1234"), id = 2)
+%last = struct(base = 1, fee = 2, id = 3)
+%payment + struct(due = 29, how = .card("1234"), id = 2, payment_in = 2, text = "card ending in 34")
+%parcel + struct(id = 2, label = struct(lines = ["1234"], size = 4), payment_id = 2)
+%payment_in = struct(amount = 30, how = .transfer(.abroad("CH"), 3), id = 3)
+%last = struct(base = 1, fee = 3, id = 4)
+%payment + struct(due = 27, how = .transfer(.abroad("CH"), 3), id = 3, payment_in = 3, text = "transfer from CH")
+%parcel + struct(id = 3, label = struct(lines = [], size = 0), payment_id = 3)
+%payment_in = struct(amount = 30, how = .transfer(.inland, -1), id = 4)
+%last = struct(base = 1, fee = -1, id = 5)
+%payment + struct(due = 31, how = .transfer(.inland, -1), id = 4, payment_in = 4, text = "transfer")
+%parcel + struct(id = 4, label = struct(lines = [], size = 0), payment_id = 4)
+%payment_in_error + struct(field = "", id = 1, payment_in_id = 8, trigger = "payment_in", value = None)
+%payment_error + struct(field = "text", id = 1, payment_id = 5, trigger = "payment_in", value = None)

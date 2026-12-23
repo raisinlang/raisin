@@ -1,0 +1,6 @@
+def email(to):
+    return .email(to)
+
+def label(c):
+    match c:
+        case .email(to): return "<" + to + ">"

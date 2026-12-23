@@ -1439,6 +1439,9 @@ def _hashing(m):
     # code points (each invalid UTF-8 byte counts as U+FFFD; like
     # starlark-go, code points above U+FFFF are not split into surrogates);
     # for bytes, 32-bit FNV-1a (non-negative).
+    # _hash_value(x): x's hash as a dict's key
+    add_func(m, "rt_hash_value", [("x", V)], [V], call("rt_int", op("i64.extend_i32_s", call("rt_hash", get("x")))))
+
     add_func(m, "rt_hash_builtin", [("x", V)], [V], locals = [
         ("a", U8A),
         ("n", I32),

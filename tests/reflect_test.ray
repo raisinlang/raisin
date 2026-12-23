@@ -80,6 +80,9 @@ check_eq("parse_value int", parse_value("12"), [12])
 check_eq("parse_value str", parse_value('"a b"'), ["a b"])
 check_eq("parse_value struct", parse_value("struct(id = 1, name = \"x\")"), [{"id": 1, "name": "x"}])
 check_eq("parse_value None", parse_value("None"), [None])
+check_eq("parse_value case", repr(parse_value('[.cash, .card("12", (1, .cash))]')),
+         '[[struct(case = "cash", values = ()), struct(case = "card", values = ("12", (1, struct(case = "cash", values = ()))))]]')
+check_eq("parse_value case, not literal", parse_value(".card(f(1))"), [])
 check_eq("parse_value not literal", parse_value("f(1)"), [])
 
 # a field template over fields the program doesn't define

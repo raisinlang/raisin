@@ -841,6 +841,29 @@ tests/errors/value_61.ray: 1 type error
 tests/errors/value_62.ray: 1 type error
 tests/errors/value_63.ray: ok
 tests/errors/via_module.ray: 1 type error
+tests/extensions/case_err_again.ray: tests/extensions/case_err_again.ray:5:14: .a has a case in this match already
+tests/extensions/case_err_binding_twice.ray: tests/extensions/case_err_binding_twice.ray:4:21: a pattern gives each value a name of its own: `.a(x, y)`
+tests/extensions/case_err_condition.ray: tests/extensions/case_err_condition.ray:4:22: a case has no condition: put an if in its block
+tests/extensions/case_err_count.ray: 2 type errors
+tests/extensions/case_err_field_id.ray: tests/extensions/case_err_field_id.ray:5:15: an id field stays outside the match, at the top of the block
+tests/extensions/case_err_field_inline.ray: tests/extensions/case_err_field_inline.ray:4:19: in a struct block a case holds fields, one `field: value` per line
+tests/extensions/case_err_field_on.ray: tests/extensions/case_err_field_on.ray:5:13: a field that a match sets has no triggers of its own (on)
+tests/extensions/case_err_fields_differ.ray: tests/extensions/case_err_fields_differ.ray:8:9: this case doesn't set b, and another does: every case of a match sets the same fields (`b: b` keeps a member's old value)
+tests/extensions/case_err_fields_nested.ray: tests/extensions/case_err_fields_nested.ray:4:9: this case doesn't set sub.l, and another does: every case of a match sets the same fields (`l: l` keeps a member's old value)
+tests/extensions/case_err_join.ray: tests/extensions/case_err_join.ray:4:19: `|` joins cases that hold nothing: give .b a case of its own
+tests/extensions/case_err_literal.ray: tests/extensions/case_err_literal.ray:4:15: got int literal, want a pattern: `.name`, `.name(x)`, `.a | .b` or `_`
+tests/extensions/case_err_named.ray: tests/extensions/case_err_named.ray:2:29: a case holds values by their position: .email(x, y)
+tests/extensions/case_err_parens.ray: tests/extensions/case_err_parens.ray:2:5: a case that holds nothing is written without parentheses: .draft
+tests/extensions/case_err_rest_first.ray: tests/extensions/case_err_rest_first.ray:5:9: no case comes after `case _:`, which is for all the rest
+tests/extensions/case_err_starlark.ray: ok
+tests/extensions/case_err_toplevel.ray: tests/extensions/case_err_toplevel.ray:3:6: `match` is a statement of a def, or part of a struct block
+tests/extensions/case_err_twice.ray: 1 type error
+tests/extensions/case_err_twice_module.ray: 1 type error
+tests/extensions/case_err_unknown.ray: 1 type error
+tests/extensions/case_match_fields.ray: ok
+tests/extensions/case_modules.ray: ok
+tests/extensions/case_recursive.ray: ok
+tests/extensions/case_values.ray: ok
 tests/extensions/cast.ray: ok
 tests/extensions/cast_err.ray: ok
 tests/extensions/cast_starlarkcompat.ray: ok
@@ -883,6 +906,7 @@ tests/extensions/method_err_recursive.ray: ok
 tests/extensions/method_reactive.ray: ok
 tests/extensions/method_redefine.ray: 1 type error
 tests/extensions/method_starlarkcompat.ray: ok
+tests/extensions/modules/case_mod.ray: ok
 tests/extensions/modules/dir_mod.ray: ok
 tests/extensions/modules/method_mod.ray: ok
 tests/extensions/modules/none_mod.ray: ok
@@ -1146,6 +1170,7 @@ tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
 tests/parser_test.ray: ok
+tests/partition/cases.ray: ok
 tests/partition/edge.ray: ok
 tests/partition/keep.ray: ok
 tests/partition/once.ray: ok
@@ -1158,6 +1183,7 @@ tests/runtime/expect.ray: 10 type errors
 tests/selfhost/frontend_driver.ray: 2 type errors
 tests/selfhost/gen_frontend_test.ray: ok
 tests/serve/admin/shop.ray: ok
+tests/serve/cases/pay.ray: ok
 tests/serve/forms/forms.ray: ok
 tests/serve/host_json.ray: ok
 tests/serve/keep/notes.ray: ok
@@ -1166,6 +1192,7 @@ tests/serve/txn/shop.ray: ok
 tests/types/among_bound.ray: ok
 tests/types/annotated.ray: ok
 tests/types/call_shapes.ray: ok
+tests/types/cases.ray: ok
 tests/types/cast.ray: ok
 tests/types/cast_narrows.ray: ok
 tests/types/compare_inside.ray: ok
@@ -1187,6 +1214,7 @@ tests/types/entries_kept.ray: ok
 tests/types/err_annotated.ray: 9 type errors
 tests/types/err_call.ray: 12 type errors
 tests/types/err_call_shapes.ray: 5 type errors
+tests/types/err_cases.ray: 7 type errors
 tests/types/err_cast.ray: 4 type errors
 tests/types/err_cast_def.ray: 6 type errors
 tests/types/err_cast_known.ray: 19 type errors

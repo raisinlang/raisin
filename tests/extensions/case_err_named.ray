@@ -1,0 +1,2 @@
+# error: a case holds values by their position: .email(x, y)
+def email(s): return .email(to = s)

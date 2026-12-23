@@ -1,0 +1,40 @@
+tests/types/err_cases.ray:10:12: error: argument 'c' of show(): no case for .fax: expected .email(str) | .phone(_), got .fax | .email(str)
+   10 | print(show(pick(1)))
+      |            ^
+tests/types/err_cases.ray:9:21: note: .fax comes from here
+    9 | def pick(n): return .fax if n == 0 else email("a")
+      |                     ^
+tests/types/err_cases.ray:7:14: note: .email(str) | .phone(_) is all that it may be here (a match's cases)
+    7 |         case .email(s): return s + "!"
+      |              ^
+tests/types/err_cases.ray:11:12: error: argument 'c' of show(): expected .email(str) | .phone(_), got .email(int) (int vs str)
+   11 | print(show(email(3)))
+      |            ^
+tests/types/err_cases.ray:7:36: note: str is expected because of this (a string literal)
+    7 |         case .email(s): return s + "!"
+      |                                    ^
+tests/types/err_cases.ray:12:12: error: argument 'c' of show(): expected .email(str) | .phone(_), got .email(str) | None: the value may be None
+   12 | print(show(email("x") if len("a") == 2 else None))
+      |            ^
+tests/types/err_cases.ray:7:14: note: .email(str) | .phone(_) is expected because of this (a match's cases)
+    7 |         case .email(s): return s + "!"
+      |              ^
+tests/types/err_cases.ray:19:12: error: argument 'c' of only(): expected .email(str) | .phone(str) | .sms, got str
+   19 | print(only("text"), only(phone("1")))
+      |            ^
+tests/types/err_cases.ray:15:14: note: .email(str) | .phone(str) | .sms is expected because of this (case .email)
+   15 |         case .email(s): return s
+      |              ^
+tests/types/err_cases.ray:23:14: error: the value matched is never .fax: it is .phone(str)
+   23 |         case .fax: return ""
+      |              ^
+tests/types/err_cases.ray:24:16: error: argument 'c' of declared(): no case for .never: expected .phone(str), got .never
+   24 | print(declared(.never), .telex == email("a"))
+      |                ^
+tests/types/err_cases.ray_t:1:17: note: .phone(str) is all that it may be here (declared here)
+    1 | def declared(c: .phone(str)) -> str
+      |                 ^
+tests/types/err_cases.ray:24:25: error: nothing in the program creates .telex
+   24 | print(declared(.never), .telex == email("a"))
+      |                         ^
+7 type errors in tests/types/err_cases.ray

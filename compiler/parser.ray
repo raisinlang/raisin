@@ -64,6 +64,14 @@
 #                              expression of `once fill.id for secs`, or None
 #   keep {x, name, secs}    `keep fill`, `keep fill for secs` (the same,
 #                              compiler/ext/keep.ray): x is the name node
+#
+# Case values and `match` (an extension, EXTENSIONS.md) have no nodes of
+# their own. `.name(x)` is a call of the prelude's _case_new, with
+#   case {name, n, use}        n: how many values it holds; use: "new", or
+#                              "pattern" where the value is only compared
+#                              (compiler/ext/case.ray reads it)
+# and `match` is conditions over the prelude's _case_is, _case_get and
+# _case_fail ("Case values and match", below).
 
 # A port of starlark-go's parser (go.starlark.net/syntax/parse.go): the same
 # grammar, error messages and positions. Assignment targets and parameter
@@ -192,7 +200,7 @@ def node(kind, t):
 # ---------------------------------------------------------------- statements
 
 def parse_file(src, filename):
-    p = {"toks": lex(src, filename), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False}
+    p = {"toks": lex(src, filename), "i": 0, "file": filename, "reactive_def": "", "reactive_field": False, "matches": 0, "in_def": False}
     stmts = []
     for _ in range(len(p["toks"]) + 1):
         if tok(p) == "eof":
@@ -207,6 +215,10 @@ def parse_stmt(p, out):
     k = tok(p)
     if k == "def":
         out.append(parse_def(p))
+    elif k == "name" and peek(p)["val"] == "match" and _starts_match(p):
+        if not p["in_def"]:
+            error_here(p, "`match` is a statement of a def, or part of a struct block")
+        out.extend(_parse_match(p))
     elif k == "return" and starts_struct_block(p):
         # `return:` + a struct block, in a component: its fields are the
         # component's definitions, and what it returns (extension:
@@ -539,7 +551,7 @@ def starts_struct_block(p, k = 0):
     return (i + 3 < len(toks) and toks[i + 1]["kind"] == ":" and
             toks[i + 2]["kind"] == "newline" and toks[i + 3]["kind"] == "indent")
 
-def parse_struct_block(p, t, relation = False, top = False):
+def parse_struct_block(p, t, relation = False, top = False, case = False):
     """The block after `name` (t) in a struct block, from its ":": one
     `field : value` per line (a value may itself be a struct block), up
     to the dedent. Returns the call struct(field = value, ...).
@@ -557,6 +569,9 @@ def parse_struct_block(p, t, relation = False, top = False):
         if tok(p) == "*":
             args.append(_parse_field_template(p))
             continue
+        if tok(p) == "name" and peek(p)["val"] == "match" and _starts_match(p):
+            args.extend(_parse_match_fields(p))
+            continue
         ft = peek(p)
         if ft["kind"] == "del":
             # `del: cond`: in a relation's block, whether to delete the
@@ -568,6 +583,8 @@ def parse_struct_block(p, t, relation = False, top = False):
         idfield = False
         if ft["val"] == "id" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] in ("name", "del") and p["toks"][p["i"] + 2]["kind"] == ":":
             # `id f: value`: an id field (extension: reactive variables)
+            if case:
+                error_here(p, "an id field stays outside the match, at the top of the block")
             if not relation and not (top and p["toks"][p["i"] + 1]["val"] == "id"):
                 error_here(p, "only a relation's block has id fields (id f: value): each member's value of f differs from the others'")
             advance(p)
@@ -660,7 +677,10 @@ def parse_def(p):
     n["params"] = parse_params(p)
     consume(p, ")")
     consume(p, ":")
+    outer = p["in_def"]
+    p["in_def"] = True
     n["body"] = parse_suite(p)
+    p["in_def"] = outer
     return n
 
 def parse_params(p):
@@ -956,11 +976,18 @@ def parse_binop_expr(p, prec):
         if op in ("is", "is not") and (n["y"]["kind"] != "name" or n["y"]["id"] != "None" or n["y"].get("paren", False)):
             # (only a test for None: `is` compares nothing else)
             error_at(p, ytok, "is must be followed by None or not None: x is None, x is not None")
+        if op == "==" or op == "!=":
+            _only_compared(n["x"])
+            _only_compared(n["y"])
+        elif (op == "in" or op == "not in") and (n["y"]["kind"] == "list" or n["y"]["kind"] == "tuple"):
+            for c in n["y"]["elems"]:
+                _only_compared(c)
         x = n
         first = False
     return x
 
 def parse_primary_with_suffix(p):
+    case = tok(p) == "."  # (is x a case value, whose values may follow?)
     x = parse_primary(p)
     for _ in range(len(p["toks"])):
         t = peek(p)
@@ -989,9 +1016,10 @@ def parse_primary_with_suffix(p):
                     for a in n["args"]:
                         if type(a["name"]) == "NoneType" and a["star"] == "":
                             _iterated(a["value"])
-            x = n
+            x = _case_holding(p, x, n["args"]) if case else n
         else:
             return x
+        case = False
     return x
 
 def parse_slice_suffix(p, x):
@@ -1074,6 +1102,8 @@ def parse_primary(p):
         n = node(k, t)
         n["val"] = t["val"]
         return n
+    if k == "." and p["toks"][p["i"] + 1]["kind"] == "name":
+        return _parse_case(p)
     if k == "[":
         return parse_list(p)
     if k == "{":
@@ -1193,3 +1223,459 @@ def parse_comp_clauses(p, end):
             error_here(p, "got " + token_name(k) + ", want '" + end + "', for, or if")
     advance(p)
     return clauses
+
+# ---------------------------------------------------------------- Case values and match
+#
+# (An extension: EXTENSIONS.md, "Case values and match".) Both are written
+# here as calls of prelude functions (lib/prelude.ray), so that nothing
+# after the parser has a form of its own for them:
+#
+#   .name(x)                 _case_new("name", x)
+#
+#   match s:                 %match1 = s
+#       case .a(x):          if _case_is(%match1, "a", 1):
+#           ...x...              x%2 = _case_get(%match1, "a", 0)
+#                                ...x%2...
+#       case .b | .c:        elif _case_is(%match1, "b", 0) or _case_is(%match1, "c", 0):
+#           ...                  ...
+#                            else:
+#                                _case_fail(%match1, "a", "b", "c")
+#
+# (`case _:` is the else instead). The names a pattern binds are the
+# case's own, so they are renamed. In a struct block the cases hold fields,
+# and each field is one conditional expression, in which such a name is
+# the _case_get itself:
+#
+#   match s:                 f: g(_case_get(s, "a", 0)) if _case_is(s, "a", 1) else
+#       case .a(x):             0 if _case_is(s, "b", 0) else _case_fail(s, "a", "b")
+#           f: g(x)
+#       case .b:
+#           f: 0
+
+def case_call(fname, args, posn):
+    """A call of prelude function fname (one that is made here)."""
+    n = node("call", _at(posn))
+    n["lparen"] = posn
+    n["fn"] = _name("%prelude." + fname, posn)
+    n["args"] = [{"name": None, "star": "", "value": a, "pos": posn} for a in args]
+    return n
+
+def _at(posn):
+    """What node takes for a node at posn, which isn't one token's."""
+    if type(posn) != "tuple":
+        fail("not a position: " + repr(posn))
+    line, col = posn
+    if type(line) != "int" or type(col) != "int":
+        fail("not a position: " + repr(posn))
+    return {"line": line, "col": col}
+
+def _name(id, posn):
+    n = node("name", _at(posn))
+    n["id"] = id
+    return n
+
+def _string(s, posn):
+    n = node("string", _at(posn))
+    n["val"] = s
+    return n
+
+def _int(i, posn):
+    n = node("int", _at(posn))
+    n["val"] = i
+    return n
+
+def _assign(name, value, posn):
+    """The statement `name = value`."""
+    n = node("assign", _at(posn))
+    n["op"] = "="
+    n["oppos"] = posn
+    n["lhs"] = _name(name, posn)
+    n["rhs"] = value
+    return n
+
+def _parse_case(p):
+    """`.name`: a case value that holds nothing."""
+    posn = pos(advance(p))
+    return _new_case(text(parse_ident(p)), [], posn)
+
+def _case_holding(p, x, args):
+    """`.name(x, y)`: case value x (`.name`) with the values of args, what
+    follows it in parentheses."""
+    if x["kind"] != "call":
+        fail("match: not a case value: " + x["kind"])
+    name = x["case"]["name"]
+    if not args:
+        fail_at(p, x["pos"][0], x["pos"][1], "a case that holds nothing is written without parentheses: ." + name)
+    for a in args:
+        if a["star"] != "" or type(a["name"]) != "NoneType":
+            fail_at(p, a["pos"][0], a["pos"][1], "a case holds values by their position: ." + name + "(x, y)")
+    return _new_case(name, args, x["pos"])
+
+def _new_case(name, args, posn):
+    n = case_call("_case_new", [_string(name, posn)], posn)
+    n["args"].extend(args)
+    n["case"] = {"name": name, "n": len(args), "use": "new"}
+    return n
+
+def _only_compared(e):
+    """An operand of == or !=: where it is a case value, that is a test for
+    the case, as a pattern is, not one more place that creates it."""
+    if e["kind"] == "call" and "case" in e:
+        e["case"]["use"] = "pattern"
+
+def _starts_match(p):
+    """At `match x:` and an indented block (not a variable or a field
+    called match, `match: x`, `match on t: x`)?"""
+    toks = p["toks"]
+    i = p["i"] + 1
+    t = toks[i]
+    if t["kind"] in (":", "=", ".", ",") or (t["kind"] == "name" and t["val"] == "on" and toks[i + 1]["kind"] == "name") or t["kind"] == "if":
+        return False
+    depth = 0
+    for j in range(i, len(toks) - 2):
+        k = toks[j]["kind"]
+        if k in ("(", "[", "{"):
+            depth += 1
+        elif k in (")", "]", "}"):
+            depth -= 1
+        elif k == "newline" or k == "eof":
+            return False
+        elif depth == 0 and k == ":" and toks[j + 1]["kind"] == "newline":
+            return toks[j + 2]["kind"] == "indent"
+    return False
+
+def _parse_match_head(p):
+    """`match x:` up to its first case: the match's position and x."""
+    posn = pos(advance(p))
+    subject = parse_test(p)
+    consume(p, ":")
+    consume(p, "newline")
+    consume(p, "indent")
+    return posn, subject
+
+def _parse_patterns(p, seen):
+    """`case .name(x):`, `case .a | .b:` or `case _:`, up to its ":":
+    {pos, patterns: [{name, names, pos}], rest: is it `_`?}. seen: the
+    cases that this match has had so far, or "_"."""
+    t = peek(p)
+    if t["kind"] != "name" or t["val"] != "case":
+        error_here(p, "got " + (token_name(t["kind"]) if t["kind"] != "name" else text(t)) + ", want case: a match holds `case .name(x):` or `case _:`, each with its own block")
+    advance(p)
+    if "_" in seen:
+        error_at(p, t, "no case comes after `case _:`, which is for all the rest")
+    c = {"pos": pos(t), "patterns": [], "rest": False, "first": not seen}
+    if tok(p) == "name" and peek(p)["val"] == "_":
+        advance(p)
+        c["rest"] = True
+        seen["_"] = True
+    else:
+        for _ in range(len(p["toks"])):
+            if tok(p) != ".":
+                error_here(p, "got " + token_name(tok(p)) + ", want a pattern: `.name`, `.name(x)`, `.a | .b` or `_`")
+            dot = advance(p)
+            name = text(parse_ident(p))
+            if name in seen:
+                error_at(p, dot, "." + name + " has a case in this match already")
+            seen[name] = True
+            names = []
+            if tok(p) == "(":
+                advance(p)
+                for _ in range(len(p["toks"])):
+                    if tok(p) != "name" or text(peek(p)) in names and text(peek(p)) != "_":
+                        error_here(p, "a pattern gives each value a name of its own: `." + name + "(x, y)`")
+                    names.append(text(advance(p)))
+                    if tok(p) != ",":
+                        break
+                    advance(p)
+                consume(p, ")")
+            c["patterns"].append({"name": name, "names": names, "pos": pos(dot)})
+            if tok(p) != "|":
+                break
+            advance(p)
+        if len(c["patterns"]) > 1:
+            for q in c["patterns"]:
+                if q["names"]:
+                    fail_at(p, q["pos"][0], q["pos"][1], "`|` joins cases that hold nothing: give ." + q["name"] + " a case of its own")
+    if tok(p) == "if":
+        error_here(p, "a case has no condition: put an if in its block")
+    return c
+
+def _case_test(c, subject, again):
+    """Is subject one of the patterns of c? again: not the first test of
+    the match, so the checker has said if subject may be None."""
+    q = c["patterns"][0]
+    test = _pattern_test(q, subject, again)
+    for q in c["patterns"][1:]:
+        both = node("binop", _at(q["pos"]))
+        both["op"] = "or"
+        both["x"] = test
+        both["y"] = _pattern_test(q, subject, True)
+        both["paren"] = True
+        test = both
+    return test
+
+def _pattern_test(q, subject, again):
+    n = case_call("_case_is", [copy_tree(subject), _string(q["name"], q["pos"]), _int(len(q["names"]), q["pos"])], q["pos"])
+    n["case"] = {"name": q["name"], "n": len(q["names"]), "use": "pattern"}
+    n["again"] = again
+    return n
+
+def _case_get(subject, q, i):
+    """What pattern q's name i stands for."""
+    return case_call("_case_get", [copy_tree(subject), _string(q["name"], q["pos"]), _int(i, q["pos"])], q["pos"])
+
+def _no_case(cases, subject, posn):
+    """What a match without `case _:` does with any other value (which the
+    type checker finds beforehand)."""
+    names = [_string(q["name"], q["pos"]) for c in cases for q in c["patterns"]]
+    e = case_call("_case_fail", [copy_tree(subject)] + names, posn)
+    e["noreturn"] = True
+    return e
+
+def _match_number(p):
+    """A number for the names that a match (or a case) makes, as text."""
+    p["matches"] += 1
+    return str(p["matches"])
+
+def _parse_match(p):
+    """A match in a def: the statements it stands for."""
+    posn, subject = _parse_match_head(p)
+    held = "%match" + _match_number(p)  # (the variable for x)
+    seen = {}
+    cases = []
+    for _ in range(len(p["toks"])):
+        if tok(p) == "dedent" or tok(p) == "eof":
+            break
+        c = _parse_patterns(p, seen)
+        consume(p, ":")
+        c["body"] = parse_suite(p)
+        cases.append(c)
+    consume(p, "dedent")
+    otherwise = []
+    if "_" not in seen:
+        n = node("expr", _at(posn))
+        n["x"] = _no_case(cases, _name(held, posn), posn)
+        otherwise.append(n)
+    for c in reversed(cases):
+        if c["rest"]:
+            otherwise = c["body"]
+            continue
+        body = []
+        names = {}
+        for q in c["patterns"]:
+            number = _match_number(p)
+            for i, name in enumerate(q["names"]):
+                if name != "_":
+                    names[name] = _name(name + "%" + number, q["pos"])
+                    body.append(_assign(name + "%" + number, _case_get(_name(held, q["pos"]), q, i), q["pos"]))
+        for s in c["body"]:
+            body.append(_tree(_put_names(s, names)) if names else s)
+        n = node("if", _at(c["pos"]))
+        n["test"] = _case_test(c, _name(held, c["pos"]), not c["first"])
+        n["body"] = body
+        n["else_"] = otherwise
+        otherwise = [n]
+    out = [_assign(held, subject, posn)]
+    out.extend(otherwise)
+    return out
+
+def _parse_match_fields(p):
+    """A match in a struct block: the fields (args) it stands for."""
+    posn, subject = _parse_match_head(p)
+    seen = {}
+    cases = []
+    for _ in range(len(p["toks"])):
+        if tok(p) == "dedent" or tok(p) == "eof":
+            break
+        c = _parse_patterns(p, seen)
+        if tok(p) == ":" and p["toks"][p["i"] + 1]["kind"] != "newline":
+            advance(p)
+            error_here(p, "in a struct block a case holds fields, one `field: value` per line")
+        fields = _case_fields(p, parse_struct_block(p, peek(p), case = True))
+        for q in c["patterns"]:
+            names = {}
+            for i, name in enumerate(q["names"]):
+                if name != "_":
+                    names[name] = _case_get(subject, q, i)
+            for f in fields:
+                fields[f]["value"] = _tree(_put_names(fields[f]["value"], names))
+        cases.append((c, fields))
+    consume(p, "dedent")
+    return _by_case(p, cases, subject, posn, "")
+
+def _by_case(p, cases, subject, posn, prefix):
+    """The fields that cases, [(patterns, its fields)], set, as args: the
+    value of each is a conditional expression over the cases, or, where it
+    is a nested block in each of them (prefix: its name and a "."), a block
+    whose fields are."""
+    names = {}  # name -> its position in the first case that sets it
+    for _, fields in cases:
+        for f in fields:
+            if f not in names:
+                names[f] = fields[f]["pos"]
+    args = []
+    for f in names:
+        for c, fields in reversed(cases):
+            if f not in fields:
+                fail_at(p, c["pos"][0], c["pos"][1], "this case doesn't set " + prefix + f + ", and another does: every case of a match sets the same fields " +
+                                                     "(`" + f + ": " + f + "` keeps a member's old value)")
+        values = [(c, fields[f]["value"]) for c, fields in cases]
+        if len([v for _, v in values if _is_block(v)]) == len(values):
+            value = _struct_call(names[f], _by_case(p, [(c, _case_fields(p, v)) for c, v in values], subject, posn, prefix + f + "."))
+        else:
+            last, value = values[len(values) - 1]
+            if not last["rest"]:
+                value = _no_case([c for c, _ in cases], subject, posn)
+            for c, v in reversed(values):
+                if not c["rest"]:
+                    n = node("cond", _at(v["pos"]))
+                    n["ifpos"] = c["pos"]
+                    n["test"] = _case_test(c, subject, len(args) > 0 or prefix != "" or not c["first"])
+                    n["then"] = v
+                    n["else_"] = value
+                    value = n
+        args.append({"name": f, "star": "", "value": value, "pos": names[f]})
+    return args
+
+def _is_block(v):
+    """Is value v of a field a nested struct block?"""
+    return _has(v, "block")
+
+def _struct_call(posn, args):
+    """A struct block, as parse_struct_block makes it."""
+    n = node("call", _at(posn))
+    n["lparen"] = posn
+    n["fn"] = _name("struct", posn)
+    n["args"] = args
+    n["block"] = True
+    return n
+
+def _case_fields(p, block):
+    """{field: {value, pos}} of block, the struct block of a case (its kind
+    is tested: see _no_id)."""
+    fields = {}
+    if block["kind"] == "call":
+        for a in block["args"]:
+            name = _arg_name(a["name"])
+            at = a["pos"]
+            if _has(a, "template"):
+                fail_at(p, at[0], at[1], "a case of a match has no field template (" + name + "): write its fields out")
+            if _has(a, "idfield") or name == "id":
+                fail_at(p, at[0], at[1], "an id field stays outside the match, at the top of the block")
+            if _has(a, "on"):
+                fail_at(p, at[0], at[1], "a field that a match sets has no triggers of its own (on)")
+            if name in fields:
+                fail_at(p, at[0], at[1], "this case sets " + name + " twice")
+            fields[name] = {"value": a["value"], "pos": at}
+    return fields
+
+def _has(a, key):
+    """Has a, an argument or a node, an entry key?"""
+    return type(a) == "dict" and key in a
+
+def _arg_name(name):
+    """An argument's name, "" for a positional one."""
+    return "" if type(name) == "NoneType" else str(name)
+
+def copy_tree(x):
+    """A copy of node x, sharing nothing that is written to."""
+    return _tree(_put_names(x, {}))
+
+def _tree(x):
+    """x, a copy that _put_names made of a node: a node."""
+    if type(x) != "dict":
+        fail("match: not a node: " + repr(x))
+    return x
+
+def _is(a, want):
+    """Is a, any value (an entry of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _text(x):
+    """x, a name that the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("match: not a name: " + repr(x))
+
+def _parts(x):
+    """x, a list of statements, clauses or parameters: a list."""
+    if type(x) == "list":
+        return x
+    fail("match: not a list: " + repr(x))
+
+def _put_names(x, names):
+    """A copy of syntax tree x in which each name that is a key of names,
+    where it means a variable around x, is that node instead."""
+    t = type(x)
+    if t == "list":
+        return [_put_names(y, names) for y in x]
+    if t == "tuple":
+        return tuple([_put_names(y, names) for y in x])
+    if t != "dict":
+        return x
+    k = x.get("kind")
+    if _is(k, "name"):
+        id = _text(x["id"])
+        if id not in names:
+            return dict(x)
+        out = copy_tree(names[id])
+        out["pos"] = x["pos"]
+        for key in ("paren", "iter"):
+            if key in x:
+                out[key] = x[key]
+        return out
+    inner = names
+    if names and (_is(k, "lambda") or _is(k, "comp") or _is(k, "def")):
+        bound = {}
+        if _is(k, "comp"):
+            for c in _parts(x["clauses"]):
+                if _is(c["kind"], "for"):
+                    _bound_in(c["target"], bound)
+        else:
+            for q in _parts(x["params"]):
+                bound[_text(q["name"])] = True
+        if _is(k, "def"):
+            _bound_by_stmts(_parts(x["body"]), bound)
+        inner = {n: names[n] for n in names if n not in bound}
+    out = {}
+    for entry, y in x.items():
+        key = _text(entry)
+        if _is(k, "comp") and _is(key, "clauses"):
+            # (the first iterable is outside the comprehension)
+            out[key] = [_put_in_clause(c, names if i == 0 else inner, inner) for i, c in enumerate(_parts(y))]
+        elif _is(k, "def") and _is(key, "name") and _text(y) in names:
+            out[key] = _text(names[_text(y)].get("id"))
+        else:
+            out[key] = _put_names(y, names if _is(key, "params") else inner)
+    return out
+
+def _put_in_clause(c, outer, inner):
+    """_put_names of clause c of a comprehension: outer for what it iterates
+    over, inner for the rest."""
+    if type(c) != "dict":
+        fail("match: not a clause: " + repr(c))
+    return {j: _put_names(z, outer if _is(j, "iter") else inner) for j, z in c.items()}
+
+def _bound_in(target, out):
+    """out[name] = True for the names that assignment target binds."""
+    if _is(target["kind"], "name"):
+        out[_text(target["id"])] = True
+    elif _is(target["kind"], "tuple") or _is(target["kind"], "list"):
+        for t in _parts(target["elems"]):
+            _bound_in(t, out)
+
+def _bound_by_stmts(stmts, out):
+    """out[name] = True for the names that statements bind in their def."""
+    for s in stmts:
+        k = s["kind"]
+        if _is(k, "assign"):
+            _bound_in(s["lhs"], out)
+        elif _is(k, "def"):
+            out[_text(s["name"])] = True
+        elif _is(k, "for") or _is(k, "while"):
+            if _is(k, "for"):
+                _bound_in(s["target"], out)
+            _bound_by_stmts(_parts(s["body"]), out)
+        elif _is(k, "if"):
+            _bound_by_stmts(_parts(s["body"]), out)
+            _bound_by_stmts(_parts(s["else_"]), out)

@@ -1,0 +1,61 @@
+# Case values and match: a type of cases is inferred, and written in .ray_t
+# as .email(str) | .phone(str) | None.
+def email(s): return .email(s)
+def phone(s): return .phone(s)
+def none_(): return .nothing
+def pick(n):
+    if n == 0: return email("a")
+    if n == 1: return phone("b")
+    return None
+def show(c):
+    if c is None: return "?"
+    match c:
+        case .email(s): return "mail " + s
+        case .phone(s): return "call " + s
+def any_name(c):
+    match c:
+        case .nothing: return "n"
+        case _: return "other"
+print(show(pick(0)), show(pick(1)), show(pick(2)), any_name(none_()), any_name(email("x")))
+
+# a def that makes some of the cases fits where more are wanted; so does a
+# constant, wherever it is used
+draft = .draft
+def post_state(n): return draft if n == 0 else .sent
+def reach(n): return email("x") if n == 0 else draft
+print(post_state(0), reach(0), {draft: 1}[draft])
+
+# nested and recursive cases
+def leaf(n): return .leaf(n)
+def boxed(c): return .boxed(c)
+def unbox(b):
+    match b:
+        case .boxed(c):
+            match c:
+                case .leaf(n): return n + 1
+print(unbox(boxed(leaf(1))))
+
+# in a list, and tested without a match
+def only_mail(cs):
+    out = []
+    for c in cs:
+        match c:
+            case .email(s): out.append(s)
+            case _: pass
+    return out
+print(only_mail([email("a"), phone("b")]), [c for c in [draft, .old] if c != .draft])
+
+# the fields a match sets, in a relation
+request : struct(id = 0, how = .cash, qty = 1)
+a sale:
+    id request_id: request.id
+    how: request.how
+    match request.how:
+        case .cash:
+            fee: 0
+            note: "cash"
+        case .card(number):
+            fee: request.qty
+            note: number
+def card(number): return .card(number)
+fees : [s.fee + 1 for s in sale]

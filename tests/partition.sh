@@ -13,7 +13,7 @@ fail=0
 n=0
 for f in examples/order/order.ray examples/tasks/tasks.ray examples/grpc/shop.ray examples/grpc/prices.ray \
     examples/spa/spa.ray examples/payment/payment.ray tests/serve/txn/shop.ray \
-    tests/extensions/reactive_transaction.ray tests/extensions/reactive_time.ray tests/partition/shop.ray tests/partition/edge.ray tests/partition/timed.ray tests/partition/once.ray tests/partition/keep.ray; do
+    tests/extensions/reactive_transaction.ray tests/extensions/reactive_time.ray tests/partition/shop.ray tests/partition/edge.ray tests/partition/timed.ray tests/partition/once.ray tests/partition/keep.ray tests/partition/cases.ray; do
   name=$(echo "$f" | sed 's#^[a-z]*/##; s#/#_#g; s#\.ray$##')
   if node host/partition.mjs "$f" > out/partition.plan 2>&1 &&
      diff -u "tests/partition/plans/$name.plan" out/partition.plan; then
@@ -85,6 +85,18 @@ if cmp -s out/partition_keep.out $t.out && cmp -s out/partition_keep_one.out $t.
 else
   echo "partition keep: MISMATCH"
   diff -u $t.out out/partition_keep.out; diff -u $t.out out/partition_keep_one.out
+  fail=1
+fi
+
+# Case values on the lines, which the router reads: as a run as one.
+t=tests/partition/cases
+node host/run.mjs --changes --shards=3 $t.ray < $t.in > out/partition_cases.out 2>&1
+node host/run.mjs --changes $t.ray < $t.in > out/partition_cases_one.out 2>&1
+if cmp -s out/partition_cases.out $t.out && cmp -s out/partition_cases_one.out $t.out; then
+  echo "partition cases: ok"
+else
+  echo "partition cases: MISMATCH"
+  diff -u $t.out out/partition_cases.out; diff -u $t.out out/partition_cases_one.out
   fail=1
 fi
 

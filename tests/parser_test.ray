@@ -100,6 +100,22 @@ check_eq("else body", [s["kind"] for s in body[0]["else_"][0]["else_"]], ["assig
 check_eq("aug op", body[0]["else_"][0]["else_"][1]["op"], "+=")
 check_eq("for target", sx(body[1]["target"]), "tuple[i j]")
 
+# Case values and match: calls and conditions over the prelude.
+match_stmts = parse_file("""def f(c):
+    match c:
+        case .a(x, _): return x
+        case .b | .c: return 1
+""", "t.ray")
+match_body = match_stmts[0]["body"]
+check_eq("match", [s["kind"] for s in match_body], ["assign", "if"])
+check_eq("match subject", sx(match_body[0]["lhs"]) + " " + sx(match_body[0]["rhs"]), "%match1 c")
+check_eq("match test", sx(match_body[1]["test"]), '(call %prelude._case_is %match1 "a" 2)')
+check_eq("match binds", sx(match_body[1]["body"][0]["lhs"]) + " " + sx(match_body[1]["body"][0]["rhs"]), 'x%4 (call %prelude._case_get %match1 "a" 0)')
+check_eq("match name", sx(match_body[1]["body"][1]["value"]), "x%4")
+check_eq("match |", sx(match_body[1]["else_"][0]["test"]), '(or (call %prelude._case_is %match1 "b" 0) (call %prelude._case_is %match1 "c" 0))')
+check_eq("match, no case", sx(match_body[1]["else_"][0]["else_"][0]["x"]), '(call %prelude._case_fail %match1 "a" "b" "c")')
+check_eq("case value", sx(parse_file("x = .a(1, y).b\n", "t.ray")[0]["rhs"]), '(. (call %prelude._case_new "a" 1 y) b)')
+
 # Error positions.
 def parse_err(src):
     # Errors fail(); we can't catch them in Starlark, so only test a valid

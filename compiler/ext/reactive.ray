@@ -2354,7 +2354,7 @@ def _reactive_input(values, nodes, state, before):
 # each update.
 
 _R_DATA = {"NoneType": True, "bool": True, "int": True, "float": True, "string": True, "bytes": True,
-           "list": True, "tuple": True, "dict": True, "set": True, "struct": True, "range": True}
+           "list": True, "tuple": True, "dict": True, "set": True, "struct": True, "range": True, "case": True}
 _R_DUMP_DEPTH = 1000
 
 def _r_command(values, nodes, state, cmd):
@@ -2485,6 +2485,10 @@ def _r_walk_in(v, t, path, out):
         fields = {f: _r_walk(getattr(v, f), path + [f], inner) for f in dir(v)}
         if out != None and len(out["marks"]) + len(out["links"]) > marks:
             return struct(**fields)
+    elif t == "case":
+        items = [_r_walk(x, path + [i], inner) for i, x in enumerate(_case_values(v))]
+        if out != None and len(out["marks"]) + len(out["links"]) > marks:
+            return _case_new(_case_name(v), *items)
     return v
 
 def _r_restore(values, state, text):
@@ -2531,7 +2535,7 @@ def _r_get(vs, path):
     """The value at path in vs."""
     v = vs[path[0]]
     for k in path[1:]:
-        v = getattr(v, k) if type(v) == "struct" else v[k]
+        v = getattr(v, k) if type(v) == "struct" else _case_values(v)[k] if _is_case(v) else v[k]
     return v
 
 def _r_plant(v, path, i, x):
@@ -2551,6 +2555,10 @@ def _r_plant(v, path, i, x):
         fields = {f: getattr(v, f) for f in dir(v)}
         fields[k] = _r_plant(fields[k], path, i + 1, x)
         return struct(**fields)
+    if _is_case(v):
+        items = list(_case_values(v))
+        items[k] = _r_plant(items[k], path, i + 1, x)
+        return _case_new(_case_name(v), *items)
     fail("snapshot: no " + _r_path(path[:i + 1]) + " to put a value at")
 
 def _r_alarms(values, nodes, state, assigns):
@@ -3279,6 +3287,8 @@ def _r_inner_nones(v, path, nullable, out):
         parts = [(path + "." + f if path else f, getattr(v, f)) for f in dir(v)]
     elif t == "list" or t == "tuple":
         parts = [(path + "[" + str(i) + "]", x) for i, x in enumerate(v)]
+    elif t == "case":
+        parts = [(path + "." + _case_name(v) + "[" + str(i) + "]", x) for i, x in enumerate(_case_values(v))]
     elif t == "dict":
         for k, x in v.items():
             parts.append((path + "[" + repr(k) + "]", k))
@@ -3357,6 +3367,12 @@ def _r_mismatch(old, new, path):
                 m = _r_mismatch(getattr(old, f), getattr(new, f), path + "." + f if path else f)
                 if m:
                     return m
+    elif to == "case" and _case_name(old) == _case_name(new):
+        olds = _case_values(old)
+        for i, x in enumerate(_case_values(new)):
+            m = _r_mismatch(olds[i], x, path + "." + _case_name(new) + "[" + str(i) + "]")
+            if m:
+                return m
     return None
 
 def _r_init(state, name, v, file, line):
@@ -3508,6 +3524,8 @@ def _r_global_none(state, v, lits, depth):
     parts = []
     if ty == "struct":
         parts = [getattr(v, f) for f in dir(v)]
+    elif ty == "case":
+        parts = list(_case_values(v))
     elif ty == "list" or ty == "tuple" or ty == "set":
         parts = list(v)
     elif ty == "dict":
@@ -5222,12 +5240,13 @@ def _r_expect(p, v):
         return _r_fail(p, "want " + v + (" here" if t["k"] == "end" else ", got " + repr(t["v"])), t["pos"])
     return _r_next(p)
 
-_R_KINDS = "a number, a string, True, False, None, a list [...] or struct(name = value, ...)"
+_R_KINDS = "a number, a string, True, False, None, a list [...], struct(name = value, ...) or a case .name(value, ...)"
 
 def _r_value(p, path):
     """A value as standard input writes it: an int or float (with a sign),
-    a string, True, False, None, a list of values, or struct(name = value,
-    ...). Nothing else: no expressions, names, tuples, dicts or bytes.
+    a string, True, False, None, a list of values, struct(name = value,
+    ...), or a case value .name(value, ...), of a case the program
+    creates. Nothing else: no expressions, names, tuples, dicts or bytes.
     Notes in p["at"] where it starts, by path ("", "f", "f.g", "f[0]":
     _r_col)."""
     t = _r_tok(p)
@@ -5258,6 +5277,13 @@ def _r_value(p, path):
         v = _r_members(p, path) if t["v"] == "[" else _r_struct(p, path)
         p["depth"] -= 1
         return v
+    if t["k"] == "op" and t["v"] == "." and p["toks"][p["t"] + 1]["k"] == "name":
+        if p["depth"] >= _R_MAX_DEPTH:
+            return _r_fail(p, "value nested too deeply", t["pos"])
+        p["depth"] += 1
+        v = _r_case(p, path)
+        p["depth"] -= 1
+        return v
     if t["k"] == "end":
         return _r_fail(p, "want a value here", t["pos"])
     return _r_fail(p, "want a value (" + _R_KINDS + "), got " + repr(t["v"]), t["pos"])
@@ -5275,6 +5301,28 @@ def _r_members(p, path):
         out.append(_r_value(p, path + "[" + str(len(out)) + "]"))
     _r_expect(p, "]")
     return out
+
+def _r_case(p, path):
+    pos = _r_next(p)["pos"]  # .
+    name = _r_next(p)["v"]
+    out = []
+    if _r_is(p, "("):
+        _r_next(p)
+        for _ in range(len(p["toks"])):
+            if _r_is(p, ")") or p["err"] != None:
+                break
+            if out:
+                _r_expect(p, ",")
+                if _r_is(p, ")") or p["err"] != None:
+                    break
+            out.append(_r_value(p, path + "." + name + "[" + str(len(out)) + "]"))
+        _r_expect(p, ")")
+    if p["err"] != None:
+        return None
+    problem = _case_problem(name, len(out))
+    if problem != None:
+        return _r_fail(p, problem, pos)
+    return _case_new(name, *out)
 
 def _r_struct(p, path):
     _r_next(p)  # struct

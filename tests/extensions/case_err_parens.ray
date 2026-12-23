@@ -1,0 +1,2 @@
+# error: a case that holds nothing is written without parentheses: .draft
+x = .draft()

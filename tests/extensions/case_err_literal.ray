@@ -1,0 +1,5 @@
+# error: want a pattern: `.name`, `.name(x)`, `.a | .b` or `_`
+def f(x):
+    match x:
+        case 1: return 1
+print(f(1))

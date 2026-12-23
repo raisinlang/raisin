@@ -1,0 +1,75 @@
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Payments</title>
+<form method="post" action="/payment">
+  <input name="amount" type="number" required>
+  <select name="method"><option>cash</option><option>cheque</option></select>
+</form>
+
+== -d amount=3&method=cheque http://localhost:18473/payment
+HTTP/1.1 303 See Other
+Location: /
+
+
+== -L -d amount=x&method=cheque http://localhost:18473/payment
+HTTP/1.1 422 Unprocessable Entity
+
+<!doctype html>
+<title>Payments</title>
+<p role="alert">amount must be a whole number</p>
+<p>3 by cheque</p>
+<p>paid: a cheque</p>
+<form method="post" action="/payment">
+  <input name="amount" type="number" required aria-invalid="true" value="x">
+  <select name="method"><option>cash</option><option selected>cheque</option></select>
+</form>
+
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<!doctype html>
+<title>Payments</title>
+<p>3 by cheque</p>
+<p>paid: a cheque</p>
+<form method="post" action="/payment">
+  <input name="amount" type="number" required>
+  <select name="method"><option>cash</option><option>cheque</option></select>
+</form>
+
+== -H Content-Type: application/json -d {"amount": 4, "method": "cash"} http://localhost:18473/api/payment
+HTTP/1.1 200 OK
+
+{"value":{"amount":4,"id":2,"method":"cash"}}
+
+== -H Content-Type: application/json -d {"amount": 4, "method": "cash"} http://localhost:18473/api/payment
+HTTP/1.1 200 OK
+
+{"value":{"amount":4,"id":3,"method":"cash"}}
+
+== -H Content-Type: application/json -d {"amount": 5, "method": "check"} http://localhost:18473/api/payment
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"method must be one of \"cash\", \"cheque\"","fields":["method"]}
+
+== -H Content-Type: application/json -d {"amount": 5, "method": "a b"} http://localhost:18473/api/payment
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"method must be the name of a case","fields":["method"]}
+
+== http://localhost:18473/api/payment
+HTTP/1.1 200 OK
+
+[{"amount":3,"id":1,"method":"cheque"},{"amount":4,"id":2,"method":"cash"},{"amount":4,"id":3,"method":"cash"}]
+
+== http://localhost:18473/api/receipt
+HTTP/1.1 200 OK
+
+[{"id":1,"payment_id":1,"text":"a cheque"},{"id":2,"payment_id":2,"text":"cash"},{"id":3,"payment_id":3,"text":"cash"}]
+
+== the admin
+<code class="literal">.cheque</code>
+<code class="literal">.cash</code>
+<code class="literal">.cash</code>
+1

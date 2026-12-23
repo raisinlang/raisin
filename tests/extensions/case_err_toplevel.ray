@@ -1,0 +1,4 @@
+# error: `match` is a statement of a def, or part of a struct block
+x = .a
+match x:
+    case .a: print(1)

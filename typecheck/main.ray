@@ -55,7 +55,7 @@ load("unify.ray", "method_type", "new_state")
 # (after infer.ray: a template's tokens and the syntax tree both have kinds
 # "for" and "if", and the checker of this file must see the tree first)
 load("../template/template.ray", "form_types")
-load("types.ray", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
+load("types.ray", "case_tails", "collect_generic", "con", "con_args", "con_name", "fn", "param", "flatten", "new_namer", "resolve", "resolve_label", "show", "show_params", "show_tparams")
 
 MAX_SHOWN = 100  # diagnostics printed for one program
 
@@ -79,6 +79,19 @@ def _excerpt(st, file, pos):
     pad = "".join(["\t" if c == "\t" else " " for c in text.codepoints()][:col - 1])
     return [gutter + text, " " * 5 + " | " + pad + "^"]
 
+def _as_written(msg):
+    """msg with the names that a match's patterns bind as the source has
+    them: x, not x%2 (compiler/parser.ray, "Case values and match")."""
+    parts = msg.split("%")
+    out = parts[0]
+    for s in parts[1:]:
+        rest = s.lstrip("0123456789")
+        if len(rest) < len(s) and out != "" and (out[-1].isalnum() or out[-1] == "_") and rest[:1] in ("", "'", ".", ",", ":", " ", "(", ")"):
+            out += rest
+        else:
+            out += "%" + s
+    return out
+
 def format_errors(st, main, items = None):
     """The diagnostics (items: the errors and warnings), sorted by position
     (those of the main file first)."""
@@ -90,12 +103,12 @@ def format_errors(st, main, items = None):
             out.append("(" + str(len(errors) - i) + " more not shown)")
             break
         kind = "warning" if e["warning"] else "error"
-        out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": " + kind + ": " + e["msg"])
+        out.append(e["file"] + ":" + str(e["pos"][0]) + ":" + str(e["pos"][1]) + ": " + kind + ": " + _as_written(e["msg"]))
         out += _excerpt(st, e["file"], e["pos"])
         for n in e["notes"]:
             if n["file"].startswith("<"):
                 continue
-            out.append(n["file"] + ":" + str(n["pos"][0]) + ":" + str(n["pos"][1]) + ": note: " + n["msg"])
+            out.append(n["file"] + ":" + str(n["pos"][0]) + ":" + str(n["pos"][1]) + ": note: " + _as_written(n["msg"]))
             out += _excerpt(st, n["file"], n["pos"])
     return out
 
@@ -111,6 +124,8 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
     for name in scope["order"]:
         b = scope["vars"][name]
         k = b["kind"]
+        if "%" in name:
+            continue  # (made by the compiler: a match's, compiler/parser.ray)
         if b["loaded"] or (skip_params and b["param"]) or (type(only) != "NoneType" and name != only):
             continue
         if k == "var" and b["scheme"]:
@@ -133,6 +148,8 @@ def _render_def(b, indent, parent, out):
         fail("typecheck: a def whose type is a " + t["kind"])
     start = len(nm["order"])
     collect_generic(t, nm)
+    for p in t["params"]:
+        case_tails(p["type"], nm["tails"], {})
     tparams = show_tparams(nm, start)
     line = indent + "def " + b["name"] + tparams + "(" + show_params(t["params"], nm, b["nz"]) + ") -> " + show(t["ret"], nm)
     nm["closed"] = True

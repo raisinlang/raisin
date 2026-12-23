@@ -54,7 +54,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     compiler/codegen.ray AST -> Wasm module (scopes, calls, loops, closures)
     compiler/extensions.ray  hook points for extensions (EXTENSIONS.md)
     compiler/ext/         one file per extension (dir.ray: zero-arg dir();
-                          reactive.ray: reactive variables; none.ray:
+                          reactive.ray: reactive variables; case.ray:
+                          each case value created in one place; none.ray:
                           contagious None with provenance; method.ray:
                           x.f(y) for a module's function f)
     compiler/main.ray    driver: raisinhost compiler/main.ray in.ray out.wasm

@@ -190,6 +190,7 @@ REACTIVE_OPS = {
     "_r_index": [0, 1],
     "_r_slice": [0, 1, 2, 3],
     "_r_conv": [1],
+    "_case_is": [0],
 }
 
 
@@ -1011,7 +1012,7 @@ def _reactive_op_name(name, args):
         return _string_val(args[0]["value"])
     if name == "_r_attr":
         return "." + _string_val(args[1]["value"])
-    return {"_r_not": "not", "_r_index": "[]", "_r_slice": "[:]", "_r_conv": "conversion"}[name]
+    return {"_r_not": "not", "_r_index": "[]", "_r_slice": "[:]", "_r_conv": "conversion", "_case_is": "match"}[name]
 
 # ---------------------------------------------------------------- runtime
 

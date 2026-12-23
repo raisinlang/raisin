@@ -1,0 +1,4 @@
+type Contact = .email(str) | .phone(str) | None
+def pick(n: int) -> Contact
+def show(c: Contact) -> str
+def any_name(c: .nothing | _) -> str

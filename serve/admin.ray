@@ -72,6 +72,30 @@ def day(v):
     doe = yoe * 365 + yoe // 4 - yoe // 100 + doy
     return era * 146097 + doe - 719468
 
+def case_parts(v):
+    """(name, values) of a case value, which the server has as reflect.ray's
+    _literal makes it: struct(case = name, values = (...))."""
+    if type(v) != "struct":
+        fail("serve: not a case value: " + repr(v))
+    name, values = getattr(v, "case"), getattr(v, "values")
+    if type(name) != "string" or type(values) != "tuple":
+        fail("serve: not a case value: " + repr(v))
+    return name, values
+
+def literal(v):
+    """v as the program writes it (repr), a case value as `.name(x)`."""
+    t = type(v)
+    if t == "struct":
+        name, values = case_parts(v)
+        return "." + name + ("(%s)" % ", ".join([literal(x) for x in values]) if values else "")
+    if t == "list":
+        return "[" + ", ".join([literal(x) for x in v]) + "]"
+    if t == "tuple":
+        return "(" + ", ".join([literal(x) for x in v]) + ("," if len(v) == 1 else "") + ")"
+    if t == "dict":
+        return "{" + ", ".join(["%s: %s" % (literal(k), literal(x)) for k, x in v.items()]) + "}"
+    return repr(v)
+
 def cell(v, limit = 80):
     """A value in a table: booleans as icons, None as a dash, times as a
     person reads them, structures as their text (cut short)."""
@@ -81,8 +105,8 @@ def cell(v, limit = 80):
     if t == "bool":
         return '<span class="bool %s" title="%s"><span class="visually-hidden">%s</span></span>' % (
             "yes" if v else "no", "True" if v else "False", "True" if v else "False")
-    if t in ("list", "dict", "tuple"):
-        s = repr(v)
+    if t in ("list", "dict", "tuple", "struct"):
+        s = literal(v)
         return '<code class="literal">%s</code>' % esc(s[:limit] + ("…" if len(s) > limit else ""))
     if is_time(v):
         return '<time datetime="%s" title="%s">%s</time>' % (esc(v), esc(v), esc(short_time(v)))
@@ -100,7 +124,7 @@ def csv(cols, rows):
     def field(v):
         if v is None:
             return ""
-        s = ("true" if v else "false") if type(v) == "bool" else (str(v) if type(v) != "string" else v)
+        s = ("true" if v else "false") if type(v) == "bool" else (literal(v) if type(v) != "string" else v)
         if s[:1] in ("=", "@", "\t", "\r") or (s[:1] in ("+", "-") and type(v) == "string" and not _number_like(s)):
             s = "'" + s
         if "," in s or '"' in s or "\n" in s or "\r" in s:

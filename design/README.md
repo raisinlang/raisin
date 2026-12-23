@@ -11,7 +11,7 @@ it was decided; what the language does now is in
 | [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for a release-time warning, listing ignored event fields, and running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, storage | Rules for `on` approved, the rest proposed |
-| [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Proposed |
+| [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Case values and `match` built, protobuf approved |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).

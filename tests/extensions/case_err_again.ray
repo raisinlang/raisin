@@ -1,0 +1,6 @@
+# error: .a has a case in this match already
+def f(x):
+    match x:
+        case .a: return 1
+        case .a: return 2
+print(f(.a))

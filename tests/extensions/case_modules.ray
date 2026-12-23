@@ -1,0 +1,12 @@
+# Case values of other modules: the one place a case is created may be in
+# any module, and every module matches it.
+load("modules/case_mod.ray", "email", "label")
+
+unsent = .unsent
+
+def show(c):
+    match c:
+        case .email(to): return "to " + to
+        case .unsent: return "no one"
+
+print(show(email("a")), show(unsent), label(email("b")))

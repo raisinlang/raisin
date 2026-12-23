@@ -17,7 +17,10 @@
 #                              opt (T | None). A dict may have a third
 #                              argument, a rec: its entries of string keys
 #                              written out, as a record's fields (a dict
-#                              used as a record: rdict, below)
+#                              used as a record: rdict, below); case (a case
+#                              value, .name(x): args is one rec whose fields
+#                              are the cases it may be, each a tuple of what
+#                              it holds: case_type, below)
 #   tfn   {params, ret, at}    params: {name (or None), type, opt (has a
 #                              default), star ("", "*", "**"), kw
 #                              (keyword-only)}
@@ -163,6 +166,61 @@ def fam_type(fid, kt, at = None):
     type of a string literal (a variable whose lit is the kind, or the
     kinds joined by "|") when known, else str (any of the family's)."""
     return con("fam", [con(fid, [], at), kt], at)
+
+CASE = "case"
+
+def case_type(items, at = None):
+    """The type of a value that is one of the cases items: fields, each a
+    tuple type (what the case holds), and, if it may be others too, a row
+    variable: a value just created is `this case, and perhaps others`,
+    and a match without `case _:` closes the row (infer.ray, _sp_case)."""
+    return con(CASE, [rec(row(items), at)], at)
+
+def case_items(t):
+    """The fields (cases), and the row variable if there is one, of case
+    type t."""
+    return flatten(_row_of(con_args(t)[0]))
+
+def show_cases(t, nm):
+    """`.email(str) | .phone(str)`. In a signature's parameters, `| _`:
+    others too."""
+    parts = []
+    for it in case_items(t):
+        if it["kind"] == "tf":
+            held = resolve(it["type"])
+            args = held["args"] if held["kind"] == "tcon" else []
+            parts.append("." + _str(show_label(it["label"], nm)) + ("(" + ", ".join([_show(resolve(a), nm, 0) for a in args]) + ")" if args else ""))
+        elif it["kind"] == "tvar" and it["id"] in nm["tails"]:
+            parts.append("_")
+    return " | ".join(parts) if parts else "_"
+
+def case_tails(t, out, seen):
+    """out[id] = True for the row variables of the case types in t, and in
+    the bounds of its type variables (seen: those gone through)."""
+    t = resolve(t)
+    if t["kind"] == "tcon":
+        if t["name"] == CASE:
+            for it in case_items(t):
+                if it["kind"] == "tvar":
+                    out[it["id"]] = True
+                elif it["kind"] == "tf":
+                    case_tails(it["type"], out, seen)
+            return
+        for a in t["args"]:
+            case_tails(a, out, seen)
+    elif t["kind"] == "tfn":
+        for p in t["params"]:
+            case_tails(p["type"], out, seen)
+        case_tails(t["ret"], out, seen)
+    elif t["kind"] == "trec":
+        for it in flatten(t["row"]):
+            if it["kind"] == "tf":
+                case_tails(it["type"], out, seen)
+    elif t["kind"] == "tvar" and t["id"] not in seen:
+        seen[t["id"]] = True
+        for known in t["preds"]:
+            for a in known["args"]:
+                case_tails(a, out, seen)
 
 def is_fam(t):
     return t["kind"] == "tcon" and t["name"] == "fam"
@@ -491,7 +549,7 @@ def new_namer(sig, contagious = False):
     an open row ends in "...". contagious: with contagious None, an Any
     that may be None (not ANY_SOME) is shown as `Any | None`, as what
     nothing is known about is in a signature."""
-    return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious, "closed": False, "all": False}
+    return {"sig": sig, "names": {}, "order": [], "n": {"type": 0, "row": 0, "label": 0}, "used": {}, "contagious": contagious, "closed": False, "all": False, "tails": {}}
 
 def var_name(nm, v):
     if v["kind"] != "tvar":
@@ -562,6 +620,8 @@ def _show(t, nm, prec):
             return "Data | None" if nm["contagious"] and not t.get("some", False) else "Data"
         if name == "Any" and nm["contagious"] and not t.get("some", False):
             return "Any | None"
+        if name == CASE:
+            return show_cases(t, nm)
         if name == "fam":
             # a syntax tree node (fam_type): annotations have no unions, so
             # in a signature it is Any (a .ray_it takes the program's values)
@@ -768,6 +828,10 @@ def _collect(t0, nm, seen):
                     continue  # (not shown: a dict's entry it is stored in)
                 for a in p["args"]:
                     _collect(a, nm, seen)
+    elif k == "tcon" and t["name"] == CASE:
+        for it in case_items(t):
+            if it["kind"] == "tf":
+                _collect(resolve(it["type"]), nm, seen)
     elif k == "tcon":
         for a in shown_args(t):
             _collect(resolve(a), nm, seen)

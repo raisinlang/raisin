@@ -20,7 +20,8 @@
 #   params  = param { "," param }
 #   param   = NAME [":" type] ["=" "..."] | "*" [NAME [":" type]]
 #           | "**" NAME [":" type]
-#   type    = prim { "|" prim }                              only T | None
+#   type    = prim { "|" prim }                              only T | None, and
+#             cases: .email(str) | .phone(str) [| None]
 #   prim    = NAME ["[" type { "," type } ["," "..."] "]"]   int, list[T], ...
 #           | "tuple" "[" "(" ")" "]"
 #           | "struct" "[" [ field { "," field } ] "]"
@@ -28,6 +29,8 @@
 #           | "Literal" "[" STRING "]"
 #           | "(" [fparams] ")" "->" type                    a function
 #           | "(" type ")"
+#           | "." NAME ["(" type { "," type } ")"]           a case value;
+#             after one, "_": other cases too (a match with `case _:`)
 #   field   = (NAME | STRING) ":" type | "**" NAME
 #   fparams = as params, but a parameter may be just a type (positional)
 #
@@ -39,6 +42,7 @@
 #   named {name, args (or None)}   struct, rdict (dict[name: T, ...]) {fields:
 #   {kind: "f", name, type, pos, quoted} | {kind: "row", name, pos}}
 #   literal {val}   fn {params, ret}   opt {arg}
+#   cases {cases: [{name, types, pos}], more (`| _`)}
 #   ellipsis   unit (the "()" of tuple[()])   group {types} ([A, B], for Callable)
 # Declarations, nodes too (decls.ray): {kind: "var", name, tparams, type, pos}
 #   {kind: "sig", name, tparams, params, ret (or None), body (declarations), pos}
@@ -60,6 +64,7 @@ load(
     "ANY_SOME",
     "T_ANY",
     "any_of",
+    "case_type",
     "con",
     "field",
     "flatten",
@@ -350,7 +355,14 @@ def _parse_type(p):
         if _tok(p) != "|":
             break
         bar = _advance(p)
+        if x["kind"] == "cases" and _is_name(p, "_"):
+            _advance(p)
+            x["more"] = True
+            continue
         y = _parse_prim(p)
+        if x["kind"] == "cases" and y["kind"] == "cases":
+            x["cases"].extend(y["cases"])
+            continue
         xn = x["kind"] == "named" and x["name"] == "None" and type(x["args"]) == "NoneType"
         yn = y["kind"] == "named" and y["name"] == "None" and type(y["args"]) == "NoneType"
         if not xn and not yn:
@@ -409,6 +421,21 @@ def _parse_prim(p):
         g = ann("group", _pos(t))
         g["types"] = types
         return g
+    if k == "." and _peek(p, 1)["kind"] == "name":
+        _advance(p)
+        c = {"name": _advance(p)["val"], "types": [], "pos": _pos(t)}
+        if _tok(p) == "(":
+            _advance(p)
+            for _ in range(len(p["toks"])):
+                c["types"].append(_parse_type(p))
+                if _tok(p) != ",":
+                    break
+                _advance(p)
+            _want(p, ")")
+        cs = ann("cases", _pos(t))
+        cs["cases"] = [c]
+        cs["more"] = False
+        return cs
     if k == ".":
         _ellipsis(p)
         return ann("ellipsis", _pos(t))
@@ -616,6 +643,18 @@ def to_type(cv, a):
     pos = a["pos"]
     if a["kind"] == "opt":
         return mk_opt(to_type(cv, a["arg"]), _at(cv, pos))
+    if a["kind"] == "cases":
+        items = []
+        seen = {}
+        for c in a["cases"]:
+            if c["name"] in seen:
+                _err(cv, c["pos"], "case ." + c["name"] + " is repeated")
+                continue
+            seen[c["name"]] = True
+            items.append(field(lit(c["name"]), con("tuple", [to_type(cv, x) for x in c["types"]], _at(cv, c["pos"])), _at(cv, c["pos"])))
+        if a["more"]:
+            items.append(new_var(st, "row", cv["level"]))
+        return case_type(items, _at(cv, pos))
     if a["kind"] == "literal":
         return lab(lit(a["val"]), _at(cv, pos))
     if a["kind"] == "fn":

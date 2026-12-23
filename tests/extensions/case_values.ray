@@ -1,0 +1,63 @@
+# Case values and match in defs (EXTENSIONS.md, "Case values and match").
+
+def email(s): return .email(s)
+def pair(x, y): return .pair(x, y)
+draft = .draft
+sent = .sent
+
+def show(c):
+    match c:
+        case .email(s):
+            return "mail " + s
+        case .pair(x, y): return "%s and %s" % (x, y)
+        case .draft | .sent: return "a post"
+
+print(show(email("a@b.com")), show(pair(1, 2)), show(draft), show(sent), sep = "; ")
+
+# case values are data: equal by name and values, dict keys, in repr
+print(email("a") == email("a"), email("a") == email("b"), draft == sent, draft == .draft, draft != .sent, draft in [.draft, .sent])
+prices = {draft: 1, email("a"): 2, pair(1, (2, 3)): 3}
+print(prices[email("a")], prices[pair(1, (2, 3))], prices)
+print(type(draft), str(draft), repr([email("q\"s"), pair([1], {"a": draft})]))
+print(unrepr(repr(pair([1], {"a": draft}))) == pair([1], {"a": draft}))
+
+# a name in a pattern is its case's own: it hides others, and is seen by
+# what is nested in the case (a def, a lambda, a comprehension, a match)
+def nested(c, s = "outer"):
+    out = []
+    match c:
+        case .email(s):
+            match pair(s, len(s)):
+                case .pair(a, _):
+                    out.append(a)
+                case _:
+                    out.append("never")
+            def twice(x):
+                return s + x + s
+            s2 = [s + t for t in ["1", "2"]] + [s for s in ["own"]]
+            out += s2 + [twice("-")] + [(lambda s: s)("arg")] + sorted(["b", "a"], key = lambda t: s + t)
+        case _:
+            out.append(s)
+    out.append(s)
+    return out
+
+print(nested(email("m")))
+print(nested(draft))
+
+# a match in a loop: break and continue are the loop's
+def firsts(cs):
+    out = []
+    for c in cs:
+        match c:
+            case .draft: continue
+            case .sent: break
+            case .email(s): out.append(s)
+            case _: pass
+    return out
+
+print(firsts([email("a"), draft, pair(1, 2), email("b"), sent, email("c")]))
+
+# match and case are names like others elsewhere
+match = 3
+def case(match): return match + 1
+print(case(match))

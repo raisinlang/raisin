@@ -362,13 +362,103 @@ def bytes(x):
             _error("bytes: at index " + str(i) + ", " + str(v) + " out of range (want value in unsigned 8-bit range)")
     return _to_bytes(x)
 
+# ---------------------------------------------------------------- case values
+#
+# `.name(x, y)` (an extension: EXTENSIONS.md, "Case values and match"): a
+# library object whose data is (name, the tuple of the values it holds).
+# The parser writes them, and `match`, as calls of the functions here. In a
+# program with none, nothing here is kept but what unrepr and standard
+# input need. _CASES (codegen.ray's add_prelude adds it) has the cases that
+# the program creates: name -> how many values it holds.
+
+_CASE = 97
+
+def _case_new(name, *values):
+    return _obj_new(_CASE, (name, values))
+
+def _is_case(x):
+    return _obj_kind(x) == _CASE
+
+def _case_name(x):
+    return _obj_data(x)[0]
+
+def _case_values(x):
+    return _obj_data(x)[1]
+
+def _case_is(x, name, n):
+    """Is x the case name, which holds n values (a pattern's test)? None if
+    x is None."""
+    if x == None:
+        return x
+    if not _is_case(x):
+        _error("match: got " + type(x) + ", want a case value")
+    return _case_name(x) == name and len(_case_values(x)) == n
+
+def _case_get(x, name, i):
+    """The value i that x, the case name, holds."""
+    return _case_values(x)[i]
+
+def _case_fail(x, *names):
+    """A match has cases for names only, and x is another."""
+    _error("match: no case for " + repr(x) + " (there is " + ", ".join(["." + n for n in names]) + ")")
+
+def _case_problem(name, n):
+    """Why there can be no value .name holding n values here, given as text
+    (to unrepr, on standard input), or None if there can."""
+    if name not in _CASES:
+        return "the program creates no case ." + name
+    want = _CASES[name]
+    if want != n:
+        return "." + name + " holds " + (str(want) if want else "no") + " value" + ("" if want == 1 else "s") + ", not " + str(n)
+    return None
+
+def _case_dispatch(op, x, a, b):
+    """Every operation on a case value (see _objects in lib/builtins.ray)."""
+    name, values = _obj_data(x)
+    if op == 0:  # type
+        return "case"
+    if op == 1:  # str
+        return "." + name + ("(" + ", ".join([repr(v) for v in values]) + ")" if values else "")
+    if op == 2:  # truth
+        return True
+    if op == 9:  # hash
+        return _hash_value((name, values))
+    if op == 10:  # ==
+        return _is_case(a) and _obj_data(x) == _obj_data(a)
+    if op == 13:  # freeze
+        _freeze(values)
+        return None
+    if op == 14:  # unhashable: the type's name
+        return _unhashable(values)
+    if op == _OBJ_ATTR:
+        err = "case has no ." + a + " field or method (what it holds is read by match)"
+        if b != None:
+            return (False, err)
+        _error_plain(err)
+    if op == _OBJ_SETATTR:
+        _error_plain("can't assign to ." + a + " field of case")
+    if op == _OBJ_DIR:
+        return []
+    if op == _OBJ_HASATTR:
+        return False
+    if op == 4:  # x[a]
+        _error_plain("unhandled index operation case[" + type(a) + "]")
+    if op == 5:  # x[a] = b
+        _error_plain("case value does not support item assignment")
+    if op == 6:  # a in x
+        _error_plain("unknown binary op: " + type(a) + " in case")
+    if op == 11:  # call
+        _error_plain("invalid call of non-function (case)")
+    return None  # no len, no iteration, no order, not callable
+
 # ---------------------------------------------------------------- unrepr
 
 # unrepr(s): the value whose repr() is s, for values that repr writes as
 # a literal: None, bools, ints, floats (+inf, -inf, nan too), strings and
 # bytes (with repr's escapes: \xNN in a string is that byte, as repr
 # writes a string that isn't valid UTF-8), lists, tuples, dicts,
-# set([...]), struct(name = value, ...) and range(...). What repr writes
+# set([...]), struct(name = value, ...), range(...) and case values
+# (.name(value, ...), of a case the program creates). What repr writes
 # as <...> (functions, methods) has no literal form: an error. Spaces
 # between tokens are allowed; the containers made are new (not frozen).
 # (A snapshot is one long text, so nothing here may cost its whole length
@@ -453,6 +543,8 @@ def _ur_value(p):
     if c == "b" and i + 1 < len(s) and (s[i + 1] == "\"" or s[i + 1] == "'"):
         p["i"] += 1
         return _to_bytes(_ur_string(p).elem_ords())
+    if c == "." and i + 1 < len(s) and s[i + 1] in _UR_NAME and s[i + 1] not in _UR_DIGITS:
+        return _ur_case(p)
     if c in _UR_DIGITS or c == "-" or c == "+" or c == ".":
         return _ur_number(p)
     if c in _UR_NAME:
@@ -491,6 +583,25 @@ def _ur_value(p):
         p["i"] = i
         _ur_fail(p, repr(s[i:j + 1] if j >= 0 else s[i:]) + " has no literal form: repr wrote what can't be made again")
     _ur_fail(p, "unexpected " + repr(c))
+
+def _ur_case(p):
+    """A case value, `.name` or `.name(value, ...)`."""
+    s = p["s"]
+    start = p["i"]
+    j = start + 1
+    while j < len(s) and s[j] in _UR_NAME:
+        j += 1
+    name = s[start + 1:j]
+    p["i"] = j
+    values = []
+    if j < len(s) and s[j] == "(":
+        p["i"] += 1
+        _ur_items(p, ")", lambda p: values.append(_ur_value(p)))
+    problem = _case_problem(name, len(values))
+    if problem != None:
+        p["i"] = start
+        _ur_fail(p, problem)
+    return _case_new(name, *values)
 
 def _ur_entry(p, out):
     k = _ur_value(p)

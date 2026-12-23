@@ -255,6 +255,7 @@ BUILTINS = {
     "_is_absent": (1, 1),
     "_set_dict": (1, 1),
     "_unhashable": (1, 1),
+    "_hash_value": (1, 1),
     "_to_bytes": (1, 1),
     "_struct_new": (1, 1),
     "_struct_dict": (1, 1),
@@ -333,6 +334,7 @@ SIMPLE_BUILTINS = {
     "_is_absent": "rt_is_absent",
     "_set_dict": "rt_set_dict",
     "_unhashable": "rt_unhashable",
+    "_hash_value": "rt_hash_value",
     "_to_bytes": "rt_to_bytes",
     "_struct_new": "rt_struct_new",
     "_struct_dict": "rt_struct_dict",
@@ -2279,16 +2281,20 @@ def add_prelude(mc):
         stmts = stmts + parse_file(TIME_PRELUDE, "lib/time.ray")
     if uses_math:
         stmts = stmts + parse_file(MATH_PRELUDE, "lib/math.ray")
-    if uses_proto or uses_time or uses_math:
+    # case values, the cases that the program creates (ext/case.ray)
+    cases = mc["ext"].get("cases", {})
+    uses_cases = mc["ext"].get("uses_cases", False)
+    stmts = stmts + parse_file("_CASES = {" + ", ".join([repr(n) + ": " + str(cases[n]) for n in sorted(cases)]) + "}\n", "lib/prelude.ray")
+    if uses_proto or uses_time or uses_math or uses_cases:
         # every operation on a library object comes here: to the module
         # the object is of, by its kind (& 224: proto's 0, time's 32,
-        # math's 64)
-        mods = [(kind, fn) for used, kind, fn in [(uses_proto, "0", "_pr_dispatch"), (uses_time, "32", "_tm_dispatch"), (uses_math, "64", "_mt_dispatch")] if used]
+        # math's 64, a case value's 96)
+        mods = [(kind, fn) for used, kind, fn in [(uses_proto, "0", "_pr_dispatch"), (uses_time, "32", "_tm_dispatch"), (uses_math, "64", "_mt_dispatch"), (uses_cases, "96", "_case_dispatch")] if used]
         body = mods[0][1] + "(op, x, a, b)"
         for kind, fn in mods[1:]:
             body = fn + "(op, x, a, b) if _obj_kind(x) & 224 == " + kind + " else " + body
         stmts = stmts + parse_file("def _obj_dispatch(op, x, a, b):\n    return " + body + "\n", "lib/prelude.ray")
-    mc["has_obj"] = uses_proto or uses_time or uses_math
+    mc["has_obj"] = uses_proto or uses_time or uses_math or uses_cases
     defs = {}  # name -> the def or top-level assignment that binds it
     rest = []  # other top-level statements (always kept)
     for s in stmts:
@@ -2365,6 +2371,9 @@ def add_prelude(mc):
             want(n)
     if uses_math:
         for n in ["_math_module", "_obj_dispatch", "_attr"]:
+            want(n)
+    if uses_cases:
+        for n in ["_obj_dispatch", "_attr"]:
             want(n)
     want_refs(rest, False)
     for n in ext_roots:

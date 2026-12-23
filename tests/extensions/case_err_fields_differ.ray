@@ -1,0 +1,11 @@
+# error: this case doesn't set b, and another does: every case of a match sets the same fields
+a t:
+    id s: s.id
+    match s.c:
+        case .x:
+            a: 1
+            b: 2
+        case .y:
+            a: 1
+s : struct(id = 0, c = .x)
+y : .y

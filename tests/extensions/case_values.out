@@ -1,0 +1,9 @@
+mail a@b.com; 1 and 2; a post; a post
+True False False True True True
+2 3 {.draft: 1, .email("a"): 2, .pair(1, (2, 3)): 3}
+case .draft [.email("q\"s"), .pair([1], {"a": .draft})]
+True
+["m", "m1", "m2", "own", "m-m", "arg", "a", "b", "outer"]
+["outer", "outer"]
+["a", "b"]
+4

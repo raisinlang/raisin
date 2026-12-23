@@ -37,7 +37,7 @@
 load("host.ray", "append_file", "check_password", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "now", "recv", "same", "send", "sign", "spawn", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
-load("admin.ray", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
+load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
 
 MARK = "%serve "
 SYNC = "_serve_sync"  # (set by the journals of older servers, which sent `_serve_sync : "<n>"`)
@@ -51,6 +51,8 @@ def _kind(default):
     """The type a form field's text is converted to, from the value it has
     in the definition (default: [value], or [] if it isn't a literal)."""
     kind = type(default[0]) if default else "string"
+    if kind == "struct" and not case_parts(default[0])[1]:
+        return "case"
     return kind if kind in ("int", "float", "bool") else "string"
 
 _KINDS = {"str": "string", "int": "int", "float": "float", "bool": "bool"}
@@ -528,6 +530,9 @@ def _convert(kind, s):
         if not _digits(_unsigned(s)):
             return None, "must be a whole number"
         return int(s), None
+    if kind == "case":  # (one without values: the program knows which there are)
+        s = s.removeprefix(".")
+        return (struct(case = s, values = ()), None) if _is_name(s) else (None, "must be the name of a case")
     mantissa, _, exp = s.lower().partition("e")
     whole, dot, frac = _unsigned(mantissa).partition(".")
     ok = (_digits(whole) or (whole == "" and dot != "")) and (_digits(frac) or frac == "") and whole + frac != ""
@@ -556,6 +561,8 @@ def _source(v):
         if len([k for k in v if type(k) != "string" or not _is_name(k)]) == 0:  # a struct
             return "struct(" + ", ".join(["%s = %s" % (k, _source(x)) for k, x in v.items()]) + ")"
         return "{" + ", ".join(["%s: %s" % (_source(k), _source(x)) for k, x in v.items()]) + "}"
+    if t == "struct":  # a case value (reflect.ray, _literal)
+        return literal(v)
     return repr(v)
 
 def _shown(v):
@@ -568,6 +575,14 @@ def _shown(v):
         out = [_shown(x) for x in v]
     elif t == "dict":
         out = {k: _shown(x) for k, x in v.items()}
+    elif t == "struct":
+        # (without cases: its name; {name: x} if it holds a value, {name:
+        # [x, y]} if more)
+        name, values = case_parts(v)
+        held = [_shown(x) for x in values]
+        out = {name: held[0] if len(held) == 1 else held}
+        if not held:
+            out = name
     return out
 
 # ---------------------------------------------------------------- requests
@@ -678,7 +693,7 @@ def _text(v):
         return ""
     if type(v) == "bool":
         return "on" if v else ""
-    return str(v)
+    return str(_shown(v))
 
 def _page(server, name, vars, status = 200):
     """Template name rendered with vars. A form on it that edits a member
@@ -707,7 +722,7 @@ def _member_values(server, name, id, me = None):
         if type(v) == "bool" and v:
             out[k] = "on"
         elif v is not None and type(v) != "bool" and not (type(k) == "string" and k == "password"):
-            out[k] = str(v)
+            out[k] = _text(v)
     return out
 
 def _status(status, text, headers = {}):
@@ -840,7 +855,7 @@ def _post(server, req, name, me = None):
             problems.append("%s is not a relation" % r)
             continue
         cur = [m for m in server["values"][r] if type(m) == "dict" and same(m.get("id"), id)]
-        if not cur or f not in cur[-1] or str(cur[-1][f]) != form[k]:
+        if not cur or f not in cur[-1] or str(_shown(cur[-1][f]) if cur[-1][f] is not None else None) != form[k]:
             problems.append("%s %s was changed by someone else: %s is now %s, not %s" % (
                 r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k]))
             status = 409
@@ -1186,7 +1201,7 @@ def _label(m):
     """What a member is called (Django's __str__): its name, title, ...
     (LABELS), or its key."""
     if type(m) != "dict":
-        return str(m)
+        return m if type(m) == "string" else literal(m)
     for f in LABELS:
         v = m.get(f)
         if type(v) == "string" and v.strip() != "":
@@ -1194,7 +1209,7 @@ def _label(m):
     for k, v in m.items():
         if type(v) == "string" and v.strip() != "" and not (type(k) == "string" and k in ("id", "password", "time", "user", "owner")) and not is_time(v):
             return v
-    return str(m.get("id")) if "id" in m else repr(m)
+    return str(m.get("id")) if "id" in m else literal(m)
 
 def _admin_fields(server, name):
     """The fields a form of relation name sends, each (field, kind), or
@@ -1232,7 +1247,7 @@ def _sort_key(v):
         return (0, float(v), "")
     if type(v) == "string":
         return (1, 0.0, v.lower())
-    return (2, 0.0, repr(v))
+    return (2, 0.0, literal(v))
 
 def _names(server):
     """The reactive variables the admin lists (not the relations of
@@ -1406,7 +1421,7 @@ def _filters(members, cols, query, now):
         if c in ("id", "password"):
             continue
         values = [m.get(c) for m in members if type(m) == "dict"]
-        scalar = [v for v in values if type(v) in ("string", "int", "bool", "NoneType")]
+        scalar = [v for v in values if type(v) in ("string", "int", "bool", "NoneType") or (type(v) == "struct" and not case_parts(v)[1])]
         if len(scalar) != len(values) or not values:
             continue
         times = [v for v in values if is_time(v)]
@@ -1438,9 +1453,9 @@ def _filters(members, cols, query, now):
             continue
         want = query.get("f." + c)
         def text(v):
-            return "none" if v is None else (("yes" if v else "no") if type(v) == "bool" else str(v))
+            return "none" if v is None else (("yes" if v else "no") if type(v) == "bool" else (v if type(v) == "string" else literal(v)))
         def shown(v):
-            return "None" if v is None else (("Yes" if v else "No") if type(v) == "bool" else (str(v) if v != "" else "(empty)"))
+            return "None" if v is None else (("Yes" if v else "No") if type(v) == "bool" else (literal(v) if type(v) != "string" else (v if v != "" else "(empty)")))
         opts = [("All", "", len(values), want is None)]
         for v in sorted(distinct, key = _sort_key):
             opts.append((shown(v), text(v), len([x for x in values if same(x, v)]), same(want, text(v))))
@@ -1882,7 +1897,7 @@ def _value_page(server, me, name, query, now, messages, error):
             if type(x) == "bool" and x:
                 vals[k] = "on"
             elif x is not None and type(x) != "bool":
-                vals[k] = str(x)
+                vals[k] = _text(x)
         return status, headers, refill(html, name, vals)
     kind = _value_kind(server, name)
     body.append('  <form method="post" action="%s" novalidate>' % base)
@@ -1893,9 +1908,9 @@ def _value_page(server, me, name, query, now, messages, error):
     elif kind in ("int", "float"):
         body.append('    <div class="form-row"><label for="id_value" class="required">%s</label><div class="field"><input type="number" step="%s" id="id_value" name="value" value="%s" required><div class="help"><code>%s</code></div></div></div>' % (
             esc(humanize(name)), "1" if kind == "int" else "any", esc(_text(v)), kind))
-    elif kind == "string":
-        body.append('    <div class="form-row"><label for="id_value">%s</label><div class="field"><input type="text" id="id_value" name="value" value="%s"><div class="help"><code>str</code></div></div></div>' % (
-            esc(humanize(name)), esc(_text(v))))
+    elif kind in ("string", "case"):
+        body.append('    <div class="form-row"><label for="id_value">%s</label><div class="field"><input type="text" id="id_value" name="value" value="%s"><div class="help"><code>%s</code></div></div></div>' % (
+            esc(humanize(name)), esc(_text(v)), "str" if kind == "string" else "case"))
     else:
         body.append('    <div class="form-row"><label for="id_value" class="required">%s</label><div class="field"><textarea id="id_value" name="value" rows="6" class="code" spellcheck="false">%s</textarea><div class="help">A %s, written as JSON: <code>%s</code></div></div></div>' % (
             esc(humanize(name)), esc(json_encode(_jsonable(v)) if v is not None else ""), esc(kind), esc(json_encode(_jsonable(v)) if v is not None else "")))
@@ -1915,7 +1930,7 @@ def _value_kind(server, name):
     if v is None:
         d = server["reactives"][name].default
         v = d[0] if d else ""
-    return type(v)
+    return "case" if type(v) == "struct" else type(v)
 
 def _admin(server, path, query, me, error = None, messages = [], now = ""):
     """GET /admin/...: (status, headers, body)."""
@@ -1990,7 +2005,7 @@ def _admin_post(server, req, me):
         wrong = None
         if kind == "bool":
             v = text != ""
-        elif kind in ("string", "int", "float"):
+        elif kind in ("string", "case", "int", "float"):
             v, wrong = _convert(kind, text)
         else:
             v = json_decode(text, default = _NOT_JSON)
@@ -2122,12 +2137,19 @@ def _json(status, v):
     return status, {"Content-Type": "application/json"}, json_encode(v) + "\n"
 
 def _jsonable(v):
-    """v with every dict's keys strings (JSON's objects have no others)."""
+    """v with every dict's keys strings (JSON's objects have no others),
+    and no case values."""
     t = type(v)
     if t == "dict":
         return {(k if type(k) == "string" else str(k)): _jsonable(x) for k, x in v.items()}
     if t == "list" or t == "tuple":
         return [_jsonable(x) for x in v]
+    if t == "struct":  # a case value: as _shown has it
+        name, values = case_parts(v)
+        held = [_jsonable(x) for x in values]
+        if not held:
+            return name
+        return {name: held[0] if len(held) == 1 else held}
     return v
 
 def _api(server, req, me):

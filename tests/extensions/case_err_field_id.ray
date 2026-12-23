@@ -1,0 +1,9 @@
+# error: an id field stays outside the match
+a t:
+    match s.c:
+        case .x:
+            id s: s.id
+            a: 1
+        case _:
+            a: 1
+s : struct(id = 0, c = .x)
