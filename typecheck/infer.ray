@@ -1484,10 +1484,17 @@ def _none_free(st, fc, e):
     t = resolve(b["type"])
     if t["kind"] != "tcon" or t["name"] not in ("list", "set", "tuple"):
         return None, None
-    args = [_strip_opt(a) for a in t["args"]]
-    if len([1 for a in args if type(a) != "NoneType"]) == 0:
+    args, stripped = [], 0
+    for a in t["args"]:
+        inner = _strip_opt(a)
+        if type(inner) != "NoneType":
+            args.append(inner)
+            stripped += 1
+        else:
+            args.append(a)
+    if stripped == 0:
         return None, None
-    return e["id"], con(t["name"], [args[i] if type(args[i]) != "NoneType" else t["args"][i] for i in range(len(args))], t["at"])
+    return e["id"], con(t["name"], args, t["at"])
 
 def cond_narrow(st, fc, e):
     """What test e tells, when it holds and when it doesn't: each a tuple
@@ -4753,17 +4760,17 @@ def infer_call(st, fc, e):
         st["probe"] = infer_expr(st, fc, e["args"][0]["value"])
         return T_ANY
     if f["kind"] == "name" and f["id"] in SPECIAL and _special(fc, f["id"]):
-        t = _special_call(st, fc, e, f["id"])
-        if type(t) != "NoneType":
-            return t
+        sc = _special_call(st, fc, e, f["id"])
+        if type(sc) != "NoneType":
+            return sc
     if f["kind"] == "dot":
         name = f["name"]
         # (a method of a value that may be None: NotNone)
         rt = _not_none(st, fc, infer_expr(st, fc, f["x"]), f["x"]["pos"], "the value whose ." + name + "() is called")
         if type(st["pb"]) != "NoneType" and is_con(resolve(rt), MODULE):
-            t = _sp_proto(st, fc, e, name)
-            if type(t) != "NoneType":
-                return t
+            pt = _sp_proto(st, fc, e, name)
+            if type(pt) != "NoneType":
+                return pt
         npos = len([a for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""])
         if name == "get" and npos == len(e["args"]) and npos in (1, 2) and e["args"][0]["value"]["kind"] == "string":
             # d.get("k"), d.get("k", default) of a dict used as a record: its
@@ -4822,9 +4829,9 @@ def infer_call(st, fc, e):
                 return mk_opt(h["args"][1])
         if name == "update" and npos <= 1 and len([a for a in e["args"] if a["star"] != ""]) == 0:
             h = head(st, rt)
-            t = _sp_dict_update(st, fc, e, h) if is_con(h, "dict") else None
-            if type(t) != "NoneType":
-                return t
+            ut = _sp_dict_update(st, fc, e, h) if is_con(h, "dict") else None
+            if type(ut) != "NoneType":
+                return ut
         ft = attr_type(st, rt, name, _ctx(fc, f["pos"], "." + name + " is used here"), fc["scope"]["level"])
     else:
         if f["kind"] == "name":
