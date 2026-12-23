@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()`, then faster relation storage, then `on` itself. The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
+**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables, then `on` itself. The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
 
 Raisin is already a query language: a comprehension over relations is a SELECT, it is type checked, and its answer stays up to date. What stops it from replacing a relational database on one host is four things: lookups by key, views that are updated row by row, queries asked while the program runs, and a storage engine whose writes don’t slow down as tables grow.
 
@@ -36,7 +36,7 @@ Everything marked as tried below was run on main at commit a57a033 on 23 Decembe
 
 ### Editing one row costs time proportional to the table
 
-An edit is found through an index, but the relation’s whole member list is then rebuilt. A refused update is worse: it throws the indexes away, and they are rebuilt from scratch.
+*Measured before the fast edits; the numbers since then are below the table.* An edit is found through an index, but the relation’s whole member list is then rebuilt. A refused update is worse: it throws the indexes away, and they are rebuilt from scratch.
 
 | Rows in the relation | Insert (ms) | Edit one row (ms) | Refused update (ms) |
 | --- | --- | --- | --- |
@@ -45,6 +45,14 @@ An edit is found through an index, but the relation’s whole member list is the
 | 100,000 | 0.56 | 40 | not measured |
 
 Averages of 30 updates each, on a 4-core cloud machine, without a journal. An insert also copies the list, but that copy is cheap enough not to show yet. If edits stay linear, a million rows would mean about 0.4 seconds per edit, during which nothing else runs.
+
+Since then, an update changes only the index and notes what it replaced, so that a refused one can put it back. The list of members is made only when a definition reads all of them. In a program with one relation, over 60 updates each:
+
+| Rows in the relation | Edit before (ms) | Edit now (ms) | Refused before (ms) | Refused now (ms) |
+|---|---|---|---|---|
+| 4,000 | 3.2 | 0.3 | 7.6 | 0.5 |
+| 32,000 | 16 | 0.2 | 48 | 0.4 |
+| 100,000 | not measured again | 0.4 | not measured again | 0.7 |
 
 ### Views are either slow or wrong
 
@@ -314,7 +322,7 @@ With the full journal, a new view or field is filled in by replaying history, wh
 
 Each step is useful without the ones after it.
 
-1. **Tables on a persistent tree.** No language change, and every existing program gets faster edits.
+1. **Edits that cost what they change.** Done, with an index and a note of what an update replaced rather than a persistent tree. No language change.
 2. **`customer[key]`, automatic indexes and `sum`.** Joins and foreign keys stop scanning.
 3. **`a x for y in …`**, updated from changes. Totals become fast and right.
 4. **`query` and a prompt on the running server.**
