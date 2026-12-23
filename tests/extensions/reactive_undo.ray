@@ -21,9 +21,9 @@ a tot on from(tot, order):
     last: order.id
     was: previous(order).n ?? -1
     sum: chk(((tot.sum ?? 0) + order.n) % 40)
-a note on new(note, req):
+a note on from(req):
     id req_id: req.id
-    n: req.n
+    n: chk(13 if req.n % 3 == 0 else req.n)
 latest : order.id
 all : repr([(o.id, o.n) for o in order])
 earlier on from(req) : repr([(o.id, o.n) for o in previous(order)]) + repr([t.id for t in previous(tot)])

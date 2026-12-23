@@ -2980,6 +2980,47 @@ def _fails(st, fc, why = ""):
         d["fails"] = True
         d["fails_why"] = why
 
+def _dropped(st, fc, x, t):
+    """x, of type t, is an expression statement in a def of a reactive
+    program (_fallible): if its value may be a None that came from an
+    error, the statement fails with that error, and so the def may
+    (_fails). compiler/ext/none.ray (_mark_dropped) decides the same at
+    run time."""
+    if x["kind"] == "binop" and x["op"] == "??" and _is_none(x["y"]):
+        return  # (x ?? None: a None is fine)
+    if type(maybe_none(st, t)) != "NoneType" or _may_fail(st, fc, x):
+        _fails(st, fc)
+    else:
+        # (a type not known yet may turn out to be optional)
+        watch(st, [t], "fails", _ctx(fc, x["pos"], "a statement's value"), d = fc["def"])
+
+def _may_fail(st, fc, x):
+    """May the expression x, whose type has been inferred, be a None that
+    came from an error (or an element of it, one written out), though its
+    type may not say so (that of a call that returns only None is None)?
+    It may if it calls, by name, a def that may fail or fail(), or a method
+    such as .remove."""
+    k = x["kind"]
+    if k == "list" or k == "tuple":
+        return len([y for y in x["elems"] if _may_fail(st, fc, y)]) > 0
+    if k == "comp":
+        return x["comp"] == "list" and _may_fail(st, fc, x["body"])
+    if k == "cond":
+        return _may_fail(st, fc, x["then"]) or _may_fail(st, fc, x["else_"])
+    if k == "binop" and x["op"] in ("and", "or", "??"):
+        return _may_fail(st, fc, x["y"]) or (x["op"] != "??" and _may_fail(st, fc, x["x"]))
+    if k != "call":
+        return False
+    f = x["fn"]
+    if f["kind"] == "dot":
+        return f["name"] == "remove"  # (the others give a T | None)
+    if f["kind"] != "name":
+        return False
+    if f["id"] == "fail":
+        return _special(fc, "fail")
+    b = _found_def(fc, f["id"])
+    return type(b) != "NoneType" and _true(b.get("fails"))
+
 def _maybe_fails(st, fc, t, pos, iterating = False):
     """t, the type of what a for statement iterates over (at pos): if it
     may be None, the def may fail (_fails); t without the None. (Iterating
@@ -3016,10 +3057,10 @@ def infer_stmt(st, fc, s):
 def _infer_stmt(st, fc, s):
     k = s["kind"]
     if k == "expr":
-        infer_expr(st, fc, s["x"])
         x = s["x"]
-        if x["kind"] == "call" and x["fn"]["kind"] == "name" and x["fn"]["id"] == "fail" and _special(fc, "fail") and _fallible(st):
-            _fails(st, fc)
+        t = infer_expr(st, fc, x)
+        if _fallible(st) and type(_def_of(fc)) != "NoneType":
+            _dropped(st, fc, x, t)
     elif k == "assign":
         _infer_assign(st, fc, s)
     elif k == "return":

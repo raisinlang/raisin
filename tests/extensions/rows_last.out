@@ -1,0 +1,21 @@
+%order = []
+%order_error = []
+%tip = []
+%tip_error = []
+%customer = []
+%customer_error = []
+%order + struct(cust = "A", id = 1, qty = 1)
+%tip + struct(cust = "A", id = 1, n = 2)
+%customer + struct(both = 2, cust = "A", id = 1, seen = None, tips = 2, total = 0)
+%order + struct(cust = "A", id = 2, qty = 10)
+%customer + struct(both = 10, cust = "A", id = 1, seen = 2, tips = 2, total = 0)
+%order + struct(cust = "A", id = 1, qty = 9)
+%customer + struct(both = 10, cust = "A", id = 1, seen = 2, tips = 2, total = 9)
+%tip + struct(cust = "A", id = 2, n = 3)
+%customer + struct(both = 13, cust = "A", id = 1, seen = 2, tips = 5, total = 9)
+%order + struct(cust = "B", id = 1, qty = 9)
+%customer + struct(both = 10, cust = "A", id = 1, seen = 2, tips = 5, total = 10)
+%customer + struct(both = 9, cust = "B", id = 2, seen = 1, tips = 0, total = 9)
+%order + struct(cust = "B", id = 2, qty = 9)
+%customer + struct(both = 10, cust = "A", id = 1, seen = None, tips = 5, total = 0)
+%customer + struct(both = 9, cust = "B", id = 2, seen = 2, tips = 0, total = 9)

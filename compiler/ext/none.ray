@@ -65,6 +65,12 @@
 #    x ?? y is how a program replaces a None: y if x is None, else x (the
 #    operator is compiled here whether or not the extension is on).
 #
+# 4. Failed statements. In a reactive program, an expression statement
+#    whose value is a None that came from an error (`check(n)`) fails with
+#    that error, as any other statement does (rt_none_pass): the call of
+#    the function it is in becomes that same None. Its trace says where the
+#    error was; it isn't a second error. (Any other None is dropped.)
+#
 # Marks on AST nodes (set by transform, read by the hooks):
 #   "%via": (kind, id, line, col)   wrap the value: it passes through this
 #   "%site": (kind, id, line, col)  (on a None name) the None that starts here
@@ -74,6 +80,8 @@
 #                              a condition: None is an error (statements),
 #                              or the comprehension's value
 #   "%discard": True           a call whose result is dropped
+#   "%statement": True         a value a statement drops, in a reactive
+#                              program: a None from an error isn't dropped
 #   "%core": True              already guarded: the hooks pass
 
 load(
@@ -258,14 +266,14 @@ def transform(cg, mc):
     mc["ext"]["none_comps"] = []  # the comprehensions being compiled: their locals for a None met
     if on:
         for mod in mc["mods"]:
-            _mark_stmts(mod["stmts"], None)
+            _mark_stmts(mod["stmts"], None, _ext_on(mc, "reactive"))
 
 def _site(kind, name, posn):
     return {"kind": "name", "id": "None", "pos": posn, "%site": (kind, name, posn[0], posn[1])}
 
-def _mark_stmts(stmts, fname):
+def _mark_stmts(stmts, fname, reactive):
     """fname: the function whose body stmts is in (its return values get
-    its entry), or None."""
+    its entry), or None. reactive: is the program (see "%statement")?"""
     for s in stmts:
         k = s["kind"]
         if k == "def":
@@ -273,9 +281,9 @@ def _mark_stmts(stmts, fname):
             if s["name"].startswith("%"):
                 # generated (a reactive definition's function): its value
                 # is marked as the variable's, not as a function's
-                _mark_stmts(s["body"], None)
+                _mark_stmts(s["body"], None, reactive)
                 continue
-            _mark_stmts(s["body"], s["name"])
+            _mark_stmts(s["body"], s["name"], reactive)
             if not s["body"] or s["body"][-1]["kind"] != "return":
                 s["body"].append({"kind": "return", "pos": s["pos"], "value": _site("function", s["name"], s["pos"])})
         elif k == "return":
@@ -289,21 +297,23 @@ def _mark_stmts(stmts, fname):
         elif k == "if":
             _mark(s["test"], None)
             s["test"]["%must"] = "if"
-            _mark_stmts(s["body"], fname)
-            _mark_stmts(s["else_"], fname)
+            _mark_stmts(s["body"], fname, reactive)
+            _mark_stmts(s["else_"], fname, reactive)
         elif k == "while":
             _mark(s["test"], None)
             s["test"]["%must"] = "while"
-            _mark_stmts(s["body"], fname)
+            _mark_stmts(s["body"], fname, reactive)
         elif k == "for":
             _mark(s["target"], None)
             _mark(s["iter"], None)
             _mark_iter(s["iter"], "for")
-            _mark_stmts(s["body"], fname)
+            _mark_stmts(s["body"], fname, reactive)
         elif k == "expr":
             _mark(s["x"], None)
             if s["x"]["kind"] == "call":
                 s["x"]["%discard"] = True
+            if reactive:
+                _mark_dropped(s["x"])
         elif k == "assign":
             lhs = s["lhs"]
             lid = lhs["id"] if lhs["kind"] == "name" else ""
@@ -313,6 +323,33 @@ def _mark_stmts(stmts, fname):
             _mark(s["rhs"], None)
         elif k == "reactive":
             _mark(s["value"], None)  # (not reached: reactive.ray rewrites them)
+
+def _mark_dropped(x):
+    """Mark x, whose value a statement drops ("%statement"). Of a list or
+    tuple written out, or a comprehension, each element is dropped (`[check(x)
+    for x in xs]`). Not `x ?? None`, which says that x may be None, nor a
+    call of the runtime that another extension generated."""
+    k = x["kind"]
+    if k == "list" or k == "tuple":
+        for y in x["elems"]:
+            _mark_dropped(y)
+    elif k == "comp" and x["comp"] == "list":
+        _mark_dropped(x["body"])
+        x["%statement"] = True  # (what it is over, or a condition, may fail)
+    elif k == "binop" and x["op"] == "??" and _entry_is(x["y"], "kind", "name") and _entry_is(x["y"], "id", "None"):
+        pass
+    elif not _generated(x):
+        x["%statement"] = True
+
+def _generated(x):
+    """Is x a call that another extension generated (%prelude._r_init(...),
+    %nodes.append(...))?"""
+    if x["kind"] != "call":
+        return False
+    f = x["fn"]
+    if f["kind"] == "dot":
+        f = f["x"]
+    return f["kind"] == "name" and f["id"].startswith("%")
 
 def _via(e, entry):
     """Mark e: its value passes through entry. (Innermost first, if it
@@ -408,7 +445,7 @@ def _core(e, **changes):
     e2 = dict(e)
     e2.update(changes)
     e2["%core"] = True
-    for k in ["%via", "%iter", "%must", "%discard", "hooked"]:
+    for k in ["%via", "%iter", "%must", "%discard", "%statement", "hooked"]:
         if k in e2:
             e2.pop(k)
     return e2
@@ -594,6 +631,13 @@ def expr(cg, mc, fc, e):
         return None
     if k == "%code":
         return None
+    if e.get("%statement", False):
+        e2 = dict(e)
+        e2.pop("%statement")
+        code = cg["gen"](mc, fc, e2)
+        if k == "call" and _entry_is(e["fn"], "kind", "name") and _entry_is(e["fn"], "id", "print") and cg["lookup"](mc, fc, "print", e["pos"])[0] == "builtin":
+            return code  # (for diagnostics: it never fails a transaction)
+        return call("rt_none_pass", code)
     site = e.get("%site")
     if type(site) != "NoneType":
         return _origin(mc, site)
@@ -1062,11 +1106,40 @@ def runtime(mc, m):
         I("catch", "caught"),
         set("r", nothing()),
         gset("call_depth", get("cd")),
-        new("NoneType", get("r"), NONE),
+        if_(_is_none("r"), get("r"), new("NoneType", get("r"), NONE), result = V),  # (a None: rt_none_pass)
         I("end"),
         gset("catch_depth", get("d")),
         gset("catch_all", get("all")),
     ))
+
+    if _ext_on(mc, "reactive"):
+        # v, the value of an expression statement ("%statement"). If it is
+        # a None that came from an error, the statement fails with that
+        # error: the None is thrown, as it is, to the call it is in
+        # (_protect, rt_none_try). At the top level there is none: the
+        # error's traceback is printed, and the program ends.
+        via = field("NoneType", "via", non_null(get("p")))
+        prev = field("NoneType", "prev", non_null(get("p")))
+        entry = lambda i: arr_get("Vals", field("Tuple", "items", as_("Tuple", get("e"))), i32(i))
+        text = lambda i: as_("Str", entry(i))
+        colon = lambda a: call("rt_str_concat", a, S(m, ":"))
+        # "file:line:col: message", as the host keeps the traceback by
+        where = colon(call("rt_str_concat", colon(call("rt_str_concat", colon(text(2)), call("rt_str", entry(3)))), call("rt_str", entry(4))))
+        key = call("rt_str_concat", call("rt_str_concat", where, S(m, " ")), text(1))
+        add_func(m, "rt_none_pass", [("v", V)], [V], locals = [("p", NONET), ("e", V)], body = seq(
+            if_(eqz(is_("NoneType", v)), ret(v)),
+            set("p", as_("NoneType", v)),
+            while_(eqz(is_null(get("p"))), seq(
+                if_(eqz(is_null(via)), set("e", via)),  # (the last: where it started)
+                set("p", prev),
+            )),
+            if_(is_null(get("e")), ret(v)),
+            if_(eqz(call("rt_str_eq", text(0), S(m, "error"))), ret(v)),
+            if_(gget("catch_depth"), seq(v, I("throw", "caught"))),
+            if_(call("rt_truth", call("rt_report_error", key)), call("host_exit", i32(1))),
+            call("rt_fail", text(1)),
+            I("unreachable"),
+        ))
 
     # for unpacking v into n targets: if it is None, n of it
     add_func(m, "rt_none_spread", [("v", V), ("n", I32)], [V], seq(

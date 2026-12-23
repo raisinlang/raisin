@@ -526,20 +526,21 @@ diagnostics.
     field of the member that it reads included); a new member's,
     always. (A nested block's fields each so.) So a field that adds up
     what events bring adds each once, wherever it reads no more than that
-    event: `filled: order.filled + (fill.qty ?? 0)`.
+    event: `filled: order.filled + (fill.qty ?? 0)`. (When a stored row is
+    corrected, a member is worked out again from its rows: "Rows and
+    events", below.)
   - Deleting members: a field named `del` (a reserved word anywhere
     else) says whether to delete the member. It is computed as the other
     fields are (after the fields it reads as `name.field`), and must be a
     bool: True deletes the member, False
     keeps it, and anything else fails the update ("x.del is an int, not a
     bool"). A deleted
-    member of t takes with it the members of each relation that name it by
-    an id field `t_id` (`id zombie_id: zombie.id`) and that the relation's
-    `on` is True for, with that member of t as what came (a cascade). So a
-    default `on`, a `from` or a `matching` deletes them; `new(x, t)`, which
-    is never True for a member there is, doesn't; and what refers to t by
+    member of t is taken out of the members of each relation whose `on`
+    took it: they are worked out again without it, and go if nothing else
+    made them (a cascade: "Rows and events", below). What refers to t by
     a field that isn't an id field stays. A deletion makes no member, and
-    is never an error (tests/extensions/matching_delete.ray). A
+    is never refused for what needed the member
+    (tests/extensions/matching_delete.ray). A
     member deleted at creation is never seen; one deleted and made again
     (what it is made from comes again) comes back, fresh. An event stays
     what a lone variable is until the next one, so say that it is the
@@ -864,7 +865,8 @@ diagnostics.
     it that matches this one, whether `on` names it or not (if it isn't in
     `on`, a change of it alone doesn't update x). (Of an input that the
     program neither defines nor keeps, only what came: the others are
-    gone, "Which events are kept".) So `t is not None` doesn't always say
+    gone, "Which events are kept". Of a stored row that `on` names, the last
+    that the member took: "Rows and events", below.) So `t is not None` doesn't always say
     that t came just now; `new(x, t)` says that the member is
     being made from it, and a field that reads t is computed again only
     when t, or something else that it reads, changed.
@@ -885,11 +887,13 @@ diagnostics.
     a request that comes again would make a second order with that key,
     which fails. To keep the key and match, write both (`id id:
     request.id` and `id request_id: request.id`: examples/order/order.ray).
-  - An event that `on` is True for no x with is an error: the update
+  - An event, or a new stored row, that `on` is True for no x with is an error: the update
     fails, and x_error gets a member (field `on`) that says what came. (An
     order that there is already, for `new`; a report for an order that
     there isn't, for `matching`.) What shares no id field with x is
-    ignored where it is for nobody. An event that isn't to count is
+    ignored where it is for nobody. A stored row (below) that from, new or
+    matching is True for, but the rest of `on` False, is filtered out,
+    without an error: `from(order) and order.qty > 0`. An event that isn't to count is
     filtered in a variable of its own, where None is no event:
 
         fill: executionreport if executionreport.qty > 0 else None
@@ -914,6 +918,69 @@ diagnostics.
     typecheck/infer.ray (`_infer_on`). Tests:
     tests/extensions/matching*.ray, reactive_relation_on_*.ray,
     tests/types/err_reactive_on.ray.
+- Rows and events: what a relation's `on` takes is either a *stored row*,
+  a member of a relation that the program defines or of an input with
+  `keep`, or an *event*: any other input, or a lone variable. A row can
+  be corrected, moved and deleted later; what an event did is final.
+
+      keep order
+
+      a customer on from(order) and order.qty > 0:
+          id cust: order.cust
+          total: customer.total + order.qty
+
+  - A stored row that comes again with the same key is a *correction*. The
+    members that it belonged to, and that it belongs to now, are worked
+    out again: they become what they would be if it had always been like
+    that. So `total` stays the sum of the customer's orders, whatever
+    becomes of these. One with the same content as before changes nothing.
+    Nor is a member updated that comes out as it was: it keeps its place
+    in the list, and what reads it isn't recomputed.
+  - A member's rows are those that `on` accepts for it, asked in the order
+    in which they first came, of the member as it is at that point. A
+    corrected row keeps its place in this order. (In its own relation's
+    list it moves to the end, and is the current member, as any member
+    updated.)
+  - A deleted row is taken out in the same way. A member that has no rows
+    left goes, unless an event made it, or did something to it.
+  - Fields: one that reads its own value (`customer.total`) takes a step
+    for each row. Any other is computed from the last row of each
+    relation that it reads (None if there is none, also where a row was
+    filtered out). One that reads `previous(...)` steps once for
+    each update, and is never worked out again from rows, so
+    `version: (previous(order).version ?? 0) + 1` counts changes.
+  - What the block reads and `on` doesn't name (`rate` in `total:
+    bill.total + order.qty * rate`) is read when the row comes, and kept with
+    it. A correction reads it again only if it changes a field of the row
+    that is used with it in the block.
+  - A correction that leaves another row without the member that it
+    belongs to (`matching(entry)` where the account's opening moves away) is
+    refused: the update fails, and x_error gets a member (field `on`). A
+    deletion takes such rows out instead.
+  - A correction that needs an event worked out again is refused, with a
+    message that says what to `keep`: where a field that adds up reads both the
+    corrected row and the event, or `on` reads a field that an event
+    changed. A field that reads only events keeps what it has.
+  - A row names its member by the ids that the member had when the row came: a
+    report from before a `replace` gave the order another id can still be
+    corrected (tests/extensions/rows_rename.ray). One that moves to
+    another member is looked up by the ids that members have now.
+  - A field that reads its own value where a member can only have one row
+    (`version: line.version + 1` in `a line on from(order)` with
+    `id order_id: order.id`) is a compile error that says to use `previous`: worked
+    out again, it would always start afresh.
+  - Cost: a new row takes one step, as an event does. A correction or a
+    deletion takes one for each row of the members concerned (about 0.01
+    ms each), however large the relation is. The program remembers, for
+    each such member, which rows it took: in memory, and in snapshots
+    and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
+    and starts one from the members and rows that there are.
+  - With `--shards`, each shard does this for its own members.
+  - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
+    time `_r_rework` and `_r_rows_*`, whose log is the value
+    `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
+    changes against a run of the last rows alone). The rules, and why:
+    design/database.md.
 - Repeated events: a system that isn't told that its event arrived sends
   it again, and what adds up events (`filled: order.filled + fill.qty`)
   would count it twice. `once` says which field of an input names its
@@ -2039,7 +2106,8 @@ would be reported.
   - an operator, an index, a slice, a field, a builtin call: that
     expression is None (`xs[i]` above);
   - anything else in a function (a statement: an unpacking, an
-    assignment to a frozen list, `fail`): the call of that function is
+    assignment to a frozen list, `fail`, or a call alone on a line that
+    fails: "Failed statements" below): the call of that function is
     None;
   - anything else in a definition: its value is None; in a relation's
     `on`: a None, which fails the update (`on` is True or False).
@@ -2049,10 +2117,50 @@ would be reported.
 - When it is reported: only when its None is rejected, at the end of
   the transaction, with the same traceback as if it had ended the
   program (where the error happened). An error whose None is replaced
-  (`??`), dropped (`print`'s argument, a value a function doesn't
-  return), or allowed (`?? None`) isn't reported at
+  (`??`), dropped (`print`'s argument, a value assigned in a function
+  and not used), or allowed (`?? None`) isn't reported at
   all. The runtime's host keeps each error's traceback until the
   transaction ends (`caught` and `report_error` in host/wasmhost.mjs).
+- **Failed statements.** A None from an error isn't dropped by a
+  statement that is only an expression: the statement fails with that
+  error. So a check can be a call alone on its line, as in Starlark:
+
+      def check(n):
+          if n > 100: fail("too big")
+
+      def price(n):
+          check(n)             # price(500) stops here
+          return n
+
+      p : price(request.qty)   # a qty of 500 is refused, with "too big"
+
+  `check(500)` is None, with the error; so then is `price(500)`, with the
+  same error (its traceback is the first one's: `check`, called by
+  `price`), and so on up to the definition, or to a `??`.
+  - Only a None that came from an error (its provenance starts with an
+    `"error"`) counts. Any other is dropped: a function that returns
+    nothing, `xs.append(3)`, `d.get(k)`.
+  - A builtin's call counts as a def's does: `xs.pop(9)`, `xs.remove(v)`
+    of a v not in xs, `LOG.append(x)` in an update, LOG being a frozen global.
+  - So does an expression around the call that is that None
+    (`n > 5 and check(n)`), and each element of a list, a tuple or a list
+    comprehension that is a statement (`[check(x) for x in xs]`).
+  - `check(n) ?? None` as a statement goes on after a failure, and so
+    does `ok = check(n)`, whose value is used, or not, later.
+  - A call of `print` never fails so, whatever it is given.
+  - At the top level, on startup, there is no call to become None: the
+    program ends there, as for a failed `if`, with the error's traceback
+    and exit status 1. (The type checker finds most of these first: what
+    `x if c else None` tests can't be None.)
+  - In a program that isn't reactive an error ends the program anyway,
+    but for one about a None (above), whose None a statement drops.
+  - The error leaves the function by the `throw` that any error in it
+    does: a `for` loop it cuts short is as after any other (below).
+
+  Code: compiler/ext/none.ray (`_mark_dropped`, `rt_none_pass`);
+  typecheck/infer.ray (`_dropped`: such a def may give None, so its result
+  is `T | None`). Tests: tests/extensions/reactive_statement_fails.ray,
+  reactive_statement_startup.ray, tests/types/reactive_statement_fails.ray.
 - `print` is for diagnostics: it prints what it is given, a None as
   `None`, and never fails a transaction or undoes one. A file written
   with `write_file` is an effect: it is written only once the
@@ -3322,7 +3430,10 @@ types (but see None below) and no classes; types are structural.
   outside an expression: one that may read a variable before it is
   assigned (`for x in xs: pass` then `return x`; or a global that the
   module doesn't always assign), and, in a reactive program (as for
-  fallible operations, above), a recursive one (a call may go too
+  fallible operations, above), one with an expression statement that may
+  give a None from an error (`check(n)`, of a def that may fail or whose
+  result is `T | None`: "Failed statements" under "Errors in a reactive
+  program"), a recursive one (a call may go too
   deep) and one that assigns an item (`x[k] = v`, `x[k] += v`) of
   anything but a dict it made itself, not while looping over it, or a
   list it made, by an index each of its literals has, that it doesn't
@@ -3347,7 +3458,7 @@ types (but see None below) and no classes; types are structural.
   wanted, as an element or value too, nor as a function's result); `x ?? y` gives an `Any` that isn't
   None, shown as `Any`, which is also what `Any` means in a `.ray_t` file.
   Code: typecheck/infer.ray (`_fallible_op`, `_fallible_call`, `STORES`,
-  `_maybe_fails`, `_records`, `_record_entry`, `assign_target`,
+  `_maybe_fails`, `_dropped`, `_records`, `_record_entry`, `assign_target`,
   `_committed`, `maybe_none`, `_calls_builtin`, `_recursive`,
   `_hashable`), typecheck/nones.ray (unassigned reads, item
   assignments), typecheck/unify.ray (the `contagious` cases in
@@ -4461,11 +4572,11 @@ reading these relations:
   the update `transaction` gets, is the answer (tests/grpc/quotes.ray,
   which has no price for every sku):
 
-      a Quote_response on Quote_request, transaction if Quote_request is not None or (
-              transaction is not None and transaction.event_name == "Quote_request" and len(transaction.errors) > 0):
+      a Quote_response on new(Quote_response, Quote_request) or (
+              Quote_response is None and transaction is not None and transaction.event_name == "Quote_request" and len(transaction.errors) > 0):
           id Quote_request_id: Quote_request.id if Quote_request is not None else transaction.event.id
           sku: Quote_request.sku if Quote_request is not None else "no price for %s" % transaction.event.sku
-          price: PRICES[Quote_request.sku] if Quote_request is not None else None   # (None: not sent)
+          price: PRICES[Quote_request.sku] if Quote_request is not None else None
 
   No answer before the
   request's deadline (or `--grpc_timeout`, 30s by default) is
@@ -4479,7 +4590,10 @@ reading these relations:
   means a key (its `id`; outside, `M_call_id`) not called yet: a member recomputed with the same key
   (say, because state it reads changed) is not called again, so the
   call made has its fields as they were then, whatever the member shows
-  later (tests/grpc_refire.sh). Its
+  later (tests/grpc_refire.sh). So a corrected order ("Rows and
+  events") changes the `M_call` made from it, but the call stays as it was
+  made. A program that must tell the other side makes another call for it,
+  a member with another key. Its
   reply becomes a member of `M_reply`: the call's fields first (its
   *context*: what goes on from the reply can read everything there and
   nothing else, so that it is computed once, when the reply comes), then

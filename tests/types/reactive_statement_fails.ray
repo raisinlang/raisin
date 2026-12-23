@@ -1,0 +1,63 @@
+# A def with a statement that may fail may fail itself, and then gives None
+# (EXTENSIONS.md, "Fallible operations"): a call alone on a line of a def
+# that may fail, or whose value may be None. Only in a reactive program.
+def check(n):
+    if n > 100:
+        fail("too big")
+
+def price(n):
+    check(n)
+    return n
+
+def price_deep(n):
+    price(n)
+    return n
+
+def before(n):  # (of a def defined later)
+    later(n)
+    return n
+
+def later(n):
+    check(n)
+
+def looped(n):
+    for i in [1, n]:
+        check(i)
+    return n
+
+def listed(n):
+    [check(i) for i in [1, n]]
+    return n
+
+def paired(n):
+    (len([n]), check(n))
+    return n
+
+def chosen(n):
+    n > 5 and check(n)
+    return n
+
+def removed(xs, n):
+    xs.remove(n)
+    return xs
+
+def each(xs, f):
+    for x in xs:
+        f(x)
+    return len(xs)
+
+def nothing(n):
+    m = n + 1
+
+def fine(n):  # (none of these: int)
+    xs = []
+    xs.append(3)
+    nothing(n)
+    check(n) ?? None
+    print(check(n))
+    return n + len(xs)
+
+qty : 5
+total : fine(qty) + (price_deep(qty) ?? 0)
+some : each([1, 2], price)
+none : each([1, 2], nothing)

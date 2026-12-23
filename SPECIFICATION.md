@@ -436,6 +436,10 @@ level, a statement is a definition or a call of print, write_file or
 fail: print this value, or compute it in a definition". (A call of
 another function, `abs(-1)` or `log.append(x)`, belongs in a definition.)
 
+In a reactive program, an expression statement whose value is a None that
+came from an error fails with that error (see [Transactions and
+errors](#transactions-and-errors)); any other value is dropped.
+
 `--starlarkcompat` lifts both rules.
 
     x == 1                                # error: an assertion that asserts nothing
@@ -713,13 +717,43 @@ member is updated once.
 - Without `on`, `expr` is `from(x, y1) or from(x, y2) or ...`, over the
   variables that the block reads that share an id field name with `x`. If
   none does, each change of anything the block reads makes a member.
-- An event that `expr` is True for no `x` with fails the update. A
+- An event, or a new [stored row](#rows-and-events), that `expr` is True for no `x` with fails the update. A
   change of a variable that shares no id field name with `x` may be for
   nobody.
 - An input line gives a relation at most one member.
 
 An event finds its members by an index of each id field, not by asking
 them all.
+
+#### Rows and events
+
+What comes for a relation `x` is a *stored row* if it is a member of a
+relation that the program defines, or of an implicit relation with `keep`.
+Else it is an event.
+
+- A stored row that comes again with the same key is a correction: the
+  members of `x` that it belonged to and those that it belongs to now are
+  worked out again, as if it had always been as it is now. If its content is the
+  same, nothing happens.
+- A member's rows are the stored rows that `expr` is True for with it,
+  asked in the order they first came, of the member as it is then.
+- When a row is deleted, its members are worked out again without it. A
+  member with no rows left is deleted, unless an event made or updated it.
+- What an event did isn't undone or done again.
+- A field that reads its own earlier value takes a step for each row. Any
+  other is computed from the last row of each relation (None if there is
+  none). One that reads
+  `previous(...)` is computed once in an update, and not worked out again.
+- A variable that the block reads and `expr` doesn't is read when a row
+  comes. After a correction, a field reads it as it was then, unless a
+  field of the row that is used with it was corrected.
+- If `from(x, y)`, or a `new` or `matching`, is True for a stored row but
+  `expr` is False, the row is left out, without an error.
+- A correction that leaves another row for no `x` fails the update. A
+  deletion leaves such rows out.
+- A correction that needs events that are forgotten fails the update.
+- It is a compile error for a field to read its own earlier value if a
+  member can have only one row (it is matched by that row's own key).
 
 #### Keyed reads
 
@@ -736,10 +770,9 @@ its current member. If some do but none matches, `y` reads as no member
 
 A field named `del` says whether to delete the member. It is computed
 like the other fields, must be a bool, and is not a field of the member.
-True deletes the member. Deleting a member of `t` also deletes the
-members of each relation that has an id field `t_id` equal to the
-deleted member's key, and whose `on` is True for them with the deleted
-member as the event (a cascade). A deletion never makes a member. Only a relation's
+True deletes the member. Deleting a member of `t` takes it out of the
+members of other relations that it was a row of, which deletes those that
+nothing else made (a cascade: [Rows and events](#rows-and-events)). A deletion never makes a member. Only a relation's
 block may have `del`.
 
 #### Implicit relations
@@ -979,7 +1012,10 @@ Startup is a transaction, and so is each update. Within a transaction:
 1. Every Starlark error becomes a None that carries the error. The
    smallest enclosing thing that can have a value becomes that None: an
    operator, index, slice, field or builtin call. An error in some other
-   statement of a function makes that call None. Any other error in a
+   statement of a function makes that call None. An expression statement
+   whose value is a None that came from an error, such as `check(n)`,
+   fails with that error, so a check that fails stops the function that
+   calls it; `check(n) ?? None` goes on. Any other error in a
    definition makes the definition's value None. An error in a top-level
    statement has no value to become, and fails the transaction.
 2. A None is *explicit* if it is any of these:
@@ -1012,8 +1048,8 @@ Startup is a transaction, and so is each update. Within a transaction:
    `write_failed`, if the program has one, gets
    `struct(paths = [...], message = "...")` in an event of its own. On
    startup, it fails the startup.
-6. An error whose None is replaced (`??`), dropped, or allowed
-   (`?? None`) is not reported at all.
+6. An error whose None is replaced (`??`), given to `print`, assigned
+   and not used, or allowed (`?? None`) is not reported at all.
 
 A lone reactive variable may therefore hold an explicit None, and so may
 a field of a relation's member. A member is never None: a relation has

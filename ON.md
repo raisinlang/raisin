@@ -127,6 +127,67 @@ an order:
 %order + struct(clordid = "A", id = 1, qty = 20, version = 2)
 ```
 
+## Adding up, when a row is corrected
+
+A name on its own does something else than `previous`. In a customer's block,
+`customer.total` is the total after the orders before this one, so this adds up
+the orders that a customer has:
+
+```raisin
+an order:
+    id order_request_id: order_request.id
+    cust: order_request.cust
+    qty: order_request.qty
+    del: order_request.cancel ?? False
+
+a customer on from(order) and order.qty > 5:
+    id cust: order.cust
+    total: customer.total + order.qty
+```
+
+An order stays, so it can change later. The total stays right:
+
+```text
+> order_request : struct(id=1, cust="ann", qty=10)
+%order + struct(cust = "ann", id = 1, order_request_id = 1, qty = 10)
+%customer + struct(cust = "ann", id = 1, total = 10)
+> order_request : struct(id=2, cust="ann", qty=20)
+%order + struct(cust = "ann", id = 2, order_request_id = 2, qty = 20)
+%customer + struct(cust = "ann", id = 1, total = 30)
+> order_request : struct(id=1, cust="ann", qty=12)
+%order + struct(cust = "ann", id = 1, order_request_id = 1, qty = 12)
+%customer + struct(cust = "ann", id = 1, total = 32)
+> order_request : struct(id=1, cust="bob", qty=12)
+%order + struct(cust = "bob", id = 1, order_request_id = 1, qty = 12)
+%customer + struct(cust = "ann", id = 1, total = 20)
+%customer + struct(cust = "bob", id = 2, total = 12)
+> order_request : struct(id=1, cust="bob", qty=3)
+%order + struct(cust = "bob", id = 1, order_request_id = 1, qty = 3)
+%customer - 2
+```
+
+Order 1 was corrected from 10 to 12, then moved from Ann to Bob, and then fell
+below the 5 that `on` asks for. Each time, the customers are what they would be
+if order 1 had always been like that. Bob has no orders left at the end, so Bob
+is gone.
+
+Whether something can be corrected depends on whether it stays:
+
+| | Stays? | When it comes again with the same key |
+|---|---|---|
+| What the program defines, like `an order:` | yes | It is a **correction**: the old one no longer counts |
+| An input with `keep` | yes | It is a **correction** too |
+| Any other input, like `fill` | no, it is an **event** | It is one more event: what the first did stays |
+
+So `customer.total + order.qty` counts each order once, however often it
+changes, and `order.filled + fill.qty` counts each fill that comes.
+To count the changes themselves, use `previous`, as above. It takes one step for
+each update.
+
+A customer that needs an event worked out again can't be corrected, because the
+event is gone. The change is then refused, with a message that says what to
+`keep`.
+
 ## What a name means in `on`
 
 | The name | In `on` it is |
@@ -203,6 +264,9 @@ an order on new(newordersingle) or matching(fill):
 A report with quantity 0 makes `fill` `None`, so nothing happens to any order.
 If the test were in the `on` instead, it would be True for nobody, and that
 report would be an error.
+
+That is so for events. Something that stays, like an order, can be filtered in
+the `on` itself, as in `a customer on from(order) and order.qty > 5:`.
 
 ### Match a key that has another name
 
@@ -289,20 +353,20 @@ a shipment:
 %shipment - 1
 ```
 
-When order 5 is deleted, Raisin checks each shipment's `on` with order 5 as the
-event. If it's True, that shipment is deleted too:
+When order 5 is deleted, everything that took it in is worked out again as if
+order 5 had never been there:
 
 | The shipment's `on` | When order 5 is deleted, its shipment |
 |---|---|
-| none, or `matching(order)` | is deleted |
-| `new(order)` | stays, because `new` is False once the shipment exists |
-| `matching(fill)` | stays, because `order` isn't mentioned |
+| none, `from(order)` or `new(order)` | is deleted, because nothing else made it |
+| `from(order) or from(fill)`, and a fill came | stays, because of the fill |
+| `from(fill)` | stays, because `order` isn't mentioned |
 
-A deletion never creates anything, and it isn't an error if nothing matches.
+A customer with other orders stays too, with a smaller total. A deletion never
+creates anything, and it is never refused because something needed the order.
 
-**Only the deleted thing's own key counts.** For an order, that is `order_id`.
-Another field that both happen to have, such as `clordid`, doesn't count, and
-neither does an ordinary `order_id` field, one not marked `id`.
+An ordinary `order_id` field, one not marked `id`, is no match, so what
+only has that stays.
 
 ## When several things arrive at once
 
@@ -356,4 +420,7 @@ With several, `from(click) or from(key)`, the one that didn't come is `None`.
 |---|---|
 | Something named in `on` that shares an id field arrives with a value, and `on` is True for nobody | While running, in `order_error` |
 | An event's id fields point to two different orders | While running, in `order_error` |
+| A correction leaves another row without the member that it belongs to | While running, in `order_error` |
+| A correction needs events that are gone | While running, in `order_error` |
 | `from`, `new` or `matching` is given two things with no id field name in common | When compiling |
+| A field adds to its own value, but a member can only ever have one row | When compiling: use `previous` |

@@ -94,6 +94,9 @@ tests/rollback_shards.sh || fail=1
 # each must type check, and print its expected output.
 tests/frp.sh || fail=1
 node tests/guide.mjs || fail=1
+# Relations after random corrections, moves and deletions of rows equal
+# those made from the last rows alone.
+node tests/rework.mjs || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1

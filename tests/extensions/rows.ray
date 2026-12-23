@@ -1,0 +1,34 @@
+# A member is its block run over its rows, in the order they first came: a
+# row that is corrected, moved to another member or deleted works the
+# members it was for, and is for, out again (EXTENSIONS.md, "Rows and
+# events").
+# option:changes
+rate: 1
+an order:
+    id order_request_id: order_request.id
+    cust: order_request.cust
+    qty: order_request.qty
+    note: order_request.note ?? ""
+    del: order_request.cancel ?? False
+
+# sums, counts and the first and last of a customer's orders; tip is an
+# event, whose effect stays; version counts updates, not rows
+a customer on from(order) or from(tip):
+    id cust: order.cust ?? tip.cust
+    qty: customer.qty + (order.qty if order is not None else 0)
+    orders: customer.orders + (1 if order is not None else 0)
+    first: customer.first ?? order.id ?? None
+    last: order.id ?? customer.last ?? None
+    tips: customer.tips + (tip.n if tip is not None else 0)
+    version: (previous(customer).version ?? 0) + 1
+
+# what `on` doesn't name is read when the row comes, and again only if a
+# field used with it is corrected
+a value on from(order):
+    id cust: order.cust
+    total: value.total + order.qty * rate
+
+# a filter: a row that it turns down is no error, and may pass later
+a large on from(order) and order.qty > 9:
+    id order_id: order.id
+    qty: order.qty

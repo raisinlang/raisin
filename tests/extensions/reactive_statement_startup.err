@@ -1,0 +1,4 @@
+Traceback (most recent call last):
+  tests/extensions/reactive_statement_startup.ray:11:23: in <toplevel>
+  tests/extensions/reactive_statement_startup.ray:6:23: in look
+Error: key "b" not in dict

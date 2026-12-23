@@ -1,0 +1,52 @@
+%order = []
+%order_error = []
+%tip = []
+%tip_error = []
+%shut = []
+%shut_error = []
+%fill = []
+%fill_error = []
+%sum = []
+%sum_error = []
+%gate = []
+%gate_error = []
+%entry = []
+%entry_error = []
+%order + struct(cust = "A", id = 1, qty = 10)
+%sum + struct(cust = "A", id = 1, total = 10)
+%gate + struct(cust = "A", id = 1, n = 1, shut = False)
+%entry + struct(cust = "A", filled = 0, id = 1, order_id = 1)
+%order + struct(cust = "A", id = 2, qty = 1)
+%sum + struct(cust = "A", id = 1, total = 11)
+%gate + struct(cust = "A", id = 1, n = 2, shut = False)
+%entry + struct(cust = "A", filled = 0, id = 2, order_id = 2)
+%order + struct(cust = "A", id = 1, qty = 11)
+%sum + struct(cust = "A", id = 1, total = 12)
+%tip + struct(cust = "A", id = 1, n = 3)
+%sum + struct(cust = "A", id = 1, total = 15)
+%sum_error + struct(field = "on", id = 1, sum_id = 1, trigger = "order", value = None)
+%order + struct(cust = "B", id = 3, qty = 1)
+%sum + struct(cust = "B", id = 2, total = 1)
+%gate + struct(cust = "B", id = 2, n = 1, shut = False)
+%entry + struct(cust = "B", filled = 0, id = 3, order_id = 3)
+%order + struct(cust = "B", id = 4, qty = 1)
+%sum + struct(cust = "B", id = 2, total = 2)
+%gate + struct(cust = "B", id = 2, n = 2, shut = False)
+%entry + struct(cust = "B", filled = 0, id = 4, order_id = 4)
+%shut + struct(cust = "B", id = 1)
+%gate + struct(cust = "B", id = 2, n = 3, shut = True)
+%gate_error + struct(field = "on", gate_id = 2, id = 1, trigger = "order", value = None)
+%order + struct(cust = "C", id = 5, qty = 2)
+%sum + struct(cust = "C", id = 3, total = 2)
+%gate + struct(cust = "C", id = 3, n = 1, shut = False)
+%entry + struct(cust = "C", filled = 0, id = 5, order_id = 5)
+%fill + struct(id = 1, order_id = 5, qty = 1)
+%entry + struct(cust = "C", filled = 1, id = 5, order_id = 5)
+%fill + struct(id = 2, order_id = 5, qty = 1)
+%entry + struct(cust = "C", filled = 2, id = 5, order_id = 5)
+%fill + struct(id = 1, order_id = 5, qty = 7)
+%entry + struct(cust = "C", filled = 8, id = 5, order_id = 5)
+%entry_error + struct(entry_id = None, field = "on", id = 1, trigger = "fill", value = None)
+%fill + struct(id = 1, order_id = 3, qty = 7)
+%entry + struct(cust = "C", filled = 1, id = 5, order_id = 5)
+%entry + struct(cust = "B", filled = 7, id = 3, order_id = 3)
