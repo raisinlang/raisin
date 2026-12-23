@@ -928,6 +928,7 @@ tests/extensions/once_err_field.ray: tests/extensions/once_err_field.ray:2:6: on
 tests/extensions/once_err_lone.ray: 1 type error
 tests/extensions/once_err_nested.ray: 1 type error
 tests/extensions/once_err_plain.ray: 1 type error
+tests/extensions/once_err_previous.ray: 1 type error
 tests/extensions/once_err_twice.ray: 1 type error
 tests/extensions/once_err_unknown.ray: 1 type error
 tests/extensions/previous.ray: ok

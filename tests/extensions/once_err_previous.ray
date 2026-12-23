@@ -1,6 +1,5 @@
 # error: once is for an input: fill is computed from other reactive variables (price)
 once fill.id
 price: 1
-a fill on from(fill, order):
-	id id: order.id
+a fill:
 	was: previous(price)
