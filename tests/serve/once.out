@@ -11,12 +11,12 @@ HTTP/1.1 200 OK
 == -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 6} http://localhost:18473/api/fill
 HTTP/1.1 409 Conflict
 
-{"error":"fill with exec_id \"a\" has come before, with different qty","fields":["exec_id"],"transaction":{"errors":["fill_error"],"event":{"account":1,"exec_id":"a","id":3,"qty":6,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"}}
+{"error":"fill with exec_id \"a\" has come before, with different content","fields":["exec_id"],"transaction":{"errors":["fill_error"],"event":{"account":1,"exec_id":"a","id":3,"qty":6,"time":"2026-11-13T12:00:00Z"},"event_name":"fill"}}
 
 == -H Content-Type: application/json -d {"exec_id": "a", "account": 1, "qty": 5} http://localhost:18473/api/fill
 HTTP/1.1 200 OK
 
-{"value":{"account":1,"exec_id":"a","id":1,"qty":5,"time":"2026-11-13T12:00:00Z"}}
+{"value":{"account":1,"exec_id":"a","id":1,"qty":5,"time":"2026-11-13T13:00:00Z"}}
 
 == -g -e http://localhost:18473/ -d exec_id=a&account=1&qty=5 http://localhost:18473/fill?next=/?fill={id}
 HTTP/1.1 303 See Other
@@ -28,7 +28,7 @@ HTTP/1.1 409 Conflict
 
 <!doctype html>
 <title>Fills</title>
-<p role="alert">fill with exec_id &quot;a&quot; has come before, with different qty</p>
+<p role="alert">fill with exec_id &quot;a&quot; has come before, with different content</p>
 <p>1: 7 at 2026-11-13T12:00:00Z</p>
 <form method="post" action="/fill">
   <input name="exec_id" required aria-invalid="true" value="a">

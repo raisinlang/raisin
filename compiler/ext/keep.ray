@@ -1,0 +1,98 @@
+# ext/keep.ray — `keep fill`, `keep quote for 30 * DAY`: inputs whose events
+# stay (EXTENSIONS.md, "Which events are kept").
+#
+# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# reflect.ray share: which inputs keep their events, and what is wrong with
+# the `keep` statements and with what reads an input that doesn't. The
+# statement (compiler/parser.ray) is {"kind": "keep", "name": "fill",
+# "secs": the expression after `for`, or None, ...}. An implicit relation that
+# none names is forgotten: once an update is done with its events, only the
+# newest is left (reactive.ray, `_r_upsert`, `_r_forget`).
+
+load("once.ray", "nested_once")
+load("../resolve.ray", "free_names", "plain_name", "previous_of")
+
+NESTED_KEEP = "keep must be at top level"
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("keep: not a name: " + repr(x))
+
+def keeps(stmts):
+    """{input: whether for ever (else for a time)}, as the `keep` statements
+    among stmts say (the first, for an input that several name)."""
+    out = {}
+    for s in stmts:
+        if s["kind"] == "keep":
+            n = _text(s["name"])
+            if n not in out:
+                out[n] = type(s["secs"]) == "NoneType"
+    return out
+
+def forgotten(stmts, implicit):
+    """{input: True} for those of the implicit relations implicit (names)
+    of the program stmts whose events are gone once used."""
+    kept = keeps(stmts)
+    return {n: True for n in implicit if n not in kept}
+
+def _source_time(stmts):
+    """Does the program stmts define `time`, a lone variable?"""
+    return len([s for s in stmts if s["kind"] == "reactive" and _text(s["name"]) == "time" and not s.get("relation", False)]) > 0
+
+def keep_errors(stmts, implicit):
+    """What is wrong with the `keep` statements of the program stmts, and
+    with the times that its `once` statements give, whose implicit relations
+    are implicit (names): [(position, message)]."""
+    errors = [(s["pos"], NESTED_KEEP) for s in nested_once(stmts, "keep")]
+    reactive = {_text(s["name"]): True for s in stmts if s["kind"] == "reactive"}
+    kept = keeps(stmts)
+    timed = _source_time(stmts)
+    seen = {}
+    for s in stmts:
+        if s["kind"] not in ("keep", "once"):
+            continue
+        n = _text(s["name"])
+        pos = s["pos"]
+        secs = s["secs"]
+        if type(secs) != "NoneType":
+            uses = []
+            free_names(secs, {}, uses)
+            for u in uses:
+                m = plain_name(_text(u["id"]))
+                if m in reactive or m in implicit:
+                    errors.append((u["pos"], "how long is a number of seconds, the same for ever: it can't read reactive variable " + m))
+            if not timed:
+                errors.append((pos, s["kind"] + " ... for a time goes by the program's `time`, and it has none (define one: `time : 0`)"))
+        if s["kind"] == "once":
+            if type(secs) != "NoneType" and (kept.get(n, False) or n in reactive):
+                errors.append((pos, n + " keeps its events, and so their ids: once " + n + "." + _text(s["field"]) + " can't be for a time"))
+            continue
+        if n in seen:
+            errors.append((pos, "keep is said twice of " + n))
+        elif n in reactive:
+            errors.append((pos, "keep is for an input that the program doesn't define: " + n + " is defined, and so keeps its value (or its members)"))
+        elif n not in implicit:
+            errors.append((pos, "keep is for an input, and " + n + " isn't one: no relation reads a field of it"))
+        seen[n] = True
+    return errors
+
+def keep_reads(gone, s, shared):
+    """What reactive definition s reads of forgotten inputs (gone:
+    forgotten's) that isn't there: [(position, message)]. shared: those that
+    share an id field with relation s."""
+    errors = []
+    uses = []
+    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+        free_names(part, {}, uses)
+    for u in uses:
+        n = plain_name(_text(u["id"]))
+        if n not in gone:
+            continue
+        if u.get("iter", False):
+            errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `keep " + n + "`)"))
+        elif previous_of(_text(u["id"])) != "" and n in shared:
+            errors.append((u["pos"], "previous(" + n + ") is never there in " + _text(s["name"]) + "'s block: " + n +
+                                     "'s events are gone once used (to keep them, write `keep " + n + "`)"))
+    return errors

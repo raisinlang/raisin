@@ -1,0 +1,17 @@
+time : 1000; request : struct(order_id = "A", qty = 100)
+request : struct(order_id = "B", qty = 50)
+fill : struct(order_id = "A", qty = 30)
+fill : struct(order_id = "B", qty = 20)
+fill : struct(order_id = "A", qty = 5)
+invoice : struct(account_id = "A", amount = 100)
+invoice : struct(id = 7, account_id = "B", amount = 50)
+payment : struct(account_id = "A", amount = 30)
+factor : 2
+invoice : struct(account_id = "C", amount = 1)
+quote : struct(symbol = "X", px = 1)
+time : 4000; quote : struct(symbol = "Y", px = 2)
+time : 8200
+time : 8201
+quote : struct(symbol = "X", px = 3)
+time : 90000
+quote : struct(symbol = "X", px = 4)

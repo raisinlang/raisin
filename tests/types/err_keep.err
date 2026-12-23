@@ -1,0 +1,13 @@
+tests/types/err_keep.ray:3:16: error: how long, in seconds: expected float, got str
+    3 | keep quote for "a day"
+      |                ^
+tests/types/err_keep.ray:7:35: error: fill may be None here (none may have come for this member): test `fill is not None` before reading it, or give a default (`fill.f ?? ...`)
+    7 |     filled: (order.filled ?? 0) + fill.qty
+      |                                   ^
+tests/types/err_keep.ray:9:11: error: remark may be None here (none may have come for this member): test `remark is not None` before reading it, or give a default (`remark.f ?? ...`)
+    9 |     note: remark.order_id
+      |           ^
+tests/types/err_keep.ray:12:25: error: fill has only its newest member here: its events are gone once used (to keep them, write `keep fill`)
+   12 | fills : [f.qty for f in fill]
+      |                         ^
+4 type errors in tests/types/err_keep.ray

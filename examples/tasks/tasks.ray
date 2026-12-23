@@ -24,6 +24,10 @@ anonymous_posts : ["user"]
 # variable (EXTENSIONS.md, "Admin").
 admins : ["alice"]
 
+# edit.html's forms change the request that made a task, so requests stay
+# (each would be gone once used: EXTENSIONS.md, "Which events are kept").
+keep task_request
+
 def owner(was, by):
     """Who owns a task: who made it; only they may change it."""
     if was != "" and was != by:

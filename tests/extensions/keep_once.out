@@ -1,0 +1,40 @@
+%fill = []
+%fill_error = []
+%report = []
+%report_error = []
+%time_error = []
+%time = 0
+%order = []
+%order_error = []
+%status = []
+%status_error = []
+%fill + struct(id = 7, order_id = "A", qty = 5)
+%order + struct(filled = 5, id = "A", order_id = "A")
+%fill + struct(id = 8, order_id = "A", qty = 5)
+%order + struct(filled = 10, id = "A", order_id = "A")
+%fill ~ 7
+%fill ~ 7
+%fill_error + struct(field = "id", fill_id = 7, id = 1, trigger = "fill", value = None)
+%fill ~ 8
+%fill_error + struct(field = "id", fill_id = 8, id = 2, trigger = "fill", value = None)
+%fill_error + struct(field = "id", fill_id = None, id = 3, trigger = "fill", value = None)
+%fill_error + struct(field = "", fill_id = 9, id = 4, trigger = "fill", value = None)
+%fill + struct(id = 9, order_id = "A", qty = 1)
+%order + struct(filled = 11, id = "A", order_id = "A")
+%report + struct(exec_id = "x", id = 1, order_id = "A", text = "one", time = 100)
+%time = 100
+%status + struct(id = 1, order_id = "A", reports = 1, text = "one")
+%report + struct(exec_id = "y", id = 2, order_id = "A", text = "two", time = 200)
+%time = 200
+%status + struct(id = 1, order_id = "A", reports = 2, text = "two")
+%report ~ 1
+%time = 300
+%report ~ 1
+%time = 1100
+%report + struct(exec_id = "x", id = 3, order_id = "A", text = "one", time = 1101)
+%time = 1101
+%status + struct(id = 1, order_id = "A", reports = 3, text = "one")
+%report_error + struct(field = "exec_id", id = 1, report_id = None, trigger = "report", value = None)
+%report + struct(exec_id = "x", id = 4, order_id = "A", text = "three", time = 9000)
+%time = 9000
+%status + struct(id = 1, order_id = "A", reports = 4, text = "three")

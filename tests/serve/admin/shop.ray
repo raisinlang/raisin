@@ -20,3 +20,6 @@ a product:
     del: item.gone ?? False
 
 catalog_size : len(product)
+
+# (the admin changes and deletes items, too)
+keep item

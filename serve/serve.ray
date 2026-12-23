@@ -257,10 +257,35 @@ def start(config):
         # repeated (it was ignored)
         "once": program(src, path).once,
         "repeated": {},
+        # the inputs whose events the program forgets once used: they have
+        # their newest member only (`keep fill`: EXTENSIONS.md, "Which
+        # events are kept")
+        "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
     }
+    _check_edits(server, forms)
     # startup's output (and a journal's replay), and the time now
     _exchange(server, ["time : %r" % now()] if server["timed"] else [])
     return server
+
+def _forgotten(src, path, reactives, extra):
+    """{input: True} for the program's implicit relations, but those that it
+    keeps (`keep fill`)."""
+    prog = program(src, path)
+    defined = {v.name: True for v in prog.vars}
+    names = [n for n, r in reactives.items() if r.implicit] + [n for n in extra if type(n) == "string"]
+    return {n: True for n in names if n not in defined and n not in prog.keep}
+
+def _check_edits(server, forms):
+    """Fails if a form changes an event (it has an input `id`) that the
+    program forgets: there would be none to change. (Not where `once` says
+    that the id is a new event's own.)"""
+    for name, t in forms.items():
+        if name in server["forgotten"] and t["edits"] and server["once"].get(name, "") != "id":
+            file, pos = t["edits"][0]
+            fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `keep %s` in %s" % (
+                server["templates"], file, pos[0], pos[1], name, name, name, server["program"]))
+        if name in server["forgotten"] and _templates_read(server["templates"], '$for="' + name + '"'):
+            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`keep %s` keeps them)" % (name, name))
 
 def _read_history(path):
     """The entries of the admin's history file (a JSON object a line)."""
@@ -322,6 +347,9 @@ def _exchange(server, lines):
             if _key(key) in keys:  # (else it is new: no need to look for it)
                 old = [m for m in old if not same(_id(m), key)]
                 keys.pop(_key(key))
+            if op == "+" and name in server["forgotten"]:
+                old = []
+                keys.clear()
             if op == "+":
                 old = old + [v]
                 keys[_key(key)] = True
@@ -368,6 +396,11 @@ def tick(server):
 def came_before(server, name, f, v):
     """_came, for serve/grpc.ray."""
     return _came(server, name, f, v)
+
+def came_other(errors):
+    """Does one of the errors that the program printed say that an event has
+    come before, with another content (_r_once)?"""
+    return len([l for l in errors if " has come before, with " in l]) > 0
 
 def exchange(server, lines):
     """_exchange, for serve/grpc.ray."""
@@ -702,6 +735,9 @@ def _post(server, req, name, me = None):
                 member = m
     if member is not None and not _members_seen(server, me, [member]):  # (someone else's: as if there were none)
         return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
+    if member is None and id is not None and name in server["forgotten"] and server["users"] and server["once"].get(name, "") != "id" and not _admin_allowed(server, me):
+        # (it may have been someone else's: it can't be told any more)
+        return _failed(server, req, name, me, ["no %s %s" % (name, id)], [], 404)
     signup = server["users"] and name == USERS
     if signup:
         status, refused = _users(server, form, member, me, problems, invalid)
@@ -786,10 +822,12 @@ def _post(server, req, name, me = None):
             # it had then, but for what the program said of it)
             again = server["repeated"][name]
             if req["api"]:
-                v = _came(server, name, "id", again)
+                # (the first is gone where events are forgotten: as this one)
+                sent = parse_value(line.partition(" : ")[2]) if line is not None else []
+                v = _came(server, name, "id", again) ?? (dict(sent[0], id = again) if sent else None)
                 return _json(200, {"value": _jsonable(_public(v) if name == USERS else v)})
             return 303, {"Location": _next(req, server, name, again)}, ""
-        if came is not None or (member is not None and name in server["once"]):
+        if came is not None or (member is not None and name in server["once"]) or came_other(log):
             status = 409  # (if it fails: it isn't the event that came before)
         failed = [n for n in changed if server["reactives"][n].errors_of != ""]
         for n in (_transaction(server, me) ?? {}).get("errors") ?? []:  # (what the transaction says failed: also an x_error member like one it had)
@@ -1134,9 +1172,13 @@ def _made_from(server, name):
 def _deleter(server, name):
     """(relation, field, text): a form sending field=text to relation, with
     the key of a member of name, deletes that member (the program's `del`:
-    _delete_rule); or None."""
+    _delete_rule); or None (none, too, where that relation's events are
+    gone once used: the rest of what the program reads of one isn't there
+    to send again)."""
     r = server["reactives"].get(name)
-    return r.delete[0] if r is not None and r.delete else None
+    if r is None or not r.delete or r.delete[0][0] in server["forgotten"]:
+        return None
+    return r.delete[0]
 
 def _members(server, name):
     v = server["values"].get(name)
@@ -1362,6 +1404,8 @@ def _changelist(server, me, name, members, query, now, messages, error):
     body.append('      <li><a href="%s">CSV</a></li>' % esc(url_with("format", "csv")))
     body.append('      <li><a href="%s">JSON</a></li>' % esc(url_with("format", "json")))
     body += ["    </ul>", "  </div>"] + _doc(server, name) + _deps(server, name)
+    if name in server["forgotten"]:
+        body.append('  <p class="small quiet">Only the newest is here: the program forgets each once it is used (<code>keep %s</code> would keep them).</p>' % esc(name))
     body.append('  <div class="changelist%s">' % (" filtered" if filters else ""))
     body.append('  <div class="changelist-main">')
     body.append('  <form class="toolbar" method="get" action="%s" role="search">' % base)

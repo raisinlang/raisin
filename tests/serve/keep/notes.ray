@@ -1,0 +1,7 @@
+# tests/serve.sh: edit.html's form changes a note_request, whose events are
+# gone once used, so the server doesn't start (EXTENSIONS.md, "Which
+# events are kept").
+a note:
+    id id: note_request.id
+    id note_request_id: note_request.id
+    text: note_request.text

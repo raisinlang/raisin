@@ -88,6 +88,7 @@ check_eq("template_lists", template_lists(TPL, "t", {"card": ["id", "amount"], "
          [((2, 6), "f", ["amount"])])
 
 check_eq("once", program("once fill.ref\na s:\n    id fill_id: fill.id\n", "t").once, {"fill": "ref"})
+check_eq("keep", program("time : 0\nkeep fill\nkeep quote for 5\na s:\n    id fill_id: fill.id\n    q: quote.q\n", "t").keep, {"fill": True, "quote": False})
 
 # ------------------------------------------------- the served programs
 

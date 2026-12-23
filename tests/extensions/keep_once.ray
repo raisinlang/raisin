@@ -1,0 +1,16 @@
+# option:changes
+# `once` of inputs whose events are forgotten: their ids aren't, unless
+# `for` says for how long (EXTENSIONS.md, "Which events are kept"). The key
+# that an event has besides, and its `time`, aren't its content.
+time : 0
+once fill.id
+once report.exec_id for 1000
+
+an order:
+    id order_id: fill.order_id
+    filled: (order.filled ?? 0) + fill.qty
+
+a status:
+    id order_id: report.order_id
+    reports: (status.reports ?? 0) + (1 if report is not None else 0)
+    text: report.text

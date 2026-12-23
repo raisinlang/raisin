@@ -1,0 +1,12 @@
+# What an input whose events aren't kept hasn't, and `keep`'s errors.
+time : 0
+keep quote for "a day"
+
+an order on new(order, request) or matching(order, fill):
+    id order_id: (request ?? order).order_id
+    filled: (order.filled ?? 0) + fill.qty
+    # (not an event of `on`: there only if it comes with one)
+    note: remark.order_id
+    px: (quote.px ?? 0)
+
+fills : [f.qty for f in fill]

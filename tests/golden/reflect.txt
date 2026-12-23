@@ -48,18 +48,18 @@ a Place_response @30:3
   .skus @34:5
 
 == examples/order/order.ray
-names: qty price fail struct order_request str checked order
-a order @30:4
+names: order_request qty price fail struct str checked order
+a order @35:4
   reads: struct order_request str checked order | dotted: order_request order
-  .id @31:8 key ref=order_request
-  .order_request_id @32:8 key ref=order_request
-  .clordid @33:5
-  .symbol @34:5
-  .qty @35:5
-  .price @36:5
-  .lastupdate @37:5
-  .version @38:5
-  .del @39:5
+  .id @36:8 key ref=order_request
+  .order_request_id @37:8 key ref=order_request
+  .clordid @38:5
+  .symbol @39:5
+  .qty @40:5
+  .price @41:5
+  .lastupdate @42:5
+  .version @43:5
+  .del @44:5
   del: order_request.cancel == "yes"
 
 == examples/payment/payment.ray
@@ -136,7 +136,7 @@ message @218:1 on appointment_request
   reads: appointment | dotted: appointment
 
 == examples/tasks/tasks.ray
-names: struct was by fail task_request owner task False sorted t len
+names: struct task_request was by fail owner task False sorted t len
 a user @16:3 = {"name": "", "password": ""}
   doc: The users: what signup.html sends (the server checks that the name is free, and turns the password into its hash).
   reads: struct
@@ -148,22 +148,22 @@ anonymous_posts @21:1 = ["user"]
 admins @25:1 = ["alice"]
   doc: Who may use /admin, the pages the server makes for every reactive variable (EXTENSIONS.md, "Admin").
   reads: 
-a task @33:3
+a task @37:3
   reads: struct task_request owner task False | dotted: task_request task
-  .id @34:8 key ref=task_request  # a task's key is its request's
-  .task_request_id @35:8 key ref=task_request  # (a request with a key changes its task)
-  .owner @36:5  # (?? "": a new task has none)
-  .title @37:5
-  .done @38:5
-  .updated @39:5
-  .del @40:5
+  .id @38:8 key ref=task_request  # a task's key is its request's
+  .task_request_id @39:8 key ref=task_request  # (a request with a key changes its task)
+  .owner @40:5  # (?? "": a new task has none)
+  .title @41:5
+  .done @42:5
+  .updated @43:5
+  .del @44:5
   del: task_request.remove == "yes"
-board @43:1
+board @47:1
   doc: What the index page shows: open tasks first.
   reads: sorted task t | dotted: t
-open_count @44:1
+open_count @48:1
   reads: len t task | dotted: t
-message @48:1
+message @52:1
   doc: What the program says to a post, its variable `message`, is shown on the page the post goes to next, as `messages` (Django's messages).
   reads: task_request | dotted: task_request
 

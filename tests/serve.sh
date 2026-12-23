@@ -169,6 +169,14 @@ else
   exit 1
 fi
 
+# a form that changes an event which the program forgets: it doesn't start
+bin/raisinserve --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
+if [ $fail_keep = 0 ] && grep -q "tests/serve/keep/edit.html:2:1: the form changes the note_request that its .id. names, but note_request's events are gone once used: write .keep note_request. in tests/serve/keep/notes.ray" out/serve_keep.log; then
+  echo "serve keep: ok"
+else
+  echo "serve keep: MISMATCH"; sed 's/^/    /' out/serve_keep.log; exit 1
+fi
+
 # one relation made by two forms' relations (a field template over both);
 # the page shows the form `method` names
 program=examples/payment/payment.ray

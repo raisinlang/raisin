@@ -140,7 +140,7 @@ session cleared
 invoice = struct(id = 1, total = 6)
 invoice = struct(id = 2, total = 5)
 [struct(id = 1, total = 6), struct(id = 2, total = 5)]
-[struct(id = 1, price = 3, qty = 2), struct(id = 2, price = 5, qty = 1)]
+[struct(id = 2, price = 5, qty = 1)]
 purchase: list[struct[id: Data, price: Data, qty: Data, **Any]]
 session cleared
 order = struct(id = 1, qty = 100, request_id = 1)
@@ -218,4 +218,15 @@ order = struct(fill_id = 1, id = 1, n = 10)
 [struct(fill_id = 1, id = 1, n = 10)]
 <input 8>:1:1: error: once is for an input, and fil isn't one: no relation reads a field of it
       | once fil.id
+      | ^
+session cleared
+order = struct(fill_id = 1, id = 1, n = 5)
+order = struct(fill_id = 2, id = 2, n = 7)
+[struct(id = 2, qty = 7)]
+order = struct(fill_id = 1, id = 1, n = 5)
+order = struct(fill_id = 2, id = 2, n = 7)
+[struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
+[struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
+<input 7>:1:1: error: keep is for an input, and fil isn't one: no relation reads a field of it
+      | keep fil
       | ^

@@ -33,7 +33,8 @@ def _reactive(relation: bool = ..., source: bool = ..., has_fields: bool = ..., 
               delete: list[tuple[str, str, str]] = ..., errors_of: str = ..., implicit: bool = ..., transaction: bool = ...,
               read: bool = ...) -> Reactive
 # template.ray's form_types: by target, what its forms post
-type Targets = dict[str, dict[fields: list[tuple[str, str, bool]], at: dict[str, tuple[str, Any]], forms: list[tuple[str, Any]], checks: dict[str, Any]]]
+type Targets = dict[str, dict[fields: list[tuple[str, str, bool]], at: dict[str, tuple[str, Any]], forms: list[tuple[str, Any]], checks: dict[str, Any],
+                               edits: list[tuple[str, Any]]]]
 def analyze(src: str, filename: str, forms: Targets = ...) -> dict[str, Reactive]
 
 def _reactives(server) -> dict[str, Reactive]          # server["reactives"]

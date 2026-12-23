@@ -1,0 +1,30 @@
+# option:changes
+# Which events are kept (EXTENSIONS.md): an input that the program doesn't
+# define has only its newest event once an update is over. `keep request`
+# keeps them all, `keep quote for 2 * HOUR` for a time, by `time`.
+HOUR = 3600
+time : 0
+
+# (request is looked up when a fill comes: it is kept)
+an order on new(order, request) or matching(order, fill):
+    id order_id: (request ?? order).order_id
+    filled: (order.filled ?? 0) + (fill.qty ?? 0)
+    left: (request.qty ?? 0) - order.filled
+keep request
+
+# as above, with nothing kept: what a payment's invoice was is not known
+an account on new(account, invoice) or matching(account, payment):
+    id account_id: (invoice ?? account).account_id
+    paid: (account.paid ?? 0) + (payment.amount ?? 0)
+    left: (invoice.amount ?? 0) - account.paid
+
+# the newest is there to read, whatever changes
+last_payment : payment.amount
+factor : 1
+scaled : factor * payment.amount
+
+a price:
+    id symbol: quote.symbol
+    px: quote.px
+keep quote for 2 * HOUR
+quotes : [q.px for q in quote]

@@ -1,0 +1,7 @@
+partition 1 fill shipment
+root fill id
+partition 2 part stock
+root part id
+excluded price it is made from quote, which can't be partitioned
+excluded quote `keep ... for` goes by time
+time

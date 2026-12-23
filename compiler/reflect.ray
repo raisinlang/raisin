@@ -23,6 +23,7 @@
 load("parser.ray", "parse_file")
 load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
+load("ext/keep.ray", "keeps")
 load("ext/once.ray", "once_fields")
 load("resolve.ray", "plain_name", "previous_of")
 
@@ -285,6 +286,7 @@ def program(src, path):
         vars = [_var(s, lines, blocks, feeds) for s in stmts if s["kind"] == "reactive"],
         names = names,
         once = once_fields(stmts),
+        keep = keeps(stmts),
     )
 
 def parse_value(text):
