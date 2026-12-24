@@ -3229,8 +3229,10 @@ def _infer_stmt(st, fc, s):
             flow_report(st, tmp["type"], b["type"], _ctx(fc, s["namepos"], "definition of '" + s["name"] + "'"))
     elif k == "reactive":
         _infer_reactive(st, fc, s)
+    elif k == "keep" and _str(s["field"]) == "id":
+        _infer_secs(st, fc, s)  # (every event has a key, given or not)
     elif k == "once" or k == "keep":
-        # `once fill.id`, `keep fill.id`: a read of the field, of an event
+        # `once fill.id`, `keep fill.exec_id`: a read of the field, of an event
         b = fc["scope"]["vars"].get(_str(s["name"]))
         if type(b) != "NoneType" and b["kind"] == "relation":  # (else once_errors or keep_errors has said what it is)
             rfc = dict(fc)
