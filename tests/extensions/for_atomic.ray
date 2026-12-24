@@ -1,0 +1,14 @@
+# All that an input line does stands, or none of it (EXTENSIONS.md, "Several
+# from one"): the elements before the one that fails too, and what they did
+# with files.
+# option:changes
+def save(l):
+    write_file("out/for_atomic.txt", ",".join(l))
+    return len(l)
+text : []
+line for l in text: l
+seen for w in line.split(" "): w
+size from(seen): {"a": 1, "b": 2, "c": 3}[seen]
+logged from(seen): logged + [seen]
+f from(seen): save(logged ?? [])
+errs : (transaction.event_name, [e.variable for e in transaction.errors]) if transaction is not None else None

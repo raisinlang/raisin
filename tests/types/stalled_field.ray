@@ -1,0 +1,48 @@
+# A field of a relation that keeps its value on an event, where it looks as
+# if it stepped, is a warning (typecheck/stalls.ray; EXTENSIONS.md, "Fields
+# that keep their value"). Each `w_` field below gets one, and so does loaded; no other does.
+load("modules/steps.ray", "later")
+
+tick : struct(t = 0)
+rate : 1
+qty from(fill): fill.qty
+
+def next(count):
+    return count.w_function + 1
+
+def bump(n, by = 1):
+    return n + by
+
+def rank(chars):
+    return len(chars)
+
+a count on new(start) or matching(fill) or matching(cancel) or (count is not None and tick.t > count.at):
+    id id: start.count_id
+    at: tick.t
+    w_step: start.n if new(count, start) else w_step + 1
+    w_function: start.n if new(count, start) else next(count)
+    loaded: start.n if new(count, start) else later(count)               # (a loaded function: one too)
+    w_value: start.n if new(count, start) else bump(count.w_value)
+    w_default: start.n ?? (w_default + 1)
+    w_fill: fill.qty if fill is not None else 0 if new(count, start) else w_fill - 1     # (on a cancel or a tick)
+    w_previous: start.n if new(count, start) else previous(count).at
+    w_others: start.n if new(count, start) else rank([c for c in count])
+    w_not: w_not + 1 if not (start is not None) else start.n
+    # what is as it should be: totals, what stays, what names what comes
+    total: total + (fill.qty ?? 0)
+    last: last + (qty ?? 0) if rate > 0 else last
+    top: max(top, fill.qty ?? 0)
+    fills: fills + (1 if fill is not None else 0)
+    name: start.name ?? name
+    kept: start.n if new(count, start) else kept
+    kept_before: start.n if new(count, start) else previous(count).kept_before
+    canceled: cancel is not None or canceled
+    ticks: start.n if new(count, start) else ticks + 1 if tick is not None else ticks
+    updates: updates + 1
+    double: start.n if new(count, start) else total * 2
+    whole: start.n if new(count, start) else len(dir(count))
+
+# only a start or a fill updates it, and each is named
+an only on new(only, start) or matching(only, fill):
+    id count_id: start.count_id
+    n: start.n if new(only, start) else n + 1 if fill is not None else n

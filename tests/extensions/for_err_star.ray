@@ -1,0 +1,3 @@
+# error: write `m for v in list: v`
+n : []
+m : *n

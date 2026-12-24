@@ -1,0 +1,367 @@
+# ext/loop.ray — `x for v in list if c: value` (EXTENSIONS.md, "Several
+# from one"): one event of x, or one row of relation x, for each element of
+# a list.
+#
+#   keep order_request.id
+#   an order_line for line in order_request.lines:
+#       id place: (order_request.id, line.sku)
+#       qty: line.qty
+#
+# An AST pass on the main module, shared by the compiler and the type
+# checker (component.ray's expand_components runs it, once the functions
+# made of `from` are expanded): each such definition becomes two. The first,
+# x~for, has the elements, as structs of what x reads of them:
+#
+#   order_line~for: [struct(place = (order_request.id, line.sku),
+#                           %line = line)
+#                    for line in order_request.lines]
+#   an order_line from(order_line~for):
+#       id place: order_line~for.place
+#       qty: order_line~for.%line.qty
+#
+# x's id fields are worked out with the element, so that its member is
+# found as that of any event is. A field "%line" is a variable of the loop;
+# "%order_request.qty", field qty of what the list is in, and
+# "%order_request" all of it (as it was when the list was made: it may be
+# gone when the element's turn comes).
+#
+# The first has these entries:
+#   of     x
+#   src    the relation (or input) that has the list, or "": the list is
+#          made of each of its members that comes
+#   rows   are the elements rows of x~for, a relation, there for as long as
+#          they are in the list? Else they are events, one after another,
+#          each in an update of its own (reactive.ray, _r_spread, _r_loop)
+#   adds   (rows) may two elements of a list have the same key: does a
+#          field of x add up?
+#   ids    (rows) x's id fields, for messages
+# None of it shows outside: the change feed, dir() and the names in
+# messages leave out x~for, or call it x (loop_of).
+
+load("keep.ray", "keeps")
+load("once.ray", "once_fields")
+load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "target_names")
+
+LOOP = "~for"
+
+def loop_of(name):
+    """The definition that name is made for, if it is a x~for: x; else
+    name."""
+    return name[:-len(LOOP)] if name.endswith(LOOP) else name
+
+def _is(a, want):
+    """Is a, any value (a field of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _kind_is(x, want):
+    return type(x) == "dict" and _is(x.get("kind"), want)
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _str(x):
+    """x, a name the parser gave (an entry of a node): a str."""
+    if type(x) == "string":
+        return x
+    fail("loop: not a name: " + repr(x))
+
+def _name_of(x):
+    """The name that x, any value, is if it is a name node, else ""."""
+    return _str(x["id"]) if _kind_is(x, "name") else ""
+
+def _get(x, key):
+    """Entry key of x, any value, if it is a node that has it, else None."""
+    return x.get(key) if type(x) == "dict" else None
+
+def _list(x):
+    """x, any value, if it is a list (or tuple), as a list, else []."""
+    return [v for v in x] if type(x) == "list" or type(x) == "tuple" else []
+
+def _sub(x):
+    """x, an entry of a node that holds a node."""
+    if type(x) != "dict":
+        fail("loop: not a node: " + repr(x))
+    return x
+
+def _copy(x):
+    t = type(x)
+    if t == "dict":
+        return {k: _copy(v) for k, v in x.items()}
+    if t == "list":
+        return [_copy(v) for v in x]
+    if t == "tuple":
+        return tuple([_copy(v) for v in x])
+    return x
+
+def _name(n, posn):
+    return {"kind": "name", "id": n, "pos": posn}
+
+def _dot(x, f, posn):
+    return {"kind": "dot", "x": x, "name": f, "pos": posn}
+
+def expand_loops(stmts, is_builtin, errors, repl = False):
+    """stmts (a module's) with each `x for ...` as the two definitions that
+    it is. is_builtin: name -> does the language give it? Appends to errors
+    (pos, message)s."""
+    if not [s for s in stmts if s["kind"] == "reactive" and type(s.get("loop")) != "NoneType"]:
+        return stmts
+    bound = {}
+    collect_bindings([s for s in stmts if s["kind"] != "reactive"], bound)
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                bound[_str(local)] = True
+    dotted = {}
+    called = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]
+            dotted_names(parts, dotted)
+            called_names(parts, called)
+    cx = {
+        "defs": {_str(_get(s, "name")): s for s in stmts if s["kind"] == "reactive"},
+        "kept": keeps(stmts), "once": once_fields(stmts), "bound": bound, "dotted": dotted, "called": called, "builtin": is_builtin, "errors": errors, "repl": repl,
+    }
+    out = []
+    for s in stmts:
+        if s["kind"] == "reactive" and type(s.get("loop")) != "NoneType":
+            out += _expand(cx, s)
+        else:
+            out.append(s)
+    return out
+
+def _is_relation(cx, n):
+    """Is n a relation: one that the program defines, or an input that
+    nothing defines?"""
+    if n in cx["defs"]:
+        return _flag(cx["defs"][n], "relation")
+    if n in cx["kept"] or n.endswith("_error") and n[:-6] in cx["defs"]:
+        return True
+    return n in cx["dotted"] and n not in cx["called"] and n not in cx["bound"] and n != "transaction" and not cx["builtin"](n)
+
+def _stays(cx, n):
+    """Do relation n's members stay?"""
+    return n in cx["defs"] or n in cx["kept"] or n.endswith("_error") and n[:-6] in cx["defs"]
+
+def _uses(cx, x):
+    """The name nodes that AST x reads (not binds), and marks on them (to be
+    taken off: _unmark): "%free", and "%key", x of `x[key]` where x is a
+    relation."""
+    out = []
+    free_names(x, {}, out)
+    for u in out:
+        u["%free"] = True
+    _mark_keys(cx, x)
+    return out
+
+def _mark_keys(cx, x):
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _mark_keys(cx, v)
+    elif t == "dict":
+        if _kind_is(x, "index") and _flag(x["x"], "%free") and _is_relation(cx, plain_name(_name_of(x["x"]))):
+            x["x"]["%key"] = True
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _mark_keys(cx, v)
+
+def _unmark(uses):
+    for u in uses:
+        u.pop("%free", None)
+        u.pop("%key", None)
+
+def _expand(cx, s):
+    """The two definitions that s is."""
+    if s["kind"] != "reactive":
+        fail("loop: not a reactive definition: " + s["kind"])
+    errors = cx["errors"]
+    name = _str(s["name"])
+    hid = name + LOOP
+    relation = _flag(s, "relation")
+    comp = _sub(s["loop"])
+    posn = comp["pos"]
+    value = _sub(s["value"])
+    out = dict(s)
+    out.pop("loop")
+    loop_vars = {}
+    for c in _list(comp["clauses"]):
+        if _kind_is(c, "for"):
+            names = []
+            target_names(_sub(_get(c, "target")), names)
+            loop_vars.update({_str(n): True for n in names})
+    # what the list reads
+    uses = _uses(cx, comp)
+    reads = {}   # name -> is it (also) read as a value, not only listed or looked up in?
+    past = []
+    for u in uses:
+        n = _str(u["id"])
+        if n in ("None", "True", "False"):
+            continue
+        if previous_of(n) != "":
+            past.append(u)
+            continue
+        if n == name:
+            errors.append((u["pos"], "the list that " + name + " is made from reads " + name + " itself (previous(" + name + ") is what it was before the update)"))
+            return [out]
+        reads[n] = reads.get(n, False) or not (_flag(u, "iter") or _flag(u, "%key"))
+    _unmark(uses)
+    whole = [_name_of(_get(c, "iter")) for c in _list(comp["clauses"]) if _kind_is(c, "for")][0]
+    if relation and whole != "" and whole not in loop_vars and _is_relation(cx, whole):
+        errors.append((posn, "`for ... in " + whole + "` goes over all its members at each change: for a row of " + name + " for each, write `a " + name + " from(" + whole + "):`"))
+        return [out]
+    srcs = [n for n, one in reads.items() if one and _is_relation(cx, n)]
+    rows = relation and len([n for n in srcs if _stays(cx, n)]) > 0
+    if rows and len(srcs) > 1:
+        errors.append((posn, "the list that " + name + " is made from is that of one member, and it reads several relations: " + " and ".join(srcs) +
+                             " (a member of another is read by its key: " + srcs[1] + "[key])"))
+        return [out]
+    src = srcs[0] if len(srcs) == 1 else ""
+    if rows and past:
+        errors.append((past[0]["pos"], "the rows of " + name + " are worked out again when " + src + " is corrected, from what is there then: their list can't read previous(...)"))
+        return [out]
+    # the id fields, worked out with the element
+    fields = [_str(a["name"]) for a in _list(value.get("args")) if _flag(value, "block") and type(_get(a, "name")) != "NoneType"]
+    made = []
+    keyed = []
+    args = []
+    for a in _list(value.get("args")):
+        f = _name_or_empty(_get(a, "name"))
+        if not relation or not _flag(value, "block") or not (f == "id" or _flag(a, "idfield")):
+            args.append(a)
+            continue
+        e = _sub(_get(a, "value"))
+        us = []
+        free_names(e, {}, us)
+        for u in us:
+            n = _str(u["id"])
+            if n in loop_vars:
+                continue
+            if n == name or n in fields and n not in cx["defs"] and n not in cx["bound"] and not cx["builtin"](n) and not _is_relation(cx, n):
+                errors.append((u["pos"], "id field " + f + " of " + name + " says whose the element is, and so can't read " +
+                                         (name + " itself" if n == name else "another field, " + n)))
+                return [out]
+            if previous_of(n) != "" and rows:
+                errors.append((u["pos"], "id field " + f + " of " + name + " is worked out again when " + src + " is corrected: it can't read previous(...)"))
+                return [out]
+        if src != "" and not _stays(cx, src) and src not in cx["once"] and not cx["repl"]:
+            # (in a REPL session, `keep` is said once something reads the input)
+            own = {}
+            read_fields(e, src, own)
+            if "id" in own:
+                errors.append((e["pos"], "what is " + src + " " + "with the same id again? Say `keep " + src + ".id`: a correction, whose " + name + "s take the place of those before; or `once " + src +
+                                         ".id`: a repeat, ignored (" + f + ", which says whose each element is, has " + src + ".id)"))
+                return [out]
+        o = name + "_id" if f == "id" else f
+        made.append(_arg(o, _sub(_copy(e)), a["pos"]))
+        keyed.append(f)
+        args.append(dict(a, value = _dot(_name(hid, e["pos"]), o, e["pos"])))
+    if rows and not keyed:
+        errors.append((s["pos"], "the rows of " + name + " need an id field, which says whose each element is: `id place: (" + src + ".id, ...)`"))
+        return [out]
+    # what else x reads of the element
+    out["value"] = dict(value, args = args) if _flag(value, "block") else value
+    taken = _taken(cx, name, hid, out["value"], loop_vars, reads)
+    made += [_arg(k, _sub(v), posn) for k, v in taken.items()]
+    adds = len([a for a in args if _adds(a, name)]) > 0
+    first = {
+        "kind": "reactive", "name": hid, "pos": posn, "colon": posn, "of": name, "src": src, "rows": rows, "adds": adds, "ids": keyed,
+        "value": dict(comp, body = {"kind": "call", "fn": _name("struct", posn), "args": made, "pos": posn, "lparen": posn}),
+    }
+    if rows:
+        first["relation"] = True
+    if relation:
+        out["on_expr"] = _from(name, hid, posn) if keyed else {
+            "kind": "binop", "op": "and", "pos": posn,
+            "x": {"kind": "binop", "op": "is", "x": _name(name, posn), "y": _name("None", posn), "pos": posn},
+            "y": {"kind": "binop", "op": "is not", "x": _name(hid, posn), "y": _name("None", posn), "pos": posn},
+        }
+    else:
+        out["on"] = [{"id": hid, "pos": posn}]
+    return [first, out]
+
+def _name_or_empty(x):
+    return x if type(x) == "string" else ""
+
+def _arg(f, value, posn):
+    return {"name": f, "star": "", "value": value, "pos": posn}
+
+def _from(x, y, posn):
+    """from(x, y), of two names."""
+    args = [{"name": None, "star": "", "value": _name(n, posn), "pos": posn} for n in (x, y)]
+    return {"kind": "call", "fn": _name("from", posn), "args": args, "pos": posn, "lparen": posn}
+
+def _adds(a, name):
+    """Does field a of name's block read its own earlier value?"""
+    f = _name_or_empty(_get(a, "name"))
+    if f == "":
+        return False
+    own = {}
+    read_fields(_get(a, "value"), name, own)
+    if f in own:
+        return True
+    us = []
+    free_names(_get(a, "value"), {}, us)
+    return len([u for u in us if _is(u["id"], f)]) > 0
+
+def _taken(cx, name, hid, value, loop_vars, reads):
+    """Rewrite what value, x's (name's), reads of the element, or of what
+    the list reads, as fields of x~for (hid); returns those: {field: its
+    value where the list is made}."""
+    uses = _uses(cx, value)
+    env = {}      # name -> is it read other than by its fields?
+    for u in uses:
+        n = _str(u["id"])
+        if n in loop_vars:
+            env[n] = True
+        elif n in reads and n != name and (n in cx["defs"] or _is_relation(cx, n)) and not _flag(u, "iter") and not _flag(u, "%key"):
+            env.setdefault(n, False)
+            u["%take"] = True
+    out = {}
+    guarded = {}
+    for n in env:
+        if n not in loop_vars:
+            fs = {}
+            read_fields(value, n, fs)
+            guarded[n] = fs
+    _take(value, hid, loop_vars, guarded, out)
+    _unmark(uses)
+    for u in uses:
+        u.pop("%take", None)
+    return out
+
+def _take(x, hid, loop_vars, guarded, out):
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _take(v, hid, loop_vars, guarded, out)
+        return
+    if t != "dict":
+        return
+    posn = x.get("pos")
+    if _kind_is(x, "dot") and _flag(x["x"], "%take"):
+        n = _name_of(x["x"])
+        f = _str(x["name"])
+        k = "%" + n + "." + f
+        v = _dot(_name(n, x["x"]["pos"]), f, posn)
+        if _flag(guarded[n], f):
+            # (x says what stands for it: `order.note ?? ""`)
+            v = {"kind": "binop", "op": "??", "x": v, "y": _name("None", posn), "pos": posn, "lacks": True}
+        out.setdefault(k, v)
+        x["x"] = _name(hid, x["x"]["pos"])
+        x["name"] = k
+        return
+    if _flag(x, "%take") or _flag(x, "%free") and _name_of(x) in loop_vars:
+        n = _name_of(x)
+        out["%" + n] = _name(n, posn)
+        x.clear()
+        x.update(_dot(_name(hid, posn), "%" + n, posn))
+        return
+    for k, v in x.items():
+        if not _is(k, "pos"):
+            _take(v, hid, loop_vars, guarded, out)

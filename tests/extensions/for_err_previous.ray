@@ -1,0 +1,5 @@
+# error: their list can't read previous
+least : 1
+keep order.id
+a line for l in order.lines if l.qty > previous(least):
+    id key: l.key

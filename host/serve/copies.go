@@ -871,12 +871,15 @@ func (c *copies) note(e entry) {
 // heard takes in what the program said (its change feed, for the checks); end:
 // that was all of it.
 func (c *copies) heard(text string, end bool) {
+	if !c.new {
+		return // (no line made it say that: it started, say, which other copies did at other lines)
+	}
 	for l := range strings.SplitSeq(text, "\n") {
 		if strings.HasPrefix(l, "%") && !strings.HasPrefix(l, "%%") && !strings.HasPrefix(l, "%serve ") {
 			io.WriteString(c.sum, l+"\n")
 		}
 	}
-	if !end || !c.new {
+	if !end {
 		return
 	}
 	c.new = false

@@ -1,0 +1,44 @@
+%transaction = None
+%transaction_error = []
+%text_error = []
+%text = []
+%line_error = []
+%line = None
+%seen_error = []
+%seen = None
+%size_error = []
+%size = None
+%logged_error = []
+%logged = None
+%f_error = []
+%f = None
+%errs_error = []
+%errs = None
+%text = ["a b", "c"]
+%line = "a b"
+%seen = "a"
+%size = 1
+%logged = ["a"]
+%f = 1
+%seen = "b"
+%size = 2
+%logged = ["a", "b"]
+%f = 2
+%line = "c"
+%seen = "c"
+%size = 3
+%logged = ["a", "b", "c"]
+%f = 3
+%transaction = struct(errors = [], event = ["a b", "c"], event_name = "text")
+%errs = ("text", [])
+%size_error + struct(field = "", id = 1, size_id = None, trigger = "seen", value = None)
+%transaction = struct(errors = [struct(field = "", trigger = "seen", value = None, variable = "size", variable_id = None)], event = ["a", "b zz", "c"], event_name = "text")
+%errs = ("text", ["size"])
+%text = ["b"]
+%line = "b"
+%seen = "b"
+%size = 2
+%logged = ["a", "b", "c", "b"]
+%f = 4
+%transaction = struct(errors = [], event = ["b"], event_name = "text")
+%errs = ("text", [])

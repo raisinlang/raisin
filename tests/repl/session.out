@@ -248,3 +248,11 @@ line_error = struct(field = "name", id = 1, line_id = 2, trigger = "order", valu
 # line.name was None: there is no customer["b"], at <input 9>:3:8
 a
 Ann
+session cleared
+line = struct(id = 1, place = (1, "a"), qty = 1)
+line = struct(id = 2, place = (1, "b"), qty = 2)
+line = struct(id = 2, place = (1, "b"), qty = 5)
+[struct(id = 2, place = (1, "b"), qty = 5)]
+total = 5
+total = 11
+11

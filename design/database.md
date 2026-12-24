@@ -1,6 +1,6 @@
 # Raisin as a query language and database
 
-**Status:** the rules for `on`, lookup by key and automatic indexes are built. Everything under
+**Status:** the rules for `on`, lookup by key, automatic indexes and `for` (several rows from one) are built. Everything under
 “What is missing” is a proposal.
 
 A Raisin program can keep its own data on one host, without a relational
@@ -32,8 +32,8 @@ left out here.
 | `PRIMARY KEY`, `UNIQUE`, composite too | `id`, `id place: (row, seat)` | Works, and is indexed |
 | `NOT NULL`, `CHECK` | the default, and `fail(…)` | Works |
 | `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
-| `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable |
-| Insert an order and its lines together | a split: `item from(order): *[…]` | Partly: each line is an update of its own, so one can fail after others were applied |
+| `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable. Rows made with `for` go with their row by themselves |
+| Insert an order and its lines together | `an order_line for line in order.lines:` | Works, in one update |
 | A query typed while the program runs | none | Missing |
 | `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
 
@@ -158,6 +158,25 @@ an order_page from(order) or (order_page is not None and
 Renaming a customer changes the page of each of their orders. The reference is
 “Lookup by key” in [EXTENSIONS.md](../EXTENSIONS.md).
 
+### Several rows from one: `for`
+
+An order’s lines arrive as a list in one event. `for` makes a row of each:
+
+```python
+keep order_request.id
+
+an order_line for line in order_request.lines:
+    id place: (order_request.id, line.sku)
+    qty: line.qty
+```
+
+A line is there for as long as the order’s list has it, so correcting or deleting
+the order corrects or deletes its lines, all in one update. What the lines add up
+to elsewhere follows, as for any row. Where the list is in an event, the same
+form makes an event of each element instead, and all that the input line does
+stands or falls together. The reference is “Several from one” in
+[EXTENSIONS.md](../EXTENSIONS.md).
+
 ### Automatic indexes
 
 The compiler recognizes an equality, in a comprehension such as
@@ -209,17 +228,6 @@ taking off would drift, and the result depends on the order of the terms, so the
 block runs again over all of the member’s rows. Counting in the smallest unit
 (cents) avoids it. A decimal type, or a sum that is kept exactly and rounded
 once, would fix it for good.
-
-### Several rows from one
-
-An order’s lines arrive as a list in one event. A split makes each a row, in an
-update of its own, so the order and its lines aren’t stored atomically, and a
-line that is dropped from a corrected order stays. An input line can give a
-relation at most one member.
-
-What is needed is a relation with a member for each element of a row’s list, for
-as long as the element is there. That would also cover cascading deletes. There
-is no syntax proposed for it.
 
 ### Queries that aren’t in the program
 
@@ -288,18 +296,17 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Several rows from one.** An order and its lines are stored together.
-2. **`query`, and a prompt on the running server.**
-3. **Checkpoints, backup, and rules for changed relations.**
-4. **Rows on disk**, if needed.
+1. **`query`, and a prompt on the running server.**
+2. **Checkpoints, backup, and rules for changed relations.**
+3. **Rows on disk**, if needed.
 
-After step 3, a program whose data fits in memory has no reason to use a
+After step 2, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 4.
+read the data through SQL, and data larger than memory until step 3.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 4 exists, and it
+- **Must data larger than memory work?** It decides whether step 3 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is

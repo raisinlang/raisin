@@ -1,0 +1,3 @@
+tests/extensions/stalled_warning.ray:9:42: warning: field n keeps its value when tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if tick is not None else count.n`); to keep the value, write count.n
+    9 |     n: start.n if new(count, start) else n + 1
+      |                                          ^

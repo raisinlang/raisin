@@ -876,6 +876,19 @@ tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
 tests/extensions/dir_reactive.ray: ok
 tests/extensions/dir_scope.ray: ok
+tests/extensions/for_atomic.ray: ok
+tests/extensions/for_err_constant.ray: ok
+tests/extensions/for_err_id_field.ray: 2 type errors
+tests/extensions/for_err_key.ray: 1 type error
+tests/extensions/for_err_no_id.ray: 2 type errors
+tests/extensions/for_err_on.ray: tests/extensions/for_err_on.ray:3:14: a definition has an `on` or a `for`, not both: with `for`, what the list reads says when it is computed
+tests/extensions/for_err_previous.ray: 2 type errors
+tests/extensions/for_err_self.ray: 2 type errors
+tests/extensions/for_err_star.ray: tests/extensions/for_err_star.ray:3:6: a value can't begin with `*`: for one event of m for each element of a list, write `m for v in list: v`
+tests/extensions/for_err_whole.ray: 1 type error
+tests/extensions/for_events.ray: ok
+tests/extensions/for_previous.ray: ok
+tests/extensions/for_rows.ray: ok
 tests/extensions/index.ray: ok
 tests/extensions/index_on.ray: ok
 tests/extensions/keep.ray: ok
@@ -1049,7 +1062,6 @@ tests/extensions/reactive_guard_err_inner.ray: tests/extensions/reactive_guard_e
 tests/extensions/reactive_guard_err_lone.ray: tests/extensions/reactive_guard_err_lone.ray:3:11: conditional expression without else clause (a reactive definition's condition goes in its `on`: `value on cond: value`, or `value from(t) and cond: value`; or write the else)
 tests/extensions/reactive_guard_err_order.ray: tests/extensions/reactive_guard_err_order.ray:3:18: a condition is joined to the rest with `and`: `big from(t) and cond:`
 tests/extensions/reactive_guard_err_redefine.ray: ok
-tests/extensions/reactive_guard_err_split.ray: tests/extensions/reactive_guard_err_split.ray:3:9: a split (item : *list) has no condition: filter the list instead
 tests/extensions/reactive_input_ctor.ray: ok
 tests/extensions/reactive_input_twice.ray: ok
 tests/extensions/reactive_is_none.ray: ok
@@ -1105,8 +1117,6 @@ tests/extensions/reactive_relation_ref.ray: ok
 tests/extensions/reactive_relation_unique.ray: ok
 tests/extensions/reactive_self.ray: ok
 tests/extensions/reactive_snapshot_shared.ray: 7 type errors
-tests/extensions/reactive_split.ray: ok
-tests/extensions/reactive_split_err_constant.ray: ok
 tests/extensions/reactive_startup_fail.ray: 5 type errors
 tests/extensions/reactive_statement_fails.ray: ok
 tests/extensions/reactive_statement_startup.ray: 2 type errors
@@ -1136,6 +1146,7 @@ tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
+tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
 tests/extensions/unrepr.ray: 7 type errors
 tests/extensions/unrepr_err.ray: 1 type error
@@ -1209,6 +1220,7 @@ tests/lexer_test.ray: ok
 tests/parser_test.ray: ok
 tests/partition/cases.ray: ok
 tests/partition/edge.ray: ok
+tests/partition/for.ray: ok
 tests/partition/keep.ray: ok
 tests/partition/once.ray: ok
 tests/partition/shop.ray: ok
@@ -1279,6 +1291,8 @@ tests/types/err_family_none_entry.ray: 1 type error
 tests/types/err_family_or.ray: 2 type errors
 tests/types/err_family_params.ray: 1 type error
 tests/types/err_fn_int_float.ray: 3 type errors
+tests/types/err_for.ray: 4 type errors
+tests/types/err_forgotten_loaded.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
 tests/types/err_grpc.ray: 9 type errors
@@ -1308,6 +1322,7 @@ tests/types/err_reactive_guard.ray: 2 type errors
 tests/types/err_reactive_on.ray: 5 type errors
 tests/types/err_reactive_self_any.ray: 2 type errors
 tests/types/err_reads.ray: 18 type errors
+tests/types/err_some_fields.ray: 9 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
 tests/types/err_struct.ray: 12 type errors
@@ -1318,6 +1333,7 @@ tests/types/err_type_hints.ray: 3 type errors
 tests/types/err_unfired_read.ray: 4 type errors
 tests/types/fallible.ray: ok
 tests/types/fn_int_float.ray: ok
+tests/types/for.ray: ok
 tests/types/forms.ray: ok
 tests/types/forms_template.ray: ok
 tests/types/generic.ray: ok
@@ -1341,6 +1357,7 @@ tests/types/modules/nodes.ray: ok
 tests/types/modules/notes.ray: ok
 tests/types/modules/shapes.ray: ok
 tests/types/modules/signals.ray: ok
+tests/types/modules/steps.ray: ok
 tests/types/modules/terms.ray: ok
 tests/types/mutation.ray: ok
 tests/types/narrow_none_param.ray: ok
@@ -1376,6 +1393,8 @@ tests/types/recursion.ray: ok
 tests/types/redefine.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
+tests/types/some_fields.ray: ok
+tests/types/stalled_field.ray: ok
 tests/types/star_none.ray: ok
 tests/types/stored.ray: ok
 tests/types/walk_any.ray: ok

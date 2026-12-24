@@ -1,0 +1,26 @@
+# `a x for v in list:` (EXTENSIONS.md, "Several from one") where the list is
+# in something that stays: each element is a row of x, there for as long as
+# it is in the list.
+# option:changes
+keep order_request.id
+an order_line for line in order_request.lines if line.qty != 0:
+    id place: (order_request.id, line.sku)
+    qty: line.qty
+    note: order_request.note ?? "-"
+a product_total for line in order_request.lines:
+    id sku: line.sku
+    qty: product_total.qty + line.qty
+    last: order_request.id
+big : [l.place for l in order_line if l.qty > 5]
+
+# of a relation that the program defines; the list reads something else too
+least : 0
+a basket:
+    id basket_in_id: basket_in.id
+    fruit: basket_in.fruit
+    owner: basket_in.owner
+a fruit for i, f in enumerate(basket.fruit) if len(f ?? "") > least:
+    id id: "%d/%d" % (basket.id, i)
+    name: f
+    length: len(name ?? "")
+    least: least

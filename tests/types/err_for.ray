@@ -1,0 +1,10 @@
+# what a `for` gives has a type like any other value
+keep order.id
+a line for l in order.lines:
+    id place: (order.id, l.sku)
+    qty: l.qty * 2
+    double: qty + "x"
+packet : [1, 2]
+total for n in packet: total + n.size
+shout for n in packet: n.upper()
+late : [l.nothing for l in line]

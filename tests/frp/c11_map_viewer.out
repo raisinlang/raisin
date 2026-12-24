@@ -10,8 +10,6 @@
 %alarm = 1
 %started_error = []
 %started = None
-%tile_error = []
-%tile = None
 %Tiles_call = []
 %Tiles_call_error = []
 %shown1_error = []
@@ -24,16 +22,12 @@
 %scene = [(0, "..."), (4, "..."), (1, "..."), (5, "...")]
 %time = 1
 %started = True
-%tile = 0
 %Tiles_call + struct(id = 1, tile = 0)
 %shown1 = ("fetch", 0)
-%tile = 4
 %Tiles_call + struct(id = 2, tile = 4)
 %shown1 = ("fetch", 4)
-%tile = 1
 %Tiles_call + struct(id = 3, tile = 1)
 %shown1 = ("fetch", 1)
-%tile = 5
 %Tiles_call + struct(id = 4, tile = 5)
 %shown1 = ("fetch", 5)
 %Tiles_reply + struct(id = 1, image = "t0", tile = 0)
@@ -46,10 +40,8 @@
 %needed = [0, 4, 1, 5, 2, 6]
 %fetch = struct(have = [0, 1, 2, 4, 5, 6], id = 2, new = [2, 6], step = struct(have = [0, 1, 2, 4, 5, 6], new = [2, 6]))
 %scene = [(0, "t0"), (4, "..."), (1, "t1"), (5, "..."), (2, "..."), (6, "...")]
-%tile = 2
 %Tiles_call + struct(id = 5, tile = 2)
 %shown1 = ("fetch", 2)
-%tile = 6
 %Tiles_call + struct(id = 6, tile = 6)
 %shown1 = ("fetch", 6)
 %Tiles_reply + struct(id = 3, image = "t2", tile = 2)

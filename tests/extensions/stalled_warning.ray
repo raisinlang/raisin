@@ -1,0 +1,10 @@
+# A field that keeps its value on an event where it looks as if it stepped
+# is a warning, on standard error, and the program runs (typecheck/stalls.ray;
+# more of them in tests/types/stalled_field.ray): n stays 5, and m, which
+# names the tick, counts them.
+# option:changes
+tick : struct(t = 0)
+a count on new(start) or (count is not None and tick is not None):
+    id id: start.count_id
+    n: start.n if new(count, start) else n + 1
+    m: start.n if new(count, start) else m + 1 if tick is not None else m

@@ -249,6 +249,10 @@ def _var(s, lines, blocks, feeds):
         # (a relation's `on`)
         _names(s["on_expr"], names, {n: True for n in names})
         _dotted(s["on_expr"], dotted, {n: True for n in dotted})
+    if not _none(s.get("loop")):
+        # (`x for v in list:`)
+        _names(s["loop"], names, {n: True for n in names})
+        _dotted(s["loop"], dotted, {n: True for n in dotted})
     given = []
     from_args([v, s.get("on_expr")], given)
     dotted.extend([n for i, n in enumerate(given) if n not in dotted and n not in given[:i]])

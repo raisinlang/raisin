@@ -1,0 +1,36 @@
+# `x for v in list if c: value` (EXTENSIONS.md, "Several from one") where
+# the list is in an event: each element is an event of x, in an update of
+# its own, right after the one that made the list, and an element of an
+# element's list right after that (lines, then each line's words). If one
+# fails, all that the input line did is undone. transaction speaks once of
+# each line.
+# option:changes
+text : []
+line for l in text: l
+word for w in line.split(" ") if line != "skip": w
+count on from(word): count + 1
+
+nums : []
+SHARE = {5: 20, 4: 25, 50: 2}   # no share of 0
+q for i, d in enumerate(nums): 100 * i + SHARE[d]
+said : (transaction.event_name, len(transaction.errors)) if transaction is not None else None
+
+# what the block reads of the event is as it was then (it is gone by now),
+# and a None in it is a field's own business
+note from(msg): msg.note ?? "-"
+last for p in [p if p != "" else None for p in msg.parts]:
+    part: p ?? "none"
+    of: msg.note ?? "no note"
+
+a stock for item in delivery.items:
+    id sku: item.sku
+    on_hand: stock.on_hand + item.qty
+a price for p in price_update.prices:
+    id symbol: p.symbol
+    amount: p.amount
+# no key: a new member for each, whatever else changes
+rate : 1
+an alert for m in batch.messages if m != "":
+    text: "%s of %s at %d" % (m, batch.who, rate)
+a msg_seen:
+    id msg_id: msg.id

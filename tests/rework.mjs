@@ -84,6 +84,39 @@ a held from(line):
     order: (r) => ({ num: r(14), cust: r(5), qty: r(6) }),
     pay: (r) => ({ ref: r(14), cust: r(5), amt: r(5) }),
   }, false],
+  // the elements of lists that are corrected, moved and deleted: of an input,
+  // and of a relation that takes its members away (a line added by a
+  // correction comes last, so nothing here depends on the order)
+  lists: [`keep order.id
+keep product.id
+a line for i, l in enumerate(order.lines) if l.qty > 0:
+    id place: (order.id, l.sku)
+    cust: order.cust
+    qty: l.qty
+    at: i
+    price: product[l.sku].price ?? 0
+a total for l in order.lines:
+    id sku: l.sku
+    qty: total.qty + l.qty
+    n: total.n + 1
+a cust from(line):
+    id cust: line.cust
+    qty: cust.qty + line.qty * line.price
+a held:
+    id order_id: order.id
+    lines: order.lines
+    cust: order.cust
+    del: order.cust == 0
+a pair for l in held.lines for m in held.lines if l.sku < m.sku:
+    id skus: (l.sku, m.sku)
+    n: pair.n + 1
+    qty: pair.qty + l.qty * m.qty * held.cust
+a size for l in held.lines if l.qty != 3:
+    id size: l.qty % 3
+    n: size.n + 1
+`, {
+    order: (r) => ({ id: r(8), cust: r(4), lines: `[${[0, 1, 2, 3, 4].filter(() => r(2)).map((sku) => `struct(sku=${sku}, qty=${r(5)})`).join(", ")}]` }),
+  }, true, [0, 1, 2].map((i) => ["product", { id: i, price: i + 1 }])],
   // members looked up by key: by a row, and by what an earlier row left
   priced: [`keep product.id
 keep order.id

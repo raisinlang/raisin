@@ -30,10 +30,12 @@
 
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/ext/component.ray", "expand_components")
+load("../compiler/ext/loop.ray", "loop_of")
 load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_event", "feeds_relations", "from_args", "is_from", "is_lookup", "mark_lookups", "on_info", "program_info", "shares", "sure_events")
 load("../compiler/ext/case.ray", "case_uses", "check_cases")
 load("../compiler/descriptors.ray", "GRPC_OUT", "grpc_role", "proto_cases")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/reads.ray", "mark_reads")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
@@ -47,6 +49,7 @@ load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compare
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.ray", "check_stmts")
+load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "server_fields")
 load(
@@ -205,8 +208,9 @@ def new_module(path, contagious):
     """A module's record: path; state, "busy" while its code is checked,
     then "done"; scope, its names once declared; contagious; skipped, if
     main.ray's --reactive_only skipped it; unbound (nones.ray); noreturn,
-    its defs that never return; mutation, mutation.ray's summary of it."""
-    return {"path": path, "state": "busy", "scope": None, "contagious": contagious, "skipped": False, "unbound": {}, "noreturn": {}, "mutation": None}
+    its defs that never return; mutation, mutation.ray's summary of it;
+    stmts, its syntax tree."""
+    return {"path": path, "state": "busy", "scope": None, "contagious": contagious, "skipped": False, "unbound": {}, "noreturn": {}, "mutation": None, "stmts": []}
 
 def new_scope(parent, level, mod):
     return env("env", parent, level, mod)
@@ -274,7 +278,7 @@ def check_module(st, path, from_ctx = None):
         # x.f(y), f a function of the module: f(x, y), as the compiler has it
         method_calls(written)
     # components (compiler/ext/component.ray): instances expanded
-    expanded, errors = expand_components(written, _form_fields(st) if type(from_ctx) == "NoneType" else {})
+    expanded, errors = expand_components(written, _form_fields(st) if type(from_ctx) == "NoneType" else {}, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType", st["repl"])
     for at, msg in errors:
         report(st, {"file": path, "pos": at, "role": ""}, msg)
     stmts = _statements(expanded)
@@ -294,6 +298,7 @@ def check_module(st, path, from_ctx = None):
     if type(from_ctx) == "NoneType":
         st["reactive_program"] = reactive  # (_merge_structs)
     mod = new_module(path, st["contagious"])
+    mod["stmts"] = stmts
     st["modules"][path] = mod
     if st["contagious"]:
         # (nones.ray: a def reading a global that may be unassigned fails)
@@ -374,10 +379,45 @@ def check_module(st, path, from_ctx = None):
             summaries[lpath] = m["mutation"]
     mut, errs = analyze_module(path, stmts, loaded, scope, st["receivers"], summaries)
     mod["mutation"] = mut
+    if type(from_ctx) == "NoneType" and reactive and st["contagious"]:
+        _warn_stalled(st, fc, mod)
     for file, at, msg, notes in errs:
         report(st, {"file": file, "pos": at, "role": ""}, msg, [note_at(n, n["msg"]) for n in notes])
     mod["state"] = "done"
     return mod
+
+def _warn_stalled(st, fc, main):
+    """Warn about the fields of main's relations that keep their value when
+    they look as if they stepped (stalls.ray)."""
+    # what functions read of a member, loaded ones too, as the compiler
+    # sees it: every module by its place in mods, which its loads name
+    mods = [main]
+    at = {main["path"]: 0}
+    for i in range(1 << 30):
+        if i >= len(mods):
+            break
+        for s in mods[i]["stmts"]:
+            if s["kind"] == "load":
+                path = path_join(mods[i]["path"], s["module"])
+                m = st["modules"].get(path)
+                if type(m) == "NoneType":
+                    continue
+                if path not in at:
+                    at[path] = len(mods)
+                    mods.append(m)
+                s["mod"] = at[path]
+    mark_reads(mods, main["stmts"])
+    for s in main["stmts"]:
+        if s["kind"] != "reactive" or not s.get("relation", False) or type(s.get("on_expr")) == "NoneType" or not _block(s["value"]):
+            continue
+        name = s["name"]
+        for pos, f, events in stalled(st["matching"], s, on_info(st["matching"], s, []), st["forgotten"]):
+            if [n for n in events if loop_of(n) != n]:
+                continue  # (`x for v in list:` has no `on`: nothing to name)
+            what = " or ".join(events)
+            own = name + "." + f
+            warn(st, _ctx(fc, pos), "field " + f + " keeps its value when " + what + " updates " + name + ": this isn't computed then, as it reads nothing that comes. " +
+                                    "To compute it, name what comes (`... if " + events[0] + " is not None else " + own + "`); to keep the value, write " + own)
 
 # ---------------------------------------------------------------- declaring
 
@@ -550,7 +590,10 @@ def _set_implicit(info, imp):
     info["implicit"] = imp
 
 def _errors_of(bound, order, name, pos):
-    """name's implicit relation of errors (EXTENSIONS.md): name_error."""
+    """name's implicit relation of errors (EXTENSIONS.md): name_error.
+    (What fails in x~for is x's: compiler/ext/loop.ray.)"""
+    if loop_of(name) != name:
+        return
     errors = implicit("errors", pos)
     errors["errors_of"] = name
     _set_implicit(_bound(bound, order, name + "_error", pos), errors)
@@ -597,13 +640,14 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         inputs = [n for n in order if _kind_is(bound[n]["implicit"], "members")]
-        st["forgotten"] = forgotten(stmts, inputs)
         for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]):
             report(st, _ctx(fc, at), msg)
         _implicit_transaction(stmts, scope, bound, order)
         mark_lookups(stmts, [n for n in order if _kind_is(bound[n]["implicit"], "members") or _kind_is(bound[n]["implicit"], "errors") or _reads_members(bound[n]["reactive"])] +
                             [n + "_error" for n in order if type(bound[n]["reactive"]) != "NoneType"])
         if [s for s in stmts if s["kind"] == "reactive"]:
+            # (the program: not a module that it loads, which has none)
+            st["forgotten"] = forgotten(stmts, inputs)
             st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation
@@ -670,6 +714,10 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
                 vs = [_fresh(st, fc) for f in optional]
                 st["optional_fields"].extend(vs)
                 t = rec(row([field(lit(f), mk_opt(vs[i]), ectx) for i, f in enumerate(optional)] + [new_var(st, "row", fc["scope"]["level"])]), ectx)
+            elif st["contagious"] and type(imp) != "NoneType" and name not in _forms(st):
+                # (its members are structs: so its `items`, say, is a field,
+                # not a dict's method)
+                t = rec(row([new_var(st, "row", fc["scope"]["level"])]), _ctx(fc, pos, "a member of " + name))
             _declare(scope, name, _relation(t, pos))
             _reactive_data(st, fc, t, pos, "a member of " + name)
             if st["contagious"]:
@@ -1048,7 +1096,7 @@ def _forward_shape(st, fc, scope, s, ndefs):
         if type(b) != "NoneType" and b["kind"] == "relation":
             unify(st, b["type"], _on_shape(st, fc, s), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         return
-    if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and type(s.get("on")) == "NoneType" and type(s.get("cond")) == "NoneType" and type(s.get("spread")) == "NoneType" and _block(s["value"]) and ndefs[s["name"]] == 1:
+    if st["contagious"] and s["kind"] == "reactive" and not s.get("relation", False) and type(s.get("on")) == "NoneType" and type(s.get("cond")) == "NoneType" and type(s.get("of")) == "NoneType" and _block(s["value"]) and ndefs[s["name"]] == 1:
         # (a lone struct block: a field that allows None, `... ?? None`,
         # is T | None before a field reads it, its own previous value
         # included: _marked_none)
@@ -1059,7 +1107,7 @@ def _forward_shape(st, fc, scope, s, ndefs):
             items = [field(lit(f), mk_opt(_fresh(st, fc)), fctx) for f in marked]
             unify(st, b["type"], rec(row(items + [new_var(st, "row", fc["scope"]["level"])]), fctx), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         return
-    if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("spread")) != "NoneType" or type(s.get("cond")) != "NoneType"):
+    if s["kind"] == "reactive" and (type(s.get("on")) != "NoneType" or type(s.get("of")) != "NoneType" or type(s.get("cond")) != "NoneType"):
         b = scope["vars"].get(s["name"])
         if type(b) != "NoneType" and b["kind"] == "var":
             unify(st, b["type"], mk_opt(_fresh(st, fc)), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
@@ -3874,6 +3922,24 @@ def _infer_reactive(st, fc, s):
         s["value"] = dict(value, args = [a for a in value["args"] if not _is(a["name"], "del")])
     rfc = dict(fc)
     rfc["reactive"] = True
+    if type(s.get("of")) != "NoneType" and s["src"] != "":
+        # (the list is that of a member that came: never None)
+        t0 = _event_type(st, fc, s["src"], s["pos"])
+        if type(t0) != "NoneType":
+            _copy_flow(rfc, _flow(fc))
+            rfc["narrow"][s["src"]] = t0
+    elif type(s.get("of")) != "NoneType":
+        # (the only variable that the list reads has a value: it came)
+        uses = []
+        free_names(s["value"], {}, uses)
+        ns = {u["id"]: u["pos"] for u in uses if type(_event_type(st, fc, u["id"], u["pos"])) != "NoneType" and not u.get("iter", False)}
+        if len(ns) == 1:
+            _copy_flow(rfc, _flow(fc))
+            for n, at in ns.items():
+                rfc["narrow"][n] = _event_type(st, fc, n, at)
+    if s.get("relation", False) and type(s.get("of")) != "NoneType":
+        _infer_rows(st, rfc, s, b)
+        return
     own = None
     if type(s.get("on")) != "NoneType":
         # `name from(t1) or from(t2): ...`: a trigger that didn't fire reads as None;
@@ -3914,14 +3980,16 @@ def _infer_reactive(st, fc, s):
         # otherwise (count is a str method: x would be taken for a str)
         _shape_self(st, fc, s, own if type(own) != "NoneType" else b["type"])
     t = infer_expr(st, rfc, s["value"])
-    if type(s.get("spread")) != "NoneType":
-        # `name : *list`: name is an element of the list, None until one
-        # comes (as a definition with triggers: own)
+    if type(s.get("of")) != "NoneType":
+        # what `x for v in list:` makes (compiler/ext/loop.ray): name is an
+        # element of the list, None until one comes (as a definition with
+        # triggers: own)
         m_t = maybe_none(st, t)
         if st["contagious"] and type(m_t) != "NoneType":
             t = m_t
         elem = _fresh(st, fc)
-        add_pred(st, pred("iter", t, [elem], _ctx(fc, s["spread"], "split over it")), _ctx(fc, s["spread"]))
+        at = _ctx(fc, s["pos"], "an element of the list of '" + s["of"] + "'")
+        add_pred(st, pred("iter", t, [elem], at), at)
         t = elem
         if type(own) == "NoneType":
             own = _fresh(st, fc)
@@ -3936,7 +4004,7 @@ def _infer_reactive(st, fc, s):
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
-        if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("spread")) == "NoneType":
+        if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("of")) == "NoneType":
             t = _committed(st, s["value"], t)
         st["committed"].append(t)  # (_pin_committed)
     if type(own) != "NoneType":
@@ -3944,6 +4012,21 @@ def _infer_reactive(st, fc, s):
         flow_report(st, t, mk_opt(own), _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
         t = mk_opt(own)  # None until a trigger fires
     flow_report(st, t, b["type"], _ctx(fc, s["pos"], "definition of '" + s["name"] + "'"))
+
+def _infer_rows(st, fc, s, b):
+    """x~for, the relation of the elements that are rows of x (compiler/ext/
+    loop.ray): its members are the elements of its list."""
+    if s["kind"] != "reactive":
+        fail("typecheck: not a relation: a " + s["kind"])
+    t = infer_expr(st, fc, s["value"])
+    m_t = maybe_none(st, t)
+    if type(m_t) != "NoneType":
+        t = m_t
+    elem = _fresh(st, fc)
+    at = _ctx(fc, s["pos"], "an element of the list of '" + s["of"] + "'")
+    add_pred(st, pred("iter", t, [elem], at), at)
+    if type(b) != "NoneType" and b["kind"] == "relation":
+        flow_report(st, elem, b["type"], at)
 
 def _shape_self(st, fc, s, t):
     """Make t, the type lone struct block s reads itself as, a struct with
@@ -4546,6 +4629,8 @@ def _infer_binop(st, fc, e):
         fc["coalesce"] = "fallback"
         b = infer_expr(st, fc, e["y"])
         fc["coalesce"] = was
+        if e.get("lacks", False):
+            return a  # (x~for's `order.note ?? None`: what reads it says what stands for it, compiler/ext/loop.ray)
         s = maybe_none(st, a) if st["contagious"] else _strip_opt(a)
         if type(s) != "NoneType":
             a = s

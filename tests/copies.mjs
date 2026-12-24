@@ -1,6 +1,6 @@
 // Test of several copies of a server (EXTENSIONS.md, "Several copies"):
 //
-//   node tests/copies.mjs [ledger|caller|rollback|shards]
+//   node tests/copies.mjs [ledger|caller|checks|rollback|shards]
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
 // from clients (host/serve/copiesclient) while one after another is killed,
@@ -10,7 +10,8 @@
 // changed get the others' journal.
 // Then three copies of tests/grpc/caller.ray, whose leader is killed while a
 // call to another server waits: the next one is told that it failed. The
-// copies talk over TLS, with certificates made here (openssl). Last, a
+// copies talk over TLS, with certificates made here (openssl). Then copies
+// that compare their states after every order, and start again. Last, a
 // program that is rolled back while clients place orders, as one and with
 // --shards.
 import { execFileSync, spawn } from "node:child_process";
@@ -31,6 +32,9 @@ const dir = "out/copies";
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
 const base = Number(process.env.COPIES_PORT ?? 18640);
+// how long to wait for what must happen, in ms: long, as a busy machine takes
+// its time, and only a failure waits so long
+const patience = 180000;
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
 let failed = false;
 const bad = (text) => {
@@ -87,7 +91,7 @@ class Copies {
   // what the page of copy i says: its status and text
   async page(i) {
     try {
-      const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(5000) });
+      const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(30000) });
       return { status: r.status, text: await r.text() };
     } catch {
       return { status: 0, text: "" };
@@ -108,15 +112,17 @@ class Copies {
     [0, 1, 2].forEach((i) => console.log(this.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
     process.exit(1);
   }
-  // waits until each copy that was started takes part
+  // waits until the copies, which were all started, take part
   async up() {
     for (const i of [0, 1, 2]) await until(() => this.log(i).slice(this.procs[i].from).includes("http://"), `${this.name}: the start of ${i}`);
     return this.leader();
   }
-  // waits until each copy's journal is the same as the others'
+  // waits until each copy, all started, takes part, and has the same journal
+  // as the others
   async settled() {
+    await this.up();
     let texts;
-    for (let k = 0; k < 100; k++) {
+    for (const end = Date.now() + patience; Date.now() < end; ) {
       texts = [0, 1, 2].map((i) => readFileSync(this.journal(i), "utf8"));
       if (texts[0] === texts[1] && texts[1] === texts[2]) return texts[0];
       await sleep(100);
@@ -127,8 +133,8 @@ class Copies {
 }
 
 const health = (port, ...service) => execFileSync("out/healthclient", [`localhost:${port}`, ...service], { encoding: "utf8" }).trim();
-const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise((done) => {
-  const p = spawn("out/copiesclient", [to.map((i) => `localhost:${copies.grpc[i]}`).join(","), prefix, `${workers}`, `${seconds}`], { stdio: ["ignore", "pipe", "pipe"] });
+const client = (copies, prefix, workers, seconds, to = [0, 1, 2], ...wait) => new Promise((done) => {
+  const p = spawn("out/copiesclient", [to.map((i) => `localhost:${copies.grpc[i]}`).join(","), prefix, `${workers}`, `${seconds}`, ...wait.map(String)], { stdio: ["ignore", "pipe", "pipe"] });
   running.add(p);
   let out = "", err = "";
   p.stdout.on("data", (d) => (out += d));
@@ -142,11 +148,11 @@ const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise
 const numbers = (answers) => answers.map((l) => Number(l.slice(l.lastIndexOf(" ") + 1)));
 
 const until = async (what, name) => {
-  for (let k = 0; k < 400; k++) {
+  for (const end = Date.now() + patience; Date.now() < end; ) {
     if (what()) return;
     await sleep(100);
   }
-  bad(`${name}: it didn't happen in 40 s`);
+  bad(`${name}: it didn't happen in ${patience / 1000} s`);
 };
 const lines = (c, i) => readFileSync(c.journal(i), "utf8").split("\n").length - 1;
 // how many of the lines are in what copy i's log begins after
@@ -195,12 +201,12 @@ async function ledger() {
   let at = first;
   await sleep(1000);
   await c.stop(at); // the leader, killed
-  let next = await c.leader(at);
+  await c.leader(at);
   c.start(at);
-  await sleep(2500);
-  at = next;
+  at = await c.up();
+  await sleep(1000);
   c.procs[at].kill("SIGSTOP"); // the leader, held while another takes over
-  next = await c.leader(at);
+  const next = await c.leader(at);
   await sleep(500);
   c.procs[at].kill("SIGCONT");
   await sleep(1500);
@@ -208,8 +214,8 @@ async function ledger() {
   await c.stop(follower); // another
   await sleep(500);
   c.start(follower);
-  await sleep(2500);
-  at = await c.leader();
+  at = await c.up();
+  await sleep(1000);
   same("the exit status of a leader that is stopped", await c.stop(at, "SIGTERM"), 0);
   await c.leader(at);
   c.start(at);
@@ -263,7 +269,7 @@ async function ledger() {
   const start = Date.now();
   for (let k = 0; k < 20 && lines(c, x) < lines(c, at) + 450; k++) had = had.concat((await client(c, `e${k}`, 4, 1)).answers);
   const behind = () => [x, y].some((i) => snapshot(c, i) < lines(c, at) + 210);
-  for (let k = 0; k < 200 && behind(); k++) await sleep(100);
+  while (behind() && Date.now() < start + patience) await sleep(100);
   if (behind()) bad(`the logs weren't shortened in ${Date.now() - start} ms`);
   c.start(at);
   await until(() => c.log(at).slice(c.procs[at].from).includes("was away for long"), "one that was away for long");
@@ -279,10 +285,13 @@ async function ledger() {
   c.start(odd);
   await until(() => c.log(odd).slice(c.procs[odd].from).includes("http://"), "its start");
   await sleep(500);
-  const meanwhile = client(c, "g", 4, 3, [lead]);
-  same("the exit status of one that differs", await Promise.race([c.procs[odd].ended, sleep(20000)]), 1);
+  // (the copies compare after every 100 lines: --copies_check)
+  let status = null;
+  c.procs[odd].ended.then((s) => (status = s));
+  const from = Date.now();
+  for (let k = 0; status === null && Date.now() < from + patience; k++) await client(c, `g${k}`, 4, 1, [lead]);
+  same("the exit status of one that differs", status, 1);
   if (!c.log(odd).includes("isn't that of the copy that leads")) bad(`what one that differs says: ${c.log(odd).slice(-1000)}`);
-  await meanwhile;
   rmSync(`${c.journal(odd)}.copies`, { recursive: true });
   c.start(odd); // (its journal is put aside)
   await joined(odd);
@@ -310,16 +319,16 @@ async function caller() {
   [0, 1, 2].forEach((i) => c.start(i));
   const post = (port, path, form) => fetch(`http://localhost:${port}/${path}`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
   const lines = async (port, n) => {
-    for (let k = 0; ; k++) {
+    for (const end = Date.now() + patience; ; ) {
       const text = await (await fetch(`http://localhost:${port}/`)).text();
       const got = [...text.matchAll(/<p>.*?Place (\d+)[^:]*: ([^:,]*)/g)].map((m) => `${m[1]} ${m[2]}`).sort();
-      if (got.length >= n || k > 100) return got;
+      if (got.length >= n || Date.now() > end) return got;
       await sleep(100);
     }
   };
   // waits until the server has customer's request
   const came = async (customer) => {
-    for (let k = 0; k < 100 && !(await (await fetch(`http://localhost:${http}/`)).text()).includes(customer); k++) await sleep(50);
+    for (const end = Date.now() + patience; Date.now() < end && !(await (await fetch(`http://localhost:${http}/`)).text()).includes(customer); ) await sleep(50);
   };
   let at = await c.leader();
   await post(c.http[at], "order", { customer: "ann", sku: "pear" });
@@ -340,6 +349,26 @@ async function caller() {
   await c.stop(next, "SIGTERM");
   same("after another change", await lines(c.http[await c.leader(next)], 3), ["2 ann", "3 UNAVAILABLE", "4 cy"]);
   server.kill();
+}
+
+// The copies compare their states after every order, and one after another
+// starts again: what a program says as it starts is no difference.
+async function checks() {
+  const c = new Copies("checks", base + 50, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_check=1", "tests/copies/ledger.ray"]);
+  [0, 1, 2].forEach((i) => c.start(i));
+  await c.up();
+  await client(c, "a", 1, 0.3);
+  await c.settled();
+  for (const i of [0, 1, 2]) {
+    await c.stop(i, "SIGTERM");
+    c.start(i);
+    await c.up();
+    await client(c, `b${i}`, 1, 0.3);
+    await c.settled();
+  }
+  await sleep(500);
+  for (const i of [0, 1, 2]) if (c.log(i).includes("isn't that of the copy that leads")) bad(`checks: ${c.log(i).slice(-1000)}`);
+  same("checks: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
 // The program is rolled back (EXTENSIONS.md, "Rolling back") while clients
@@ -396,7 +425,8 @@ a Place_response:
   const check = await back(asked, "--rollback=check");
   if (check.status !== 0) bad(`${name}: the check: ${check.text}`);
   await c.stop(away);
-  const load = client(c, "c", 3, 6, [asked, lead]);
+  // (the program starts again meanwhile, which can take a busy machine long)
+  const load = client(c, "c", 3, 6, [asked, lead], 60);
   await sleep(1000);
   const done = await back(asked, "--rollback");
   if (done.status !== 0 || !done.text.includes("The copies of the server go on from there")) bad(`${name}: the rollback: ${done.status} ${done.text}`);
@@ -436,7 +466,7 @@ a Place_response:
 }
 
 const only = process.argv[2]; // (a part's name)
-const parts = { ledger, caller, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+const parts = { ledger, caller, checks, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
 const [said] = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok${said ? ` (${said})` : ""}`);
 process.exit(failed ? 1 : 0);
