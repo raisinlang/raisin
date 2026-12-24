@@ -5,15 +5,18 @@
 //
 // Each worker sends one order after another, each with a customer of its own,
 // PREFIX-worker-number. One refused with UNAVAILABLE, or not answered in WAIT
-// seconds (3), is sent again, to the next copy, until it is answered. Prints each answer, "customer: status",
-// and then, on stderr, how many there were, how many
-// times one was sent again, and the longest that one took.
+// seconds (3), is sent again, to the next copy, until it is answered. Prints
+// each answer, "customer: status", and then, on stderr, how many there were,
+// how many times one was sent again, how long the longest took, and within
+// what time half of them, and 99 of 100, were answered. (tools/copies/trial.mjs
+// uses it too.)
 package main
 
 import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -57,7 +60,8 @@ func main() {
 	end := time.Now().Add(time.Duration(seconds * float64(time.Second)))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	total, refused, longest := 0, 0, time.Duration(0)
+	total, refused := 0, 0
+	var took []time.Duration
 	for w := range workers {
 		wg.Add(1)
 		go func() {
@@ -76,7 +80,7 @@ func main() {
 						mu.Lock()
 						fmt.Printf("%s: %s\n", customer, statusOf(out))
 						total++
-						longest = max(longest, time.Since(start))
+						took = append(took, time.Since(start))
 						mu.Unlock()
 						break
 					}
@@ -96,7 +100,14 @@ func main() {
 		}()
 	}
 	wg.Wait()
-	fmt.Fprintf(os.Stderr, "%d answers, %d sent again, the longest after %d ms\n", total, refused, longest.Milliseconds())
+	slices.Sort(took)
+	ms := func(of100 int) float64 {
+		if total == 0 {
+			return 0
+		}
+		return float64(took[(total-1)*of100/100].Microseconds()) / 1000
+	}
+	fmt.Fprintf(os.Stderr, "%d answers, %d sent again, the longest after %.0f ms (half within %.1f ms, 99%% within %.1f ms)\n", total, refused, ms(100), ms(50), ms(99))
 }
 
 // statusOf is field 2 of an OrderReply.

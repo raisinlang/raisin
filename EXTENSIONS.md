@@ -5307,3 +5307,39 @@ given `--copies`, and a program is the same for both.
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
   kills, stops and holds copies while clients place orders and ask for pages,
   has one lose its files, and rolls the program back.
+
+### Trying copies on three machines
+
+tools/copies/trial.mjs puts three copies on three Linux machines (x86_64 or
+aarch64) of yours, and says what clients notice while one fails. Run it from a
+checkout, on a machine with Go, Node, openssl and ssh:
+
+    node tools/copies/trial.mjs setup me@a.example me@b.example me@c.example
+    node tools/copies/trial.mjs start      # (the first time, about a minute)
+    node tools/copies/trial.mjs run        # about a minute and a half
+    node tools/copies/trial.mjs remove     # stops them, and deletes what setup made
+
+- `ssh` must work without asking for a password or about an unknown host. If
+  the machines reach each other at other addresses than ssh does, as in most
+  clouds, give those too: `me@203.0.113.5=10.0.0.5`.
+- They must reach each other at ports 7001 and 7002 (`--port=N`: N and N + 1).
+  Let nobody else in: the copies talk over TLS, but 7002, for clients, is open
+  to all who reach it. The program (tests/copies/ledger.ray) only numbers the
+  orders that the trial places.
+- They need nothing installed: Node is brought along where there is none of
+  version 22 or later. All is in `~/raisin-trial` (`--dir=NAME`), and in
+  `out/trial` here.
+- `run` places orders from one machine, at all the copies, while the leader is
+  stopped, killed, frozen, and cut off from the others, and while another copy
+  loses its files. After each it says how long the longest order took, and checks
+  that the copies' journals are the same and have every order that was answered.
+  `run kill cut` does only those.
+- `cut` is left out unless you are root there, or have `sudo` without a
+  password: it has iptables drop what comes from and goes to the other two, and
+  undoes it after 8 s, on the machine itself, so also if you lose the connection.
+- `load SECONDS` places orders while you do something yourself, such as
+  restart a machine. Then it starts the copies that don't run, and checks the same.
+- With three simulated machines on one with 4 cores, and 1.5 ms there and back
+  between them, an order took about 9 ms with one client, and the longest wait was 0.7 s when
+  the leader was killed, and 2 s when it was frozen or cut off (of which 1 s is
+  how long the trial's clients wait before they ask another copy).
