@@ -28,6 +28,7 @@ const (
 	forStage = 'S' // files for a rollback (copyback.go)
 	forBack  = 'B' // a request for one, passed on
 	forJoin  = 'J' // a copy that lost its files (copysnap.go)
+	forRead  = 'P' // how far the one that leads is (reads.go)
 )
 
 // hello is what a copy says of its log to one that has none.
@@ -50,6 +51,7 @@ type copyNet struct {
 	answers func(base string) hello
 	joined  func(ask joinAsk, w io.Writer) error
 	staging func(ask stageAsk, r io.Reader, w io.Writer)
+	reading func(conn net.Conn) // answers questions on how far this copy is
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
 }
 
@@ -180,6 +182,10 @@ func (n *copyNet) serve(conn net.Conn) {
 			return
 		}
 		n.staging(ask, r, patient{conn})
+	case forRead:
+		defer conn.Close()
+		conn.SetDeadline(time.Time{})
+		n.reading(conn)
 	case forBack:
 		conn.SetDeadline(time.Time{})
 		n.back(conn)

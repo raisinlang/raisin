@@ -1,5 +1,5 @@
 // What a copy of the server that doesn't lead does with a request
-// (EXTENSIONS.md, "Several copies"): it has the one that leads answer it,
+// (EXTENSIONS.md, "Several copies"), but for pages (reads.go): it has the one that leads answer it,
 // over the copies' own connections (copynet.go). While none leads, it waits a
 // little. A request that may have been taken is never sent twice: its
 // client is told UNAVAILABLE (or 503), and decides.
@@ -221,13 +221,18 @@ func forwardWeb(ctx context.Context, t *http.Transport, w http.ResponseWriter, r
 
 // webHandler answers requests for pages: serve does, if this copy leads
 // (it returns false, having done nothing, if it doesn't take them after
-// all).
-func (c *copies) webHandler(inner bool, serve func(w http.ResponseWriter, r *http.Request) bool) http.HandlerFunc {
+// all), or if it only reads and has what is asked for (reads.go).
+func (c *copies) webHandler(inner bool, serve func(w http.ResponseWriter, r *http.Request, read bool) bool) http.HandlerFunc {
 	t := webTransport(c.net)
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
+			return
+		}
+		if !inner && readable(r) && !c.takes() && c.reads.current() {
+			r.Body = io.NopCloser(bytes.NewReader(body))
+			serve(w, r, true)
 			return
 		}
 		for {
@@ -236,7 +241,7 @@ func (c *copies) webHandler(inner bool, serve func(w http.ResponseWriter, r *htt
 			})
 			if here {
 				r.Body = io.NopCloser(bytes.NewReader(body))
-				if serve(w, r) {
+				if serve(w, r, false) {
 					return
 				}
 				continue

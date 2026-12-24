@@ -65,7 +65,7 @@ The work is in `raisinserve`; the language and programs stay as they are.
 | Between copies | Encrypted, with a certificate for each: whoever could connect there could write events |
 | Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to 2 s while there is no leader |
 | Health checks | A copy is `SERVING` while it can reach a leader. The service name `raisin.leader` is `SERVING` only on the leader, for clients that want to skip the extra hop |
-| Web pages | Passed on to the leader too. The first leader gives the others its key for cookies, so that people stay signed in |
+| Web pages | Every copy answers them, once it has asked the leader how far it is and has got as far ([sharing.md](sharing.md)). Forms are passed on to the leader. The first leader gives the others its key for cookies, so that people stay signed in |
 | Calls to other servers | Only the leader makes them |
 | Files (`write_file`) and printed output | Every copy writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |

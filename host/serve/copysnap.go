@@ -621,7 +621,7 @@ func (c *copies) askJoin(to string) error {
 func (c *copies) joined(ask joinAsk, w io.Writer) error {
 	enc := json.NewEncoder(w)
 	refuse := func(err error) error { return enc.Encode(joinAnswer{Error: err.Error()}) }
-	if c.raft == nil || !c.leading.Load() {
+	if !c.leading.Load() { // (nor is there a c.raft, at first)
 		return refuse(errNotLeading)
 	}
 	if !slices.Contains(c.names, ask.Name) || ask.Name == c.name {
@@ -671,6 +671,9 @@ func (c *copies) replace(ask joinAsk) error {
 			return err
 		}
 	}
+	if err := c.raft.AddVoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error(); err != nil {
+		return err
+	}
 	say("copies: %s joins, in place of the one that was there", ask.Name)
-	return c.raft.AddVoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error()
+	return nil
 }
