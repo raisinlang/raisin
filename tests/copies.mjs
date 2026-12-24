@@ -270,7 +270,8 @@ async function ledger() {
   await c.stop(odd, "SIGTERM");
   writeFileSync(c.journal(odd), readFileSync(c.journal(odd), "utf8").replace(/customer = "a-2-1"/, 'customer = "a-2-0"'));
   c.start(odd);
-  await sleep(1500);
+  await until(() => c.log(odd).slice(c.procs[odd].from).includes("http://"), "its start");
+  await sleep(500);
   const meanwhile = client(c, "g", 4, 3, [lead]);
   same("the exit status of one that differs", await Promise.race([c.procs[odd].ended, sleep(20000)]), 1);
   if (!c.log(odd).includes("isn't that of the copy that leads")) bad(`what one that differs says: ${c.log(odd).slice(-1000)}`);
