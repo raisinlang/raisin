@@ -1,0 +1,259 @@
+# ext/reads.ray — which fields of a variable a function reads (EXTENSIONS.md,
+# "Partial updates").
+#
+#   def part(order, qty):
+#       return qty if order.live else 0
+#
+#   an order on ...:
+#       total: order.total + part(order, qty)     # reads order.total, order.live
+#
+# A field that hands its block's variable (or an event) to a function reads
+# the fields that the function reads of it, as if the function's body were
+# written there. mark_reads notes them on the name node of each such
+# argument ("reads": a list of fields), which reactive.ray's _self_fields
+# looks at. Where they can't be known the node isn't marked, and the field
+# reads the whole variable: the function isn't a def at top level (of the
+# main file, or loaded), or is bound more than once; the call has a *args
+# or **kwargs, or the def takes the argument by one; or the function does
+# something else with it than read a field or hand it on (compares it,
+# returns it, stores it, gives it to a builtin).
+
+load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../resolve.ray", "module_name", "target_names")
+
+def mark_reads(mods, stmts):
+    """Mark the arguments in the reactive definitions among stmts, the main
+    module's (mods[0]). mods: every module, by id."""
+    cx = {"tops": [_top_defs(m["stmts"]) for m in mods], "direct": {}}
+    for s in stmts:
+        if s["kind"] != "reactive":
+            continue
+        for e in [s["value"], s.get("on_expr")]:
+            bound = {}
+            _bound_in(e, bound)
+            calls = []
+            _calls(e, calls)
+            for c in calls:
+                for x, to in _handed(cx, 0, c, bound):
+                    fields = _fields_of(cx, to)
+                    if type(fields) != "NoneType":
+                        x["reads"] = fields
+
+def operands(x, parts, rest):
+    """Append to parts the expressions that x is the value of one of (`a ??
+    b`, `a if c else b`), and to rest what else it reads (c)."""
+    if _is_kind(x, "binop") and _is(x["op"], "??"):
+        operands(x["x"], parts, rest)
+        operands(x["y"], parts, rest)
+    elif _is_kind(x, "cond"):
+        rest.append(x["test"])
+        operands(x["then"], parts, rest)
+        operands(x["else_"], parts, rest)
+    else:
+        parts.append(x)
+
+def _is(a, want):
+    """Is a, any value (an entry of a node, None included), the string
+    want?"""
+    return type(a) == "string" and a == want
+
+def _is_kind(x, kind):
+    return type(x) == "dict" and _is(x.get("kind"), kind)
+
+def _is_name(x, name):
+    return type(x) == "dict" and _is(x.get("kind"), "name") and _is(x.get("id"), name)
+
+def _sub(x):
+    """x, a part of a node that is never None, a node itself."""
+    if type(x) != "dict":
+        fail("reads: not a node: " + repr(x))
+    return x
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("reads: not a name: " + repr(x))
+
+def _top_defs(stmts):
+    """The names that module stmts bind only once: the defs, name -> the
+    def, and those loaded, name -> (module, its name there)."""
+    count = {}
+    for s in stmts:
+        if s["kind"] == "load":
+            for local, _ in s["names"]:
+                count[local] = count.get(local, 0) + 1
+        elif s["kind"] == "def":
+            count[s["name"]] = count.get(s["name"], 0) + 1
+        else:
+            names = {}
+            _bound_in(s, names)
+            for n in names:
+                count[n] = count.get(n, 0) + 1
+    defs = {}
+    loads = {}
+    for s in stmts:
+        if s["kind"] == "load":
+            at = s.get("mod")  # (which codegen.ray's discover gave it)
+            for local, orig in s["names"]:
+                if count[local] == 1 and type(at) == "int":
+                    loads[local] = (at, orig)
+        elif s["kind"] == "def" and count[s["name"]] == 1:
+            defs[s["name"]] = s
+    return defs, loads
+
+def _bound_in(x, out):
+    """out[name] = True for every name bound anywhere in AST x (by an
+    assignment, a loop, a comprehension, a def or a lambda)."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _bound_in(v, out)
+    elif t == "dict":
+        names = []
+        if _is_kind(x, "assign"):
+            target_names(_sub(x["lhs"]), names)
+        elif _is_kind(x, "for"):  # (a loop, or a comprehension's clause)
+            target_names(_sub(x["target"]), names)
+        elif _is_kind(x, "def"):
+            names.append(_text(x["name"]))
+        elif "default" in x and type(x["name"]) != "NoneType":  # (a parameter)
+            names.append(_text(x["name"]))
+        for n in names:
+            out[n] = True
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _bound_in(v, out)
+
+def _calls(x, out):
+    """Append to out the calls of a name (`f(...)`) in AST x."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _calls(v, out)
+    elif t == "dict":
+        if _is_kind(x, "call") and _is_kind(x["fn"], "name"):
+            out.append(x)
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _calls(v, out)
+
+def _find(cx, mod, name):
+    """The def that name is at top level of module mod: (module, the def);
+    None if it isn't known to be one."""
+    for _ in range(len(cx["tops"]) + 1):
+        defs, loads = cx["tops"][mod]
+        if name in defs:
+            return mod, defs[name]
+        if name not in loads:
+            return None
+        mod, name = loads[name]
+    return None
+
+def _handed(cx, mod, call, bound):
+    """What a call in module mod hands to the parameters of a def: [(name
+    node, (the def's module, the def, the parameter))]. bound: the names
+    that aren't top-level ones where the call is."""
+    name = _text(call["fn"]["id"])
+    own = module_name(name)  # (one that nothing hides)
+    if type(own) != "NoneType":
+        name = own
+    elif bound.get(name, False):
+        return []
+    found = _find(cx, mod, name)
+    if type(found) == "NoneType" or [a for a in call["args"] if not _is(a["star"], "")]:
+        return []
+    at, d = found
+    slots = []  # the parameters that can be given by position
+    for p in d["params"]:
+        if not _is(p["star"], ""):
+            break
+        slots.append(_text(p["name"]))
+    named = {_text(p["name"]): True for p in d["params"] if _is(p["star"], "")}
+    out = []
+    i = 0
+    for a in call["args"]:
+        if type(a["name"]) == "NoneType":
+            param = slots[i] if i < len(slots) else ""
+            i += 1
+        else:
+            param = _text(a["name"])
+        if not named.get(param, False):
+            continue
+        parts = []
+        operands(a["value"], parts, [])
+        for x in parts:
+            if _is_kind(x, "name"):
+                out.append((x, (at, d, param)))
+    return out
+
+def _fields_of(cx, to):
+    """The fields that a def reads of its parameter, itself or through the
+    functions that it hands it to; None if it may read the whole."""
+    out = {}
+    seen = {}
+    todo = [to]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        mod, d, param = todo.pop()
+        key = (mod, d["name"], param)
+        if key in seen:
+            continue
+        seen[key] = True
+        if key not in cx["direct"]:
+            cx["direct"][key] = _direct(cx, mod, d, param)
+        whole, fields, more = cx["direct"][key]
+        if whole:
+            return None
+        for f in fields:
+            out[f] = True
+        todo.extend(more)
+    return list(out.keys())
+
+def _direct(cx, mod, d, param):
+    """What def d, of module mod, does with param: (may it read the whole of
+    it, the fields that it reads itself, the parameters of defs that it
+    hands it to)."""
+    bound = {}
+    _bound_in(d["body"], bound)
+    if param in bound:
+        return True, [], []  # (it may be something else by then)
+    for p in d["params"]:
+        if type(p["name"]) != "NoneType":
+            bound[p["name"]] = True
+    calls = []
+    _calls(d["body"], calls)
+    handed = {}  # position of a name node -> True
+    more = []
+    for c in calls:
+        for x, to in _handed(cx, mod, c, bound):
+            if _is_name(x, param):
+                handed[x["pos"]] = True
+                more.append(to)
+    fields = {}
+    todo = [d["body"]]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        x = todo.pop()
+        t = type(x)
+        if t == "list" or t == "tuple":
+            todo.extend(x)
+            continue
+        if t != "dict":
+            continue
+        if _is_name(x, param):
+            if type(handed.get(x["pos"])) == "NoneType":
+                return True, [], []
+            continue
+        if _is_kind(x, "dot"):
+            parts = []
+            rest = []
+            operands(x["x"], parts, rest)
+            if [p for p in parts if _is_name(p, param)]:
+                fields[_text(x["name"])] = True
+                todo.extend(rest + [p for p in parts if not _is_name(p, param)])
+                continue
+        todo.extend([v for k, v in x.items() if not _is(k, "pos")])
+    return False, list(fields.keys()), more
