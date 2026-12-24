@@ -8,7 +8,7 @@ cores" and "Several copies".
 | What | Gain, measured | For which programs | |
 | --- | --- | --- | --- |
 | [Several requests at once, on one server](#several-requests-at-once) | 3.2 times the events, on four cores | All, but those with a source `time` | Built |
-| [Pages on every core](#pages-on-every-core) | 2.6 times the pages, on four cores, and twice the events while pages are asked for | All | Built |
+| [Pages on every core](#pages-on-every-core) | 2.4 times the pages, on four cores, and twice the events while pages are asked for | All | Built |
 | [Pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All | Built |
 | [Each copy leads a third of the shards](#each-copy-leads-a-share) | 1.7 to 2.1 times the events | Those that `--shards` can split | Proposed |
 
@@ -75,10 +75,10 @@ reads. Without it, a page is made under the program's lock, between two events.
 
 | 12 clients for a page of 100 rows, 12 for orders, 4 cores that they share | Pages a second | Orders a second | Both at once |
 | --- | --- | --- | --- |
-| Without | 939 | 322 | 550 pages, 140 orders |
-| `--readers=2` | 1834 | 315 | 990, 282 |
-| `--readers=3` | 2404 | 323 | 1047, 222 |
-| `--readers=2 --shards=2` | 1827 | 445 | 396, 578 |
+| Without | 1034 | 488 | 660 pages, 167 orders |
+| `--readers=2` | 1951 | 413 | 1490, 378 |
+| `--readers=3` | 2528 | 399 | 1909, 296 |
+| `--readers=2 --shards=2` | 2039 | 702 | 1008, 713 |
 
 With three readers and the clients there were more processes than cores, so
 orders got less.
@@ -95,11 +95,6 @@ has been printed. The reader takes in everything up to there first.
 **A component that a page asks** needs the program, which may have gone on since
 the reader took in what it printed. An answer from a later moment than the rest
 of the page would be wrong, so then the server's own process makes that page.
-
-**A page's cost.** Making a list of every variable for each page made it slower
-the more a program held. A page is now given only the variables whose names are
-in its template, or in those that it includes. That helps without readers too:
-while orders came in, 550 pages a second instead of 317.
 
 **Left out:** starting a reader again that failed, and gRPC methods that only
 read (see the end of the next section).

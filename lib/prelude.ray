@@ -485,6 +485,10 @@ _UR_CONSTS = {"None": None, "True": True, "False": False}
 def unrepr(s):
     if type(s) != "string":
         _error("unrepr: got " + type(s) + ", want string")
+    read = _literal(s, False)
+    if read != None:
+        return read[0]
+    # (it has something rare in it, or is wrong)
     p = {"s": s, "i": 0}
     v = _ur_value(p)
     _ur_space(p)

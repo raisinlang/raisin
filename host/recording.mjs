@@ -4,6 +4,7 @@
 // (journaled() in run.mjs) or partitioned (shards.mjs).
 import { createHash } from "node:crypto";
 import { readFileSync, unlinkSync } from "node:fs";
+import { resolve } from "node:path";
 import { inputsOf } from "./apart.mjs";
 import { replaceFile, syncDir } from "./files.mjs";
 import { segments, snapshotThrough } from "./journal.mjs";
@@ -73,7 +74,8 @@ export function wouldLose(prev, cur) {
 
 // The journal at path's releases, for a run of a program on it: {bytes,
 // progArgs, shards: how it is partitioned (router.mjs's shardsOf()) or
-// null, stderr, resume: the recorded release that is run, or null, releases:
+// null, stderr, resume: the recorded release that is run, or null, given: what
+// given() returned before (optional), releases:
 // {files: those of --release_with, publishes, site, and, by the time of
 // begin(), reads and clock: what the top level read}, endState(release,
 // segment, size): the state a release has at the end of the journal}.
@@ -101,21 +103,25 @@ export class Recording {
 
   // The program that is run, as a release
   given() {
+    if (this.run.given) return this.run.given;
     const { bytes, progArgs, releases } = this.run;
     const program = programKey(bytes, progArgs);
     const { files, contents } = readFiles(releases.files);
     return { program, files, contents, id: releaseId(program, files) };
   }
 
-  // Is the one with this id the current one?
-  isCurrent(id) {
+  // Is this one (given()'s) the current one? The same files by other names
+  // (from another directory, say) make no other release.
+  isCurrent({ id, program, files }) {
     const { release, run } = this;
-    return !!release && release.id === id && JSON.stringify(release.shards ?? null) === JSON.stringify(run.shards ?? null);
+    if (!release || JSON.stringify(release.shards ?? null) !== JSON.stringify(run.shards ?? null)) return false;
+    const whole = (fs, cwd) => JSON.stringify(fs.map(([p, key]) => [resolve(cwd, p), key]).sort());
+    return release.id === id || (release.program === program && whole(release.files, release.cwd ?? ".") === whole(files, "."));
   }
 
   // Does the program go on from a state of its own, if from any?
   continues() {
-    return !!this.run.resume || this.isCurrent(this.given().id);
+    return !!this.run.resume || this.isCurrent(this.given());
   }
 
   // The journal, which is size bytes into the file after segment `segment`,
@@ -128,7 +134,8 @@ export class Recording {
 
   record(segment, size) {
     const { path, run } = this;
-    const { program, files, contents, id } = this.given();
+    const given = this.given();
+    const { program, files, contents, id } = given;
     const { clock, publishes, site } = run.releases;
     const reads = [...run.releases.reads].map(([f, data]) => {
       if (data === null) return [f, null];
@@ -137,7 +144,9 @@ export class Recording {
       return [f, k];
     });
     const now = { reads, clock, cwd: process.cwd(), publishes, site };
-    if (this.isCurrent(id)) {
+    if (this.isCurrent(given)) {
+      now.files = files;
+      now.id = id;
       if (Object.entries(now).some(([k, v]) => JSON.stringify(this.release[k] ?? null) !== JSON.stringify(v))) {
         this.release = updateRelease(this.release, now, contents);
       }

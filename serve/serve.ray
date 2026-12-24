@@ -269,8 +269,16 @@ def _feed_args(config):
 def release_args(config):
     """The arguments of host/run.mjs that run the program as start() would:
     for bin/raisinserve to ask it (--which) if it would run a release that
-    was rolled back to instead."""
-    src, _, _ = _analyzed(config)
+    was rolled back to instead, or to upgrade to it (--upgrade). Fails where
+    start() would."""
+    src, reactives, forms = _analyzed(config)
+    path = config["program"]
+    _check_edits({
+        "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
+        "once": program(src, path).once,
+        "templates": config["templates"],
+        "program": path,
+    }, forms)
     return _written(config, src)
 
 def start(config):
@@ -320,7 +328,6 @@ def start(config):
         # is handed to the page it redirects to, and an API answer has it
         "transaction": reactives[TRANSACTION].read or _templates_read(config["templates"], TRANSACTION),
         "widgets": _widgets(config["templates"]),
-        "mentions": {},  # template -> the variables whose names it has (_mentioned)
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
         "program": path,
@@ -518,7 +525,7 @@ def _ask(server, me, name, given):
         if said:
             return None, "; ".join(said), 400
         return None, "%s failed (the server's log says why)" % name, 500
-    x = parse_value(text)
+    x = _read(text)
     if not x:
         return None, "%s gave a value that can't be sent" % name, 500
     return (_no_passwords(x[0]) if server["users"] else x[0]), "", 200
@@ -576,7 +583,7 @@ def _hear(server, got, changed, log, heard):
     why = heard["why"]
     of = name[:-len("_error")] if name.endswith("_error") else ""
     if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
-        x = parse_value(text[len("+ "):])
+        x = _read(text[len("+ "):])
         server["refused"].append(_refusal(of, x[0] if x else None, heard["why"]))
         heard["told"] = True
         if name in server["why"] and x:
@@ -602,7 +609,7 @@ def _hear(server, got, changed, log, heard):
         if name in server["by"]:
             _index(server, name)
         return
-    x = parse_value(text)
+    x = _read(text)
     v = x[0] if x else text  # (not data: its repr)
     if op == "~":  # (an event that has come before: nothing changed)
         server["repeated"][name] = v
@@ -625,6 +632,12 @@ def _hear(server, got, changed, log, heard):
     c["keys"].pop(key, None)
     c["keys"][key] = True
 
+def _read(text):
+    """parse_value(text), of what the program's repr wrote: fast, since a
+    relation may have rows by the hundred thousand."""
+    x = test_literal(text)
+    return x if x is not None else parse_value(text)
+
 # The program's values, as the change feed gives them. A relation's members
 # are kept by key, so that an update costs what it changes, not the length
 # of the relation; its list is made when it is asked for (_value).
@@ -634,7 +647,7 @@ def _value(server, name):
     members), or None."""
     text = server["unread"].pop(name, None)
     if text is not None:
-        x = parse_value(text)
+        x = _read(text)
         server["values"][name] = x[0] if x else text  # (not data: its repr)
     if server["stale"].pop(name, False):
         server["values"][name] = [m for ms in server["members"][name].values() for m in ms]
@@ -800,7 +813,7 @@ def _sent_text(server, name, v):
     """Value v of variable name as the program wrote it (_exchange), which
     tells a struct from a dict, as v doesn't; else as source writes it."""
     for text in reversed(server["texts"].get(name, [])):
-        x = parse_value(text)
+        x = _read(text)
         if x and repr(x[0]) == repr(v):
             return text
     return _source(v)
@@ -960,55 +973,29 @@ def _members_seen(server, me, members):
         out.append(m)
     return out
 
-def _mentioned(server, page):
-    """The reactive variables that the template page, or one that it may
-    include, mentions (any that its text has the name of): the others needn't be
-    made into lists, which takes time with many members."""
-    files = None  # (the templates there are, once one may include another)
-    out = {}
-    seen = {page: True}
-    todo = [page]
-    for _ in range(1 << 30):
-        if not todo:
-            break
-        n = todo.pop()
-        src = read_file(server["templates"] + "/" + n)
-        known = server["mentions"].get(n)
-        if known is None or known["src"] != src:
-            # (names: what it substitutes or asks; tags: where it can name a file)
-            known = {"src": src, "names": [v for v in server["values"] if v in src],
-                     "tags": [t.partition(">")[0] for t in src.split("$")[1:]]}
-            server["mentions"][n] = known
-        for v in known["names"]:
-            out[v] = True
-        tags = [t for t in known["tags"] if "." in t]
-        if files is None and tags:
-            files = list_dir(server["templates"])
-        for f in files ?? []:
-            if f not in seen and [t for t in tags if f in t]:
-                seen[f] = True
-                todo.append(f)
-    return out
-
-def _vars(server, page, query, me = None):
-    """The variables of the template page: every reactive variable that it
-    mentions (_mentioned), or the query names (a relation is its list
+def _vars(server, query, me = None):
+    """A page's variables: every reactive variable (a relation is its list
     of members), except that a query parameter named like a relation
     (?order=3) makes it the member with that key (order_id; in a lone
     variable's list, the element with that id). Returns
-    (vars, None), or (None, what is missing)."""
-    names = _mentioned(server, page)
-    for k in query:
-        name = k.partition(".")[0]
-        if name in server["values"]:
-            names[name] = True
-    vars = {k: _mine(server, me, _value(server, k)) for k in names}
+    (vars, None), or (None, what is missing). vars[""] gives the variables
+    that the templates turn out to read (template.ray's render): a page
+    costs nothing for the relations that it doesn't show."""
+
+    def value_of(k):
+        v = _mine(server, me, _value(server, k))
+        return [_public(m) for m in v ?? []] if k == USERS and server["users"] else v
+
+    names = [n for n in server["values"]]
+
+    def asked(k):
+        return [_shown(value_of(k))] if k in names else []
+
+    vars = {"": asked}
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server["reactives"][TRANSACTION].transaction:
         vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
     if server["users"]:
-        if USERS in vars:
-            vars[USERS] = [_public(m) for m in vars[USERS] ?? []]
         vars["me"] = _public(me) if me is not None else False  # (so `$if="me" $else="a.html b.html"` picks b)
     for name in server["components"]:
         vars[name] = _asker(server, me, name)
@@ -1019,12 +1006,12 @@ def _vars(server, page, query, me = None):
     for k, v in query.items():
         name, dot, f = k.partition(".")
         r = server["reactives"].get(name)
-        if r is None or type(vars.get(name)) != "list" or (dot != "" and not _is_name(f)):
+        if r is None or name in vars or name not in server["values"] or type(_value(server, name)) != "list" or (dot != "" and not _is_name(f)):
             continue
         wanted.setdefault(name, {})[f if dot != "" else "id"] = v
     for name, fields in wanted.items():
         key = "id"
-        members = vars[name]
+        members = value_of(name)
         if type(members) != "list":  # (it is: wanted has only lists)
             continue
         found = [m for m in members if type(m) == "dict" and
@@ -1364,7 +1351,7 @@ def _failed(server, req, name, me, problems, invalid, status, txn = None):
     page = _template(server, back.partition("?")[0])
     if page is None:
         return _status(status, error)
-    vars, _ = _vars(server, page, _query(back.partition("?")[2]), me)
+    vars, _ = _vars(server, _query(back.partition("?")[2]), me)
     if vars is None:  # (the member the page shows is gone)
         return _status(status, error)
     vars["error"] = error
@@ -2783,7 +2770,7 @@ def _handle(server, req):
     page = _template(server, path)
     if page is None:
         return _status(404, "not found: no template " + path.strip("/"))
-    vars, missing = _vars(server, page, req["query"], me)
+    vars, missing = _vars(server, req["query"], me)
     if vars is None:
         return _status(404, missing ?? "not found")  # (missing says why, when vars is None)
     token = req["cookies"].get(MESSAGES)

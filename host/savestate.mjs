@@ -139,9 +139,16 @@ function saveState(module, run, offset, seq) {
   let got = make(old);
   // (a file changed since: the old state isn't what a replay gives now)
   if (old && JSON.stringify(old.reads) !== JSON.stringify(got.reads)) got = make(null);
-  const head = { offset, journal: prefixKey(path, offset), segment: seq, program: key, shards: shardsKey(sharded), reads: got.reads, state: sha256(got.text) };
-  replaceFile(`${path}.state`, Buffer.concat([Buffer.from(`${STATE_HEADER}${JSON.stringify(head)}\n`), got.text]));
+  writeState(path, { offset, seq, key, sharded, ...got });
   return performance.now() - began - spent.ms;
+}
+
+// Write FILE.state: text (a Buffer), the state after the first offset bytes of
+// FILE, which comes after segment seq, of the program key (programKey()),
+// partitioned as sharded says; reads: [[path, hash]], what its top level read.
+export function writeState(path, { offset, seq, key, sharded, reads, text }) {
+  const head = { offset, journal: prefixKey(path, offset), segment: seq, program: key, shards: shardsKey(sharded), reads, state: sha256(text) };
+  replaceFile(`${path}.state`, Buffer.concat([Buffer.from(`${STATE_HEADER}${JSON.stringify(head)}\n`), text]));
 }
 
 // The worker thread: a state for each {offset, seq} it is sent.

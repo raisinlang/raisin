@@ -50,6 +50,7 @@ load(
     "setfield",
     "while_",
 )
+load("literal.ray", "add_literal")
 load(
     "runtime.ray",
     "OBJ_BINARY",
@@ -1964,6 +1965,7 @@ def add_builtins(m):
     _methods(m)
     _objects(m)
     _wire(m)
+    add_literal(m)
 
 def add_test_builtins(m):
     """Builtins for running starlark-go's own test files (tests/upstream/),
@@ -1974,7 +1976,11 @@ def add_test_builtins(m):
       test_error(msg)        report a test failure and carry on
       test_matches(pat, s)   s matches regular expression pat (host syntax)
       test_freeze(x)         deep-freeze x; returns it
-      test_floateq(x, y)     x == y within 1 ULP"""
+      test_floateq(x, y)     x == y within 1 ULP
+    and one for serve/serve.ray:
+      test_literal(s)        [the value] that repr wrote as s, with structs as
+                             dicts, or None (rt_literal, lib/literal.ray)"""
+    add_func(m, "rt_test_literal", [("s", V)], [V], call("rt_literal", get("s"), gget("True")))
     # The host calls f() through this export, inside its own try/catch: a
     # Starlark error unwinds the Wasm frames in between. (Loops cut short
     # this way stay counted as iterating over their sequence.)

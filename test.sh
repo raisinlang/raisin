@@ -116,6 +116,10 @@ tests/grpc.sh || fail=1
 tests/grpc_refire.sh || fail=1
 tests/rollback_grpc.sh || fail=1
 tests/rollback_grpc.sh --shards=2 || fail=1
+tests/upgrade.sh || fail=1
+tests/upgrade.sh --shards=2 || fail=1
+tests/upgrade_grpc.sh || fail=1
+tests/upgrade_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
 tests/grpc_cut.sh || fail=1

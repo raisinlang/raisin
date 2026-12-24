@@ -1,7 +1,7 @@
 // journal.mjs — reading a journal's files (host/run.mjs --journal: see
 // journaled() there), and running a program apart on its lines.
 import { createHash } from "node:crypto";
-import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
+import { closeSync, existsSync, fstatSync, openSync, readFileSync, readSync, readdirSync, statSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { runModule } from "./wasmhost.mjs";
 
@@ -142,6 +142,23 @@ export function linesBefore(path) {
 // The lines of the journal at path's segments after segment `through`.
 export function journalLines(path, through) {
   return segments(path).filter((k) => k > through).flatMap((k) => validLines(readFileSync(`${path}.${k}`)));
+}
+
+// The bytes of the whole lines in the file at path; 0 if there is none.
+export function wholeSize(path) {
+  let size;
+  try {
+    size = statSync(path).size;
+  } catch (e) {
+    if (e.code === "ENOENT") return 0;
+    throw e;
+  }
+  for (let step = 1 << 16; ; step *= 16) {
+    const from = Math.max(0, size - step);
+    const nl = readFrom(path, from, size).lastIndexOf(10);
+    if (nl >= 0) return from + nl + 1;
+    if (from === 0) return 0;
+  }
 }
 
 // The file at path from offset on (a Buffer), up to the offset `to`, or its

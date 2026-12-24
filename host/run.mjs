@@ -87,6 +87,10 @@
 //   --into=FILE     with --live, for one of several copies: FILE, which `stop`
 //                   makes a copy of the journal, is rolled back instead, and
 //                   the program isn't stopped (host/serve/copyback.go)
+//   --upgrade --live  with --journal --releases and a program: don't run it, but
+//                   have what runs the journal's program (asked as with
+//                   --rollback) go on with this one, once it has caught up
+//                   (upgrade.mjs)
 //   --release       after a rollback, run the program given, though it is the
 //                   release that was rolled back ("Releases" below)
 //   --resume        with --journal --releases and no program: run the current
@@ -161,6 +165,7 @@ import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
 import { Times } from "./times.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
+import { upgrade } from "./upgrade.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -622,6 +627,7 @@ function main() {
   let anew = false;
   let resuming = false;
   let which = false;
+  let upgrading = false;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -650,6 +656,7 @@ function main() {
     else if (a === "--release") anew = true;
     else if (a === "--resume") resuming = true;
     else if (a === "--which") which = true;
+    else if (a === "--upgrade") upgrading = true;
     else if (a === "--savestate") save = SAVE_SECONDS;
     else if (/^--savestate=[0-9]+$/.test(a)) save = Number(a.slice("--savestate=".length));
     else {
@@ -688,6 +695,10 @@ function main() {
     }
   }
   const recording = journal && releases;
+  if (upgrading && (!recording || !live || resuming)) {
+    writeSync(2, "run.mjs: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
+    return 2;
+  }
   if (resuming && (!recording || i < before.length)) {
     writeSync(2, `run.mjs: --resume needs --journal=FILE and --releases, and no program\n${USAGE}`);
     return 2;
@@ -715,7 +726,7 @@ function main() {
         return res.status;
       }
     }
-    if (resuming || (!anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
+    if (resuming || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
       resume = current;
       bytes = releaseProgram(resume);
       progArgs = resume.args;
@@ -745,6 +756,15 @@ function main() {
     }
     if (plan.partitions.length > 0) sharded = shardsOf(plan, shards);
     else stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
+  }
+  if (upgrading) {
+    try {
+      return upgrade({ path: journal, bytes, progArgs, sharded, releases: { files: releaseWith, publishes, site }, anew,
+        endState: (rel, segment, size) => endState(journal, rel, segment, size) }, caller(), (text) => writeAll(1, text));
+    } catch (e) {
+      stderr(`run.mjs: not upgraded: ${e.message}\n`);
+      return 1;
+    }
   }
   const recorded = recording ? { files: releaseWith, publishes, site } : null;
   if (sharded) {

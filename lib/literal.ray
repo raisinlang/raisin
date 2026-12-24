@@ -1,0 +1,403 @@
+# literal.ray — the value that repr wrote as text, read by the runtime: the
+# usual path of unrepr (lib/prelude.ray), and how a server reads what its
+# program's variables hold (test_literal, serve/serve.ray), which may be
+# rows by the hundred thousand.
+#
+# rt_literal(s, data) is a list of the value; or None if it isn't one, or
+# has something in it that isn't read here: a case value, bytes, a range, a
+# field given twice, ... So it never fails: whoever asked then goes the long
+# way, which reads everything, or says what is wrong and where.
+#
+# data: a struct is a dict, a case value .name(x, ...) is struct(case =
+# "name", values = (x, ...)), and a set, inf and nan aren't read
+# (compiler/reflect.ray's parse_value).
+
+load(
+    "dsl.ray", "and_", "arr_copy", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "eqz", "field",
+    "for_i32", "get", "gget", "i32", "i64", "if_", "inc", "is_", "is_null", "new", "op", "or_", "ret", "seq", "seq_of", "set",
+    "setfield", "while_",
+)
+load("runtime.ray", "S")
+load("wasm.ray", "EQREF", "F64", "I32", "I64", "add_func", "add_type", "ref", "struct_type")
+
+V = EQREF
+STR = ref("Str")
+LIST = ref("List")
+DICT = ref("Dict")
+VALS = ref("Vals")
+U8A = ref("U8")
+
+MAX_DEPTH = 500
+MAX_DIGITS = 1000  # (of an int: each costs the length of those before it)
+NAMES = 256  # how many fields' names are kept, to be one string each
+
+END = -1  # (no byte: the text is over)
+
+def add_literal(m):
+    r = get("r")
+    READ = ref("Literal")
+    add_type(m, "Literal", struct_type([
+        ("a", U8A, False),
+        ("at", I32, True),
+        ("bad", I32, True),  # not read here
+        ("data", I32, False),
+        ("names", VALS, False),
+    ]))
+
+    def R(f):
+        return field("Literal", f, r)
+
+    def go(i):
+        return setfield("Literal", "at", r, i)
+
+    def step(n = 1):
+        return go(op("i32.add", R("at"), i32(n)))
+
+    bad = seq(setfield("Literal", "bad", r, i32(1)), ret(gget("None")))
+
+    def is_c(c):
+        return op("i32.eq", get("c"), i32(ord(c)))
+
+    def between(x, lo, hi):
+        return op("i32.le_u", op("i32.sub", x, i32(ord(lo))), i32(ord(hi) - ord(lo)))
+
+    def byte(i):
+        """The byte at i, or END."""
+        return call("rt_lit_byte", r, i)
+
+    def peek():
+        """The next byte that isn't a space (skipping those), or END."""
+        return call("rt_lit_peek", r)
+
+    def value():
+        return call("rt_lit_value", r, op("i32.add", get("depth"), i32(1)))
+
+    def items(close, item):
+        """item, for each of a sequence up to close, after commas (one at
+        its end allowed); set commas to how many."""
+        return seq(
+            while_(op("i32.ne", peek(), i32(ord(close))), seq(
+                item,
+                if_(R("bad"), ret(gget("None"))),
+                set("c", peek()),
+                if_(is_c(","), seq(step(), inc("commas")), if_(eqz(is_c(close)), bad)),
+            )),
+            step(),
+        )
+
+    add_func(m, "rt_lit_byte", [("r", READ), ("i", I32)], [I32], seq(
+        if_(op("i32.ge_u", get("i"), arr_len(R("a"))), ret(i32(END))),
+        arr_get_u("U8", R("a"), get("i")),
+    ))
+    add_func(m, "rt_lit_peek", [("r", READ)], [I32], locals = [("c", I32)], body = seq(
+        set("c", byte(R("at"))),
+        while_(or_(is_c(" "), or_(is_c("\n"), or_(is_c("\t"), is_c("\r")))), seq(
+            step(),
+            set("c", byte(R("at"))),
+        )),
+        get("c"),
+    ))
+    # is byte c part of a name (or of a number)?
+    add_func(m, "rt_lit_wordy", [("c", I32)], [I32], or_(
+        between(op("i32.or", get("c"), i32(32)), "a", "z"),
+        or_(between(get("c"), "0", "9"), is_c("_")),
+    ))
+    # is what starts at the next byte this word?
+    add_func(m, "rt_lit_word", [("r", READ), ("w", STR), ("n", I32)], [I32], locals = [("i", I32)], body = seq(
+        if_(op("i32.ne", get("n"), arr_len(field("Str", "b", get("w")))), ret(i32(0))),
+        for_i32("i", i32(0), get("n"), seq(
+            if_(op("i32.ne", byte(op("i32.add", R("at"), get("i"))), arr_get_u("U8", field("Str", "b", get("w")), get("i"))), ret(i32(0))),
+        )),
+        i32(1),
+    ))
+    # the text from the next byte to end, as a string; what follows is next
+    add_func(m, "rt_lit_text", [("r", READ), ("end", I32)], [STR], locals = [("a", U8A)], body = seq(
+        set("a", arr_new_default("U8", op("i32.sub", get("end"), R("at")))),
+        arr_copy("U8", get("a"), i32(0), R("a"), R("at"), arr_len(get("a"))),
+        go(get("end")),
+        new("Str", i32(0), get("a")),
+    ))
+
+    # the name of a field: one string, however many structs have it
+    add_func(m, "rt_lit_name", [("r", READ)], [V], locals = [("c", I32), ("i", I32), ("h", I32), ("w", V), ("own", I32)], body = seq(
+        set("c", peek()),
+        set("i", R("at")),
+        # (a field that the compiler named: `%order.note`)
+        set("own", is_c("%")),
+        if_(between(get("c"), "0", "9"), bad),
+        while_(or_(call("rt_lit_wordy", get("c")), and_(get("own"), or_(is_c("%"), is_c(".")))), seq(
+            set("h", op("i32.add", op("i32.mul", get("h"), i32(31)), get("c"))),
+            inc("i"),
+            set("c", byte(get("i"))),
+        )),
+        if_(op("i32.eq", get("i"), R("at")), bad),
+        set("h", op("i32.and", get("h"), i32(NAMES - 1))),
+        set("w", arr_get("Vals", R("names"), get("h"))),
+        if_(eqz(is_null(get("w"))), if_(call("rt_lit_word", r, as_("Str", get("w")), op("i32.sub", get("i"), R("at"))), seq(
+            go(get("i")),
+            ret(get("w")),
+        ))),
+        set("w", call("rt_lit_text", r, get("i"))),
+        arr_set("Vals", R("names"), get("h"), get("w")),
+        get("w"),
+    ))
+
+    # the number that n hex digits at i spell, or -1
+    add_func(m, "rt_lit_hex", [("r", READ), ("i", I32), ("n", I32)], [I32], locals = [("c", I32), ("x", I32)], body = seq(
+        while_(get("n"), seq(
+            set("c", byte(get("i"))),
+            if_(between(get("c"), "0", "9"), set("c", op("i32.sub", get("c"), i32(48))), seq(
+                set("c", op("i32.or", get("c"), i32(32))),
+                if_(eqz(between(get("c"), "a", "f")), ret(i32(-1))),
+                set("c", op("i32.sub", get("c"), i32(87))),
+            )),
+            set("x", op("i32.or", op("i32.shl", get("x"), i32(4)), get("c"))),
+            inc("i"),
+            set("n", op("i32.sub", get("n"), i32(1))),
+        )),
+        get("x"),
+    ))
+
+    add_func(m, "rt_lit_string", [("r", READ), ("q", I32)], [V], locals = [("c", I32), ("i", I32), ("b", ref("Buf", True)), ("n", I32), ("s", V)], body = seq(
+        step(),
+        set("i", R("at")),
+        while_(i32(1), seq(
+            set("c", byte(get("i"))),
+            if_(op("i32.eq", get("c"), i32(END)), bad),
+            if_(op("i32.eq", get("c"), get("q")), seq(
+                if_(is_null(get("b")), seq(
+                    set("s", call("rt_lit_text", r, get("i"))),
+                    step(),
+                    ret(get("s")),
+                )),
+                call("rt_buf_bytes", as_("Buf", get("b")), R("a"), R("at"), op("i32.sub", get("i"), R("at"))),
+                go(op("i32.add", get("i"), i32(1))),
+                ret(call("rt_buf_to_str", as_("Buf", get("b")))),
+            )),
+            if_(eqz(is_c("\\")), inc("i"), seq(
+                if_(is_null(get("b")), set("b", call("rt_buf_new"))),
+                call("rt_buf_bytes", as_("Buf", get("b")), R("a"), R("at"), op("i32.sub", get("i"), R("at"))),
+                set("c", byte(op("i32.add", get("i"), i32(1)))),
+                set("n", i32(-1)),
+                seq_of([if_(is_c(c), set("n", i32(ord(v)))) for c, v in ESCAPES]),
+                if_(op("i32.ge_s", get("n"), i32(0)), seq(
+                    call("rt_buf_byte", as_("Buf", get("b")), get("n")),
+                    go(op("i32.add", get("i"), i32(2))),
+                ), if_(is_c("x"), seq(
+                    # (that byte)
+                    set("n", call("rt_lit_hex", r, op("i32.add", get("i"), i32(2)), i32(2))),
+                    if_(op("i32.lt_s", get("n"), i32(0)), bad),
+                    call("rt_buf_byte", as_("Buf", get("b")), get("n")),
+                    go(op("i32.add", get("i"), i32(4))),
+                ), if_(is_c("u"), seq(
+                    set("n", call("rt_lit_hex", r, op("i32.add", get("i"), i32(2)), i32(4))),
+                    if_(or_(op("i32.lt_s", get("n"), i32(0)), op("i32.eq", op("i32.and", get("n"), i32(0xf800)), i32(0xd800))), bad),
+                    call("rt_buf_str", as_("Buf", get("b")), as_("Str", call("rt_chr", op("ref.i31", get("n"))))),
+                    go(op("i32.add", get("i"), i32(6))),
+                ), bad))),
+                set("i", R("at")),
+            )),
+        )),
+        gget("None"),
+    ))
+
+    # an int, or a float
+    add_func(m, "rt_lit_number", [("r", READ)], [V], locals = [
+        ("c", I32),
+        ("i", I32),
+        ("start", I32),
+        ("neg", I32),
+        ("digits", I32),
+        ("point", I32),  # digits after it, + 1; 0: there is none
+        ("e", I32),
+        ("x", I64),
+        ("f", F64),
+        ("p", F64),
+        ("v", V),
+    ], body = seq(
+        set("start", R("at")),
+        set("i", get("start")),
+        set("c", byte(get("i"))),
+        if_(or_(is_c("-"), is_c("+")), seq(
+            set("neg", is_c("-")),
+            inc("i"),
+            set("c", byte(get("i"))),
+        )),
+        while_(or_(call("rt_lit_wordy", get("c")), or_(is_c("."), and_(get("e"), or_(is_c("-"), is_c("+"))))), seq(
+            set("e", i32(0)),
+            if_(between(get("c"), "0", "9"), seq(
+                inc("digits"),
+                if_(op("i32.le_s", get("digits"), i32(18)),
+                    set("x", op("i64.add", op("i64.mul", get("x"), i64(10)), op("i64.extend_i32_u", op("i32.sub", get("c"), i32(48)))))),
+                if_(get("point"), inc("point")),
+            ), if_(is_c("."), seq(
+                if_(get("point"), bad),
+                set("point", i32(1)),
+            ), if_(or_(is_c("e"), is_c("E")), seq(
+                # (the runtime reads all of it)
+                set("e", i32(1)),
+                set("digits", i32(100)),
+                if_(eqz(get("point")), set("point", i32(1))),
+            ), if_(eqz(or_(is_c("-"), is_c("+"))), bad)))),
+            inc("i"),
+            set("c", byte(get("i"))),
+        )),
+        if_(eqz(get("digits")), bad),
+        if_(eqz(get("point")), seq(
+            if_(op("i32.le_s", get("digits"), i32(18)), seq(
+                go(get("i")),
+                if_(get("neg"), set("x", op("i64.sub", i64(0), get("x")))),
+                ret(call("rt_int", get("x"))),
+            )),
+            if_(op("i32.gt_s", get("digits"), i32(MAX_DIGITS)), bad),
+            set("v", call("rt_int", i64(0))),
+            set("start", op("i32.sub", get("i"), get("digits"))),
+            while_(op("i32.lt_s", get("start"), get("i")), seq(
+                set("v", call("rt_add", call("rt_mul", get("v"), op("ref.i31", i32(10))), op("ref.i31", op("i32.sub", byte(get("start")), i32(48))))),
+                inc("start"),
+            )),
+            go(get("i")),
+            if_(get("neg"), set("v", call("rt_mul", get("v"), op("ref.i31", i32(-1))))),
+            ret(get("v")),
+        )),
+        # (the digits and the power of ten are both exact, so their quotient is the nearest)
+        if_(op("i32.le_s", get("digits"), i32(15)), seq(
+            set("p", op("f64.convert_i64_s", i64(1))),
+            while_(op("i32.gt_s", get("point"), i32(1)), seq(
+                set("p", op("f64.mul", get("p"), op("f64.convert_i64_s", i64(10)))),
+                set("point", op("i32.sub", get("point"), i32(1))),
+            )),
+            set("f", op("f64.div", op("f64.convert_i64_s", get("x")), get("p"))),
+            if_(get("neg"), set("f", op("f64.neg", get("f")))),
+            go(get("i")),
+            ret(call("rt_float", get("f"))),
+        )),
+        # (one with an exponent may be wrong: `1e`, `1e400`)
+        if_(op("i32.gt_s", op("i32.sub", get("i"), get("start")), i32(100)), bad),
+        set("e", call("rt_lit_exponent", r, get("start"), get("i"))),
+        if_(eqz(get("e")), bad),
+        ret(call("rt_parse_float", call("rt_lit_text", r, get("i")))),
+    ))
+    # may the runtime be given the float text at i, up to end? Not if it has
+    # an exponent of no digits or of more than two (it could be too large,
+    # and an error)
+    add_func(m, "rt_lit_exponent", [("r", READ), ("i", I32), ("end", I32)], [I32], locals = [("c", I32), ("before", I32), ("n", I32), ("e", I32)], body = seq(
+        while_(op("i32.lt_s", get("i"), get("end")), seq(
+            set("c", byte(get("i"))),
+            if_(or_(is_c("e"), is_c("E")), seq(
+                if_(get("e"), ret(i32(0))),
+                set("e", i32(1)),
+            ), if_(between(get("c"), "0", "9"), if_(get("e"), inc("n"), set("before", i32(1))),
+               if_(and_(get("e"), is_c(".")), ret(i32(0))))),
+            inc("i"),
+        )),
+        if_(eqz(get("before")), ret(i32(0))),
+        if_(eqz(get("e")), ret(i32(1))),
+        op("i32.le_u", op("i32.sub", get("n"), i32(1)), i32(1)),
+    ))
+
+    def word(w, then):
+        return if_(call("rt_lit_word", r, S(m, w), op("i32.sub", get("i"), R("at"))), then)
+
+    add_func(m, "rt_lit_value", [("r", READ), ("depth", I32)], [V], locals = [
+        ("c", I32),
+        ("i", I32),
+        ("commas", I32),
+        ("l", ref("List", True)),
+        ("d", ref("Dict", True)),
+        ("k", V),
+        ("before", V),
+        ("order", I32),
+    ], body = seq(
+        if_(op("i32.gt_s", get("depth"), i32(MAX_DEPTH)), bad),
+        set("c", peek()),
+        if_(or_(is_c("\""), is_c("'")), ret(call("rt_lit_string", r, get("c")))),
+        if_(or_(between(get("c"), "0", "9"), or_(is_c("-"), is_c("+"))), ret(call("rt_lit_number", r))),
+        if_(or_(is_c("["), is_c("(")), seq(
+            step(),
+            set("i", get("c")),
+            set("l", call("rt_list_new", i32(4))),
+            if_(is_c("["), items("]", call("rt_list_append", as_("List", get("l")), value())), items(")", call("rt_list_append", as_("List", get("l")), value()))),
+            if_(op("i32.eq", get("i"), i32(ord("["))), ret(as_("List", get("l")))),
+            # (a tuple of one is written (x,))
+            if_(and_(op("i32.eq", field("List", "len", as_("List", get("l"))), i32(1)), eqz(get("commas"))), bad),
+            ret(call("rt_lit_tuple", as_("List", get("l")))),
+        )),
+        if_(is_c("{"), seq(
+            step(),
+            set("d", call("rt_dict_new")),
+            items("}", seq(
+                set("k", value()),
+                if_(R("bad"), ret(gget("None"))),
+                if_(eqz(is_("NoneType", call("rt_unhashable", get("k")))), bad),
+                if_(op("i32.ne", peek(), i32(ord(":"))), bad),
+                step(),
+                call("rt_dict_set", as_("Dict", get("d")), get("k"), value()),
+            )),
+            ret(as_("Dict", get("d"))),
+        )),
+        if_(is_c("."), seq(
+            # (a case value)
+            if_(eqz(R("data")), bad),
+            step(),
+            if_(op("i32.ne", peek(), byte(R("at"))), bad),
+            set("k", call("rt_lit_name", r)),
+            if_(R("bad"), ret(gget("None"))),
+            set("l", call("rt_list_new", i32(4))),
+            if_(op("i32.eq", peek(), i32(ord("("))), seq(
+                step(),
+                items(")", call("rt_list_append", as_("List", get("l")), value())),
+            )),
+            set("d", call("rt_dict_new")),
+            call("rt_dict_set", as_("Dict", get("d")), S(m, "case"), get("k")),
+            call("rt_dict_set", as_("Dict", get("d")), S(m, "values"), call("rt_lit_tuple", as_("List", get("l")))),
+            ret(new("Struct", as_("Dict", get("d")))),
+        )),
+        set("i", R("at")),
+        while_(call("rt_lit_wordy", byte(get("i"))), inc("i")),
+        word("None", seq(go(get("i")), ret(gget("None")))),
+        word("True", seq(go(get("i")), ret(gget("True")))),
+        word("False", seq(go(get("i")), ret(gget("False")))),
+        word("struct", seq(
+            go(get("i")),
+            if_(op("i32.ne", peek(), i32(ord("("))), bad),
+            step(),
+            set("d", call("rt_dict_new")),
+            set("order", i32(1)),
+            items(")", seq(
+                set("k", call("rt_lit_name", r)),
+                if_(R("bad"), ret(gget("None"))),
+                if_(op("i32.ne", peek(), i32(ord("="))), bad),
+                step(),
+                set("i", field("Dict", "len", as_("Dict", get("d")))),
+                if_(get("i"), if_(eqz(call("rt_str_lt", as_("Str", get("before")), as_("Str", get("k")))), set("order", i32(0)))),
+                call("rt_dict_set", as_("Dict", get("d")), get("k"), value()),
+                if_(op("i32.eq", field("Dict", "len", as_("Dict", get("d"))), get("i")), bad),
+                set("before", get("k")),
+            )),
+            if_(R("data"), ret(as_("Dict", get("d")))),
+            # (a struct's fields are sorted, as repr writes them)
+            if_(get("order"), ret(new("Struct", as_("Dict", get("d"))))),
+            ret(call("rt_struct_new", as_("Dict", get("d")))),
+        )),
+        bad,
+        gget("None"),
+    ))
+    add_func(m, "rt_lit_tuple", [("l", LIST)], [V], locals = [("a", VALS)], body = seq(
+        set("a", arr_new_default("Vals", field("List", "len", get("l")))),
+        arr_copy("Vals", get("a"), i32(0), field("List", "items", get("l")), i32(0), arr_len(get("a"))),
+        new("Tuple", get("a")),
+    ))
+
+    add_func(m, "rt_literal", [("s", V), ("data", V)], [V], locals = [("r", ref("Literal", True)), ("v", V), ("a", VALS)], body = seq(
+        if_(eqz(is_("Str", get("s"))), ret(gget("None"))),
+        set("r", new("Literal", field("Str", "b", as_("Str", get("s"))), i32(0), i32(0), call("rt_truth", get("data")), arr_new_default("Vals", i32(NAMES)))),
+        set("v", call("rt_lit_value", as_("Literal", get("r")), i32(0))),
+        if_(field("Literal", "bad", as_("Literal", get("r"))), ret(gget("None"))),
+        if_(op("i32.ne", call("rt_lit_peek", as_("Literal", get("r"))), i32(END)), ret(gget("None"))),
+        set("a", arr_new_default("Vals", i32(1))),
+        arr_set("Vals", get("a"), i32(0), get("v")),
+        new("List", i32(1), get("a"), i32(0), i32(0)),
+    ))
+
+ESCAPES = (("a", "\a"), ("b", "\b"), ("f", "\f"), ("n", "\n"), ("r", "\r"), ("t", "\t"), ("v", "\v"), ("\\", "\\"), ("'", "'"), ("\"", "\""))

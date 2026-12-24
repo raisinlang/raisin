@@ -38,7 +38,7 @@ import { basename, dirname, join } from "node:path";
 import { gunzipSync, gzipSync } from "node:zlib";
 import { shardsState } from "./apart.mjs";
 import { replaceFile, syncDir } from "./files.mjs";
-import { STATE_HEADER, journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, stateAfter, validLines } from "./journal.mjs";
+import { STATE_HEADER, journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, stateAfter, validLines, wholeSize } from "./journal.mjs";
 import { withoutHashes } from "./pack.mjs";
 import { checkAt, currentRelease, recordedInputs, recordedKey, releaseProgram, startOf } from "./release.mjs";
 import { parseTimes } from "./times.mjs";
@@ -190,23 +190,6 @@ function endOf(backup, log) {
 }
 
 const goesOn = (backup, log, path) => log.size === 0 || checkAt(path, log.size) === endOf(backup, log);
-
-// The bytes of the whole lines in the file at path; 0 if there is none.
-function wholeSize(path) {
-  let size;
-  try {
-    size = statSync(path).size;
-  } catch (e) {
-    if (e.code === "ENOENT") return 0;
-    throw e;
-  }
-  for (let step = 1 << 16; ; step *= 16) {
-    const from = Math.max(0, size - step);
-    const nl = readFrom(path, from, size).lastIndexOf(10);
-    if (nl >= 0) return from + nl + 1;
-    if (from === 0) return 0;
-  }
-}
 
 // A file that is only added to, but may have been replaced by another.
 function addedOrAnew(backup, log, path) {
