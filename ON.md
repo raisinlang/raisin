@@ -364,6 +364,15 @@ an order:
 %order + struct(filled = 8, id = 5, order_id = 5)
 ```
 
+`keep` causes events to be held.
+`once` causes events to be deduped.
+
+|| A fill comes with || once: || keep: relations || keep: lone variables reading fill ||
+| Same id as another, same content | ignored | ignored | computed again |
+| Same id as another, different content | error | corrected | computed again |
+| No id | error | accepted as new | computed, as for any new |
+
+
 ## When something is deleted
 
 A member whose `del` is True is deleted. Whatever belongs to it goes too, and
