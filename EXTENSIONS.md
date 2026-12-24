@@ -373,18 +373,35 @@ diagnostics.
   A field that reads neither a reactive variable nor another field (a
   constant, or a counter like `updates: order.updates + 1` reading only
   itself) is recomputed on every update, as is one that reads the whole
-  variable (`f(order)`: it may read any field), and every field of
+  variable (`str(order)`), and every field of
   a new member or one missing from the previous value. A constant (a field
   that reads no reactive variable, itself included, or only constants) makes
   no other field be recomputed: `n: n + one` with `one: 1` is `n: n + 1`.
   Nor does the implicit id. The fields of a
   nested block follow the same rule each on its own; one that reads another
   field of its own nested block reads it as it was, which recomputes nothing.
+  A field that gives the variable to a function reads the fields that the
+  function reads, itself or through the functions it gives it on to, as if
+  its body were written there: with
+
+      def part(order, qty):
+          return qty if order.live else 0
+
+  `order.total + part(order, qty)` is `order.total + (qty if order.live
+  else 0)`, and a new `order.status` doesn't recompute it. (So too in the
+  order of a block's fields, below.) That is known for a def at top level,
+  loaded ones included, that is bound once, given the variable by position
+  or by name and doing nothing with it but read its fields (`order.live`)
+  or give it to such a def. So `n: start.n if new(count, start) else
+  next(count)`, with `next` reading only `count.n`, isn't recomputed when a
+  tick updates the count: like `else n + 1`, it must name the tick. One that compares it, returns it, assigns its
+  name, or gives it to a builtin (`hasattr(order, "x")`) reads the whole.
   (Startup, a
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_again`,
-  `_r_fresh`, `_r_sub`); tests: tests/extensions/reactive_partial.ray,
-  reactive_again.ray.
+  `_r_fresh`, `_r_sub`), ext/reads.ray (what functions read); tests:
+  tests/extensions/reactive_partial.ray, reactive_again.ray,
+  reactive_function_fields.ray.
   The block so far: a block's fields are computed in dependency order:
   each after the fields of the block it reads (`x.f`, or f by name),
   wherever they are written, and otherwise in source order. In it the

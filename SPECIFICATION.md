@@ -618,7 +618,10 @@ or not that field's value came out different. Otherwise it keeps its
 previous value. A field that reads neither, or that reads the whole
 variable, is recomputed every time. A constant field, which reads no
 reactive variable (itself included) or only other constants, doesn't
-cause the fields that read it to be recomputed. Startup, a redefinition and an assignment from
+cause the fields that read it to be recomputed. A field that passes the
+variable to a top-level function reads the fields that the function reads
+of it, or the whole variable if the function does anything else with it
+than read its fields or pass it on in the same way. Startup, a redefinition and an assignment from
 standard input compute every field.
 
 **Field templates.** The line `*f: value` stands for one field per name,
