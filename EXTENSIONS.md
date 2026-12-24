@@ -3677,7 +3677,12 @@ types (but see None below) and no classes; types are structural.
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
-  `list[float]`.
+  `list[float]`. A function that takes a float is accepted where one is
+  called with ints, and the ints stay ints: `[f(r) for r in t]` with `f`
+  `lambda r: r.m * 0.5` leaves `t` a `list[struct[m: int]]`. One that takes
+  an int isn't accepted where it is called with floats. Tests:
+  tests/types/fn_int_float.ray, err_fn_int_float.ray. Code: `unify_fn`,
+  `_unify_calls`, `_argument` (typecheck/unify.ray).
 - **Polymorphism**: a `def`'s type is generalized over what its body
   doesn't fix, and each use gets its own copy (`identity`, `first`).
   Defs may be used before they are defined and may be recursive; defs

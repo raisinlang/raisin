@@ -1067,8 +1067,11 @@ def _shape_free(t):
         fail("typecheck: not a function type: a " + t["kind"])
     return t.get("shape", False) and len([p for p in t["params"] if p["star"] != ""]) == 0
 
-def unify_fn(st, a, b, a0, b0, ctx):
-    """Unify function types a and b (a0, b0: as given, for a failure)."""
+def unify_fn(st, a, b, a0, b0, ctx, flowing = False):
+    """Unify function types a and b (a0, b0: as given, for a failure).
+    flowing: an a is used where a b is wanted, so what b is given need only
+    flow into a's parameters (positional ones, that both have), and a's
+    result into b's."""
     if a["kind"] != "tfn":
         fail("typecheck: not a function type: a " + a["kind"])
     if b["kind"] != "tfn":
@@ -1087,7 +1090,10 @@ def unify_fn(st, a, b, a0, b0, ctx):
     pb = [p for p in b["params"] if p["star"] == "" and not p["kw"]]
     n = min(len(pa), len(pb))
     for i in range(n):
-        err = unify(st, pa[i]["type"], pb[i]["type"], ctx)
+        if flowing and not (resolve(pa[i]["type"])["kind"] == "tvar" and resolve(pb[i]["type"])["kind"] == "tvar"):
+            err = flow(st, pb[i]["type"], pa[i]["type"], ctx)
+        else:
+            err = unify(st, pa[i]["type"], pb[i]["type"], ctx)
         if type(err) != "NoneType":
             return err
     sa = [p for p in a["params"] if p["star"] == "*"]
@@ -1123,7 +1129,7 @@ def unify_fn(st, a, b, a0, b0, ctx):
             err = unify(st, p["type"], q["type"], ctx)
             if type(err) != "NoneType":
                 return err
-    err = unify(st, a["ret"], b["ret"], ctx)
+    err = flow(st, a["ret"], b["ret"], ctx) if flowing else unify(st, a["ret"], b["ret"], ctx)
     if type(err) != "NoneType":
         return err
     return None
@@ -1136,7 +1142,9 @@ def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
     f's parameter in that place (else its *args), a named one to f's
     parameter of that name, positional or keyword-only (else its
     **kwargs). Every argument must have somewhere to go, and every
-    parameter of f without a default must be given by every call."""
+    parameter of f without a default must be given by every call. An
+    argument need only flow into the parameter (an int is fine for a
+    float), and f's result into what the calls are used as."""
     fparams = [p for p in f["params"] if p["star"] == ""]
     fpos = [p for p in fparams if not p["kw"]]
     fstar = [p for p in f["params"] if p["star"] == "*"]
@@ -1147,12 +1155,12 @@ def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
     for i, p in enumerate(spos):
         if i < len(fpos):
             q = fpos[i]
-            err = _unify_in(st, p["type"], q["type"], ctx, shape_first)
+            err = _argument(st, p["type"], q["type"], ctx, shape_first)
             if type(err) != "NoneType":
                 return err
             given[q["name"]] = not p["opt"]
         elif fstar:
-            err = _unify_in(st, p["type"], fstar[0]["type"], ctx, shape_first)
+            err = _argument(st, p["type"], fstar[0]["type"], ctx, shape_first)
             if type(err) != "NoneType":
                 return err
         else:
@@ -1165,12 +1173,12 @@ def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
         if qs:
             if qs[0]["name"] in given:
                 return failure(a0, b0, "it is called with argument '" + name + "' both by position and by name")
-            err = _unify_in(st, p["type"], qs[0]["type"], ctx, shape_first)
+            err = _argument(st, p["type"], qs[0]["type"], ctx, shape_first)
             if type(err) != "NoneType":
                 return err
             given[name] = not p["opt"]
         elif fkw:
-            err = _unify_in(st, p["type"], fkw[0]["type"], ctx, shape_first)
+            err = _argument(st, p["type"], fkw[0]["type"], ctx, shape_first)
             if type(err) != "NoneType":
                 return err
         else:
@@ -1179,10 +1187,18 @@ def _unify_calls(st, s, f, a0, b0, ctx, shape_first):
         if not q["opt"] and not given.get(q["name"], False):
             why = "some call leaves it out" if q["name"] in given else "no call gives it"
             return failure(a0, b0, "its parameter '" + _shown_name(q) + "' has no default, but " + why)
-    err = _unify_in(st, s["ret"], f["ret"], ctx, shape_first)
+    err = flow(st, f["ret"], s["ret"], ctx)
     if type(err) != "NoneType":
         return err
     return None
+
+def _argument(st, arg, param, ctx, arg_first):
+    """An argument of type arg is given to a function's parameter of type
+    param: it flows into it. (Of two types not known yet, the order is that
+    of the types they come from.)"""
+    if resolve(arg)["kind"] == "tvar" and resolve(param)["kind"] == "tvar":
+        return _unify_in(st, arg, param, ctx, arg_first)
+    return flow(st, arg, param, ctx)
 
 def _unify_in(st, x, y, ctx, x_first):
     """unify x and y, in the order of the types they come from."""
@@ -1523,6 +1539,8 @@ def _flow(st, actual, expected, ctx):
         return None
     if _any_inside(st, a, e):
         return failure(actual, expected, "its result or a parameter may be None" if a["kind"] == "tfn" else "an element may be None")
+    if a["kind"] == "tfn" and e["kind"] == "tfn":
+        return unify_fn(st, a, e, actual, expected, ctx, True)
     return unify(st, actual, expected, ctx)
 
 def _none_into(st, x, y):

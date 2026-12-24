@@ -1,0 +1,31 @@
+# A function that takes floats, given to a def that calls it with ints: an
+# int is fine where a float is wanted, and the ints stay ints. (The table's
+# were taken for floats from there on, so that range(r.m // 5) failed.)
+def app(t, f):
+    return [f(r) for r in t]
+
+def by(key, le):
+    return lambda a, b: le(key(a), key(b))
+
+def least(t, les):
+    return [r for r in t if all([le(r, s) for s in t for le in les])]
+
+def avg(xs):
+    return sum(xs) / len(xs)
+
+t = [struct(m = 1, n = 2), struct(m = 2, n = 5)]
+halves = app(t, lambda r: avg([r.m, r.n]))
+low = least(t, [by(lambda r: [r.m, r.n], lambda a, b: avg(a) <= avg(b))])
+m = t[0].m
+steps = [range(r.m // 5) for r in t]
+
+# declared types (fn_int_float.ray_t) likewise
+def each(t, f):
+    return [f(r) for r in t]
+
+def scaled(r):
+    return r.m * 0.5
+
+known = [struct(m = 1)]
+a = each(known, scaled)
+b = app(known, scaled)
