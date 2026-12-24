@@ -1217,6 +1217,7 @@ tests/grpc/refused.ray: ok
 tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
+tests/many/orders.ray: ok
 tests/parser_test.ray: ok
 tests/partition/cases.ray: ok
 tests/partition/edge.ray: ok

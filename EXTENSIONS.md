@@ -5059,7 +5059,7 @@ given `--copies`, and a program is the same for both.
       --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
       --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
 
-- One of the copies leads: it answers requests, serves the pages and makes
+- One of the copies leads: it answers requests, takes the forms and makes
   the calls to other servers. It gives each line of the journal (a request,
   a form, a reply) to its program only once two of the three have it on
   disk, so what was answered is still there when any one machine is lost.
@@ -5077,8 +5077,14 @@ given `--copies`, and a program is the same for both.
   missed (`--copies_log=N`, default 10000 events): then it is sent the
   journal, and its program starts again from that.
   When two of three have failed, no request is taken until one is back.
-- Clients may use any copy. One that doesn't lead passes requests, for gRPC
-  and pages, on to the one that does, and keeps them for up to 2 s while
+- Clients may use any copy, and pages are best spread over all of them: each
+  answers `GET` itself (pages, `/api`, static files), after it has asked the one
+  that leads how far it is, and has got as far. So no page lacks what was
+  answered, by any copy, before it was asked for. If that takes over 250 ms, or
+  the copy runs another version of the program or its templates, as during an
+  upgrade, it passes the request on.
+- What changes something, gRPC, and `/admin`, a copy that doesn't lead passes
+  on to the one that does, and keeps them for up to 2 s while
   there is none. Then it refuses them (`UNAVAILABLE`; a page: 503), as it
   does one that may have been taken when the leader failed: that it never
   sends twice. A client that wants to save the way through another copy
@@ -5144,17 +5150,20 @@ given `--copies`, and a program is the same for both.
 - When restarting one copy after another, wait until the last one's health is
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- All the copies apply all the events: they don't share them. What sharing
-  them would gain: [design/sharing.md](design/sharing.md).
+- All the copies share the pages, but each applies all the events. What sharing
+  those would gain: [design/sharing.md](design/sharing.md).
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
-  the network's round trip.
+  the network's round trip. Three copies answer about 2.5 times the pages of
+  one. A page asked for right after a change, on a quiet server, takes about 9
+  ms longer at a copy that doesn't lead, which first has to hear of the change.
 - Code: host/serve/copies.go (the agreed journal, with
   [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
   (the journal sent whole, and a copy replaced), host/serve/copyback.go
   (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
+  host/serve/reads.go (pages from every copy),
   serve/serve.ray (`follow`, `lead`). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
-  kills, stops and holds copies while clients place orders, has one lose its
-  files, and rolls the program back.
+  kills, stops and holds copies while clients place orders and ask for pages,
+  has one lose its files, and rolls the program back.

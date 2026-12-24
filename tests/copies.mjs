@@ -2,8 +2,8 @@
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
-// (PART: ledger, caller, checks, rollback or shards; OPTION: raisinserve's, for
-// ledger: --shards=2 has it take many orders at once)
+// (PART: ledger, caller, checks, pages, rollback or shards; OPTION:
+// raisinserve's, for ledger and pages: --shards=2 has it take many orders at once)
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
 // from clients (host/serve/copiesclient) while one after another is killed,
@@ -14,7 +14,10 @@
 // Then three copies of tests/grpc/caller.ray, whose leader is killed while a
 // call to another server waits: the next one is told that it failed. The
 // copies talk over TLS, with certificates made here (openssl). Then copies
-// that compare their states after every order, and start again. Last, a
+// that compare their states after every order, and start again. Then copies
+// that are asked for pages, each of which answers itself, while a form is posted
+// and they are killed, held and stopped: no page may lack what was posted before
+// it was asked for. Last, a
 // program that is rolled back while clients place orders, as one and with
 // --shards.
 import { execFileSync, spawn } from "node:child_process";
@@ -376,6 +379,108 @@ async function checks() {
   same("checks: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
+// Each copy answers pages (EXTENSIONS.md, "Several copies"): the template says
+// which did, as each has its own, which is changed after they started.
+async function pages() {
+  const at = (i) => `${dir}/pages${i}`;
+  const template = (i, by) => writeFileSync(`${at(i)}/index.html`, `<i>${by}</i><p>$note</p><form method="post" action="/note"><input name="note"></form>`);
+  for (const i of [0, 1, 2]) {
+    mkdirSync(at(i));
+    writeFileSync(`${at(i)}/p.ray`, 'note : "0"\n');
+    template(i, "");
+  }
+  const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);
+  const post = async (i, note) => {
+    try {
+      const r = await fetch(`http://localhost:${c.http[i]}/note`, { method: "POST", body: new URLSearchParams({ note }), redirect: "manual", signal: AbortSignal.timeout(30000) });
+      return r.status === 303;
+    } catch {
+      return false;
+    }
+  };
+  const read = async (i) => {
+    const { status, text } = await c.page(i);
+    return status !== 200 ? null : { by: text.match(/<i>(.*)<\/i>/)[1], note: Number(text.match(/<p>(.*)<\/p>/)[1]) };
+  };
+  [0, 1, 2].forEach((i) => c.start(i));
+  let lead = await c.up();
+  [0, 1, 2].forEach((i) => template(i, i));
+  let note = 0;
+  // on a quiet server
+  const slow = [];
+  for (let k = 0; k < 30; k++) {
+    const i = [0, 1, 2].filter((i) => i !== lead)[k % 2];
+    if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
+    const from = performance.now();
+    same("pages: right after a post", await read(i), { by: `${i}`, note });
+    slow.push(performance.now() - from);
+    await sleep(k % 5 * 30);
+  }
+  slow.sort((x, y) => x - y);
+  // the admin's pages are of the copy that leads
+  const other = [0, 1, 2].find((i) => i !== lead);
+  same("pages: the admin's", (await fetch(`http://localhost:${c.http[other]}/admin/`)).status, 200);
+
+  // while copies come and go
+  let done = false, posted = note, wrong = 0;
+  const seen = [0, 0, 0];
+  const writer = async () => {
+    for (let k = 0; !done; k++) {
+      const n = ++note;
+      if (await post(k % 3, n)) posted = n;
+      if (k % 20 === 0) await sleep(100);
+    }
+  };
+  const reader = async (i) => {
+    while (!done) {
+      const least = posted;
+      const got = await read(i);
+      if (got === null) await sleep(20);
+      else if (got.note < least && ++wrong < 5) bad(`pages: copy ${i} (${got.by} answered) showed ${got.note} after ${least} was posted`);
+      else if (got.by === `${i}`) seen[i]++;
+    }
+  };
+  const work = [writer(), ...[0, 1, 2, 0, 1, 2].map(reader)];
+  await sleep(1500);
+  lead = await c.leader();
+  c.procs[lead].kill("SIGSTOP");
+  await c.leader(lead);
+  await sleep(500);
+  c.procs[lead].kill("SIGCONT");
+  await sleep(1500);
+  lead = await c.leader();
+  await c.stop(lead);
+  await c.leader(lead);
+  await sleep(1000);
+  template(lead, "");
+  c.start(lead);
+  await c.up();
+  template(lead, lead);
+  await sleep(1000);
+  lead = await c.leader();
+  await c.stop(lead, "SIGTERM");
+  await c.leader(lead);
+  // one whose pages are another version's passes them on
+  template(lead, "new");
+  c.start(lead);
+  await c.up();
+  const newer = lead;
+  done = true;
+  await Promise.all(work);
+  if (Math.min(...seen) < 50) bad(`pages: the copies answered ${seen}`);
+  lead = await c.leader();
+  if (lead === newer) bad("pages: the one that was started last leads");
+  same("pages: of another version", (await read(newer))?.by, `${lead}`);
+  await c.settled();
+
+  // two of three gone: the one that is left can't know what was posted
+  const left = [0, 1, 2].find((i) => i !== lead && i !== newer);
+  await Promise.all([c.stop(lead), c.stop(newer)]);
+  same("pages: with two gone", (await c.page(left)).status, 503);
+  same("pages: the exit status", await c.stop(left, "SIGTERM"), 0);
+  return `${seen.reduce((x, y) => x + y)} pages, one after a post in ${slow[15].toFixed(1)} ms`;
+}
+
 // The program is rolled back (EXTENSIONS.md, "Rolling back") while clients
 // place orders: every copy goes back to the old release at the same event.
 async function rollback(name, at, ...args) {
@@ -470,7 +575,7 @@ a Place_response:
   same(`${name}: the exit statuses`, await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
-const parts = { ledger, caller, checks, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
-const [said] = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
-if (!failed) console.log(`copies: ok${said ? ` (${said})` : ""}`);
+const parts = { ledger, caller, checks, pages, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
+if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);

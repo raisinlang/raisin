@@ -484,8 +484,9 @@ func main() {
 		}
 	}
 	// answer answers a request for a page. It returns false, having done
-	// nothing, if another copy of the server is to
-	answer := func(w http.ResponseWriter, r *http.Request) bool {
+	// nothing, if another copy of the server is to; read: this one may, as it
+	// is asked for a page only
+	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
@@ -547,16 +548,16 @@ func main() {
 		}
 
 		mu.Lock()
-		if several != nil && !several.takes() {
+		if several != nil && !read && !several.takes() {
 			mu.Unlock()
 			return false
 		}
 		res, body, err := sv.call("handle", req)
-		if g != nil && err == nil {
+		if g != nil && err == nil && !read {
 			g.after() // (a post may make calls, and answer requests)
 		}
 		mu.Unlock()
-		if err != nil && several != nil && !several.leading.Load() {
+		if err != nil && several != nil && !read && !several.leading.Load() {
 			unavailable(w, errNotLeading)
 			return true
 		}
@@ -583,7 +584,7 @@ func main() {
 		w.Write(body)
 		return true
 	}
-	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r) }
+	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r, false) }
 	if several != nil {
 		handler = several.webHandler(false, answer)
 	}
