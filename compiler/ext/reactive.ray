@@ -57,6 +57,7 @@ load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
 load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
+load("pack.ray", "add_pack", PACK_INTRINSICS = "INTRINSICS")
 load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "is_lookup", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
 load("ask.ray", "asked_inside", "def_reads", "is_asked", "settle", "why_not")
@@ -100,6 +101,7 @@ INTRINSICS = {
     "_catch_all": ("rt_catch_all", 1, 1),
     "_exit": ("rt_r_exit", 1, 1),
 }
+INTRINSICS.update(PACK_INTRINSICS)  # (a state as text: _pack, _unpack)
 
 VALUES = "%reactive"  # module variable holding the reactive values
 NODES = "%nodes"  # module variable listing what to recompute
@@ -2746,6 +2748,7 @@ def imports(mc, m):
 def runtime(mc, m):
     if not mc["ext"].get("reactive", False):
         return
+    add_pack(m)
     add_func(m, "rt_read_line", [("before", V)], [V], locals = [("size", I32)], body = seq(
         set("size", call("host_read_line", op("i31.get_s", as_("i31", get("before"))))),
         if_(op("i32.lt_s", get("size"), i32(0)), ret(gget("None"))),
@@ -2907,11 +2910,15 @@ def _reactive_input(values, nodes, state, before):
 # of all of them. It sends commands as lines that start with a NUL byte
 # (it never passes on such a line of standard input), between updates:
 #   "\x00dump"            print the state: a NUL byte, "snapshot ", then
-#                         repr({"lineno": ..., "values": ..., "nones": ...,
-#                         "frozen": ..., "marks": ..., "links": ...})
-#                         (_r_dump), one line
+#                         {"lineno": ..., "values": ...} as _pack
+#                         (ext/pack.ray) writes it (_r_dump), one line
 #   "\x00restore <text>"  put back the state that text (dump's, after
 #                         "snapshot ") holds (_r_restore)
+#   "\x00members <relation>,... <text>"
+#                         add those relations' members in the state that
+#                         text holds, another copy's of the program
+#                         (host/shards.mjs), to be asked about, no more
+#                         (_r_add_members: host/ask.mjs)
 #   "\x00changes"        from now on, say what changed (_r_feed), first
 #                         every variable's value (_r_baseline)
 #   "\x00changes <a,b>"  the same of those variables only (*_error: every
@@ -2981,22 +2988,19 @@ def _reactive_input(values, nodes, state, before):
 # The state is what updates change: the reactive values (%reactive: the
 # variables, each relation's members and its members' hidden fields) and
 # the number of input lines read (positions in messages and in the
-# provenance of Nones count them). What repr doesn't write is noted beside
-# the values: the provenance of each None in them (ext/none.ray's trace;
-# "nones": [(path, trace)]), which lists, dicts and sets are frozen
-# ("frozen": [path]: deep-frozen, as a global's value is once the top
-# level has run), and the runtime's marks, which aren't values (_unset,
-# _identity: "marks": [(path, name)], written as None), and where a list,
-# dict or set is reached again (in a value that holds itself, or in two
-# places): it is written once, where it is first reached, and each other
-# place holds a link to it ("links": [(path, first)], written as None), so
-# it comes back as one list, dict or set, as it was (a cycle too). (One
-# that is frozen is written out at each place, except inside itself: it
-# can't change, so it makes no difference whether two places hold one or
-# two, and then the text is the same however the state was reached,
-# though one a global holds, say, is a copy after a restart.) A path
-# is the variable's name, then an index, key or field name for each level
-# down.
+# provenance of Nones count them). Beside the values, that has the
+# provenance of each None in them (ext/none.ray's trace), which lists,
+# dicts and sets are frozen (deep-frozen, as a global's value is once the
+# top level has run), the runtime's marks, which aren't values (_unset,
+# _identity), and where a list, dict or set is reached again (in a value
+# that holds itself, or in two places): it comes back as one list, dict or
+# set, as it was (a cycle too).
+# Before there was _pack, the state was repr({"lineno": ..., "values": ...,
+# "nones": [(path, trace)], "frozen": [path], "marks": [(path, name)],
+# "links": [(path, first)]}): a None with a provenance, a mark, and a list,
+# dict or set reached before were None in the values, and noted by their
+# path: the variable's name, then an index, key or field name for each level
+# down. Such a state can still be restored (_r_unpack_old).
 # (A None that is a dict key or a set's element keeps no provenance.)
 # The rest of the runtime's state is the same however the state was
 # reached: the top level's (run again on a restart), or set afresh by
@@ -3011,6 +3015,9 @@ def _r_command(values, nodes, state, cmd):
         _hprint("snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
+    elif cmd.startswith("members "):
+        names = cmd[len("members "):].split(" ")[0]
+        _r_add_members(values, state, names.split(","), cmd[len("members ") + len(names) + 1:])
     elif cmd == "changes" or cmd.startswith("changes "):
         state["feed"] = True
         state["feed_of"] = {k: True for k in cmd[len("changes "):].split(",")} if cmd != "changes" else {}
@@ -3227,11 +3234,14 @@ def _r_ids(values, state):
 def _r_dump(values, state):
     """The state as text (see above); fails if a value has no literal
     form (a function, a library object)."""
-    out = {"nones": [], "frozen": [], "marks": [], "links": [], "seen": {}, "within": {}}
     _r_lists(values, state)
-    vs = {k: _r_walk(v, [k], out) for k, v in values.items()}
-    return repr({"lineno": state["lineno"], "values": vs, "nones": out["nones"], "frozen": out["frozen"],
-                 "marks": out["marks"], "links": out["links"]})
+    text = _pack({"lineno": state["lineno"], "values": values}, _r_literal)
+    if text == None:
+        seen = {}
+        for k, v in values.items():
+            _r_check_literal(v, [k], seen)
+        fail("snapshot: a value has no literal form")
+    return text
 
 def _r_path(path):
     out = path[0]
@@ -3242,79 +3252,128 @@ def _r_path(path):
 def _r_marks():
     return {"unset": _unset, "identity": _identity}
 
-def _r_walk(v, path, out):
-    """v as the snapshot writes it (the same value, or a copy if there is a
-    mark or a link in it): noting in out the Nones with a provenance in it
-    (at path), its frozen containers (the outermost), the runtime's marks
-    in it (_unset, _identity: written as None) and the lists, dicts and
-    sets in it reached before (out["seen"]: by _ident, where first
-    reached; written as None, and a link; a frozen one only within
-    itself: out["within"]). out None: v (a dict key, a set's element, a
-    provenance) only has to have a literal form."""
+def _r_literal(v):
+    """What a snapshot has for v, a value that _pack doesn't know: for a
+    None, its provenance; else (what it is, a value to make it from:
+    _r_unliteral), or None if it has no literal form."""
+    t = type(v)
+    if t == "NoneType":
+        return _n_trace(v)
+    if t == "case":
+        return ("case", (_case_name(v), _case_values(v)))
+    if t == "int" or t == "bytes" or t == "range":
+        return ("repr", repr(v))
+    if t == "builtin_function_or_method":
+        for name, mark in _r_marks().items():
+            if v == mark:
+                return ("mark", name)
+    return None
+
+def _r_unliteral(what, x):
+    """The value that _r_literal gave (what, x) for."""
+    if what == "none":
+        v = None
+        for e in reversed(x):  # (oldest first)
+            v = _n_tag(v, *e)
+        return v
+    if what == "case":
+        problem = _case_problem(x[0], len(x[1]))
+        if problem != None:
+            fail("snapshot: " + problem)
+        return _case_new(x[0], *x[1])
+    if what == "mark":
+        return _r_marks()[x]
+    return unrepr(x)
+
+def _r_check_literal(v, path, seen):
+    """Fail, saying where, if v (at path) can't be in a snapshot: _pack only
+    says that something can't."""
     t = type(v)
     if len(path) > _R_DUMP_DEPTH:
         fail("snapshot: " + path[0] + " is nested more than " + str(_R_DUMP_DEPTH) + " deep")
-    if t == "builtin_function_or_method" and out != None:
-        for name, mark in _r_marks().items():
-            if v == mark:
-                out["marks"].append((path, name))
-                return None
+    if t == "builtin_function_or_method" and _r_literal(v) != None:
+        return
     if t not in _R_DATA:
         fail("snapshot: " + _r_path(path) + " holds a " + t + ", which has no literal form")
+    id = _ident(v)
+    if id in seen:
+        return
+    if id != 0:
+        seen[id] = True
     if t == "NoneType":
-        trace = _n_trace(v)
-        if trace and out != None:
-            for e in trace:
-                _r_walk(e, path + ["%provenance"], None)
-            out["nones"].append((path, trace))
-        return v
-    if out != None and (t == "list" or t == "dict" or t == "set"):
-        id = _ident(v)
-        frozen = _frozen(v)
-        reached = out["within"] if frozen else out["seen"]
-        first = reached.get(id)
-        if first != None:
-            out["links"].append((path, first))
-            return None
-        reached[id] = path
-        if frozen:
-            x = _r_walk_in(v, t, path, out)
-            reached.pop(id)
-            return x
-    return _r_walk_in(v, t, path, out)
-
-def _r_walk_in(v, t, path, out):
-    if out == None:
-        inner = None
-    elif (t == "list" or t == "dict" or t == "set") and _frozen(v):
-        out["frozen"].append(path)
-        inner = dict(out, frozen = [])  # (inside, all is frozen)
-    else:
-        inner = out
-    marks = len(out["marks"]) + len(out["links"]) if out != None else 0
-    if t == "list" or t == "tuple":
-        items = [_r_walk(x, path + [i], inner) for i, x in enumerate(v)]
-        if out != None and len(out["marks"]) + len(out["links"]) > marks:
-            return items if t == "list" else tuple(items)
+        for e in _n_trace(v):
+            _r_check_literal(e, path + ["%provenance"], seen)
+    elif t == "list" or t == "tuple" or t == "case":
+        for i, x in enumerate(_case_values(v) if t == "case" else v):
+            _r_check_literal(x, path + [i], seen)
     elif t == "dict":
-        items = {}
         for k, x in v.items():
-            _r_walk(k, path + ["%key"], None)
-            items[k] = _r_walk(x, path + [k], inner)
-        if out != None and len(out["marks"]) + len(out["links"]) > marks:
-            return items
+            _r_check_literal(k, path + ["%key"], seen)
+            _r_check_literal(x, path + [k], seen)
     elif t == "set":
         for x in v:
-            _r_walk(x, path + ["%element"], None)
+            _r_check_literal(x, path + ["%element"], seen)
     elif t == "struct":
-        fields = {f: _r_walk(getattr(v, f), path + [f], inner) for f in dir(v)}
-        if out != None and len(out["marks"]) + len(out["links"]) > marks:
-            return struct(**fields)
-    elif t == "case":
-        items = [_r_walk(x, path + [i], inner) for i, x in enumerate(_case_values(v))]
-        if out != None and len(out["marks"]) + len(out["links"]) > marks:
-            return _case_new(_case_name(v), *items)
-    return v
+        for f in dir(v):
+            _r_check_literal(getattr(v, f), path + [f], seen)
+
+def _r_unpack_old(text):
+    """The state that text holds, as raisin wrote it before it had _pack."""
+    d = unrepr(text)
+    vs = d["values"]
+    for path, trace in d["nones"]:
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_unliteral("none", trace))
+    for path, name in d["marks"]:
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_marks()[name])
+    for path, first in d.get("links", []):
+        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_get(vs, first))
+    for path in d["frozen"]:
+        _freeze(_r_get(vs, path))
+    return d
+
+def _r_unpack(text):
+    return _r_unpack_old(text) if text.startswith("{") else _unpack(text, _r_unliteral)
+
+def _r_add_members(values, state, names, text):
+    """Add relations names' members in text, another copy's state, to those
+    here: in the order of their ids, if those are ints and both have theirs
+    in that order (as members given ids as they come do), else after them."""
+    vs = _r_unpack(text)["values"]
+    _r_lists(values, state)
+    for name in names:
+        a, b = values.get(name + "[]"), vs.get(name + "[]")
+        if type(b) == "list":  # (there may be a mark in its place)
+            if type(a) != "list":
+                a = []
+            values[name + "[]"] = _r_by_id(a, b) if _r_ascending(a) and _r_ascending(b) else a + b
+    _r_reindex(state)
+
+def _r_ascending(ms):
+    last = None
+    for m in ms:
+        id = getattr(m, "id", None)
+        if type(id) != "int" or (last != None and id <= last):
+            return False
+        last = id
+    return True
+
+def _r_by_id(a, b):
+    out = []
+    i = 0
+    for m in b:
+        while i < len(a) and a[i].id < m.id:
+            out.append(a[i])
+            i += 1
+        out.append(m)
+    return out + a[i:]
+
+def _r_reindex(state):
+    """The relations' lists are new: what is worked out from them is again."""
+    state["index"] = {}
+    state["undo"] = {}
+    state["rowsof"] = {}
+    state["rowat"] = {}
+    state["rowlast"] = {}
 
 def _r_restore(values, state, text):
     """Put back the state that _r_dump wrote as text: each value it has
@@ -3324,7 +3383,7 @@ def _r_restore(values, state, text):
     in order, as they did). A value for a variable the program doesn't
     have fails the restore (the program has changed), and the program
     ends (exit status 1)."""
-    d = unrepr(text)
+    d = _r_unpack(text)
     vs = d["values"]
     # (one of a relation of instances from before had entries of hidden
     # fields, name + "{}")
@@ -3334,26 +3393,11 @@ def _r_restore(values, state, text):
     if gone:
         _eprint("snapshot not restored: it has reactive variables the program doesn't: " + ", ".join(gone))
         _exit(1)
-    for path, trace in d["nones"]:
-        x = None
-        for e in reversed(trace):  # (oldest first)
-            x = _n_tag(x, *e)
-        vs[path[0]] = _r_plant(vs[path[0]], path, 1, x)
-    for path, name in d["marks"]:
-        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_marks()[name])
-    for path, first in d.get("links", []):
-        vs[path[0]] = _r_plant(vs[path[0]], path, 1, _r_get(vs, first))
-    for path in d["frozen"]:
-        _freeze(_r_get(vs, path))
     _r_lists(values, state)  # (it may lack some)
     for k, v in vs.items():
         if not k.endswith("{}") and (k in values or "~" not in k):
             values[k] = v
-    state["index"] = {}
-    state["undo"] = {}
-    state["rowsof"] = {}
-    state["rowat"] = {}
-    state["rowlast"] = {}
+    _r_reindex(state)
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
     if state.get("feed", False):

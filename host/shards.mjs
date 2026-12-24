@@ -47,19 +47,25 @@
 // restores each copy's state ("\0restore"), and the router's, then
 // replays the segments after it and FILE. It needs the same --shards=N.
 //
+// --savestate: as run.mjs's (its "Saved states"; savestate.mjs). FILE.state
+// holds what FILE.snapshot would, and the lines that count are those of the
+// copy that has taken the longest for its own, as the copies replay them at
+// once. With another --shards=N, it isn't used.
+//
 // --releases: as run.mjs's (its "Releases"; recording.mjs). The release is
 // recorded once every copy is done with the journal's lines, and standard
 // input is read only then. Copy 0, which writes the files, notes what they
 // held (Replacing), and what the top level read. How the program is
 // partitioned is part of the record (router.mjs's shardsOf()).
-import { closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
 import { createReadStream } from "node:fs";
 import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData } from "node:worker_threads";
 import { replaceFile, syncDir } from "./files.mjs";
-import { readSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
+import { readFrom, readSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing } from "./recording.mjs";
 import { recordedInputs, sentLog } from "./release.mjs";
 import { Router } from "./router.mjs";
+import { SavedStates } from "./savestate.mjs";
 import { listed } from "./values.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -74,14 +80,16 @@ function shardWorker() {
   const inputs = recording && !resume ? capturing() : null;
   const replacing = recording ? new Replacing() : null;
   let begun = false; // has it asked for its first line?
+  let handed = null; // when it was given the line it is at, if that is one of the journal's
   const readLine = (before) => {
     if (before !== 0) return null;
+    const ms = handed === null ? 0 : performance.now() - handed;
     if (!begun && inputs) {
       inputs.done();
       port.postMessage({ t: "inputs", reads: inputs.reads, clock: inputs.clock });
     }
     begun = true;
-    port.postMessage({ t: "next", line, got });
+    port.postMessage({ t: "next", line, got, ms });
     for (;;) {
       const m = receiveMessageOnPort(port);
       if (m) {
@@ -92,7 +100,9 @@ function shardWorker() {
         }
         line = m.message.n;
         got++;
-        return Buffer.from(m.message.text);
+        const text = Buffer.from(m.message.text);
+        handed = line >= 0 && text.length > 0 ? performance.now() : null;
+        return text;
       }
       Atomics.wait(sig, 0, seen, 100);
       seen = Atomics.load(sig, 0);
@@ -133,31 +143,32 @@ const RESTORE = -4;
 
 // --------------------------------------------------------------- journal
 
-// The journal at path, opened (recording: its releases, or null):
+// The journal at path, opened (recording: its releases, or null; saved: its
+// SavedStates, or null):
 // {snapshot: {router, states} or null, lines: those to replay after it,
 // segment and size: the segment before FILE, and FILE's bytes,
 // append(line), rotate(): the segment the journal so far became (null if it
 // has no line since the last), write(through, router, states), close()}.
-function journalOpen(path, shards, recording) {
+function journalOpen(path, shards, recording, saved) {
   const held = readSnapshot(path, shards);
-  let snapshot = null;
-  if (held) {
-    const lines = held.text.toString().split("\n");
+  const parts = (text) => {
+    const lines = text.toString().split("\n");
     if (lines.length !== shards + 2) throw new Error(`journal ${path}: ${path}.snapshot is not a snapshot`);
-    snapshot = { router: JSON.parse(lines[0]), states: lines.slice(1) };
-  }
+    return { router: JSON.parse(lines[0]), states: lines.slice(1) };
+  };
+  let snapshot = held && parts(held.text);
   let seq = held?.through ?? 0;
   recording?.open(seq);
   // (with releases, the segments since the current one began stay)
   const dropped = (through) => (k) => k <= Math.min(through, recording?.release?.through ?? through);
-  const replay = [];
+  let replay = [];
   let leftover = false; // segments no snapshot holds yet (a crash's)
   for (const k of segments(path)) {
     if (k <= (held?.through ?? 0)) {
       if (dropped(held.through)(k)) unlinkSync(`${path}.${k}`); // (held by the snapshot: a crash came before its removal)
       continue;
     }
-    replay.push(...validLines(readFileSync(`${path}.${k}`)));
+    for (const line of validLines(readFileSync(`${path}.${k}`))) replay.push(line);
     seq = k;
     leftover = true;
   }
@@ -169,20 +180,22 @@ function journalOpen(path, shards, recording) {
     fd = openSync(path, "wx+");
     syncDir(path);
   }
-  const buf = Buffer.alloc(fstatSync(fd).size);
-  for (let off = 0; off < buf.length; ) {
-    const k = readSync(fd, buf, off, buf.length - off, off);
-    if (k === 0) break;
-    off += k;
+  const state = saved?.read(seq);
+  if (state) {
+    snapshot = parts(state.text); // (in place of the lines it holds)
+    replay = [];
   }
-  let size = buf.lastIndexOf(10) + 1;
-  if (size < buf.length) {
+  const from = state?.offset ?? 0;
+  const buf = readFrom(path, from);
+  let size = from + buf.lastIndexOf(10) + 1;
+  if (size < from + buf.length) {
     ftruncateSync(fd, size);
     fsyncSync(fd);
   }
-  replay.push(...validLines(buf.subarray(0, size)));
+  for (const line of validLines(buf)) replay.push(line);
   return {
     snapshot,
+    restored: !!state,
     lines: replay,
     get segment() { return seq; },
     get size() { return size; },
@@ -223,10 +236,11 @@ function journalOpen(path, shards, recording) {
 /**
  * Run the program (its module's bytes) partitioned as `sharded` says
  * (router.mjs's shardsOf()). releases, resume and endState: recording.mjs's
- * (releases null: they aren't recorded). Resolves to the exit status (copy
+ * (releases null: they aren't recorded). save: --savestate's seconds, or
+ * null. Resolves to the exit status (copy
  * 0's, or 3 if a copy failed inside).
  */
-export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write, releases, resume, copy, endState }) {
+export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write, releases, resume, copy, save = null, endState }) {
   const { n: shards, plan } = sharded;
   const router = new Router(sharded);
   const copies = [];
@@ -349,6 +363,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       status = failed ? 3 : (copies[0].status ?? 0);
       for (const c of copies) if (!c.exited) c.worker.terminate();
       sent?.close();
+      saved?.close();
       journalFile?.close();
       recording?.close();
       resolve(status);
@@ -407,16 +422,26 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
     let journalFile = null;
     const recording = journal && releases && new Recording(journal, { bytes, progArgs, shards: sharded, stderr: (text) => write(2, Buffer.from(text)), releases, resume, endState });
     let sent = null; // sentLog, once something is sent
+    const saved = journal && save !== null ? new SavedStates(save, { path: journal, bytes, progArgs, resume, sharded }) : null;
+    const spent = new Array(shards + 1).fill(0); // how long each copy took for the lines after the last saved state (ms)
+    let snapped = false; // was there a .snapshot?
+    // a saved state, if one is due: run.mjs's "Saved states"
+    const saveState = () => {
+      if (!saved || !live || snapped) return;
+      const was = saved.spent = Math.max(...spent); // (they replay them at once)
+      saved.save(journalFile.size, journalFile.segment);
+      if (saved.spent !== was) spent.fill(0);
+    };
     if (journal) {
       try {
-        journalFile = journalOpen(journal, shards, recording);
+        journalFile = journalOpen(journal, shards, recording, saved);
       } catch (e) {
         write(2, Buffer.from(`run.mjs: ${e.message}\n`));
         resolve(3);
         return;
       }
     }
-    const restoring = !!journalFile?.snapshot && !!recording?.continues();
+    const restoring = !!journalFile?.restored || (!!journalFile?.snapshot && !!recording?.continues());
     for (let k = 0; k <= shards; k++) {
       const { port1, port2 } = new MessageChannel();
       const signal = new SharedArrayBuffer(4);
@@ -483,6 +508,10 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
           Object.assign(releases, { reads: m.reads, clock: m.clock });
         } else if (m.t === "next") {
           c.got = m.got;
+          if (m.ms) {
+            spent[k] += m.ms;
+            saveState();
+          }
         } else if (m.t === "exit") {
           c.exited = true;
           c.status = m.status;
@@ -518,6 +547,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         }
         const seq = journalFile.rotate();
         if (seq === null) return;
+        snapped = true;
         const snap = {
           seq,
           router: router.state(n),

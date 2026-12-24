@@ -70,7 +70,7 @@ has "new.txt, which only release 2 wrote, stays" rollback
 ls j.releases/events-2-*/1 > /dev/null || bad "the events up to the rollback aren't kept"
 # the program that was rolled back is given again: the old one runs, with
 # the files it read, also with its state saved and its snapshot taken
-{ ask 6 1; echo .snapshot; ask 7 1; } | start new --changes --savestate=1 > out.txt 2>&1
+{ ask 6 1; echo .snapshot; ask 7 1; } | start new --changes --savestate=0 > out.txt 2>&1
 has "running release 3, not the program given: release 2 was rolled back" restart
 has "%total = 150" restart
 start new --changes < /dev/null > out.txt 2>&1

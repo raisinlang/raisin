@@ -1992,19 +1992,22 @@ diagnostics.
     such a line of standard input: it is dropped, with a message):
     `\0dump` tells the host (on the change feed's channel) `snapshot `
     and the state, `\0restore <state>` puts it back (`_r_command` in compiler/ext/reactive.ray, "snapshots"). The
-    state is `repr` of a dict: the reactive values (every variable, each
-    relation's members and their hidden fields), the number of input lines
-    read so far (positions count them), and what repr doesn't write: the
-    provenance of each None in the values (a path to it and its trace),
-    which lists, dicts and sets are frozen, where the runtime's own
-    marks are (a relation with no member yet), and links: a list, dict or
-    set reached in more than one place (two variables, or two members,
-    holding one list; a list that holds itself) is written once, and the
-    other places link to it, so it comes back as one, shared as before
-    (a cycle too: tests/extensions/reactive_snapshot_shared.ray). A
-    frozen one is written at each place, linked only inside itself: it
-    can't change, so sharing it makes no difference. It is read back with
-    `unrepr` (above). The rest of the runtime's state is the top level's,
+    state has the reactive values (every variable, each relation's
+    members and their hidden fields) and the number of input lines read
+    so far (positions count them), with the provenance of each None in
+    the values, which lists, dicts and sets are frozen, where the
+    runtime's own marks are (a relation with no member yet), and where a
+    list, dict or set is reached again (two variables, or two members,
+    holding one list; a list that holds itself), so it comes back as one,
+    shared as before (a cycle too:
+    tests/extensions/reactive_snapshot_shared.ray). A frozen one is
+    written at each place, linked only inside itself: it can't change, so
+    sharing it makes no difference. It is one line of text, but not meant
+    to be read: numbers are written 5 or 6 bits a byte, and each string, and
+    each list of a struct's field names, once (compiler/ext/pack.ray has
+    the format). The runtime writes and reads it itself: 100,000 orders of
+    10,000 customers take 11 MB, 0.5 s to write and 0.3 s to read. A state
+    from before that, `repr` of a dict, is still restored. The rest of the runtime's state is the top level's,
     run again on a restart, or set afresh by each update. A function
     can't get into the state: the type checker, which run.mjs runs first
     (there is no way around it), rejects a program that could put one in
@@ -2036,13 +2039,20 @@ diagnostics.
     wrote written again. Nor are those that reactive variables' values at
     startup write, which the restored state supersedes: the files stay as
     the program left them.
-  - One is made when the lines after the last take more bytes than it did,
-    and at least 1 MiB (`--savestate=BYTES`: at least BYTES), by a worker
-    that runs the program apart, as for a snapshot. One that fails is
-    reported on stderr, and that run makes no more.
-  - Not with `--shards`, where it is ignored.
-  Code: "Saved states" in host/run.mjs (`readState`, `stateSaver`,
-  `takeState`); test: tests/savestate.sh.
+  - One is made once the program has spent 10 s on the lines after the last
+    (`--savestate=SECONDS`: another time; 0: after each line), so a
+    restart takes the time to load a state and about 10 s at most: with
+    100,000 orders of 10,000 customers, 0.6 s when the state has them all,
+    where replaying the journal takes 28 s. A state that takes longer than
+    that to load and write is made only once the lines took as long.
+  - A worker makes it, which runs the program apart, as for a snapshot,
+    from the last one. One that fails is reported on stderr, and that run
+    makes no more.
+  - With `--shards`, it has each copy's state and the router's, and the time
+    that counts is that of the copy with the most to do. It is used with
+    the same number of shards only.
+  Code: "Saved states" in host/run.mjs, host/savestate.mjs, `readState`
+  in host/journal.mjs; tests: tests/savestate.sh, tests/prompt.mjs.
 - Releases: with `--journal=FILE --releases` (bin/raisinserve gives it),
   running a changed program on a journal is a new release, and
   FILE.releases keeps what going back to the one before it takes ("Rolling
@@ -2797,7 +2807,8 @@ how it was taken). A copy whose state can't be written (a `time` value,
 a proto message) says so, and goes on; the snapshot isn't written (its
 segments stay: the next takes them in). tests/partition.sh checks the
 state after one run, after a restart replaying the journal, after one
-from snapshots, and after a crash's leftovers.
+from snapshots, and after a crash's leftovers. States are saved, too
+("Saved states").
 
 With `--changes` each copy prints its change feed, and the router prints
 it with the output of the line that made it, as one program would: the
@@ -3844,7 +3855,7 @@ types (but see None below) and no classes; types are structural.
   may not hold a function (a def, a lambda, a builtin, a bound method such
   as `"x".upper`, a member of the `math`, `time` or `proto` module), nor
   a proto message type, anywhere in it: in an element, a dict key or
-  value, a field. It is kept in snapshots as its `repr`, which a function
+  value, a field. It is kept in snapshots as text, which a function
   has none of. The error is where the function would get in (`f : double`:
   "f would hold a function, (x: _) -> _: ... keep a name instead, and
   look the function up where it is called"); keep `op : "double"` and
@@ -4799,8 +4810,10 @@ reads no other becomes a line of the program's standard input.
     writing files are refused, and it reads no file but those that the program
     read when it started. It is answered by a process of its own, on a copy of the
     program's state, made from the journal's saved state and the lines after it. So
-    the server needs `--journal=FILE`. (With `--shards` no state is saved: the
-    whole journal is replayed for each question.)
+    the server needs `--journal=FILE`. With 100,000 orders of 10,000 customers, that
+    takes 1.5 s, or 2.5 s with `--shards=3`, when the state has them all. (With
+    `--shards`, the members that the shards have come in the order of their ids if
+    those are ints that rose as they came, and else shard by shard.)
   - It is stopped after 10 seconds, or when it takes over 1 GB of memory,
     and before that if compiling it, or copying the state, takes over a
     minute. One question is answered at a time; another is told to
@@ -4879,7 +4892,7 @@ reads no other becomes a line of the program's standard input.
   - `--journal` keeps the data (and, beside it, `<journal>.secret`, the
     key of the session cookies: keep it private, and with the journal);
     a restart replays it, from the last state saved in `<journal>.state`
-    if the program is the same ("Saved states"; not with `--shards`). The
+    if the program is the same ("Saved states"). The
     journal itself keeps every line, so it grows. SIGTERM stops the
     program between updates, once the requests there are have been
     answered ("gRPC", "Stopping").

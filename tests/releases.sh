@@ -111,6 +111,7 @@ echo 'print("rate", RATE)' >> $d/clock.ray
 run clock < $d/in1 > $d/out
 run p1 < /dev/null > /dev/null 2> $d/err
 rate=$(sed -n 's/^rate //p' $d/out)
-grep -q "filled = $((5 * rate)), " $R/1/state || bad "the clock's end state: $(cat $d/err $R/1/state)"
+rm -f $d/c $d/c.*; { echo "raisin snapshot 1 1"; cat $R/1/state; } > $d/c.snapshot # (what it says, printed)
+node host/run.mjs --changes --journal=$d/c $d/clock.ray < /dev/null 2>&1 | grep -q "filled = $((5 * rate)), " || bad "the clock's end state: $(cat $d/err $R/1/state)"
 [ $fail = 0 ] && echo "releases: ok"
 exit $fail

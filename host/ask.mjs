@@ -28,13 +28,20 @@
 // They are given to the program with the question in it: a component keeps
 // nothing, so its state is that of the program that is served. The hashes
 // of users' passwords are taken out of both before.
+// A program that is partitioned (--shards: shards.mjs) and has such a state
+// (or a snapshot) is run apart in as many copies on the lines after it, and
+// the program with the question gets the state that copy 0 has then, and
+// the members that the shards have.
 import { readFileSync, writeSync } from "node:fs";
 import { resolve } from "node:path";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
+import { shardsState, splitLines } from "./apart.mjs";
 import { formOptions, runChecker } from "./check.mjs";
 import { hostLines } from "./changes.mjs";
-import { linesBefore, readState, restoreLine, segments, snapshotThrough, validLines } from "./journal.mjs";
-import { contentOf, currentRelease, recordedInputs, recordedKey, sameJournal } from "./release.mjs";
+import { journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, validLines } from "./journal.mjs";
+import { editStrings } from "./pack.mjs";
+import { contentOf, currentRelease, recordedInputs, recordedKey, releaseProgram, sameJournal } from "./release.mjs";
+import { Router } from "./router.mjs";
 import { CompileError, compileFrom } from "./wasmcache.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -52,19 +59,34 @@ function withoutHashes(line) {
   // (latin1: a byte a character, whatever it is)
   return Buffer.from(line.toString("latin1").replace(HASH, "(hidden)"), "latin1");
 }
+const cleanState = (text) => (text.includes("pbkdf2_sha256$") ? editStrings(text, withoutHashes) ?? withoutHashes(text) : text);
 
 // What gives the state that the journal at path has now.
 function stateLines(path, rel) {
-  const seq = Math.max(snapshotThrough(path), ...segments(path));
-  const saved = rel && !rel.shards ? readState(path, seq, rel.program, recordedKey(rel)) : null;
-  let before;
-  try {
-    before = saved ? [restoreLine(saved.text)] : linesBefore(path);
-  } catch (e) {
-    throw new Refused(rel?.shards ? "the journal starts with a state that --shards made, which can't be read as one" : e.message);
+  const through = snapshotThrough(path);
+  const seq = Math.max(through, ...segments(path));
+  const shards = rel?.shards ?? null;
+  const saved = rel ? readState(path, seq, rel.program, recordedKey(rel), shards) : null;
+  const after = validLines(readFrom(path, saved?.offset ?? 0));
+  if (shards && (saved || through > 0)) {
+    const snapshot = saved ? null : readSnapshot(path, shards.n);
+    const lines = saved ? after : [...journalLines(path, through), ...after];
+    const text = shardsState(loadModule(releaseProgram(rel)), rel.args, shards, (saved ?? snapshot).text, lines, recordedInputs(rel));
+    const [head, first, ...others] = splitLines(text.subarray(0, -1));
+    const router = new Router(shards);
+    router.restore(JSON.parse(head));
+    const names = Object.keys(router.keys).flatMap((n) => [n, `${n}_error`]).join(",");
+    return [restoreLine(cleanState(first)), ...others.map((t) => Buffer.concat([Buffer.from(`\0members ${names} `), cleanState(t)]))];
   }
-  return [...before, ...validLines(readFileSync(path).subarray(saved?.offset ?? 0))];
+  try {
+    const before = saved ? [restoreLine(saved.text)] : linesBefore(path);
+    return [...before, ...after].map((l) => (isRestore(l) ? restoreLine(cleanState(l.subarray(restoreLine(NONE).length))) : withoutHashes(l)));
+  } catch (e) {
+    throw new Refused(e.message);
+  }
 }
+const NONE = Buffer.alloc(0);
+const isRestore = (l) => l.subarray(0, 9).equals(restoreLine(NONE));
 
 function answer(job) {
   const { path, src, name, flags, templates, journal } = job;
@@ -77,7 +99,7 @@ function answer(job) {
     const key = made.get(resolve(p));
     return key ? contentOf(rel, key) : readFileSync(p);
   };
-  const checked = runChecker(path, [...flags.filter((f) => f.startsWith("--descriptor_set=")), ...formOptions(templates)], readFile);
+  const checked = runChecker(path, [...flags.filter((f) => f.startsWith("--descriptor_set=")), ...formOptions(templates)], readFile, { writeFile: () => {} });
   if (checked.status !== 0) throw new Refused(checked.text);
   const module = loadModule(compileFrom(path, flags, readFile));
 
@@ -93,7 +115,7 @@ function answer(job) {
     ...(rel ? recordedInputs(rel) : { readFile: () => { throw new Error("a question reads no files"); } }),
     progArgs: rel?.args ?? [],
     stdout: (b) => asking && printed.push(Buffer.from(b)),
-    stderr: (t) => (asking || next === 0) && (err += t),
+    stderr: (t) => (err += t),
     host: hostLines((l) => {
       if (asking && l.startsWith(`answer ${name} `)) text = l.slice(`answer ${name} `.length);
     }),
@@ -101,8 +123,9 @@ function answer(job) {
     beforeWrite: () => false,
     readLine: (before) => {
       if (before !== 0 || next > lines.length) return null;
+      err = ""; // (the program goes on after the lines before)
       if (next < lines.length) {
-        const line = withoutHashes(lines[next]);
+        const line = lines[next];
         lines[next++] = null;
         return line;
       }

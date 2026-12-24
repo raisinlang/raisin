@@ -103,7 +103,7 @@ Forgetting removes events from the running program. The journal is separate, and
 ## Order of work
 
 1. **Make the change feed and snapshot loading fast.** Done in PR 121.
-2. **Saved state in `raisinserve`.** Done in PR 121, except with `--shards`.
+2. **Saved state in `raisinserve`.** Done in PR 121, and since then with `--shards` too.
 3. **Forgetting by default, with `keep x.id`.** Done in PR 123, with the checker rules, the remembered highest key, `--shards`, and ids that outlive their events for `once`.
 4. **`keep x.id for ...` and `once x.id for ...`.** Done in PR 123. An input with `keep ... for` isn’t partitioned by `--shards`.
 5. **gRPC calls and responses.** The program defines these, so they stay, and each request leaves some behind.
