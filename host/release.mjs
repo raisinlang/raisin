@@ -27,7 +27,9 @@
 // FILE.releases/<n>/site/      of such a release: the files a server serves
 //                              it from (materialize())
 // FILE.releases/events-<n>-<date>/  the journal's segments up to the rollback
-//                              of release n: nothing reads or removes them
+//                              of release n, and their FILE.times (`times`):
+//                              only a backup (backup.mjs) reads them, and
+//                              nothing removes them
 // FILE.releases/server         where the server that runs it can be asked for
 //                              a rollback: a Unix socket's path
 //                              (host/serve/rollback.go)
@@ -293,6 +295,7 @@ export function finishRollback(path, rel, write = true) {
     renameSync(path, old);
     syncDir(path);
   }
+  if (existsSync(`${path}.times`)) renameSync(`${path}.times`, join(kept, "times")); // (of those events)
   replaceFile(`${path}.snapshot`, readFileSync(join(rel.dir, "start")));
   if (!existsSync(path)) {
     writeFileSync(path, "", { flag: "wx" });
@@ -335,7 +338,7 @@ export function materialize(rel) {
 }
 
 // When process pid started, where the system says (Linux), or "".
-function startOf(pid) {
+export function startOf(pid) {
   try {
     return readFileSync(`/proc/${pid}/stat`, "utf8").split(") ").pop().split(" ")[19];
   } catch {

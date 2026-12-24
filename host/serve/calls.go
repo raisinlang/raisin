@@ -25,7 +25,9 @@ type callRecord struct {
 	// the key of a call whose reply came: it is over, unless the reply was
 	// to be the journal's next line, at At, and isn't there
 	Done string `json:"done,omitempty"`
-	At   int64  `json:"at,omitempty"` // (that + 1; 0: no line)
+	// (that + 1; 0: no line). Of a known one too: restoring a backup up to
+	// an earlier event goes by it (host/backup.mjs)
+	At int64 `json:"at,omitempty"`
 }
 
 type madeCall struct {
@@ -40,6 +42,7 @@ type callLog struct {
 	f             *os.File
 	release       string              // of the calls in the file
 	known         map[string]bool     // every call made, by key
+	replied       map[string]int64    // where the replies of those are (callRecord.At)
 	open          map[string]madeCall // those that had no reply
 	order         []string            // their keys, in order
 }
@@ -58,7 +61,7 @@ func callKey(name string, id, v any) string {
 // readCalls reads the calls recorded for the journal, before the program
 // starts (which may write to the journal).
 func readCalls(journal string) (*callLog, error) {
-	c := &callLog{path: journal + ".calls", journal: journal, known: map[string]bool{}, open: map[string]madeCall{}}
+	c := &callLog{path: journal + ".calls", journal: journal, known: map[string]bool{}, replied: map[string]int64{}, open: map[string]madeCall{}}
 	data, err := os.ReadFile(c.path)
 	if os.IsNotExist(err) {
 		return c, nil
@@ -85,10 +88,12 @@ func readCalls(journal string) (*callLog, error) {
 			c.opened(madeCall{text("call"), r["id"], r["value"]})
 		case text("known") != "":
 			c.known[text("known")] = true
+			c.repliedAt(text("known"), r["at"], at)
 		case text("done") != "":
 			// (only the last can have been cut off before its reply was
 			// journaled: they are written one at a time)
 			n, _ := r["at"].(json.Number)
+			c.repliedAt(text("done"), n, at)
 			last := i+1 == len(lines) || len(lines[i+1]) == 0
 			if !last || string(n) != fmt.Sprint(at+1) {
 				delete(c.open, text("done"))
@@ -98,6 +103,15 @@ func readCalls(journal string) (*callLog, error) {
 		}
 	}
 	return c, nil
+}
+
+// repliedAt notes where the reply of a call is, if it is in the journal, of
+// size bytes. (If it isn't, it was in one that a rollback put aside.)
+func (c *callLog) repliedAt(key string, at any, size int64) {
+	n, _ := at.(json.Number)
+	if v, err := n.Int64(); err == nil && v > 0 && v <= size {
+		c.replied[key] = v
+	}
 }
 
 func (c *callLog) opened(m madeCall) {
@@ -170,9 +184,10 @@ func (c *callLog) begin(members []madeCall) ([]madeCall, error) {
 	}
 	for k := range c.known {
 		if _, open := c.open[k]; !open && now[k] {
-			enc.Encode(callRecord{Known: k})
+			enc.Encode(callRecord{Known: k, At: c.replied[k]})
 		} else if !open {
 			delete(c.known, k) // (the program has forgotten it)
+			delete(c.replied, k)
 		}
 	}
 	if err := w.Flush(); err != nil {
@@ -233,6 +248,7 @@ func (c *callLog) over(key string, told bool) {
 			fmt.Fprintln(os.Stderr, "raisinserve: calls:", err)
 		}
 		r.At = at + 1
+		c.replied[key] = r.At
 	}
 	delete(c.open, r.Done)
 	c.write(r)

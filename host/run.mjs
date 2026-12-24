@@ -71,6 +71,15 @@
 //                   before the current one (rollback.mjs). check: only say
 //                   what it would do; accept:LIST: though the check fails with
 //                   that list of problems. Exit status 1 if the check fails
+//   --backup=DIR    with --journal alone: back up the journal, and what is
+//                   beside it, to DIR, while the program runs or not
+//                   (backup.mjs). --backup=check:DIR (no journal): is the
+//                   backup there whole, and does the program come to its saved
+//                   state again?
+//   --restore=DIR   with --journal alone: make the journal, which isn't there,
+//                   from the backup in DIR; with --until=TIME or
+//                   --until=NUMBER, only its events before that time, or its
+//                   first so many
 //   --live          with --rollback, though the program runs: what runs it
 //                   (bin/raisinserve) pauses and stops it when asked to, by
 //                   a line on file descriptor 3 (`pause`, `stop`), and says
@@ -149,6 +158,8 @@ import {
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
+import { Times } from "./times.mjs";
+import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
@@ -238,6 +249,10 @@ function stdinLines() {
 // for a snapshot, from the last one (savestate.mjs). One that fails is
 // reported on stderr, and no more are made in this run. After a `.snapshot`
 // none are made in the same run either.
+//
+// Times: when a line is appended in another second than the one before it,
+// FILE.times gets the second and where the line is (times.mjs): restoring a
+// backup up to a time goes by it, and nothing else does.
 //
 // Releases (--releases): a program run on the journal that isn't the one
 // run on it before (another program, as compiled, other arguments, or
@@ -331,6 +346,7 @@ function journaled(path, readLine, snap) {
   let released = false; // is this run's program recorded as the current release?
   let sent = null; // sentLog, once something is sent
   const resume = snap?.resume ?? null; // (run as recorded)
+  const times = new Times(path);
   let begun = false; // has it asked for its first line?
   let restoring = false; // does this program go on from a state of its own?
   const open = () => {
@@ -374,6 +390,7 @@ function journaled(path, readLine, snap) {
   };
   const append = (line) => {
     const rec = Buffer.concat([line, Buffer.from("\n")]);
+    times.note(seq, size);
     try {
       for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, size + off);
       fsyncSync(fd);
@@ -449,6 +466,7 @@ function journaled(path, readLine, snap) {
   };
   reader.close = () => {
     sent?.close();
+    times.close();
     worker?.postMessage(null);
     states?.close();
     recording?.close();
@@ -571,6 +589,9 @@ const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--release
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
+       node host/run.mjs --journal=FILE --backup=DIR
+       node host/run.mjs --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]
+       node host/run.mjs --backup=check:DIR
 `;
 
 function main() {
@@ -593,6 +614,9 @@ function main() {
   const publishes = [];
   let site = null;
   let back = null;
+  let backup = null;
+  let restoring = null;
+  let until = null;
   let live = false;
   let into = null;
   let anew = false;
@@ -618,6 +642,9 @@ function main() {
     else if (a.startsWith("--release_site=")) site = JSON.parse(a.slice("--release_site=".length));
     else if (a === "--rollback") back = "";
     else if (/^--rollback=(check|accept:[0-9a-f]+)$/.test(a)) back = a.slice("--rollback=".length);
+    else if (a.startsWith("--backup=") && a.length > "--backup=".length) backup = a.slice("--backup=".length);
+    else if (a.startsWith("--restore=") && a.length > "--restore=".length) restoring = a.slice("--restore=".length);
+    else if (a.startsWith("--until=")) until = a.slice("--until=".length);
     else if (a === "--live") live = true;
     else if (a.startsWith("--into=")) into = a.slice("--into=".length);
     else if (a === "--release") anew = true;
@@ -628,6 +655,20 @@ function main() {
     else {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
+    }
+  }
+  if (backup !== null || restoring !== null || until !== null) {
+    const checking = backup?.startsWith("check:") ? backup.slice("check:".length) : null;
+    if ((backup === null) === (restoring === null) || i < before.length || back !== null || (until !== null && restoring === null) || (journal === null) !== (checking !== null)) {
+      writeSync(2, `run.mjs: --backup=DIR and --restore=DIR [--until=...] need a journal (--journal=FILE), --backup=check:DIR none, and each no program\n${USAGE}`);
+      return 2;
+    }
+    const print = (text) => writeAll(1, text);
+    try {
+      return checking !== null ? check(checking, print) : backup !== null ? backUp(journal, backup, print) : restore(journal, restoring, until, print);
+    } catch (e) {
+      writeSync(2, `run.mjs: ${checking !== null ? `can't check ${checking}` : backup !== null ? `can't back up ${journal}` : `can't restore ${journal}`}: ${e.message}\n`);
+      return 1;
     }
   }
   if (journal && !copy && existsSync(`${journal}.copies`)) {

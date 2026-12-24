@@ -2179,6 +2179,59 @@ diagnostics.
   host/serve/rollback.go (a server that runs),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh.
+- Backup and restore: `bin/raisinserve --journal=FILE --backup=DIR` copies
+  the journal, and what is beside it, to DIR, while the program runs or
+  not; `--restore=DIR` makes a journal from it again (or node host/run.mjs,
+  the same).
+
+      bin/raisinserve --journal=shop.journal --backup=/backups/shop
+      bin/raisinserve --backup=check:/backups/shop
+      bin/raisinserve --journal=shop.journal --restore=/backups/shop
+      bin/raisinserve --journal=shop.journal --restore=/backups/shop --until="2026-12-24 14:05"
+
+  - The program doesn't wait, nor hear of it: a journal is only added to, so
+    its whole lines at one moment are all it takes. A second backup to the
+    same DIR adds what is new, so it can be made every minute, by cron say
+    (with 100,000 orders, the first takes 0.8 s and 5 MB, the next 0.1 s).
+    DIR may be on another disk, or be copied elsewhere by any means, but not
+    while a backup is being made.
+  - It has the journal, compressed, the last saved state, the current
+    release and the one before it, the calls to other servers, and the
+    admin's history. It leaves out FILE.secret, the key that signs logins, and
+    says so: without it people log in again. Files that the program wrote with `write_file`
+    aren't in it, nor the program's source as a directory of yours: only what
+    a release keeps. It has all the data, password hashes included, so keep
+    it as safe as the journal. Only its owner can read it.
+  - `--restore` never overwrites anything: if FILE, or a file beside it that
+    it would write, is there, it says so and does nothing. Then start the
+    program on FILE as usual.
+  - `--until=TIME` takes only the events that came before that time, a
+    whole second: `"2026-12-24 14:05"` or `"2026-12-24 14:05:30"`, as this
+    machine's clock says, or with a `Z` or `+02:00` after it. `--until=N`
+    takes the first N events, i.e. lines of the journal. Either way it shows
+    the last event taken and the first left out, so that a few tries, each to another
+    `--journal`, find the one that did the harm. A release that began
+    later is left out too. So are later replies of other servers: the
+    program is told that those calls failed, as after a crash ("gRPC").
+  - The times are in FILE.times, which the program's host writes beside the
+    journal: a line for each second in which events came. Nothing else reads
+    it. Those of events from before raisin kept them aren't known, and
+    `--until` says so.
+  - After going back with `--until`, make the next backups in another
+    directory: DIR has events that the journal no longer has, and is refused
+    for it, as for any other journal.
+  - When a rollback or a `.snapshot` has begun the journal again, DIR keeps
+    the events from before, and `--until=TIME` can still go back to them.
+  - `--backup=check:DIR` reads all of it, restores it apart, in the temporary
+    directory, runs its release on the journal from the start, and compares
+    what comes out with the saved state. It exits with status 1 if a file is
+    damaged, the state is another, or the program fails. That takes as long
+    as replaying the journal (28 s with 100,000 orders), and touches nothing
+    else.
+  - Of several copies ("Several copies"), any one can be backed up. To go on
+    from a backup, restore it for each of them, before they start.
+  Code: host/backup.mjs, whose header has the layout of DIR, and host/times.mjs;
+  tests: tests/backup.sh, tests/backup_serve.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -4893,7 +4946,8 @@ reads no other becomes a line of the program's standard input.
     key of the session cookies: keep it private, and with the journal);
     a restart replays it, from the last state saved in `<journal>.state`
     if the program is the same ("Saved states"). The
-    journal itself keeps every line, so it grows. SIGTERM stops the
+    journal itself keeps every line, so it grows. `--backup=DIR` copies it
+    all elsewhere, while the server runs ("Backup and restore"). SIGTERM stops the
     program between updates, once the requests there are have been
     answered ("gRPC", "Stopping").
   - The server reads a request's headers within 10 s and its body within
@@ -5293,6 +5347,8 @@ given `--copies`, and a program is the same for both.
   at the same paths. A new version of the program is a release that begins at
   each copy when that copy was restarted; what the leader's began with counts.
   `--rollback=check` tells of the copy it is run beside.
+- `raisinserve --journal=FILE --backup=DIR` ("Backup and restore") can be run
+  beside any of the copies. Restore it for each of them.
 - `--shards` works as with one server, and has the copies that don't lead do
   less work: "Several cores".
 - `.snapshot` ("Snapshots") is a command on the standard input of
