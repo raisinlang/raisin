@@ -1,0 +1,10 @@
+newordersingle : struct(clordid="A")
+fill : struct(clordid="A", qty=5)
+fill : struct(clordid="A", qty=5)
+cancel : struct(clordid="A")
+fee : 2
+fill : struct(clordid="A", qty=6)
+bill : struct(id=1, cust="C", qty=5)
+bill : struct(id=2, cust="C", qty=5)
+bill : struct(id=3, cust="C", qty=5)
+bill : struct(id=2, cust="C", qty=7)

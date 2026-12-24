@@ -1,0 +1,33 @@
+# A block's field is computed again when something that it reads came: a
+# reactive variable that changed, or another field that was itself computed
+# again, whatever its new value (EXTENSIONS.md, "Partial updates"). Values
+# aren't compared: a second fill of 5 counts, though its cost is the same.
+# option:changes
+fee : 1
+an order on new(newordersingle) or matching(fill) or matching(cancel):
+    id clordid: newordersingle.clordid
+    cost: (fill.qty ?? 0) * 10
+    paid: order.paid + cost                    # each fill's cost, once
+    lots: order.lots + lot * (fill.qty ?? 0)   # (a constant makes nothing be computed)
+    lot: 2
+    updates: order.updates + one               # with a constant only: counts every update
+    one: 1
+    canceled: cancel is not None
+    fees:
+        due: fee * cost                        # (a nested block's fields too: cost came)
+        paid: order.fees.paid + cost
+
+# the same in a lone block
+sum:
+    cost: (fill.qty ?? 0) * 10
+    paid: sum.paid + cost
+    fee: fee                                   # (a new fee doesn't add the last cost again)
+    fees:
+        due: fee * sum.cost
+
+# and for stored rows, when they come and when one is corrected
+keep bill
+a customer from(bill):
+    id cust: bill.cust
+    cost: bill.qty * 10
+    paid: customer.paid + cost
