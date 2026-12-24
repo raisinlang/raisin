@@ -187,7 +187,8 @@ def _mark_lookups(e, known):
 def check_previous(info, s, errors):
     """The `previous(x)`s of definition s: x reactive, and s one that is
     never computed on startup, where there is no value before (or x is s's
-    own variable, a self-reference). Appends to errors (pos, message)s."""
+    own variable, a self-reference; the elements of a `for` aren't either:
+    ext/loop.ray). Appends to errors (pos, message)s."""
     own = _str(s["name"])
     uses = []
     for p in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
@@ -198,7 +199,7 @@ def check_previous(info, s, errors):
             continue
         if not is_reactive(info, n) and not (n.endswith("_error") and is_reactive(info, n[:-6])):
             errors.append((u["pos"], n + " is not a reactive variable: previous(x) is the value of reactive variable x before the update"))
-        elif n != own and not _flag(s, "relation") and type(_get(s, "on")) == "NoneType":
+        elif n != own and not _flag(s, "relation") and type(_get(s, "on")) == "NoneType" and type(_get(s, "of")) == "NoneType":
             errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " from(t): ...) or a relation: " + own +
                                      " is computed on startup too, when there is no value before"))
 

@@ -1681,7 +1681,8 @@ diagnostics.
       (`note: msg.note`), and any other variable as it is at the
       element's turn.
     - A lone x isn't computed on startup, and reads as None until an element
-      comes. In the update that makes the list it doesn't change.
+      comes. In the update that makes the list it doesn't change. The list
+      isn't made on startup either, so it may read `previous(...)`.
   - A None in the member, such as a line without a `qty`, refuses the
     member, not the line only.
   - A None as the list, where the program says that it may be one (`... if
