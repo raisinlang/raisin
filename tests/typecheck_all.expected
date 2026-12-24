@@ -121,6 +121,7 @@ tests/compile_errors/toplevel_if.ray: ok
 tests/compile_errors/undefined.ray: 1 type error
 tests/compile_errors/unterminated.ray: tests/compile_errors/unterminated.ray:2:5: unexpected newline in string
 tests/compile_errors/while_default.ray: ok
+tests/copies/ledger.ray: ok
 tests/errors/aug.ray: 1 type error
 tests/errors/augidx.ray: 1 type error
 tests/errors/bigindex_01.ray: ok
@@ -1131,6 +1132,7 @@ tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
+tests/extensions/sum.ray: ok
 tests/extensions/unrepr.ray: 7 type errors
 tests/extensions/unrepr_err.ray: 1 type error
 tests/frp/c01_airline.ray: ok
@@ -1304,6 +1306,7 @@ tests/types/err_reads.ray: 18 type errors
 tests/types/err_start.ray: 15 type errors
 tests/types/err_stored.ray: 10 type errors
 tests/types/err_struct.ray: 12 type errors
+tests/types/err_sum.ray: 2 type errors
 tests/types/err_syntax.ray: tests/types/err_syntax.ray_t:2:7: got identifier after limit, want ':' and its type (`limit: type`)
 tests/types/err_two_families.ray: 2 type errors
 tests/types/err_type_hints.ray: 3 type errors

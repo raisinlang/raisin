@@ -284,6 +284,8 @@ def start(config):
     templates, where the files that aren't part of a release are.
     config["extra"] (optional): implicit relations of the program to
     observe as well (serve/grpc.ray's), each with its relation of errors.
+    config["follows"] (optional): the server is one of several copies
+    (host/serve/copies.go), and gives the program no line until lead().
     config["feed"] (optional): the variables to observe, if not all (there
     are no pages, and grpc.ray's plan says what it needs)."""
     path = config["program"]
@@ -349,9 +351,20 @@ def start(config):
         "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
     }
     _check_edits(server, forms)
-    # startup's output (and a journal's replay), and the time now
-    _exchange(server, ["time : %r" % now()] if server["timed"] else [])
+    # startup's output (and a journal's replay), and the time now (not of a
+    # copy that only follows another: lead())
+    _exchange(server, ["time : %r" % now()] if server["timed"] and not config.get("follows", False) else [])
     return server
+
+def follow(server, line):
+    """Gives the program the journal's next line, which another copy of the
+    server gave its own (host/serve/copies.go)."""
+    _exchange(server, [line], whole = True)
+
+def lead(server):
+    """From now on this copy gives the program its lines: the time, first."""
+    if server["timed"]:
+        _exchange(server, ["time : %r" % now()])
 
 def _forgotten(src, path, reactives, extra):
     """{input: True} for the program's implicit relations, but those that it
@@ -384,12 +397,12 @@ def _read_history(path):
             out.append(e)
     return out
 
-def _exchange(server, lines):
+def _exchange(server, lines, whole = False):
     """Sends lines to the program, and reads what it prints for them: the
     reactive variables that changed (their new values: _value), each with
     which of a relation's members did, {whole: all of them; keys: {_key:
     True}, in order} (_touched); and the other lines, which are also printed
-    here."""
+    here. whole: the lines have the time already, if they are to."""
     server["seq"] += 1
     sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
     to_send = []
@@ -398,7 +411,7 @@ def _exchange(server, lines):
             fail("a line for the program holds a newline: %r" % line)
         # (not if the line gives time itself: a line gives a variable one value)
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
-        to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time else line)
+        to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
     to_send.append(".echo " + sync)
     changed = {}
     server["repeated"] = {}

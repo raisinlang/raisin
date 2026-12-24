@@ -65,7 +65,7 @@ load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_name
 UNIVERSE = {n: True for n in [
     "None", "True", "False", "abs", "all", "any", "bool", "bytes", "dict", "dir", "enumerate", "fail",
     "float", "getattr", "hasattr", "hash", "int", "len", "list", "max", "min", "print", "range", "repr",
-    "reversed", "set", "sorted", "str", "tuple", "type", "zip", "struct", "json", "math", "provenance",
+    "reversed", "set", "sorted", "str", "sum", "tuple", "type", "zip", "struct", "json", "math", "provenance",
     "unrepr", "read_file", "write_file", "proto",
 ]}
 

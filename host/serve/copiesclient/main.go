@@ -1,0 +1,115 @@
+// Command copiesclient places orders with the copies of a server of
+// shop.Shop/Place (tests/copies/ledger.ray) while tests/copies.mjs stops them:
+//
+//	copiesclient ADDR,... PREFIX WORKERS SECONDS
+//
+// Each worker sends one order after another, each with a customer of its own,
+// PREFIX-worker-number. One refused with UNAVAILABLE is sent again, to the
+// next copy, until it is answered. Prints each answer, "customer: status",
+// and then, on stderr, how many there were, how many
+// times one was sent again, and the longest that one took.
+package main
+
+import (
+	"context"
+	"fmt"
+	"os"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"google.golang.org/grpc"
+	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/status"
+	"google.golang.org/protobuf/encoding/protowire"
+)
+
+type raw struct{}
+
+func (raw) Name() string                  { return "proto" }
+func (raw) Marshal(v any) ([]byte, error) { return *v.(*[]byte), nil }
+func (raw) Unmarshal(data []byte, v any) error {
+	*v.(*[]byte) = append([]byte(nil), data...)
+	return nil
+}
+
+func main() {
+	addrs := strings.Split(os.Args[1], ",")
+	workers, _ := strconv.Atoi(os.Args[3])
+	seconds, _ := strconv.ParseFloat(os.Args[4], 64)
+	var conns []*grpc.ClientConn
+	for _, a := range addrs {
+		c, err := grpc.NewClient(a, grpc.WithTransportCredentials(insecure.NewCredentials()),
+			grpc.WithConnectParams(grpc.ConnectParams{MinConnectTimeout: 500 * time.Millisecond}))
+		if err != nil {
+			fmt.Fprintln(os.Stderr, err)
+			os.Exit(1)
+		}
+		conns = append(conns, c)
+	}
+	end := time.Now().Add(time.Duration(seconds * float64(time.Second)))
+	var mu sync.Mutex
+	var wg sync.WaitGroup
+	total, refused, longest := 0, 0, time.Duration(0)
+	for w := range workers {
+		wg.Add(1)
+		go func() {
+			defer wg.Done()
+			at := w % len(conns)
+			for k := 0; time.Now().Before(end); k++ {
+				customer := fmt.Sprintf("%s-%d-%d", os.Args[2], w, k)
+				in := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), customer)
+				start := time.Now()
+				for {
+					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					var out []byte
+					err := conns[at].Invoke(ctx, "/shop.Shop/Place", &in, &out, grpc.ForceCodec(raw{}))
+					cancel()
+					if err == nil {
+						mu.Lock()
+						fmt.Printf("%s: %s\n", customer, statusOf(out))
+						total++
+						longest = max(longest, time.Since(start))
+						mu.Unlock()
+						break
+					}
+					if c := status.Code(err); (c != codes.Unavailable && c != codes.DeadlineExceeded) || time.Since(start) > 20*time.Second {
+						fmt.Fprintf(os.Stderr, "%s: %v\n", customer, err)
+						os.Exit(1)
+					}
+					mu.Lock()
+					refused++
+					mu.Unlock()
+					at = (at + 1) % len(conns)
+					if at == w%len(conns) {
+						time.Sleep(20 * time.Millisecond)
+					}
+				}
+			}
+		}()
+	}
+	wg.Wait()
+	fmt.Fprintf(os.Stderr, "%d answers, %d sent again, the longest after %d ms\n", total, refused, longest.Milliseconds())
+}
+
+// statusOf is field 2 of an OrderReply.
+func statusOf(m []byte) string {
+	for len(m) > 0 {
+		num, kind, n := protowire.ConsumeTag(m)
+		if n < 0 {
+			break
+		}
+		m = m[n:]
+		if num == 2 {
+			s, _ := protowire.ConsumeString(m)
+			return s
+		}
+		if n = protowire.ConsumeFieldValue(num, kind, m); n < 0 {
+			break
+		}
+		m = m[n:]
+	}
+	return "?"
+}

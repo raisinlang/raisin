@@ -23,7 +23,7 @@ left out here.
 | `LEFT JOIN`, `NOT EXISTS` | a comprehension with `any([… for o in order if o.customer_id == c.id])` | Works, uses an index |
 | `GROUP BY` | a relation with the group as its id field | Works, updated row by row |
 | `HAVING` | a comprehension over that relation | Works |
-| `SUM`, `COUNT` | a field that adds up, or `len(…)` | Works; there is no `sum` for a list |
+| `SUM`, `COUNT` | a field that adds up, or `sum(…)` and `len(…)` | Works |
 | `ORDER BY … LIMIT` | `sorted(…)[:10]` | Works, sorts everything |
 | `DISTINCT` | `set(…)` | Works |
 | `WITH RECURSIVE` | a loop in a `def` | Works, recomputed in full |
@@ -180,7 +180,8 @@ them.
 | One customer’s orders by a comprehension, `[o for o in order if o.customer_id == …]`, among 8,000 | 0.15 |
 | A new order in `customer_total` | 0.15 |
 | Correcting an order in `customer_total`, for a customer with 10 orders | 0.5 |
-| The same, for a customer with 8,000 orders | 96 |
+| The same, for a customer with 8,000 orders | 0.3 |
+| The same, if the total is of floats | 96 |
 | A new order in `order_page`, with 8,000 orders | 0.4 |
 | Renaming a customer with 8 orders, in `order_page` | 0.3 |
 | A new order when a comprehension without an equality reads all 16,000 | 1.6 |
@@ -193,21 +194,20 @@ So three things still cost time in proportion to the data:
 
 - a comprehension is computed again on every change of what it reads, and reads
   all the rows if no equality narrows them down;
-- a correction runs the block again over all of the member’s rows;
+- a correction runs the block again over all of the member’s rows, unless its
+  sums are of ints, which are adjusted by the difference;
 - an `on` that compares otherwise than for equality (`tick.n > x.at`) asks every
   member, on every update.
 
 ## What is missing
 
-### Sums that are adjusted
+### Large sums of floats
 
-A field like `qty: customer_total.qty + order.qty` could be corrected by adding
-the difference, instead of running the block over every row. That makes one total
-over a very large relation cheap to correct. Sums of floats would have to be kept
-exactly and rounded once, or adding and subtracting would drift.
-
-`sum`, `count` and `avg` are also missing as builtins for lists. `min`, `max` and
-`sorted` exist.
+A total of ints is corrected by the difference. One of floats isn’t: adding and
+taking off would drift, and the result depends on the order of the terms, so the
+block runs again over all of the member’s rows. Counting in the smallest unit
+(cents) avoids it. A decimal type, or a sum that is kept exactly and rounded
+once, would fix it for good.
 
 ### Several rows from one
 
@@ -287,19 +287,18 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Adjusted sums and `sum`.** Large totals are cheap to correct.
-2. **Several rows from one.** An order and its lines are stored together.
-3. **`query`, and a prompt on the running server.**
-4. **Checkpoints, backup, and rules for changed relations.**
-5. **Rows on disk**, if needed.
+1. **Several rows from one.** An order and its lines are stored together.
+2. **`query`, and a prompt on the running server.**
+3. **Checkpoints, backup, and rules for changed relations.**
+4. **Rows on disk**, if needed.
 
-After step 4, a program whose data fits in memory has no reason to use a
+After step 3, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 5.
+read the data through SQL, and data larger than memory until step 4.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 5 exists, and it
+- **Must data larger than memory work?** It decides whether step 4 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is

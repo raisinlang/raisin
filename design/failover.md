@@ -64,9 +64,9 @@ The work is in `raisinserve`; the language and programs stay as they are.
 | --- | --- |
 | Journal | [hashicorp/raft](https://github.com/hashicorp/raft) keeps the agreed order of lines and elects the leader. Each copy's journal file is written from it, so that saved states and replay work as with one server |
 | Between copies | Encrypted, with a certificate for each: whoever could connect there could write events |
-| Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to a second while there is no leader |
+| Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to 2 s while there is no leader |
 | Health checks | A copy is `SERVING` while it can reach a leader. The service name `raisin.leader` is `SERVING` only on the leader, for clients that want to skip the extra hop |
-| Web pages | Passed on to the leader too. All copies need the same `--secret` file, or people are signed out when the leader changes |
+| Web pages | Passed on to the leader too. The first leader gives the others its key for cookies, so that people stay signed in |
 | Calls to other servers | Only the leader makes them |
 | Files (`write_file`) and printed output | Every copy writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |
@@ -132,12 +132,13 @@ network disk, restarted elsewhere if its machine dies, needs none of this.
 
 ## Steps
 
-1. Calls that are cut off are told to the program (useful with one server too).
-2. Three copies: the agreed journal, elections, encryption, copies that follow
+1. Built: calls that are cut off are told to the program (useful with one server
+   too).
+2. Built: three copies: the agreed journal, elections, encryption, copies that follow
    along, and health checks. The test kills the leader at random moments under
    load, and checks that every answered request is still there and none was done
    twice.
-3. Passing requests on to the leader, for gRPC and web pages, and handing over
+3. Built: passing requests on to the leader, for gRPC and web pages, and handing over
    on a planned stop.
 4. Replacing a copy, and comparing the copies' checksums.
 5. Snapshots and rollback with three copies, and a check that `--shards` works

@@ -1,0 +1,284 @@
+// Test of several copies of a server (EXTENSIONS.md, "Several copies"):
+//
+//   node tests/copies.mjs
+//
+// Three copies of tests/copies/ledger.ray, which numbers orders, get them
+// from clients (host/serve/copiesclient) while one after another is killed,
+// stopped, or held for longer than the others wait: every order that was
+// answered must be there, once, and the copies' journals must be the same.
+// Then three copies of tests/grpc/caller.ray, whose leader is killed while a
+// call to another server waits: the next one is told that it failed. The
+// copies talk over TLS, with certificates made here (openssl).
+import { execFileSync, spawn } from "node:child_process";
+import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { dirname, join } from "node:path";
+import tls from "node:tls";
+import { fileURLToPath } from "node:url";
+
+try {
+  execFileSync("openssl", ["version"], { stdio: "ignore" });
+} catch {
+  console.log("copies: skipped (no openssl)");
+  process.exit(0);
+}
+const root = dirname(dirname(fileURLToPath(import.meta.url)));
+process.chdir(root);
+const dir = "out/copies";
+rmSync(dir, { recursive: true, force: true });
+mkdirSync(dir, { recursive: true });
+const base = Number(process.env.COPIES_PORT ?? 18640);
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+let failed = false;
+const bad = (text) => {
+  console.log(`copies: FAIL: ${text}`);
+  failed = true;
+};
+const same = (what, got, want) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+};
+for (const cmd of ["copiesclient", "healthclient"]) {
+  execFileSync("go", ["build", "-o", join(root, "out", cmd), `./serve/${cmd}`], { cwd: "host", stdio: "inherit" });
+}
+
+// an authority, and a certificate for localhost that it signed
+const ssl = (...args) => execFileSync("openssl", args, { cwd: dir, stdio: ["ignore", "ignore", "pipe"] });
+const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-days", "2"];
+ssl("req", "-x509", ...key, "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=copies");
+ssl("req", "-x509", ...key, "-keyout", "copy.key", "-out", "copy.pem", "-subj", "/CN=copy", "-CA", "ca.pem", "-CAkey", "ca.key",
+  "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE");
+ssl("req", "-x509", ...key, "-keyout", "other.key", "-out", "other.pem", "-subj", "/CN=other", "-addext", "subjectAltName=DNS:localhost");
+
+const running = new Set();
+process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
+
+class Copies {
+  constructor(name, at, args) {
+    Object.assign(this, { name, args, http: [1, 2, 3].map((i) => at + i), grpc: [4, 5, 6].map((i) => at + i), peers: [7, 8, 9].map((i) => at + i), procs: [] });
+  }
+  journal(i) {
+    return `${dir}/${this.name}${i}.journal`;
+  }
+  log(i) {
+    return readFileSync(`${dir}/${this.name}${i}.log`, "utf8");
+  }
+  start(i, extra = []) {
+    const log = openSync(`${dir}/${this.name}${i}.log`, "a");
+    const p = spawn("bin/raisinserve", [
+      `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
+      `--copies=${this.peers.map((p) => `localhost:${p}`)}`, `--copy=localhost:${this.peers[i]}`,
+      `--copies_cert=${dir}/copy.pem`, `--copies_key=${dir}/copy.key`, `--copies_ca=${dir}/ca.pem`,
+      ...this.args(this, i), ...extra,
+    ], { stdio: ["ignore", log, log] });
+    // (this.args ends with the program)
+    p.from = this.log(i).length; // (what it says is after that)
+    running.add(p);
+    p.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
+    this.procs[i] = p;
+  }
+  async stop(i, signal = "SIGKILL") {
+    this.procs[i].kill(signal);
+    return this.procs[i].ended;
+  }
+  // what the page of copy i says: its status and text
+  async page(i) {
+    try {
+      const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(5000) });
+      return { status: r.status, text: await r.text() };
+    } catch {
+      return { status: 0, text: "" };
+    }
+  }
+  // the copy that leads, but for not (an index), once there is one
+  async leader(not = -1) {
+    for (let k = 0; k < 4000; k++) { // (the first start may compile the compiler and the server)
+      for (const i of [0, 1, 2]) {
+        const p = this.procs[i];
+        if (i === not || !p || p.exitCode !== null || p.signalCode !== null) continue;
+        const said = this.log(i).slice(p.from).match(/copies: \S+ (leads|doesn't lead any more)\n/g);
+        if (said?.at(-1).endsWith(" leads\n")) return i;
+      }
+      await sleep(50);
+    }
+    bad(`${this.name}: no copy leads`);
+    [0, 1, 2].forEach((i) => console.log(this.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
+    process.exit(1);
+  }
+  // waits until each copy's journal is the same as the others'
+  async settled() {
+    let texts;
+    for (let k = 0; k < 100; k++) {
+      texts = [0, 1, 2].map((i) => readFileSync(this.journal(i), "utf8"));
+      if (texts[0] === texts[1] && texts[1] === texts[2]) return texts[0];
+      await sleep(100);
+    }
+    bad(`${this.name}: the journals differ: ${texts.map((t) => t.length)} bytes`);
+    return texts[0];
+  }
+}
+
+const health = (port, ...service) => execFileSync("out/healthclient", [`localhost:${port}`, ...service], { encoding: "utf8" }).trim();
+const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise((done) => {
+  const p = spawn("out/copiesclient", [to.map((i) => `localhost:${copies.grpc[i]}`).join(","), prefix, `${workers}`, `${seconds}`], { stdio: ["ignore", "pipe", "pipe"] });
+  running.add(p);
+  let out = "", err = "";
+  p.stdout.on("data", (d) => (out += d));
+  p.stderr.on("data", (d) => (err += d));
+  p.on("exit", (code) => {
+    running.delete(p);
+    if (code !== 0) bad(`the client: ${err}`);
+    done({ answers: out.split("\n").slice(0, -1), said: err.trim() });
+  });
+});
+const numbers = (answers) => answers.map((l) => Number(l.slice(l.lastIndexOf(" ") + 1)));
+
+async function ledger() {
+  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "tests/copies/ledger.ray"]);
+  // the first start takes them all
+  c.start(0);
+  c.start(1);
+  await sleep(1500);
+  same("before all are there", (await c.page(0)).status + (await c.page(1)).status, 0);
+  c.start(2);
+  const first = await c.leader();
+  const others = [0, 1, 2].filter((i) => i !== first);
+  await sleep(300);
+  same("a page of one that doesn't lead", await c.page(others[0]), await c.page(first));
+  same("the leader's health", [health(c.grpc[first]), health(c.grpc[first], "shop.Shop"), health(c.grpc[first], "raisin.leader")], ["SERVING", "SERVING", "SERVING"]);
+  same("another's", [health(c.grpc[others[0]]), health(c.grpc[others[0]], "raisin.leader")], ["SERVING", "NOT_SERVING"]);
+  same("the keys of the copies' cookies", new Set([0, 1, 2].map((i) => readFileSync(`${c.journal(i)}.secret`, "utf8"))).size, 1);
+
+  // whoever has no certificate of the copies' learns nothing
+  for (const cert of [null, "other"]) {
+    const got = await new Promise((done) => {
+      const s = tls.connect({ port: c.peers[first], host: "localhost", rejectUnauthorized: false, ...(cert ? { cert: readFileSync(`${dir}/${cert}.pem`), key: readFileSync(`${dir}/${cert}.key`) } : {}) });
+      let text = "";
+      s.on("secureConnect", () => s.write('H{"base":""}\n'));
+      s.on("data", (d) => (text += d));
+      s.on("error", () => done(text));
+      s.on("close", () => done(text));
+    });
+    same(`what a stranger is told (certificate: ${cert})`, got, "");
+  }
+
+  const load = client(c, "a", 4, 14);
+  let at = first;
+  await sleep(1000);
+  await c.stop(at); // the leader, killed
+  let next = await c.leader(at);
+  c.start(at);
+  await sleep(2500);
+  at = next;
+  c.procs[at].kill("SIGSTOP"); // the leader, held while another takes over
+  next = await c.leader(at);
+  await sleep(500);
+  c.procs[at].kill("SIGCONT");
+  await sleep(1500);
+  const follower = [0, 1, 2].find((i) => i !== next);
+  await c.stop(follower); // another
+  await sleep(500);
+  c.start(follower);
+  await sleep(2500);
+  at = await c.leader();
+  same("the exit status of a leader that is stopped", await c.stop(at, "SIGTERM"), 0);
+  await c.leader(at);
+  c.start(at);
+  const { answers, said } = await load;
+  const ns = numbers(answers);
+  same("the orders' numbers", [new Set(ns).size, Math.max(...ns)], [answers.length, answers.length]);
+  await c.leader();
+  const journal = await c.settled();
+  for (const l of answers) if (!journal.includes(`"${l.split(":")[0]}"`)) bad(`an order that was answered is gone: ${l}`);
+
+  // all stop at once, and start again; an order sent again gets its answer
+  same("the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+  [0, 1, 2].forEach((i) => c.start(i));
+  await c.leader();
+  const again = await client(c, "a", 1, 0.05);
+  for (const l of again.answers) if (!answers.includes(l)) bad(`an order sent again: ${l}`);
+  const more = numbers((await client(c, "b", 1, 0.05)).answers);
+  same("the next order's number", more[0], answers.length + 1);
+
+  // the one that leads is stopped, as for a new version: clients of the
+  // others notice nothing but a pause
+  at = await c.leader();
+  const patient = client(c, "c", 3, 3, [0, 1, 2].filter((i) => i !== at));
+  await sleep(1000);
+  await c.stop(at, "SIGTERM");
+  const seen = await patient;
+  if (!seen.said.includes(" 0 sent again")) bad(`clients of the others when the leader is stopped: ${seen.said}`);
+  c.start(at);
+  await c.settled();
+
+  // two of three gone: nothing is taken
+  at = await c.leader();
+  const [x, y] = [0, 1, 2].filter((i) => i !== at);
+  await Promise.all([c.stop(x), c.stop(y)]);
+  await sleep(2500);
+  same("the health when two are gone", health(c.grpc[at]), "NOT_SERVING");
+  same("a page when two are gone", (await c.page(at)).status, 503);
+  // one that lost its files can't take part as if it had them
+  rmSync(`${c.journal(x)}.copies`, { recursive: true });
+  rmSync(c.journal(x));
+  c.start(x);
+  c.start(y);
+  await c.leader();
+  same("the exit status of one that lost its log", await c.procs[x].ended, 1);
+  if (!c.log(x).includes("has no log of the copies'")) bad(`what it says: ${c.log(x)}`);
+  await Promise.all([at, y].map((i) => c.stop(i, "SIGTERM")));
+  return `${said}; ${seen.said} at a planned stop`;
+}
+
+async function caller() {
+  // (its answers wait for a form)
+  const [http, grpc] = [base + 20, base + 21];
+  const log = openSync(`${dir}/server.log`, "a");
+  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  running.add(server);
+  const c = new Copies("caller", base + 10, () => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=20s", "tests/grpc/caller.ray"]);
+  // a journal from before the copies: each begins with it
+  const old = 'order : struct(customer = "old", sku = "pear", id = 1)\n';
+  [0, 1, 2].forEach((i) => writeFileSync(c.journal(i), i === 1 ? old + old.replace("old", "other") : old));
+  c.start(0);
+  c.start(1);
+  same("the exit status with another journal", await Promise.race([c.procs[0].ended, c.procs[1].ended]), 1);
+  if (![0, 1].some((i) => c.log(i).includes("begin with different journals"))) bad(`with another journal: ${c.log(0)}${c.log(1)}`);
+  await Promise.all([0, 1].map((i) => c.stop(i)));
+  writeFileSync(c.journal(1), old);
+  [0, 1, 2].forEach((i) => c.start(i));
+  const post = (port, path, form) => fetch(`http://localhost:${port}/${path}`, { method: "POST", body: new URLSearchParams(form), redirect: "manual" });
+  const lines = async (port, n) => {
+    for (let k = 0; ; k++) {
+      const text = await (await fetch(`http://localhost:${port}/`)).text();
+      const got = [...text.matchAll(/<p>.*?Place (\d+)[^:]*: ([^:,]*)/g)].map((m) => `${m[1]} ${m[2]}`).sort();
+      if (got.length >= n || k > 100) return got;
+      await sleep(100);
+    }
+  };
+  // waits until the server has customer's request
+  const came = async (customer) => {
+    for (let k = 0; k < 100 && !(await (await fetch(`http://localhost:${http}/`)).text()).includes(customer); k++) await sleep(50);
+  };
+  let at = await c.leader();
+  await post(c.http[at], "order", { customer: "ann", sku: "pear" });
+  await came("ann");
+  await post(http, "release", { Place_request_id: "1" });
+  same("a call", await lines(c.http[at], 1), ["2 ann"]);
+  await post(c.http[(at + 1) % 3], "order", { customer: "bob", sku: "pear" });
+  await came("bob");
+  await c.stop(at);
+  const next = await c.leader(at);
+  same("a call whose copy was killed", await lines(c.http[next], 2), ["2 ann", "3 UNAVAILABLE"]);
+  c.start(at);
+  await post(c.http[next], "order", { customer: "cy", sku: "pear" });
+  await came("cy");
+  await post(http, "release", { Place_request_id: "3" });
+  same("the next call", await lines(c.http[next], 3), ["2 ann", "3 UNAVAILABLE", "4 cy"]);
+  await c.settled();
+  await c.stop(next, "SIGTERM");
+  same("after another change", await lines(c.http[await c.leader(next)], 3), ["2 ann", "3 UNAVAILABLE", "4 cy"]);
+  server.kill();
+}
+
+const [said] = await Promise.all([ledger(), caller()]);
+if (!failed) console.log(`copies: ok (${said})`);
+process.exit(failed ? 1 : 0);

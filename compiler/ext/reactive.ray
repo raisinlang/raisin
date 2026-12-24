@@ -1728,6 +1728,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         free_names(a["value"], {}, fu)
         if [u for u in fu if plain_name(_text(u["id"])) in shared]:
             extra[an] = [f for f in idf if f in of]
+    adds = _adding(cx, value, name, oi)
     _froms(cx, s, name)
     _field_order(main, value, name, extra)
     _field_deps(value, name, cx["reactive"], True)  # (before reads are rewritten)
@@ -1742,6 +1743,8 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         v = _sub(a["value"])
         sdeps = a["%sdeps"]
         meta = _row_meta(v, name, f, shared, oi, cx)
+        meta["adds"] = adds.get(f, False)
+        meta["quick"] = adds.get("%quick", False)
         fdeps, fself = _top_uses(cx, defined, v, name, reader = name, shared = shared)
         if fself:
             any_self = True
@@ -1858,9 +1861,99 @@ def _rows_meta(name, oi, metas, posn):
     used = pairs([[_str(f, posn), pairs([[_str(n, posn), strs(fs) if type(fs) == "list" else _none(posn)] for n, fs in m["used"].items()])]
                   for f, m in metas if (m["other"] or _flag(m, "looks")) and m["used"]])
     looks = strs([f for f, m in metas if _flag(m, "looks")])
+    adds = strs([f for f, m in metas if _flag(m, "adds")])
     asks = []
     _fields_asked(_sub(oi["expr"]), name, asks)
-    return [own, was, other, used, strs(asks), strs([n for n in oi["reads"] if n not in oi["events"]]), looks]
+    return [own, was, other, used, strs(asks), strs([n for n in oi["reads"] if n not in oi["events"]]), looks,
+            _name("True" if _flag(metas[0][1] if metas else {}, "quick") else "False", posn), adds]
+
+def _adding(cx, value, name, oi):
+    """Which fields of relation name's block (value: its AST, before reads
+    are rewritten) only add to what they were for each row (`total:
+    x.total + order.qty`): {field: True}. Also "%quick": can a member be put
+    right after a correction by what the corrected row added before and adds
+    now (_r_rows_quick), its other rows left alone? For that, `on` may not
+    depend on the member, but for whose the row is; and each other field may
+    only depend on the last row of what it reads, and on other fields."""
+    out = {}
+    if type(oi["expr"]) == "NoneType":
+        return out
+    e = _sub(oi["expr"])
+    quick = oi["mode"] in ("on", "from") and not oi["maybe"]
+    if [w for w in oi["ways"] if not _found_by_from(w["find"]) or not _flag(w, "old") or not _flag(w, "new")]:
+        quick = False
+    mine = []
+    free_names(e, {}, mine)
+    if len([u for u in mine if plain_name(_text(u["id"])) == name]) != _froms_of(e, name):
+        quick = False
+    for a in value["args"]:
+        f = _text(a["name"]) if type(a["name"]) != "NoneType" else ""
+        v = _sub(a["value"])
+        own = _self_fields(v, name)
+        uses = []
+        free_names(v, {}, uses)
+        events = {}
+        kept = False
+        for u in uses:
+            n = _text(u["id"])
+            if previous_of(n) != "" or (_flag(u, "iter") and not _flag(u, "keyed")):
+                quick = False
+            elif n in oi["events"] and not _flag(u, "keyed"):
+                events[n] = True
+            elif n != name and n in cx["reactive"]:
+                kept = True
+        if f == "" or f == "del" or _flag(v, "block") or _has_from(v) or [u for u in uses if _is(u["id"], name)] and type(own) == "NoneType":
+            quick = False
+        elif type(own) != "NoneType" and f in own:
+            if len(own) == 1 and len(events) < 2 and _adds(v, name, f):
+                out[f] = True
+            else:
+                quick = False
+        elif kept and (len(events) > 1 or type(own) == "list" and len(own) > 0):
+            quick = False
+    if quick:
+        out["%quick"] = True
+    return out
+
+def _adds(e, name, f):
+    """Is e `name.f + ...` (or - ...), where the rest doesn't read name?"""
+    if _own_field(e, name) == f:
+        return True
+    if e["kind"] != "binop":
+        return False
+    x, y = _sub(e["x"]), _sub(e["y"])
+    if e["op"] == "+" and _adds(y, name, f):
+        return _reads_none(x, name)
+    return (e["op"] == "+" or e["op"] == "-") and _adds(x, name, f) and _reads_none(y, name)
+
+def _reads_none(e, name):
+    uses = []
+    free_names(e, {}, uses)
+    return len([u for u in uses if plain_name(_text(u["id"])) == name]) == 0
+
+def _has_from(x):
+    """Is there a `from` in AST x?"""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        return len([v for v in x if _has_from(v)]) > 0
+    return t == "dict" and (is_from(x) or len([k for k, v in x.items() if not _is(k, "pos") and _has_from(v)]) > 0)
+
+def _froms_of(x, name):
+    """How many `from(name, ...)` are there in AST x?"""
+    t = type(x)
+    n = 0
+    if t == "list" or t == "tuple":
+        for v in x:
+            n += _froms_of(v, name)
+    elif t == "dict":
+        if is_from(x):
+            xy = from_parts(x)
+            if type(xy) != "NoneType" and _name_of(xy[0]) == name:
+                n += 1
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                n += _froms_of(v, name)
+    return n
 
 def _fields_asked(x, name, out):
     """Append to out the f of each name.f in AST x."""
@@ -5066,20 +5159,20 @@ def _r_rel_commit(values, state, name, made):
 # that `on` doesn't name, whether `on` took it, how many updates: those by
 # events alone, one after the other, are one step). None -> those that no
 # member has: filtered out, or of a member that its `del` took.
-# state["rowsof"][name]: relation -> key of a row -> the members' keys
-# (made from the steps when it is missing). A list of steps isn't changed
-# but at its end; state["rowlog"] is how to take back what an update did.
+# state["rowsof"][name]: relation -> key of a row -> member's key -> the
+# place of its step (made from the steps when it is missing). state["rowlog"] is how to take back what an update did.
 # state["rows"][name]: what _r_rows_def says of its fields.
 
-def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks):
+def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, quick, adds):
     """Of relation name: own, the fields that read their own earlier value;
     was, those that use previous(...); other: ((field, ((variable that
     `on` doesn't name, does it share an id field), ...)), ...); used:
     ((field, ((event, the fields of it that it reads, or None), ...)),
     ...); asks: the fields of name that its `on` reads; reads: what `on`
     reads that isn't an event; looks: the fields that look members up by
-    key (_r_lookup)."""
-    state["rows"][name] = {"own": {f: True for f in own}, "was": {f: True for f in was}, "other": dict(other),
+    key (_r_lookup); quick, adds: may _r_rows_quick be tried, and the
+    fields that only add to what they were (_adding)."""
+    state["rows"][name] = {"quick": quick, "adds": {f: True for f in adds}, "own": {f: True for f in own}, "was": {f: True for f in was}, "other": dict(other),
                            "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads, "looks": looks}
     if name + "~rows[]" not in values:
         values[name + "~rows[]"] = {}
@@ -5101,6 +5194,10 @@ def _r_rows_undo(state):
             d.pop()
         elif k == "%push":
             d.append(v)
+        elif k == "%in":
+            d.pop(v)
+        elif k == "%out":
+            d.insert(v[0], v[1])
         elif v == None:
             d.pop(k, None)
         else:
@@ -5114,17 +5211,18 @@ def _r_rowsof(values, state, name):
         for k, steps in values[name + "~rows[]"].items():
             for s in steps:
                 for t, rk in s[1].items():
-                    of.setdefault(t, {}).setdefault(rk, {})[k] = True
+                    of.setdefault(t, {}).setdefault(rk, {})[k] = s[0]
         state["rowsof"][name] = of
     return of
 
-def _r_rows_own(state, of, t, rk, k, has):
-    """Note that member k has row rk of t, or not."""
+def _r_rows_own(state, of, t, rk, k, at):
+    """Note that member k has row rk of t, in the step at place at, or (at
+    None) not."""
     if t not in of:
         _r_rows_set(state, of, t, {})
     ks = dict(of[t].get(rk) or {})
-    if has:
-        ks[k] = True
+    if at != None:
+        ks[k] = at
     else:
         ks.pop(k, None)
     _r_rows_set(state, of[t], rk, ks or None)
@@ -5166,10 +5264,10 @@ def _r_rows_put(values, state, name, k, steps):
     of = _r_rowsof(values, state, name)
     for s in log.get(k) or []:
         for t, rk in s[1].items():
-            _r_rows_own(state, of, t, rk, k, False)
+            _r_rows_own(state, of, t, rk, k, None)
     for s in steps:
         for t, rk in s[1].items():
-            _r_rows_own(state, of, t, rk, k, True)
+            _r_rows_own(state, of, t, rk, k, s[0])
     _r_rows_set(state, log, k, steps or None)
     _r_rows_set(state, state["rowlast"].setdefault(name, {}), k, None)
 
@@ -5191,7 +5289,7 @@ def _r_rows_add(values, state, name, k, step):
         _r_rows_set(state, lasts, k, dict(lasts[k], **step[1]))
     of = _r_rowsof(values, state, name)
     for t, rk in step[1].items():
-        _r_rows_own(state, of, t, rk, k, True)
+        _r_rows_own(state, of, t, rk, k, step[0])
 
 def _r_rows_read(values, state, name, fields, m):
     """What the fields of name read, for member m, of what `on` doesn't
@@ -5393,21 +5491,7 @@ def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loos
         if making:
             cur = dict(keep)
         if new or (reads == None):
-            now = None
-            fresh = dict(reads or {})
-            for f in meta["other"]:
-                if reads != None and not _r_rows_differ(meta, f, stay, env, fixed, was):
-                    continue
-                if now == None:
-                    base = _r_member_of(name, mid, cur) if not making else old
-                    for t in env:  # (its id fields are the row's)
-                        base = base or struct(**{f2: _r_idval(name, f2, env[t], t) for f2 in _r_idfields(state, name)})
-                    now = _r_rows_read(values, state, name, meta["other"], base)
-                fresh[f] = now[f]
-            for f in meta["looks"]:
-                if f in fresh and _R_LOOKED in fresh[f] and _r_rows_differ(meta, f, stay, env, fixed, was):
-                    fresh[f] = {n: v for n, v in fresh[f].items() if n != _R_LOOKED}
-            reads = fresh
+            reads = _r_rows_fresh(values, state, name, reads, stay, env, fixed, was, _r_member_of(name, mid, cur) if not making else old)
         last.update({t: v for t, v in env.items() if t in none})
         mid = _r_rows_step(values, state, name, again, mid, cur, env, hit, last, reads, {}, {t: True for t in env}, making)
         reads = _r_rows_noted(reads, state["notes"])
@@ -5464,6 +5548,189 @@ def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loos
             order[f] = cur[f]
         cur = order
     return cur, out, mid, lost
+
+def _r_rows_fresh(values, state, name, reads, stay, env, fixed, was, base):
+    """What a step reads of what `on` doesn't name (reads: what it read, None
+    for a new one), its rows (stay: their keys, env: the rows) being
+    corrected. base: the member, None if it is being made."""
+    meta = state["rows"][name]
+    now = None
+    fresh = dict(reads or {})
+    for f in meta["other"]:
+        if reads != None and not _r_rows_differ(meta, f, stay, env, fixed, was):
+            continue
+        if now == None:
+            for t in env:  # (its id fields are the row's)
+                base = base or struct(**{f2: _r_idval(name, f2, env[t], t) for f2 in _r_idfields(state, name)})
+            now = _r_rows_read(values, state, name, meta["other"], base)
+        fresh[f] = now[f]
+    for f in meta["looks"]:
+        if f in fresh and _R_LOOKED in fresh[f] and _r_rows_differ(meta, f, stay, env, fixed, was):
+            fresh[f] = {n: v for n, v in fresh[f].items() if n != _R_LOOKED}
+    return fresh
+
+_R_QUICK = 8  # a member with fewer steps than this is always worked out again
+
+def _r_rows_at(steps, at):
+    """The index of the first of steps (in the order of their places) that is
+    at place at or later."""
+    lo = 0
+    hi = len(steps)
+    for _ in range(64):
+        if lo >= hi:
+            break
+        mid = (lo + hi) // 2
+        if steps[mid][0] < at:
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
+
+def _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, stored, loose):
+    """Member k (old) put right after a correction without its other rows
+    being gone through (_r_rows_run): what a corrected row added before is
+    taken off its sums, and what it adds now is added (_adding). more: the
+    steps that it gets from others. Returns (its fields, the steps that are
+    new, the changes of its steps ((the step's place, the new step, or None
+    if it goes), ...), the rows that it no longer takes, the last row that it
+    has of each relation), or "no" if that can't be done (nothing has been
+    changed then).
+
+    Only for ints: a sum of floats depends on the order of its terms."""
+    meta = state["rows"][name]
+    log = values[name + "~rows[]"][k]
+    of = _r_rowsof(values, state, name)
+    if len(log) < _R_QUICK or loose:
+        return "no"
+    many = len(state["on"][name]) > 1
+    # the first step computes every field, whatever came
+    first = 0
+    while first < len(log) and not log[first][4]:
+        first += 1
+    if first == len(log):
+        return "no"
+    todo = []  # (place, relation, key, the step as it was, or None)
+    for t in fixed:
+        for rk in fixed[t]:
+            at = of.get(t, {}).get(rk, {}).get(k)
+            if at == None:
+                continue
+            i = _r_rows_at(log, at)
+            if i == len(log) or log[i][1] != {t: rk} or log[i][2]:
+                return "no"
+            todo.append((at, t, rk, log[i]))
+    for s in more:
+        for t, rk in s[1].items():
+            todo.append((s[0], t, rk, None))
+    if not todo or many and [1 for x in todo if x[0] <= log[first][0]]:
+        return "no"
+    if [1 for f, _, _, _ in fields if not hasattr(old, f)] or [1 for f in meta["adds"] if type(getattr(old, f)) != "int"]:
+        return "no"
+    zero = {f: 0 if f in meta["adds"] else getattr(old, f) for f, _, _, _ in fields}
+    adding = [e for e in fields if e[0] in meta["adds"]]
+    sums = {f: getattr(old, f) for f in meta["adds"]}
+    lasts = _r_rows_last(values, state, name, k, stored)  # (rows; the keys are in state["rowlast"])
+    news = []
+    edits = []
+    lost = []
+    for at, t, rk, s in todo:
+        if s != None and s[4]:
+            cur = dict(zero)
+            _r_rows_step(values, state, name, adding, k, cur, {t: was[t].get(rk)}, {t: True}, dict(lasts, **{t: was[t].get(rk)}), s[3] or {}, {}, {t: True}, False)
+            for f in meta["adds"]:
+                if type(cur[f]) != "int":
+                    return "no"
+                sums[f] -= cur[f]
+        have = _r_ix(values, state, t)["have"]
+        if rk not in have:
+            edits.append((at, None))
+            continue
+        v = have[rk]
+        stay = {t: rk}
+        env = {t: v}
+        hit = {t: _r_is_of(state, name, old, t, v)}
+        ok = _r_ask(state, on, old, env, hit, loose)
+        if type(ok) != "bool":
+            return "no"
+        if not ok and not _r_rows_ours(state, name, old, stay, hit):
+            lost.append((t, rk))
+            if s != None:
+                edits.append((at, None))
+            continue
+        reads = s[3] if s != None else None
+        if ok:
+            reads = _r_rows_fresh(values, state, name, reads, stay, env, fixed, was, old)
+            cur = dict(zero)
+            _r_rows_step(values, state, name, fields, k, cur, env, hit, dict(lasts, **env), reads, {}, {t: True}, False)
+            reads = _r_rows_noted(reads, state["notes"])
+            for f in meta["adds"]:
+                if type(cur[f]) != "int":
+                    return "no"
+                sums[f] += cur[f]
+        step = (at, stay, (), reads, ok, 1)
+        news.append(step)
+        edits.append((at, step))
+    edits = sorted(edits, key = lambda e: e[0])
+    # the last row of each relation, and the fields that are made from those
+    cur = {f: sums[f] if f in sums else getattr(old, f, None) for f, _, _, _ in fields}
+    redone = {f: True for f in sums if sums[f] != getattr(old, f)}
+    ends = {}  # relation -> the step with the last row of it
+    for t in {x[1]: True for x in todo}:
+        i = len(log) - 1
+        j = len(edits) - 1
+        end = None
+        for _ in range(len(log) + len(edits) + 1):
+            # (from the last step on, as changed)
+            if j >= 0 and (i < 0 or edits[j][0] >= log[i][0]):
+                s = edits[j][1]
+                if i >= 0 and edits[j][0] == log[i][0]:
+                    i -= 1
+                j -= 1
+            elif i >= 0:
+                s = log[i]
+                i -= 1
+            else:
+                break
+            if s != None and s[4] and t in s[1]:
+                end = s
+                break
+        if end == None:
+            return "no"
+        lasts[t] = _r_ix(values, state, t)["have"][end[1][t]]
+        ends[t] = end
+    rest = [e for e in fields if e[0] not in meta["adds"]]
+    gone = [t for t in state["on"][name] if t not in stored]
+    for f, _, deps, sdeps in rest:
+        if [d for d in deps if d in gone] and (sdeps or [d for d in deps if d in ends]):
+            return "no"
+    kept = {f: True for f in list(meta["other"]) + list(meta["looks"])}
+    for i, (t, end) in enumerate(ends.items()):
+        now = [e for e in rest if t in e[2] or i == len(ends) - 1 and e[0] not in kept]
+        if end[3] == None or [t2 for t2 in end[1] if t2 != t]:
+            return "no"
+        _r_rows_step(values, state, name, now, k, cur, {t: lasts[t]}, {t: True}, lasts, end[3], redone, {t: True}, False)
+    for f in _r_idfields(state, name):
+        if f in cur and (_n_none(cur[f]) or cur[f] != getattr(old, f)):
+            return "no"
+    return cur, news, edits, lost, {t: end[1][t] for t, end in ends.items()}
+
+def _r_rows_edit(values, state, name, k, edits, ends):
+    """Change member k's steps as _r_rows_quick says."""
+    steps = values[name + "~rows[]"][k]
+    of = _r_rowsof(values, state, name)
+    for at, step in edits:
+        i = _r_rows_at(steps, at)
+        if i < len(steps) and steps[i][0] == at:
+            for t, rk in steps[i][1].items():
+                _r_rows_own(state, of, t, rk, k, None)
+            state["rowlog"].append((steps, "%out", (i, steps.pop(i))))
+        if step != None:
+            for t, rk in step[1].items():
+                _r_rows_own(state, of, t, rk, k, at)
+            steps.insert(i, step)
+            state["rowlog"].append((steps, "%in", i))
+    lasts = state["rowlast"].setdefault(name, {})
+    _r_rows_set(state, lasts, k, dict(lasts.get(k) or {}, **ends) if lasts.get(k) != None else None)
 
 def _r_rows_same(state, name, t, a, b):
     """Do a and b, a row of t as it was and as it is, name the same member
@@ -5566,10 +5833,9 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                     ks = _r_ask_where(ix, how, arg, x)
                     ask.update({k: True for k in (ix["have"] if ks == None else ks)})
             place = None
-            for k in before:
-                for s in log[k]:
-                    if s[1].get(t) == rk and (place == None or s[0] < place):
-                        place = s[0]
+            for k, at in before.items():
+                if place == None or at < place:
+                    place = at
             if place == None:
                 place = _r_rows_place(values, state, name)
             for k in ask:
@@ -5578,6 +5844,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
             if not stays and not owners and not [k for k in ask if k in before]:
                 homeless.append((place, t, rk, v))
     done = []
+    quickly = {}  # member's key -> how its steps change (_r_rows_quick)
     bad = False  # (every member that fails is reported)
     lost = {}   # rows that a member has no more
     top = _r_top(ix) if homeless else 0
@@ -5619,6 +5886,15 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                 mid = top
             steps = more[1]
         else:
+            quick = _r_rows_quick(values, state, name, on, fields, k, old, more, fixed, was, stored, loose) if state["rows"][name]["quick"] else "no"
+            if quick != "no":
+                cur, news, edits, gone, ends = quick
+                cor = len([1 for t in fixed for rk in fixed[t] if (t, rk) in corrected]) > 0
+                for x in gone:
+                    lost[x] = lost.get(x, False) or cor
+                quickly[k] = (edits, ends)
+                done.append((k, old, cur, news, k))
+                continue
             mid = k
             steps = list(log.get(k) or []) + more
         steps = sorted(steps, key = lambda s: s[0])
@@ -5671,19 +5947,22 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
     if bad:
         return None
     # the steps, by the members' keys as they are now
+    unmade = len([1 for t in fixed for rk in fixed[t] if None in of.get(t, {}).get(rk, {})]) > 0
     for k in list(redo) + [None]:
-        if k != None:
+        if k != None and k not in quickly:
             _r_rows_put(values, state, name, k, [])
-    free = [s for s in log.get(None) or [] if not [1 for x in s[1].items() if x in corrected or x[1] in fixed.get(x[0], {})]]
+    free = []
     for k, old, cur, steps, mid in done:
         if cur == None:
             free += [s for s in steps if s[1]]
+        elif k != None and k in quickly:
+            _r_rows_edit(values, state, name, k, quickly[k][0], quickly[k][1])
         else:
             key = _r_k(name, _r_member_of(name, mid, cur))
             _r_rows_put(values, state, name, key, steps)
-    free = sorted(free, key = lambda s: s[0])
-    if free != (log.get(None) or []):
-        _r_rows_put(values, state, name, None, free)
+    if free or unmade:
+        free += [s for s in log.get(None) or [] if not [1 for x in s[1].items() if x in corrected or x[1] in fixed.get(x[0], {})]]
+        _r_rows_put(values, state, name, None, sorted(free, key = lambda s: s[0]))
     if not made:
         return False
     return _r_rel_commit(values, state, name, made)

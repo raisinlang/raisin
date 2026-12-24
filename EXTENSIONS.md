@@ -106,6 +106,18 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   back with it (below). Tests: tests/extensions/unrepr.ray,
   unrepr_err.ray.
 
+## sum()
+
+`sum(x, start = 0)` adds the numbers of x, any iterable, to start, as Python's
+does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
+
+- The numbers are ints or floats; anything else is an error, but for a None,
+  which is the result ("Contagious None"). A program's own `sum` hides it.
+- To the type checker the numbers and start are of one type. `sum([])` is
+  the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
+- Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
+  tests/extensions/sum.ray, tests/types/err_sum.ray.
+
 ## cast()
 
 `cast(x, t)` is x, if x is of type t; otherwise it fails ("Error in
@@ -1068,13 +1080,26 @@ diagnostics.
     out again, it would always start afresh.
   - Cost: a new row takes one step, as an event does. A correction or a
     deletion takes one for each row of the members concerned (about 0.01
-    ms each), however large the relation is. The program remembers, for
+    ms each), however large the relation is. If a member's fields only
+    add up ints, it takes a step for each corrected row instead: what
+    the row added is taken off, and what it adds now is added. That is so
+    where, for a member of 8 rows or more,
+    - each field that reads its own value is that value plus or minus
+      something (`total: customer.total + order.qty * order.price`) that is an
+      int, and reads at most one relation that `on` names. (A sum of
+      floats depends on the order of its terms.) The others read rows, looked up members and
+      other fields, not `previous(...)`, nor a relation iterated over; there
+      is no `del`;
+    - `on` is made of `from`s and tests of the row (`from(order) and
+      order.qty > 0`), and doesn't read the member;
+    - the correction doesn't change the member's ids, nor, where `on` names several relations, its first row,
+      nor takes its last row of a relation. The program remembers, for
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
   - With `--shards`, each shard does this for its own members.
   - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
-    time `_r_rework` and `_r_rows_*`, whose log is the value
+    time `_r_rework`, `_r_rows_quick` for sums, and `_r_rows_*`, whose log is the value
     `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
     changes against a run of the last rows alone). The rules, and why:
     design/database.md.
@@ -4828,3 +4853,77 @@ reading these relations:
   tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
   stopping: host/serve/stop.go), tests/types/grpc.ray,
   err_grpc.ray.
+
+## Several copies
+
+A server that must go on when its machine fails can run as three copies,
+each on a machine of its own. Nothing here concerns a server that isn't
+given `--copies`, and a program is the same for both.
+
+    raisinserve --journal=shop.journal --grpc=:50051 \
+      --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
+      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
+
+- One of the copies leads: it answers requests, serves the pages and makes
+  the calls to other servers. It gives each line of the journal (a request,
+  a form, a reply) to its program only once two of the three have it on
+  disk, so what was answered is still there when any one machine is lost.
+  The others give the same lines to their own program, and so have the same
+  state: definitions are deterministic.
+- When the leader fails, the others notice after 300 ms without a word from
+  it (`--copies_timeout=DURATION`), and one of them leads, usually within a
+  second. What the old one hadn't answered fails with `UNAVAILABLE`,
+  whether or not it was taken: a client that sends it again, to another
+  copy, is safe if the program says `once` ("Repeated events"). Streams end
+  with `UNAVAILABLE` too, and calls to other servers that had no reply fail
+  (`M_failure`), as after a restart ("gRPC").
+- When another copy fails, nothing happens. It catches up when it is back.
+  When two of three have failed, no request is taken until one is back.
+- Clients may use any copy. One that doesn't lead passes requests, for gRPC
+  and pages, on to the one that does, and keeps them for up to 2 s while
+  there is none. Then it refuses them (`UNAVAILABLE`; a page: 503), as it
+  does one that may have been taken when the leader failed: that it never
+  sends twice. A client that wants to save the way through another copy
+  asks for the health of the service `raisin.leader`, which only the one that
+  leads says is `SERVING`. The others (the server, `""`, and the program's)
+  are `SERVING` at each copy, but when none has led for 2 s.
+- Stopping the leader (SIGTERM) hands the lead over once its requests are
+  answered and its calls replied to. For that it holds new requests back, for
+  a second at a time, which the next one then answers: clients of the other
+  copies see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
+  of the program is brought in by restarting one copy after another.
+- Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
+  they reach each other at, three (or five: then two can fail), which can't
+  change later; `--copy=HOST:PORT`, which of them this one is; and a
+  certificate for its host, its key, and the authority that signed the copies'
+  certificates (`--copies_cert`, `--copies_key`, `--copies_ca`: PEM files).
+  Whoever has a certificate of that authority for a copy's host can write
+  events, so let it sign nothing else. Copies that are all on localhost may
+  do without.
+- The first start waits until every copy is there. To go on from the journal
+  of a server that ran alone, stop it and give each copy the same files:
+  the journal, and what is beside it (FILE.snapshot, FILE.1, ...).
+- Who is logged in stays so when another copy leads: the first one that does
+  gives the others its key for cookies (FILE.secret), unless `--secret` names
+  one, which is then to be the same for each.
+- Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
+  as a server's that runs alone. A copy that has lost these files doesn't
+  start, as it might help elect one that lacks an event that was taken. To
+  run one copy alone from then on, stop them all and remove `FILE.copies`.
+- Every copy writes the files of `write_file`, each on its own machine, and
+  one that can't be written isn't told to the program (`write_failed`), which
+  would then differ from the others'. The admin's history (FILE.history) is of
+  the changes made at that copy. A program that reads the clock when it
+  starts is refused: give it a source `time` ("Time").
+- Not covered yet: replacing a copy that lost its files, `--rollback` and
+  `.snapshot`. The log is kept whole. All the
+  copies do all the work: they don't share it.
+- Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
+  with three copies, and 3.0 ms with one and a journal; between machines, add
+  the network's round trip.
+- Code: host/serve/copies.go (the agreed journal, with
+  [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copynet.go
+  (what they say to each other), host/serve/forward.go (requests passed on),
+  serve/serve.ray (`follow`, `lead`). Why it is
+  so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
+  kills, stops and holds copies while clients place orders.

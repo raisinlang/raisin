@@ -1,0 +1,18 @@
+# option:changes
+# sum(x, start = 0): the numbers of x, added up (EXTENSIONS.md, "sum").
+print(sum([1, 2, 3]), sum([]), sum([1.5, 2.0]), sum(range(5)), sum((1, 2), 10), sum([], 0.0))
+
+# of a relation's members, those that an index finds
+an order:
+    id id: 0
+    cust: 0
+    price: 0.0
+a customer:
+    id id: 0
+total : sum([o.price for o in order], 0.0)
+each : {c.id: sum([o.id for o in order if o.cust == c.id]) for c in customer}
+
+# a relation or a def may have the name
+def twice(sum):
+    return sum + sum
+print(twice(2))
