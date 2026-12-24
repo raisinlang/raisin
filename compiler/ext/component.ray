@@ -22,15 +22,18 @@
 # is removed: it isn't a function at run time.
 
 load("field_template.ray", "expand_field_templates")
+load("loop.ray", "expand_loops")
 load("matching.ray", "expand_matching")
 load("../parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 
-def expand_components(stmts, known = {}):
+def expand_components(stmts, known = {}, is_builtin = lambda n: False, repl = False):
     """stmts with the components' defs removed and their instances
     expanded; and the errors, as [(pos, message)]. (Then field templates
     are expanded: ext/field_template.ray; known: as for
     expand_field_templates; and the functions made of `from`, matching
-    and new: ext/matching.ray.)"""
+    and new: ext/matching.ray; and `x for v in list:`, ext/loop.ray, for
+    which is_builtin says whether the language gives a name.) repl: the
+    statements are a REPL session's."""
     errors = []
     comps = {}
     for d in _defs(stmts):
@@ -46,7 +49,7 @@ def expand_components(stmts, known = {}):
         if type(s2) != "NoneType":
             out.append(s2)
     errors.extend(expand_field_templates(out, known))
-    return expand_matching(out, errors), errors
+    return expand_loops(expand_matching(out, errors), is_builtin, errors, repl), errors
 
 def _expand_stmt(s, comps, errors):
     """Statement s as it is kept: None for a component's def (and a
@@ -228,7 +231,7 @@ def _no_field_on(c, block, errors):
         if type(a.get("on")) != "NoneType":
             errors.append((a["pos"], "a field of a struct block can't have triggers (on): a component's instance has them " +
                                      "(`x from(t): " + _str(c["name"]) + "(...)`, `a x on e: " + _str(c["name"]) + "(...)`)"))
-        if a["value"].get("block", False):
+        if _flag(a["value"], "block"):
             _no_field_on(c, a["value"], errors)
 
 def _no_calls(x, comps, errors):

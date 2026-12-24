@@ -68,6 +68,7 @@ check tests/extensions/reactive_snapshot_shared.ray tests/extensions/reactive_sn
 check tests/extensions/case_match_fields.ray tests/extensions/case_match_fields.in 5
 check tests/extensions/reactive_transaction.ray tests/extensions/reactive_transaction.in 3
 check tests/extensions/lookup_rows.ray tests/extensions/lookup_rows.in 8
+check tests/extensions/for_rows.ray tests/extensions/for_rows.in 5
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become
 # segment <n>, which is replayed on restart; after the new snapshot was

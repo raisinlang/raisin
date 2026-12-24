@@ -46,8 +46,8 @@ def match_order(new, bids, asks):
             fills.append(struct(order_id = new.id, qty = qty, px = o.price))
     return fills
 
-# Each fill is an event of its own (the *), after the one that enters the order.
-fill from(Enter_request): *match_order(Enter_request, previous(bids), previous(asks))
+# Each fill is an event of its own, after the one that enters the order.
+fill for f in match_order(Enter_request, previous(bids), previous(asks)): f
 
 # -------------------------------------------------------------- the orders
 

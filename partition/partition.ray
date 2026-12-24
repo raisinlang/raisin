@@ -102,6 +102,14 @@ def _previous_reads(x, own, out):
         for v in x:
             _previous_reads(v, own, out)
 
+def _parts(s):
+    """What reactive definition s reads, as expressions: its `on` and its
+    value, or, of `x for v in list: value`, the comprehension that it is."""
+    loop = s.get("loop")
+    if type(loop) == "dict":
+        return [{"kind": "comp", "comp": "list", "clauses": loop["clauses"], "body": s["value"], "pos": s["pos"]}, None]
+    return [s["value"], s.get("on_expr")]
+
 def _names(x, out):
     """Every name AST x reads, as an expression reads it (not the variables of
     its comprehensions and lambdas), and every trigger it names: out[name] =
@@ -111,7 +119,7 @@ def _names(x, out):
     if t == "dict":
         k = _kind(x)
         if k == "reactive":
-            _names([x.get("on"), x.get("on_expr"), x.get("cond"), x["value"]], out)
+            _names([x.get("on"), x.get("cond")] + _parts(x), out)
             return
         if k == "expr":
             _names(x["x"], out)
@@ -184,7 +192,7 @@ def plan(src, path):
     # (as the compiler finds them: ext/reactive.ray's transform)
     implicit = {}
     for s in feeds_relations(stmts):
-        parts = [s["value"], s.get("on_expr")]
+        parts = _parts(s)
         uses = []
         for part in parts:
             free_names(part, {}, uses)
@@ -268,6 +276,9 @@ def plan(src, path):
         if not s.get("relation", False):
             continue
         block = s["value"]
+        if type(s.get("loop")) != "NoneType":
+            excluded[n] = "it is made with `for`"
+            continue
         if block["kind"] != "call" or not _is_block(block):
             excluded[n] = "its value isn't a struct block"
             continue

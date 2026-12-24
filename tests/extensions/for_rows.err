@@ -1,0 +1,2 @@
+<stdin>:2: update not applied: two elements of the list of order_request 2 have the same place (2, "a"): the last would take the other's place (they may, where a field of order_line adds up)
+<stdin>:7: update not applied: order_request.lines[1].qty would be None: None at <stdin>:7:93

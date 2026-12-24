@@ -1,0 +1,30 @@
+%order = []
+%order_error = []
+%fill = []
+%fill_error = []
+%line = []
+%line_error = []
+%ship = []
+%ship_error = []
+%packet_error = []
+%packet = []
+%total_error = []
+%total = None
+%order + struct(id = 1, lines = [struct(qty = 1, sku = "a"), struct(qty = 2, sku = "b")])
+%line + struct(id = 1, place = (1, "a"), qty = 1)
+%line + struct(id = 2, place = (1, "b"), qty = 2)
+%fill + struct(id = 1, qty = 2)
+%ship + struct(fill_id = 1, id = 1, qty = 2)
+%packet = [1, 2, 3]
+%total = 1
+%total = 3
+%total = 6
+%fill + struct(id = 2, qty = 2)
+%ship + struct(fill_id = 2, id = 2, qty = 2)
+%order + struct(id = 1, lines = [struct(qty = 5, sku = "b")])
+%line + struct(id = 2, place = (1, "b"), qty = 5)
+%line - 1
+%packet = [4]
+%total = 10
+%fill + struct(id = 1, qty = 3)
+%ship + struct(fill_id = 1, id = 1, qty = 3)
