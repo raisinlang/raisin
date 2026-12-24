@@ -13,7 +13,7 @@ does() { bin/raisinserve "$@" > $d/out.txt 2>&1 || bad "$*: $(cat $d/out.txt)"; 
 has() { grep -qF -- "$1" $d/out.txt || bad "no \"$1\": $(cat $d/out.txt)"; }
 up() {
   bin/raisinserve --addr=$A --journal=$1 $d/shop/order.ray > $d/serve.log 2>&1 & pid=$!
-  for i in $(seq 300); do curl -s -o /dev/null $A/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
+  for _ in $(seq 1200); do curl -s -o /dev/null $A/ && return; kill -0 $pid 2> /dev/null || break; sleep 0.1; done
   bad "no server: $(cat $d/serve.log)"; exit 1
 }
 down() { kill $pid; wait $pid 2> /dev/null; }

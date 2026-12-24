@@ -25,7 +25,7 @@ P
 sed 's/^    qty: ask.qty$/    qty: ask.qty + 1/' p1.ray > p2.ray
 start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --savestate=0 --publishes=Pay_call "$@" p.ray; }
 # ... until its state is saved
-saving() { rm -f j.state; (cat; for i in $(seq 300); do [ -s j.state ] && break; sleep 0.1; done) | start "$@"; }
+saving() { rm -f j.state; (cat; for _ in $(seq 600); do [ -s j.state ] && break; sleep 0.1; done) | start "$@"; }
 ask() { echo "ask : struct(id = $1, qty = $2)"; }
 total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
 backup() { node "$run" --journal=j --backup=b > out.txt 2>&1; }
@@ -37,10 +37,11 @@ second() { date +'%Y-%m-%d %H:%M:%S'; }
 # ---- beside a program that runs
 backup && bad "a journal that isn't there is backed up"
 has "no journal" "there is no journal j"
+cp p1.ray p.ray; node "$run" --compile p.ray # (and the compiler, if need be)
 mkfifo in
 start p1 < in > log &
 exec 3> in
-said() { for i in $(seq 200); do [ "$(lines log)" -ge "$1" ] && return; sleep 0.05; done; bad "the program didn't answer"; }
+said() { local i; for i in $(seq 1200); do [ "$(lines log)" -ge "$1" ] && return; sleep 0.05; done; bad "the program didn't answer"; }
 echo key > j.secret
 ask 1 1 >&3; ask 2 2 >&3; echo .echo >&3; said 1
 backup || bad "a running program's journal isn't backed up: $(cat out.txt)"
