@@ -1,0 +1,5 @@
+# error: keep also names the field that says which events are the same one, corrected: `keep fill.id`
+keep fill
+an s:
+    id fill_id: fill.id
+    q: fill.qty

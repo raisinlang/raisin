@@ -26,7 +26,7 @@ admins : ["alice"]
 
 # edit.html's forms change the request that made a task, so requests stay
 # (each would be gone once used: EXTENSIONS.md, "Which events are kept").
-keep task_request
+keep task_request.id
 
 def owner(was, by):
     """Who owns a task: who made it; only they may change it."""

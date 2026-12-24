@@ -56,7 +56,7 @@
 
 load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "mark_lookups", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
-load("../compiler/ext/keep.ray", "keeps")
+load("../compiler/ext/keep.ray", "keep_fields", "keeps")
 load("../compiler/ext/once.ray", "once_fields")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of")
@@ -330,7 +330,11 @@ def plan(src, path):
     for n in roots:
         if once.get(n, "id") != "id":
             excluded[n] = "its repeated events are told by " + n + "." + once[n] + ", not by its key"
-    # `keep fill for 30 * DAY`, `once fill.id for ...`: they go by the
+    # (`keep fill.exec_id`: so is one that is corrected)
+    for n, f in keep_fields(stmts).items():
+        if n in roots:
+            excluded.setdefault(n, "its events are told apart by " + n + "." + f + ", not by its key")
+    # `keep fill.id for 30 * DAY`, `once fill.id for ...`: they go by the
     # program's time, which only the global copy has
     timed = {n: "keep" for n, always in keeps(stmts).items() if not always}
     for s in stmts:

@@ -3,8 +3,8 @@
 # that is kept: the output is one copy's. One kept for a time isn't
 # partitioned (it goes by `time`).
 time : 0
-keep part
-keep quote for 100
+keep part.id
+keep quote.id for 100
 
 a shipment:
     id id: fill.id

@@ -651,7 +651,7 @@ diagnostics.
       lone variable that reads it is computed again, as with any read.
     - In x's own block, it is the member as it was before the update, as
       those iterated over are.
-    - An input needs `keep`, as to iterate over it. `keep x` and `x[key]`
+    - An input needs `keep`, as to iterate over it. `keep x.id` and `x[key]`
       make x an input, also where no field of it is read.
     - Where a member is worked out again after a correction, it reads
       what it did when the row came ("Rows and events"): the step holds
@@ -777,7 +777,7 @@ diagnostics.
     executionreport if executionreport.qty > 0 else None`, for `an order`
     that reads `fill`); one that only other lone definitions read is
     still "undefined". It has its newest member only, once an update is
-    over, unless the program says `keep request` ("Which events are kept").
+    over, unless the program says `keep request.id` ("Which events are kept").
     Else it is a relation like any other: it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
@@ -1031,7 +1031,7 @@ diagnostics.
   `keep`, or an *event*: any other input, or a lone variable. A row can
   be corrected, moved and deleted later; what an event did is final.
 
-      keep order
+      keep order.id
 
       a customer from(order) and order.qty > 0:
           id cust: order.cust
@@ -1162,13 +1162,26 @@ diagnostics.
   an update is over, such an input has its newest member only. `keep`
   says otherwise:
 
-      keep request                # all of them
-      keep quote for 30 * DAY     # those of the last 30 days
+      keep request.id                # all of them
+      keep quote.id for 30 * DAY     # those of the last 30 days
 
       an order on new(order, request) or matching(order, fill):
           id order_id: (request ?? order).order_id
           filled: (order.filled ?? 0) + (fill.qty ?? 0)
 
+  - `keep` names the field that tells the events apart, as `once` does. An
+    event that has the same value there as one that is kept is that one,
+    corrected ("Rows and events"). `keep request` without a field is an
+    error.
+  - The key: with `keep request.id`, an event without an `id` is given a
+    new one, and so is another event.
+  - Another field: with `keep report.exec_id`, a report with the
+    `exec_id` of one that is kept gets that one's `id`, and replaces it.
+    So what adds up reports counts it once, and `[r for r in report]` has
+    it once. An event without the field is an error. So is one that brings
+    an `id` of its own, if that isn't the one that the report with that
+    `exec_id` has, or is that of a report with another. `report[key]` is
+    still by `id`.
   - What was made from an event stays: forgetting `request` 1 deletes no
     order (it isn't a deletion, which `on` sees), and recomputes nothing.
     A relation that the program defines (`an order:`, `a user:`) keeps
@@ -1178,7 +1191,7 @@ diagnostics.
   - In a relation's block, one that shares an id field with it is None
     unless it has just come (as in `on`). An input that is kept is its
     stored member that matches ("Matching events to members"). So this,
-    which looks a request up when a fill comes, needs `keep request`:
+    which looks a request up when a fill comes, needs `keep request.id`:
 
         left: (request.qty ?? 0) - (fill.qty ?? 0)
 
@@ -1213,7 +1226,7 @@ diagnostics.
   - bin/raisinserve doesn't start if a form changes an event that is gone
     (one with an input `id`): the member's other fields, and who posted
     it, would be too. So examples/order and examples/tasks say
-    `keep order_request` and `keep task_request`. In a program with users,
+    `keep order_request.id` and `keep task_request.id`. In a program with users,
     a POST that names such an event by `id` is a 404 but for the admins.
     A page that lists one (`$for="fill"`) gets a warning. The admin has
     no delete button where `del` is asked by such an input.
@@ -1227,12 +1240,14 @@ diagnostics.
     snapshot don't come back.
   - With `--shards`, each shard has its newest one (the change feed is
     one program's, but after a restart from a snapshot it starts with
-    each shard's). An input with a `for` isn't partitioned.
+    each shard's). An input with a `for` isn't partitioned, nor one that
+    `keep` tells apart by another field than `id`.
   - The change feed (`--changes`) says nothing when an event goes because
     the next has come: a host knows that a `+` of such an input replaces
     what it had. One that `for` lets go is a `-`.
-  - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_reads`),
-    parser.ray (`_parse_keep`), reactive.ray (at run time `_r_forgets`,
+  - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_fields`,
+    `keep_reads`), parser.ray (`_parse_keep`), reactive.ray (at run time
+    `_r_named`, `_r_forgets`,
     `_r_forget`, `_r_upsert`, `_r_matching`), typecheck/infer.ray
     (`_infer_on_relation`), serve/serve.ray (`_check_edits`). Tests:
     tests/extensions/keep*.ray, tests/types/keep.ray, err_keep.ray,

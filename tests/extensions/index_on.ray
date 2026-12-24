@@ -2,8 +2,8 @@
 # An `on` that compares a field that many members share finds them by an index
 # (EXTENSIONS.md, "Automatic indexes"): the orders of the customer that
 # changed follow it, and no others.
-keep customer
-keep order
+keep customer.id
+keep order.id
 a page from(order) or (page is not None and customer is not None and customer.id == page.cust):
     id order_id: order.id
     cust: order.cust

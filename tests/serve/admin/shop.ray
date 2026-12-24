@@ -22,4 +22,4 @@ a product:
 catalog_size : len(product)
 
 # (the admin changes and deletes items, too)
-keep item
+keep item.id

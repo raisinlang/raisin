@@ -3,8 +3,8 @@
 # Rows that a correction would leave without a member refuse it; a deletion
 # takes them out instead.
 # option:changes
-keep order
-keep fill
+keep order.id
+keep fill.id
 # total adds up both, so a corrected order needs the tips
 a sum on from(order) or from(tip):
     id cust: order.cust ?? tip.cust

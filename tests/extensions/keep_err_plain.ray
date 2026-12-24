@@ -1,2 +1,2 @@
 # error: keep is for an input of a reactive program, and this one has no reactive variables
-keep fill
+keep fill.id

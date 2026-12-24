@@ -188,6 +188,29 @@ changes, and `order.filled + fill.qty` counts each fill that comes.
 To count the changes themselves, use `previous`, as above. It takes one step for
 each update.
 
+`keep` says which field is the key of an input, since messages from elsewhere
+often have one of their own:
+
+```raisin
+keep report.execid
+
+a position from(report):
+    id symbol: report.symbol
+    qty: position.qty + report.qty
+```
+
+```text
+> report : struct(execid="e1", symbol="X", qty=5)
+%position + struct(id = 1, qty = 5, symbol = "X")
+> report : struct(execid="e2", symbol="X", qty=7)
+%position + struct(id = 1, qty = 12, symbol = "X")
+> report : struct(execid="e1", symbol="X", qty=6)
+%position + struct(id = 1, qty = 13, symbol = "X")
+```
+
+The last report corrects the first one. With `keep report.id` it would be a
+third report, as it brings no `id`, and the total would be 18.
+
 A customer that needs an event worked out again can't be corrected, because the
 event is gone. The change is then refused, with a message that says what to
 `keep`.
@@ -241,7 +264,7 @@ what triggers an update.
 **Events are forgotten once used.** `order` above is defined by the program, so
 its members stay. `fill` and `order_request` are plain inputs: in a later update
 they are `None`. To read an input when something else arrives, write
-`keep order_request` at the top of the program.
+`keep order_request.id` at the top of the program.
 
 ## Looking a member up by its key
 
@@ -272,7 +295,7 @@ a line from(order):
 - **A missing customer refuses the order,** because `name` would be `None`. To
   allow it, say what to use instead: `customer[order.customer].name ?? "?"`. To
   leave such orders out, ask in `on`: `from(order) and customer[order.customer]
-  is not None`. That needs `keep order`; an order that is only an event is then
+  is not None`. That needs `keep order.id`; an order that is only an event is then
   an error instead.
 - **An input needs `keep`.** Its events are forgotten once used, so there would
   be nothing to look up.
@@ -368,7 +391,8 @@ an order:
 %order + struct(filled = 8, id = 5, order_id = 5)
 ```
 
-`keep` causes events to be held.
+`keep` causes events to be held. It names the field that says which event is
+which, as `once` does.
 `once` causes events to be deduped.
 
 || A fill comes with || once: || keep: relations || keep: lone variables reading fill ||

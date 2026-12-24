@@ -879,9 +879,10 @@ tests/extensions/dir_scope.ray: ok
 tests/extensions/index.ray: ok
 tests/extensions/index_on.ray: ok
 tests/extensions/keep.ray: ok
+tests/extensions/keep_err_bare.ray: tests/extensions/keep_err_bare.ray:2:6: keep also names the field that says which events are the same one, corrected: `keep fill.id`
 tests/extensions/keep_err_defined.ray: 1 type error
 tests/extensions/keep_err_list.ray: 1 type error
-tests/extensions/keep_err_name.ray: tests/extensions/keep_err_name.ray:2:6: keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)
+tests/extensions/keep_err_name.ray: tests/extensions/keep_err_name.ray:2:6: keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)
 tests/extensions/keep_err_nested.ray: 1 type error
 tests/extensions/keep_err_once_for.ray: 1 type error
 tests/extensions/keep_err_plain.ray: 1 type error
@@ -890,6 +891,7 @@ tests/extensions/keep_err_reactive.ray: 1 type error
 tests/extensions/keep_err_time.ray: 1 type error
 tests/extensions/keep_err_twice.ray: 1 type error
 tests/extensions/keep_err_unknown.ray: 1 type error
+tests/extensions/keep_field.ray: ok
 tests/extensions/keep_once.ray: ok
 tests/extensions/lookup.ray: ok
 tests/extensions/lookup_err_keep.ray: 1 type error
@@ -1274,6 +1276,7 @@ tests/types/err_family_maybe.ray: 1 type error
 tests/types/err_family_none_entry.ray: 1 type error
 tests/types/err_family_or.ray: 2 type errors
 tests/types/err_family_params.ray: 1 type error
+tests/types/err_fn_int_float.ray: 3 type errors
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
 tests/types/err_grpc.ray: 9 type errors
@@ -1312,6 +1315,7 @@ tests/types/err_two_families.ray: 2 type errors
 tests/types/err_type_hints.ray: 3 type errors
 tests/types/err_unfired_read.ray: 4 type errors
 tests/types/fallible.ray: ok
+tests/types/fn_int_float.ray: ok
 tests/types/forms.ray: ok
 tests/types/forms_template.ray: ok
 tests/types/generic.ray: ok

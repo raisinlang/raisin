@@ -4,8 +4,8 @@
 # content, or without an id, fails; one that failed may come again. And
 # `once report.exec_id`: by another field than the key. (Of inputs that
 # keep their events: keep_once.ray has one that doesn't.)
-keep fill
-keep report
+keep fill.id
+keep report.id
 once fill.id
 once report.exec_id
 

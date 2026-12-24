@@ -67,7 +67,7 @@
 #                              variables, compiler/ext/once.ray): x is the
 #                              dot node, name fill, field id; secs: the
 #                              expression of `once fill.id for secs`, or None
-#   keep {x, name, secs}    `keep fill`, `keep fill for secs` (the same,
+#   keep {x, name, field, secs}  `keep fill.id`, `keep fill.id for secs` (the same,
 #                              compiler/ext/keep.ray): x is the name node
 #
 # Case values and `match` (an extension, EXTENSIONS.md) have no nodes of
@@ -304,16 +304,19 @@ def _parse_once(p):
     return n
 
 def _parse_keep(p):
-    """`keep fill`: input fill's events stay (extension: reactive
-    variables; compiler/ext/keep.ray)."""
+    """`keep fill.id`: input fill's events stay, one for each id (extension:
+    reactive variables; compiler/ext/keep.ray)."""
     n = node("keep", advance(p))
     start = peek(p)
     x = parse_test(p)
-    if x["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
-        error_at(p, start, "keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)")
+    if x["kind"] == "name" and tok(p) in ("newline", "eof", "for"):
+        error_at(p, start, "keep also names the field that says which events are the same one, corrected: `keep " + text(start) + ".id`")
+    if x["kind"] != "dot" or x["x"]["kind"] != "name" or tok(p) not in ("newline", "eof", "for"):
+        error_at(p, start, "keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)")
     n["x"] = x
     n["name"] = text(start)
-    n["secs"] = _parse_for_secs(p, "keep fill for 30 * 86400")
+    n["field"] = x["name"]
+    n["secs"] = _parse_for_secs(p, "keep fill.id for 30 * 86400")
     return n
 
 def _parse_for_secs(p, example):

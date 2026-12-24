@@ -2,8 +2,8 @@
 # (EXTENSIONS.md, "Rows and events"): a correction reads it again only
 # where it changes a field that is used with it, or the key.
 # option:changes
-keep order
-keep product
+keep order.id
+keep product.id
 
 a bill on from(order) and product[order.prod] is not None:
     id cust: order.cust
