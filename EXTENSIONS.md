@@ -1894,9 +1894,9 @@ diagnostics.
     `keep order_in.id`); if a parameter is an event or a row (it reads
     `press.x`: text has no fields); if a default isn't a number, a string,
     True, False or None; if it has id fields or `del`, writes files, or
-    has a field template. That is no error of the program's, which may be
-    made for instances alone. Nor can one that has the name of a variable of the
-    program's (`busy : busy(order)`), which is the variable's.
+    has a field template. That is no error of the program's: such a
+    component is for instances. Nor can one be asked whose name is also a
+    variable's (`busy : busy(order)`): the name is the variable's.
   - The type checker checks a component as it is asked, with text for the
     parameters without a default (and with a number that may be 0), if
     nothing in the program instantiates it, or if each parameter has a
