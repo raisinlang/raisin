@@ -1,11 +1,11 @@
 // Command copiesclient places orders with the copies of a server of
 // shop.Shop/Place (tests/copies/ledger.ray) while tests/copies.mjs stops them:
 //
-//	copiesclient ADDR,... PREFIX WORKERS SECONDS
+//	copiesclient ADDR,... PREFIX WORKERS SECONDS [WAIT]
 //
 // Each worker sends one order after another, each with a customer of its own,
-// PREFIX-worker-number. One refused with UNAVAILABLE is sent again, to the
-// next copy, until it is answered. Prints each answer, "customer: status",
+// PREFIX-worker-number. One refused with UNAVAILABLE, or not answered in WAIT
+// seconds (3), is sent again, to the next copy, until it is answered. Prints each answer, "customer: status",
 // and then, on stderr, how many there were, how many
 // times one was sent again, and the longest that one took.
 package main
@@ -39,6 +39,11 @@ func main() {
 	addrs := strings.Split(os.Args[1], ",")
 	workers, _ := strconv.Atoi(os.Args[3])
 	seconds, _ := strconv.ParseFloat(os.Args[4], 64)
+	patience := 3 * time.Second // how long it waits for an answer
+	if len(os.Args) > 5 {
+		n, _ := strconv.ParseFloat(os.Args[5], 64)
+		patience = time.Duration(n * float64(time.Second))
+	}
 	var conns []*grpc.ClientConn
 	for _, a := range addrs {
 		c, err := grpc.NewClient(a, grpc.WithTransportCredentials(insecure.NewCredentials()),
@@ -63,7 +68,7 @@ func main() {
 				in := protowire.AppendString(protowire.AppendTag(nil, 1, protowire.BytesType), customer)
 				start := time.Now()
 				for {
-					ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+					ctx, cancel := context.WithTimeout(context.Background(), patience)
 					var out []byte
 					err := conns[at].Invoke(ctx, "/shop.Shop/Place", &in, &out, grpc.ForceCodec(raw{}))
 					cancel()
