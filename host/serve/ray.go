@@ -27,7 +27,9 @@ type serveRay struct {
 	cmd *exec.Cmd
 	in  io.WriteCloser // fd 3 of node's
 	out *bufio.Reader  // fd 4 of node's
-	ask func(q, arg string) (*string, error)
+	// quiet: what it prints is another's too, which prints it
+	quiet bool
+	ask   func(q, arg string) (*string, error)
 }
 
 // message is a line from host/serve_node.mjs.
@@ -125,7 +127,9 @@ func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
 				return nil, nil, err
 			}
 		case m.Print != nil:
-			io.WriteString(os.Stdout, *m.Print)
+			if !s.quiet {
+				io.WriteString(os.Stdout, *m.Print)
+			}
 		case m.Error != nil:
 			return nil, nil, fmt.Errorf("%s", *m.Error)
 		case m.Body != nil:
@@ -181,6 +185,9 @@ type child struct {
 	extra []*os.File                  // files that it keeps open
 	sent  func(sent string)           // is given what a line `.sent` says
 	heard func(text string, end bool) // is given what it prints (converse's)
+	// readers are told what it prints, too, and for which lines (saying)
+	readers *readers
+	saying  string
 }
 
 func (c *child) spawn(words []string) error {
@@ -236,6 +243,9 @@ func (c *child) converse(until, lines string) (*string, error) {
 	if lines != "" && c.said != nil {
 		c.said(lines)
 	}
+	if lines != "" {
+		c.saying = lines
+	}
 	if lines != "" && c.line != nil {
 		for l := range strings.SplitSeq(lines, "\n") {
 			if !strings.HasPrefix(l, ".") {
@@ -276,6 +286,7 @@ func (c *child) converse(until, lines string) (*string, error) {
 	if c.heard != nil {
 		c.heard(s, s == until || strings.HasSuffix(s, "\n"+until))
 	}
+	c.readers.said(c.saying, s)
 	return &s, nil
 }
 

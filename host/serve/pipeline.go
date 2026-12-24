@@ -91,6 +91,7 @@ type pipeline struct {
 	wmu  sync.Mutex // the order of what is written to the program
 	n    int
 	sent chan *event // written, in order
+	kept *event      // the last of them whose text is kept
 
 	umu     sync.Mutex
 	untaken []*event // printed, in order, and not in the server's state
@@ -228,8 +229,22 @@ func (p *pipeline) write(e *event, lines string) {
 	p.n++
 	e.sync = "%serve sync many." + strconv.Itoa(p.n)
 	p.sent <- e
+	if e.kept {
+		p.kept = e
+	}
 	// (if it can't be written, the program has ended: listen finds that)
 	io.WriteString(p.prog.in, lines+"\n.echo "+e.sync+"\n")
+}
+
+// printed waits until the program has printed what it says of the lines that it
+// was given until now.
+func (p *pipeline) printed() {
+	p.wmu.Lock()
+	e := p.kept
+	p.wmu.Unlock()
+	if e != nil {
+		<-e.printed
+	}
 }
 
 // give has the program take line, and returns what it prints for it. err: it
@@ -300,6 +315,7 @@ func (p *pipeline) listen() {
 			if e.entry != nil {
 				p.g.copies.heardEntry(*e.entry, e.text)
 			}
+			p.prog.readers.said("", e.text)
 			p.umu.Lock()
 			p.untaken = append(p.untaken, e)
 			p.umu.Unlock()

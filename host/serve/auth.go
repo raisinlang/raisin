@@ -15,6 +15,7 @@ import (
 	"os"
 	"strconv"
 	"strings"
+	"sync"
 )
 
 const pbkdf2Iterations = 200000
@@ -53,7 +54,10 @@ func checkPassword(pw, encoded string) bool {
 }
 
 // signer signs text with a secret key (HMAC-SHA256).
-type signer struct{ key []byte }
+type signer struct {
+	mu  sync.Mutex
+	key []byte // under mu: it may be replaced
+}
 
 // newSigner: the key of file path, made (random) if there is none; with
 // path "", a random key for this run only.
@@ -61,21 +65,21 @@ func newSigner(path string) (*signer, error) {
 	if path == "" {
 		key := make([]byte, 32)
 		rand.Read(key)
-		return &signer{key}, nil
+		return &signer{key: key}, nil
 	}
 	if data, err := os.ReadFile(path); err == nil {
 		key, err := hex.DecodeString(strings.TrimSpace(string(data)))
 		if err != nil || len(key) < 16 {
 			return nil, fmt.Errorf("%s: not a secret key (hex)", path)
 		}
-		return &signer{key}, nil
+		return &signer{key: key}, nil
 	}
 	key := make([]byte, 32)
 	rand.Read(key)
 	if err := os.WriteFile(path, []byte(hex.EncodeToString(key)+"\n"), 0600); err != nil {
 		return nil, err
 	}
-	return &signer{key}, nil
+	return &signer{key: key}, nil
 }
 
 // replace has the key be the one given (hex), also in the file at path.
@@ -87,12 +91,16 @@ func (s *signer) replace(path, key string) error {
 	if err := writeSynced(path, []byte(key+"\n")); err != nil { // (made 0600: writeSynced)
 		return err
 	}
+	s.mu.Lock()
+	defer s.mu.Unlock()
 	s.key = k
 	return nil
 }
 
 func (s *signer) mac(text string) string {
+	s.mu.Lock()
 	m := hmac.New(sha256.New, s.key)
+	s.mu.Unlock()
 	m.Write([]byte(text))
 	return b64.EncodeToString(m.Sum(nil))
 }

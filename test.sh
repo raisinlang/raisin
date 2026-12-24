@@ -130,6 +130,7 @@ node tests/copies.mjs ledger --shards=2 || fail=1
 
 # Several gRPC requests at once (--shards).
 node tests/many.mjs || fail=1
+node tests/many.mjs --readers=2 || fail=1
 # Servers of one program started together from one directory.
 node tests/serve_together.mjs || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,

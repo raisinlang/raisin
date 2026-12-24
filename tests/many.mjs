@@ -1,7 +1,7 @@
 // Test of a server that has several gRPC requests under way at once
 // (--shards; EXTENSIONS.md, "Several cores"):
 //
-//   node tests/many.mjs
+//   node tests/many.mjs [raisinserve's options: --readers=2]
 //
 // Many clients at once place orders with tests/many/orders.ray, whose orders
 // run in shards, and with tests/copies/ledger.ray, which can't be split:
@@ -9,13 +9,18 @@
 // Pages asked for meanwhile show every order answered before, and forms are
 // taken. Then the server is stopped, and killed, under load: every order
 // that was answered is there when it starts again.
+//
+// With --readers=2, the readers answer the pages (host/serve/readers.go): also
+// while the server's own process does nothing, and when one of them has died.
 import { spawn } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, rmSync } from "node:fs";
+import { mkdirSync, openSync, readdirSync, readFileSync, rmSync } from "node:fs";
 import http2 from "node:http2";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
+const options = process.argv.slice(2);
+const readers = options.some((o) => o.startsWith("--readers="));
 const dir = "out/many";
 rmSync(dir, { recursive: true, force: true });
 mkdirSync(dir, { recursive: true });
@@ -35,7 +40,7 @@ process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 class Server {
   constructor(name, at, program, ...args) {
     Object.assign(this, { name, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
-    this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal}`, ...args, program];
+    this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal}`, ...options, ...args, program];
   }
   async start() {
     const log = openSync(this.log, "a");
@@ -205,6 +210,45 @@ async function whole() {
   return count;
 }
 
-const counts = await Promise.all([shards(), whole()]);
+// The readers' part: which process answers a page.
+async function reading() {
+  const s = new Server("reading", base + 4, "tests/copies/ledger.ray");
+  await s.start();
+  const c = new Client(s.grpc);
+  const place = async (customer) => same(`the order of ${customer}`, (await c.place(customer)).code, 0);
+  // (/api asks no component, which would wait for the server's own process)
+  const page = () => fetch(`${s.web}/api/count`).then(async (r) => (await r.text()).trim());
+  const count = async (what, n) => same(what, Number((await Promise.race([page(), sleep(5000)]) ?? "none").match(/\d+/)?.[0]), n);
+  // its processes that run serve.ray: its own is the first
+  const procs = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).map(Number).sort((a, b) => a - b).filter((p) => {
+    try {
+      return Number(readFileSync(`/proc/${p}/stat`, "utf8").replace(/^.*\) /, "").split(" ")[1]) === s.proc.pid &&
+        readFileSync(`/proc/${p}/cmdline`, "utf8").includes("serve_node");
+    } catch {
+      return false; // (it has ended)
+    }
+  });
+  same("processes", procs.length, 3);
+  await place("one");
+  await count("orders on a page", 1);
+  await place("two");
+  // (until the readers have started, the server's own answers)
+  for (let left = 30, all = []; all.length < 4 || all.some((n) => n !== "2"); left--) {
+    if (left === 0) return bad(`the readers' answers: ${all}`);
+    process.kill(procs[0], "SIGSTOP");
+    all = await Promise.all([0, 1, 2, 3].map(() => Promise.race([page(), sleep(1000)])));
+    process.kill(procs[0], "SIGCONT");
+    await sleep(200);
+  }
+  for (const [i, p] of procs.slice(1).entries()) {
+    process.kill(p, "SIGKILL");
+    await place(`after ${i}`);
+    for (let k = 0; k < 4; k++) await count(`orders on a page with ${i + 1} dead`, 3 + i);
+  }
+  c.session.close();
+  same("the exit status with no readers", await s.stop("SIGTERM"), 0);
+}
+
+const counts = (await Promise.all([shards(), whole(), ...(readers && process.platform === "linux" ? [reading()] : [])])).slice(0, 2);
 if (!failed) console.log(`many: ok (${counts.join(" and ")} requests)`);
 process.exit(failed ? 1 : 0);

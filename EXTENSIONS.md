@@ -4678,7 +4678,8 @@ reads no other becomes a line of the program's standard input.
 
   It keeps a relation's members by key, and the text of any other value
   until it is asked for, so that an update costs the server what it
-  changes, not what there is. (A page reads every variable.)
+  changes, not what there is. (A page reads the variables that its
+  templates show.)
 
   After each request's line it sends `.echo %serve sync <n>` (both, and
   all that the program prints up to it, as one question to raisinserve:
@@ -4709,7 +4710,7 @@ reads no other becomes a line of the program's standard input.
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
   back"), `--shards=N`
-  (host/run.mjs's: "Partitions"), and the compiler's
+  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
@@ -5263,8 +5264,38 @@ reading these relations:
 
 ### Several cores
 
-A server does one thing at a time, and so uses little more than one core. With
-`--shards=N`, bin/raisinserve has many gRPC requests under way at once:
+A server does one thing at a time, and so uses little more than one core. Two
+options of bin/raisinserve change that, `--readers=N` for what only reads and
+`--shards=N` for events. A program is the same with them and without.
+
+**Pages.** With `--readers=N`, N more processes answer pages, so that a page
+holds up no event and no other page:
+
+    raisinserve --readers=3 --journal=order.journal examples/order/order.ray
+
+- They answer `GET` (pages, `/api` and static files, but not `/admin`), each
+  one page at a time.
+- What a visitor sees doesn't change: a page shows every event that was
+  answered before it was asked for. Each of the processes has the server's
+  state, and is given what the program printed before it makes a page.
+- A component that a page asks ("Asking a component") is answered by the
+  program, between two events. So such pages gain less.
+- gRPC gains nothing by itself, as each request is an event, also one that only
+  asks. But events no longer wait for pages.
+- Each takes the memory that the server's state takes, and some time for each
+  event, to take it in. They give way to the processes that take events, where
+  the system can do that. One less than the machine's cores is a good number if
+  most of what is asked for is pages.
+- Should one of them fail, the server says so, and goes on with the others, or
+  makes the pages itself.
+- With several copies, each copy can have its own.
+- Speed, on 4 cores that the clients share, a page of 100 rows for 12 of them:
+  1034 a second without, 1951 with 2, 2528 with 3. While orders come in
+  too, 660 pages and 167 orders a second without, 1490 and 378 with 2.
+- Code: host/serve/readers.go, serve/main.ray (`_hear`). Test:
+  `node tests/many.mjs --readers=2`.
+
+**Events.** With `--shards=N`, many gRPC requests are under way at once:
 
     raisinserve --shards=3 --journal=shop.journal --descriptor_set=shop.binpb \
       --grpc=:50051 shop.ray
@@ -5279,11 +5310,12 @@ A server does one thing at a time, and so uses little more than one core. With
 - What a client sees doesn't change: an answer is sent once its request is in
   the journal, there is one journal, whose order is the order of the events,
   and each request has a number of its own.
-- These go one at a time, and wait until no request is under way: forms, pages,
-  `/api`, replies to calls, requests that are refused or that the program
+- These go one at a time, and wait until no request is under way: forms, pages
+  and `/api` (without `--readers`), replies to calls, requests that are refused or that the program
   answers later, streams, and requests whose message has an `id` or that
   are `once M_request.id`. So a server that is asked for pages all the time
-  gains less.
+  gains less, unless it has readers too: with `--readers=2 --shards=2`, 1008
+  pages and 713 orders a second at once, with neither 660 and 167.
 - In a program with a source `time`, every request goes one at a time.
 - With several copies, the leader works so. The others give the events to
   their programs without waiting, and look at what came of them a batch at a
