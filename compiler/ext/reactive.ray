@@ -479,9 +479,9 @@ def _wheres(cx, x):
     for k, v in x.items():
         if not _is(k, "pos"):
             _wheres(cx, v)
-    if _kind(x) != "comp":
+    clauses = x.get("clauses")
+    if _kind(x) != "comp" or type(clauses) != "list":
         return
-    clauses = x["clauses"]
     for i in range(len(clauses) - 1):
         c = clauses[i]
         test = clauses[i + 1]
@@ -490,7 +490,7 @@ def _wheres(cx, x):
         later = []  # (names that aren't bound yet where the members are listed)
         for d in clauses[i:]:
             if _is(d["kind"], "for"):
-                target_names(d["target"], later)
+                target_names(_sub(d["target"]), later)
         name = _name_of(c["target"])
         if name != "":
             _where(c, name, {_text(n): True for n in later}, _sub(test["test"]))
@@ -503,14 +503,17 @@ def _where(c, name, later, test):
     others = []  # and other values
     seen = ([], [])
     for t in _conjuncts(test):
-        lax = _kind(t) == "binop" and t["op"] == "??" and _name_of(t["y"]) == "False"
-        if lax:
+        lax = t["kind"] == "binop" and t["op"] == "??" and _name_of(t["y"]) == "False"
+        if lax and t["kind"] == "binop":
             t = _sub(t["x"])
-        if _kind(t) == "unop" and t["op"] == "not":
-            t = _sub(t["x"])
-        elif _kind(t) == "binop" and t["op"] == "==":
+        parts = [t]
+        if t["kind"] == "unop" and t["op"] == "not":
+            parts = [_sub(t["x"])]
+        elif t["kind"] == "binop" and _COMPARE.get(_text(t["op"]), False):
+            parts = [_sub(t["x"]), _sub(t["y"])]
+        if t["kind"] == "binop" and t["op"] == "==":
             found = False
-            for this, that in ((t["x"], t["y"]), (t["y"], t["x"])):
+            for this, that in ((parts[0], parts[1]), (parts[1], parts[0])):
                 f = _own_field(this, name)
                 if f != "" and _plain(that, later):
                     eqs.append((f, that, lax))
@@ -523,7 +526,7 @@ def _where(c, name, later, test):
                 continue
         # (one that can't fail, but for a None: then every member is given)
         ok = True
-        for part in [t["x"], t["y"]] if _kind(t) == "binop" and _COMPARE.get(_text(t["op"]), False) else [t]:
+        for part in parts:
             f = _own_field(part, name)
             if f != "":
                 seen[0].append(f)
@@ -535,10 +538,11 @@ def _where(c, name, later, test):
             break
     if not eqs:
         return
-    it = _sub(c["iter"])
-    posn = it["pos"]
+    it = c["iter"]
+    posn = _pos(it)
+    args = it["args"] if type(it) == "dict" else []
     tup = lambda xs: {"kind": "tuple", "elems": xs, "pos": posn}
-    new = _prelude_call("_r_where", [a["value"] for a in it["args"]] + [
+    new = _prelude_call("_r_where", [_sub(a["value"]) for a in args] + [
         tup([tup([_str(f, posn), _copied(v), _name("True" if lax else "False", posn)]) for f, v, lax in eqs]),
         tup([_str(f, posn) for f in fields]),
         tup([_copied(v) for v in others])], posn)
@@ -547,27 +551,29 @@ def _where(c, name, later, test):
 
 def _conjuncts(e):
     """The expressions that e, `a and b and ...`, is made of, in order."""
-    if _kind(e) == "binop" and e["op"] == "and":
+    if e["kind"] == "binop" and e["op"] == "and":
         return _conjuncts(_sub(e["x"])) + _conjuncts(_sub(e["y"]))
     return [e]
 
 def _own_field(e, name):
     """f, if e is name.f, else ""."""
-    return _text(e["name"]) if _kind(e) == "dot" and _name_of(e["x"]) == name else ""
+    return _text(e["name"]) if e["kind"] == "dot" and _name_of(e["x"]) == name else ""
 
 def _plain(e, later):
     """Is e (its reads of reactive variables rewritten) a value that can be
     read at no cost, that doesn't fail (it may be None), and that reads none
     of later (names)?"""
-    k = _kind(e)
+    k = e["kind"]
     if k == "name":
         return not later.get(_id_of(e), False)
     if k == "dot":
-        return _plain(e["x"], later)
+        return _plain(_sub(e["x"]), later)
     if k == "call" and _flag(e, "lookup"):
-        return _plain(e["args"][3]["value"], later)
-    if (k == "call" or k == "index") and _flag(e, "gen"):
-        return _name_of(e["fn"]) != _ALL if k == "call" else _name_of(e["x"]) == VALUES
+        return _plain(_sub(e["args"][3]["value"]), later)
+    if k == "call" and _flag(e, "gen"):
+        return _name_of(e["fn"]) != _ALL
+    if k == "index" and _flag(e, "gen"):
+        return _name_of(e["x"]) == VALUES
     return k == "int" or k == "float" or k == "string" or k == "bytes"
 
 def _early(cx, u, n, may):
