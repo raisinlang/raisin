@@ -11,6 +11,7 @@ package main
 
 import (
 	"bytes"
+	"context"
 	"crypto/rand"
 	"crypto/sha256"
 	"encoding/hex"
@@ -20,6 +21,7 @@ import (
 	"hash"
 	"io"
 	"net"
+	"net/http"
 	"os"
 	"path/filepath"
 	"slices"
@@ -32,6 +34,7 @@ import (
 	"github.com/hashicorp/go-hclog"
 	"github.com/hashicorp/raft"
 	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
+	"google.golang.org/grpc"
 )
 
 // errNotLeading is why a line isn't taken: this copy doesn't lead (any
@@ -54,6 +57,11 @@ type entry struct {
 	Secret string `json:"secret,omitempty"`
 	// Check compares the copies' states
 	Check *check `json:"check,omitempty"`
+	// Sent is what the journal is to record as sent to other systems from the
+	// program's values, before the line (`.sent`, a JSON object each)
+	Sent []string `json:"sent,omitempty"`
+	// Adopt has the copies go on from what a rollback made
+	Adopt *adoption `json:"adopt,omitempty"`
 	// By tells the leader its own proposal
 	By string `json:"by,omitempty"`
 }
@@ -66,12 +74,21 @@ type check struct {
 	Of  string `json:"of"`  // the program, and what its feed is of: others can differ
 }
 
+// raftConns is how many connections to each other copy Raft keeps for later.
+const raftConns = 3
+
 // copyState is FILE.copies/state.json: what the journal held when the
 // copies' log began.
 type copyState struct {
 	At    int64  `json:"at"`    // its size: the log's lines are what comes after
 	Base  string `json:"base"`  // the hash of what it held
 	Begun bool   `json:"begun"` // (entry.Begin)
+	// After a rollback (copyback.go) the journal is another: Before is how many
+	// of the log's lines came before it, and Through the entry that said so
+	Before  int64  `json:"before,omitempty"`
+	Through uint64 `json:"through,omitempty"`
+	// Adopting is a rollback that was agreed on, until it is done
+	Adopting *adoption `json:"adopting,omitempty"`
 }
 
 // proposal is an entry that the leader waits for.
@@ -119,8 +136,10 @@ type copies struct {
 	past  bool      // a multiple of every has gone by with a line after it before the program was heard
 	last  check     // the last one (Sum "": it wasn't whole)
 	of    string    // check.Of
-	// reload stops the program, calls its argument, and runs it again
-	reload func(func() error) error
+	// reload stops the program, calls change, and runs it again (rollback:
+	// after one, so that this copy's own calls and requests go on)
+	reload func(rollback bool, change func() error) error
+	sent   []string // entry.Sent of the next one (under mu)
 
 	pmu     sync.Mutex
 	waiting *proposal
@@ -166,6 +185,9 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	c.run = hex.EncodeToString(id)
 	var err error
 	c.net, err = newCopyNet(c.names, name, cert, key, ca, c.hello, c.joined)
+	if err == nil {
+		c.net.staging = c.staging
+	}
 	return c, err
 }
 
@@ -204,6 +226,15 @@ func (c *copies) open() error {
 		st := new(copyState)
 		if err := json.Unmarshal(data, st); err != nil {
 			return fmt.Errorf("%s: %v", c.statePath(), err)
+		}
+		if st.Adopting != nil {
+			c.smu.Lock()
+			c.state = st
+			c.smu.Unlock()
+			if err := c.adopted(); err != nil {
+				return err
+			}
+			st = c.state
 		}
 		return c.goOn(st)
 	}
@@ -247,11 +278,12 @@ func (c *copies) goOn(st *copyState) error {
 	if err != nil {
 		return err
 	}
-	c.count = 0
+	n += st.Before
+	c.count = st.Before
 	if last, err := c.snaps.latest(); err != nil {
 		return err
 	} else if last != nil {
-		c.count = last.Lines
+		c.count = max(c.count, last.Lines)
 	}
 	if size < st.At || n < c.count {
 		return fmt.Errorf("%s holds less than the copies' log says: is it another journal? (Remove it and %s, and this copy gets the others')", c.journal, c.dir)
@@ -436,7 +468,7 @@ func (c *copies) start() error {
 	if err != nil {
 		return err
 	}
-	transport := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), 3, 10*time.Second, conf.Logger)
+	transport := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
 	snapshots := c.snaps
 	had, err := raft.HasExistingState(store, store, snapshots)
 	if err != nil {
@@ -464,6 +496,8 @@ func (c *copies) start() error {
 	}
 	go c.watch()
 	go c.observe()
+	go c.tellSent()
+	go c.renote()
 	if c.id != c.name {
 		go c.joining()
 	}
@@ -560,9 +594,21 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 		wait(min(3*time.Second, time.Until(limit)))
 	}
 	if c.leading.Load() {
-		if err := c.raft.LeadershipTransfer().Error(); err != nil {
-			say("copies: %s couldn't hand over: %v", c.name, err)
+		c.mu.Lock()
+		c.flushSent()
+		c.mu.Unlock()
+	}
+	if c.leading.Load() {
+		// (Raft keeps connections: one to a copy that was started again since
+		// fails when it is used, and only then is another made)
+		var err error
+		for range 2 * raftConns {
+			if err = c.raft.LeadershipTransfer().Error(); err == nil || !c.leading.Load() {
+				return
+			}
+			time.Sleep(10 * time.Millisecond)
 		}
+		say("copies: %s couldn't hand over: %v", c.name, err)
 	}
 }
 
@@ -663,7 +709,13 @@ func (c *copies) Apply(l *raft.Log) any {
 			c.die(err)
 		}
 	}
-	if e.Line == nil && e.Over == "" && e.Check == nil {
+	if e.Line == nil && e.Over == "" && e.Check == nil && e.Adopt == nil && len(e.Sent) == 0 && e.By == "" {
+		return nil
+	}
+	c.smu.Lock()
+	past := l.Index <= c.state.Through
+	c.smu.Unlock()
+	if past { // (what it did is in the journal, or was rolled back)
 		return nil
 	}
 	if e.Line != nil {
@@ -671,6 +723,18 @@ func (c *copies) Apply(l *raft.Log) any {
 		if c.skip > 0 {
 			c.skip-- // (the journal has it)
 			return nil
+		}
+	} else if c.skip > 0 && e.Adopt == nil {
+		return nil
+	}
+	if e.Adopt != nil {
+		c.skip = 0
+		c.smu.Lock()
+		st := *c.state
+		c.smu.Unlock()
+		st.Adopting = &adoption{ID: e.Adopt.ID, Lines: c.count, Index: l.Index}
+		if err := c.save(&st); err != nil {
+			c.die(err)
 		}
 	}
 	c.pmu.Lock()
@@ -719,10 +783,11 @@ func (c *copies) Restore(r io.ReadCloser) error {
 	say("copies: %s was away for long: it goes on from another's journal", c.name)
 	c.mu.Lock()
 	defer c.mu.Unlock()
-	if err := c.reload(func() error { return c.snaps.install(n) }); err != nil {
+	if err := c.reload(false, func() error { return c.snaps.install(n) }); err != nil {
 		c.die(fmt.Errorf("copies: %v", err))
 		return err
 	}
+	go c.renote()
 	c.count, c.skip = n.Lines, 0
 	c.fed, c.whole = n.Lines, n.Lines%c.every == 0
 	c.sum.Reset()
@@ -733,6 +798,7 @@ func (c *copies) Restore(r io.ReadCloser) error {
 // and it is this copy's turn to apply it. Under mu.
 func (c *copies) propose(e entry) error {
 	c.seq++
+	e.Sent, c.sent = c.sent, nil
 	e.By = c.run + "." + strconv.Itoa(c.seq)
 	data, err := json.Marshal(e)
 	if err != nil {
@@ -867,12 +933,17 @@ func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, d
 		return c.line(line)
 	}
 	prog.heard = c.heard
+	prog.sent = func(sent string) {
+		if !following {
+			c.sent = append(c.sent, sent)
+		}
+	}
 	// a copy whose program has ended is of no use: another leads
 	prog.gone = func() {
 		if g != nil {
 			g.health.Shutdown()
 		}
-		go die(errors.New("copies: the program has ended"))
+		go die(fmt.Errorf("copies: the program has ended (%s)", prog.how))
 	}
 	c.noteOver = func(key string, told bool) {
 		if g != nil {
@@ -881,7 +952,21 @@ func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, d
 	}
 	c.follow = func(e entry) error {
 		if e.Check != nil {
-			return c.compare(*e.Check)
+			if err := c.compare(*e.Check); err != nil {
+				return err
+			}
+		}
+		if e.Adopt != nil {
+			say("copies: the program is rolled back")
+			return c.adopt()
+		}
+		for _, sent := range e.Sent {
+			following = true
+			_, _, err := sv.call("sent", sent)
+			following = false
+			if err != nil {
+				return err
+			}
 		}
 		c.note(e)
 		if e.Line == nil {
@@ -914,6 +999,28 @@ func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, d
 			g.yield()
 		}
 	}
+}
+
+// farewell ends the servers for what the other copies pass on, before this one
+// stops: once they pass it on to the next that leads, and have their answers.
+func (c *copies) farewell(rpcs *grpc.Server, pages *http.Server) {
+	for end := time.Now().Add(time.Second); time.Now().Before(end); time.Sleep(10 * time.Millisecond) {
+		if to, _ := c.leader(); to != "" && to != c.name {
+			break
+		}
+	}
+	time.Sleep(onTheWay)
+	ctx, cancel := context.WithTimeout(context.Background(), 2*time.Second)
+	defer cancel()
+	if rpcs != nil {
+		done := make(chan struct{})
+		go func() { rpcs.GracefulStop(); close(done) }()
+		select {
+		case <-done:
+		case <-ctx.Done():
+		}
+	}
+	pages.Shutdown(ctx)
 }
 
 // stop leaves the others (after handOver, unless it stops at once).

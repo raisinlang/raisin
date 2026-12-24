@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "follow", "handle", "lead", "release_args", "start", "tick")
+load("serve.ray", "follow", "handle", "lead", "release_args", "sent", "start", "tick")
 load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
@@ -33,6 +33,10 @@ def _tick(state):
 
 def _follow(state, line):
     follow(state["server"], line)
+    return None, ""
+
+def _sent(state, record):
+    sent(state["server"], record)
     return None, ""
 
 def _lead(state):
@@ -72,6 +76,7 @@ FUNCTIONS = {
     "handle": _handle,
     "tick": _tick,
     "follow": _follow,
+    "sent": _sent,
     "lead": _lead,
     "grpc.plan": _plan,
     "grpc.setup": _setup,

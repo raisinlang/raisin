@@ -25,6 +25,8 @@ const (
 	forHello = 'H'
 	forGRPC  = 'G' // a request that another copy passes on (forward.go)
 	forWeb   = 'W' // ... for a page
+	forStage = 'S' // files for a rollback (copyback.go)
+	forBack  = 'B' // a request for one, passed on
 	forJoin  = 'J' // a copy that lost its files (copysnap.go)
 )
 
@@ -47,6 +49,8 @@ type copyNet struct {
 	own     string // the hash of this copy's journal, while it has no log
 	answers func(base string) hello
 	joined  func(ask joinAsk, w io.Writer) error
+	staging func(ask stageAsk, r io.Reader, w io.Writer)
+	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
 }
 
 func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
@@ -166,6 +170,19 @@ func (n *copyNet) serve(conn net.Conn) {
 			return
 		}
 		json.NewEncoder(conn).Encode(n.answers(asked.Base))
+	case forStage:
+		defer conn.Close()
+		conn.SetDeadline(time.Time{})
+		r := bufio.NewReader(slow{conn})
+		var ask stageAsk
+		line, err := r.ReadBytes('\n')
+		if err != nil || json.Unmarshal(line, &ask) != nil {
+			return
+		}
+		n.staging(ask, r, patient{conn})
+	case forBack:
+		conn.SetDeadline(time.Time{})
+		n.back(conn)
 	case forJoin:
 		defer conn.Close()
 		var ask joinAsk
@@ -231,14 +248,15 @@ type fromACopy struct{ net.Conn }
 func (fromACopy) RemoteAddr() net.Addr { return copyAddr("another copy") }
 
 // listener is the connections that are for `kind`.
-func (n *copyNet) listener(kind byte) net.Listener { return raftLayer{n, kind} }
+func (n *copyNet) listener(kind byte) net.Listener { return raftLayer{n, kind, make(chan struct{})} }
 
 // raftLayer is the connections that are Raft's (and the others: listener).
-func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n, forRaft} }
+func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n: n, kind: forRaft} }
 
 type raftLayer struct {
 	n    *copyNet
 	kind byte
+	done chan struct{} // closed when a listener is (which happens once)
 }
 
 func (l raftLayer) Accept() (net.Conn, error) {
@@ -247,12 +265,15 @@ func (l raftLayer) Accept() (net.Conn, error) {
 		return conn, nil
 	case <-l.n.closed:
 		return nil, net.ErrClosed
+	case <-l.done:
+		return nil, net.ErrClosed
 	}
 }
 
 func (l raftLayer) Close() error {
 	if l.kind != forRaft {
-		return nil // (they end with the process)
+		close(l.done)
+		return nil
 	}
 	l.n.once.Do(func() {
 		close(l.n.closed)

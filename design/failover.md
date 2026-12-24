@@ -1,7 +1,6 @@
 # Failover for Raisin servers
 
-**Status: approved, being built** in the steps at the end. The reference for
-what is there is [EXTENSIONS.md](../EXTENSIONS.md).
+**Status: built,** in the steps at the end. The reference is [EXTENSIONS.md](../EXTENSIONS.md).
 
 **Proposal:** run three copies of `raisinserve`, each on its own machine, that
 keep the same journal. One of them, the leader, takes every event, and answers
@@ -71,7 +70,7 @@ The work is in `raisinserve`; the language and programs stay as they are.
 | Files (`write_file`) and printed output | Every copy writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |
 | New version of the program | Upgrade the two others one at a time, then hand over and upgrade the old leader. Each replays the journal with the new program, as a restart does |
-| Rollback and `.snapshot` | Each is an entry in the journal, so that all copies do it at the same event |
+| Rollback | The leader works it out and sends the result to the others; an entry in the log then has all copies switch at the same event |
 
 Copies on the same version compare a checksum of their state's changes now and
 then. One that differs stops, rather than one day taking over with wrong
@@ -143,5 +142,5 @@ network disk, restarted elsewhere if its machine dies, needs none of this.
 3. Built: passing requests on to the leader, for gRPC and web pages, and handing over
    on a planned stop.
 4. Built: replacing a copy, and comparing the copies' checksums.
-5. Snapshots and rollback with three copies, and a check that `--shards` works
-   with them.
+5. Built: rollback with three copies, and `--shards` with them. `.snapshot` isn't
+   needed: a server's program can't be given it, with one copy or three.

@@ -12,7 +12,7 @@ it was decided; what the language does now is in
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]` and automatic indexes built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
-| [failover.md](failover.md) | Three copies of a server, so that one can fail | Being built: three copies work; `.snapshot` and rolling back a release don't yet |
+| [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).
