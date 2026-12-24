@@ -66,6 +66,7 @@ package main
 
 import (
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -261,6 +262,7 @@ func main() {
 	// the key that signs session cookies: --secret's file, else one next
 	// to the journal (so that sessions outlast a restart, as the data
 	// does), else one for this run
+	secretGiven := secret != ""
 	if secret == "" && journal != "" {
 		secret = journal + ".secret"
 	}
@@ -312,6 +314,18 @@ func main() {
 			g.copies = several
 		}
 		several.serve(&mu, sv, g, prog, die)
+		several.secret = func() string {
+			if secretGiven {
+				return ""
+			}
+			return hex.EncodeToString(sig.key)
+		}
+		several.setSecret = func(key string) error {
+			if secretGiven {
+				return nil
+			}
+			return sig.replace(secret, key)
+		}
 	}
 	// prepare says what to run: the program given; or, recorded, the
 	// journal's current release, as recorded, whatever the program is now.
@@ -397,11 +411,13 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
 		}
 	}
-	handler := func(w http.ResponseWriter, r *http.Request) {
-		r.Body = http.MaxBytesReader(w, r.Body, 1<<20)
+	// answer answers a request for a page. It returns false, having done
+	// nothing, if another copy of the server is to
+	answer := func(w http.ResponseWriter, r *http.Request) bool {
+		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		if err := r.ParseForm(); err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
-			return
+			return true
 		}
 		form := map[string]any{}
 		formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
@@ -434,7 +450,7 @@ func main() {
 			data, err := io.ReadAll(r.Body)
 			if err != nil {
 				http.Error(w, err.Error(), http.StatusBadRequest)
-				return
+				return true
 			}
 			jsonBody = string(data)
 		}
@@ -459,10 +475,9 @@ func main() {
 		}
 
 		mu.Lock()
-		if several != nil && !several.leading.Load() {
+		if several != nil && !several.takes() {
 			mu.Unlock()
-			unavailable(w)
-			return
+			return false
 		}
 		res, body, err := sv.call("handle", req)
 		if g != nil && err == nil {
@@ -470,20 +485,20 @@ func main() {
 		}
 		mu.Unlock()
 		if err != nil && several != nil && !several.leading.Load() {
-			unavailable(w)
-			return
+			unavailable(w, errNotLeading)
+			return true
 		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
-			return
+			return true
 		}
 		rd, _ := res.(map[string]any)
 		status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
 		headers, ok := rd["headers"].(map[string]any)
 		if err != nil || !ok {
 			http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
-			return
+			return true
 		}
 		for k, v := range headers {
 			s, _ := v.(string)
@@ -494,6 +509,11 @@ func main() {
 		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
 		w.WriteHeader(status)
 		w.Write(body)
+		return true
+	}
+	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r) }
+	if several != nil {
+		handler = several.webHandler(false, answer)
 	}
 
 	// time: a program with a source `time` and a variable `alarm` is sent
@@ -520,6 +540,14 @@ func main() {
 		gs = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
 		healthpb.RegisterHealthServer(gs, healthServer{g.health, g.closing})
 	}
+	if several != nil {
+		// what the other copies pass on
+		if grpcListener != nil {
+			inner := grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
+			go inner.Serve(several.net.listener(forGRPC))
+		}
+		go http.Serve(several.net.listener(forWeb), several.webHandler(true, answer))
+	}
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(handler),
 		ReadHeaderTimeout: 10 * time.Second, // (a client that never finishes its request holds nothing)
@@ -538,6 +566,14 @@ func main() {
 			drained := make(chan struct{})
 			go func() {
 				limit := time.Now().Add(timeout)
+				if several != nil {
+					quiet := func() bool { return true }
+					if g != nil {
+						g.health.Shutdown() // (NOT_SERVING, from now on)
+						quiet = g.quiet
+					}
+					several.handOver(quiet, limit)
+				}
 				if g != nil {
 					g.drain(gs, limit)
 				}
@@ -584,12 +620,8 @@ func main() {
 	ended(srv.Serve(listener))
 }
 
-// unavailable refuses a request for a page that another copy of the server
-// may answer.
-func unavailable(w http.ResponseWriter) {
-	w.Header().Set("Retry-After", "1")
-	http.Error(w, errNotLeading.Error(), http.StatusServiceUnavailable)
-}
+// maxBody: the most that a request for a page may hold.
+const maxBody = 1 << 20
 
 // prepared is what serves the program: serve.ray's start()'s config, and
 // grpc.ray's plan (if g, whose methods are set).

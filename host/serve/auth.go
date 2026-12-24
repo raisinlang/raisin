@@ -78,6 +78,19 @@ func newSigner(path string) (*signer, error) {
 	return &signer{key}, nil
 }
 
+// replace has the key be the one given (hex), also in the file at path.
+func (s *signer) replace(path, key string) error {
+	k, err := hex.DecodeString(key)
+	if err != nil {
+		return err
+	}
+	if err := writeSynced(path, []byte(key+"\n")); err != nil { // (made 0600: writeSynced)
+		return err
+	}
+	s.key = k
+	return nil
+}
+
 func (s *signer) mac(text string) string {
 	m := hmac.New(sha256.New, s.key)
 	m.Write([]byte(text))

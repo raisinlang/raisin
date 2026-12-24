@@ -10,6 +10,7 @@ package main
 import (
 	"context"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"math"
@@ -890,14 +891,33 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		size = maxBehind
 	}
 	ch := make(chan answer, size)
-	g.mu.Lock()
+	inner := g.copies != nil && fromCopy(stream.Context())
+	for g.copies != nil {
+		here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
+			return g.forward(ctx, stream, m, in, to)
+		})
+		if err != nil && inner {
+			stream.SetTrailer(metadata.Pairs(notTaken, "1"))
+		}
+		if errors.Is(err, errNotLeading) {
+			return g.notLeading()
+		} else if err != nil {
+			return status.Convert(err).Err()
+		} else if !here {
+			return nil
+		}
+		g.mu.Lock()
+		if g.copies.takes() {
+			break
+		}
+		g.mu.Unlock()
+	}
+	if g.copies == nil {
+		g.mu.Lock()
+	}
 	if g.served[path] == nil {
 		g.mu.Unlock()
 		return none()
-	}
-	if !g.leads() {
-		g.mu.Unlock()
-		return g.notLeading()
 	}
 	if !m.streaming {
 		g.busy++
@@ -958,7 +978,11 @@ func (g *grpcHost) stream(stream grpc.ServerStream, m *method, id any, ch chan a
 	}()
 	// (now, so that the client knows that the request was taken, though
 	// there may be no message for a while)
-	if err := stream.SendHeader(metadata.MD{}); err != nil {
+	header := metadata.MD{}
+	if g.copies != nil && fromCopy(stream.Context()) {
+		header.Set(taken, "1")
+	}
+	if err := stream.SendHeader(header); err != nil {
 		return err
 	}
 	send := func(a answer, ok bool) error {

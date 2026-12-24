@@ -48,6 +48,9 @@ type entry struct {
 	// Begin says that every copy was there with the same journal: from now
 	// on, one without a log has lost it
 	Begin bool `json:"begin,omitempty"`
+	// Secret, with Begin, is the key that signs session cookies: the same for
+	// each copy, so that who logged in stays so when another leads
+	Secret string `json:"secret,omitempty"`
 	// By tells the leader its own proposal
 	By string `json:"by,omitempty"`
 }
@@ -88,12 +91,22 @@ type copies struct {
 	latest   float64 // the latest time that a line gave (under mu)
 	leading  atomic.Bool
 	stopping atomic.Bool
-	run      string // unlike any other start's: entry.By
+	handing  atomic.Bool // this copy is about to hand the lead over: it takes no request
+	run      string      // unlike any other start's: entry.By
 	seq      int
 	over     string // what the next line proposed says is over (under mu)
 
 	pmu     sync.Mutex
 	waiting *proposal
+
+	lmu     sync.Mutex
+	leads   string        // the copy that leads, as far as this one knows, or ""
+	gone    chan struct{} // closed when it doesn't any more
+	seen    time.Time     // when there was one last
+	reached func()        // whether one leads has changed
+
+	secret    func() string      // the key that signs session cookies, if it isn't given
+	setSecret func(string) error // (under mu)
 
 	smu   sync.Mutex
 	state *copyState // nil: there is no log yet
@@ -101,7 +114,7 @@ type copies struct {
 }
 
 func newCopies(list, name, journal, cert, key, ca string, silence time.Duration) (*copies, error) {
-	c := &copies{names: strings.Split(list, ","), name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64)}
+	c := &copies{names: strings.Split(list, ","), name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64), gone: make(chan struct{})}
 	if journal == "" {
 		return nil, fmt.Errorf("--copies needs --journal=FILE")
 	}
@@ -240,7 +253,7 @@ func (c *copies) hello(base string) hello {
 
 // writeSynced writes the file at path, whole or (after a crash) not at all.
 func writeSynced(path string, data []byte) error {
-	tmp, err := os.Create(path + ".tmp")
+	tmp, err := os.OpenFile(path+".tmp", os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 	if err != nil {
 		return err
 	}
@@ -380,6 +393,7 @@ func (c *copies) start() error {
 		}
 	}
 	go c.watch()
+	go c.observe()
 	return nil
 }
 
@@ -396,6 +410,86 @@ func (c *copies) seldom() func(level hclog.Level, msg string, args ...any) bool 
 		}
 		last[msg] = time.Now()
 		return false
+	}
+}
+
+// observe follows which copy leads.
+func (c *copies) observe() {
+	changes := make(chan raft.Observation, 16)
+	c.raft.RegisterObserver(raft.NewObserver(changes, false, func(o *raft.Observation) bool {
+		_, ok := o.Data.(raft.LeaderObservation)
+		return ok
+	}))
+	was := false
+	for {
+		addr, _ := c.raft.LeaderWithID()
+		c.lmu.Lock()
+		if string(addr) != c.leads {
+			close(c.gone)
+			c.gone = make(chan struct{})
+			c.leads = string(addr)
+		}
+		if addr != "" {
+			c.seen = time.Now()
+		}
+		c.lmu.Unlock()
+		if is := c.reaches(); is != was {
+			was = is
+			c.mu.Lock()
+			c.reached()
+			c.mu.Unlock()
+		}
+		select {
+		case <-changes:
+		case <-time.After(250 * time.Millisecond):
+		}
+	}
+}
+
+// leader is the copy that leads, as far as this one knows ("": none), and
+// a channel that is closed when it doesn't any more.
+func (c *copies) leader() (string, chan struct{}) {
+	c.lmu.Lock()
+	defer c.lmu.Unlock()
+	return c.leads, c.gone
+}
+
+// reaches says whether a request sent to this copy will be answered: there
+// is one that leads, or there was a moment ago.
+func (c *copies) reaches() bool {
+	c.lmu.Lock()
+	defer c.lmu.Unlock()
+	return c.leads != "" || time.Since(c.seen) < holding
+}
+
+// takes says whether this copy takes requests.
+func (c *copies) takes() bool { return c.leading.Load() && !c.handing.Load() }
+
+// handOver has another copy lead, before this one stops, once what it has
+// taken is answered (quiet): it holds back new requests for that, but for a
+// second at a time. It gives up waiting at the time limit.
+func (c *copies) handOver(quiet func() bool, limit time.Time) {
+	wait := func(d time.Duration) bool {
+		for end := time.Now().Add(d); time.Now().Before(end) && c.leading.Load(); time.Sleep(2 * time.Millisecond) {
+			if quiet() {
+				return true
+			}
+		}
+		return !c.leading.Load()
+	}
+	c.stopping.Store(true)
+	for {
+		c.handing.Store(true)
+		if wait(time.Second) || !time.Now().Before(limit) {
+			break
+		}
+		c.handing.Store(false)
+		wait(min(3*time.Second, time.Until(limit)))
+	}
+	if c.leading.Load() {
+		if err := c.raft.LeadershipTransfer().Error(); err != nil {
+			say("copies: %s couldn't hand over: %v", c.name, err)
+		}
 	}
 }
 
@@ -449,7 +543,7 @@ func (c *copies) take() error {
 				return fmt.Errorf("%s has not begun", n)
 			}
 		}
-		data, err := json.Marshal(entry{Begin: true})
+		data, err := json.Marshal(entry{Begin: true, Secret: c.secret()})
 		if err != nil {
 			return err
 		}
@@ -484,6 +578,14 @@ func (c *copies) Apply(l *raft.Log) any {
 		st := *c.state
 		c.smu.Unlock()
 		st.Begun = true
+		if e.Secret != "" {
+			c.mu.Lock()
+			err := c.setSecret(e.Secret)
+			c.mu.Unlock()
+			if err != nil {
+				c.die(err)
+			}
+		}
 		if err := c.save(&st); err != nil {
 			c.die(err)
 		}
@@ -641,6 +743,11 @@ func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, d
 		}
 		return nil
 	}
+	c.reached = func() {
+		if g != nil {
+			g.tellHealth()
+		}
+	}
 	c.yield = func() {
 		if g != nil {
 			g.yield()
@@ -648,15 +755,12 @@ func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, d
 	}
 }
 
-// stop leaves the others: they needn't notice that this one is gone.
+// stop leaves the others (after handOver, unless it stops at once).
 func (c *copies) stop() {
 	if c.raft == nil {
 		return
 	}
 	c.stopping.Store(true)
-	if c.leading.Load() {
-		c.leading.Store(false)
-		c.raft.LeadershipTransfer().Error()
-	}
+	c.leading.Store(false)
 	c.raft.Shutdown().Error()
 }

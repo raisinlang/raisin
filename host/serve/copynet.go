@@ -23,6 +23,8 @@ import (
 const (
 	forRaft  = 'R'
 	forHello = 'H'
+	forGRPC  = 'G' // a request that another copy passes on (forward.go)
+	forWeb   = 'W' // ... for a page
 )
 
 // hello is what a copy says of its log to one that has none.
@@ -37,7 +39,7 @@ type copyNet struct {
 	names   []string
 	conf    *tls.Config // nil: in the clear
 	l       net.Listener
-	raft    chan net.Conn
+	conns   map[byte]chan net.Conn // those accepted, by what they are for
 	closed  chan struct{}
 	once    sync.Once
 	mu      sync.Mutex
@@ -46,7 +48,7 @@ type copyNet struct {
 }
 
 func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello) (*copyNet, error) {
-	n := &copyNet{name: name, names: names, raft: make(chan net.Conn), closed: make(chan struct{}), answers: answers}
+	n := &copyNet{name: name, names: names, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers}
 	if cert != "" || key != "" || ca != "" {
 		pair, err := tls.LoadX509KeyPair(cert, key)
 		if err != nil {
@@ -147,10 +149,10 @@ func (n *copyNet) serve(conn net.Conn) {
 		return
 	}
 	switch kind[0] {
-	case forRaft:
+	case forRaft, forGRPC, forWeb:
 		conn.SetDeadline(time.Time{})
 		select {
-		case n.raft <- conn:
+		case n.conns[kind[0]] <- fromACopy{conn}:
 		case <-n.closed:
 			conn.Close()
 		}
@@ -204,14 +206,25 @@ func (n *copyNet) askHello(name, base string) (hello, error) {
 	return h, json.NewDecoder(conn).Decode(&h)
 }
 
-// raftLayer is the connections that are Raft's.
-func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n} }
+// fromACopy is a connection that another copy made.
+type fromACopy struct{ net.Conn }
 
-type raftLayer struct{ n *copyNet }
+func (fromACopy) RemoteAddr() net.Addr { return copyAddr("another copy") }
+
+// listener is the connections that are for `kind`.
+func (n *copyNet) listener(kind byte) net.Listener { return raftLayer{n, kind} }
+
+// raftLayer is the connections that are Raft's (and the others: listener).
+func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n, forRaft} }
+
+type raftLayer struct {
+	n    *copyNet
+	kind byte
+}
 
 func (l raftLayer) Accept() (net.Conn, error) {
 	select {
-	case conn := <-l.n.raft:
+	case conn := <-l.n.conns[l.kind]:
 		return conn, nil
 	case <-l.n.closed:
 		return nil, net.ErrClosed
@@ -219,6 +232,9 @@ func (l raftLayer) Accept() (net.Conn, error) {
 }
 
 func (l raftLayer) Close() error {
+	if l.kind != forRaft {
+		return nil // (they end with the process)
+	}
 	l.n.once.Do(func() {
 		close(l.n.closed)
 		l.n.l.Close()
