@@ -1,0 +1,19 @@
+# tests/many.mjs's server of shop.Shop/Place, whose orders run in shards:
+# each request has its answer at once, or is refused, while a note, which
+# isn't in a shard, is changed by a form.
+def checked(request):
+    if request.customer.startswith("bad"):
+        fail("no order for " + request.customer)
+    return request.customer
+
+an order:
+    id Place_request_id: Place_request.id
+    customer: checked(Place_request)
+
+a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is %d" % (Place_request.customer, Place_request.id)
+    total_qty: 1
+    skus: []
+
+note : "none"

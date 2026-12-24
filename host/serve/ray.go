@@ -177,6 +177,7 @@ type child struct {
 	// line, of one of several copies, is given each line that isn't the
 	// host's own (".echo", ".ask"), before the program is; an error keeps it from it
 	line  func(string) error
+	said  func(string)                // is given each such line, before that (optional)
 	extra []*os.File                  // files that it keeps open
 	sent  func(sent string)           // is given what a line `.sent` says
 	heard func(text string, end bool) // is given what it prints (converse's)
@@ -231,6 +232,9 @@ const maxTalk = 1 << 20
 func (c *child) converse(until, lines string) (*string, error) {
 	if c.cmd == nil {
 		return nil, fmt.Errorf("converse: no program is running")
+	}
+	if lines != "" && c.said != nil {
+		c.said(lines)
 	}
 	if lines != "" && c.line != nil {
 		for l := range strings.SplitSeq(lines, "\n") {

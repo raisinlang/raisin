@@ -1,6 +1,9 @@
 // Test of several copies of a server (EXTENSIONS.md, "Several copies"):
 //
-//   node tests/copies.mjs [ledger|caller|checks|rollback|shards]
+//   node tests/copies.mjs [PART [OPTION...]]
+//
+// (PART: ledger, caller, checks, rollback or shards; OPTION: raisinserve's, for
+// ledger: --shards=2 has it take many orders at once)
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
 // from clients (host/serve/copiesclient) while one after another is killed,
@@ -56,6 +59,8 @@ ssl("req", "-x509", ...key, "-keyout", "copy.key", "-out", "copy.pem", "-subj", 
   "-addext", "subjectAltName=DNS:localhost", "-addext", "basicConstraints=critical,CA:FALSE");
 ssl("req", "-x509", ...key, "-keyout", "other.key", "-out", "other.pem", "-subj", "/CN=other", "-addext", "subjectAltName=DNS:localhost");
 
+const only = process.argv[2]; // (a part's name)
+const options = process.argv.slice(3); // (raisinserve's, for ledger)
 const running = new Set();
 ["SIGINT", "SIGTERM"].forEach((s) => process.on(s, () => process.exit(1)));
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
@@ -162,7 +167,7 @@ const snapshot = (c, i) => {
 };
 
 async function ledger() {
-  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", "tests/copies/ledger.ray"]);
+  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...options, "tests/copies/ledger.ray"]);
   // waits until copy i, which lost its files, is one of the copies again
   const joined = async (i) => {
     const name = `localhost:${c.peers[i]} joins`;
@@ -466,7 +471,6 @@ a Place_response:
   same(`${name}: the exit statuses`, await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
-const only = process.argv[2]; // (a part's name)
 const parts = { ledger, caller, checks, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
 const [said] = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok${said ? ` (${said})` : ""}`);

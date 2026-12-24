@@ -117,6 +117,10 @@ tests/grpc_cut.sh || fail=1
 tests/exchange.sh || fail=1
 # Several copies of a server, killed, stopped and held under load.
 node tests/copies.mjs || fail=1
+node tests/copies.mjs ledger --shards=2 || fail=1
+
+# Several gRPC requests at once (--shards).
+node tests/many.mjs || fail=1
 # Servers of one program started together from one directory.
 node tests/serve_together.mjs || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,

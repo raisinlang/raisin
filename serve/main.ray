@@ -9,7 +9,7 @@
 
 load("host.ray", "entry")
 load("serve.ray", "follow", "handle", "lead", "release_args", "sent", "start", "tick")
-load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup", "waiting")
+load("grpc.ray", "after", "forget", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
     """start(config): the server's state, kept. (Another program in place
@@ -54,6 +54,22 @@ def _request(state, m, fields):
     answer = request(state["server"], m, fields)
     return [answer, after(state["server"])], ""
 
+def _quick(state, m, key, rid, text):
+    """quick(m, key, rid, lines): of a process that has no server."""
+    return quick(m, key, rid, text.split("\n") if text != "" else []), ""
+
+def _take(state, texts):
+    take(state["server"], [t.split("\n") for t in texts if t != ""])
+    return None, ""
+
+def _settle(state, m, rid, text):
+    """settle(server, m, rid, lines), and what it did: after(server)."""
+    answer = settle(state["server"], m, rid, text.split("\n") if text != "" else [])
+    return [answer, after(state["server"])], ""
+
+def _top(state, m, used):
+    return top(state["server"], m, used), ""
+
 def _forget(state, m, id):
     forget(state["server"], m, id)
     return None, ""
@@ -81,6 +97,10 @@ FUNCTIONS = {
     "grpc.plan": _plan,
     "grpc.setup": _setup,
     "grpc.request": _request,
+    "grpc.quick": _quick,
+    "grpc.take": _take,
+    "grpc.settle": _settle,
+    "grpc.top": _top,
     "grpc.forget": _forget,
     "grpc.forget_all": _forget_all,
     "grpc.reply": _reply,
