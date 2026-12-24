@@ -1125,6 +1125,7 @@ tests/extensions/reactive_relation_unique.ray: ok
 tests/extensions/reactive_self.ray: ok
 tests/extensions/reactive_snapshot_shared.ray: 7 type errors
 tests/extensions/reactive_startup_fail.ray: 5 type errors
+tests/extensions/reactive_state_values.ray: 1 type error
 tests/extensions/reactive_statement_fails.ray: ok
 tests/extensions/reactive_statement_startup.ray: 2 type errors
 tests/extensions/reactive_struct.ray: ok
