@@ -1725,7 +1725,12 @@ diagnostics.
   the feed's lines are told apart. A host can keep every value up to
   date from it: bin/raisinserve does ("Serving reactive programs"), and
   so does the REPL (its echoes), and `--shards` merges its copies' feeds
-  ("Partitions"). Tests: tests/extensions/*.ray with `# option:changes`,
+  ("Partitions"). Two options say less, for a host that only wants what is
+  so now: with `--changes=live` the journal's replay isn't told, only every
+  value after it and then each update's changes (with `--shards`, it is
+  `--changes`); and `--changes_of=order,total,*_error` tells of those
+  variables only (`*_error`: every relation of errors), by the command
+  `\0changes order,total,*_error`. Tests: tests/extensions/*.ray with `# option:changes`,
   tests/frp/ (run with --changes), tests/journal.sh, tests/snapshot.sh.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
@@ -4237,14 +4242,20 @@ reads no other becomes a line of the program's standard input.
   which parses it with the compiler's parser (NOTES.md, "A reflective
   API"; to find the reactive variables, which read others, and the fields'
   types; and the templates, for their forms), and runs it with `node
-  host/run.mjs --changes` (on a copy, `<name>.serve.ray` next to it, with
+  host/run.mjs --changes=live` (on a copy, `<name>.serve.ray` next to it, with
   the fields of field templates listed, and a definition that reads
   `transaction`, so that the program has it), which prints the change
   feed ("The change feed") among the program's lines:
 
       %order + struct(id = 3, product = "pear", qty = 2)
 
-  After each request's line it sends `.echo %serve sync <n>`, which
+  It keeps a relation's members by key, and the text of any other value
+  until it is asked for, so that an update costs the server what it
+  changes, not what there is. (A page reads every variable.)
+
+  After each request's line it sends `.echo %serve sync <n>` (both, and
+  all that the program prints up to it, as one question to raisinserve:
+  each is two switches between processes), which
   host/run.mjs doesn't pass on to the program (nor journal) but prints
   once the program asks for its next line: the end of that update's
   output, without an update of the program's own (which would be an
@@ -4693,6 +4704,14 @@ reading these relations:
     error says nothing.
   - An example, both ways: examples/exchange/ (a stock exchange that tells
     its clients of their trades) and tests/exchange/caller.ray (its clients).
+- Speed: a request to prices.ray is answered in about 1.8 ms (2.7 ms with
+  `--journal`), of which the program's own work is 0.2 to 0.4 ms, and an
+  order to examples/exchange/ in 5.5 ms with 500 in the book (one client
+  after another's answer, on 4 cores). It doesn't grow with the requests
+  there have been, unless the program's own work does. With
+  `--addr=none` the server follows only the variables that gRPC needs. With
+  pages it follows them all, so a long list that each update changes (the
+  exchange's `bids`) costs its printing each time: 11 ms an order there.
 - One update at a time, as for HTTP (a form posted, a request, a reply
   are each an update); a program may serve HTTP and gRPC at once
   (`--addr=none`: gRPC only), and serve and call.

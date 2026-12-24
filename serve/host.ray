@@ -60,11 +60,15 @@ def append_file(path, data):
 def spawn(argv):
     _ask_str("spawn", "\n".join(argv))
 
-def send(line):
-    _ask_str("send", line)
-
-def recv():
-    return _ask("recv")
+def converse(until, lines):
+    """Writes lines to the program's standard input, and returns the lines
+    that it prints, up to the one that is until; or fewer, if they are many
+    (the rest is for the next call, with no lines to write), and at the
+    program's end, when there are no more, None."""
+    text = _ask("converse", "\n".join([until] + lines))
+    if text is None:
+        return None
+    return text.split("\n")
 
 def hash_password(password):
     return _ask_str("hash_password", password)

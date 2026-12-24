@@ -2529,6 +2529,8 @@ def _reactive_input(values, nodes, state, before):
 #                         "snapshot ") holds (_r_restore)
 #   "\x00changes"        from now on, say what changed (_r_feed), first
 #                         every variable's value (_r_baseline)
+#   "\x00changes <a,b>"  the same of those variables only (*_error: every
+#                         relation of errors)
 #   "\x00trydump"        as dump, but a state that can't be written prints
 #                         a NUL byte and "snapshot failed" instead (why: on
 #                         standard error), and the program goes on
@@ -2617,8 +2619,9 @@ def _r_command(values, nodes, state, cmd):
         _hprint("snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
-    elif cmd == "changes":
+    elif cmd == "changes" or cmd.startswith("changes "):
         state["feed"] = True
+        state["feed_of"] = {k: True for k in cmd[len("changes "):].split(",")} if cmd != "changes" else {}
         _r_baseline(values, state)
     elif cmd == "trydump":
         out = []
@@ -3010,8 +3013,15 @@ def _r_names(values):
     order they were defined in."""
     return [k for k in values if not k.endswith("[]")]
 
+def _r_feeds(state, k):
+    """Is variable k one that the host asked about ("\\x00changes a,b")?"""
+    only = state["feed_of"]
+    return not only or k in only or (k.endswith("_error") and "*_error" in only)
+
 def _r_baseline(values, state):
     for k in _r_names(values):
+        if not _r_feeds(state, k):
+            continue
         if k + "[]" in values:
             _hprint("%" + k + " = [" + ", ".join([_r_text(m) for m in _r_all(values, state, k)]) + "]")
         else:
@@ -3022,7 +3032,7 @@ def _r_feed(state, saved, values, changed):
     a relation, the members it touched or removed: _r_touch, and as they
     were: _r_ix_note), but for what it left as it was (by repr)."""
     for k in _r_names(values):
-        if not changed.get(k, False):
+        if not changed.get(k, False) or not _r_feeds(state, k):
             continue
         if k + "[]" not in values:
             if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)

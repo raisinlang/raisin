@@ -7,7 +7,7 @@
 //   Go:   {"fn": name, "args": [...]}      a call (serve/main.ray's FUNCTIONS)
 //   node: {"ask": question, "arg": text}  a question of serve/host.ray's
 //                                           that Go answers (now, spawn,
-//                                           send, recv, and the keys':
+//                                           converse, and the keys':
 //                                           hash_password, check_password,
 //                                           sign, unsign)
 //   Go:   {"answer": text or null}         its answer

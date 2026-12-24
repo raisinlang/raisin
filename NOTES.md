@@ -496,6 +496,8 @@ all, in a service worker, and keeps the site's data.
   which keeps it typed), and the rest by asking the host through the one
   channel a compiled program has, its files: a write to
   /%host/<question> asks, a read of it answers ("+" text, or "-" for None).
+  `converse` is the one that talks to the program: lines to write, and all
+  that it prints for them.
 - Calling serve.ray again and again: a compiled module runs its top level
   once (main). serve/main.ray's last line is `test_catch(entry(FUNCTIONS))`:
   the host (wasmhost.mjs's `opts.entry`) keeps the function given to

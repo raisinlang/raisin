@@ -528,6 +528,11 @@ func (g *grpcHost) after() {
 		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
 		return
 	}
+	g.deliver(res)
+}
+
+// deliver delivers what serve/grpc.ray's after gave. Under the lock.
+func (g *grpcHost) deliver(res any) {
 	d, _ := res.(map[string]any)
 	for _, r := range listOf(d["ready"]) {
 		t := listOf(r) // (method, id, value, error)
@@ -713,17 +718,17 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	res, err := g.call("request", m.name, fields(req, true))
 	var id any
-	if err == nil {
-		if e := listOf(res); e != nil { // (code, message): refused
+	if both := listOf(res); err == nil && len(both) == 2 { // (what request gave, what after did)
+		if e := listOf(both[0]); e != nil { // (code, message): refused
 			c, _ := e[0].(string)
 			msg, _ := e[1].(string)
 			err = status.Error(codeOf(c), msg)
 		} else {
-			id = res
+			id = both[0]
 			g.waiting[waitKey(m.name, id)] = append(g.waiting[waitKey(m.name, id)], ch)
-			g.after()
 		}
-	} else {
+		g.deliver(both[1])
+	} else if err != nil {
 		err = status.Error(codes.Internal, err.Error())
 	}
 	g.mu.Unlock()

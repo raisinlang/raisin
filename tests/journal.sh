@@ -20,5 +20,9 @@ cmp -s out/journal.goterr tests/extensions/reactive_basic.err || fail=1
 cmp -s $j $in || fail=1
 node host/run.mjs --changes $RUNFLAGS --journal=$j $src < /dev/null 2> /dev/null | cmp -s - tests/extensions/reactive_basic.out || fail=1
 cmp -s $j $in || fail=1
+# --changes=live: nothing of the replay, but each value after it, and then
+# what each update changes; --changes_of: of those variables only
+echo 'width : 5' | node host/run.mjs --changes=live --changes_of=width,size $RUNFLAGS --journal=$j $src 2> /dev/null | grep '^%[a-z]' > out/journal_live.got
+printf '%%width = 6\n%%size = 30\n%%width = 5\n%%size = 25\n' | cmp -s - out/journal_live.got || fail=1
 if [ $fail = 0 ]; then echo "journal: ok"; else echo "journal: MISMATCH (see out/journal.*)"; fi
 exit $fail

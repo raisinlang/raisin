@@ -46,8 +46,7 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
-load("host.ray", "same")
-load("serve.ray", "came_before", "came_other", "exchange", "sending", "source")
+load("serve.ray", "came_before", "came_other", "exchange", "sending", "source", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, service, streaming: is the answer
@@ -57,7 +56,8 @@ def plan(path, methods, targets):
     Returns {served: [method], called: [method], extra: the implicit
     relations to observe, keys: {method: the field of a member of
     M_response that is its request's key}, sent_by: {method: the field that
-    tells what was sent of M_response}, errors: [text]}."""
+    tells what was sent of M_response}, feed: the variables that this file
+    and serve.ray read when there are no pages, errors: [text]}."""
     prog = program(read_file(path), path)
     defined = {v.name: True for v in prog.vars}
     fields_of = {v.name: [f.name for f in v.fields] for v in prog.vars}
@@ -106,6 +106,9 @@ def plan(path, methods, targets):
                 if x in read and x not in defined:
                     out["extra"].append(x)
     out["reads"] = [x for x in read if x in defined or x in out["extra"]]
+    # (every relation of errors: they say why a request was refused)
+    out["feed"] = [m["name"] + s for m in out["served"] for s in ("_request", "_response")] + [
+        m["name"] + "_call" for m in out["called"]] + ["time", "alarm", "*_error"]
     return out
 
 def _members(v):
@@ -131,10 +134,10 @@ def setup(server, plan, waiting = {}):
     while it served."""
     sent = {}
     for m in plan["called"]:
-        sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_call"))}
+        sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(value(server, m["name"] + "_call"))}
     for m in plan["served"]:
         if m["streaming"]:
-            sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_response"))}
+            sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(value(server, m["name"] + "_response"))}
     server["grpc"] = {
         "served": {m["name"]: m for m in plan["served"]},
         "called": {m["name"]: m for m in plan["called"]},
@@ -142,6 +145,7 @@ def setup(server, plan, waiting = {}):
         "keys": plan["keys"],
         "sent": sent,  # method -> {repr(_seen(call, or message of a stream)): True}
         "waiting": {},  # repr((method, request id)) -> (method, request id) (repr: an id may be None, which no == compares)
+        "again": {},  # those of "waiting" whose answer was there before they came (their key was another's)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
     }
@@ -150,6 +154,9 @@ def setup(server, plan, waiting = {}):
     # (the variables whose values are sent: sending() wants their texts)
     server["texts"] = {n: [] for n in [m["name"] + "_call" for m in plan["called"]] + [m["name"] + "_response" for m in plan["served"]]}
     g = server["grpc"]
+    for name in g["served"]:  # (what finds a request's answer without going through them all)
+        watch(server, name + "_request", "id")
+        watch(server, name + "_response", g["keys"][name])
     for k, (m, rid) in waiting.items():
         if m not in g["served"]:
             g["ready"].append(_ready(m, rid, error = ("UNAVAILABLE", "the program was rolled back, and doesn't serve %s" % m)))
@@ -246,23 +253,24 @@ def request(server, m, fields):
         if resp in changed and rid is not None and not _streams(server, m):
             # (an answer all the same: one made from `transaction`, after
             # the update failed, that names it, transaction.event.id)
-            for v in _members(server["values"][resp]):
-                if type(v) == "dict" and same(v.get(g["keys"][m]), rid):
-                    g["ready"].append(_ready(m, rid, v))
-                    return rid
+            for v in with_field(server, resp, g["keys"][m], rid):
+                g["ready"].append(_ready(m, rid, v))
+                return rid
         code = "ALREADY_EXISTS" if came is not None or came_other(errors) else "INVALID_ARGUMENT"
         refused = server["refused"]
         if refused and not errors and not [e for e in refused if e["of"] != resp]:
             code = "INTERNAL"  # (the answer, not the request: nothing else failed)
         return (code, "; ".join(_reasons(server, refused, errors)) or "the program didn't take the request")
-    members = _members(server["values"][rel])
+    members = touched(server, rel, changed[rel]) or _members(value(server, rel))
     last = members[-1] if members else None
     id = last.get("id") if type(last) == "dict" else None
     g["waiting"][repr((m, id))] = (m, id)
     resp = m + "_response"
-    if resp in changed and not _streams(server, m):
-        vals = _members(server["values"][resp])
-        if vals and not [v for v in vals if type(v) == "dict" and same(v.get(g["keys"][m]), id)]:
+    if with_field(server, resp, g["keys"][m], id):
+        g["again"][repr((m, id))] = (m, id)
+    elif resp in changed and not _streams(server, m):
+        vals = touched(server, resp, changed[resp]) or _members(value(server, resp))
+        if vals:
             # (an explicit key: the member this update added)
             g["ready"].append(_ready(m, id, vals[-1]))
             g["waiting"].pop(repr((m, id)))
@@ -282,13 +290,13 @@ def _answers(server, m, rid):
     """The answers that request rid of method m has had (_ready)."""
     resp = m + "_response"
     k = server["grpc"]["keys"][m]
-    out = [_ready(m, rid, v) for v in _members(server["values"][resp]) if type(v) == "dict" and same(v.get(k), rid)]
+    out = [_ready(m, rid, v) for v in with_field(server, resp, k, rid)]
     if out:
         return out
     return [
         _ready(m, rid, error = _failure(server, resp, e))
-        for e in _members(server["values"].get(resp + "_error"))
-        if type(e) == "dict" and same(_answered(server, m, e.get(resp + "_id")), rid)
+        for e in _members(value(server, resp + "_error"))
+        if type(e) == "dict" and source(_answered(server, m, e.get(resp + "_id"))) == source(rid)
     ]
 
 def _next_id(server, m):
@@ -298,10 +306,7 @@ def _next_id(server, m):
     g = server["grpc"]
     top = g["next"].get(m, 0)
     for name, f in ((m + "_request", "id"), (m + "_response", g["keys"][m])):
-        for v in _members(server["values"].get(name)):
-            k = v.get(f) if type(v) == "dict" else None
-            if type(k) == "int" and k > top:
-                top = k
+        top = max(top, top_of(server, name, f))
     g["next"][m] = top + 1
     return top + 1
 
@@ -311,14 +316,15 @@ def _answered(server, m, rid):
     k = server["grpc"]["keys"][m]
     if k == "id":
         return rid
-    for v in _members(server["values"][m + "_response"]):
-        if type(v) == "dict" and same(v.get("id"), rid):
+    for v in with_id(server, m + "_response", rid):
+        if type(v) == "dict":
             return v.get(k)
     return None
 
 def forget(server, m, id):
     """The request (m, id) is no longer waited for (its deadline passed)."""
     server["grpc"]["waiting"].pop(repr((m, id)), None)
+    server["grpc"]["again"].pop(repr((m, id)), None)
 
 def reply(server, m, id, fields, failure, call):
     """The answer to call id of method m (call: its value): the reply's
@@ -353,12 +359,13 @@ def _cases(v):
         return [_cases(x) for x in v]
     return v
 
-def _new(server, m, name):
+def _new(server, m, name, change):
     """The members of name (method m's calls, or the messages of its
-    streams) that weren't there at the last look."""
+    streams) that weren't there at the last look (change: what changed of
+    it since)."""
     sent = server["grpc"]["sent"][m]
     out = []
-    for v in _members(server["values"][name]):
+    for v in touched(server, name, change):
         k = repr(_seen(v, m))
         if k not in sent:
             sent[k] = True
@@ -377,19 +384,20 @@ def after(server):
     for m in g["served"]:
         resp = m + "_response"
         if _streams(server, m):
-            for v in _new(server, m, resp) if resp in changed else []:
+            for v in _new(server, m, resp, changed[resp]) if resp in changed else []:
                 key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["ready"].append(_ready(m, key[1], v))
             continue
         if resp in changed:
-            for v in _members(server["values"][resp]):
+            again = [k for k, (n, _) in g["again"].items() if n == m]
+            for v in touched(server, resp, changed[resp]) + [v for k in again for v in with_field(server, resp, g["keys"][m], g["again"].pop(k)[1])]:
                 key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
                     g["ready"].append(_ready(m, key[1], v))
         if resp + "_error" in changed:
-            for e in _members(server["values"][resp + "_error"]):
+            for e in touched(server, resp + "_error", changed[resp + "_error"]):
                 key = (m, _answered(server, m, e.get(resp + "_id")) if type(e) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
@@ -399,7 +407,7 @@ def after(server):
         name = m + "_call"
         if name not in changed:
             continue
-        calls += [(m, _seen(v, m)[0], v) for v in _new(server, m, name)]
+        calls += [(m, _seen(v, m)[0], v) for v in _new(server, m, name, changed[name])]
     ready = g["ready"]
     g["ready"] = []
     # (on disk before any is sent; an answer that is a failure, as its code

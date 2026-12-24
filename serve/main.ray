@@ -29,8 +29,7 @@ def _handle(state, req):
     return {"status": status, "headers": headers}, body
 
 def _tick(state):
-    tick(state["server"])
-    return None, ""
+    return tick(state["server"]), ""
 
 def _plan(state, path, methods, targets):
     return plan(path, methods, targets), ""
@@ -40,7 +39,9 @@ def _setup(state, p):
     return None, ""
 
 def _request(state, m, fields):
-    return request(state["server"], m, fields), ""
+    """request(server, m, fields), and what it did: after(server)."""
+    answer = request(state["server"], m, fields)
+    return [answer, after(state["server"])], ""
 
 def _forget(state, m, id):
     forget(state["server"], m, id)

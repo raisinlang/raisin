@@ -432,7 +432,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       // a shard says its events' transactions, instead of giving them
       if (k > 0 && router.reports) send(c, { n: -1, text: "\0report" });
       // (each says what its lines change; copy 0, every value first)
-      if (feed) send(c, { n: -1, text: "\0changes" });
+      if (feed) send(c, { n: -1, text: feed });
       startIdx[k] = c.sent;
       port1.on("message", (m) => {
         if (m.t === "out") {
