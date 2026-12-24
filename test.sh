@@ -112,6 +112,7 @@ tests/rollback_grpc.sh || fail=1
 tests/rollback_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
+tests/grpc_cut.sh || fail=1
 tests/exchange.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.

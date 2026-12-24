@@ -19,7 +19,8 @@
 //	--templates=DIR    where the HTML templates are (default: next to the program)
 //	--journal=FILE     host/run.mjs's: the program's input is kept in FILE,
 //	                   and replayed when it starts again (and the admin's
-//	                   history of changes in FILE.history)
+//	                   history of changes in FILE.history, and the calls
+//	                   made to other servers in FILE.calls)
 //	--root=DIR         the raisin checkout (default: the parent of this
 //	                   binary's directory)
 //	--now=TEXT         the time given to every request, instead of the clock's
@@ -251,6 +252,11 @@ func main() {
 		}
 		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout,
 			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{})}
+		if journal != "" {
+			if g.calls, err = readCalls(journal); err != nil {
+				die(err)
+			}
+		}
 		// (a server whose program has ended can answer nothing)
 		prog.gone = g.health.Shutdown
 	}
@@ -269,13 +275,13 @@ func main() {
 		}
 		return err
 	}
-	// launch runs it (under the lock)
-	launch := func() error {
+	// launch runs it (under the lock); first: not after a rollback
+	launch := func(first bool) error {
 		if _, _, err := sv.call("start", config); err != nil {
 			return err
 		}
 		if g != nil {
-			if _, err := g.call("setup", grpcPlan); err != nil {
+			if err := g.setup(grpcPlan, first); err != nil {
 				return err
 			}
 			g.tellHealth()
@@ -307,7 +313,7 @@ func main() {
 		}
 	}
 	mu.Lock()
-	err = launch()
+	err = launch(true)
 	mu.Unlock()
 	if err != nil {
 		die(err)
@@ -319,7 +325,7 @@ func main() {
 			if err := prepare(true); err != nil {
 				return err
 			}
-			return launch()
+			return launch(false)
 		}
 		if err := back.listen(); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
