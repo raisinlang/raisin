@@ -13,6 +13,9 @@ import (
 // processor.
 func yieldTo(pid int) { syscall.Setpriority(syscall.PRIO_PROCESS, pid, 5) }
 
+// ownGroup has a process that is started not get the terminal's signals.
+func ownGroup() *syscall.SysProcAttr { return &syscall.SysProcAttr{Setpgid: true} }
+
 // lockFile opens the file at path once no other process has it: the last
 // server's program may take a moment to end after it. The lock lasts as long
 // as this process, or one that is given the file, does.

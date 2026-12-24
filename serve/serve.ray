@@ -295,6 +295,8 @@ def start(config):
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
     (host/serve/copies.go), and gives the program no line until lead().
+    config["keys"] (optional): "k/n" if the server is group k of n, which
+    gives the keys k, k + n, k + 2n...;
     config["options"] (optional): the options that the program is run with,
     of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
@@ -338,6 +340,7 @@ def start(config):
         "history_file": (config["journal"] + ".history") if config.get("journal", "") else "",
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
+        "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
         "seq": 0,
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
         # what grpc.ray sends is recorded (sending()): the values as the

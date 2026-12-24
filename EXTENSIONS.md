@@ -4710,7 +4710,8 @@ reads no other becomes a line of the program's standard input.
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
   back"), `--shards=N`
-  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), and the compiler's
+  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), `--split=FIELD --groups=N`
+  ("Groups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
@@ -5332,6 +5333,50 @@ holds up no event and no other page:
   [design/sharing.md](design/sharing.md). Test: tests/many.mjs, in which many
   clients place orders while pages are asked for and the server is stopped and
   killed; and `node tests/copies.mjs ledger --shards=2`.
+
+### Groups
+
+A program that `--shards` can't split can often still be run once for each
+group of keys. An exchange is one: its book reads all orders, but no order trades
+with one for another symbol. With `--split=FIELD --groups=N`, bin/raisinserve
+runs the whole program N times, each on a core of its own, and gives each
+event to the group of its FIELD:
+
+    raisinserve --split=symbol --groups=3 --journal=exchange.journal \
+      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
+      examples/exchange/exchange.ray
+
+- **It is for you to know that the keys don't meet.** Nothing checks it. Each
+  group has only its own events, so what the program counts, adds up, or keeps
+  unique over everything (`report.id + 1`, a `sum` over all orders,
+  `id cl_ord_id`) it does for its group.
+- A gRPC request goes to the group that its field's value hashes to. Where the
+  field has another name in a method's request, say so:
+  `--split=symbol,Cancel.instrument`.
+- A request for a stream without the field goes to every group, and the client
+  gets what they all send, as one stream. The messages for one key come in
+  order, those for keys of different groups in any order.
+- Any other request without the field is refused, with `UNIMPLEMENTED`.
+- A page has to name the key, `/?symbol=ACME`, and is then that group's page. A
+  form names it with a field, or in its address. Without it the answer is 400,
+  but for files, as `/style.css`. The group has other keys too: so the
+  page asks for its own ("Asking a component": `book(query.symbol)`).
+- Ids that raisin gives are no other group's: of three groups, the first gives
+  1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
+- Each group is a server as any: its journal is FILE.group1, FILE.group2, and
+  so on, and its lines in the log begin with `group 1: `. FILE.groups says how
+  the events were split, which can't be changed afterwards, nor can the journal
+  of a server without `--split` be used.
+- If one group ends, all do, so that whatever watches the server starts it again.
+- Not with it yet: `--copies`, `--shards`, `--upgrade`, `--rollback` and
+  `--backup`.
+- Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
+  second with 3 groups, and 217 without. Each group takes the memory of a
+  server, about 550 MB for the exchange under full load.
+- Code: host/serve/groups.go; the keys, host/wasmhost.mjs (`%keys=`) and
+  serve/grpc.ray (`_next_id`). Test: tests/groups.mjs, in which the exchange gives
+  each symbol the same reports whole and split, and is then stopped and killed
+  under load. Where it is going: [design/groups.md](design/groups.md).
 
 ## Several copies
 

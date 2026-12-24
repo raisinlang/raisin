@@ -1,7 +1,7 @@
 # Sharing the load between copies of a server
 
-**Status: built,** but for each copy leading a share of the events, which is
-proposed. It continues [failover.md](failover.md), where one of three copies
+**Status: built,** but for each copy leading a share of the events, which
+[groups.md](groups.md) proposes. It continues [failover.md](failover.md), where one of three copies
 does all the work. The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Several
 cores" and "Several copies".
 
@@ -145,34 +145,18 @@ work out an answer without taking an event. That is a design of its own.
 
 ## Each copy leads a share
 
-Each group of shards would have a journal of its own, and each copy would lead
-some of the groups. A request could go to any copy, which passes it on to the
-one that leads its key's group.
+This has a design of its own now, for any number of servers and for programs that
+`--shards` can't split: [groups.md](groups.md). What was measured here first, with
+throwaway code, before several requests could be under way at once:
 
 | Three copies, one core each, in requests a second | Backups as they were | Cheaper backups |
 | --- | --- | --- |
 | One leads everything | 313, 358 | 293, 365 |
 | Each leads a third | 402, 408 | 596, 647 |
 
-(Two runs each, before several requests could be under way at once.) The heavier
-the program, the less this gives, since each copy still runs every event. With
-4 ms of the program's own work it comes to 1.2 times as many events, with the
-cheaper backups (worked out, not run).
-
-**Few programs qualify.** Of this repository's examples, `--shards` can split
-order, grpc/shop and grpc/prices. It can't split the exchange, tasks, the
-calendar app (spa) or payment. For those that it can:
-
-- **Ids** stay unique, but are no longer in the order of the requests: each
-  group gives its own.
-- **Pages** show several groups, each at its own moment.
-- **Replies to calls** may belong to another group than the call, and have to be
-  passed on to it.
-- **What can't be split** is a group of its own. If it gets most events, little
-  is gained.
-- **Rolling back** happens for each group at its own event.
-- **The number of groups** is fixed when the journals begin. Changing it means
-  splitting them again.
+The heavier the program, the less three servers gain, since each copy still
+runs every event. With 4 ms of the program's own work it comes to 1.2 times as
+many events, with the cheaper backups (worked out, not run).
 
 ## Other ways
 
@@ -185,8 +169,7 @@ calendar app (spa) or payment. For those that it can:
 ## Proposed order
 
 1. serve.ray's part of a request, as it helps every program.
-2. Each copy leads a share, once a real program that can be split needs more
-   than one machine's cores.
+2. Each copy leads a share: [groups.md](groups.md) has its steps.
 
 ## How it was measured
 

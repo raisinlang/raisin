@@ -79,6 +79,10 @@
 //	                   "Several cores")
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
+//	--split=FIELD --groups=N  run the program once for each of N groups of
+//	                   the values of FIELD, on a core each (groups.go;
+//	                   EXTENSIONS.md, "Groups")
+//	--group=K/N        (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -139,7 +143,15 @@ func main() {
 	run := []any{}
 	shards := 0
 	readers := 0
+	group := ""
 	args := os.Args[1:]
+	for _, a := range args {
+		if strings.HasPrefix(a, "--split=") || strings.HasPrefix(a, "--groups=") {
+			runGroups(args)
+		} else if !strings.HasPrefix(a, "--") {
+			break
+		}
+	}
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
 		name, _, _ := strings.Cut(a, "=")
@@ -229,6 +241,9 @@ func main() {
 				os.Exit(2)
 			}
 			readers = n
+		case strings.HasPrefix(a, "--group="):
+			group = strings.TrimPrefix(a, "--group=")
+			run = append(run, "--keys="+group)
 		case strings.HasPrefix(a, "--shards="):
 			run = append(run, a)
 			shards, _ = strconv.Atoi(strings.TrimPrefix(a, "--shards="))
@@ -302,13 +317,17 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD --groups=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade [--templates=DIR] [--descriptor_set=FILE] [--release] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
 		os.Exit(2)
+	}
+	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
+		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split and --groups that it was made with\n", journal)
+		os.Exit(1)
 	}
 	program := args[0]
 	if templates == "" {
@@ -507,19 +526,13 @@ func main() {
 	// Listen before starting the program: an address in use is found at once.
 	var listener, grpcListener net.Listener
 	if addr != "none" {
-		if path, ok := strings.CutPrefix(addr, "unix:"); ok {
-			// a Unix socket, for a reverse proxy on the same machine
-			os.Remove(path)
-			if listener, err = net.Listen("unix", path); err != nil {
-				die(err)
-			}
-			os.Chmod(path, 0660)
-		} else if listener, err = net.Listen("tcp", addr); err != nil {
+		// (or a Unix socket, for a reverse proxy on the same machine)
+		if listener, err = listen(addr); err != nil {
 			die(err)
 		}
 	}
 	if grpcAddr != "" {
-		if grpcListener, err = net.Listen("tcp", grpcAddr); err != nil {
+		if grpcListener, err = listen(grpcAddr); err != nil {
 			die(err)
 		}
 	}
@@ -753,6 +766,12 @@ func main() {
 	var stopping atomic.Bool
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	if group != "" {
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			signals <- syscall.SIGTERM // (the server that has this group is gone)
+		}()
+	}
 	go func() {
 		if <-signals == syscall.SIGTERM {
 			stopping.Store(true)
@@ -837,6 +856,11 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		"journal": journal,
 		"run":     append([]any{"node", runMjs}, run...),
 		"options": slices.Clone(run),
+	}
+	for _, a := range run {
+		if s, ok := a.(string); ok && strings.HasPrefix(s, "--keys=") {
+			config["keys"] = strings.TrimPrefix(s, "--keys=")
+		}
 	}
 	if recording {
 		files := []any{}
