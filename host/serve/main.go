@@ -82,6 +82,8 @@
 //	--split=FIELD --groups=N  run the program once for each of N groups of
 //	                   the values of FIELD, on a core each (groups.go;
 //	                   EXTENSIONS.md, "Groups")
+//	--split=check:FIELD  serve nothing: say what of the journal would have
+//	                   been different, split
 //	--group=K/N        (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's

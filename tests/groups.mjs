@@ -10,8 +10,8 @@
 // every order that was answered is there when it starts again.
 //
 // And a small shop, for the pages: a split server's show what a whole one's do,
-// or are refused.
-import { spawn } from "node:child_process";
+// or are refused; and --split=check, which finds what splitting would change.
+import { spawn, spawnSync } from "node:child_process";
 import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import http2 from "node:http2";
 import { dirname } from "node:path";
@@ -327,5 +327,26 @@ else {
   await one.stop("SIGTERM");
   same("the shop's exit status", await three.stop("SIGTERM"), 0);
 }
+
+// ---- --split=check
+const check = (journal, ...args) => {
+  const { status, stdout, stderr } = spawnSync("bin/raisinserve", ["--split=check:symbol", "--groups=3", `--journal=${dir}/${journal}`, ...args], { encoding: "utf8" });
+  return [status, stdout + stderr];
+};
+const [exchangeSame, exchangeSaid] = check("whole.journal", "--descriptor_set=examples/exchange/fix.binpb", "examples/exchange/exchange.ray");
+if (exchangeSame !== 0 || !/^152 events with 11 values of symbol, in 3 of 3 groups/.test(exchangeSaid) || exchangeSaid.includes("DIFFERENT") || !exchangeSaid.includes("no page can show it: ") || !exchangeSaid.includes("\n- Reports_response.exec_id: ")) bad(`the exchange's check: ${exchangeSame} ${exchangeSaid}`);
+// (a program that adds up over all symbols, which its groups can't)
+writeFileSync(`${dir}/shop/shop.ray`, `keep order.id
+
+a sale:
+    id order_id: order.id
+    symbol: order.symbol
+    before: sum([o.qty for o in order if o.id < sale.order_id])
+
+a big_order on from(order) and len(order) > 5:
+    id order_id: order.id
+`);
+const [shopSame, shopSaid] = check("one.journal", `${dir}/shop/shop.ray`);
+if (shopSame !== 1 || !/DIFFERENT:\n(- .*\n)*- sale.before: \d+ of 40; the first, event \d+: \d+ whole, \d+ split\n/.test(shopSaid) || !/\n- the rows of big_order: /.test(shopSaid)) bad(`the other shop's check: ${shopSame} ${shopSaid}`);
 if (!failed) console.log(`groups: ok (${a.count} reports, ${used.join(", ")} orders in the groups; ${all.length} more under load)`);
 process.exit(failed ? 1 : 0);

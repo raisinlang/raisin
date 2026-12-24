@@ -688,8 +688,9 @@ def _from_groups(server, name):
     for text in members_of(name):
         x = _read(text)
         out += x[0] if x and type(x[0]) == "list" else []
-    if not [m for m in out if type(m) != "dict" or type(m.get("id")) != "int"]:
-        out = sorted(out, key = lambda m: m["id"])
+    numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
+    if len(numbered) == len(out):
+        out = sorted(numbered, key = lambda m: m["id"])
     server["given"][name] = out
     return out
 

@@ -5346,10 +5346,21 @@ event to the group of its FIELD:
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
-- **It is for you to know that the keys don't meet.** Nothing checks it. Each
+- **It is for you to know that the keys don't meet.** The server doesn't check it. Each
   group has only its own events, so what the program counts, adds up, or keeps
   unique over everything (`report.id + 1`, a `sum` over all orders,
   `id cl_ord_id`) it does for its group.
+- To see what a split would have changed, run the journal of a server without
+  `--split` both ways. It is only read, and nothing is served:
+
+      raisinserve --split=check:symbol --groups=3 --journal=exchange.journal \
+        --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
+
+  It compares what each event changed, and lists each field that differs, with
+  the first event at which it did. Ids, and what is made of them (`"ACME-12"`),
+  are listed apart, as are the variables that no page could show. The exit status
+  is 1 if anything else differs. It finds only what those events show, and two
+  keys in one group aren't told apart, so more groups find more.
 - A gRPC request goes to the group that its field's value hashes to. Where the
   field has another name in a method's request, say so:
   `--split=symbol,Cancel.instrument`.
@@ -5388,10 +5399,11 @@ event to the group of its FIELD:
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
   second with 3 groups, and 217 without. Each group takes the memory of a
   server, about 550 MB for the exchange under full load.
-- Code: host/serve/groups.go; the keys, host/wasmhost.mjs (`%keys=`) and
+- Code: host/serve/groups.go; the check, host/splitcheck.mjs; the keys, host/wasmhost.mjs (`%keys=`) and
   serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
   in which the exchange gives each symbol the same reports whole and split, and is
-  then stopped and killed under load, and a shop shows the same pages. Where it is going: [design/groups.md](design/groups.md).
+  then stopped and killed under load, and a shop shows the same
+  pages. Where it is going: [design/groups.md](design/groups.md).
 
 ## Several copies
 

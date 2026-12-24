@@ -155,8 +155,15 @@ func runGroups(args []string) {
 	if root == "" {
 		root = defaultRoot()
 	}
+	split, check := strings.CutPrefix(split, "check:")
 	if err := g.splitBy(split, descriptorSet); err != nil {
 		die(err)
+	}
+	if check {
+		if journal == "" {
+			die(errors.New("--split=check:FIELD needs --journal=FILE, of a server without --split"))
+		}
+		os.Exit(checkSplit(root, args[0], split, n, journal, pass))
 	}
 	if journal != "" {
 		if err := splitJournal(journal, groupsOf{split, n}); err != nil {
@@ -332,6 +339,33 @@ func listen(addr string) (net.Listener, error) {
 		os.Chmod(path, 0660)
 	}
 	return l, err
+}
+
+// checkSplit is main() for --split=check:FIELD: it returns the exit status.
+func checkSplit(root, program, split string, n int, journal string, given []string) int {
+	argv := []string{filepath.Join(root, "host", "splitcheck.mjs"), "--split=" + split, fmt.Sprintf("--groups=%d", n), "--journal=" + journal}
+	forms := filepath.Dir(program)
+	for _, a := range given {
+		name, v, _ := strings.Cut(a, "=")
+		switch name {
+		case "--templates":
+			forms = v
+		case "--root", "--now", "--proxy", "--readers", "--grpc_target", "--grpc_timeout", "--release":
+			// (not of the program's)
+		default:
+			argv = append(argv, a)
+		}
+	}
+	cmd := exec.Command("node", append(argv, "--forms="+forms, program)...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if exit := (*exec.ExitError)(nil); errors.As(err, &exit) {
+			return max(exit.ExitCode(), 1)
+		}
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		return 1
+	}
+	return 0
 }
 
 func groupJournal(journal string, k int) string { return fmt.Sprintf("%s.group%d", journal, k) }

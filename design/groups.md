@@ -17,8 +17,8 @@ spread over the servers, so each server leads some.
   however many servers there are. With 9 servers the exchange would take about 4
   times the orders for each core, and more on machines with several cores.
 - **It is right only for a program whose keys don't meet.** The exchange is
-  one: an order never trades with an order for another symbol. `--split=check`
-  (step 2) will test that on a journal before you rely on it.
+  one: an order never trades with an order for another symbol. `--split=check:symbol`
+  tests that on a journal before you rely on it.
 - **A page over several groups** shows each at its own moment. When that can be
   seen, and when it can't, is [below](#pages).
 
@@ -105,11 +105,12 @@ everything does it for its group:
   at all.
 - **Totals** over all keys (`sum(...)` of every order) are for one group.
 
-**`--split=check`** runs an existing journal twice, whole and split, and shows
-the first answers that differ, and the relations whose rows do. It can only find
-what that journal has: a clash that never happened isn't found. It also lists
-the definitions that read a relation as a whole, to be looked at. For the
-exchange these are `bids`, `asks` and `report`'s `client`.
+**`--split=check:symbol`** runs an existing journal twice, whole and split, and
+shows each field that an event changed differently, with the first such event, and
+rows that only one of the two has. Ids, and what is made of them, are listed
+apart, as are the lone variables, which no page can show then (the exchange's
+`bids` and `asks`). It can only find what that journal has: a clash that never
+happened isn't found.
 
 ## Pages
 
@@ -266,9 +267,9 @@ three groups didn't slow.
 ## Steps
 
 1. Built: **groups on one server,** without copies: `--split=FIELD --groups=N`,
-   with requests, streams, ids, and pages that name the key. It lets the exchange
+   with requests, streams and ids. It lets the exchange
    use all cores of a machine.
-2. **Pages** over all groups, and `--split=check`.
+2. Built: **pages** over all groups, and `--split=check`.
 3. **Several servers:** three copies of each group, placed over the list of servers.
 4. **A third copy that only keeps the journal.**
 5. **Adding and removing servers,** and slower servers for reading.
