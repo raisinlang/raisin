@@ -13,8 +13,8 @@ import { join } from "node:path";
 // the rows that come first]
 const programs = {
   // the filter of each entry depends on what the earlier ones did
-  account: [`keep opening
-keep entry
+  account: [`keep opening.id
+keep entry.id
 an account on new(opening) or (matching(entry) and entry.qty > 0 and account.open):
     id k: opening.k ?? entry.k
     total: account.total + (entry.qty if entry is not None else 0)
@@ -27,9 +27,9 @@ an account on new(opening) or (matching(entry) and entry.qty > 0 and account.ope
   }, true],
   // an order that a replace gives another id: its reports are matched by the
   // id that it had when they came
-  renamed: [`keep single
-keep replace
-keep report
+  renamed: [`keep single.id
+keep replace.id
+keep report.id
 an order on new(single) or ((replace.orig == order.clordid) ?? False) or matching(report):
     id clordid: replace.clordid ?? single.clordid ?? order.clordid
     qty: replace.qty ?? single.qty ?? order.qty
@@ -40,8 +40,8 @@ an order on new(single) or ((replace.orig == order.clordid) ?? False) or matchin
     replace: (r) => ({ id: r(6), orig: `"${"ABCDEF"[r(6)]}"`, clordid: `"${"ABCDEF"[r(6)]}"`, qty: r(9) }),
   }, false],
   // a chain, with rows of two relations in one sum
-  sums: [`keep order
-keep pay
+  sums: [`keep order.id
+keep pay.id
 a line:
     id order_id: order.id
     cust: order.cust
@@ -65,9 +65,28 @@ a group on from(tier):
     order: (r) => ({ id: r(14), cust: r(5), qty: r(6), cancel: r(5) === 0 }),
     pay: (r) => ({ id: r(14), cust: r(5), amt: r(5) }),
   }, false],
+  // rows that bring no id, told apart by another field
+  named: [`keep order.num
+keep pay.ref
+a sum on from(order) or from(pay):
+    id cust: order.cust ?? pay.cust
+    qty: sum.qty + (order.qty if order is not None else 0)
+    paid: sum.paid + (pay.amt if pay is not None and pay.amt < 4 else 0)
+    hash: (sum.hash * 31 + (order.num if order is not None else 7)) % 1000003
+a line:
+    id num: order.num
+    cust: order.cust
+    del: order.qty == 0
+a held from(line):
+    id cust: line.cust
+    n: held.n + 1
+`, {
+    order: (r) => ({ num: r(14), cust: r(5), qty: r(6) }),
+    pay: (r) => ({ ref: r(14), cust: r(5), amt: r(5) }),
+  }, false],
   // members looked up by key: by a row, and by what an earlier row left
-  priced: [`keep product
-keep order
+  priced: [`keep product.id
+keep order.id
 a bill on from(order) and (product[order.prod].price ?? 0) > 1:
     id cust: order.cust
     total: bill.total + order.qty * product[order.prod].price
@@ -82,9 +101,9 @@ a pair on from(bill):
   // members of many rows, whose sums a correction adjusts by the difference
   // (_r_rows_quick): with a filter, two relations, a lookup, fields made from
   // the last row and from the sums, and an update that is refused after they changed
-  many: [`keep product
-keep order
-keep pay
+  many: [`keep product.id
+keep order.id
+keep pay.id
 def mean(a, n):
     return a // n if n > 0 else 0
 a total on from(order) and order.qty > 0:
@@ -152,7 +171,7 @@ for (const [name, [src, rels, shards, first = []]] of Object.entries(programs)) 
     for (let i = 0; i < changes; i++) { const rel = names[r(3) % names.length]; lines.push([rel, rels[rel](r)]); }
     const one = run(file, lines);
     const no = refusedLines(one.stderr), last = new Map();
-    lines.forEach(([rel, row], i) => { if (!no.has(i + 1)) last.set(`${rel} ${row.id}`, [rel, row]); });
+    lines.forEach(([rel, row], i) => { if (!no.has(i + 1)) last.set(`${rel} ${row.id ?? row.num ?? row.ref}`, [rel, row]); });
     total += changes; refused += no.size;
     const alone = run(file, [...last.values()]);
     if (name === "renamed" && refusedLines(alone.stderr).size) { skipped++; continue; }  // (two orders had one id for a while)

@@ -7,7 +7,7 @@
 an order:
     qty: req.qty                    # members must have qty: Any
 
-keep req
+keep req.id
 
 def others(rs):
     return [r.other for r in rs]    # other may be missing: Any | None

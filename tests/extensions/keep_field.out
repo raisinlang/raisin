@@ -1,0 +1,69 @@
+%report = []
+%report_error = []
+%quote = []
+%quote_error = []
+%trade = []
+%trade_error = []
+%time_error = []
+%time = 0
+%position = []
+%position_error = []
+%reports_error = []
+%reports = []
+%quotes_error = []
+%quotes = []
+%price = []
+%price_error = []
+%tape = []
+%tape_error = []
+%report + struct(exec_id = "a", id = 1, qty = 5, symbol = "X")
+%position + struct(id = 1, qty = 5, symbol = "X")
+%reports = [(1, "a", 5)]
+%report + struct(exec_id = "b", id = 2, qty = 7, symbol = "X")
+%position + struct(id = 1, qty = 12, symbol = "X")
+%reports = [(1, "a", 5), (2, "b", 7)]
+%report + struct(exec_id = "a", id = 1, qty = 6, symbol = "X")
+%position + struct(id = 1, qty = 13, symbol = "X")
+%reports = [(2, "b", 7), (1, "a", 6)]
+%report + struct(exec_id = "b", id = 2, qty = 7, symbol = "Y")
+%position + struct(id = 1, qty = 6, symbol = "X")
+%position + struct(id = 2, qty = 7, symbol = "Y")
+%reports = [(1, "a", 6), (2, "b", 7)]
+%report_error + struct(field = "", id = 1, report_id = 3, trigger = "report", value = None)
+%report + struct(exec_id = "a", id = 1, qty = 8, symbol = "X")
+%position + struct(id = 1, qty = 8, symbol = "X")
+%reports = [(2, "b", 7), (1, "a", 8)]
+%report_error + struct(field = "exec_id", id = 2, report_id = 9, trigger = "report", value = None)
+%report_error + struct(field = "exec_id", id = 3, report_id = 1, trigger = "report", value = None)
+%report + struct(exec_id = "c", id = 9, qty = 1, symbol = "X")
+%position + struct(id = 1, qty = 9, symbol = "X")
+%reports = [(2, "b", 7), (1, "a", 8), (9, "c", 1)]
+%report + struct(exec_id = "d", id = 10, qty = 1, symbol = "X")
+%position + struct(id = 1, qty = 10, symbol = "X")
+%reports = [(2, "b", 7), (1, "a", 8), (9, "c", 1), (10, "d", 1)]
+%quote + struct(id = 1, px = 1, symbol = "X")
+%quotes = [(1, "X", 1)]
+%price + struct(id = 1, px = 1, symbol = "X")
+%quote + struct(id = 2, px = 2, symbol = "Y")
+%time = 3600
+%quotes = [(1, "X", 1), (2, "Y", 2)]
+%price + struct(id = 2, px = 2, symbol = "Y")
+%quote + struct(id = 1, px = 3, symbol = "X")
+%quotes = [(2, "Y", 2), (1, "X", 3)]
+%price + struct(id = 1, px = 3, symbol = "X")
+%quote + struct(id = 2, px = 4, symbol = "Y")
+%time = 9000
+%quotes = [(1, "X", 3), (2, "Y", 4)]
+%price + struct(id = 2, px = 4, symbol = "Y")
+%trade + struct(id = 1, nr = 1, size = 5)
+%tape + struct(id = 1, nr = 1, size = 5)
+%trade ~ 1
+%trade_error + struct(field = "nr", id = 1, trade_id = None, trigger = "trade", value = None)
+%trade + struct(id = 2, nr = 2, size = 6)
+%tape + struct(id = 2, nr = 2, size = 6)
+%quote + struct(id = 3, px = 5, symbol = "X")
+%time = 20000
+%quotes = [(3, "X", 5)]
+%price + struct(id = 1, px = 5, symbol = "X")
+%quote - 1
+%quote - 2

@@ -346,7 +346,7 @@ def start(config):
         # grpc.ray answers from: name -> {repr(id): [text]}
         "why": {},
         # the inputs whose events the program forgets once used: they have
-        # their newest member only (`keep fill`: EXTENSIONS.md, "Which
+        # their newest member only (`keep fill.id`: EXTENSIONS.md, "Which
         # events are kept")
         "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
     }
@@ -368,7 +368,7 @@ def lead(server):
 
 def _forgotten(src, path, reactives, extra):
     """{input: True} for the program's implicit relations, but those that it
-    keeps (`keep fill`)."""
+    keeps (`keep fill.id`)."""
     prog = program(src, path)
     defined = {v.name: True for v in prog.vars}
     names = [n for n, r in reactives.items() if r.implicit] + [n for n in extra if type(n) == "string"]
@@ -381,10 +381,10 @@ def _check_edits(server, forms):
     for name, t in forms.items():
         if name in server["forgotten"] and t["edits"] and server["once"].get(name, "") != "id":
             file, pos = t["edits"][0]
-            fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `keep %s` in %s" % (
+            fail("%s/%s:%d:%d: the form changes the %s that its `id` names, but %s's events are gone once used: write `keep %s.id` in %s" % (
                 server["templates"], file, pos[0], pos[1], name, name, name, server["program"]))
         if name in server["forgotten"] and _templates_read(server["templates"], '$for="' + name + '"'):
-            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`keep %s` keeps them)" % (name, name))
+            print("raisinserve: warning: a page lists %s, which has its newest member only: its events are gone once used (`keep %s.id` keeps them)" % (name, name))
 
 def _read_history(path):
     """The entries of the admin's history file (a JSON object a line)."""
@@ -1724,7 +1724,7 @@ def _changelist(server, me, name, members, query, now, messages, error):
     body.append('      <li><a href="%s">JSON</a></li>' % esc(url_with("format", "json")))
     body += ["    </ul>", "  </div>"] + _doc(server, name) + _deps(server, name)
     if name in server["forgotten"]:
-        body.append('  <p class="small quiet">Only the newest is here: the program forgets each once it is used (<code>keep %s</code> would keep them).</p>' % esc(name))
+        body.append('  <p class="small quiet">Only the newest is here: the program forgets each once it is used (<code>keep %s.id</code> would keep them).</p>' % esc(name))
     body.append('  <div class="changelist%s">' % (" filtered" if filters else ""))
     body.append('  <div class="changelist-main">')
     body.append('  <form class="toolbar" method="get" action="%s" role="search">' % base)

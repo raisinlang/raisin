@@ -1,5 +1,5 @@
 # error: keep ... for a time goes by the program's `time`, and it has none (define one: `time : 0`)
-keep fill for 5
+keep fill.id for 5
 an s:
     id fill_id: fill.id
     q: fill.qty

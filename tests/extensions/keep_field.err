@@ -1,0 +1,4 @@
+<stdin>:6:10: report should have a field exec_id, which the program reads
+<stdin>:8: update not applied: report with exec_id "a" has come before, with id 1, not 9
+<stdin>:9: update not applied: report 1 has come before, with a different exec_id
+<stdin>:18: update not applied: trade with nr 1 has come before, with different size

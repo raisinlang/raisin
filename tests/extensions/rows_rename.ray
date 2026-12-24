@@ -1,9 +1,9 @@
 # An order that a replace gives another id: a report from before it is
 # matched by the id that the order had then, also when it is corrected.
 # option:changes
-keep single
-keep replace
-keep report
+keep single.id
+keep replace.id
+keep report.id
 a order on new(single) or ((replace.orig == order.clordid) ?? False) or matching(report):
     id clordid: replace.clordid ?? single.clordid ?? order.clordid
     qty: replace.qty ?? single.qty ?? order.qty

@@ -1,6 +1,6 @@
 # error: keep is said twice of fill
-keep fill
-keep fill
+keep fill.id
+keep fill.id
 an s:
     id fill_id: fill.id
     q: fill.qty

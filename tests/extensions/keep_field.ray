@@ -1,0 +1,28 @@
+# option:changes
+# `keep report.exec_id` (EXTENSIONS.md, "Which events are kept"): a report
+# with the exec_id of one that has come is that one, corrected, though it
+# brings no id. One without an exec_id, or with another id than that report
+# has, fails.
+HOUR = 3600
+time : 0
+keep report.exec_id
+keep quote.symbol for 2 * HOUR
+once trade.nr
+keep trade.nr
+
+a position from(report):
+    id symbol: report.symbol
+    qty: position.qty + report.qty
+
+reports : [(r.id, r.exec_id, r.qty) for r in report]
+
+# (a quote that is too old is forgotten: the next of its symbol is another)
+quotes : [(q.id, q.symbol, q.px) for q in quote]
+a price:
+    id symbol: quote.symbol
+    px: quote.px
+
+# (`once` refuses the correction)
+a tape:
+    id nr: trade.nr
+    size: trade.size

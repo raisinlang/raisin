@@ -2,8 +2,8 @@
 # listed; the rest has its newest event.
 DAY = 86400
 time : 0
-keep fill
-keep quote for 30 * DAY
+keep fill.id
+keep quote.id for 30 * DAY
 once trade.id for 0.5 * DAY
 
 an order on new(order, request) or matching(order, fill):

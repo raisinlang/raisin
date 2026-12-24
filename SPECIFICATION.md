@@ -831,13 +831,19 @@ and recomputes nothing. In the block of a relation it shares an id field
 with, it reads as None unless one has just come. Iterating over it in a
 definition is an error, and so is looking up a member by key.
 
-    keep request
-    keep quote for 30 * 86400
+    keep request.id
+    keep quote.id for 30 * 86400
 
-`keep x`, at top level, keeps every member of the implicit relation `x`.
-`keep x for s` keeps those that came at most `s` seconds ago by the
+`keep x.id`, at top level, keeps every member of the implicit relation `x`.
+`keep x.id for s` keeps those that came at most `s` seconds ago by the
 program's variable `time`, and the newest. A key given to an event is
 greater than any int key that `x` has had, forgotten ones too.
+
+The field named is what tells the events of `x` apart; one must be named.
+With another than the key, `keep x.f`, an event whose `f` equals that of a
+kept member is given that member's `id`, and so replaces it. An event
+without `f` fails, and so does one that brings an `id` that is another
+member's, or that isn't that of the member with its `f`.
 
 #### Repeated events
 

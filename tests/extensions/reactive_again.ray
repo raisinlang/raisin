@@ -26,7 +26,7 @@ sum:
         due: fee * sum.cost
 
 # and for stored rows, when they come and when one is corrected
-keep bill
+keep bill.id
 a customer from(bill):
     id cust: bill.cust
     cost: bill.qty * 10
