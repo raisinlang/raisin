@@ -1,0 +1,17 @@
+# Types inferred from fn_int_float.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in fn_int_float.ray_t instead.
+
+def app[T: Iterable[U], U, V](t: T, f: (U) -> V) -> list[V]
+def by[T, U, V](key: (T) -> U, le: (U, U) -> V) -> (a: T, b: T) -> V
+def least[T: Iterable[U], U, V: Iterable[(U, U) -> W], W](t: T, les: V) -> list[U]
+def avg[X: Sized & Iterable[float]](xs: X) -> float
+t: list[struct[m: int, n: int]]
+halves: list[float]
+low: list[struct[m: int, n: int]]
+m: int
+steps: list[range]
+def each[**R, T](t: list[struct[**R]], f: (struct[**R]) -> T) -> list[T]
+def scaled(r: struct[m: float]) -> float
+known: list[struct[m: int]]
+a: list[float]
+b: list[float]

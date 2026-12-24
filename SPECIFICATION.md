@@ -612,10 +612,16 @@ being computed among them, have their values from before. Fields that
 read each other (`a: b + 1`, `b: a + 1`) are an error.
 
 **Partial updates.** When an update recomputes a struct block, a field
-that reads other reactive variables is recomputed only if one of them
-changed, or if a field of the block that it reads changed. Otherwise it
-keeps its previous value. A field that reads no other reactive variable
-is recomputed every time. Startup, a redefinition and an assignment from
+is recomputed only if a reactive variable that it reads changed, or if
+another field of the block that it reads was itself recomputed, whether
+or not that field's value came out different. Otherwise it keeps its
+previous value. A field that reads neither, or that reads the whole
+variable, is recomputed every time. A constant field, which reads no
+reactive variable (itself included) or only other constants, doesn't
+cause the fields that read it to be recomputed. A field that passes the
+variable to a top-level function reads the fields that the function reads
+of it, or the whole variable if the function does anything else with it
+than read its fields or pass it on in the same way. Startup, a redefinition and an assignment from
 standard input compute every field.
 
 **Field templates.** The line `*f: value` stands for one field per name,
@@ -828,13 +834,19 @@ and recomputes nothing. In the block of a relation it shares an id field
 with, it reads as None unless one has just come. Iterating over it in a
 definition is an error, and so is looking up a member by key.
 
-    keep request
-    keep quote for 30 * 86400
+    keep request.id
+    keep quote.id for 30 * 86400
 
-`keep x`, at top level, keeps every member of the implicit relation `x`.
-`keep x for s` keeps those that came at most `s` seconds ago by the
+`keep x.id`, at top level, keeps every member of the implicit relation `x`.
+`keep x.id for s` keeps those that came at most `s` seconds ago by the
 program's variable `time`, and the newest. A key given to an event is
 greater than any int key that `x` has had, forgotten ones too.
+
+The field named is what tells the events of `x` apart; one must be named.
+With another than the key, `keep x.f`, an event whose `f` equals that of a
+kept member is given that member's `id`, and so replaces it. An event
+without `f` fails, and so does one that brings an `id` that is another
+member's, or that isn't that of the member with its `f`.
 
 #### Repeated events
 
@@ -1219,7 +1231,8 @@ Record Types for Tabular Data". Types are structural. The types are:
 
 - A variable has one type in its scope, and a list has one element type:
   `[1, "a"]`, or `x = 1` followed by `x = "s"`, is an error. The one
-  exception: an `int` is accepted where a `float` is wanted.
+  exception: an `int` is accepted where a `float` is wanted, and so a
+  function that takes a `float` where one that takes an `int` is.
 - `a + b` of two structs has the fields of both, with `b`'s first. Where
   two fields share a name, the first wins and the other is dropped.
 - A dict with string keys written out (`{"kind": "name", "pos": p}`,

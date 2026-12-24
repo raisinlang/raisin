@@ -1,0 +1,31 @@
+%fill = []
+%fill_error = []
+%newordersingle = []
+%newordersingle_error = []
+%cancel = []
+%cancel_error = []
+%qty_error = []
+%qty = None
+%order = []
+%order_error = []
+%fee_error = []
+%fee = 1
+%sum_error = []
+%sum = struct(id = 1, live = True, total = 0)
+%newordersingle + struct(clordid = "A", id = 1, live = True, lot = 3)
+%order + struct(all = 0, canceled = False, clordid = "A", double = 0, double_f = 0, fees = struct(due = 0), id = 1, live = True, lot = 3, lots = 0, lots_f = 0, net = 0, total = 0, total_f = 0, total_outer = 0)
+%fill + struct(clordid = "A", id = 1, qty = 5)
+%qty = 5
+%order + struct(all = 5, canceled = False, clordid = "A", double = 100, double_f = 100, fees = struct(due = 5), id = 1, live = True, lot = 3, lots = 15, lots_f = 15, net = 50, total = 5, total_f = 5, total_outer = 5)
+%sum = struct(id = 2, live = True, total = 5)
+%fill + struct(clordid = "A", id = 2, qty = 5)
+%order + struct(all = 10, canceled = False, clordid = "A", double = 200, double_f = 200, fees = struct(due = 10), id = 1, live = True, lot = 3, lots = 30, lots_f = 30, net = 100, total = 10, total_f = 10, total_outer = 10)
+%sum = struct(id = 3, live = True, total = 10)
+%cancel + struct(clordid = "A", id = 1)
+%order + struct(all = 15, canceled = True, clordid = "A", double = 200, double_f = 200, fees = struct(due = 10), id = 1, live = True, lot = 3, lots = 30, lots_f = 30, net = 100, total = 10, total_f = 10, total_outer = 10)
+%fill + struct(clordid = "A", id = 3, qty = 2)
+%qty = 2
+%order + struct(all = 17, canceled = True, clordid = "A", double = 240, double_f = 240, fees = struct(due = 12), id = 1, live = True, lot = 3, lots = 36, lots_f = 36, net = 120, total = 12, total_f = 12, total_outer = 12)
+%sum = struct(id = 4, live = True, total = 12)
+%fee = 0
+%sum = struct(id = 5, live = False, total = 12)

@@ -272,9 +272,9 @@ an order:
 fill : struct(id = 1, qty = 5)
 fill : struct(id = 2, qty = 7)
 fill
-keep fill
+keep fill.id
 fill
-keep fil
+keep fil.id
 .reset
 a customer:
 	id id: ""
@@ -291,7 +291,7 @@ a line on from(order):
 	id order_id: order.id
 	name: customer[order.cust].name
 
-keep order
+keep order.id
 order
 order : struct(id = 1, cust = "a")
 order : struct(id = 2, cust = "b")

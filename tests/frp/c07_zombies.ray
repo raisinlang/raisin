@@ -90,12 +90,15 @@ portal from(tick): struct(char_id = 4 + tick.n // 6, kind = "human", body = stru
 arrival : start ?? portal
 
 # (new(char, arrival): a character being made takes the arrival's kind and
-# body; one that exists steps on a tick. char is the character as it was,
-# its kind as computed in this update once that is.)
+# body; one that exists steps on a tick. previous(char) is the character as
+# it was: the bite is decided first, on where they all stood, and then the
+# body moves by the new kind, char.kind. kind names tick, since a field is
+# computed again when something that it reads comes, and what was before
+# doesn't.)
 a char on new(char, arrival) or (char is not None and tick.n > char.at):
     id id: arrival.char_id
     at: tick.n
-    kind: arrival.kind if new(char, arrival) else turn(char, [c for c in char])
+    kind: arrival.kind if new(char, arrival) else turn(previous(char), [c for c in char]) if tick is not None else char.kind
     body: arrival.body if new(char, arrival) else chase(char.body, tick.n, [c for c in char]) if char.kind == "zombie" else walk(char.body, tick.n)
     del: char.kind == "zombie" and (char.body.x, char.body.y) in HOLES   # (7.5: destroyed)
 

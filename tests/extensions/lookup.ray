@@ -1,7 +1,7 @@
 # `x[key]`: the member of relation x with that id, or None (EXTENSIONS.md,
 # "Lookup by key").
 # option:changes
-keep customer
+keep customer.id
 
 def greet(c):
     return "hi " + c.name
@@ -18,7 +18,7 @@ a line on from(order):
     found: [greet(customer[k]) for k in [99, order.cust] if customer[k] is not None]
 
 # in `on`: orders of customers that aren't there are left out
-keep wish
+keep wish.id
 a granted on from(wish) and customer[wish.cust] is not None:
     id wish_id: wish.id
     what: wish.what
@@ -28,7 +28,7 @@ first: customer[1]
 first_name: customer[1].name ?? "nobody"
 
 # in the relation itself: its members as they were before the update
-keep edit
+keep edit.id
 a task on from(edit):
     id id: edit.id
     id edit_id: edit.id

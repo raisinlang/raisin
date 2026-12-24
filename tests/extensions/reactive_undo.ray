@@ -3,7 +3,7 @@
 # after edits (which put a member last), deletions and additions: what
 # lists them, now (all) or before the update (earlier), finds them by a field
 # (tot) or takes the last one (latest) reads the same as if they never came.
-keep req
+keep req.id
 def chk(n):
     if n == 13:
         fail("unlucky")

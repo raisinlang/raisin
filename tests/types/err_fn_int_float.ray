@@ -1,0 +1,20 @@
+# The other way round: a function that takes ints isn't given floats, nor
+# is its float result taken for an int.
+def app(t, f):
+    return [f(r) for r in t]
+
+def each(t, f):
+    return [f(r) for r in t]
+
+def count(n):
+    return range(n)
+
+def half(n):
+    return n * 0.5
+
+def total(t, f):
+    return sum([f(r) for r in t])
+
+x = app([2.5], count)
+y = each([2.5], count)
+z = range(total([1], half))

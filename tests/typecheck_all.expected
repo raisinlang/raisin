@@ -879,9 +879,10 @@ tests/extensions/dir_scope.ray: ok
 tests/extensions/index.ray: ok
 tests/extensions/index_on.ray: ok
 tests/extensions/keep.ray: ok
+tests/extensions/keep_err_bare.ray: tests/extensions/keep_err_bare.ray:2:6: keep also names the field that says which events are the same one, corrected: `keep fill.id`
 tests/extensions/keep_err_defined.ray: 1 type error
 tests/extensions/keep_err_list.ray: 1 type error
-tests/extensions/keep_err_name.ray: tests/extensions/keep_err_name.ray:2:6: keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)
+tests/extensions/keep_err_name.ray: tests/extensions/keep_err_name.ray:2:6: keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)
 tests/extensions/keep_err_nested.ray: 1 type error
 tests/extensions/keep_err_once_for.ray: 1 type error
 tests/extensions/keep_err_plain.ray: 1 type error
@@ -890,6 +891,7 @@ tests/extensions/keep_err_reactive.ray: 1 type error
 tests/extensions/keep_err_time.ray: 1 type error
 tests/extensions/keep_err_twice.ray: 1 type error
 tests/extensions/keep_err_unknown.ray: 1 type error
+tests/extensions/keep_field.ray: ok
 tests/extensions/keep_once.ray: ok
 tests/extensions/lookup.ray: ok
 tests/extensions/lookup_err_keep.ray: 1 type error
@@ -924,6 +926,7 @@ tests/extensions/modules/method_mod.ray: ok
 tests/extensions/modules/none_mod.ray: ok
 tests/extensions/modules/reactive_bad_mod.ray: ok
 tests/extensions/modules/reactive_mod.ray: ok
+tests/extensions/modules/reads_mod.ray: ok
 tests/extensions/noeffect_err.ray: ok
 tests/extensions/noeffect_err_top.ray: ok
 tests/extensions/noeffect_ok.ray: ok
@@ -992,6 +995,7 @@ tests/extensions/previous_err_plain.ray: 1 type error
 tests/extensions/previous_err_toplevel.ray: 1 type error
 tests/extensions/previous_own.ray: ok
 tests/extensions/previous_relation.ray: ok
+tests/extensions/reactive_again.ray: ok
 tests/extensions/reactive_basic.ray: ok
 tests/extensions/reactive_component.ray: ok
 tests/extensions/reactive_component_err_call.ray: 2 type errors
@@ -1036,6 +1040,7 @@ tests/extensions/reactive_from_err_field.ray: ok
 tests/extensions/reactive_from_err_new.ray: tests/extensions/reactive_from_err_new.ray:2:4: got identifier, want newline
 tests/extensions/reactive_from_err_on.ray: tests/extensions/reactive_from_err_on.ray:3:8: got from, want newline
 tests/extensions/reactive_frozen.ray: 5 type errors
+tests/extensions/reactive_function_fields.ray: ok
 tests/extensions/reactive_guard.ray: ok
 tests/extensions/reactive_guard_err_comma.ray: tests/extensions/reactive_guard_err_comma.ray:3:14: `on` is one expression: `big from(t1) or from(t2):`
 tests/extensions/reactive_guard_err_field.ray: tests/extensions/reactive_guard_err_field.ray:4:12: conditional expression without else clause (in a struct block's field too: `else None` is no event, in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x on cond:`)
@@ -1273,6 +1278,7 @@ tests/types/err_family_maybe.ray: 1 type error
 tests/types/err_family_none_entry.ray: 1 type error
 tests/types/err_family_or.ray: 2 type errors
 tests/types/err_family_params.ray: 1 type error
+tests/types/err_fn_int_float.ray: 3 type errors
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
 tests/types/err_grpc.ray: 9 type errors
@@ -1311,6 +1317,7 @@ tests/types/err_two_families.ray: 2 type errors
 tests/types/err_type_hints.ray: 3 type errors
 tests/types/err_unfired_read.ray: 4 type errors
 tests/types/fallible.ray: ok
+tests/types/fn_int_float.ray: ok
 tests/types/forms.ray: ok
 tests/types/forms_template.ray: ok
 tests/types/generic.ray: ok

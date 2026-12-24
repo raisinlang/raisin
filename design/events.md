@@ -35,8 +35,8 @@ an order on new(order, request) or matching(order, fill):
 Here `request` and `fill` are inputs the program never defines. Each event would go once its update is done, because the order already holds what it needs.
 
 ```
-keep request                # forever
-keep quote for 30 * DAY     # for 30 days, by the program's `time`
+keep request.id                # forever
+keep quote.id for 30 * DAY     # for 30 days, by the program's `time`
 ```
 
 ### Rules
@@ -45,7 +45,7 @@ keep quote for 30 * DAY     # for 30 days, by the program's `time`
 - **What was made from an event stays.** Forgetting a request doesn’t delete its order.
 - **The newest event can still be read.** `last_price : fill.price` works as before.
 - **In a relation’s block, a forgotten input reads as None unless it just arrived.** This is the rule `on` already has. For kept inputs, the block still finds the stored event that matches.
-- **Listing a forgotten input is a compile error.** `[f for f in fill]` would say to add `keep fill`.
+- **Listing a forgotten input is a compile error.** `[f for f in fill]` would say to add `keep fill.id`.
 - **Forms that edit a stored request need `keep`.** `raisinserve` wouldn’t start without it, and would say which line to add.
 - **Automatic keys are never reused.** Raisin remembers the highest key it has given.
 - **Age comes from the `time` input, never the clock,** so a replay forgets the same events at the same points.
@@ -57,8 +57,8 @@ I tried the block rule in a throwaway patch. All 61 book scenarios, the extensio
 | Example | Change needed |
 | --- | --- |
 | payment, grpc, spa | none |
-| order | `keep order_request`, for its edit form |
-| tasks | `keep task_request`, for its edit form |
+| order | `keep order_request.id`, for its edit form |
+| tasks | `keep task_request.id`, for its edit form |
 
 The admin pages and the API would show only the newest event of a forgotten input.
 
@@ -70,7 +70,7 @@ A field that combines two inputs can change without an error:
 left: (request.qty ?? 0) - (fill.qty ?? 0)
 ```
 
-After a request for 100 and a fill of 30, this gives 70 today, because the block looks up the old request. With the new default it gives -30. The fix is `keep request`, or storing the quantity in the order. Nothing in the repo does this, and the checker can’t reliably tell it from fields that rightly read two inputs.
+After a request for 100 and a fill of 30, this gives 70 today, because the block looks up the old request. With the new default it gives -30. The fix is `keep request.id`, or storing the quantity in the order. Nothing in the repo does this, and the checker can’t reliably tell it from fields that rightly read two inputs.
 
 ### A surprise it removes
 
@@ -104,8 +104,8 @@ Forgetting removes events from the running program. The journal is separate, and
 
 1. **Make the change feed and snapshot loading fast.** Done in PR 121.
 2. **Saved state in `raisinserve`.** Done in PR 121, except with `--shards`.
-3. **Forgetting by default, with `keep x`.** Done in PR 123, with the checker rules, the remembered highest key, `--shards`, and ids that outlive their events for `once`.
-4. **`keep x for ...` and `once x.id for ...`.** Done in PR 123. An input with `keep ... for` isn’t partitioned by `--shards`.
+3. **Forgetting by default, with `keep x.id`.** Done in PR 123, with the checker rules, the remembered highest key, `--shards`, and ids that outlive their events for `once`.
+4. **`keep x.id for ...` and `once x.id for ...`.** Done in PR 123. An input with `keep ... for` isn’t partitioned by `--shards`.
 5. **gRPC calls and responses.** The program defines these, so they stay, and each request leaves some behind.
 
 ## Limits

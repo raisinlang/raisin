@@ -1,0 +1,6 @@
+newordersingle : struct(clordid="A", live=True, lot=3)
+fill : struct(clordid="A", qty=5)
+fill : struct(clordid="A", qty=5)
+cancel : struct(clordid="A")
+fill : struct(clordid="A", qty=2)
+fee : 0

@@ -62,7 +62,7 @@ a hop:
     id hop_request_id: hop_request.id
     size: hop_request.size
     past: hop_request[hop_request.parent].size ?? 0
-keep hop_request
+keep hop_request.id
 # All of them, too.
 a rank:
     id id: rank_request.id

@@ -1,6 +1,6 @@
 # error: fill keeps its events, and so their ids: once fill.id can't be for a time
 time : 0
-keep fill
+keep fill.id
 once fill.id for 5
 an s:
     id fill_id: fill.id

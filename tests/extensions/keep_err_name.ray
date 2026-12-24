@@ -1,5 +1,5 @@
-# error: keep names an input whose events stay: `keep fill`, or `keep fill for 30 * 86400` (seconds)
-keep fill.id
+# error: keep names an input whose events stay, and the field that tells them apart: `keep fill.id`, or `keep fill.id for 30 * 86400` (seconds)
+keep fill.id.x
 an s:
     id fill_id: fill.id
     q: fill.qty

@@ -1,0 +1,6 @@
+# (for reactive_function_fields.ray)
+def lots(order, qty):
+    return qty * _size(order)
+
+def _size(o):
+    return o.lot

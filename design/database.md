@@ -79,7 +79,8 @@ guide is [ON.md](../ON.md).
 **Rows**
 
 1. A row is *stored* if its relation is defined by the program or is an input
-   with `keep`. Other inputs, and lone variables, give *events*.
+   with `keep`, which names its key (`keep order.id`, `keep report.exec_id`).
+   Other inputs, and lone variables, give *events*.
 2. A stored row that comes again with the same key is a correction, and keeps
    its place among its member’s rows. If its content is the same, nothing
    happens. An event is never a correction.

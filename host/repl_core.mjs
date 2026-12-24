@@ -182,7 +182,7 @@ function printedCode(src) {
 function looksLikeStatement(src) {
   const word = /^\s*([A-Za-z_]\w*)/.exec(src);
   if (word && STATEMENT_KEYWORDS.has(word[1])) return true;
-  if (/^\s*(once|keep)[ \t]+(?!in\b|not\b|is\b|and\b|or\b|if\b)[A-Za-z_]/.test(src)) return true; // `once fill.id`, `keep fill`
+  if (/^\s*(once|keep)[ \t]+(?!in\b|not\b|is\b|and\b|or\b|if\b)[A-Za-z_]/.test(src)) return true; // `once fill.id`, `keep fill.id`
   if (opensBlock(src)) return true; // a block
   return scan(src).assign;
 }

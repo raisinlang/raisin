@@ -1,11 +1,11 @@
-# ext/keep.ray — `keep fill`, `keep quote for 30 * DAY`: inputs whose events
+# ext/keep.ray — `keep fill.id`, `keep quote.id for 30 * DAY`: inputs whose events
 # stay (EXTENSIONS.md, "Which events are kept").
 #
 # What the compiler (ext/reactive.ray), the type checker, the partitioner and
 # reflect.ray share: which inputs keep their events, and what is wrong with
 # the `keep` statements and with what reads an input that doesn't. The
 # statement (compiler/parser.ray) is {"kind": "keep", "name": "fill",
-# "secs": the expression after `for`, or None, ...}. An implicit relation that
+# "field": "id", "secs": the expression after `for`, or None, ...}. An implicit relation that
 # none names is forgotten: once an update is done with its events, only the
 # newest is left (reactive.ray, `_r_upsert`, `_r_forget`).
 
@@ -31,6 +31,16 @@ def keeps(stmts):
                 out[n] = type(s["secs"]) == "NoneType"
     return out
 
+def keep_fields(stmts):
+    """{input: the field that tells its events apart}, for the `keep`
+    statements among stmts that name another than the key, id: an event with
+    the same is that one, corrected (reactive.ray, `_r_named`)."""
+    out = {}
+    for s in reversed(stmts):
+        if s["kind"] == "keep":
+            out[_text(s["name"])] = _text(s["field"])
+    return {n: f for n, f in out.items() if f != "id"}
+
 def forgotten(stmts, implicit):
     """{input: True} for those of the implicit relations implicit (names)
     of the program stmts whose events are gone once used."""
@@ -45,7 +55,7 @@ def keep_errors(stmts, implicit, repl = False):
     """What is wrong with the `keep` statements of the program stmts, and
     with the times that its `once` statements give, whose implicit relations
     are implicit (names): [(position, message)]. repl: in a session, where
-    `fill : value` after `keep fill` gives it an event (host/repl_core.mjs)."""
+    `fill : value` after `keep fill.id` gives it an event (host/repl_core.mjs)."""
     errors = [(s["pos"], NESTED_KEEP) for s in nested_once(stmts, "keep")]
     reactive = {_text(s["name"]): True for s in stmts if s["kind"] == "reactive"}
     begun = {_text(s["name"]): s["pos"] for s in reversed(stmts) if s["kind"] == "reactive"}
@@ -95,8 +105,8 @@ def keep_reads(gone, s, shared):
         if n not in gone:
             continue
         if u.get("iter", False):
-            errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `keep " + n + "`)"))
+            errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `keep " + n + ".id`)"))
         elif previous_of(_text(u["id"])) != "" and n in shared:
             errors.append((u["pos"], "previous(" + n + ") is never there in " + _text(s["name"]) + "'s block: " + n +
-                                     "'s events are gone once used (to keep them, write `keep " + n + "`)"))
+                                     "'s events are gone once used (to keep them, write `keep " + n + ".id`)"))
     return errors

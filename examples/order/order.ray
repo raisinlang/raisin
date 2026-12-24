@@ -25,7 +25,7 @@
 # edit.html's forms change the request that their `id` names, so the
 # requests have to stay (without this, each would be gone once used:
 # EXTENSIONS.md, "Which events are kept").
-keep order_request
+keep order_request.id
 
 def checked(qty, price):
     if qty * price > 1000000:

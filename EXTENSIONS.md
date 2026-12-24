@@ -353,19 +353,55 @@ diagnostics.
   with that `id` (see "Keys" below). Nested blocks get no key, nor does
   a plain `a : struct(...)`.
   Partial updates: when an update recomputes a struct block (lone or a
-  relation's), a field that reads other reactive variables is recomputed
-  only if one of them changed in this update (directly or through others),
-  or a field of the block that it reads (`x.f`, or f by name) changed; else it keeps its value from the previous one (for a relation,
+  relation's), a field is recomputed if a reactive variable that it reads
+  changed in this update (directly or through others), or if another field
+  of the block that it reads (`x.f`, or f by name) was itself recomputed;
+  else it keeps its value from the previous one (for a relation,
   the member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
   adds a fill once, when the fill arrives, and not again when the order's
-  request changes. A field that reads no other reactive variable (a
+  request changes. It doesn't matter whether the field that it reads came
+  out different: with
+
+      cost: (fill.qty ?? 0) * 10
+      paid: order.paid + cost
+
+  two fills of 5 add 50 twice. And with an id written
+  `id clordid: (new ?? cancel).clordid`, a cancel recomputes the id,
+  though it stays the same, and every field that reads it. So a field that
+  adds up is best written to read the event itself, which is None when
+  another one comes, and not a variable that keeps its value.
+  A field that reads neither a reactive variable nor another field (a
   constant, or a counter like `updates: order.updates + 1` reading only
-  the variable itself) is recomputed on every update, as is every field of
-  a new member or one missing from the previous value. The fields of a
-  nested block follow the same rule each on its own. (Startup, a
+  itself) is recomputed on every update, as is one that reads the whole
+  variable (`str(order)`), and every field of
+  a new member or one missing from the previous value. A constant (a field
+  that reads no reactive variable, itself included, or only constants) makes
+  no other field be recomputed: `n: n + one` with `one: 1` is `n: n + 1`.
+  Nor does the implicit id. The fields of a
+  nested block follow the same rule each on its own; one that reads another
+  field of its own nested block reads it as it was, which recomputes nothing.
+  A field that gives the variable to a function reads the fields that the
+  function reads, itself or through the functions it gives it on to, as if
+  its body were written there: with
+
+      def part(order, qty):
+          return qty if order.live else 0
+
+  `order.total + part(order, qty)` is `order.total + (qty if order.live
+  else 0)`, and a new `order.status` doesn't recompute it. (So too in the
+  order of a block's fields, below.) That is known for a def at top level,
+  loaded ones included, that is bound once, given the variable by position
+  or by name and doing nothing with it but read its fields (`order.live`)
+  or give it to such a def. So `n: start.n if new(count, start) else
+  next(count)`, with `next` reading only `count.n`, isn't recomputed when a
+  tick updates the count: like `else n + 1`, it must name the tick. One that compares it, returns it, assigns its
+  name, or gives it to a builtin (`hasattr(order, "x")`) reads the whole.
+  (Startup, a
   redefinition and an assignment on standard input compute every field.)
-  Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_fresh`,
-  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.ray.
+  Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_again`,
+  `_r_fresh`, `_r_sub`), ext/reads.ray (what functions read); tests:
+  tests/extensions/reactive_partial.ray, reactive_again.ray,
+  reactive_function_fields.ray.
   The block so far: a block's fields are computed in dependency order:
   each after the fields of the block it reads (`x.f`, or f by name),
   wherever they are written, and otherwise in source order. In it the
@@ -532,11 +568,11 @@ diagnostics.
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
     update, the others as they were (for a new member, the identity). A
-    field that
-    reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
-    whenever its member is; another, when something it reads changed (a
-    field of the member that it reads included); a new member's,
-    always. (A nested block's fields each so.) So a field that adds up
+    field
+    is recomputed as in a lone block ("Partial updates", above): when a
+    variable that it reads changed, or a field of the member that it reads
+    was recomputed; whenever its member is, if it reads nothing else (a
+    constant, its own previous value); a new member's, always. So a field that adds up
     what events bring adds each once, wherever it reads no more than that
     event: `filled: order.filled + (fill.qty ?? 0)`. (When a stored row is
     corrected, a member is worked out again from its rows: "Rows and
@@ -632,7 +668,7 @@ diagnostics.
       lone variable that reads it is computed again, as with any read.
     - In x's own block, it is the member as it was before the update, as
       those iterated over are.
-    - An input needs `keep`, as to iterate over it. `keep x` and `x[key]`
+    - An input needs `keep`, as to iterate over it. `keep x.id` and `x[key]`
       make x an input, also where no field of it is read.
     - Where a member is worked out again after a correction, it reads
       what it did when the row came ("Rows and events"): the step holds
@@ -758,7 +794,7 @@ diagnostics.
     executionreport if executionreport.qty > 0 else None`, for `an order`
     that reads `fill`); one that only other lone definitions read is
     still "undefined". It has its newest member only, once an update is
-    over, unless the program says `keep request` ("Which events are kept").
+    over, unless the program says `keep request.id` ("Which events are kept").
     Else it is a relation like any other: it has its relation of errors (`request_error`), and the type checker
     gives it the fields that are read (`request: list[struct[name: Any,
     qty: int, **Any]]`). With contagious None, a member must be a struct
@@ -1012,7 +1048,7 @@ diagnostics.
   `keep`, or an *event*: any other input, or a lone variable. A row can
   be corrected, moved and deleted later; what an event did is final.
 
-      keep order
+      keep order.id
 
       a customer from(order) and order.qty > 0:
           id cust: order.cust
@@ -1143,13 +1179,26 @@ diagnostics.
   an update is over, such an input has its newest member only. `keep`
   says otherwise:
 
-      keep request                # all of them
-      keep quote for 30 * DAY     # those of the last 30 days
+      keep request.id                # all of them
+      keep quote.id for 30 * DAY     # those of the last 30 days
 
       an order on new(order, request) or matching(order, fill):
           id order_id: (request ?? order).order_id
           filled: (order.filled ?? 0) + (fill.qty ?? 0)
 
+  - `keep` names the field that tells the events apart, as `once` does. An
+    event that has the same value there as one that is kept is that one,
+    corrected ("Rows and events"). `keep request` without a field is an
+    error.
+  - The key: with `keep request.id`, an event without an `id` is given a
+    new one, and so is another event.
+  - Another field: with `keep report.exec_id`, a report with the
+    `exec_id` of one that is kept gets that one's `id`, and replaces it.
+    So what adds up reports counts it once, and `[r for r in report]` has
+    it once. An event without the field is an error. So is one that brings
+    an `id` of its own, if that isn't the one that the report with that
+    `exec_id` has, or is that of a report with another. `report[key]` is
+    still by `id`.
   - What was made from an event stays: forgetting `request` 1 deletes no
     order (it isn't a deletion, which `on` sees), and recomputes nothing.
     A relation that the program defines (`an order:`, `a user:`) keeps
@@ -1159,7 +1208,7 @@ diagnostics.
   - In a relation's block, one that shares an id field with it is None
     unless it has just come (as in `on`). An input that is kept is its
     stored member that matches ("Matching events to members"). So this,
-    which looks a request up when a fill comes, needs `keep request`:
+    which looks a request up when a fill comes, needs `keep request.id`:
 
         left: (request.qty ?? 0) - (fill.qty ?? 0)
 
@@ -1194,7 +1243,7 @@ diagnostics.
   - bin/raisinserve doesn't start if a form changes an event that is gone
     (one with an input `id`): the member's other fields, and who posted
     it, would be too. So examples/order and examples/tasks say
-    `keep order_request` and `keep task_request`. In a program with users,
+    `keep order_request.id` and `keep task_request.id`. In a program with users,
     a POST that names such an event by `id` is a 404 but for the admins.
     A page that lists one (`$for="fill"`) gets a warning. The admin has
     no delete button where `del` is asked by such an input.
@@ -1208,12 +1257,14 @@ diagnostics.
     snapshot don't come back.
   - With `--shards`, each shard has its newest one (the change feed is
     one program's, but after a restart from a snapshot it starts with
-    each shard's). An input with a `for` isn't partitioned.
+    each shard's). An input with a `for` isn't partitioned, nor one that
+    `keep` tells apart by another field than `id`.
   - The change feed (`--changes`) says nothing when an event goes because
     the next has come: a host knows that a `+` of such an input replaces
     what it had. One that `for` lets go is a `-`.
-  - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_reads`),
-    parser.ray (`_parse_keep`), reactive.ray (at run time `_r_forgets`,
+  - Code: compiler/ext/keep.ray (`forgotten`, `keep_errors`, `keep_fields`,
+    `keep_reads`), parser.ray (`_parse_keep`), reactive.ray (at run time
+    `_r_named`, `_r_forgets`,
     `_r_forget`, `_r_upsert`, `_r_matching`), typecheck/infer.ray
     (`_infer_on_relation`), serve/serve.ray (`_check_edits`). Tests:
     tests/extensions/keep*.ray, tests/types/keep.ray, err_keep.ray,
@@ -3677,7 +3728,12 @@ types (but see None below) and no classes; types are structural.
 - **Numbers**: an `int` is accepted where a `float` is wanted. An int
   literal is an `int` unless it is put where a float is kept: after `total
   = 0`, `total += 1.5` makes `total` a float; `[1, 2.5]` is a
-  `list[float]`.
+  `list[float]`. A function that takes a float is accepted where one is
+  called with ints, and the ints stay ints: `[f(r) for r in t]` with `f`
+  `lambda r: r.m * 0.5` leaves `t` a `list[struct[m: int]]`. One that takes
+  an int isn't accepted where it is called with floats. Tests:
+  tests/types/fn_int_float.ray, err_fn_int_float.ray. Code: `unify_fn`,
+  `_unify_calls`, `_argument` (typecheck/unify.ray).
 - **Polymorphism**: a `def`'s type is generalized over what its body
   doesn't fix, and each use gets its own copy (`identity`, `first`).
   Defs may be used before they are defined and may be recursive; defs

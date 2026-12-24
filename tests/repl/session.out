@@ -228,7 +228,7 @@ order = struct(fill_id = 2, id = 2, n = 7)
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
 [struct(id = 1, qty = 5), struct(id = 2, qty = 7)]
 <input 7>:1:1: error: keep is for an input, and fil isn't one: no relation reads a field of it
-      | keep fil
+      | keep fil.id
       | ^
 session cleared
 struct(id = "a", name = "Ann")

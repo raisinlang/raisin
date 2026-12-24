@@ -1,0 +1,1 @@
+def each[T, U](t: list[T], f: (T) -> U) -> list[U]

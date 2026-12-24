@@ -1,0 +1,39 @@
+%newordersingle = []
+%newordersingle_error = []
+%fill = []
+%fill_error = []
+%cancel = []
+%cancel_error = []
+%bill = []
+%bill_error = []
+%fee_error = []
+%fee = 1
+%order = []
+%order_error = []
+%sum_error = []
+%sum = struct(cost = 0, fee = 1, fees = struct(due = 0), id = 1, paid = 0)
+%customer = []
+%customer_error = []
+%newordersingle + struct(clordid = "A", id = 1)
+%order + struct(canceled = False, clordid = "A", cost = 0, fees = struct(due = 0, paid = 0), id = 1, lot = 2, lots = 0, one = 1, paid = 0, updates = 1)
+%fill + struct(clordid = "A", id = 1, qty = 5)
+%order + struct(canceled = False, clordid = "A", cost = 50, fees = struct(due = 50, paid = 50), id = 1, lot = 2, lots = 10, one = 1, paid = 50, updates = 2)
+%sum = struct(cost = 50, fee = 1, fees = struct(due = 50), id = 1, paid = 50)
+%fill + struct(clordid = "A", id = 2, qty = 5)
+%order + struct(canceled = False, clordid = "A", cost = 50, fees = struct(due = 50, paid = 100), id = 1, lot = 2, lots = 20, one = 1, paid = 100, updates = 3)
+%sum = struct(cost = 50, fee = 1, fees = struct(due = 50), id = 2, paid = 100)
+%cancel + struct(clordid = "A", id = 1)
+%order + struct(canceled = True, clordid = "A", cost = 50, fees = struct(due = 50, paid = 100), id = 1, lot = 2, lots = 20, one = 1, paid = 100, updates = 4)
+%fee = 2
+%sum = struct(cost = 50, fee = 2, fees = struct(due = 100), id = 2, paid = 100)
+%fill + struct(clordid = "A", id = 3, qty = 6)
+%order + struct(canceled = True, clordid = "A", cost = 60, fees = struct(due = 120, paid = 160), id = 1, lot = 2, lots = 32, one = 1, paid = 160, updates = 5)
+%sum = struct(cost = 60, fee = 2, fees = struct(due = 120), id = 3, paid = 160)
+%bill + struct(cust = "C", id = 1, qty = 5)
+%customer + struct(cost = 50, cust = "C", id = 1, paid = 50)
+%bill + struct(cust = "C", id = 2, qty = 5)
+%customer + struct(cost = 50, cust = "C", id = 1, paid = 100)
+%bill + struct(cust = "C", id = 3, qty = 5)
+%customer + struct(cost = 50, cust = "C", id = 1, paid = 150)
+%bill + struct(cust = "C", id = 2, qty = 7)
+%customer + struct(cost = 50, cust = "C", id = 1, paid = 170)
