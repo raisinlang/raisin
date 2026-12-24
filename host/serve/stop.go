@@ -44,13 +44,11 @@ func (h healthServer) Watch(req *healthpb.HealthCheckRequest, stream healthpb.He
 const leaderService = "raisin.leader"
 
 // tellHealth says which services are served: "" (the server) and those of
-// the methods that the program answers now (a rollback may change them); of
-// several copies of the server, by the one that leads. Under the lock.
+// the methods that the program answers now (a rollback may change them). One
+// of several copies of the server serves them while it, or another that it
+// passes them on to, leads. Under the lock.
 func (g *grpcHost) tellHealth() {
 	now := map[string]bool{"": true}
-	if g.copies != nil {
-		now[leaderService] = true
-	}
 	for _, m := range g.served {
 		now[m.service] = true
 	}
@@ -60,8 +58,13 @@ func (g *grpcHost) tellHealth() {
 		}
 	}
 	served := healthpb.HealthCheckResponse_SERVING
-	if !g.leads() {
-		served = healthpb.HealthCheckResponse_NOT_SERVING
+	if g.copies != nil && !g.leads() {
+		g.health.SetServingStatus(leaderService, healthpb.HealthCheckResponse_NOT_SERVING)
+		if !g.copies.reaches() {
+			served = healthpb.HealthCheckResponse_NOT_SERVING
+		}
+	} else if g.copies != nil {
+		g.health.SetServingStatus(leaderService, served)
 	}
 	for s := range now {
 		g.health.SetServingStatus(s, served)
@@ -89,14 +92,18 @@ func (g *grpcHost) drain(gs *grpc.Server, limit time.Time) {
 	}
 }
 
+// quiet says whether every request has its answer, and every call its reply.
+func (g *grpcHost) quiet() bool {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	return g.busy == 0
+}
+
 // idle waits, until limit, for the requests to be answered and the calls to
 // be replied to.
 func (g *grpcHost) idle(limit time.Time) {
 	for time.Now().Before(limit) {
-		g.mu.Lock()
-		n := g.busy
-		g.mu.Unlock()
-		if n == 0 {
+		if g.quiet() {
 			return
 		}
 		time.Sleep(10 * time.Millisecond)

@@ -4835,12 +4835,19 @@ given `--copies`, and a program is the same for both.
   (`M_failure`), as after a restart ("gRPC").
 - When another copy fails, nothing happens. It catches up when it is back.
   When two of three have failed, no request is taken until one is back.
-- A copy that doesn't lead refuses requests (`UNAVAILABLE`; a page: 503). Its
-  health check says `NOT_SERVING`, so that a load balancer sends them to the
-  one that leads; the service `raisin.leader` says the same.
+- Clients may use any copy. One that doesn't lead passes requests, for gRPC
+  and pages, on to the one that does, and keeps them for up to 2 s while
+  there is none. Then it refuses them (`UNAVAILABLE`; a page: 503), as it
+  does one that may have been taken when the leader failed: that it never
+  sends twice. A client that wants to save the way through another copy
+  asks for the health of the service `raisin.leader`, which only the one that
+  leads says is `SERVING`. The others (the server, `""`, and the program's)
+  are `SERVING` at each copy, but when none has led for 2 s.
 - Stopping the leader (SIGTERM) hands the lead over once its requests are
-  answered. So a new version of the program is brought in by restarting
-  one copy after another.
+  answered and its calls replied to. For that it holds new requests back, for
+  a second at a time, which the next one then answers: clients of the other
+  copies see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
+  of the program is brought in by restarting one copy after another.
 - Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
   they reach each other at, three (or five: then two can fail), which can't
   change later; `--copy=HOST:PORT`, which of them this one is; and a
@@ -4851,9 +4858,10 @@ given `--copies`, and a program is the same for both.
   do without.
 - The first start waits until every copy is there. To go on from the journal
   of a server that ran alone, stop it and give each copy the same files:
-  the journal, and what is beside it (FILE.snapshot, FILE.1, ...). Copy
-  `FILE.secret` too, or name one with `--secret`: with a key of its own, each
-  copy would log out who logged in at another.
+  the journal, and what is beside it (FILE.snapshot, FILE.1, ...).
+- Who is logged in stays so when another copy leads: the first one that does
+  gives the others its key for cookies (FILE.secret), unless `--secret` names
+  one, which is then to be the same for each.
 - Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
   as a server's that runs alone. A copy that has lost these files doesn't
   start, as it might help elect one that lacks an event that was taken. To
@@ -4863,14 +4871,15 @@ given `--copies`, and a program is the same for both.
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- Not covered yet: passing requests on to the leader, replacing a copy that
-  lost its files, `--rollback` and `.snapshot`. The log is kept whole. All the
+- Not covered yet: replacing a copy that lost its files, `--rollback` and
+  `.snapshot`. The log is kept whole. All the
   copies do all the work: they don't share it.
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.
 - Code: host/serve/copies.go (the agreed journal, with
   [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copynet.go
-  (what they say to each other), serve/serve.ray (`follow`, `lead`). Why it is
+  (what they say to each other), host/serve/forward.go (requests passed on),
+  serve/serve.ray (`follow`, `lead`). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
   kills, stops and holds copies while clients place orders.

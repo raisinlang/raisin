@@ -6,7 +6,8 @@
 // Each worker sends one order after another, each with a customer of its own,
 // PREFIX-worker-number. One refused with UNAVAILABLE is sent again, to the
 // next copy, until it is answered. Prints each answer, "customer: status",
-// and then, on stderr, how many there were and the longest that one took.
+// and then, on stderr, how many there were, how many
+// times one was sent again, and the longest that one took.
 package main
 
 import (
@@ -51,7 +52,7 @@ func main() {
 	end := time.Now().Add(time.Duration(seconds * float64(time.Second)))
 	var mu sync.Mutex
 	var wg sync.WaitGroup
-	total, longest := 0, time.Duration(0)
+	total, refused, longest := 0, 0, time.Duration(0)
 	for w := range workers {
 		wg.Add(1)
 		go func() {
@@ -78,6 +79,9 @@ func main() {
 						fmt.Fprintf(os.Stderr, "%s: %v\n", customer, err)
 						os.Exit(1)
 					}
+					mu.Lock()
+					refused++
+					mu.Unlock()
 					at = (at + 1) % len(conns)
 					if at == w%len(conns) {
 						time.Sleep(20 * time.Millisecond)
@@ -87,7 +91,7 @@ func main() {
 		}()
 	}
 	wg.Wait()
-	fmt.Fprintf(os.Stderr, "%d answers, the longest after %d ms\n", total, longest.Milliseconds())
+	fmt.Fprintf(os.Stderr, "%d answers, %d sent again, the longest after %d ms\n", total, refused, longest.Milliseconds())
 }
 
 // statusOf is field 2 of an OrderReply.

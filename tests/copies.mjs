@@ -70,6 +70,7 @@ class Copies {
       ...this.args(this, i), ...extra,
     ], { stdio: ["ignore", log, log] });
     // (this.args ends with the program)
+    p.from = this.log(i).length; // (what it says is after that)
     running.add(p);
     p.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
     this.procs[i] = p;
@@ -81,7 +82,7 @@ class Copies {
   // what the page of copy i says: its status and text
   async page(i) {
     try {
-      const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(2000) });
+      const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(5000) });
       return { status: r.status, text: await r.text() };
     } catch {
       return { status: 0, text: "" };
@@ -90,7 +91,12 @@ class Copies {
   // the copy that leads, but for not (an index), once there is one
   async leader(not = -1) {
     for (let k = 0; k < 4000; k++) { // (the first start may compile the compiler and the server)
-      for (const i of [0, 1, 2]) if (i !== not && (await this.page(i)).status === 200) return i;
+      for (const i of [0, 1, 2]) {
+        const p = this.procs[i];
+        if (i === not || !p || p.exitCode !== null || p.signalCode !== null) continue;
+        const said = this.log(i).slice(p.from).match(/copies: \S+ (leads|doesn't lead any more)\n/g);
+        if (said?.at(-1).endsWith(" leads\n")) return i;
+      }
       await sleep(50);
     }
     bad(`${this.name}: no copy leads`);
@@ -111,8 +117,8 @@ class Copies {
 }
 
 const health = (port, ...service) => execFileSync("out/healthclient", [`localhost:${port}`, ...service], { encoding: "utf8" }).trim();
-const client = (copies, prefix, workers, seconds) => new Promise((done) => {
-  const p = spawn("out/copiesclient", [copies.grpc.map((p) => `localhost:${p}`).join(","), prefix, `${workers}`, `${seconds}`], { stdio: ["ignore", "pipe", "pipe"] });
+const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise((done) => {
+  const p = spawn("out/copiesclient", [to.map((i) => `localhost:${copies.grpc[i]}`).join(","), prefix, `${workers}`, `${seconds}`], { stdio: ["ignore", "pipe", "pipe"] });
   running.add(p);
   let out = "", err = "";
   p.stdout.on("data", (d) => (out += d));
@@ -135,9 +141,11 @@ async function ledger() {
   c.start(2);
   const first = await c.leader();
   const others = [0, 1, 2].filter((i) => i !== first);
-  same("a page of one that doesn't lead", (await c.page(others[0])).status, 503);
+  await sleep(300);
+  same("a page of one that doesn't lead", await c.page(others[0]), await c.page(first));
   same("the leader's health", [health(c.grpc[first]), health(c.grpc[first], "shop.Shop"), health(c.grpc[first], "raisin.leader")], ["SERVING", "SERVING", "SERVING"]);
-  same("another's", [health(c.grpc[others[0]]), health(c.grpc[others[0]], "raisin.leader")], ["NOT_SERVING", "NOT_SERVING"]);
+  same("another's", [health(c.grpc[others[0]]), health(c.grpc[others[0]], "raisin.leader")], ["SERVING", "NOT_SERVING"]);
+  same("the keys of the copies' cookies", new Set([0, 1, 2].map((i) => readFileSync(`${c.journal(i)}.secret`, "utf8"))).size, 1);
 
   // whoever has no certificate of the copies' learns nothing
   for (const cert of [null, "other"]) {
@@ -189,13 +197,24 @@ async function ledger() {
   for (const l of again.answers) if (!answers.includes(l)) bad(`an order sent again: ${l}`);
   const more = numbers((await client(c, "b", 1, 0.05)).answers);
   same("the next order's number", more[0], answers.length + 1);
+
+  // the one that leads is stopped, as for a new version: clients of the
+  // others notice nothing but a pause
+  at = await c.leader();
+  const patient = client(c, "c", 3, 3, [0, 1, 2].filter((i) => i !== at));
+  await sleep(1000);
+  await c.stop(at, "SIGTERM");
+  const seen = await patient;
+  if (!seen.said.includes(" 0 sent again")) bad(`clients of the others when the leader is stopped: ${seen.said}`);
+  c.start(at);
   await c.settled();
 
   // two of three gone: nothing is taken
   at = await c.leader();
   const [x, y] = [0, 1, 2].filter((i) => i !== at);
   await Promise.all([c.stop(x), c.stop(y)]);
-  await sleep(1000);
+  await sleep(2500);
+  same("the health when two are gone", health(c.grpc[at]), "NOT_SERVING");
   same("a page when two are gone", (await c.page(at)).status, 503);
   // one that lost its files can't take part as if it had them
   rmSync(`${c.journal(x)}.copies`, { recursive: true });
@@ -206,7 +225,7 @@ async function ledger() {
   same("the exit status of one that lost its log", await c.procs[x].ended, 1);
   if (!c.log(x).includes("has no log of the copies'")) bad(`what it says: ${c.log(x)}`);
   await Promise.all([at, y].map((i) => c.stop(i, "SIGTERM")));
-  return said;
+  return `${said}; ${seen.said} at a planned stop`;
 }
 
 async function caller() {
@@ -244,7 +263,7 @@ async function caller() {
   await came("ann");
   await post(http, "release", { Place_request_id: "1" });
   same("a call", await lines(c.http[at], 1), ["2 ann"]);
-  await post(c.http[at], "order", { customer: "bob", sku: "pear" });
+  await post(c.http[(at + 1) % 3], "order", { customer: "bob", sku: "pear" });
   await came("bob");
   await c.stop(at);
   const next = await c.leader(at);
