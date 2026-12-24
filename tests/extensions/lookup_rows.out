@@ -1,0 +1,28 @@
+%order = []
+%order_error = []
+%product = []
+%product_error = []
+%bill = []
+%bill_error = []
+%product + struct(id = "tea", name = "Tea", price = 2)
+%product + struct(id = "jam", name = "Jam", price = 5)
+%order + struct(cust = "a", id = 1, note = "", prod = "tea", qty = 10)
+%bill + struct(cust = "a", id = 1, last = "Tea", note = "", total = 20)
+%product + struct(id = "tea", name = "Green tea", price = 3)
+%order + struct(cust = "a", id = 2, note = "", prod = "tea", qty = 10)
+%bill + struct(cust = "a", id = 1, last = "Green tea", note = "", total = 50)
+%product + struct(id = "tea", name = "Black tea", price = 4)
+%order + struct(cust = "a", id = 1, note = "soon", prod = "tea", qty = 10)
+%order + struct(cust = "a", id = 2, note = "now", prod = "tea", qty = 10)
+%bill + struct(cust = "a", id = 1, last = "Green tea", note = "now", total = 50)
+%order + struct(cust = "a", id = 1, note = "soon", prod = "tea", qty = 11)
+%bill + struct(cust = "a", id = 1, last = "Green tea", note = "now", total = 74)
+%order + struct(cust = "a", id = 1, note = "soon", prod = "jam", qty = 11)
+%bill + struct(cust = "a", id = 1, last = "Green tea", note = "now", total = 85)
+%order + struct(cust = "b", id = 2, note = "now", prod = "tea", qty = 10)
+%bill + struct(cust = "a", id = 1, last = "Jam", note = "soon", total = 55)
+%bill + struct(cust = "b", id = 2, last = "Black tea", note = "now", total = 40)
+%order + struct(cust = "a", id = 3, note = "", prod = "figs", qty = 1)
+%order + struct(cust = "a", id = 2, note = "back", prod = "tea", qty = 10)
+%bill + struct(cust = "a", id = 1, last = "Black tea", note = "back", total = 95)
+%bill - 2

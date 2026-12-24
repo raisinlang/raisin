@@ -1,0 +1,12 @@
+# What a row's member looks up is read when the row comes, and kept with it
+# (EXTENSIONS.md, "Rows and events"): a correction reads it again only
+# where it changes a field that is used with it, or the key.
+# option:changes
+keep order
+keep product
+
+a bill on from(order) and product[order.prod] is not None:
+    id cust: order.cust
+    total: bill.total + order.qty * product[order.prod].price
+    last: product[order.prod].name
+    note: order.note

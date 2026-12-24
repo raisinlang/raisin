@@ -56,7 +56,7 @@ load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_reads", "keeps")
-load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "on_info", "program_info", "relation_of", "shares")
+load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "mark_lookups", "on_info", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "resolve_fields", "start_of", "target_names")
@@ -215,7 +215,8 @@ def _expr(cx, e, bound, fn):
     """Walk expression e. Reads of reactive variables are errors inside
     functions (fn: the innermost function's name, "lambda", or "" at top
     level), else appended to cx["uses"]. bound: names of enclosing
-    functions and comprehensions, which hide module variables."""
+    functions and comprehensions, which hide module variables. (A lookup of a
+    member, `x[key]`, is appended itself, not its x: _looked.)"""
     if type(e) == "NoneType":
         return
     k = e["kind"]
@@ -249,7 +250,10 @@ def _expr(cx, e, bound, fn):
         for a in e["args"]:
             _expr(cx, a["value"], bound, fn)
     elif k == "index":
+        had = len(cx["uses"])
         _expr(cx, e["x"], bound, fn)
+        if _flag(e, "lookup") and len(cx["uses"]) > had:
+            cx["uses"][had] = e  # (one member: ext/matching.ray's mark_lookups)
         _expr(cx, e["i"], bound, fn)
     elif k == "slice":
         for part in [e["x"], e["lo"], e["hi"], e["step"]]:
@@ -322,6 +326,34 @@ def _stmt(cx, s, bound, fn):
     elif k == "return":
         _expr(cx, s["value"], bound, fn)
 
+def _looked(u):
+    """The name that u, one of cx["uses"], reads: x of `x[key]`."""
+    x = u["x"] if u["kind"] == "index" else u
+    if x["kind"] != "name":
+        fail("reactive: not a name: " + x["kind"])
+    return x
+
+def _lookup(cx, u, defined, name, may):
+    """Rewrite u, `x[key]` or `previous(x)[key]` in the definition of name
+    (None: an expression that isn't one's), as a call of the runtime: the
+    member of relation x with that key. Returns x, if u depends on it (not
+    in its own definition, where the members are as they were before the
+    update, as those iterated over are). may: _early's."""
+    if u["kind"] != "index":
+        fail("reactive: not a lookup: " + u["kind"])
+    x = _looked(u)
+    posn = x["pos"]
+    key = u["i"]
+    was = previous_of(_text(x["id"]))
+    n = was or _text(x["id"])
+    if was == "" and not _is(name, n) and not defined.get(n, False):
+        _early(cx, x, n, may)
+    new = _prelude_call("_r_lookup", [_name(VALUES, posn), _name(STATE, posn), _str(n, posn), key] + _place(cx, posn) + [_name("True" if was != "" else "False", posn)], posn)
+    new["lookup"] = True
+    u.clear()
+    u.update(new)
+    return n if was == "" and not _is(name, n) else None
+
 def _merge_operands(e, self, reactive, relations):
     """If e, the definition of lone variable self, is `a ?? b ?? ...` with
     every operand the bare name of another lone reactive variable (at
@@ -368,7 +400,8 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     matches the member being computed. A relation iterated over (the
     parser marks it "iter": `for m in x`, `len(x)`) is its list of members,
     in a definition too (in its own, the list as it was before the update:
-    not a dependency). `previous(x)` is x's value before the update
+    not a dependency), and `x[key]` the member with that key (_lookup).
+    `previous(x)` is x's value before the update
     (_previous), and no dependency either. so_far: e is a lone
     struct block, whose reads of itself are the block so far
     (_r_lone_self: its fields computed already in this computation, the
@@ -378,6 +411,11 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
     deps = []
     has_self = False
     for u in cx["uses"]:
+        if u["kind"] != "name":
+            of = _lookup(cx, u, defined, self, type(triggers) != "NoneType" or type(reader) != "NoneType")
+            if type(of) != "NoneType" and of not in deps:
+                deps.append(of)
+            continue
         n = _text(u["id"])
         posn = _pos(u)
         if previous_of(n) != "":
@@ -468,6 +506,9 @@ def _in_context(e):
     """e, with its operations rewritten as calls of the prelude's _r_*
     functions (nodes are replaced in place)."""
     k = e["kind"]
+    if k == "call" and _flag(e, "lookup"):
+        _in_context(e["args"][3]["value"])  # (the key may read the variable itself)
+        return e
     if k in ("index", "name", "cond", "call") and e.get("gen", False):
         return e  # (generated: the kinds of node marked "gen")
     posn = e["pos"]
@@ -923,7 +964,7 @@ def transform(cg, mc):
         called_names([s["value"], s.get("on_expr")], c0)
         called = _names_set(c0)
         d0 = {}
-        dotted_names([s["value"], s.get("on_expr")], d0)
+        dotted_names([s["value"], s.get("on_expr")], d0, keeps(stmts))
         dotted = _names_set(d0)
         given = []  # (or that `from` is given: matching(order, report))
         from_args([s["value"], s.get("on_expr")], given)
@@ -952,7 +993,7 @@ def transform(cg, mc):
         _err(main, at, msg)
     # `keep fill`: the inputs whose events stay; the others' are gone once
     # used (_r_upsert, _r_forget)
-    for at, msg in keep_errors(stmts, implicit):
+    for at, msg in keep_errors(stmts, implicit, mc["repl"]):
         _err(main, at, msg)
     gone = forgotten(stmts, implicit)
     # transaction: a lone variable that the runtime gives a value after
@@ -971,6 +1012,8 @@ def transform(cg, mc):
                 txn = uses[0]["pos"]
                 reactive[TRANSACTION] = _implicit(TRANSACTION, False, txn)
                 break
+    # `customer[key]`: the member with that key
+    mark_lookups(stmts, [n for n in reactive if relations.get(n, False)] + [n + ERRORS for n in reactive])
     # (of copies: compiling a definition rewrites it)
     info = program_info([_copied(s) for s in stmts if s["kind"] == "reactive"], implicit + ([TRANSACTION] if type(txn) != "NoneType" else []))
     # each reactive variable has an implicit relation, <name>_error (see
@@ -1295,7 +1338,7 @@ def transform(cg, mc):
             cx["uses"] = []
             _stmts(cx, [s], {}, "")
             if cx["uses"]:
-                u = cx["uses"][0]
+                u = _looked(cx["uses"][0])
                 if cx["repl"]:
                     _err(main, u["pos"], "reactive variable " + _text(u["id"]) + " can only be read in a reactive definition " +
                                          "(name : expr), recomputed when it changes, or an expression (" + _text(u["id"]) +
@@ -1483,6 +1526,9 @@ def _on_uses(cx, defined, e, name, oi):
     cx["uses"] = []
     _expr(cx, e, {}, "")
     for u in cx["uses"]:
+        if u["kind"] != "name":
+            _lookup(cx, u, defined, name, True)
+            continue
         n = _text(u["id"])
         posn = _pos(u)
         if previous_of(n) == name and not _flag(u, "iter"):
@@ -1652,7 +1698,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         _one_row(main, name, oi, idf, value, metas, cx["relations"], cx["gone"])
         out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_rows_def", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)] + _rows_meta(name, oi, metas, posn), posn)})
     call = _prelude_call("_r_rel_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), tup(oi["events"]), tup(sorted(oi["maybe"])),
-                                       _str(oi["mode"], posn), tup(oi["asked"]), tup(deps), onfn, {"kind": "tuple", "pos": posn, "elems": ways},
+                                       _str(oi["mode"], posn), tup(oi["asked"]), tup([d for d in deps if d in oi["reads"]]), onfn, {"kind": "tuple", "pos": posn, "elems": ways},
                                        {"kind": "tuple", "pos": posn, "elems": fields}], posn)
     return call, deps
 
@@ -1663,7 +1709,7 @@ def _row_meta(v, name, f, shared, oi, cx):
     """Of field f (value v) of relation name: {own: does it read its own
     earlier value, was: does it use previous(...), other: the variables
     that it reads and `on` doesn't name (each [name, does it share an id
-    field with name]), used: event -> the fields of it that f reads, or
+    field with name]), looks: does it look a member up by its key, used: event -> the fields of it that f reads, or
     None for all}."""
     own = _self_fields(v, name)
     uses = []
@@ -1671,16 +1717,19 @@ def _row_meta(v, name, f, shared, oi, cx):
     was = False
     other = []
     used = {}
+    looks = False
     for u in uses:
         n = _text(u["id"])
-        if previous_of(n) != "":
+        if _flag(u, "keyed") and previous_of(n) == "":
+            looks = looks or n in oi["looked"] or n not in oi["reads"]
+        elif previous_of(n) != "":
             was = True
         elif n != name and n in cx["reactive"]:
             if n in oi["events"]:
                 used[n] = _self_fields(v, n)
             elif n not in oi["reads"] and not _flag(u, "iter") and n not in [o[0] for o in other]:
                 other.append((n, n in shared))
-    return {"own": type(own) == "list" and f in own, "was": was, "other": other, "used": used}
+    return {"own": type(own) == "list" and f in own, "was": was, "other": other, "looks": looks, "used": used}
 
 def _rows_meta(name, oi, metas, posn):
     """_r_rows_def's arguments: ASTs."""
@@ -1690,10 +1739,11 @@ def _rows_meta(name, oi, metas, posn):
     was = strs([f for f, m in metas if _flag(m, "was")])
     other = pairs([[_str(f, posn), pairs([[_str(n, posn), _name("True" if s else "False", posn)] for n, s in m["other"]])] for f, m in metas if m["other"]])
     used = pairs([[_str(f, posn), pairs([[_str(n, posn), strs(fs) if type(fs) == "list" else _none(posn)] for n, fs in m["used"].items()])]
-                  for f, m in metas if m["other"] and m["used"]])
+                  for f, m in metas if (m["other"] or _flag(m, "looks")) and m["used"]])
+    looks = strs([f for f, m in metas if _flag(m, "looks")])
     asks = []
     _fields_asked(_sub(oi["expr"]), name, asks)
-    return [own, was, other, used, strs(asks), strs([n for n in oi["reads"] if n not in oi["events"]])]
+    return [own, was, other, used, strs(asks), strs([n for n in oi["reads"] if n not in oi["events"]]), looks]
 
 def _fields_asked(x, name, out):
     """Append to out the f of each name.f in AST x."""
@@ -2184,6 +2234,9 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("hit", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("making", posn), _name("False", posn)),
         (_str("over", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("known", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("looked", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("notes", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("idfields", posn), table([n for n in relations if [a for a in reactive[n]["value"].get("args", []) if _flag(a, "idfield")]], "idfields")),
         (_str("removed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
@@ -2860,6 +2913,9 @@ def _r_transact(values, nodes, state, assigns, depth):
     state["wself"] = None
     state["trigger"] = None
     state["over"] = {}
+    state["known"] = {}
+    state["looked"] = {}
+    state["notes"] = {}
     state["last"] = {}
     state["hit"] = {}
     state["asked"] = None
@@ -3152,6 +3208,8 @@ def _r_place(e):
         what = id
     elif kind == "literal":
         what = "None"
+    elif kind == "relation" and str(id).endswith("]"):
+        what = "no " + id  # (customer[7]: _r_lookup)
     else:
         what = kind + " " + str(id)
     return what + " at " + _r_at(file, line, col)
@@ -4624,7 +4682,7 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
     if stored:
         for k, t, v in filtered:
             _r_rows_add(values, state, name, k, (_r_rows_place(values, state, name), {t: _r_k(t, v)}, (), {}, False, 1))
-        for (env, hit), (k, m, keep) in zip(list(work.values()) + new, state["did"] if work or new else []):
+        for (env, hit), (k, m, keep, note) in zip(list(work.values()) + new, state["did"] if work or new else []):
             rows = {t: _r_k(t, v) for t, v in env.items() if t in stored}
             evs = [t for t in env if t not in stored]
             if not env:
@@ -4640,7 +4698,13 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                     elif s[1]:
                         _r_rows_add(values, state, name, None, s)
             if keep or rows:
-                _r_rows_add(values, state, name, mk if keep else None, (_r_rows_place(values, state, name), rows, tuple(evs), _r_rows_read(values, state, name, state["rows"][name]["other"], m), True, 1))
+                reads = _r_rows_read(values, state, name, state["rows"][name]["other"], m)
+                steps = (log.get(mk) or []) if keep else []
+                for f in state["rows"][name]["looks"]:
+                    # (a field that wasn't computed is as in the step before)
+                    if f not in note and steps and _R_LOOKED in steps[-1][3].get(f, {}):
+                        note[f] = steps[-1][3][f][_R_LOOKED]
+                _r_rows_add(values, state, name, mk if keep else None, (_r_rows_place(values, state, name), rows, tuple(evs), _r_rows_noted(reads, note), True, 1))
     return done
 
 def _r_needless(state, on, m, env, hit, loose, t):
@@ -4661,6 +4725,7 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
     ix = _r_ix(values, state, name)
     bad = False  # (the others are computed all the same, for their errors)
     made = []  # (the member's key as it was or None, the member as it was or None, the member, whether it is kept)
+    notes = []  # (what each looked up by key: _r_lookup)
     for k, (came, hit) in work.items():
         prev = ix["have"][k]
         state["last"] = _r_rows_last(values, state, name, k, rows)
@@ -4670,6 +4735,7 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
             bad = True
             continue
         made.append((k, prev, r[0], r[1]))
+        notes.append(state["notes"])
     top = _r_top(ix) if new else 0
     for came, hit in new:
         # (its key, unless the block gives it: the one an event names it
@@ -4690,9 +4756,10 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
             bad = True
             continue
         made.append((None, None, r[0], r[1]))
+        notes.append(state["notes"])
     if bad:
         return None
-    state["did"] = [(k, m, keep) for k, _, m, keep in made]
+    state["did"] = [(k, m, keep, note) for (k, _, m, keep), note in zip(made, notes)]
     if not made:
         return False
     return _r_rel_commit(values, state, name, made)
@@ -4749,15 +4816,16 @@ def _r_rel_commit(values, state, name, made):
 # but at its end; state["rowlog"] is how to take back what an update did.
 # state["rows"][name]: what _r_rows_def says of its fields.
 
-def _r_rows_def(values, state, name, own, was, other, used, asks, reads):
+def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks):
     """Of relation name: own, the fields that read their own earlier value;
     was, those that use previous(...); other: ((field, ((variable that
     `on` doesn't name, does it share an id field), ...)), ...); used:
     ((field, ((event, the fields of it that it reads, or None), ...)),
     ...); asks: the fields of name that its `on` reads; reads: what `on`
-    reads that isn't an event."""
+    reads that isn't an event; looks: the fields that look members up by
+    key (_r_lookup)."""
     state["rows"][name] = {"own": {f: True for f in own}, "was": {f: True for f in was}, "other": dict(other),
-                           "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads}
+                           "used": {f: dict(ts) for f, ts in used}, "asks": asks, "reads": reads, "looks": looks}
     if name + "~rows[]" not in values:
         values[name + "~rows[]"] = {}
 
@@ -4891,12 +4959,26 @@ def _r_rows_read(values, state, name, fields, m):
     state["wself"], state["tid"], state["changed"] = saved
     return out
 
+def _r_rows_noted(reads, note):
+    """reads (_r_rows_read's) with what fields looked up by key: note,
+    {field: {(relation, key): the member, or None}}."""
+    if not note:
+        return reads
+    out = dict(reads)
+    for f, ls in note.items():
+        out[f] = dict(out.get(f, {}))
+        out[f][_R_LOOKED] = ls
+    return out
+
 def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, redone, view, making):
     """One row's step of the member with key mid: cur, its fields so far
     ({}: changed here); fields: those to compute. last: the last row that it
     has of each relation. reads: what they read of
     what `on` doesn't name. redone: fields that others are to be computed
-    again after. Returns the member's key."""
+    again after. Returns the member's key; what fields looked up by key is
+    in state["notes"]."""
+    looks = state["rows"][name]["looks"]
+    notes = {}
     saved = (state["changed"], state["over"], state["hit"], state["making"], state["tid"], state["wself"])
     state["last"] = last
     state["changed"] = view
@@ -4916,11 +4998,17 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
         if with_:
             state["over"] = dict(came, **with_)
             for n, v in with_.items():
-                old[n] = values[n]
-                values[n] = v
+                if n != _R_LOOKED:
+                    old[n] = values[n]
+                    values[n] = v
+            state["known"] = with_.get(_R_LOOKED, {})
+        state["looked"] = {}
         v = _n_try(fn)
         for n, x in old.items():
             values[n] = x
+        state["known"] = {}
+        if f in looks:
+            notes[f] = state["looked"]
         state["over"] = came
         if making or v != cur[f] or _n_changed(cur[f], v):
             redone[f] = True
@@ -4929,6 +5017,7 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
             state["tid"] = v
         state["wself"] = _r_member_of(name, mid, cur)
     mid = state["tid"]
+    state["notes"] = notes
     state["last"] = {}
     state["changed"], state["over"], state["hit"], state["making"], state["tid"], state["wself"] = saved
     return mid
@@ -5060,9 +5149,13 @@ def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loos
                         base = base or struct(**{f2: _r_idval(name, f2, env[t], t) for f2 in _r_idfields(state, name)})
                     now = _r_rows_read(values, state, name, meta["other"], base)
                 fresh[f] = now[f]
+            for f in meta["looks"]:
+                if f in fresh and _R_LOOKED in fresh[f] and _r_rows_differ(meta, f, stay, env, fixed, was):
+                    fresh[f] = {n: v for n, v in fresh[f].items() if n != _R_LOOKED}
             reads = fresh
         last.update({t: v for t, v in env.items() if t in none})
         mid = _r_rows_step(values, state, name, again, mid, cur, env, hit, last, reads, {}, {t: True for t in env}, making)
+        reads = _r_rows_noted(reads, state["notes"])
         out.append((at, stay, ev, reads, True, times))
         waits += times - 1
         for _ in range(waits if counts else 0):
@@ -5081,13 +5174,15 @@ def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loos
             env = {}
             hit = {}
             reads = {}
-            for _, rows, _, rd, ok, _ in out:
+            lastok = -1
+            for i, (_, rows, _, rd, ok, _) in enumerate(out):
                 for t, rk in rows.items():
                     if ok and (rk in fixed.get(t, {}) or old == None):
                         env[t] = _r_ix(values, state, t)["have"][rk]
                         hit[t] = True
                 if ok:
                     reads = rd
+                    lastok = i
             for t, v in last.items():
                 env.pop(t, None)
                 if v != None:
@@ -5105,6 +5200,9 @@ def _r_rows_run(values, state, name, on, fields, k, old, steps, fixed, was, loos
                     # (what is made from an event and a row stays as it is once there is no such row)
                     seen = view if e[0] in meta["was"] else {t: True for t in view if t in env}
                     mid = _r_rows_step(values, state, name, [e], mid, cur, env, hit, last, reads, redone, seen, old == None)
+                    reads = _r_rows_noted(reads, state["notes"])
+                if lastok >= 0:
+                    out[lastok] = out[lastok][:3] + (reads,) + out[lastok][4:]
                 state["was"] = None
         order = {}
         for f, _, _, _ in fields:
@@ -5409,13 +5507,18 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     state["tid"] = mid
     state["wself"] = _r_member_of(name, mid, cur) if prev != None else _identity
     state["was"] = prev
+    looks = state["rows"][name]["looks"] if name in state["rows"] else ()
+    notes = {}
     for f, fn, deps, sdeps in fields:
         again = prev == None or sdeps == None or (not deps and not sdeps)
         if not again:
             again = len([d for d in deps if view.get(d, False)]) > 0 or len([g for g in sdeps if redone.get(g, False)]) > 0
         if not again:
             continue
+        state["looked"] = {}
         v = _n_try(fn)
+        if f in looks:
+            notes[f] = state["looked"]
         if prev == None or v != cur[f] or _n_changed(cur[f], v):
             redone[f] = True
         cur[f] = v
@@ -5425,6 +5528,7 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     m = _r_member_of(name, mid, cur)
     if prev == None:
         mid = state["tid"]  # (what its errors call it: the key the block gives, if it does)
+    state["notes"] = notes
     state["changed"] = saved
     state["over"] = {}
     state["hit"] = {}
@@ -5682,6 +5786,31 @@ def _r_read(values, state, name, file, line, col):
     if _is_unset(v):
         return _n_tag(None, "relation", name, file, line, col)
     return v
+
+_R_LOOKED = "[]"  # (in a step's reads of a field: what it looked up by key)
+
+def _r_lookup(values, state, name, key, file, line, col, was):
+    """name[key], read at file:line:col: the member of relation name with
+    that key, or a None that says there is none (provenance: ("relation",
+    "customer[7]", file, line, col)); a None key is that None. was:
+    previous(name)[key]. Where a member is worked out again, it is what it
+    was when the row came (state["known"]); what a field looks up is noted
+    in state["looked"], for that (_r_rows_step, _r_rel_member)."""
+    if _r_isnone(key):
+        return key
+    at = (name, key)
+    keyed = not _is_id(key) and type(key) not in ("list", "dict", "set")
+    if keyed and not was and at in state["known"]:
+        m = state["known"][at]
+    elif keyed:
+        m, _ = _r_newest(state, name, _r_ix(values, state, name), "id", key, was)
+    else:
+        m = None
+    if keyed and not was:
+        state["looked"][at] = m
+    if m == None:
+        return _n_tag(None, "relation", name + "[" + ("" if _is_id(key) else repr(key)) + "]", file, line, col)
+    return m
 
 def _r_dir(members):
     """dir(x) for a relation x read as its list of members: [], as for a

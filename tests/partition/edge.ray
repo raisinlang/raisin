@@ -51,3 +51,21 @@ a ride:
     id id: ride_request.id
     id ride_request_id: ride_request.id
     changes: (previous(ride).changes ?? 0) + 1
+
+# A lookup of another of its own members, or of its events, is of any key.
+a step:
+    id id: step_request.id
+    id step_request_id: step_request.id
+    depth: (step[step_request.parent].depth ?? 0) + 1
+a hop:
+    id id: hop_request.id
+    id hop_request_id: hop_request.id
+    size: hop_request.size
+    past: hop_request[hop_request.parent].size ?? 0
+keep hop_request
+# All of them, too.
+a rank:
+    id id: rank_request.id
+    id rank_request_id: rank_request.id
+    of: rank_request.n
+    more: len([r for r in rank if r.of > rank_request.n])

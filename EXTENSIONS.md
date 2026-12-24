@@ -596,6 +596,45 @@ diagnostics.
     the list of its members there too, and a dependency (in a relation's
     own definition, the list as it was before the update). Read in an
     expression typed in the REPL, it is the list of members.
+  - Lookup by key: `x[key]` is the member of relation x whose `id` is
+    key, or None, whose provenance says which (`("relation",
+    "customer[7]", file, line, col)`, printed as `no customer[7] at ...`).
+    A None key gives that None. It is one step, however many members
+    there are:
+
+        a line on from(order):
+            id order_id: order.id
+            name: customer[order.cust].name
+            boss: customer[customer[order.cust].boss].name ?? "none"
+
+    So a foreign key needs nothing else: an order of a customer that isn't there is
+    refused, as `name` would be None. (Deleting a customer that lines
+    refer to isn't.)
+
+    - x is the relation's name (or `previous(x)`: the member as it was before the
+      update), not hidden by a comprehension's variable. In a definition
+      and in an expression typed in the REPL alike (there `x[0]` isn't the first
+      member: `x[:1][0]` is).
+    - It isn't matching: x is no event by it, in a relation's block or
+      `on`, so an update of x alone neither updates members nor makes them. A
+      lone variable that reads it is computed again, as with any read.
+    - In x's own block, it is the member as it was before the update, as
+      those iterated over are.
+    - An input needs `keep`, as to iterate over it. `keep x` and `x[key]`
+      make x an input, also where no field of it is read.
+    - Where a member is worked out again after a correction, it reads
+      what it did when the row came ("Rows and events"): the step holds
+      what each field looked up, by key. So a key that is new is read as it is now.
+    - Its type is the member's or None. The key's must be that of x's
+      `id`. `x[key] is not None` narrows it, if key is a name, a field
+      of one or a literal.
+    - A relation that looks up its own members, or its source's, isn't
+      partitioned ("Partitions").
+    - Code: compiler/ext/matching.ray (`mark_lookups`), reactive.ray (`_lookup`;
+      at run time `_r_lookup`, and `_r_rows_noted` for what is kept),
+      typecheck/infer.ray (`_infer_lookup`, `lookup_path`). Tests:
+      tests/extensions/lookup*.ray, tests/types/err_lookup.ray,
+      tests/rework.mjs, tests/partition/edge.ray.
   - Keyed reads: in the definition of a relation x, when the member
     computed has a key (above), a relation y that it reads is instead y's
     member *for* that member: the last one whose fields named as x's id
@@ -952,7 +991,8 @@ diagnostics.
   - What the block reads and `on` doesn't name (`rate` in `total:
     bill.total + order.qty * rate`) is read when the row comes, and kept with
     it. A correction reads it again only if it changes a field of the row
-    that is used with it in the block.
+    that is used with it in the block. So is a member looked up by key
+    (`product[order.item].price`), for each key.
   - A correction that leaves another row without the member that it
     belongs to (`matching(entry)` where the account's opening moves away) is
     refused: the update fails, and x_error gets a member (field `on`). A
@@ -2406,7 +2446,7 @@ relations that
   key: a relation with one id field, `id k: src.g` (or that and `id id:
   src.g`), src in the set, that
   reads no reactive variable but src and itself (`on` and
-  fields), nor `previous(...)` but a field of its own member before
+  fields), of those no other members (`[o for o in x]`, `src[key]`), nor `previous(...)` but a field of its own member before
   (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;

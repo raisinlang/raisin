@@ -239,6 +239,43 @@ its members stay. `fill` and `order_request` are plain inputs: in a later update
 they are `None`. To read an input when something else arrives, write
 `keep order_request` at the top of the program.
 
+## Looking a member up by its key
+
+`customer[key]` is the customer whose `id` is `key`, or `None` if there isn't
+one. The key can be anything, so the two relations need no id field in common:
+
+```raisin
+a customer:
+    id id: ""
+    name: ""
+
+a line on from(order):
+    id order_id: order.id
+    name: customer[order.customer].name
+```
+
+```text
+> customer : struct(id="ann", name="Ann")
+> order : struct(id=1, customer="ann")
+%line + struct(id = 1, name = "Ann", order_id = 1)
+> customer : struct(id="ann", name="Anna")
+> order : struct(id=2, customer="ann")
+%line + struct(id = 2, name = "Anna", order_id = 2)
+```
+
+- **It triggers nothing.** Renaming Ann didn't change line 1. A line keeps the
+  name that it read when its order came.
+- **A missing customer refuses the order,** because `name` would be `None`. To
+  allow it, say what to use instead: `customer[order.customer].name ?? "?"`. To
+  leave such orders out, ask in `on`: `from(order) and customer[order.customer]
+  is not None`. That needs `keep order`; an order that is only an event is then
+  an error instead.
+- **An input needs `keep`.** Its events are forgotten once used, so there would
+  be nothing to look up.
+- **`previous(customer)[key]`** is that customer as it was before the update.
+- **In its own block,** `task[task_request.parent]` is that task as it was before the
+  update.
+
 ## Recipes
 
 ### Ignore some events

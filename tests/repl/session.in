@@ -186,7 +186,7 @@ an order:
 new:
 	quantity: 100
 
-provenance(order_error[-1].value)
+provenance(order_error[-1:][0].value)
 r : 1
 r : None
 provenance(r)
@@ -275,3 +275,25 @@ fill
 keep fill
 fill
 keep fil
+.reset
+a customer:
+	id id: ""
+	name: ""
+
+customer : struct(id = "a", name = "Ann")
+customer["a"]
+customer["a"].name
+customer["b"]
+customer["b"].name ?? "none"
+customer[1]
+customer[1:]
+a line on from(order):
+	id order_id: order.id
+	name: customer[order.cust].name
+
+keep order
+order
+order : struct(id = 1, cust = "a")
+order : struct(id = 2, cust = "b")
+order[1].cust
+line[1].name

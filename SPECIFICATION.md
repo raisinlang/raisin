@@ -381,7 +381,7 @@ isn't known. The kinds are:
 | `"builtin"` | the builtin's name | was returned by this call (`d.get(k)`) |
 | `"error"` | the error message | replaced this error, raised here. This is always the first entry. |
 | `"op"` | the operation (`"+"`, `".qty"`, `"[]"`, `"len()"`, `"if-else"`, `"comprehension"`, `"call"`, `"+="`, ...) | made this operation None |
-| `"relation"` | the relation's name | was read from a relation that had no member for the update |
+| `"relation"` | the relation's name, or `"customer[7]"` for a [lookup](#lookup-by-key) | was read from a relation that had no member for the update, or with that key |
 | `"reactive"` | the variable's name, or `"order.cost"` for a field | was computed for this reactive variable or field |
 | `"absent"`, `"unfired"` | the trigger or variable | is a trigger that didn't fire in this update, or a variable with triggers that hasn't been computed yet |
 
@@ -662,7 +662,8 @@ input.
 member* (the member added last), or its [keyed member](#keyed-reads).
 Iterated over (`for m in x`, `len(x)`, `sorted(x)`), it is the list of
 its members. In the relation's own block, that is the list as it was
-before the update. In an expression typed in the REPL, a relation is
+before the update. With a key, `x[key]`, it is [one member](#lookup-by-key).
+In an expression typed in the REPL, a relation is
 its list of members. A relation that has no member for the update reads as None in a
 definition (provenance `"relation"`).
 
@@ -766,6 +767,34 @@ with that key. If no member of `y` has any of these fields, `y` reads as
 its current member. If some do but none matches, `y` reads as no member
 (None).
 
+#### Lookup by key
+
+    a line on from(order):
+        id order_id: order.id
+        name: customer[order.customer_id].name
+
+`x[key]`, where `x` is a relation read by its name, is the member of `x`
+whose `id` is `key`, or None if there is none (provenance `"relation"`, with
+`customer[7]` as its id). If `key` is None, it is that None. This holds
+wherever a relation can be read, also in an expression typed in the REPL
+(where `x[1:]` is still a slice of the list of members).
+
+- It has no part in [matching](#matching): `x` isn't an event by it, and an
+  update of `x` alone neither updates nor makes a member of the relation
+  whose block looks it up. A lone variable depends on `x`. In `on`, it is
+  read as it is.
+- In `x`'s own block or `on`, it is the member as it was before the update.
+  `previous(x)[key]` is that anywhere [`previous(x)`](#previousx) can be
+  written.
+- What a stored row's member looks up is kept with the row
+  ([Rows and events](#rows-and-events)), for each key.
+- An implicit relation needs [`keep`](#kept-events): looking up a forgotten
+  event is an error.
+- The type of `key` must be that of `x`'s `id`. The type of `x[key]` is the
+  member's or None. A test (`customer[order.customer_id] is not None`)
+  tells that it isn't, for the same `x` and a key that is a name, a field
+  of one or a literal.
+
 #### `del` (deleting members)
 
 A field named `del` says whether to delete the member. It is computed
@@ -777,7 +806,7 @@ block may have `del`.
 
 #### Implicit relations
 
-If a relation's block or `on`, or a definition that it reads, reads a field of a name that nothing defines (no
+If a relation's block or `on`, or a definition that it reads, reads a field of a name (or of `name[key]`) that nothing defines (no
 reactive definition, no top-level binding, no builtin, and not a name
 bound in the expression), that name is an *implicit relation*. It has no
 definition, and standard input gives it members:
@@ -795,7 +824,7 @@ An implicit relation has its newest member only once an update is over:
 the events before it are forgotten. That deletes nothing made from them,
 and recomputes nothing. In the block of a relation it shares an id field
 with, it reads as None unless one has just come. Iterating over it in a
-definition is an error.
+definition is an error, and so is looking up a member by key.
 
     keep request
     keep quote for 30 * 86400

@@ -1,0 +1,5 @@
+# error: customer has only its newest member here
+# An input that forgets its events has no members to look up.
+a line on from(order):
+    id order_id: order.id
+    name: customer[order.cust].name

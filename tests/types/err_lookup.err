@@ -1,0 +1,19 @@
+tests/types/err_lookup.ray:14:32: error: result of +: expected str, got int
+   14 |     bad_key: customer[order.id + 1].name ?? ""
+      |                                ^
+tests/types/err_lookup.ray:15:35: error: struct has no field 'nome' (did you mean 'name'?); it has 'id', 'name'
+   15 |     no_field: customer[order.cust].nome ?? ""
+      |                                   ^
+tests/types/err_lookup.ray:8:3: note: the struct is struct[id: str, name: str] (a member of relation 'customer')
+    8 | a customer:
+      |   ^
+tests/types/err_lookup.ray:17:26: error: argument 'c' of shout(): expected struct[name: str, ...], got struct[id: str, name: str] | None: the value may be None
+   17 |     other: shout(customer[order.agent]) if customer[order.cust] is not None else ""
+      |                          ^
+tests/types/err_lookup.ray:6:13: note: struct[name: str, ...] is expected because of this (.name is used here)
+    6 |     return c.name.upper()
+      |             ^
+tests/types/err_lookup.ray:18:12: error: cannot apply + to int and str
+   18 |     sum: 1 + customer[order.cust].name
+      |            ^
+4 type errors in tests/types/err_lookup.ray

@@ -10,7 +10,7 @@ it was decided; what the language does now is in
 | [previous.md](previous.md) | `previous(x)`: reading a value from before the update | Built |
 | [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
-| [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, storage | Rules for `on` built, the rest proposed |
+| [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, storage | Rules for `on` and `customer[key]` built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and

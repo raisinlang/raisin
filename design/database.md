@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables (done), then `on` itself (done; reference: “Rows and events” in [EXTENSIONS.md](../EXTENSIONS.md)). The rest is a proposal: `customer[key]`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
+**Status: partly approved, being built.** Josh approved the 12 rules for `on` (“The exact rules”), to be built in steps: the examples that need `previous()` (done), faster edits and refused updates (done), `from(click)` for lone variables (done), then `on` itself (done; reference: “Rows and events” in [EXTENSIONS.md](../EXTENSIONS.md)). Lookup by key, `customer[key]`, is approved and built too (reference: “Lookup by key” there). The rest is a proposal: automatic indexes, `sum`, `query`, views with `for` (now only the fallback), and the rest of the storage work. The build order and decisions at the end were written before the rules were approved.
 
 Raisin is already a query language: a comprehension over relations is a SELECT, it is type checked, and its answer stays up to date. What stops it from replacing a relational database on one host is four things: lookups by key, views that are updated row by row, queries asked while the program runs, and a storage engine whose writes don’t slow down as tables grow.
 
@@ -16,7 +16,7 @@ Everything marked as tried below was run on main at commit a57a033 on 23 Decembe
 | --- | --- | --- |
 | `CREATE TABLE` | `an order:` with a default per field | Works |
 | `SELECT … WHERE` | `[o for o in order if o.qty > 5]` | Works, scans every row |
-| `JOIN` | `for o in order for c in customer if c.id == o.customer_id` | Works, compares every pair |
+| `JOIN` | `customer[order.customer_id]` | Works, one step for each row. By another field than the key (`for o in order for c in customer if …`), it compares every pair |
 | `LEFT JOIN`, `NOT EXISTS` | a comprehension with `any(…)` | Works, compares every pair |
 | `GROUP BY`, `HAVING` | a `def` that fills a dict | Works, but written by hand; there is no `sum` |
 | `ORDER BY … LIMIT` | `sorted(…)[:10]` | Works, sorts everything |
@@ -26,7 +26,7 @@ Everything marked as tried below was run on main at commit a57a033 on 23 Decembe
 | `UPDATE … WHERE` | an event that `on` is True for in many members | Works |
 | `PRIMARY KEY`, `UNIQUE`, composite too | `id`, `id place: (row, seat)` | Works, and is indexed |
 | `NOT NULL`, `CHECK` | the default, and `fail(…)` | Works |
-| `FOREIGN KEY` | a lookup that fails when the row is missing | Works, by scanning |
+| `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
 | `ON DELETE CASCADE` to many rows | an extra variable plus a `del` | Works, but hard to get right |
 | Insert an order and its lines together | one event with a list inside | Partly: the lines can’t become members of a relation atomically |
 | A query typed while the program runs | none | Missing |
@@ -72,7 +72,7 @@ The cause is that a relation with `on` adds up events, while a view is a functio
 
 ### There is no lookup by key
 
-`customer[order.customer_id]` is a type error. The matching reads that relations do have work only through `id` fields, which must be unique, so they can’t express many orders for one customer. The runtime can already index any field of a relation; the language just has no way to ask.
+*Before it was built, below.* `customer[order.customer_id]` is a type error. The matching reads that relations do have work only through `id` fields, which must be unique, so they can’t express many orders for one customer. The runtime can already index any field of a relation; the language just has no way to ask.
 
 ### Questions must be known in advance
 
@@ -84,11 +84,13 @@ Every row is held by the program and again by the web server. A saved state is t
 
 ## What to add to the language
 
-Three small additions cover almost all of SQL, with no second language to learn. The syntax here is a proposal, and none of it runs today.
+Three small additions cover almost all of SQL, with no second language to learn. The first, `customer[key]`, is built. The syntax of the others is a proposal.
 
 ### Lookup: `customer[key]`
 
 `customer[k]` is the member whose `id` is `k`, or None. It is a foreign key for free: if the customer is missing, `customer[order.customer_id].name` is None, and an unhandled None already refuses the update.
+
+*Built.* What a line looks up is read when its order comes and kept with it, as whatever `on` doesn’t name: renaming a customer changes no line. A lookup triggers nothing.
 
 For other fields there would be no new syntax. The compiler recognizes an equality in a comprehension, `[o for o in order if o.customer_id == c.id]`, and uses an index. Nobody declares indexes.
 
@@ -326,7 +328,7 @@ With the full journal, a new view or field is filled in by replaying history, wh
 Each step is useful without the ones after it.
 
 1. **Edits that cost what they change.** Done, with an index and a note of what an update replaced rather than a persistent tree. No language change.
-2. **`customer[key]`, automatic indexes and `sum`.** Joins and foreign keys stop scanning.
+2. **`customer[key]`, automatic indexes and `sum`.** Joins and foreign keys stop scanning. `customer[key]` is done.
 3. **`a x for y in …`**, updated from changes. Totals become fast and right.
 4. **`query` and a prompt on the running server.**
 5. **Checkpoints, a shorter journal, backup, and rules for changed relations.** This should follow the rollback work, which uses the same files.

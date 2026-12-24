@@ -25,7 +25,7 @@ load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
 load("ext/keep.ray", "keeps")
 load("ext/once.ray", "once_fields")
-load("resolve.ray", "plain_name", "previous_of")
+load("resolve.ray", "plain_name", "previous_of", "read_through")
 
 def _none(x):
     return type(x) == "NoneType"
@@ -132,11 +132,12 @@ def _names(x, out, seen):
 
 def _dotted(x, out, seen):
     """Appends to out the names whose fields AST x reads (name.f), each
-    once."""
+    once. (Or fields of its members, by key: name[k].f.)"""
     t = type(x)
     if t == "dict":
-        if _text(x.get("kind")) == "dot" and type(x["x"]) == "dict" and _text(x["x"].get("kind")) == "name":
-            i = plain_name(_text(x["x"]["id"]))
+        of = read_through(x)
+        if type(of) != "NoneType":
+            i = plain_name(_text(of["id"]))
             if i not in seen:
                 seen[i] = True
                 out.append(i)

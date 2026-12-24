@@ -173,21 +173,38 @@ def called_names(x, out):
         for v in x:
             called_names(v, out)
 
-def dotted_names(x, out):
+def read_through(x):
+    """The name node that x, any part of an AST, reads a field of, or of a
+    member of (`name.field`, `name[key].field`); None if it isn't that."""
+    if not _kind_is(x, "dot"):
+        return None
+    e = x["x"]
+    if _kind_is(e, "index"):
+        e = e["x"]
+    return e if _kind_is(e, "name") else None
+
+def dotted_names(x, out, kept = {}):
     """out[name] = True for every name that AST x reads a field of
-    (`name.field`, `previous(name).field`)."""
+    (`name.field`, `previous(name).field`), or that it gives a key and
+    reads a field of what it gets (`name[key].field`; of a name in kept,
+    those that have a `keep`, whatever becomes of `name[key]`)."""
     t = type(x)
     if t == "dict":
-        if _kind_is(x, "dot") and _kind_is(x["x"], "name"):
-            n = x["x"]["id"]
+        of = read_through(x)
+        if type(of) != "NoneType":
+            n = of["id"]
             if type(n) == "string":
+                out[plain_name(n)] = True
+        elif kept and _kind_is(x, "index") and _kind_is(x["x"], "name"):
+            n = x["x"]["id"]
+            if type(n) == "string" and plain_name(n) in kept:
                 out[plain_name(n)] = True
         for k, v in x.items():
             if not _is(k, "pos"):
-                dotted_names(v, out)
+                dotted_names(v, out, kept)
     elif t == "list" or t == "tuple":
         for v in x:
-            dotted_names(v, out)
+            dotted_names(v, out, kept)
 
 def resolve_fields(stmts, is_builtin):
     """In the struct blocks of reactive definitions (`x:` and indented
@@ -323,13 +340,14 @@ def _fields_expr(e, scopes, what, is_builtin, relation, errors):
 
 def read_fields(x, name, out, guarded = False):
     """out[field] = True if every read of name.field (or of
-    previous(name).field) in AST x is in the
+    previous(name).field, or name[key].field) in AST x is in the
     left operand of a `??` (where a missing field just gives the default,
     with contagious None), False if one isn't. (For an implicit relation:
     the fields its members must have, and those they may lack.)"""
     t = type(x)
     if t == "dict":
-        if _kind_is(x, "dot") and _kind_is(x["x"], "name") and (_is(x["x"]["id"], name) or _is(x["x"]["id"], previous_name(name))):
+        of = read_through(x)
+        if type(of) != "NoneType" and (_is(of["id"], name) or _is(of["id"], previous_name(name))):
             out[x["name"]] = out.get(x["name"], True) and guarded
         if _kind_is(x, "binop") and _is(x.get("op"), "??"):
             read_fields(x["x"], name, out, True)

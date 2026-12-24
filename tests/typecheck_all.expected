@@ -885,6 +885,9 @@ tests/extensions/keep_err_time.ray: 1 type error
 tests/extensions/keep_err_twice.ray: 1 type error
 tests/extensions/keep_err_unknown.ray: 1 type error
 tests/extensions/keep_once.ray: ok
+tests/extensions/lookup.ray: ok
+tests/extensions/lookup_err_keep.ray: 1 type error
+tests/extensions/lookup_rows.ray: ok
 tests/extensions/matching.ray: ok
 tests/extensions/matching_both.ray: ok
 tests/extensions/matching_default.ray: ok
@@ -1267,6 +1270,7 @@ tests/types/err_lambda.ray: 3 type errors
 tests/types/err_literal_nodes.ray: 1 type error
 tests/types/err_load.ray: 3 type errors
 tests/types/err_lone_on.ray: 3 type errors
+tests/types/err_lookup.ray: 4 type errors
 tests/types/err_method_calls.ray: 4 type errors
 tests/types/err_mismatch.ray: 13 type errors
 tests/types/err_mutation.ray: 11 type errors
