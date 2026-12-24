@@ -107,6 +107,9 @@ func (c *copies) copyNext() error {
 	if err != nil {
 		return err
 	}
+	if _, err := os.Stat(c.journal + ".times"); err == nil {
+		more = append(more, ".times")
+	}
 	for _, ext := range slices.Concat(exts, more, []string{""}) {
 		if err := os.MkdirAll(filepath.Dir(next+ext), 0o700); err != nil {
 			return err
@@ -447,10 +450,16 @@ func (c *copies) unsaid() bool {
 	return len(c.sent) > 0
 }
 
+// besideFile is a file beside the journal, by what comes after its name, as
+// it is to be sent.
+type besideFile struct {
+	ext  string
+	data []byte
+}
+
 // pack is what another copy is sent of journal: the files exts, and its first
-// end bytes (-1: all), then calls (FILE.calls, unless nil). head is
-// completed.
-func pack(journal string, exts []string, end int64, calls []byte, head sentHeader) (io.ReadCloser, int64, error) {
+// end bytes (-1: all), then those of beside. head is completed.
+func pack(journal string, exts []string, end int64, beside []besideFile, head sentHeader) (io.ReadCloser, int64, error) {
 	var out files
 	var parts []io.Reader
 	for _, ext := range append(slices.Clone(exts), "") {
@@ -472,9 +481,9 @@ func pack(journal string, exts []string, end int64, calls []byte, head sentHeade
 		head.Files = append(head.Files, sentFile{ext, size})
 		parts = append(parts, io.NewSectionReader(f, 0, size))
 	}
-	if calls != nil {
-		head.Files = append(head.Files, sentFile{".calls", int64(len(calls))})
-		parts = append(parts, bytes.NewReader(calls))
+	for _, b := range beside {
+		head.Files = append(head.Files, sentFile{b.ext, int64(len(b.data))})
+		parts = append(parts, bytes.NewReader(b.data))
 	}
 	first, err := json.Marshal(head)
 	if err != nil {

@@ -47,6 +47,13 @@
 //	                   --rollback=check only says what it would do, and
 //	                   --rollback=accept:LIST does it despite the problems of
 //	                   that list (EXTENSIONS.md, "Rolling back")
+//	--backup=DIR       with --journal=FILE, and no program: back up the journal
+//	                   and what is beside it to DIR, and end; a server may run
+//	                   on it meanwhile. --backup=check:DIR: is that backup whole,
+//	                   and does the program come to its saved state again?
+//	--restore=DIR [--until=TIME|--until=NUMBER]  with --journal=FILE, and no
+//	                   program: make FILE from the backup, and end
+//	                   (host/backup.mjs; EXTENSIONS.md, "Backup and restore")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
 //	--copies=HOST:PORT,...  the server is one of several copies, three or
@@ -94,6 +101,19 @@ import (
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
+// runNode runs node on argv, and ends this process if it fails, as it did.
+func runNode(argv []string) {
+	cmd := exec.Command("node", argv...)
+	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
+	if err := cmd.Run(); err != nil {
+		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
+			os.Exit(e.ExitCode())
+		}
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		os.Exit(1)
+	}
+}
+
 func main() {
 	addr := "localhost:8080"
 	templates, root, now := "", "", ""
@@ -102,9 +122,10 @@ func main() {
 	copiesList, copyName, copiesCert, copiesKey, copiesCA := "", "", "", "", ""
 	copiesTimeout := 300 * time.Millisecond
 	copiesLog, copiesCheck := 10000, 1000
-	rollback := ""   // --rollback[=...]: go back to the last release, and end
-	release := false // run the program given, though it was rolled back
-	proxy := false   // behind a reverse proxy: trust its X-Forwarded-* headers
+	rollback := ""       // --rollback[=...]: go back to the last release, and end
+	backup := []string{} // --backup=..., --restore=... [--until=...]: do that, and end
+	release := false     // run the program given, though it was rolled back
+	proxy := false       // behind a reverse proxy: trust its X-Forwarded-* headers
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []any{}
@@ -181,6 +202,8 @@ func main() {
 			run = append(run, a, "--savestate") // (a restart needn't replay it all)
 		case a == "--rollback", strings.HasPrefix(a, "--rollback="):
 			rollback = a
+		case strings.HasPrefix(a, "--backup="), strings.HasPrefix(a, "--restore="), strings.HasPrefix(a, "--until="):
+			backup = append(backup, a)
 		case a == "--release":
 			release = true
 			run = append(run, a)
@@ -203,6 +226,17 @@ func main() {
 		root = filepath.Dir(filepath.Dir(exe))
 	}
 	runMjs := filepath.Join(root, "host", "run.mjs")
+	if len(backup) > 0 {
+		argv := []string{runMjs}
+		if journal != "" {
+			argv = append(argv, "--journal="+journal)
+		}
+		if rollback != "" {
+			argv = append(argv, rollback)
+		}
+		runNode(slices.Concat(argv, backup, args)) // (which refuses the last two)
+		return
+	}
 	if rollback != "" {
 		if journal == "" {
 			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs --journal=FILE")
@@ -222,20 +256,15 @@ func main() {
 			}
 			argv = append(argv, "--copy")
 		}
-		cmd := exec.Command("node", argv...)
-		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
-		if err := cmd.Run(); err != nil {
-			if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
-				os.Exit(e.ExitCode())
-			}
-			fmt.Fprintln(os.Stderr, "raisinserve:", err)
-			os.Exit(1)
-		}
+		runNode(argv)
 		return
 	}
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
+		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
+		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
+		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
 		os.Exit(2)
 	}
 	program := args[0]

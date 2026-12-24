@@ -39,7 +39,7 @@ import { shardsState, splitLines } from "./apart.mjs";
 import { formOptions, runChecker } from "./check.mjs";
 import { hostLines } from "./changes.mjs";
 import { journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, validLines } from "./journal.mjs";
-import { editStrings } from "./pack.mjs";
+import { editStrings, withoutHashes } from "./pack.mjs";
 import { contentOf, currentRelease, recordedInputs, recordedKey, releaseProgram, sameJournal } from "./release.mjs";
 import { Router } from "./router.mjs";
 import { CompileError, compileFrom } from "./wasmcache.mjs";
@@ -52,13 +52,6 @@ class Refused extends Error {}
 
 // ---- the question's thread
 
-// What hash_password makes (host/serve/auth.go), wherever it was copied to.
-const HASH = /pbkdf2_sha256\$\d+\$[\w+/=-]+\$[\w+/=-]+/g;
-function withoutHashes(line) {
-  if (!line.includes("pbkdf2_sha256$")) return line;
-  // (latin1: a byte a character, whatever it is)
-  return Buffer.from(line.toString("latin1").replace(HASH, "(hidden)"), "latin1");
-}
 const cleanState = (text) => (text.includes("pbkdf2_sha256$") ? editStrings(text, withoutHashes) ?? withoutHashes(text) : text);
 
 // What gives the state that the journal at path has now.

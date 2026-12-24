@@ -66,6 +66,7 @@ import { Recording, Replacing, capturing } from "./recording.mjs";
 import { recordedInputs, sentLog } from "./release.mjs";
 import { Router } from "./router.mjs";
 import { SavedStates } from "./savestate.mjs";
+import { Times } from "./times.mjs";
 import { listed } from "./values.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -193,6 +194,7 @@ function journalOpen(path, shards, recording, saved) {
     fsyncSync(fd);
   }
   for (const line of validLines(buf)) replay.push(line);
+  const times = new Times(path);
   return {
     snapshot,
     restored: !!state,
@@ -202,6 +204,7 @@ function journalOpen(path, shards, recording, saved) {
     append(line) {
       if (line.includes(10)) throw new Error(`journal ${path}: a line can't contain "\\n"`);
       const rec = Buffer.concat([line, Buffer.from("\n")]);
+      times.note(seq, size);
       try {
         for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, size + off);
         fsyncSync(fd);
@@ -227,7 +230,10 @@ function journalOpen(path, shards, recording, saved) {
       for (const k of segments(path).filter(dropped(through))) unlinkSync(`${path}.${k}`);
       syncDir(path);
     },
-    close() { closeSync(fd); },
+    close() {
+      closeSync(fd);
+      times.close();
+    },
   };
 }
 

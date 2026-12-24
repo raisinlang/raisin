@@ -271,12 +271,19 @@ reference is “Saved states” in [EXTENSIONS.md](../EXTENSIONS.md). A `.snapsh
 does replace the journal so far, apart from the events that rolling back a
 release needs.
 
+A backup (`raisinserve --journal=FILE --backup=DIR`) is made while the server
+runs, and holds the journal, compressed, the saved state and the releases. The
+next one adds only what is new. `--restore=DIR` gives the journal back, up to any
+time or event, and `--backup=check:DIR` replays it apart to see that it leads to
+the saved state. The reference is “Backup and restore” in
+[EXTENSIONS.md](../EXTENSIONS.md).
+
+Still missing:
+
 - **Saving only what changed**, instead of the whole state, once states are so
   large that writing them is what takes the time.
 - **Syncing several input lines at once** when many are waiting, which raises
   throughput without losing safety.
-- **Backup and restore** as a command: a checkpoint plus the journal after it,
-  copied while running, and restorable to any event still in the journal.
 - **Bulk import:** a way to load many rows as one update.
 - **Rows on disk**, with the busy ones in memory. This is by far the largest
   item, and only needed when data outgrows memory.
@@ -299,20 +306,19 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Backup and restore**, while the server runs, to any event in the journal.
-2. **Upgrades beside the running server:** the new version replays the journal in
+1. **Upgrades beside the running server:** the new version replays the journal in
    the background, and takes over after a short pause. If it fails, the old one
    stays.
-3. **Rules for changed relations**, for when the events are gone.
-4. **Rows on disk**, if needed.
+2. **Rules for changed relations**, for when the events are gone.
+3. **Rows on disk**, if needed.
 
-After step 3, a program whose data fits in memory has no reason to use a
+After step 2, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 4.
+read the data through SQL, and data larger than memory until step 3.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 4 exists, and it
+- **Must data larger than memory work?** It decides whether step 3 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is
