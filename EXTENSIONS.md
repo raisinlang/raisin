@@ -2043,7 +2043,8 @@ diagnostics.
     (`--savestate=SECONDS`: another time; 0: after each line), so a
     restart takes the time to load a state and about 10 s at most: with
     100,000 orders of 10,000 customers, 0.6 s when the state has them all,
-    where replaying the journal takes 28 s. A state that takes longer than
+    where replaying the journal takes 28 s (a server, which reads the rows
+    too, is up in 3 s). A state that takes longer than
     that to load and write is made only once the lines took as long.
   - A worker makes it, which runs the program apart, as for a snapshot,
     from the last one. One that fails is reported on stderr, and that run
