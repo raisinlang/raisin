@@ -57,6 +57,10 @@
 //	                   certificate, its key, and who signed the copies'
 //	--copies_timeout=DURATION  how long the others wait for one that says
 //	                   nothing before another leads (default 300ms)
+//	--copies_log=N     how many events a copy may have missed and be given
+//	                   them alone, not the whole journal (default 10000)
+//	--copies_check=N   after how many events the copies compare what came
+//	                   of them (default 1000; the same for each)
 //	--addr=none        serve no HTTP (gRPC only)
 //	--shards=N         host/run.mjs's: run the program partitioned by key,
 //	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions")
@@ -96,6 +100,7 @@ func main() {
 	secret, journal := "", ""
 	copiesList, copyName, copiesCert, copiesKey, copiesCA := "", "", "", "", ""
 	copiesTimeout := 300 * time.Millisecond
+	copiesLog, copiesCheck := 10000, 1000
 	rollback := ""   // --rollback[=...]: go back to the last release, and end
 	release := false // run the program given, though it was rolled back
 	proxy := false   // behind a reverse proxy: trust its X-Forwarded-* headers
@@ -153,6 +158,18 @@ func main() {
 				os.Exit(2)
 			}
 			copiesTimeout = d
+		case strings.HasPrefix(a, "--copies_log="), strings.HasPrefix(a, "--copies_check="):
+			name, v, _ := strings.Cut(a, "=")
+			n, err := strconv.Atoi(v)
+			if err != nil || n < 1 {
+				fmt.Fprintf(os.Stderr, "raisinserve: %s: want a number, 1 or more\n", name)
+				os.Exit(2)
+			}
+			if name == "--copies_log" {
+				copiesLog = n
+			} else {
+				copiesCheck = n
+			}
 		case a == "--proxy":
 			proxy = true
 		case strings.HasPrefix(a, "--secret="):
@@ -304,10 +321,7 @@ func main() {
 		prog.gone = g.health.Shutdown
 	}
 	if copiesList != "" {
-		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout); err != nil {
-			die(err)
-		}
-		if err := several.open(); err != nil {
+		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck); err != nil {
 			die(err)
 		}
 		if g != nil {
@@ -325,6 +339,14 @@ func main() {
 				return nil
 			}
 			return sig.replace(secret, key)
+		}
+		if err := several.open(); err != nil {
+			die(err)
+		}
+		if g != nil {
+			if g.calls, err = readCalls(journal); err != nil { // (another copy may have given it its journal)
+				die(err)
+			}
 		}
 	}
 	// prepare says what to run: the program given; or, recorded, the
@@ -365,6 +387,20 @@ func main() {
 	if err := prepare(false); err != nil {
 		die(err)
 	}
+	if several != nil {
+		several.reload = func(change func() error) error {
+			prog.stop()
+			if err := change(); err != nil {
+				return err
+			}
+			if g != nil {
+				if g.calls, err = readCalls(journal); err != nil {
+					return err
+				}
+			}
+			return launch(false)
+		}
+	}
 
 	// Listen before starting the program: an address in use is found at once.
 	var listener, grpcListener net.Listener
@@ -392,6 +428,7 @@ func main() {
 		die(err)
 	}
 	if several != nil {
+		several.programIs(journal, config["feed"], run)
 		if readsClock(journal) {
 			die(fmt.Errorf("--copies: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
 		}

@@ -6,11 +6,13 @@
 // from clients (host/serve/copiesclient) while one after another is killed,
 // stopped, or held for longer than the others wait: every order that was
 // answered must be there, once, and the copies' journals must be the same.
+// One that lost its files, one that was away for long, and one whose journal was
+// changed get the others' journal.
 // Then three copies of tests/grpc/caller.ray, whose leader is killed while a
 // call to another server waits: the next one is told that it failed. The
 // copies talk over TLS, with certificates made here (openssl).
 import { execFileSync, spawn } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
 import tls from "node:tls";
 import { fileURLToPath } from "node:url";
@@ -49,6 +51,7 @@ ssl("req", "-x509", ...key, "-keyout", "copy.key", "-out", "copy.pem", "-subj", 
 ssl("req", "-x509", ...key, "-keyout", "other.key", "-out", "other.pem", "-subj", "/CN=other", "-addext", "subjectAltName=DNS:localhost");
 
 const running = new Set();
+["SIGINT", "SIGTERM"].forEach((s) => process.on(s, () => process.exit(1)));
 process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
 class Copies {
@@ -131,8 +134,29 @@ const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise
 });
 const numbers = (answers) => answers.map((l) => Number(l.slice(l.lastIndexOf(" ") + 1)));
 
+const until = async (what, name) => {
+  for (let k = 0; k < 200; k++) {
+    if (what()) return;
+    await sleep(100);
+  }
+  bad(`${name}: it didn't happen in 20 s`);
+};
+const lines = (c, i) => readFileSync(c.journal(i), "utf8").split("\n").length - 1;
+// how many of the lines are in what copy i's log begins after
+const snapshot = (c, i) => {
+  const at = `${c.journal(i)}.copies/snapshots`;
+  return Math.max(0, ...readdirSync(at).filter((f) => f.endsWith(".json")).map((f) => JSON.parse(readFileSync(`${at}/${f}`, "utf8")).lines));
+};
+
 async function ledger() {
-  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "tests/copies/ledger.ray"]);
+  const c = new Copies("ledger", base, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", "tests/copies/ledger.ray"]);
+  // waits until copy i, which lost its files, is one of the copies again
+  const joined = async (i) => {
+    const name = `localhost:${c.peers[i]} joins`;
+    const before = [0, 1, 2].map((j) => c.procs[j].from);
+    await until(() => [0, 1, 2].some((j) => j !== i && c.log(j).slice(before[j]).includes(name)), "joining");
+    await c.settled();
+  };
   // the first start takes them all
   c.start(0);
   c.start(1);
@@ -216,15 +240,47 @@ async function ledger() {
   await sleep(2500);
   same("the health when two are gone", health(c.grpc[at]), "NOT_SERVING");
   same("a page when two are gone", (await c.page(at)).status, 503);
-  // one that lost its files can't take part as if it had them
+  // one that lost its files gets the others'
   rmSync(`${c.journal(x)}.copies`, { recursive: true });
   rmSync(c.journal(x));
   c.start(x);
   c.start(y);
   await c.leader();
-  same("the exit status of one that lost its log", await c.procs[x].ended, 1);
-  if (!c.log(x).includes("has no log of the copies'")) bad(`what it says: ${c.log(x)}`);
-  await Promise.all([at, y].map((i) => c.stop(i, "SIGTERM")));
+  await joined(x);
+  // ... and counts as one of the three: with it, another may fail
+  await c.stop(at);
+  await c.leader(at);
+  let had = (await client(c, "d", 1, 0.5)).answers;
+
+  // one that was away while the others dropped what it missed from their logs
+  const start = Date.now();
+  had = had.concat((await client(c, "e", 4, 3)).answers);
+  const behind = () => [x, y].some((i) => snapshot(c, i) < lines(c, at) + 210);
+  for (let k = 0; k < 200 && behind(); k++) await sleep(100);
+  if (behind()) bad(`the logs weren't shortened in ${Date.now() - start} ms`);
+  c.start(at);
+  await until(() => c.log(at).slice(c.procs[at].from).includes("was away for long"), "one that was away for long");
+  had = had.concat((await client(c, "f", 1, 0.5)).answers);
+  const all = await c.settled();
+  for (const l of had) if (!all.includes(`"${l.split(":")[0]}"`)) bad(`an order that was answered is gone: ${l}`);
+
+  // one whose journal isn't what was agreed on is found out, and stops
+  const lead = await c.leader();
+  const odd = [0, 1, 2].find((i) => i !== lead);
+  await c.stop(odd, "SIGTERM");
+  writeFileSync(c.journal(odd), readFileSync(c.journal(odd), "utf8").replace(/customer = "a-2-1"/, 'customer = "a-2-0"'));
+  c.start(odd);
+  await until(() => c.log(odd).slice(c.procs[odd].from).includes("http://"), "its start");
+  await sleep(500);
+  const meanwhile = client(c, "g", 4, 3, [lead]);
+  same("the exit status of one that differs", await Promise.race([c.procs[odd].ended, sleep(20000)]), 1);
+  if (!c.log(odd).includes("isn't that of the copy that leads")) bad(`what one that differs says: ${c.log(odd).slice(-1000)}`);
+  await meanwhile;
+  rmSync(`${c.journal(odd)}.copies`, { recursive: true });
+  c.start(odd); // (its journal is put aside)
+  await joined(odd);
+  await c.settled();
+  same("the exit statuses at the end", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
   return `${said}; ${seen.said} at a planned stop`;
 }
 

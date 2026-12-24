@@ -32,6 +32,8 @@ const (
 	taken = "raisin-taken"
 	// holding is how long a request waits for a copy that leads
 	holding = 2 * time.Second
+	// onTheWay is how long the answer of one that leads no more may take
+	onTheWay = 250 * time.Millisecond
 )
 
 // route returns here = true once this copy takes requests, or else what
@@ -51,8 +53,14 @@ func (c *copies) route(ctx context.Context, inner bool, send func(ctx context.Co
 			sending, cancel := context.WithCancelCause(ctx)
 			go func() {
 				select {
-				case <-gone: // (it leads no more: it may never answer)
-					cancel(errNotLeading)
+				case <-gone:
+					// it leads no more, and may never answer; but one that
+					// handed over has answers on the way
+					select {
+					case <-time.After(onTheWay):
+						cancel(errNotLeading)
+					case <-sending.Done():
+					}
 				case <-sending.Done():
 				}
 			}()

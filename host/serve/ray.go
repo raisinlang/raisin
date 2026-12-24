@@ -176,7 +176,8 @@ type child struct {
 	// line, of one of several copies, is given each line that isn't the
 	// host's own (".echo"), before the program is; an error keeps it from it
 	line  func(string) error
-	extra []*os.File // files that it keeps open
+	extra []*os.File                  // files that it keeps open
+	heard func(text string, end bool) // is given what it prints (converse's)
 }
 
 func (c *child) spawn(words []string) error {
@@ -263,6 +264,9 @@ func (c *child) converse(until, lines string) (*string, error) {
 		}
 	}
 	s := out.String()
+	if c.heard != nil {
+		c.heard(s, s == until || strings.HasSuffix(s, "\n"+until))
+	}
 	return &s, nil
 }
 

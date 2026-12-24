@@ -1,0 +1,653 @@
+// Raft's snapshots, for the copies of a server (copies.go), and what a copy
+// that lost its files, or was away for long, is given in place of the log.
+//
+// The state that the log's entries lead to is the journal, which each copy
+// has on disk anyway. So a snapshot is only a note, that the journal's first
+// Lines lines are those of the log up to its index; the log before it can go.
+// What another copy is sent is those lines, and what is beside the journal.
+package main
+
+import (
+	"bufio"
+	"bytes"
+	"crypto/rand"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/raft"
+)
+
+// snapNote is a snapshot: snapshots/<ID>.json in FILE.copies.
+type snapNote struct {
+	raft.SnapshotMeta
+	Lines int64 `json:"lines"` // how many of the log's lines the journal had
+	// Body says that another copy sent it, whole (<ID>.body), and it isn't in
+	// the journal yet
+	Body bool `json:"body"`
+}
+
+// sentHeader is the first line of what another copy is sent; then come the
+// files, one after another.
+type sentHeader struct {
+	Lines  int64      `json:"lines"`
+	At     int64      `json:"at"` // copyState's
+	Base   string     `json:"base"`
+	Secret string     `json:"secret,omitempty"`
+	Files  []sentFile `json:"files"`
+}
+
+type sentFile struct {
+	Ext  string `json:"ext"` // what comes after the journal's name
+	Size int64  `json:"size"`
+}
+
+// snapStore is Raft's raft.SnapshotStore. It keeps the last snapshot.
+type snapStore struct {
+	c   *copies
+	dir string
+	mu  sync.Mutex // the notes
+	// how much of the journal its first n log lines are (offsetOf)
+	omu    sync.Mutex
+	n, off int64
+}
+
+func openSnapStore(c *copies) (*snapStore, error) {
+	s := &snapStore{c: c, dir: filepath.Join(c.dir, "snapshots")}
+	return s, os.MkdirAll(s.dir, 0o700)
+}
+
+// latest is the last snapshot, or nil.
+func (s *snapStore) latest() (*snapNote, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	notes, err := s.notes()
+	if len(notes) == 0 {
+		return nil, err
+	}
+	return notes[0], err
+}
+
+func (s *snapStore) notes() ([]*snapNote, error) {
+	files, err := filepath.Glob(globQuote(s.dir) + "/*.json")
+	if err != nil {
+		return nil, err
+	}
+	var out []*snapNote
+	for _, f := range files {
+		data, err := os.ReadFile(f)
+		if err != nil {
+			return nil, err
+		}
+		n := new(snapNote)
+		if err := json.Unmarshal(data, n); err != nil {
+			return nil, fmt.Errorf("%s: %v", f, err)
+		}
+		out = append(out, n)
+	}
+	slices.SortFunc(out, func(a, b *snapNote) int { return int(int64(b.Index) - int64(a.Index)) })
+	return out, nil
+}
+
+// keep records n, in place of those before it.
+func (s *snapStore) keep(n *snapNote) error {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	data, err := json.Marshal(n)
+	if err != nil {
+		return err
+	}
+	if err := writeSynced(filepath.Join(s.dir, n.ID+".json"), append(data, '\n')); err != nil {
+		return err
+	}
+	old, err := s.notes()
+	if err != nil {
+		return err
+	}
+	for _, o := range old {
+		if o.ID != n.ID && o.Index <= n.Index {
+			os.Remove(filepath.Join(s.dir, o.ID+".json"))
+			os.Remove(filepath.Join(s.dir, o.ID+".body"))
+		}
+	}
+	return nil
+}
+
+func (s *snapStore) List() ([]*raft.SnapshotMeta, error) {
+	n, err := s.latest()
+	if n == nil {
+		return nil, err
+	}
+	return []*raft.SnapshotMeta{&n.SnapshotMeta}, err
+}
+
+func (s *snapStore) Open(id string) (*raft.SnapshotMeta, io.ReadCloser, error) {
+	n, err := s.latest()
+	if err != nil {
+		return nil, nil, err
+	}
+	if n == nil || n.ID != id {
+		return nil, nil, fmt.Errorf("snapshot %s is gone", id)
+	}
+	if n.Body {
+		f, err := os.Open(filepath.Join(s.dir, id+".body"))
+		if err != nil {
+			return nil, nil, err
+		}
+		st, err := f.Stat()
+		if err != nil {
+			f.Close()
+			return nil, nil, err
+		}
+		n.Size = st.Size()
+		return &n.SnapshotMeta, f, nil
+	}
+	r, size, err := s.contents(n.Lines)
+	n.Size = size
+	return &n.SnapshotMeta, r, err
+}
+
+// files is several, read one after another.
+type files struct {
+	io.Reader
+	open []*os.File
+}
+
+func (f files) Close() error {
+	for _, o := range f.open {
+		o.Close()
+	}
+	return nil
+}
+
+// contents is what another copy is sent for a snapshot of that many lines.
+// (Not under the program's lock: an update may wait for the one that asks.)
+func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
+	c := s.c
+	c.smu.Lock()
+	st := *c.state
+	c.smu.Unlock()
+	end, err := s.offsetOf(lines, st.At)
+	if err != nil {
+		return nil, 0, err
+	}
+	head := sentHeader{Lines: lines, At: st.At, Base: st.Base, Secret: c.secret()}
+	var out files
+	var parts []io.Reader
+	exts, err := baseFiles(c.journal)
+	if err != nil {
+		return nil, 0, err
+	}
+	for _, ext := range append(exts, "") {
+		f, err := os.Open(c.journal + ext)
+		if err != nil {
+			out.Close()
+			return nil, 0, err
+		}
+		out.open = append(out.open, f)
+		size := end
+		if ext != "" {
+			st, err := f.Stat()
+			if err != nil {
+				out.Close()
+				return nil, 0, err
+			}
+			size = st.Size()
+		}
+		head.Files = append(head.Files, sentFile{ext, size})
+		parts = append(parts, io.NewSectionReader(f, 0, size))
+	}
+	// (the calls as they are by now: the lines after these say again what
+	// became of them)
+	if calls, err := os.ReadFile(c.journal + ".calls"); err == nil {
+		calls = calls[:bytes.LastIndexByte(calls, '\n')+1]
+		head.Files = append(head.Files, sentFile{".calls", int64(len(calls))})
+		parts = append(parts, bytes.NewReader(calls))
+	}
+	first, err := json.Marshal(head)
+	if err != nil {
+		out.Close()
+		return nil, 0, err
+	}
+	first = append(first, '\n')
+	size := int64(len(first))
+	for _, f := range head.Files {
+		size += f.Size
+	}
+	out.Reader = io.MultiReader(append([]io.Reader{bytes.NewReader(first)}, parts...)...)
+	return out, size, nil
+}
+
+// baseFiles is what the journal goes on from, by what comes after its name: a
+// snapshot, and segments (host/run.mjs, "Snapshots").
+func baseFiles(journal string) ([]string, error) {
+	all, err := filepath.Glob(globQuote(journal) + ".*")
+	if err != nil {
+		return nil, err
+	}
+	var out []string
+	for _, f := range all {
+		ext := strings.TrimPrefix(f, journal)
+		if _, err := strconv.Atoi(ext[1:]); err == nil || ext == ".snapshot" {
+			out = append(out, ext)
+		}
+	}
+	slices.Sort(out)
+	return out, nil
+}
+
+// offsetOf is the size of the journal up to the log's first n lines, which
+// come after its first at bytes. They are on disk when it returns; the last
+// may be about to be written.
+func (s *snapStore) offsetOf(n, at int64) (int64, error) {
+	s.omu.Lock()
+	defer s.omu.Unlock()
+	if n < s.n || s.off < at {
+		s.n, s.off = 0, at
+	}
+	f, err := os.Open(s.c.journal)
+	if err != nil {
+		return 0, err
+	}
+	defer f.Close()
+	buf := make([]byte, 1<<16)
+	for limit := time.Now().Add(10 * time.Second); s.n < n; {
+		k, err := f.ReadAt(buf, s.off)
+		if err != nil && err != io.EOF {
+			return 0, err
+		}
+		// (whole lines only: s.off is the start of one)
+		from := 0
+		for s.n < n {
+			i := bytes.IndexByte(buf[from:k], '\n')
+			if i < 0 {
+				break
+			}
+			from += i + 1
+			s.n++
+		}
+		s.off += int64(from)
+		if from > 0 || s.n == n {
+			continue
+		}
+		if k == len(buf) {
+			buf = make([]byte, 2*len(buf)) // (a long line)
+			continue
+		}
+		if time.Now().After(limit) {
+			return 0, fmt.Errorf("%s has fewer lines than were agreed on", s.c.journal)
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	return s.off, f.Sync()
+}
+
+// ---- made here, or sent by another copy
+
+func (s *snapStore) Create(version raft.SnapshotVersion, index, term uint64, conf raft.Configuration, confIndex uint64, _ raft.Transport) (raft.SnapshotSink, error) {
+	id := make([]byte, 4)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	n := &snapNote{SnapshotMeta: raft.SnapshotMeta{
+		Version: version, ID: fmt.Sprintf("%d-%d-%s", term, index, hex.EncodeToString(id)), Index: index, Term: term,
+		Configuration: conf, ConfigurationIndex: confIndex,
+	}}
+	return &snapSink{s: s, note: n}, nil
+}
+
+// snapSink is a snapshot being made: linesOf's Persist says that it is of
+// this copy's journal, or another copy's contents are written to it.
+type snapSink struct {
+	s     *snapStore
+	note  *snapNote
+	f     *os.File
+	local bool
+}
+
+func (k *snapSink) ID() string { return k.note.ID }
+
+func (k *snapSink) path() string { return filepath.Join(k.s.dir, k.note.ID+".body") }
+
+func (k *snapSink) Write(p []byte) (int, error) {
+	if k.f == nil {
+		f, err := os.OpenFile(k.path(), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return 0, err
+		}
+		k.f = f
+	}
+	return k.f.Write(p)
+}
+
+func (k *snapSink) Cancel() error {
+	if k.f != nil {
+		k.f.Close()
+		os.Remove(k.path())
+	}
+	return nil
+}
+
+func (k *snapSink) Close() error {
+	if !k.local {
+		if k.f == nil {
+			return errors.New("an empty snapshot")
+		}
+		if err := errors.Join(k.f.Sync(), k.f.Close()); err != nil {
+			return err
+		}
+		f, err := os.Open(k.path())
+		if err != nil {
+			return err
+		}
+		defer f.Close()
+		head, _, err := readHeader(f)
+		if err != nil {
+			return err
+		}
+		k.note.Lines, k.note.Body = head.Lines, true
+	}
+	return k.s.keep(k.note)
+}
+
+func readHeader(r io.Reader) (*sentHeader, *bufio.Reader, error) {
+	b := bufio.NewReaderSize(r, 1<<16)
+	line, err := b.ReadBytes('\n')
+	if err != nil {
+		return nil, nil, err
+	}
+	h := new(sentHeader)
+	return h, b, json.Unmarshal(line, h)
+}
+
+// linesOf is a snapshot of the journal's first lines (raft.FSMSnapshot).
+type linesOf struct {
+	c *copies
+	n int64
+}
+
+func (l linesOf) Persist(sink raft.SnapshotSink) error {
+	k := sink.(*snapSink)
+	l.c.smu.Lock()
+	at := l.c.state.At
+	l.c.smu.Unlock()
+	if _, err := l.c.snaps.offsetOf(l.n, at); err != nil {
+		k.Cancel()
+		return err
+	}
+	k.local, k.note.Lines = true, l.n
+	return k.Close()
+}
+
+func (linesOf) Release() {}
+
+// install puts what another copy sent (note n) in place of this one's
+// journal, whose program isn't running. Cut short, it is done again (open).
+func (s *snapStore) install(n *snapNote) error {
+	c := s.c
+	f, err := os.Open(filepath.Join(s.dir, n.ID+".body"))
+	if err != nil {
+		return err
+	}
+	defer f.Close()
+	head, r, err := readHeader(f)
+	if err != nil {
+		return err
+	}
+	for _, one := range head.Files {
+		if one.Ext != "" && one.Ext != ".snapshot" && one.Ext != ".calls" {
+			if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil {
+				return fmt.Errorf("another copy sent a file %q", one.Ext)
+			}
+		}
+		tmp, err := os.OpenFile(filepath.Join(c.dir, "incoming"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
+		if err != nil {
+			return err
+		}
+		_, err = io.CopyN(tmp, r, one.Size)
+		if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
+			return err
+		}
+		if err := os.Rename(tmp.Name(), c.journal+one.Ext); err != nil {
+			return err
+		}
+	}
+	syncDir(c.journal)
+	if head.Secret != "" {
+		if err := c.setSecret(head.Secret); err != nil {
+			return err
+		}
+	}
+	if err := c.save(&copyState{At: head.At, Base: head.Base, Begun: true}); err != nil {
+		return err
+	}
+	s.omu.Lock()
+	s.n, s.off = 0, 0
+	s.omu.Unlock()
+	n.Body = false
+	if err := s.keep(n); err != nil {
+		return err
+	}
+	return os.Remove(filepath.Join(s.dir, n.ID+".body"))
+}
+
+// ---- a copy in place of one that lost its files
+
+// joinAsk is what such a copy asks of the one that leads.
+type joinAsk struct {
+	Name string `json:"name"`
+	// ID is what Raft knows it by, unlike the one's whose place it takes (what
+	// that one agreed to, this one doesn't know); "": it wants the journal
+	ID string `json:"id"`
+}
+
+type joinAnswer struct {
+	Error string    `json:"error,omitempty"`
+	Note  *snapNote `json:"note,omitempty"` // the contents follow
+}
+
+// join begins as a copy in place of the one that was at this address: it
+// has the others' journal, and a name of its own. Its files, if it has any,
+// are put aside.
+func (c *copies) join() error {
+	aside := fmt.Sprintf("%s.aside-%s", c.journal, time.Now().UTC().Format("20060102T150405"))
+	names, err := filepath.Glob(globQuote(c.journal) + ".*")
+	if err != nil {
+		return err
+	}
+	for _, f := range append(names, c.journal) {
+		ext := strings.TrimPrefix(f, c.journal)
+		if ext == ".copies" || ext == ".secret" || strings.HasPrefix(ext, ".aside-") {
+			continue
+		}
+		if _, err := os.Lstat(f); err != nil {
+			continue
+		}
+		if err := os.MkdirAll(aside, 0o700); err != nil {
+			return err
+		}
+		if err := os.Rename(f, filepath.Join(aside, filepath.Base(f))); err != nil {
+			return err
+		}
+	}
+	id := make([]byte, 4)
+	if _, err := rand.Read(id); err != nil {
+		return err
+	}
+	c.id = c.name + "#" + hex.EncodeToString(id)
+	if err := writeSynced(filepath.Join(c.dir, "id"), []byte(c.id+"\n")); err != nil {
+		return err
+	}
+	say("copies: %s has no log of the copies', which have begun: it joins as a new one, with the others' journal", c.name)
+	if _, err := os.Stat(aside); err == nil {
+		say("copies: what was in %s is now in %s", c.journal, aside)
+	}
+	said := ""
+	for {
+		var why []string
+		for _, n := range c.names {
+			if n == c.name {
+				continue
+			}
+			err := c.fetch(n)
+			if err == nil {
+				return nil
+			}
+			why = append(why, fmt.Sprintf("%s: %v", n, err))
+		}
+		if text := strings.Join(why, "; "); text != said {
+			say("copies: %s can't join yet: %s", c.name, text)
+			said = text
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+// fetch gets the journal from the copy named, if it leads.
+func (c *copies) fetch(from string) error {
+	conn, err := c.net.dial(from, forJoin, time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := json.NewEncoder(conn).Encode(joinAsk{Name: c.name}); err != nil {
+		return err
+	}
+	r := bufio.NewReaderSize(conn, 1<<16)
+	line, err := r.ReadBytes('\n')
+	if err != nil {
+		return err
+	}
+	var a joinAnswer
+	if err := json.Unmarshal(line, &a); err != nil {
+		return err
+	}
+	if a.Error != "" || a.Note == nil {
+		return errors.New(a.Error)
+	}
+	k := &snapSink{s: c.snaps, note: a.Note}
+	buf := make([]byte, 1<<16)
+	for left := a.Note.Size; left > 0; {
+		conn.SetDeadline(time.Now().Add(20 * time.Second))
+		n, err := r.Read(buf[:min(left, int64(len(buf)))])
+		if err == nil {
+			_, err = k.Write(buf[:n])
+		}
+		if err != nil {
+			k.Cancel()
+			return err
+		}
+		left -= int64(n)
+	}
+	if err := k.Close(); err != nil {
+		return err
+	}
+	return c.snaps.install(a.Note)
+}
+
+// joining asks the one that leads to have this copy take part, until it does.
+func (c *copies) joining() {
+	for !c.stopping.Load() {
+		if f := c.raft.GetConfiguration(); f.Error() == nil {
+			for _, s := range f.Configuration().Servers {
+				if string(s.ID) == c.id {
+					return
+				}
+			}
+		}
+		for _, n := range c.names {
+			if n != c.name {
+				c.askJoin(n)
+			}
+		}
+		time.Sleep(500 * time.Millisecond)
+	}
+}
+
+func (c *copies) askJoin(to string) error {
+	conn, err := c.net.dial(to, forJoin, time.Second)
+	if err != nil {
+		return err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(20 * time.Second))
+	if err := json.NewEncoder(conn).Encode(joinAsk{Name: c.name, ID: c.id}); err != nil {
+		return err
+	}
+	var a joinAnswer
+	if err := json.NewDecoder(conn).Decode(&a); err != nil {
+		return err
+	}
+	if a.Error != "" {
+		return errors.New(a.Error)
+	}
+	return nil
+}
+
+// joined answers a joinAsk.
+func (c *copies) joined(ask joinAsk, w io.Writer) error {
+	enc := json.NewEncoder(w)
+	refuse := func(err error) error { return enc.Encode(joinAnswer{Error: err.Error()}) }
+	if c.raft == nil || !c.leading.Load() {
+		return refuse(errNotLeading)
+	}
+	if !slices.Contains(c.names, ask.Name) || ask.Name == c.name {
+		return refuse(fmt.Errorf("%s isn't one of the other copies", ask.Name))
+	}
+	if ask.ID != "" {
+		if err := c.replace(ask); err != nil {
+			return refuse(err)
+		}
+		return enc.Encode(joinAnswer{})
+	}
+	if err := c.raft.Snapshot().Error(); err != nil && err != raft.ErrNothingNewToSnapshot {
+		return refuse(err)
+	}
+	n, err := c.snaps.latest()
+	if err != nil || n == nil || n.Body {
+		return refuse(fmt.Errorf("no snapshot (%v)", err))
+	}
+	r, size, err := c.snaps.contents(n.Lines)
+	if err != nil {
+		return refuse(err)
+	}
+	defer r.Close()
+	n.Size = size
+	if err := enc.Encode(joinAnswer{Note: n}); err != nil {
+		return err
+	}
+	_, err = io.Copy(w, r)
+	return err
+}
+
+// replace has the copy that asks take the place of the one that was at its
+// address.
+func (c *copies) replace(ask joinAsk) error {
+	f := c.raft.GetConfiguration()
+	if err := f.Error(); err != nil {
+		return err
+	}
+	for _, s := range f.Configuration().Servers {
+		if string(s.Address) != ask.Name {
+			continue
+		}
+		if string(s.ID) == ask.ID {
+			return nil
+		}
+		if err := c.raft.RemoveServer(s.ID, 0, 5*time.Second).Error(); err != nil {
+			return err
+		}
+	}
+	say("copies: %s joins, in place of the one that was there", ask.Name)
+	return c.raft.AddVoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error()
+}
