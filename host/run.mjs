@@ -52,6 +52,13 @@
 //                   (any number of times) with --releases, FILE is part of
 //                   the release, as the program is: a server's template
 //
+//   --copy          with --journal, this is one of several copies of the
+//                   program that are given the same lines
+//                   (host/serve/copies.go): a file that can't be written
+//                   here isn't told to the program, which would have a line
+//                   that the others' haven't. Without it, the journal of
+//                   such a copy (it has FILE.copies) isn't touched
+//
 //   --publishes=NAME[:FIELD]
 //                   (any number of times) with --releases, the members of the
 //                   variable NAME are sent to other systems (`.sent`); FIELD
@@ -109,7 +116,7 @@
 // Programs with reactive variables read standard input line by line
 // (synchronously, from the worker: the module runs to completion in one call).
 import {
-  closeSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, renameSync, unlinkSync,
+  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, renameSync, unlinkSync,
   writeSync,
 } from "node:fs";
 import { createHash } from "node:crypto";
@@ -725,6 +732,7 @@ function main() {
   let feedOf = null; // the variables that it is of, if not all
   let save = 0;
   let releases = false;
+  let copy = false;
   const releaseWith = [];
   const publishes = [];
   let site = null;
@@ -747,6 +755,7 @@ function main() {
     else if (a === "--changes" || a === "--changes=live") feed = a.slice("--".length);
     else if (/^--changes_of=[A-Za-z0-9_,*]+$/.test(a)) feedOf = a.slice("--changes_of=".length);
     else if (a === "--releases") releases = true;
+    else if (a === "--copy") copy = true;
     else if (a.startsWith("--release_with=")) releaseWith.push(a.slice("--release_with=".length));
     else if (a.startsWith("--publishes=")) publishes.push(a.slice("--publishes=".length));
     else if (a.startsWith("--release_site=")) site = JSON.parse(a.slice("--release_site=".length));
@@ -762,6 +771,10 @@ function main() {
       writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
     }
+  }
+  if (journal && !copy && existsSync(`${journal}.copies`)) {
+    writeSync(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --copies): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies\n`);
+    return 1;
   }
   if (back !== null) {
     if (!journal || i < before.length) {
@@ -836,7 +849,7 @@ function main() {
   }
   const recorded = recording ? { files: releaseWith, publishes, site } : null;
   if (sharded) {
-    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write: writeAll, releases: recorded, resume,
+    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write: writeAll, releases: recorded, resume, copy,
       endState: (rel, segment, size) => endState(journal, rel, segment, size) });
   }
   // Files of an update that couldn't be written: a program that wants to
@@ -870,7 +883,7 @@ function main() {
     readLine,
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) {
-        if (!reader.replaying?.()) told.push(Buffer.from(line.replace(" ", " : ")));
+        if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.replace(" ", " : ")));
       } else out?.line(line);
     }),
   });

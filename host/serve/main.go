@@ -49,6 +49,14 @@
 //	                   that list (EXTENSIONS.md, "Rolling back")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
+//	--copies=HOST:PORT,...  the server is one of several copies, three or
+//	                   five, that keep the same journal, at these addresses
+//	                   (copies.go; EXTENSIONS.md, "Several copies")
+//	--copy=HOST:PORT   which of them this one is
+//	--copies_cert=FILE, --copies_key=FILE, --copies_ca=FILE  its
+//	                   certificate, its key, and who signed the copies'
+//	--copies_timeout=DURATION  how long the others wait for one that says
+//	                   nothing before another leads (default 300ms)
 //	--addr=none        serve no HTTP (gRPC only)
 //	--shards=N         host/run.mjs's: run the program partitioned by key,
 //	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions")
@@ -85,6 +93,8 @@ func main() {
 	templates, root, now := "", "", ""
 	descriptorSet, grpcAddr := "", ""
 	secret, journal := "", ""
+	copiesList, copyName, copiesCert, copiesKey, copiesCA := "", "", "", "", ""
+	copiesTimeout := 300 * time.Millisecond
 	rollback := ""   // --rollback[=...]: go back to the last release, and end
 	release := false // run the program given, though it was rolled back
 	proxy := false   // behind a reverse proxy: trust its X-Forwarded-* headers
@@ -122,6 +132,26 @@ func main() {
 				os.Exit(2)
 			}
 			timeout = d
+		case strings.HasPrefix(a, "--copies="):
+			copiesList = strings.TrimPrefix(a, "--copies=")
+		case strings.HasPrefix(a, "--copy="):
+			copyName = strings.TrimPrefix(a, "--copy=")
+		case strings.HasPrefix(a, "--copies_cert="):
+			copiesCert = strings.TrimPrefix(a, "--copies_cert=")
+		case strings.HasPrefix(a, "--copies_key="):
+			copiesKey = strings.TrimPrefix(a, "--copies_key=")
+		case strings.HasPrefix(a, "--copies_ca="):
+			copiesCA = strings.TrimPrefix(a, "--copies_ca=")
+		case strings.HasPrefix(a, "--copies_timeout="):
+			d, err := time.ParseDuration(strings.TrimPrefix(a, "--copies_timeout="))
+			if err == nil && d < 50*time.Millisecond {
+				err = fmt.Errorf("--copies_timeout: want 50ms or more")
+			}
+			if err != nil {
+				fmt.Fprintln(os.Stderr, "raisinserve:", err)
+				os.Exit(2)
+			}
+			copiesTimeout = d
 		case a == "--proxy":
 			proxy = true
 		case strings.HasPrefix(a, "--secret="):
@@ -175,7 +205,7 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--release] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		os.Exit(2)
 	}
@@ -207,15 +237,26 @@ func main() {
 		}
 	}
 
+	if copiesList != "" {
+		run = append(run, "--copy")
+	} else if copyName+copiesCert+copiesKey+copiesCA != "" {
+		fmt.Fprintln(os.Stderr, "raisinserve: --copy and --copies_... need --copies=HOST:PORT,...")
+		os.Exit(2)
+	}
 	prog := &child{}
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.ray's tick and EXTENSIONS.md, "Time")
+	var several *copies                              // the server is one of them (--copies), or nil
 	fixed, fixedErr := time.Parse(time.RFC3339, now) // (--now: the clock stands still, for tests)
 	nowFn := func() float64 {
 		if now != "" && fixedErr == nil {
 			return float64(fixed.UnixNano()) / 1e9
 		}
-		return float64(time.Now().UnixNano()) / 1e9
+		t := float64(time.Now().UnixNano()) / 1e9
+		if several != nil {
+			t = max(t, several.latest) // (another copy's clock may be ahead)
+		}
+		return t
 	}
 	// the key that signs session cookies: --secret's file, else one next
 	// to the journal (so that sessions outlast a restart, as the data
@@ -251,7 +292,7 @@ func main() {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
 		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout,
-			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{})}
+			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{}), calling: context.Background(), stopCalling: func() {}}
 		if journal != "" {
 			if g.calls, err = readCalls(journal); err != nil {
 				die(err)
@@ -260,15 +301,29 @@ func main() {
 		// (a server whose program has ended can answer nothing)
 		prog.gone = g.health.Shutdown
 	}
+	if copiesList != "" {
+		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout); err != nil {
+			die(err)
+		}
+		if err := several.open(); err != nil {
+			die(err)
+		}
+		if g != nil {
+			g.copies = several
+		}
+		several.serve(&mu, sv, g, prog, die)
+	}
 	// prepare says what to run: the program given; or, recorded, the
 	// journal's current release, as recorded, whatever the program is now.
 	var config map[string]any
 	var grpcPlan any
 	prepare := func(recorded bool) error {
-		var err error
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
+		}
+		if several != nil && err == nil {
+			config["follows"] = true
 		}
 		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
 			err = fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)")
@@ -285,7 +340,11 @@ func main() {
 				return err
 			}
 			g.tellHealth()
-			g.after() // (calls startup makes)
+			if several == nil {
+				g.after() // (calls startup makes)
+			} else if err := g.follow(); err != nil {
+				return err
+			}
 		}
 		return nil
 	}
@@ -318,7 +377,14 @@ func main() {
 	if err != nil {
 		die(err)
 	}
-	if recording {
+	if several != nil {
+		if readsClock(journal) {
+			die(fmt.Errorf("--copies: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
+		}
+		if err := several.start(); err != nil {
+			die(err)
+		}
+	} else if recording {
 		// a rollback may be asked for while the program is served
 		back.mu, back.stop, back.die = &mu, prog.stop, die
 		back.relaunch = func() error {
@@ -393,11 +459,20 @@ func main() {
 		}
 
 		mu.Lock()
+		if several != nil && !several.leading.Load() {
+			mu.Unlock()
+			unavailable(w)
+			return
+		}
 		res, body, err := sv.call("handle", req)
-		if g != nil {
+		if g != nil && err == nil {
 			g.after() // (a post may make calls, and answer requests)
 		}
 		mu.Unlock()
+		if err != nil && several != nil && !several.leading.Load() {
+			unavailable(w)
+			return
+		}
 		if err != nil {
 			fmt.Fprintln(os.Stderr, err)
 			http.Error(w, err.Error(), http.StatusInternalServerError)
@@ -425,6 +500,9 @@ func main() {
 	// the time when an alarm is due (tick), checked every 10 ms
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
+			if several != nil && !several.leading.Load() {
+				continue
+			}
 			mu.Lock()
 			due, _, err := sv.call("tick")
 			if err != nil {
@@ -476,6 +554,9 @@ func main() {
 			case <-signals:
 			}
 		}
+		if several != nil {
+			several.stop()
+		}
 		mu.Lock()
 		back.close()
 		prog.stop()
@@ -501,6 +582,13 @@ func main() {
 	}
 	fmt.Fprintf(os.Stderr, "raisinserve: http://%s/\n", listener.Addr())
 	ended(srv.Serve(listener))
+}
+
+// unavailable refuses a request for a page that another copy of the server
+// may answer.
+func unavailable(w http.ResponseWriter) {
+	w.Header().Set("Retry-After", "1")
+	http.Error(w, errNotLeading.Error(), http.StatusServiceUnavailable)
 }
 
 // prepared is what serves the program: serve.ray's start()'s config, and
@@ -559,7 +647,11 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 				descriptorSet = site.Descriptor
 			}
 			config["resume"] = true
-			config["run"] = []any{"node", runMjs, "--journal=" + journal, "--savestate"}
+			argv := []any{"node", runMjs, "--journal=" + journal, "--savestate"}
+			if slices.Contains(run, any("--copy")) {
+				argv = append(argv, "--copy")
+			}
+			config["run"] = argv
 		} else if recorded {
 			return nil, nil, fmt.Errorf("the current release was recorded without what it is served from")
 		}
@@ -631,11 +723,6 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 // rolledBack says whether the current release of the journal is one that a
 // rollback began (host/release.mjs).
 func rolledBack(journal string) bool {
-	n, err := os.ReadFile(filepath.Join(journal+".releases", "current"))
-	if err != nil {
-		return false
-	}
-	data, err := os.ReadFile(filepath.Join(journal+".releases", strings.TrimSpace(string(n)), "release.json"))
 	var rec struct{ RolledBack *struct{ ID string } }
-	return err == nil && json.Unmarshal(data, &rec) == nil && rec.RolledBack != nil
+	return currentRelease(journal, &rec) != "" && rec.RolledBack != nil
 }

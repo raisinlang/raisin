@@ -132,8 +132,9 @@ network disk, restarted elsewhere if its machine dies, needs none of this.
 
 ## Steps
 
-1. Calls that are cut off are told to the program (useful with one server too).
-2. Three copies: the agreed journal, elections, encryption, copies that follow
+1. Built: calls that are cut off are told to the program (useful with one server
+   too).
+2. Built: three copies: the agreed journal, elections, encryption, copies that follow
    along, and health checks. The test kills the leader at random moments under
    load, and checks that every answered request is still there and none was done
    twice.

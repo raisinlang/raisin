@@ -226,7 +226,7 @@ function journalOpen(path, shards, recording) {
  * (releases null: they aren't recorded). Resolves to the exit status (copy
  * 0's, or 3 if a copy failed inside).
  */
-export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write, releases, resume, endState }) {
+export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write, releases, resume, copy, endState }) {
   const { n: shards, plan } = sharded;
   const router = new Router(sharded);
   const copies = [];
@@ -453,9 +453,9 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
           for (const l of text.slice(0, cut).split("\n").slice(0, -1)) {
             if (l.startsWith("transaction ")) e?.txns.push(l.slice("transaction ".length));
             else if (l.startsWith("write_failed ")) {
-              // (files not written, for the program to know: see run.mjs.
-              // The line comes after those already sent.)
-              if (m.line >= liveFrom) take(Buffer.from(l.replace(" ", " : ")));
+              // (files not written, for the program to know: see run.mjs, also
+              // for `copy`. The line comes after those already sent.)
+              if (m.line >= liveFrom && !copy) take(Buffer.from(l.replace(" ", " : ")));
             } else if (l.startsWith("applied ")) { if (e) e.applied = l.endsWith("1"); }
             else if (l.startsWith("snapshot ")) {
               const snap = c.snaps.shift();

@@ -114,6 +114,8 @@ tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
 tests/grpc_cut.sh || fail=1
 tests/exchange.sh || fail=1
+# Several copies of a server, killed, stopped and held under load.
+node tests/copies.mjs || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.
 tests/types.sh || fail=1

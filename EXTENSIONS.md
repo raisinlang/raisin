@@ -4776,3 +4776,68 @@ reading these relations:
   tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
   stopping: host/serve/stop.go), tests/types/grpc.ray,
   err_grpc.ray.
+
+## Several copies
+
+A server that must go on when its machine fails can run as three copies,
+each on a machine of its own. Nothing here concerns a server that isn't
+given `--copies`, and a program is the same for both.
+
+    raisinserve --journal=shop.journal --grpc=:50051 \
+      --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
+      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
+
+- One of the copies leads: it answers requests, serves the pages and makes
+  the calls to other servers. It gives each line of the journal (a request,
+  a form, a reply) to its program only once two of the three have it on
+  disk, so what was answered is still there when any one machine is lost.
+  The others give the same lines to their own program, and so have the same
+  state: definitions are deterministic.
+- When the leader fails, the others notice after 300 ms without a word from
+  it (`--copies_timeout=DURATION`), and one of them leads, usually within a
+  second. What the old one hadn't answered fails with `UNAVAILABLE`,
+  whether or not it was taken: a client that sends it again, to another
+  copy, is safe if the program says `once` ("Repeated events"). Streams end
+  with `UNAVAILABLE` too, and calls to other servers that had no reply fail
+  (`M_failure`), as after a restart ("gRPC").
+- When another copy fails, nothing happens. It catches up when it is back.
+  When two of three have failed, no request is taken until one is back.
+- A copy that doesn't lead refuses requests (`UNAVAILABLE`; a page: 503). Its
+  health check says `NOT_SERVING`, so that a load balancer sends them to the
+  one that leads; the service `raisin.leader` says the same.
+- Stopping the leader (SIGTERM) hands the lead over once its requests are
+  answered. So a new version of the program is brought in by restarting
+  one copy after another.
+- Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
+  they reach each other at, three (or five: then two can fail), which can't
+  change later; `--copy=HOST:PORT`, which of them this one is; and a
+  certificate for its host, its key, and the authority that signed the copies'
+  certificates (`--copies_cert`, `--copies_key`, `--copies_ca`: PEM files).
+  Whoever has a certificate of that authority for a copy's host can write
+  events, so let it sign nothing else. Copies that are all on localhost may
+  do without.
+- The first start waits until every copy is there. To go on from the journal
+  of a server that ran alone, stop it and give each copy the same files:
+  the journal, and what is beside it (FILE.snapshot, FILE.1, ...). Copy
+  `FILE.secret` too, or name one with `--secret`: with a key of its own, each
+  copy would log out who logged in at another.
+- Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
+  as a server's that runs alone. A copy that has lost these files doesn't
+  start, as it might help elect one that lacks an event that was taken. To
+  run one copy alone from then on, stop them all and remove `FILE.copies`.
+- Every copy writes the files of `write_file`, each on its own machine, and
+  one that can't be written isn't told to the program (`write_failed`), which
+  would then differ from the others'. The admin's history (FILE.history) is of
+  the changes made at that copy. A program that reads the clock when it
+  starts is refused: give it a source `time` ("Time").
+- Not covered yet: passing requests on to the leader, replacing a copy that
+  lost its files, `--rollback` and `.snapshot`. The log is kept whole. All the
+  copies do all the work: they don't share it.
+- Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
+  with three copies, and 3.0 ms with one and a journal; between machines, add
+  the network's round trip.
+- Code: host/serve/copies.go (the agreed journal, with
+  [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copynet.go
+  (what they say to each other), serve/serve.ray (`follow`, `lead`). Why it is
+  so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
+  kills, stops and holds copies while clients place orders.

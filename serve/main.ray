@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "handle", "release_args", "start", "tick")
+load("serve.ray", "follow", "handle", "lead", "release_args", "start", "tick")
 load("grpc.ray", "after", "forget", "plan", "reply", "request", "setup", "waiting")
 
 def _start(state, config):
@@ -31,6 +31,14 @@ def _handle(state, req):
 def _tick(state):
     return tick(state["server"]), ""
 
+def _follow(state, line):
+    follow(state["server"], line)
+    return None, ""
+
+def _lead(state):
+    lead(state["server"])
+    return None, ""
+
 def _plan(state, path, methods, targets):
     return plan(path, methods, targets), ""
 
@@ -46,6 +54,11 @@ def _forget(state, m, id):
     forget(state["server"], m, id)
     return None, ""
 
+def _forget_all(state):
+    for m, id in waiting(state["server"]).values():
+        forget(state["server"], m, id)
+    return None, ""
+
 def _reply(state, m, id, fields, failure, call):
     reply(state["server"], m, id, fields, failure, call)
     return None, ""
@@ -58,10 +71,13 @@ FUNCTIONS = {
     "release_args": _release_args,
     "handle": _handle,
     "tick": _tick,
+    "follow": _follow,
+    "lead": _lead,
     "grpc.plan": _plan,
     "grpc.setup": _setup,
     "grpc.request": _request,
     "grpc.forget": _forget,
+    "grpc.forget_all": _forget_all,
     "grpc.reply": _reply,
     "grpc.after": _after,
 }
