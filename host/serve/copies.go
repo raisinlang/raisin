@@ -110,6 +110,7 @@ type copies struct {
 	lock    *os.File // held while the server, or its program, runs
 	net     *copyNet
 	raft    *raft.Raft
+	reads   *reads // the pages that this copy answers while another leads
 	notify  chan bool
 
 	mu     sync.Locker // that of the program (main's)
@@ -184,6 +185,7 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	if !slices.Contains(c.names, name) {
 		return nil, fmt.Errorf("--copy: want this copy's address, one of --copies': %s", list)
 	}
+	c.reads = &reads{c: c, waiters: map[chan struct{}]uint64{}}
 	id := make([]byte, 8)
 	if _, err := rand.Read(id); err != nil {
 		return nil, err
@@ -192,7 +194,7 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	var err error
 	c.net, err = newCopyNet(c.names, name, cert, key, ca, c.hello, c.joined)
 	if err == nil {
-		c.net.staging = c.staging
+		c.net.staging, c.net.reading = c.staging, c.reads.answer
 	}
 	return c, err
 }
@@ -290,6 +292,7 @@ func (c *copies) goOn(st *copyState) error {
 		return err
 	} else if last != nil {
 		c.count = max(c.count, last.Lines)
+		c.reads.passed(last.Index)
 	}
 	if size < st.At || n < c.count {
 		return fmt.Errorf("%s holds less than the copies' log says: is it another journal? (Remove it and %s, and this copy gets the others')", c.journal, c.dir)
@@ -693,6 +696,7 @@ func (c *copies) take() error {
 
 // Apply is given each entry that is agreed on, in order (raft.FSM).
 func (c *copies) Apply(l *raft.Log) any {
+	defer c.reads.passed(l.Index)
 	var e entry
 	if err := json.Unmarshal(l.Data, &e); err != nil {
 		c.die(fmt.Errorf("copies: entry %d of the log: %v", l.Index, err))
@@ -751,7 +755,8 @@ func (c *copies) Apply(l *raft.Log) any {
 		if p.then != nil {
 			p.then()
 		}
-		p.came <- true // (propose's caller gives it to the program)
+		c.reads.passed(l.Index) // (before anyone is answered)
+		p.came <- true          // (propose's caller gives it to the program)
 		return nil
 	}
 	c.pmu.Unlock()
@@ -791,6 +796,7 @@ func (c *copies) Restore(r io.ReadCloser) error {
 	}
 	go c.renote()
 	c.count, c.skip = n.Lines, 0
+	c.reads.passed(n.Index)
 	c.fed, c.whole = n.Lines, n.Lines%c.every == 0
 	c.sum.Reset()
 	return nil
@@ -954,6 +960,7 @@ func (c *copies) programIs(journal string, feed any, run []any) {
 		}
 	}
 	c.of = fmt.Sprint(rec.ID, " ", feed, " ", shards)
+	c.reads.serves(journal)
 }
 
 // compare stops this copy if its state isn't the leader's.

@@ -1,14 +1,14 @@
 # Sharing the load between copies of a server
 
-**Status: a server uses its cores** (`--shards=N`): built. **Pages from every
-copy, and each copy leading a share of the events:** proposed. It continues
-[failover.md](failover.md), where one of three copies does all the work. The
-reference is [EXTENSIONS.md](../EXTENSIONS.md), "Several cores".
+**Status: built,** but for each copy leading a share of the events, which is
+proposed. It continues [failover.md](failover.md), where one of three copies
+does all the work. The reference is [EXTENSIONS.md](../EXTENSIONS.md), "Several
+cores" and "Several copies".
 
 | What | Gain, measured | For which programs | |
 | --- | --- | --- | --- |
 | [Several requests at once, on one server](#several-requests-at-once) | 3.2 times the events, on four cores | All, but those with a source `time` | Built |
-| [Pages from every copy](#pages-from-every-copy) | 3.2 times the pages, with three copies | All | Proposed |
+| [Pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All | Built |
 | [Each copy leads a third of the shards](#each-copy-leads-a-share) | 1.7 to 2.1 times the events | Those that `--shards` can split | Proposed |
 
 With one machine down, the other two do its share. So plan for what two can
@@ -69,42 +69,44 @@ usually has little to catch up with.
 
 ## Pages from every copy
 
-A copy that doesn't lead already has the state. It would answer `GET` itself
-(pages and `/api`), and pass on what changes something, as now, and `/admin`,
-whose history is kept by the copy that made the changes.
+A copy that doesn't lead has the state already. It answers `GET` itself (pages,
+`/api` and static files), and passes on what changes something. It also passes
+on `/admin`, whose history is kept by the copy that made the changes.
 
-| 12 clients, a page of 100 rows | Pages a second | Median |
+| 12 clients, a page of 100 rows, three copies | Passed on to the leader | Each copy answers |
 | --- | --- | --- |
-| Now, all asking the leader | 757 | 13.4 ms |
-| Now, spread over the copies, which pass them on | 740 | 13.4 ms |
-| Each copy answers | 2418 | 4.1 ms |
-
-That is with no events coming in, and without the check below.
+| Pages a second | 510 to 670 | 1600 to 1720 |
+| Median time | 17 to 23 ms | 7 to 8 ms |
+| Pages a second, while 2 clients send requests | 340, 370 | 850, 900 |
+| Those requests a second | 29, 32 | 55, 62 |
 
 **The catch is age.** A copy hears that a line is agreed on with the next one,
-or after 50 to 100 ms if none comes. So on a quiet server, a
-page asked for right after a change was old in 300 of 300 tries, for 64 ms
-(median) and at most 101 ms. Someone who
-posts a form would often not see what they posted.
+or after 50 to 100 ms if none comes. In a trial without a check, on a quiet
+server, a page asked for right after a change was old in 300 of 300 tries. Someone
+who posts a form would often not see what they posted. So a copy makes sure first:
 
-So a copy should make sure first, by default:
+1. It asks the leader what the last line is that it has applied. Pages that are
+   asked for meanwhile wait for the next question, and share it.
+2. The leader notes that, and then makes sure that it still leads, by hearing
+   from most of the copies. (One that was held up may not know that another has
+   led since.)
+3. If the one that asks isn't that far, and no line follows within 2 ms, the
+   leader adds an empty entry to the log, which has the others hear of
+   the last line at once.
+4. The copy waits until its program has had that line, and answers.
+5. If there is no leader, or this takes over 250 ms, it does as before: it passes
+   the request on, or refuses it. A copy that is far behind then passes all
+   requests on until it has caught up.
 
-1. It asks the leader how many lines are agreed on. Requests that come
-   meanwhile share the answer. Passing a whole page on takes 0.25 ms more than
-   answering it, so this should take about that at most.
-2. It waits until its program has had that many, then answers. Usually it
-   has them already.
-3. The leader tells the others sooner that a line is agreed on. With Raft's
-   setting for this at 5 ms instead of 50, the wait was 10 ms (median), and 32
-   ms for the slowest 1%, for more messages between copies that are idle.
-4. If there is no leader, or the wait takes too long, it does as now: it passes
-   the request on, or refuses it.
+So pages are never older than with one server: with this, 0 of 300 were old. Such
+a page takes 12 ms (median), and 3.5 ms at the leader.
 
-Pages are then never older than with one server. The leader must make sure that
-it still leads before it says how far the lines go, which Raft can do. An
-option could skip the question, for pages that may be a moment old.
+**During an upgrade** copies can run different versions. A page of the new
+one may have a form that the old one doesn't know, so a copy whose program or
+templates differ from the leader's passes pages on.
 
-This does nothing for gRPC, where each request is an event, even one that only
+**Left out:** an option to skip the question, for pages that may be a moment old.
+And this does nothing for gRPC, where each request is an event, even one that only
 asks. A method that a `.proto` marks `idempotency_level = NO_SIDE_EFFECTS` could
 be answered by any copy without being journaled, but the program would have to
 work out an answer without taking an event. That is a design of its own.
@@ -150,9 +152,8 @@ calendar app (spa) or payment. For those that it can:
 
 ## Proposed order
 
-1. Pages from every copy.
-2. serve.ray's part of a request, as it helps every program.
-3. Each copy leads a share, once a real program that can be split needs more
+1. serve.ray's part of a request, as it helps every program.
+2. Each copy leads a share, once a real program that can be split needs more
    than one machine's cores.
 
 ## How it was measured
@@ -165,5 +166,6 @@ between them, which adds to each request's time. The program keeps one row for e
 answers with a line of text. Each figure is from 5 to 10 seconds of requests
 after a warm-up, and the same run can differ by 15%.
 
-Copies that answer pages, several requests in one step, and the cheaper backups
-of "Each copy leads a share" were throwaway changes that took shortcuts.
+"Pages from every copy" was measured on the same day as "Several requests at once",
+with each copy held to a core. Several requests in one step, and the cheaper backups
+of "Each copy leads a share", were throwaway changes that took shortcuts.
