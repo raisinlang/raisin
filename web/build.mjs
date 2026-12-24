@@ -31,7 +31,7 @@ const out = resolve(process.argv[2] ?? join(ROOT, "out/site"));
 // The site's files: published path -> contents.
 const files = new Map();
 for (const f of ["index.html", "theme.css", "repl.js", "text_field.js", "repl_worker.js", "snapshot_worker.js", "serve_sw.js"]) files.set(f, readFileSync(join(ROOT, "web", f), "utf8"));
-for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
+for (const f of ["wasmhost.mjs", "repl_core.mjs", "serve_web.mjs", "changes.mjs", "warnings.mjs"]) files.set(`host/${f}`, readFileSync(join(ROOT, "host", f), "utf8"));
 
 // (web/github/: saving on GitHub; its README.md and test/ stay here)
 const GITHUB = ["api.js", "auth.js", "config.js", "definitions.js", "file.js", "github.css", "github.js", "repo_reader.js", "saver.js", "site_files.js", "viewer.js"];

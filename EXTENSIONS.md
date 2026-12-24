@@ -394,7 +394,8 @@ diagnostics.
   or by name and doing nothing with it but read its fields (`order.live`)
   or give it to such a def. So `n: start.n if new(count, start) else
   next(count)`, with `next` reading only `count.n`, isn't recomputed when a
-  tick updates the count: like `else n + 1`, it must name the tick. One that compares it, returns it, assigns its
+  tick updates the count: like `else n + 1`, it must name the tick (there
+  is a warning: "Fields that keep their value"). One that compares it, returns it, assigns its
   name, or gives it to a builtin (`hasattr(order, "x")`) reads the whole.
   (Startup, a
   redefinition and an assignment on standard input compute every field.)
@@ -4058,8 +4059,38 @@ notes) are not errors: the program is still checked, run and served. With
 errors they are listed among them; without, they are printed (on standard
 output) and kept as comments after the header of `prog.ray_it` (and of the
 types `--print` prints). The browser REPL marks them in what is typed as
-it marks type errors, in a softer color (amber, a dotted line). No check
-gives one now.
+it marks type errors, in a softer color (amber, a dotted line).
+`host/run.mjs` prints them on standard error each time it runs the program
+(`warningsIn` in host/warnings.mjs), and so does bin/raisinserve, at the start,
+naming the program that it derives.
+
+### Fields that keep their value
+
+One check gives a warning: a field of a relation that keeps its value on an
+event, where it looks as if it stepped.
+
+    a count on new(start) or (count is not None and tick is not None):
+        id id: start.count_id
+        n: start.n if new(count, start) else n + 1
+
+A tick updates the count, but n reads nothing that comes with a tick, so it
+isn't computed again ("Partial updates"): it stays as `start` gave it. The
+warning is at `n + 1`. To count the ticks, name them: `else n + 1 if tick is
+not None else n`. If n is to stay, say `else n`.
+
+- It is given for a value that the field has when no event that the field
+  names has come (the `else` of an event's test, or what follows `??`), where
+  some event that `on` takes updates the member and the field isn't computed
+  then, and where that value reads no other variable and is made from the
+  field itself (`n + 1`, or a function given n or the count), from
+  `previous(count)` or from the list of members.
+- Totals get none: `total + (fill.qty ?? 0)` adds nothing when no fill comes.
+  Nor does a value that is the field itself, one that reads only other fields,
+  or one that reads a variable that isn't an event (`total + rate`).
+- Not looked at: fields of nested blocks, lone blocks, and definitions with a
+  `for` ("Several from one").
+- Code: typecheck/stalls.ray, `_warn_stalled` in typecheck/infer.ray. Tests:
+  tests/types/stalled_field.ray, tests/extensions/stalled_warning.ray.
 
 The checker also reports operators mixed without parentheses where their
 precedence is not a shared convention (`a & b == c`, `not x == y`,

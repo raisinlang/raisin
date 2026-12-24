@@ -562,3 +562,4 @@ With several, `from(click) or from(key)`, the one that didn't come is `None`.
 | Two elements of a kept row's list have the same id fields, and no field adds up | While running, in `order_line_error` |
 | An id field of a `for` has the `id` of an input with neither `keep` nor `once` | When compiling |
 | A field adds to its own value, but a member can only ever have one row | When compiling: use `previous` |
+| A field looks as if it steps on an event that it doesn't name (`n: start.n if new(count, start) else n + 1`, on a tick) | When compiling: a warning, and n keeps its value |

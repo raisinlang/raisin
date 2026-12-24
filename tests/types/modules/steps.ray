@@ -1,0 +1,3 @@
+# (for stalled_field.ray)
+def later(count):
+    return count.loaded + 1

@@ -1,0 +1,12 @@
+%start = []
+%start_error = []
+%tick_error = []
+%tick = struct(t = 0)
+%count = []
+%count_error = []
+%start + struct(count_id = 1, id = 1, n = 5)
+%count + struct(id = 1, m = 5, n = 5)
+%tick = struct(t = 1)
+%count + struct(id = 1, m = 6, n = 5)
+%tick = struct(t = 2)
+%count + struct(id = 1, m = 7, n = 5)

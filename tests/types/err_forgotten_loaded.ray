@@ -1,0 +1,8 @@
+# An input that the block reads and `on` doesn't is there only if it came
+# too: an error also where the program loads a module.
+load("modules/steps.ray", "later")
+
+a order on new(request):
+    id id: request.order_id
+    reason: cancel.reason + 1
+    known: cancel.order_id if cancel is not None else later(struct(loaded = 1))
