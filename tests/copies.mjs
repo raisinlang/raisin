@@ -89,7 +89,7 @@ class Copies {
   }
   // the copy that leads, but for not (an index), once there is one
   async leader(not = -1) {
-    for (let k = 0; k < 600; k++) {
+    for (let k = 0; k < 4000; k++) { // (the first start may compile the compiler and the server)
       for (const i of [0, 1, 2]) if (i !== not && (await this.page(i)).status === 200) return i;
       await sleep(50);
     }
