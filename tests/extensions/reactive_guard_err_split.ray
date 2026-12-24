@@ -1,3 +1,0 @@
-# error: a split (item : *list) has no condition: filter the list instead
-items : []
-item on from(items) and len(items) > 1: *items

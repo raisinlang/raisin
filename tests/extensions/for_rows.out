@@ -1,0 +1,61 @@
+%order_request = []
+%order_request_error = []
+%basket_in = []
+%basket_in_error = []
+%order_line = []
+%order_line_error = []
+%product_total = []
+%product_total_error = []
+%big_error = []
+%big = []
+%least_error = []
+%least = 0
+%basket = []
+%basket_error = []
+%fruit = []
+%fruit_error = []
+%order_request + struct(id = 1, lines = [struct(qty = 3, sku = "a"), struct(qty = 7, sku = "b")])
+%order_line + struct(id = 1, note = "-", place = (1, "a"), qty = 3)
+%order_line + struct(id = 2, note = "-", place = (1, "b"), qty = 7)
+%product_total + struct(id = 1, last = 1, qty = 3, sku = "a")
+%product_total + struct(id = 2, last = 1, qty = 7, sku = "b")
+%big = [(1, "b")]
+%order_line_error + struct(field = "", id = 1, order_line_id = None, trigger = "order_request", value = None)
+%order_request + struct(id = 2, lines = [struct(qty = 10, sku = "a")], note = "x")
+%order_line + struct(id = 3, note = "x", place = (2, "a"), qty = 10)
+%product_total + struct(id = 1, last = 2, qty = 13, sku = "a")
+%big = [(1, "b"), (2, "a")]
+%order_request + struct(id = 2, lines = [struct(qty = 10, sku = "a")], note = "y")
+%order_line + struct(id = 3, note = "y", place = (2, "a"), qty = 10)
+%order_request + struct(id = 1, lines = [struct(qty = 4, sku = "a")])
+%order_line + struct(id = 1, note = "-", place = (1, "a"), qty = 4)
+%order_line - 2
+%product_total + struct(id = 1, last = 2, qty = 14, sku = "a")
+%product_total - 2
+%big = [(2, "a")]
+%order_request + struct(id = 1, lines = [struct(qty = 0, sku = "c")])
+%order_line - 1
+%product_total + struct(id = 1, last = 2, qty = 10, sku = "a")
+%product_total + struct(id = 2, last = 1, qty = 0, sku = "c")
+%order_request_error + struct(field = "lines[1].qty", id = 1, order_request_id = 3, trigger = "order_request", value = None)
+%order_request + struct(id = 1, lines = [])
+%product_total - 2
+%basket_in + struct(fruit = ["fig", "apple", "fig"], id = 7, owner = "ann")
+%basket + struct(basket_in_id = 7, fruit = ["fig", "apple", "fig"], id = 1, owner = "ann")
+%fruit + struct(id = "1/0", least = 0, length = 3, name = "fig")
+%fruit + struct(id = "1/1", least = 0, length = 5, name = "apple")
+%fruit + struct(id = "1/2", least = 0, length = 3, name = "fig")
+%basket_in + struct(fruit = ["fig", "apple", "fig"], id = 7, owner = "bob")
+%basket + struct(basket_in_id = 7, fruit = ["fig", "apple", "fig"], id = 1, owner = "bob")
+%least = 3
+%fruit + struct(id = "1/1", least = 3, length = 5, name = "apple")
+%fruit - "1/0"
+%fruit - "1/2"
+%basket_in + struct(fruit = ["plum"], id = 8, owner = "ann")
+%basket + struct(basket_in_id = 8, fruit = ["plum"], id = 2, owner = "ann")
+%fruit + struct(id = "2/0", least = 3, length = 4, name = "plum")
+%least = 0
+%fruit + struct(id = "1/1", least = 0, length = 5, name = "apple")
+%fruit + struct(id = "2/0", least = 0, length = 4, name = "plum")
+%fruit + struct(id = "1/0", least = 0, length = 3, name = "fig")
+%fruit + struct(id = "1/2", least = 0, length = 3, name = "fig")

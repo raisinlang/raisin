@@ -1,0 +1,13 @@
+# option:changes
+# What is made with `for`, and what its list is in, are the global copy's;
+# the rest is partitioned as ever.
+keep order.id
+a line for l in order.lines:
+    id place: (order.id, l.sku)
+    qty: l.qty
+a ship:
+    id id: fill.id
+    id fill_id: fill.id
+    qty: fill.qty
+packet : []
+total for n in packet: total + n

@@ -1,0 +1,25 @@
+tests/types/err_for.ray:5:16: error: result of *: expected str, got int
+    5 |     qty: l.qty * 2
+      |                ^
+tests/types/err_for.ray:6:17: note: str is expected because of this (operand of +)
+    6 |     double: qty + "x"
+      |                 ^
+tests/types/err_for.ray:8:33: error: int has no field or method 'size'
+    8 | total for n in packet: total + n.size
+      |                                 ^
+tests/types/err_for.ray:7:11: note: int comes from here (an int literal)
+    7 | packet : [1, 2]
+      |           ^
+tests/types/err_for.ray:9:25: error: int has no field or method 'upper'
+    9 | shout for n in packet: n.upper()
+      |                         ^
+tests/types/err_for.ray:9:11: note: int comes from here (loop variable 'n')
+    9 | shout for n in packet: n.upper()
+      |           ^
+tests/types/err_for.ray:10:10: error: struct has no field 'nothing'; it has 'id', 'place', 'qty', 'double'
+   10 | late : [l.nothing for l in line]
+      |          ^
+tests/types/err_for.ray:3:3: note: the struct is struct[id: int, place: tuple[_, _], qty: str, double: str] (a member of relation 'line')
+    3 | a line for l in order.lines:
+      |   ^
+4 type errors in tests/types/err_for.ray

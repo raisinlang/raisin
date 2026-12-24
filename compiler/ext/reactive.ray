@@ -55,8 +55,9 @@ load("../../lib/runtime.ray", "S")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
+load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
-load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "mark_lookups", "on_info", "program_info", "relation_of", "shares")
+load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
 load("reads.ray", "mark_reads", "operands")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
@@ -1009,7 +1010,7 @@ def transform(cg, mc):
         if s["kind"] == "reactive" and _flag(s["value"], "block"):
             _no_field_on(s["value"], main)
     # components (ext/component.ray): instances expanded, defs removed
-    main["stmts"], errors = expand_components(main["stmts"])
+    main["stmts"], errors = expand_components(main["stmts"], is_builtin = lambda n: cg["is_builtin"](mc, n), repl = mc["repl"])
     if errors:
         _err(main, errors[0][0], errors[0][1])
     for mod in mc["mods"]:
@@ -1094,7 +1095,7 @@ def transform(cg, mc):
         for u in uses:
             n = plain_name(_text(u["id"]))
             r = reactive.get(n)
-            if type(r) != "NoneType" and mc["repl"] and r["pos"] > s["pos"] and not r.get("relation", False) and dotted.get(n, False) and not called.get(n, False):
+            if type(r) != "NoneType" and mc["repl"] and loop_of(n) == n and r["pos"] > s["pos"] and not r.get("relation", False) and dotted.get(n, False) and not called.get(n, False):
                 # In a REPL session, `request : value` typed after a
                 # relation that made request implicit gives it a new value,
                 # as `request = value` does: the REPL sends it as standard
@@ -1140,7 +1141,7 @@ def transform(cg, mc):
     # each reactive variable has an implicit relation, <name>_error (see
     # _r_reject): a definition with no fields, which is never evaluated (an
     # unhandled None makes an update fail: _r_transact)
-    errored = list(reactive)
+    errored = [n for n in reactive if loop_of(n) == n]  # (what fails in x~for is x's: _r_shown)
     for name in errored:
         ename = name + ERRORS
         if type(reactive.get(ename)) != "NoneType":
@@ -1160,7 +1161,7 @@ def transform(cg, mc):
                 _err(main, errors[0][0], errors[0][1])
     # what dir() at top level lists besides the module's globals (ext/dir.ray):
     # each name is bound once its entry in %reactive is there
-    main["reactive_names"] = sorted(reactive)
+    main["reactive_names"] = sorted([n for n in reactive if loop_of(n) == n])
 
     # nothing else may bind a reactive variable at top level
     for n in bound:
@@ -1228,7 +1229,10 @@ def transform(cg, mc):
             # a relation (_rel_def, _r_rel)
             redef = seen_def.get(_text(s["name"]), False)
             seen_def[_text(s["name"])] = True
-            fn, deps = _rel_def(cx, main, defined, s, strict, redefined.get(_text(s["name"]), False), redef, nthunks, out)
+            if type(s.get("of")) == "NoneType":
+                fn, deps = _rel_def(cx, main, defined, s, strict, redefined.get(_text(s["name"]), False), redef, nthunks, out)
+            else:
+                fn, deps = _loop_def(cx, main, defined, s, nthunks, out)
             nthunks += 1  # (its fields' functions are "%r.<n>.<field>")
             required = [d for d in deps if unset.get(d, False)]
             if type(fn) != "NoneType":
@@ -1274,10 +1278,14 @@ def transform(cg, mc):
                         _err(main, tr["pos"], _text(tr["id"]) + " is not a reactive variable (a trigger of " + name + ")")
                     elif not defined.get(_text(tr["id"]), False):
                         _err(main, tr["pos"], "reactive variable " + _text(tr["id"]) + " used before its definition")
-            spread = s.get("spread")  # `name : *list`: a split
+            spread = s.get("of")  # `x for v in list: ...`: x~for (ext/loop.ray)
             if type(spread) != "NoneType":
-                if redefined.get(name, False):
-                    _err(main, posn, "reactive variable " + name + " is a split (name : *list): it can't be redefined")
+                if redefined.get(name, False) or redefined.get(_text(spread), False):
+                    _err(main, posn, "reactive variable " + _text(spread) + " has a `for`: it can't be redefined")
+                src = _text(s["src"])
+                if src != "":
+                    # (the list of each member of src that comes: _r_spread)
+                    s["value"] = _of_member(s["value"], src)
             _froms(cx, s, None)
             if _flag(s["value"], "block"):
                 _field_order(main, s["value"], name)  # (before reads are rewritten)
@@ -1319,15 +1327,21 @@ def transform(cg, mc):
             if has_self:
                 _in_context(s["value"])
             if type(spread) != "NoneType":
-                # `name : *list`: each element an event of name, in an update
-                # of its own after this one (_r_spread); name itself doesn't
-                # change in this update, and is computed as a definition
-                # with triggers is: its triggers, those it reads
-                if not [d for d in deps if d != name]:
-                    _err(main, spread, "a split (" + name + " : *list) must read a reactive variable: it splits what an update brings")
-                s["value"] = _prelude_call("_r_spread", [_name(VALUES, spread), _name(STATE, spread), _str(name, spread), s["value"]], spread)
-                if type(on) == "NoneType":
-                    on = [{"id": d, "pos": posn} for d in deps if d != name]
+                # each element an event of name, in an update of its own
+                # after this one (_r_spread); name itself doesn't change in
+                # this update, and is computed as a definition with triggers
+                # is: its triggers, those it reads
+                if src != "":
+                    if not defined.get(src, False):
+                        _early(cx, _name(src, posn), src, True)
+                    if src not in deps:
+                        deps = [src] + deps
+                if not deps:
+                    _err(main, posn, "the list that " + _text(spread) + " is made from reads no reactive variable: nothing would ever update it")
+                if src != "":
+                    s["value"] = _member_fn(out, "%r." + str(nthunks) + ".for", s["value"], posn)
+                s["value"] = _prelude_call("_r_spread", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), _str(src, posn), s["value"]], posn)
+                on = [{"id": d, "pos": posn} for d in deps]
             deps = cdeps + [d for d in deps if d not in cdeps]
             # a struct block that reads no reactive variable is the
             # constructor of the values standard input gives it (_r_ctor):
@@ -1377,7 +1391,7 @@ def transform(cg, mc):
                     out.append({"kind": "expr", "pos": posn, "x": init})
                 defined[name + ERRORS] = True
             else:
-                if not redef:
+                if not redef and loop_of(name) == name:
                     # its relation of errors
                     init = _prelude_call("_r_relation", [_name(VALUES, posn), _str(name + ERRORS, posn)], posn)
                     out.append({"kind": "expr", "pos": posn, "x": init})
@@ -1669,6 +1683,45 @@ def _on_uses(cx, defined, e, name, oi):
         u.clear()
         u.update(new)
     _wheres(cx, e)
+
+MEMBER = "%member"
+
+def _of_member(e, src):
+    """Expression e, which reads the member of relation src that came: it
+    reads it as MEMBER, the parameter of the function that e becomes
+    (_member_fn)."""
+    uses = []
+    free_names(e, {}, uses)
+    for u in uses:
+        if _is(u["id"], src) and not _flag(u, "iter"):
+            u["id"] = MEMBER
+    return e
+
+def _member_fn(out, fname, e, posn):
+    """Define function fname of MEMBER, which gives e; its name."""
+    out.append({"kind": "def", "name": fname, "params": [{"name": MEMBER, "star": "", "default": None, "pos": posn}], "pos": posn,
+                "display": "<toplevel>", "body": [{"kind": "return", "value": e, "pos": posn}]})
+    return _name(fname, posn)
+
+def _loop_def(cx, main, defined, s, nthunks, out):
+    """Compile s, the relation x~for of the rows of `a x for v in list:`
+    (ext/loop.ray): as _rel_def does; what it reads is what its list reads."""
+    name = _text(s["name"])
+    of = _text(s["of"])
+    src = _text(s["src"])
+    posn = s["pos"]
+    if not defined.get(src, False):
+        _early(cx, _name(src, posn), src, True)
+    e = _of_member(_sub(s["value"]), src)
+    deps, _ = _top_uses(cx, defined, e, name)
+    deps = [src] + [d for d in deps if d != src]
+    fn = _member_fn(out, "%r." + str(nthunks) + ".for", e, posn)
+    defined[name] = True
+    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_relation", [_name(VALUES, posn), _str(name, posn)], posn)})
+    tup = lambda xs: {"kind": "tuple", "pos": posn, "elems": [_str(x, posn) for x in xs]}
+    out.append({"kind": "expr", "pos": posn, "x": _prelude_call("_r_loop_def", [_name(STATE, posn), _str(name, posn), _str(src, posn)], posn)})
+    return _prelude_call("_r_loop_fn", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn), _str(of, posn), _str(src, posn), tup(deps[1:]),
+                                        fn, tup([outside(of, _text(f)) for f in s["ids"]]), _name("True" if _flag(s, "adds") else "False", posn)], posn), deps
 
 def _thunk(out, fname, e, posn):
     """Define function fname, which gives e; its name."""
@@ -2473,9 +2526,11 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("removed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
-        (_str("split_depth", posn), {"kind": "int", "val": 0, "pos": posn}),
+        (_str("loops", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("lapsed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("trim", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("line", posn), _name("False", posn)),
         (_str("txn", posn), _name("False", posn)),
-        (_str("defer", posn), _none(posn)),
         (_str("txn_errors", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("event", posn), _none(posn)),
         (_str("computing", posn), _str("", posn)),
@@ -2738,16 +2793,14 @@ def _reactive_input(values, nodes, state, before):
         # goes on saying what that one did)
         state["telling"] = bool([a for a in assigns if a[0] == UNWRITTEN])
         state["quiet_event"] = quiet or (state["telling"] and len(assigns) == 1)
-        done = _r_event(values, nodes, state, [
+        ok = _r_event(values, nodes, state, [
             (assigns[i][0], _n_tag(assigns[i][1], "reactive", assigns[i][0], "<stdin>", state["lineno"], ats[i][""] + 1))
             for i in range(len(assigns))
         ])
         state["quiet_event"] = False
         state["telling"] = False
-        if state.get("results", False):
-            _hprint("applied " + ("0" if not state["applied"] else "1" if done else "part"))
-        elif state.get("report", False):
-            _hprint("applied " + ("1" if state["applied"] else "0"))  # (whether the event stood: _r_command)
+        if state.get("results", False) or state.get("report", False):
+            _hprint("applied " + ("1" if ok else "0"))  # (whether the event stood: _r_command)
 
 # ---- snapshots
 #
@@ -2784,7 +2837,7 @@ def _reactive_input(values, nodes, state, before):
 #                         key that its member was given (it had none); then
 #                         "repeated " and the names whose event had come
 #                         before (`once`); and "applied ", and 1 if it
-#                         stood, 0 if not, "part" if a split's item didn't.
+#                         stood, 0 if not.
 #                         First "unread ", a name and a field, for each that
 #                         the event gives and the program never reads.
 #                         (A line that is no event says nothing.)
@@ -2887,12 +2940,7 @@ def _r_command(values, nodes, state, cmd):
         _r_alarms(values, nodes, state, [("time", unrepr(cmd[len("alarms "):]))])
     elif cmd.startswith("transaction "):
         if state["txn"]:
-            outer = state["defer"]
-            state["defer"] = []
             _r_transact(values, nodes, state, [("transaction", _r_said(unrepr(cmd[len("transaction "):])))], 0)
-            splits = state["defer"]
-            state["defer"] = outer
-            _r_splits(values, nodes, state, splits)
     else:
         fail("unknown command from the host: " + repr(cmd))
 
@@ -3115,7 +3163,9 @@ def _r_alarms(values, nodes, state, assigns):
 
 def _r_transact(values, nodes, state, assigns, depth):
     """Apply assigns and recompute what depends on them (_reactive_update),
-    as a whole or not at all: a transaction. It fails on an error that
+    then each event that this makes (`x for v in list:`, _r_spread) in an
+    update of its own, right after the one that made it, as a whole or not
+    at all: a transaction. It fails on an error that
     isn't caught (one in a statement, which has no value to become a None),
     and on an unhandled None: a variable that gets a None its definition
     doesn't make explicit (_r_bad, _r_reject), or a None given to
@@ -3123,51 +3173,81 @@ def _r_transact(values, nodes, state, assigns, depth):
     back, the files written are dropped, and, for each unhandled None, the
     error it came from is printed with its traceback (_r_report); the
     variable's relation of errors, x_error, gets a member for each such
-    None, as an update of its own (depth 1), and what reads it is
+    None, in a transaction of its own (depth 1), and what reads it is
     recomputed. (If that one fails as well, nothing more is done: it is
-    reported on standard error.) Observers run only once an update has
-    succeeded, each with the values it left; the files written are
-    written once they have run (if they can't be, the update stands:
-    _r_unwritten)."""
-    saved = dict(values)
-    state["before"] = saved  # (previous(x) reads it: _r_prev, _r_matching)
-    state["abort"] = []
-    state["effect_nones"] = []
-    state["reported"] = {}
-    state["printed"] = {}
-    state["split"] = []
-    state["placed"] = []  # (_r_put_sent)
-    state["left"] = {}
+    reported on standard error.) What a host is told (the change feed), what
+    is forgotten and the files written wait until the whole has succeeded
+    (if the files can't be written, the updates stand: _r_unwritten)."""
+    sent = state.get("sent")
+    done = []   # the updates that stood, each as it is undone or told
+    todo = [(assigns, 0)]  # (the next one last; how deep in what made it)
+    state["line"] = False
+    state["trim"] = dict(state["trim"], **{k: True for k in state["undo"]})
     _txn(0)
-    ok = _try(lambda: _reactive_update(values, nodes, state, assigns))
-    splits = state["split"]  # (the updates this one makes: _r_spread)
-    state["split"] = []
-    aborted = state["abort"]
-    state["abort"] = []
-    changed = state["changed"]
-    state["changed"] = {}
-    state["tid"] = None
-    state["wself"] = None
-    state["trigger"] = None
-    state["over"] = {}
-    state["known"] = {}
-    state["looked"] = {}
-    state["notes"] = {}
-    state["last"] = {}
-    state["hit"] = {}
-    state["asked"] = None
-    state["making"] = False
-    effects = state["effect_nones"]
-    state["effect_nones"] = []
-    if not ok or aborted or effects:
+    failed = None
+    while todo and failed == None:
+        given, deep = todo.pop()
+        saved = dict(values)
+        state["before"] = saved  # (previous(x) reads it: _r_prev, _r_matching)
+        state["abort"] = []
+        state["effect_nones"] = []
+        state["reported"] = {}
+        state["printed"] = {}
+        state["split"] = []
+        state["placed"] = []  # (_r_put_sent)
+        state["left"] = {}
+        if deep > _R_LOOP_DEPTH:
+            ok = False
+            _eprint("<stdin>:" + str(state["lineno"]) + ": update not applied: " + _r_shown(given[0][0]) + ": elements that make elements " +
+                    str(_R_LOOP_DEPTH) + " deep (does one make itself again?)")
+        else:
+            ok = _try(lambda: _reactive_update(values, nodes, state, given))
+        splits = state["split"]  # (the updates this one makes: _r_spread)
+        state["split"] = []
+        aborted = [(_r_shown(name), mid, _r_cause(state, trigger), f, x) for name, mid, trigger, f, x in state["abort"]]
+        state["abort"] = []
+        changed = state["changed"]
+        state["changed"] = {}
+        state["tid"] = None
+        state["wself"] = None
+        state["trigger"] = None
+        state["over"] = {}
+        state["known"] = {}
+        state["looked"] = {}
+        state["notes"] = {}
+        state["last"] = {}
+        state["hit"] = {}
+        state["asked"] = None
+        state["making"] = False
+        effects = state["effect_nones"]
+        state["effect_nones"] = []
+        state["line"] = True  # (the next update is this event's too)
+        if not ok or aborted or effects:
+            failed = (aborted, effects)
+        else:
+            told = [(name, m, how) for name, m, how in state["placed"]] if state["left"] else []
+            if state["left"]:
+                state["sent"] = dict(state["sent"], **state["left"])
+            feed = _r_feed(state, saved, values, changed) if state.get("feed", False) else []
+            for name, items in splits[::-1]:
+                for x in items[::-1]:
+                    todo.append(([(name, x)], deep + 1))
+        done.append((saved, state["undo"], state["rowlog"]) + ((told, feed, changed, state["touched"]) if failed == None else ()))
+    if failed != None:
+        aborted, effects = failed
         _txn(2)
-        values.clear()
-        values.update(saved)
-        _r_ix_undo(state)
-        _r_rows_undo(state)
+        for d in done[::-1]:
+            state["undo"] = d[1]
+            state["rowlog"] = d[2]
+            values.clear()
+            values.update(d[0])
+            _r_ix_undo(state)
+            _r_rows_undo(state)
+        if sent != None:
+            state["sent"] = sent
         for name, trigger, x in effects:
             if depth == 0:
-                state["txn_errors"].append(_r_txn_error(name, None, trigger, "write_file", x))
+                state["txn_errors"].append(_r_txn_error(_r_shown(name), None, _r_cause(state, trigger), "write_file", x))
             _r_print_none(state, x, "<stdin>:" + str(state["lineno"]) + ": update not applied: write_file got None")
         if aborted:
             if depth > 0:
@@ -3185,19 +3265,25 @@ def _r_transact(values, nodes, state, assigns, depth):
         return False
     unwritten = _txn(1)
     _report_error(None)
-    if state["left"]:
-        for name, m, how in state["placed"]:
+    for _, undo, _, told, feed, changed, touched in done:
+        for name, m, how in told:
             _r_said_sent(name, m, how)
-        state["sent"] = dict(state["sent"], **state["left"])
-    if state.get("feed", False):
-        _r_feed(state, saved, values, changed)
+        for l in feed:
+            _hprint(l)
+        state["trim"].update({k: True for k in undo})
     if unwritten != None:
         _r_unwritten(values, nodes, state, unwritten)
-    _r_forget(values, state, changed)
-    if state["defer"] != None:
-        state["defer"] += splits  # (_r_event applies them, once it has said what this event did)
-        return True
-    return _r_splits(values, nodes, state, splits)
+    for _, _, _, _, _, changed, touched in done:
+        _r_forget(values, state, changed, touched)
+    return True
+
+_R_LOOP_DEPTH = 100  # elements that make elements, at most this deep
+
+def _r_shown(name):
+    """What messages call variable name: x, for x~for (ext/loop.ray)."""
+    if type(name) != "string" or not name.endswith("~for"):
+        return name
+    return name[:-len("~for")]
 
 def _r_txn_error(name, mid, trigger, f, x):
     """What transaction.errors says of unhandled None x: a member of
@@ -3243,9 +3329,9 @@ def _r_text(v):
     return repr(v)
 
 def _r_names(values):
-    """The reactive variables (not the runtime's entries: x[], x{}), in the
+    """The reactive variables (not the runtime's entries: x[], x~for), in the
     order they were defined in."""
-    return [k for k in values if not k.endswith("[]")]
+    return [k for k in values if not k.endswith("[]") and not k.endswith("~for")]
 
 def _r_feeds(state, k):
     """Is variable k one that the host asked about ("\\x00changes a,b")?"""
@@ -3264,13 +3350,15 @@ def _r_baseline(values, state):
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
     a relation, the members it touched or removed: _r_touch, and as they
-    were: _r_ix_note), but for what it left as it was (by repr)."""
+    were: _r_ix_note), but for what it left as it was (by repr): the
+    lines."""
+    out = []
     for k in _r_names(values):
         if not changed.get(k, False) or not _r_feeds(state, k):
             continue
         if k + "[]" not in values:
             if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)
-                _hprint("%" + k + " = " + _r_text(values[k]))
+                out.append("%" + k + " = " + _r_text(values[k]))
             continue
         old = state["undo"][k]["had"] if k in state["undo"] else {}  # (only what changed is looked at, not every member)
         cur = _r_ix(values, state, k)["have"]
@@ -3280,12 +3368,13 @@ def _r_feed(state, saved, values, changed):
                 continue
             said[key] = True
             if key not in old or old[key][1] == 0 or _r_text(old[key][0]) != _r_text(cur[key]):
-                _hprint("%" + k + " + " + _r_text(cur[key]))
+                out.append("%" + k + " + " + _r_text(cur[key]))
         for m in state["removed"].get(k, []):
             key = getattr(m, "id", None)
             if key not in cur and key not in said:
                 said[key] = True
-                _hprint("%" + k + " - " + _r_text(key))
+                out.append("%" + k + " - " + _r_text(key))
+    return out
 
 def _r_put_sent(values, state, name, changed):
     """Relation or variable name was just computed in an update, and
@@ -3321,34 +3410,34 @@ def _r_settle(values, nodes, state):
     state["sent"] = {}
     for name, ms in sent.items():
         for m in ms:
-            outer = state["defer"]
-            state["defer"] = []
             ok = name in values and _r_transact(values, nodes, state, [(name, m)], 0)
-            splits = state["defer"]
-            state["defer"] = outer
-            _r_splits(values, nodes, state, splits)
             _r_said_sent(name, m, "missing" if ok else "refused")
 
+def _r_cause(state, trigger):
+    """What messages say a change of trigger is one of: for x~for, what its
+    list is in."""
+    for src, names in state["loops"].items():
+        if trigger in names:
+            return src
+    if _r_shown(trigger) != trigger:
+        return state["on"][trigger][0]
+    return trigger
+
 def _r_event(values, nodes, state, assigns):
-    """An event: a line of standard input (assigns), an alarm's time, a
-    split's item. Applies it (_r_transact, with the update of the
+    """An event: a line of standard input (assigns), or an alarm's time.
+    Applies it (_r_transact, with what it makes, and the update of the
     relations of errors if it fails), then, if the program reads
     transaction, says what it did there, in an update of its own:
     struct(event = the value given (the last, if a line gives several;
     with its key, for a relation's member), event_name = the variable
     given it, errors = a struct for each unhandled None that made it fail,
-    _r_txn_error: [] if it was applied). Then the splits it made, each an event
-    of its own. Returns whether it was applied (and its splits too)."""
-    outer = state["defer"]
-    state["defer"] = []
+    _r_txn_error: [] if it was applied). Returns whether it was applied."""
     state["txn_errors"] = []
     state["event"] = None
     state["event_due"] = True  # (_reactive_update notes the event)
     ok = _r_transact(values, nodes, state, assigns, 0)
     state["event_due"] = False
     state["keys"] = {}
-    if state["split_depth"] == 0:
-        state["applied"] = ok  # (a line's event: "\x00report")
     if state["txn"] and not state.get("quiet_event", False):
         name, v = state["event"] if state["event"] != None else assigns[-1]
         said = struct(event = v, event_name = name, errors = list(state["txn_errors"]))
@@ -3358,10 +3447,7 @@ def _r_event(values, nodes, state, assigns):
             _hprint("transaction " + repr([said, [_n_trace(e.value) for e in said.errors]]))
         else:
             _r_transact(values, nodes, state, [("transaction", said)], 0)
-    splits = state["defer"]
-    state["defer"] = outer
-    done = _r_splits(values, nodes, state, splits)
-    return ok and done
+    return ok
 
 def _r_transaction(values, state, file, line, col):
     """The program reads transaction (_r_event): until the first event,
@@ -3369,45 +3455,126 @@ def _r_transaction(values, state, file, line, col):
     state["txn"] = True
     values["transaction"] = _r_unfired("transaction", file, line, col)
 
-_R_SPLIT_DEPTH = 100  # splits whose items make splits, at most this deep
-
-def _r_splits(values, nodes, state, splits):
-    """The updates that splits (_r_spread) made in an update that
-    succeeded: for each (name, items), in order, an update giving name
-    each item in turn (as standard input would; a split's own items may
-    make splits, applied right after the item that made them). If one
-    fails, the rest are dropped (those applied stay). Returns whether
-    all were applied."""
-    if not splits:
-        return True
-    if state["split_depth"] >= _R_SPLIT_DEPTH:
-        _eprint("<stdin>:" + str(state["lineno"]) + ": split " + splits[0][0] + " not applied: splits made by splits " +
-                str(_R_SPLIT_DEPTH) + " deep (does a split's item make it again?)")
-        return False
-    state["split_depth"] += 1
-    ok = True
-    for name, items in splits:
-        for x in items:
-            if not _r_event(values, nodes, state, [(name, x)]):
-                ok = False
-                break
-        if not ok:
-            break
-    state["split_depth"] -= 1
-    return ok
-
-def _r_spread(values, state, name, items):
-    """The value of `name : *items` in an update: no event now (name keeps
-    its value); each element of items will be one, in an update of its
-    own once this one is done (_r_splits). A None (a trigger that didn't
-    fire, or `... if cond else None`) splits nothing."""
-    if _n_none(items):
-        return items
-    if type(items) != "list" and type(items) != "tuple":
-        fail("split " + name + " : *value: want a list or tuple, got " + type(items))
-    if items:
-        state["split"].append((name, list(items)))
+def _r_spread(values, state, name, src, items):
+    """The value of x~for (name; ext/loop.ray), whose elements are events:
+    no event now (it keeps its value); each will be one, in an update of
+    its own once this one is done (_r_transact). items: the list; or, of
+    the member of relation src that came, a function that gives it (of each
+    of them, if several did; of the current one, if something else that
+    the list reads did). An explicit None (`... ?? None`, a variable that
+    hasn't fired) is an empty list."""
+    lists = [items]
+    if src != "":
+        ms = _r_came(values, state, src)
+        if not ms and [d for d in state["on"][name] if d != src and state["changed"].get(d, False)] and not _is_unset(values[src]):
+            ms = [values[src]]
+        lists = [_n_try(lambda: items(m)) for m in ms]
+    out = []
+    for l in lists:
+        if _n_none(l):
+            if not _r_no_list(l):
+                return l
+        else:
+            out += l
+    if out:
+        state["split"].append((name, out))
     return _n_tag(None, "absent", name, "", 0)
+
+def _r_no_list(x):
+    """Is None x, a list that a `for` is given, one that the program says
+    may be there (not an error, say)?"""
+    o = _n_origin(x)
+    return bool(o) and (o[0] == "literal" or o[0] == "absent" or o[0] == "unfired")
+
+# The rows of `a x for v in list:` whose list is that of a stored member of
+# relation src: relation x~for (name) has one for each element, with what
+# the element has (ext/loop.ray), and
+#   of   the key of the member of src
+#   id   (that, the values of x's id fields, how many before it in the list
+#        have the same): so that a row that the corrected list still has is
+#        the same row, corrected
+# state["loops"]: src -> the x~for of its members. state["lapsed"]: name ->
+# the keys of rows that went in the update since their member of src was too
+# old to keep: that is no change (_r_rows_changed).
+
+def _r_loop_def(state, name, src):
+    state["loops"].setdefault(src, []).append(name)
+
+def _r_loop_fn(values, state, name, of, src, others, fn, ids, adds):
+    return lambda: _r_loop(values, state, name, of, src, others, fn, ids, adds)
+
+def _r_loop(values, state, name, of, src, others, fn, ids, adds):
+    """An update of x~for: the rows of the members of src that came or went,
+    or, if something else that the list reads (others) changed, of all.
+    Returns as _r_rel does."""
+    have = _r_ix(values, state, src)["have"]
+    ix = _r_ix(values, state, name)
+    keys = {}
+    if [d for d in others if state["changed"].get(d, False)]:
+        keys = {k: True for n, k in _r_ix(values, state, src)["seq"] if _r_ix(values, state, src)["at"].get(k) == n}
+    else:
+        keys = {k: True for k in state["touched"].get(src, [])}
+    was, _ = _r_rows_changed(state, name, src)
+    keys.update({k: True for k in was})
+    touched = []
+    removed = []
+    for k in keys:
+        rows = {}
+        if k in have:
+            items = _n_try(lambda: fn(have[k]))
+            if _n_none(items):
+                if not _r_no_list(items):
+                    state["abort"].append((of, None, state["trigger"], "", items))
+                    return None
+                items = []
+            for m in items:
+                key = tuple([_r_loop_key(getattr(m, f)) for f in ids])
+                n = 0
+                while (k, key, n) in rows:
+                    n += 1
+                if n and not adds:
+                    _r_failed(state, of, None, "", "two elements of the list of " + src + " " + repr(k) + " have the same " +
+                              ", ".join([(f if f != of + "_id" else "id") + " " + _r_text(getattr(m, f)) for f in ids]) +
+                              ": the last would take the other's place (they may, where a field of " + of + " adds up)")
+                    return None
+                rows[(k, key, n)] = m
+        old = _r_find(ix, "of", k)[:]
+        for rk in old:
+            if rk not in rows:
+                removed.append(ix["have"][rk])
+                _r_ix_drop(state, name, ix, rk)
+        for rk, m in rows.items():
+            m = struct(id = rk, of = k, **{f: getattr(m, f) for f in dir(m)})
+            if rk in ix["have"]:
+                if ix["have"][rk] == m and not [f for f in dir(m) if _n_changed(getattr(ix["have"][rk], f), getattr(m, f))]:
+                    continue
+                _r_ix_drop(state, name, ix, rk)
+            _r_ix_note(state, name, ix, rk)
+            _r_ix_put(ix, rk, m)
+            touched.append(rk)
+    if not touched and not removed:
+        return False
+    values[name + "[]"] = None  # (_r_all)
+    values[name] = ix["have"][touched[-1]] if touched else _r_last(state, name, ix)
+    _r_touch(state, name, touched, removed)
+    return True
+
+def _r_loop_key(v):
+    """What tells id field v of an element from others (it may be a None:
+    then x's member fails)."""
+    return ("%none",) if _n_none(v) else _r_hk(v)
+
+def _r_lapse(values, state, src, k):
+    """The member of src with key k is forgotten, as too old to keep: so are
+    the rows made from it."""
+    for name in state["loops"].get(src, ()):
+        ix = _r_ix(values, state, name)
+        ks = _r_find(ix, "of", k)[:]
+        if ks:
+            values[name + "[]"] = None
+        for rk in ks:
+            _r_ix_drop(state, name, ix, rk)
+            state["lapsed"].setdefault(name, {})[rk] = True
 
 def _r_report(nodes, state, aborted):
     """An update was not applied (aborted: what _r_bad and _r_input_bad
@@ -3502,7 +3669,9 @@ def _reactive_update(values, nodes, state, assigns):
     state["changed"] = changed  # for _r_tid
     state["touched"] = {}       # relations' members added or changed (_r_rel)
     state["removed"] = {}
-    _r_ix_trim(state)
+    if not state["line"]:  # (else what undoes the updates before would miss it)
+        _r_ix_trim(state)
+    state["lapsed"] = {}
     state["undo"] = {}          # relations' members as they were before the update (_r_ix_note)
     state["rowlog"] = []        # (_r_rows_set)
     ats = state.get("at") or []  # (from _reactive_input: this update's only)
@@ -3523,7 +3692,8 @@ def _reactive_update(values, nodes, state, assigns):
             state["event"] = (name, v)
         state["trigger"] = name
         failed[name] = True  # (till it is known to be fit)
-        if _r_input_bad(values, state, name, v):
+        element = name.endswith("~for")  # (it may hold a None: what reads it says if that will do)
+        if not element and _r_input_bad(values, state, name, v):
             continue
         if refused:
             _r_failed(state, name, _r_k(name, v) if keyed else None, by, refused)
@@ -3536,7 +3706,7 @@ def _reactive_update(values, nodes, state, assigns):
                 continue
             _r_touch(state, name, [_r_k(name, v)], [])
         else:
-            if _r_bad(values, state, name, v):
+            if not element and _r_bad(values, state, name, v):
                 continue
             values[name] = v
         failed.pop(name)
@@ -3737,14 +3907,14 @@ def _r_only_new(state, name):
     """Does input name forget its events as soon as they are used?"""
     return name in state["forget"] and "keep " + name not in state["secs"]
 
-def _r_forget(values, state, changed):
-    """An update stood: note the ids of the events it brought (`once`), and
+def _r_forget(values, state, changed, touched):
+    """An update stood (changed, touched: what it did): note the ids of the events it brought (`once`), and
     forget those that go."""
     if not changed:
         return
     now = _r_now(values, state)
     for name, f in state["forget"].items():
-        ks = state["touched"].get(name, []) if changed.get(name, False) else []
+        ks = touched.get(name, []) if changed.get(name, False) else []
         ids = values.get(name + "~ids[]")
         if ids != None:
             if ks:
@@ -3795,6 +3965,7 @@ def _r_drop(values, state, name, keys, say):
         if k != last:
             if k in ix["have"]:  # (else _r_upsert has dropped it)
                 _r_ix_drop(state, name, ix, k)
+                _r_lapse(values, state, name, k)
             if at != None:
                 at.pop(k, None)
             if say:
@@ -4478,11 +4649,13 @@ def _r_ix_undo(state):
     state["undo"] = {}
 
 def _r_ix_trim(state):
-    """Before an update: take out of seq what the last one left that is no
-    longer there, if that is most of it."""
-    for name in state["undo"]:
-        ix = state["index"][name]
-        if len(ix["seq"]) > 2 * len(ix["have"]) + 16:
+    """Before an event's update: take out of seq what the last one's left that
+    is no longer there, if that is most of it."""
+    names = state["trim"]
+    state["trim"] = {}
+    for name in names:
+        ix = state["index"].get(name)
+        if ix != None and len(ix["seq"]) > 2 * len(ix["have"]) + 16:
             at = ix["at"]
             ix["seq"] = [e for e in ix["seq"] if at.get(e[1]) == e[0]]
             ix["lo"] = 0
@@ -5417,7 +5590,8 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
 
 def _r_rows_lost(state, name, k, ts):
     """Member k can't be worked out again without events that are gone."""
-    ts = sorted(ts)
+    of = {m: src for src, names in state["loops"].items() for m in names}  # (x~for: said of what has its list)
+    ts = sorted({of.get(t, t): True for t in ts})
     _r_failed(state, name, k, "on", "member " + repr(k) + " of " + name + " can't be worked out again after the correction: it was also made from events that are gone (to keep them, write " +
               " and ".join(["`keep " + t + ".id`" for t in ts]) + ")")
     return None
@@ -5815,7 +5989,7 @@ def _r_rows_changed(state, name, t):
         if n == 0:
             if k in have:
                 new.append(k)
-        elif k in have and have[k] != m or k not in have and t not in state["forget"]:
+        elif k in have and have[k] != m or k not in have and t not in state["forget"] and k not in state["lapsed"].get(t, ()):
             was[k] = m  # (an input's row that is too old to keep isn't deleted)
     return was, new
 
@@ -6460,7 +6634,7 @@ def _r_with_id(values, state, name, v, relation):
 def _r_keyed(state, name, v, id):
     """v, an event of input name that came without its key, with id as it.
     A host that asks is told."""
-    if state.get("results", False) and state["split_depth"] == 0:
+    if state.get("results", False) and not state["line"]:
         _hprint("key " + name + " " + repr(id))
     fields = {k: getattr(v, k) for k in dir(v)}
     fields["id"] = id
@@ -6495,6 +6669,7 @@ def _r_upsert(values, state, name, v):
                     break
                 if x in ix["have"]:
                     _r_ix_drop(state, name, ix, x)
+                    _r_lapse(values, state, name, x)
     values[name] = v
     _r_ix_note(state, name, ix, k)
     _r_ix_put(ix, k, v)

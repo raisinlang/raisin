@@ -1,0 +1,103 @@
+%delivery = []
+%delivery_error = []
+%price_update = []
+%price_update_error = []
+%batch = []
+%batch_error = []
+%msg = []
+%msg_error = []
+%transaction = None
+%transaction_error = []
+%text_error = []
+%text = []
+%line_error = []
+%line = None
+%word_error = []
+%word = None
+%count_error = []
+%count = None
+%nums_error = []
+%nums = []
+%q_error = []
+%q = None
+%said_error = []
+%said = None
+%note_error = []
+%note = None
+%last_error = []
+%last = None
+%stock = []
+%stock_error = []
+%price = []
+%price_error = []
+%rate_error = []
+%rate = 1
+%alert = []
+%alert_error = []
+%msg_seen = []
+%msg_seen_error = []
+%text = ["a b", "skip", "c"]
+%line = "a b"
+%word = "a"
+%count = 1
+%word = "b"
+%count = 2
+%line = "skip"
+%line = "c"
+%word = "c"
+%count = 3
+%transaction = struct(errors = [], event = ["a b", "skip", "c"], event_name = "text")
+%said = ("text", 0)
+%nums = [5, 4]
+%q = 20
+%q = 125
+%transaction = struct(errors = [], event = [5, 4], event_name = "nums")
+%said = ("nums", 0)
+%q_error + struct(field = "", id = 1, q_id = None, trigger = "nums", value = None)
+%transaction = struct(errors = [struct(field = "", trigger = "nums", value = None, variable = "q", variable_id = None)], event = [50, 0, 4], event_name = "nums")
+%said = ("nums", 1)
+%nums = [50]
+%q = 2
+%transaction = struct(errors = [], event = [50], event_name = "nums")
+%said = ("nums", 0)
+%msg + struct(id = 1, parts = ["x", ""])
+%note = "-"
+%msg_seen + struct(id = 1, msg_id = 1)
+%last = struct(id = 1, of = "no note", part = "x")
+%last = struct(id = 2, of = "no note", part = "none")
+%transaction = struct(errors = [], event = struct(id = 1, parts = ["x", ""]), event_name = "msg")
+%said = ("msg", 0)
+%msg + struct(id = 2, note = "n", parts = ["y"])
+%note = "n"
+%msg_seen + struct(id = 2, msg_id = 2)
+%last = struct(id = 3, of = "n", part = "y")
+%transaction = struct(errors = [], event = struct(id = 2, note = "n", parts = ["y"]), event_name = "msg")
+%delivery + struct(id = 1, items = [struct(qty = 3, sku = "a"), struct(qty = 7, sku = "b"), struct(qty = 1, sku = "a")])
+%stock + struct(id = 1, on_hand = 3, sku = "a")
+%stock + struct(id = 2, on_hand = 7, sku = "b")
+%stock + struct(id = 1, on_hand = 4, sku = "a")
+%transaction = struct(errors = [], event = struct(id = 1, items = [struct(qty = 3, sku = "a"), struct(qty = 7, sku = "b"), struct(qty = 1, sku = "a")]), event_name = "delivery")
+%said = ("delivery", 0)
+%delivery_error + struct(delivery_id = 2, field = "", id = 1, trigger = "delivery", value = None)
+%transaction = struct(errors = [struct(field = "", trigger = "delivery", value = None, variable = "delivery", variable_id = 2)], event = struct(id = 2, items = [struct(qty = 5, sku = "a"), struct(qty = "no", sku = "b")]), event_name = "delivery")
+%said = ("delivery", 1)
+%price_update + struct(id = 1, prices = [struct(amount = 3, symbol = "a"), struct(amount = 7, symbol = "b")])
+%price + struct(amount = 3, id = 1, symbol = "a")
+%price + struct(amount = 7, id = 2, symbol = "b")
+%transaction = struct(errors = [], event = struct(id = 1, prices = [struct(amount = 3, symbol = "a"), struct(amount = 7, symbol = "b")]), event_name = "price_update")
+%said = ("price_update", 0)
+%price_update + struct(id = 2, prices = [struct(amount = 4, symbol = "a")])
+%price + struct(amount = 4, id = 1, symbol = "a")
+%transaction = struct(errors = [], event = struct(id = 2, prices = [struct(amount = 4, symbol = "a")]), event_name = "price_update")
+%batch + struct(id = 1, messages = ["hi", "", "yo"], who = "ann")
+%alert + struct(id = 1, text = "hi of ann at 1")
+%alert + struct(id = 2, text = "yo of ann at 1")
+%transaction = struct(errors = [], event = struct(id = 1, messages = ["hi", "", "yo"], who = "ann"), event_name = "batch")
+%said = ("batch", 0)
+%rate = 2
+%transaction = struct(errors = [], event = 2, event_name = "rate")
+%said = ("rate", 0)
+%batch + struct(id = 2, messages = ["oh"], who = "bob")
+%alert + struct(id = 3, text = "oh of bob at 2")
+%transaction = struct(errors = [], event = struct(id = 2, messages = ["oh"], who = "bob"), event_name = "batch")
+%said = ("batch", 0)

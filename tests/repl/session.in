@@ -297,3 +297,16 @@ order : struct(id = 1, cust = "a")
 order : struct(id = 2, cust = "b")
 order[1].cust
 line[1].name
+.reset
+a line for l in order.lines:
+	id place: (order.id, l.sku)
+	qty: l.qty
+
+keep order.id
+order : struct(id = 1, lines = [struct(sku = "a", qty = 1), struct(sku = "b", qty = 2)])
+order : struct(id = 1, lines = [struct(sku = "b", qty = 5)])
+line
+packet : [1]
+total for n in packet: total + n
+packet : [5, 6]
+total

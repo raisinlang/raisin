@@ -35,6 +35,6 @@ def noted(now, before):
         old: before
         olds: (olds ?? []) + [old]
 note on from(n): noted(n, previous(late))
-# a split: each item is an update of its own
-item on from(n): *[n, n + 1]
+# each item is an update of its own
+item for v in [n, n + 1]: v
 step on from(item): (previous(item) ?? 0, item)
