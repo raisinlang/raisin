@@ -31,6 +31,8 @@ shown1 : [o.size for o in order]
 shown2 : [e.field + " after " + e.trigger for e in order_error]
 
 # an implicit relation (shipment: nothing defines it) has the fields read
+# (kept: shown3 reads all of its events)
+keep shipment.id
 a delivery:
     to: shipment.address.upper()
     weight: shipment.kg * 2

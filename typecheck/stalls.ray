@@ -1,0 +1,339 @@
+# typecheck/stalls.ray — fields of a relation that silently stop being
+# updated (EXTENSIONS.md, "Fields that keep their value"), a warning.
+#
+#   a count on new(count, start) or (count is not None and tick is not None):
+#       id id: start.count_id
+#       n: start.n if new(count, start) else n + 1
+#
+# A field is computed again only when something that it reads comes
+# ("Partial updates"). When a tick updates a count, n reads nothing that
+# comes: it keeps its value, and n + 1 is never computed. What is warned
+# about is such a branch: a value that the field has when none of the
+# events that it names has come, made from the member's own earlier values
+# alone, and not simply the field itself. So these aren't:
+#
+#   total: order.total + (fill.qty ?? 0)     (no branch: nothing to add)
+#   qty: request.qty ?? order.qty            (keeps it, and says so)
+#   n: tick.n if tick is not None else n     (as well)
+
+load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../compiler/resolve.ray", "free_names", "plain_name", "previous_name", "start_of")
+
+def stalled(info, s, oi, forgotten):
+    """The branches of relation s's fields that are never computed when
+    some event updates a member: [(position, field, [event])]. info: the
+    program (program_info), oi: s's `on` (on_info), forgotten: the inputs
+    that are None but when they come; what functions read of the member is
+    marked already (mark_reads)."""
+    if oi["mode"] not in ("on", "from"):
+        return []
+    fields = {}
+    for a in s["value"]["args"]:
+        if type(a["name"]) != "NoneType" and type(a.get("on")) == "NoneType":
+            fields[_text(a["name"])] = _reads(info, s["name"], _sub(a["value"]))
+    found = {}  # position -> (field, events)
+    for comes in _updates(info, s, oi):
+        known = {}
+        for n in comes:
+            for m in _with(info, n):
+                known[m] = True
+        again = _again(info, fields, known)
+        absent = {n: True for n in forgotten if n in oi["events"] and not known.get(n, False)}
+        for a in s["value"]["args"]:
+            if type(a["name"]) == "NoneType":
+                continue
+            f = _text(a["name"])
+            if f not in fields or again.get(f, False):
+                continue
+            cx = {"info": info, "self": _text(s["name"]), "field": f, "absent": absent, "out": []}
+            _branches(cx, _sub(a["value"]), False)
+            for at in cx["out"]:
+                if at not in found:
+                    found[at] = (f, [])
+                found[at][1].extend([n for n in comes if n not in found[at][1]])
+    return [(at, found[at][0], found[at][1]) for at in sorted(found.keys())]
+
+# ---------------------------------------------------------------- the AST
+
+def _is(a, want):
+    return type(a) == "string" and a == want
+
+def _is_kind(x, kind):
+    return type(x) == "dict" and _is(x.get("kind"), kind)
+
+def _name_of(x):
+    """The name that x, any value, is a name node of, else ""."""
+    if type(x) == "dict" and _is(x.get("kind"), "name"):
+        return _text(x.get("id"))
+    return ""
+
+def _text(x):
+    if type(x) == "string":
+        return x
+    fail("stalls: not a name: " + repr(x))
+
+def _sub(x):
+    if type(x) != "dict":
+        fail("stalls: not a node: " + repr(x))
+    return x
+
+def _list(x):
+    if type(x) != "list":
+        fail("stalls: not a list: " + repr(x))
+    return x
+
+def _names(e):
+    """The name nodes of e that it doesn't bind itself."""
+    uses = []
+    free_names(e, {}, uses)
+    return uses
+
+def _is_reactive(info, n):
+    return n in info["defs"] or n in info["implicit"]
+
+# ---------------------------------------------------------------- updates
+
+def _disjuncts(e, out):
+    if _is_kind(e, "binop") and _is(e["op"], "or"):
+        _disjuncts(_sub(e["x"]), out)
+        _disjuncts(_sub(e["y"]), out)
+    else:
+        out.append(e)
+
+def _tests_new(e, name):
+    """Is e, a part of an `on`, only True for a new member (`name is None
+    and ...`)?"""
+    if not _is_kind(e, "binop"):
+        return False
+    if _is(e["op"], "and"):
+        return _tests_new(_sub(e["x"]), name) or _tests_new(_sub(e["y"]), name)
+    return _is(e["op"], "is") and _name_of(e["x"]) == name and _name_of(e["y"]) == "None"
+
+def _updates(info, s, oi):
+    """What may update a member of s, one list of variables for each part
+    (between `or`s) of its `on`."""
+    parts = []
+    _disjuncts(_sub(oi["expr"]), parts)
+    out = []
+    for e in parts:
+        if _tests_new(e, _text(s["name"])):
+            continue
+        comes = []
+        for u in _names(e):
+            n = _text(u["id"])
+            if n != s["name"] and _is_reactive(info, n) and n not in comes:
+                comes.append(n)
+        if comes:
+            out.append(comes)
+    return out
+
+def _with(info, n):
+    """n, and what always comes when n does: the one variable that it is
+    computed from, if there is one, and so on."""
+    out = [n]
+    for _ in range(100):
+        d = info["defs"].get(out[-1])
+        if type(d) == "NoneType":
+            break
+        of = {}
+        for e in [d.get("value"), d.get("on_expr")]:
+            for u in _names(e):
+                m = _text(u["id"])
+                if m != out[-1] and _is_reactive(info, m):
+                    of[m] = True
+        if len(of) != 1 or list(of.keys())[0] in out:
+            break
+        out.append(list(of.keys())[0])
+    return out
+
+# ---------------------------------------------------------------- fields
+
+def _reads(info, name, e):
+    """What a field of relation name with value e reads: {vars: the
+    variables, own: the member's fields, all: does it read the whole
+    member}."""
+    vars = {}
+    own = {}
+    whole = False
+    for u in _names(e):
+        n = _text(u["id"])
+        if n != name and _is_reactive(info, n):
+            vars[n] = True
+    todo = [e]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        x = todo.pop()
+        t = type(x)
+        if t == "list" or t == "tuple":
+            todo.extend(x)
+        elif t == "dict":
+            if _is_kind(x, "dot") and _name_of(x["x"]) == name:
+                own[_text(x["name"])] = True
+            elif _is_kind(x, "binop") and _name_of(x["x"]) == name and _name_of(x["y"]) == "None":
+                continue  # (`x is None`, in new(x, y): is the member being made?)
+            elif _is_kind(x, "call") and _name_of(x["fn"]) == "from":
+                continue  # (whose the event is)
+            elif _name_of(x) == name:
+                fields = x.get("reads")
+                if type(fields) == "list":
+                    for f in fields:
+                        own[_text(f)] = True
+                elif not _iterated(x):
+                    whole = True
+            else:
+                todo.extend([v for k, v in x.items() if not _is(k, "pos")])
+    return {"vars": vars, "own": own, "all": whole}
+
+def _iterated(x):
+    """Is name node x iterated over (the parser's mark)?"""
+    if type(x) != "dict":
+        return False
+    b = x.get("iter")
+    return type(b) == "bool" and b
+
+def _again(info, fields, known):
+    """Which fields may be computed again when the variables known come:
+    those that read one, or a variable made from one, or a field that is
+    (or that reads nothing that says)."""
+    out = {}
+    for f, r in fields.items():
+        others = [g for g in r["own"] if g != f]
+        if r["all"] or not r["vars"] and not others or [n for n in r["vars"] if _made_from(info, n, known)]:
+            out[f] = True
+    for _ in fields:
+        for f, r in fields.items():
+            if [g for g in r["own"] if g != f and out.get(g, False)]:
+                out[f] = True
+    return out
+
+def _made_from(info, n, known):
+    """Does lone variable n, or an event, always follow one of known? A
+    lone variable that reads one is taken to, unless it may be None then
+    (`... if c else None`): an event that needn't have come."""
+    seen = {}
+    todo = [n]
+    for _ in range(10000):
+        if not todo:
+            break
+        m = todo.pop()
+        if known.get(m, False):
+            return True
+        if seen.get(m, False):
+            continue
+        seen[m] = True
+        d = info["defs"].get(m)
+        if type(d) != "NoneType" and not _may_skip(_sub(d["value"])):
+            for u in _names(d["value"]):
+                k = _text(u["id"])
+                if k != m and _is_reactive(info, k):
+                    todo.append(k)
+    return False
+
+def _may_skip(e):
+    if _is_kind(e, "cond"):
+        return _may_skip(_sub(e["then"])) or _may_skip(_sub(e["else_"]))
+    return _name_of(e) == "None"
+
+# ---------------------------------------------------------------- branches
+
+def _branches(cx, e, chosen):
+    """Append to cx["out"] the positions of the values that e has with the
+    events cx["absent"] absent, where they are as described at the top.
+    chosen: is e a branch already?"""
+    if chosen and not [u for u in _names(e) if _is_reactive(cx["info"], _text(u["id"])) and _text(u["id"]) != cx["self"]]:
+        if _steps(cx, e):
+            cx["out"].append(start_of(e))
+        return
+    if _is_kind(e, "cond"):
+        t = _truth(cx, _sub(e["test"]))
+        if t != "no":
+            _branches(cx, _sub(e["then"]), t == "yes")
+        if t != "yes":
+            _branches(cx, _sub(e["else_"]), t == "no")
+    elif _is_kind(e, "binop") and _is(e["op"], "??") and _none(cx, _sub(e["x"])):
+        _branches(cx, _sub(e["y"]), True)
+
+def _none(cx, e):
+    """Is e None, for sure?"""
+    n = _name_of(e)
+    if n != "":
+        return n == "None" or cx["absent"].get(n, False)
+    if _is_kind(e, "dot"):
+        return _none(cx, _sub(e["x"]))
+    if _is_kind(e, "binop"):
+        op = _text(e["op"])
+        if op == "??":
+            return _none(cx, _sub(e["x"])) and _none(cx, _sub(e["y"]))
+        if op not in ("and", "or", "is", "is not", "in", "not in"):
+            return _none(cx, _sub(e["x"])) or _none(cx, _sub(e["y"]))
+    return False
+
+def _truth(cx, e):
+    """Is e, a test, True ("yes") or False ("no") for a member that there
+    is? "" if that isn't known."""
+    n = _name_of(e)
+    if n == "True" or n == "False":
+        return "yes" if n == "True" else "no"
+    if _is_kind(e, "unop") and _is(e["op"], "not"):
+        return {"yes": "no", "no": "yes"}.get(_truth(cx, _sub(e["x"])), "")
+    if _is_kind(e, "call") and _name_of(e["fn"]) == "from":
+        given = [_name_of(_sub(a)["value"]) for a in _list(e["args"])]
+        return "no" if [g for g in given if cx["absent"].get(g, False)] else ""
+    if not _is_kind(e, "binop"):
+        return ""
+    op = _text(e["op"])
+    x = _sub(e["x"])
+    y = _sub(e["y"])
+    if op == "is" or op == "is not":
+        if _name_of(y) != "None":
+            return ""
+        if _none(cx, x):
+            return "yes" if op == "is" else "no"
+        if _name_of(x) == cx["self"]:
+            return "no" if op == "is" else "yes"
+        return ""
+    if op == "and" or op == "or":
+        ends = "no" if op == "and" else "yes"
+        a = _truth(cx, x)
+        b = _truth(cx, y)
+        if a == ends or b == ends:
+            return ends
+        return a if a == b else ""
+    return ""
+
+def _steps(cx, e):
+    """Does e, which reads no variable but the relation, make something of
+    the member's earlier values: of the field's own, of previous(x), or of
+    the other members? Not if it is the field itself."""
+    return not _is_field(cx, e) and _reads_before(cx, e)
+
+def _reads_before(cx, e):
+    before = previous_name(cx["self"])
+    todo = [e]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        x = todo.pop()
+        t = type(x)
+        if t == "list" or t == "tuple":
+            todo.extend(x)
+        elif t == "dict":
+            if _is_kind(x, "dot") and _name_of(x["x"]) == cx["self"]:
+                if _is(x["name"], cx["field"]):
+                    return True
+                continue
+            n = _name_of(x)
+            if n == before or n == cx["self"] and _iterated(x):
+                return True
+            fields = x.get("reads")
+            if n == cx["self"] and type(fields) == "list" and [f for f in fields if _is(f, cx["field"])]:
+                return True
+            todo.extend([v for k, v in x.items() if not _is(k, "pos")])
+    return False
+
+def _is_field(cx, e):
+    """Is e the field itself, `x.f` or `previous(x).f` (or `... ?? v`)?"""
+    if _is_kind(e, "binop") and _is(e["op"], "??"):
+        return _is_field(cx, _sub(e["x"]))
+    return _is_kind(e, "dot") and _is(e["name"], cx["field"]) and plain_name(_name_of(e["x"])) == cx["self"]

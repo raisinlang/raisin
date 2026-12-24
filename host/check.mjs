@@ -17,6 +17,7 @@ import { dirname, join } from "node:path";
 import { fileURLToPath } from "node:url";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { cachePath, compileStar, readHeader, TOOL_FLAGS } from "./wasmcache.mjs";
+import { warningsIn } from "./warnings.mjs";
 
 export const CHECKER = fileURLToPath(new URL("../typecheck/main.ray", import.meta.url));
 
@@ -92,9 +93,10 @@ function stamp(path) {
  * compiler read), and checked with the forms of the templates in
  * directory forms (if not null: as bin/raisinserve serves it): null if it
  * passes (or has no reactive variables), else {status, text} as
- * runChecker's.
+ * runChecker's. warn is given the text of its warnings, if it passes with
+ * some (each time: they are kept with the cached result).
  */
-export function checkProgram(file, bytes, flags, forms = null) {
+export function checkProgram(file, bytes, flags, forms = null, warn = () => {}) {
   const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"),
     ...(forms == null ? [] : formOptions(forms))];
   const header = readHeader(Buffer.from(bytes));
@@ -112,17 +114,23 @@ export function checkProgram(file, bytes, flags, forms = null) {
   let w = header ? want() : null;
   if (w) {
     try {
-      if (readFileSync(path, "utf8") === JSON.stringify(w)) return null;
+      const { warnings, ...was } = JSON.parse(readFileSync(path, "utf8"));
+      if (typeof warnings === "string" && JSON.stringify(was) === JSON.stringify(w)) {
+        if (warnings) warn(warnings);
+        return null;
+      }
     } catch {}
   }
   const res = runChecker(file, options);
   if (res.status !== 0) return res;
+  const warnings = warningsIn(res.out);
+  if (warnings) warn(warnings);
   if (w) {
     // (atomically; if the cache can't be written, the next run checks again)
     const tmp = `${path}.${process.pid}.tmp`;
     try {
       mkdirSync(dirname(path), { recursive: true });
-      writeFileSync(tmp, JSON.stringify(w));
+      writeFileSync(tmp, JSON.stringify({ ...w, warnings }));
       renameSync(tmp, path);
     } catch {
       try { unlinkSync(tmp); } catch {}

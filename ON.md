@@ -499,3 +499,4 @@ With several, `from(click) or from(key)`, the one that didn't come is `None`.
 | A correction needs events that are gone | While running, in `order_error` |
 | `from`, `new` or `matching` is given two things with no id field name in common | When compiling |
 | A field adds to its own value, but a member can only ever have one row | When compiling: use `previous` |
+| A field looks as if it steps on an event that it doesn't name (`n: start.n if new(count, start) else n + 1`, on a tick) | When compiling: a warning, and n keeps its value |
