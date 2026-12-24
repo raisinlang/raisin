@@ -279,7 +279,7 @@ diagnostics.
   - Functions (defs and lambdas, at any depth) may not refer to a reactive
     variable: they get reactive values as arguments, so what a computation
     depends on is visible at top level. A parameter or local of the same
-    name is fine. (A def whose body is `return:` + a struct block is a
+    name is fine. (A `query` may: see "Queries" below. A def whose body is `return:` + a struct block is a
     component, not a function: see "Components" below.)
   - At top level, a reactive variable may be read only in a reactive
     definition (not in `print(x)`, `w = x + 1`, a default value, an `if`
@@ -1329,7 +1329,7 @@ diagnostics.
   values, except the runtime's `%` variables. Test:
   tests/extensions/reactive_frozen.ray.
 - Mutation: the type checker (`node host/typecheck.mjs`) requires that a
-  reactive definition (its value) never mutate
+  reactive definition (its value), or a query, never mutate
   a collection that existed before it was computed. That covers:
   - a global, or a loaded module's value;
   - another reactive variable's value (`e : pair.append(n)`), which
@@ -1859,6 +1859,61 @@ diagnostics.
   the program can tell where a line's output ends without an update
   (which would be an event: "Transactions"); bin/raisinserve does. Code:
   `echoing` in host/run.mjs.
+- Queries: a question that a page, `/api` or the REPL asks of the values as
+  they are, and that nothing keeps up to date.
+
+      query orders_of(who, least = 0):
+          """The orders of customer who, of at least that many."""
+          return [struct(id = o.id, qty = o.qty, name = customer[o.customer_id].name ?? "?")
+                  for o in order if o.customer_id == (int(who) ?? 0) and o.qty >= least]
+
+  - It is a def that may read reactive variables, wherever they are
+    defined: a relation is the list of its members, `customer[key]` is
+    "Lookup by key", and "Automatic indexes" work, so a question about one
+    customer's orders doesn't go through all of them. It is worked out when
+    it is asked, and costs nothing until then. It can call the program's
+    functions, and other queries.
+  - The program itself can't ask one: a definition, a def or the top level
+    that calls it is an error, since its value would go stale. (What both
+    need can be a def, given what it reads as arguments.)
+  - Parameters: what a page or a URL gives is text. The default says what
+    it is converted to (`least = 0`: an int; `0.0`, `False`, `"name"`);
+    without one, or with None, it is text, and `o.id == who` would compare
+    a number with text and be False: `int(who) ?? 0`. A default is a
+    number, a string, True, False or None; there is no `*args`. The type
+    checker knows these types (and that a number given may be 0: a divisor
+    has to be tested).
+  - It is asked between updates: `transaction`, `previous(x)`, `new`,
+    `matching` and `from` mean nothing in it (compile errors), nor has an
+    input whose events are gone once used anything to show ("Which events
+    are kept"; write `keep order_in.id`). It can't write files, nor
+    change what the program holds (`o.tags.append(1)`, of an order's
+    list: a type error, "Mutation", above), only the lists and dicts that it
+    makes.
+  - No answer: `fail("...")` refuses the question, and whoever asked is
+    told why. Any other error, or an answer with an unhandled None that the
+    query came upon (`customer[9].name` where there is none), is said on
+    standard error, with where it comes from. A None that is meant is
+    written (`?? None`), and one that a member holds is one of its values.
+  - `query` is only a word where one is defined (`query name(`): it can
+    name anything else. A query stands at top level, of the main file, in a
+    program with reactive variables.
+  - Who asks: on a page and in `/api` ("Serving reactive programs"); in the
+    REPL, `orders_of("3", least = 5)`; and a line of standard input of
+    host/run.mjs, with every argument by its name:
+
+        .query orders_of(who = "3", least = 5)
+
+    It prints `%orders_of = [...]` on standard output, after what the lines
+    before it print, or `%orders_of !` if there is no answer. With ` as
+    "ann"` after it, the query sees what the user ann does ("Users": of
+    members with a field `owner`, or `user`, only hers; ` as None`: nobody
+    logged in). It isn't an update, so it isn't in the journal.
+  - Code: compiler/ext/query.ray (what is an error), reactive.ray
+    (`_query_def`; `_r_query` answers the command `\0query`), parser.ray.
+    Tests: tests/extensions/query*.ray, tests/types/query.ray and
+    err_query.ray, tests/journal.sh, tests/partition/query.ray,
+    tests/serve/query/.
 - The change feed: what each update changed, which the program tells its
   host on a channel of its own (Wasm fd 4: `_hprint` in
   compiler/ext/reactive.ray, the `host` option of host/wasmhost.mjs's
@@ -2623,7 +2678,7 @@ relations that
   (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;
-- are read by nothing else: no lone variable, no relation outside the
+- are read by nothing else: no lone variable, no query, no relation outside the
   set, nor are their `x_error`s (a host sees them whole: the change
   feed, see below);
 - don't make files written (`write_file`: which shard's write would be
@@ -4324,6 +4379,22 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
+- Queries on a page: the program's queries ("Queries" under "Reactive
+  variables") are asked by `$for` and `$if`, with what the page has as
+  arguments:
+
+      <form><input name="who" value="$query.who"></form>
+      <tr $for="orders_of(query.who, least = query.least)">
+        <td>$orders_of.id</td><td>$orders_of.name</td>
+      </tr>
+
+  Text is converted to the type of the parameter's default, and an empty
+  text for a number is as if it weren't given (a field left blank). An
+  answer that isn't a list is repeated for once, and None not at all. If a
+  query refuses (`fail`), or an argument doesn't convert, the page is that
+  text, with the status 400; if it breaks, the status is 500, and the
+  server's log says why. A page asks each question once, however often it
+  has it.
 - A POST to `<name>`: if its definition is a struct block, the form
   fields named like the block's fields are converted to the type of the
   block's value when that is a literal (an int, a float, a bool, a case
@@ -4563,7 +4634,11 @@ reads no other becomes a line of the program's standard input.
     user's own tasks), a selection (`?task=3`) of someone else's member is
     404, a form isn't filled from one, a POST with its key is 404 (the
     program never sees it), and `/api` leaves them out as pages do. No
-    one logged in owns nothing. The users in `admins` see everything. So
+    one logged in owns nothing. A query sees what a page does: the others'
+    members aren't in the relations, the lookups and the lists that it
+    reads, so `len(order)` is how many are one's own. (Any other value that
+    a definition computes, a total or a dict, is there as it is, for all.)
+    The users in `admins` see everything. So
     "my orders" is `owner: order_request.user` in the program, and the
     page lists `order`. (A list inside a member isn't filtered: a page
     shows what such a value holds.)
@@ -4690,7 +4765,10 @@ reads no other becomes a line of the program's standard input.
   with the status a form would get (422, 409, 403). With users, only for
   a user logged in (log in with `POST /login` and keep the cookie; else
   401), the field `user` given as for a form; users without their
-  passwords. Code: serve.ray (`_api`).
+  passwords. A query is asked with `GET /api/orders_of?who=3&least=5`,
+  which answers what it returns; `{"error": "least must be a whole
+  number"}` and 400 if it is asked wrongly or refuses (`fail`), 500 if it
+  breaks. `GET /api` has each with its parameters. Code: serve.ray (`_api`).
 - Messages: what the program says to a POST that works, the new value of
   its variable `message` (a string, or a list of them) if the POST
   changed it, is shown on the page the POST goes to next, and only

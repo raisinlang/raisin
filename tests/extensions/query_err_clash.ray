@@ -1,0 +1,5 @@
+# error: cannot assign to reactive variable best
+an order:
+    qty: order_in.qty
+best : 5
+query best(): return 1

@@ -27,7 +27,7 @@ False`: `render(name, vars, read, escape = False)`.
 
 ## $if, $for, $include
 
-These take a variable name (or, for `$include`, a file name) and no logic.
+These take a variable name (or a call, below; or, for `$include`, a file name) and no logic.
 Each can be written in two ways.
 
 **On a line of its own**, with nothing else on the line but whitespace; the
@@ -68,6 +68,13 @@ element's content is expanded, and the attribute is removed:
   section: within `$for pets`, `$pets` is the current pet and `$pets.name`
   its name. Loops nest: `$for pets.toys` inside it makes `$pets.toys` the
   current toy.
+* Either can name a call instead, `name(value, ...)`, of a function that
+  the page is given: `<li $for="orders_of(query.who, least = 5)">`. A value
+  is a variable (`query.who`), a number, a `'text'`, `True` or `False`, by
+  its place or, with `name =`, by its name, and there are no other
+  expressions. In a `$for`, the function's name is the prefix for the
+  item (`$orders_of.id`), an answer that isn't a list is one item, and None
+  is none. With raisinserve, a program's queries are such functions.
 * `$include` is replaced by the expansion of another template file in the
   same directory, with the same variables. As an attribute it is allowed
   only on `<div>`, `<span>` and `<section>`, and replaces the whole element

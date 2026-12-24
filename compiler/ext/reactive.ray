@@ -57,8 +57,9 @@ load("../parser.ray", "parse_file")
 load("component.ray", "expand_components")
 load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
-load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
+load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "is_lookup", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
+load("query.ray", "IN_MODULE", "NOT_REACTIVE", "asked_inside", "body_errors", "def_reads", "header_errors", "is_query", "queries")
 load("reads.ray", "mark_reads", "operands")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "resolve_fields", "start_of", "target_names")
@@ -1009,6 +1010,12 @@ def transform(cg, mc):
     for s in main["stmts"]:
         if s["kind"] == "reactive" and _flag(s["value"], "block"):
             _no_field_on(s["value"], main)
+    for mod in mc["mods"]:
+        errors = header_errors(mod["stmts"])
+        if errors:
+            _err(mod, errors[0][0], errors[0][1])
+        for s in queries(mod["stmts"]) if mod["id"] != 0 else []:
+            _err(mod, s["pos"], IN_MODULE)
     # components (ext/component.ray): instances expanded, defs removed
     main["stmts"], errors = expand_components(main["stmts"], is_builtin = lambda n: cg["is_builtin"](mc, n), repl = mc["repl"])
     if errors:
@@ -1040,6 +1047,8 @@ def transform(cg, mc):
             if k in ("once", "keep") and not reactive:
                 _err(mod, s["pos"], k + " is for an input of a reactive program, and this one has no reactive variables")
     if not reactive:
+        for s in queries(stmts):
+            _err(main, s["pos"], NOT_REACTIVE)
         return
     if mc["contagious_none"] == False:
         first_r = [s for s in stmts if s["kind"] == "reactive"][0]
@@ -1118,6 +1127,9 @@ def transform(cg, mc):
     for at, msg in keep_errors(stmts, implicit, mc["repl"]):
         _err(main, at, msg)
     gone = forgotten(stmts, implicit)
+    own_txn = TRANSACTION in reactive or TRANSACTION in bound or cg["is_builtin"](mc, TRANSACTION)
+    for at, msg in body_errors(stmts, gone, not own_txn) + asked_inside(stmts, mc["repl"]):
+        _err(main, at, msg)
     # transaction: a lone variable that the runtime gives a value after
     # each event (_r_event), implicit where a definition, a top-level expression (the REPL's) or a top-level
     # assignment (the REPL's `_ = (...)`) reads it and nothing defines it
@@ -1459,6 +1471,8 @@ def transform(cg, mc):
             if type(secs) != "NoneType":
                 args = [_name(STATE, p), _str("keep " + _text(s["name"]), p), _str(_text(s["name"]), p), secs]
                 out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_for_def", args, p)})
+        elif is_query(s):
+            out += _query_def(cx, s)
         elif k == "expr" and cx["repl"]:
             # (a REPL session's input, as `h` or `print(h)`: evaluated once,
             # where the session is; what changes later, the session echoes
@@ -1527,6 +1541,95 @@ def transform(cg, mc):
     out.append({"kind": "expr", "pos": p, "x": _prelude_call("_r_freeze", [], p)})
     out.append(_input_call(0, p))
     main["stmts"] = out
+
+# ---- queries: `query name(who, least = 0):` (ext/query.ray), a def that
+# reads reactive variables: as they are when it is asked, between updates.
+
+# (what a query calls to read a relation, for what a definition does: only
+# the members that who asks may see, _r_seen)
+_ASKED = {
+    "%prelude._r_all": "%prelude._r_q_all",
+    "%prelude._r_where": "%prelude._r_q_where",
+    "%prelude._r_lookup": "%prelude._r_q_lookup",
+}
+
+def _query_def(cx, s):
+    """The statements for query s: its def, with each read of a reactive
+    variable rewritten, and the call that tells the runtime of it."""
+    if s["kind"] != "def":
+        fail("reactive: not a def: " + s["kind"])
+    posn = s["pos"]
+    for u in def_reads(s):
+        n = _text(u["id"])
+        if type(cx["reactive"].get(n)) == "NoneType" or _flag(u, "keyed"):
+            continue
+        at = _pos(u)
+        new = _list_ref(n, at)
+        if not cx["relations"].get(n, False):
+            new = _prelude_call("_r_q_value", [_name(VALUES, at), _name(STATE, at), _str(n, at)], at)
+        u.clear()
+        u.update(new)
+    _query_lookups(cx, s["body"])
+    _wheres(cx, s["body"])
+    _query_calls(s["body"])
+    lines = [posn[0]]
+    _lines(s["body"], lines)
+    params = {"kind": "tuple", "pos": posn, "elems": [_str(_text(p["name"]), posn) for p in s["params"]]}
+    needed = {"kind": "tuple", "pos": posn, "elems": [_str(_text(p["name"]), posn) for p in s["params"] if type(p["default"]) == "NoneType"]}
+    name = _text(s["name"])
+    call = _prelude_call("_r_query_def", [_name(STATE, posn), _str(name, posn), _name(name, posn), params, needed,
+                                          {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": max(lines), "pos": posn}], posn)
+    return [s, {"kind": "expr", "pos": posn, "x": call}]
+
+def _query_lookups(cx, x):
+    """Rewrite each `x[key]` of a relation (mark_lookups) in x, a part of a
+    query."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _query_lookups(cx, v)
+        return
+    if t != "dict":
+        return
+    if is_lookup(x):
+        _lookup(cx, x, {n: True for n in cx["reactive"]}, None, False)
+    for k, v in x.items():
+        if not _is(k, "pos"):
+            _query_lookups(cx, v)
+
+def _query_calls(x):
+    """In x, a part of a query, read relations as _ASKED says, and have
+    `y ?? None` say that a None there is no failure (_r_query_none)."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _query_calls(v)
+        return
+    if t != "dict":
+        return
+    if _kind(x) == "name" and _text(x["id"]) in _ASKED:
+        x["id"] = _ASKED[_text(x["id"])]
+    for k, v in x.items():
+        if not _is(k, "pos"):
+            _query_calls(v)
+    at = x.get("pos")
+    if type(at) == "tuple" and _kind(x) == "binop" and _is(x["op"], "??") and _marked_none(x):
+        call = _prelude_call("_r_q_none", [x["x"]], at)
+        x.clear()
+        x.update(call)
+
+def _lines(x, out):
+    """Append to out the lines that the nodes of AST x are on."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _lines(v, out)
+    elif t == "dict":
+        if type(x.get("pos")) == "tuple":
+            out.append(x["pos"][0])
+        for k, v in x.items():
+            if not _is(k, "pos"):
+                _lines(v, out)
 
 # ---- relations: `a name [on expr]:` + a struct block. expr is asked of
 # each member, and once of None (a member that doesn't exist yet), when
@@ -2860,6 +2963,12 @@ def _reactive_input(values, nodes, state, before):
 #                         reads what was sent. How they compare is said: a
 #                         NUL byte, "sent ", the name, repr of the key, and
 #                         "same", or "differs " and repr of its own
+#   "\x00query <call> [as <name>]"  answer a query (_r_query): `orders_of(who
+#                         = "ann", least = 5)`. A NUL byte, "answer ", the
+#                         query's name, and " = " and repr of the answer,
+#                         or " !" if there is none (why: on standard error).
+#                         as: only the members that a page shows that user
+#                         (None: nobody who is logged in)
 #   "\x00settle"         after that line: those it didn't compute are put in
 #                         now, each in an update of its own, and "sent ",
 #                         the name, the key and "missing" (or "refused" if
@@ -2934,6 +3043,8 @@ def _r_command(values, nodes, state, cmd):
         state["given"] = unrepr(cmd[len("given "):])
     elif cmd.startswith("sent "):
         state["sent"] = unrepr(cmd[len("sent "):])
+    elif cmd.startswith("query "):
+        _r_query(values, state, cmd[len("query "):])
     elif cmd == "settle":
         _r_settle(values, nodes, state)
     elif cmd.startswith("alarms "):
@@ -2943,6 +3054,147 @@ def _r_command(values, nodes, state, cmd):
             _r_transact(values, nodes, state, [("transaction", _r_said(unrepr(cmd[len("transaction "):])))], 0)
     else:
         fail("unknown command from the host: " + repr(cmd))
+
+def _r_query_def(state, name, fn, params, needed, first, last):
+    """Query name is function fn, on lines first to last of the program;
+    params: its parameters, needed: those without a default."""
+    qs = state.setdefault("queries", {})
+    qs[name] = {"fn": fn, "params": params, "needed": needed, "first": first, "last": last}
+
+def _r_query(values, state, text):
+    """Answer query text, `name(param = value, ...)`, maybe with `as "ann"`
+    after it (the values are written as standard input's are), as the
+    variables are now. Nothing changes by it: what it would write to files
+    is dropped, and it isn't an event."""
+    i = text.find("(")
+    name = text[:i].strip() if i >= 0 else text.strip()
+    q = state.get("queries", {}).get(name)
+    p = {"s": "struct" + text[i:] if i >= 0 else "", "i": 0, "err": None, "depth": 0, "lineno": state["lineno"]}
+    args = {}
+    asker = None
+    if q == None:
+        p["err"] = "no query " + repr(name)
+    elif i < 0:
+        p["err"] = "want " + name + "(" + ", ".join([n + " = value" for n in q["params"]]) + ")"
+    else:
+        p["toks"] = _r_tokens(p)
+        p["t"] = 0
+        p["at"] = {}
+        v = _r_value(p, "") if p["err"] == None else None
+        if p["err"] == None:
+            args = {f: getattr(v, f) for f in dir(v)}
+            if _r_tok(p)["v"] == "as":
+                _r_next(p)
+                asker = (_r_value(p, ""),)
+        if p["err"] == None and _r_tok(p)["k"] != "end":
+            p["err"] = "want the end of the line after a query, got " + repr(_r_tok(p)["v"])
+    if p["err"] == None:
+        for f in args:
+            if f not in q["params"] and p["err"] == None:
+                p["err"] = name + " has no parameter " + f
+        for f in q["needed"]:
+            if f not in args and p["err"] == None:
+                p["err"] = name + " needs " + f
+    if p["err"] != None:
+        _eprint("query not answered: " + p["err"])
+        _hprint("answer " + name + " !")
+        return
+    out = []
+    state["asker"] = asker
+    state["asking"] = True
+    _txn(0)
+    state["printed"] = {}
+    old = _catch_all(1)  # (an error is a None, as in a definition: `int(who) ?? 0`)
+    ok = _try(lambda: _r_answer(state, name, q, q["fn"](**args), out)) and len(out) > 0
+    _catch_all(old)
+    _txn(2)
+    state["asking"] = False
+    state["asker"] = None
+    state["looked"] = {}
+    _report_error(None)
+    _hprint("answer " + name + (" = " + out[0] if ok else " !"))
+
+def _r_answer(state, name, q, v, out):
+    """Append to out the text of v, what query q (name) gives, if no None in
+    it is one that the query came upon: an error, a member that isn't there,
+    or what was worked out from a None; else say so. (A None that a member
+    holds, or that is written out, is an answer.)"""
+    x = _r_query_none(state, q, v, 0)
+    if x == _unset:
+        out.append(_r_text(v))
+        return
+    origin = _n_origin(x)
+    if origin[0] == "error" and _r_print_none(state, x, ""):
+        return
+    _eprint("query " + name + " not answered: its answer has a None: " + _r_place(origin) + _r_trail(x, name) +
+            "\n  (write `?? None`, or another value, where there may be none)")
+
+def _r_query_none(state, q, v, depth):
+    """A None in v (at any depth) that query q came upon (_r_answer), else
+    _unset."""
+    if _n_none(v):
+        for e in _n_trace(v):
+            if e[0] == "reactive":
+                break  # (from here on, how it came to be held)
+            if e[0] == "error" or e[0] not in ("literal", "function") and e[2] == state["file"] and q["first"] <= e[3] and e[3] <= q["last"]:
+                return v
+        return _unset
+    if depth > 50:
+        return _unset
+    ty = type(v)
+    parts = []
+    if ty == "struct":
+        parts = [getattr(v, f) for f in dir(v)]
+    elif ty == "case":
+        parts = list(_case_values(v))
+    elif ty == "list" or ty == "tuple" or ty == "set":
+        parts = list(v)
+    elif ty == "dict":
+        parts = list(v.keys()) + list(v.values())
+    for x in parts:
+        r = _r_query_none(state, q, x, depth + 1)
+        if r != _unset:
+            return r
+    return _unset
+
+def _r_seen(state, m):
+    """May who asks see m, a relation's member, or an element of a list? One
+    with a field owner, or else user, only if that is who it is
+    (state["asker"]; None: anyone may)."""
+    asker = state.get("asker")
+    if asker == None or type(m) != "struct":
+        return True
+    for f in ("owner", "user"):
+        if hasattr(m, f):
+            return getattr(m, f) == asker[0]
+    return True
+
+def _r_q_list(state, members):
+    if state.get("asker") == None:
+        return members
+    return [m for m in members if _r_seen(state, m)]
+
+def _r_q_all(values, state, name):
+    """Relation name, in a query: the list of its members."""
+    return _r_q_list(state, _r_all(values, state, name))
+
+def _r_q_where(values, state, name, eqs, fields, others):
+    return _r_q_list(state, _r_where(values, state, name, eqs, fields, others))
+
+def _r_q_lookup(values, state, name, key, file, line, col, was):
+    m = _r_lookup(values, state, name, key, file, line, col, was)
+    if _r_isnone(m) or _r_seen(state, m):
+        return m
+    return _n_tag(None, "relation", name + "[" + repr(key) + "]", file, line, col)
+
+def _r_q_value(values, state, name):
+    """Lone variable name, in a query."""
+    v = values[name]
+    return _r_q_list(state, v) if type(v) == "list" else v
+
+def _r_q_none(v):
+    """`v ?? None`, in a query: a None is meant, wherever it came from."""
+    return None if _r_isnone(v) else v
 
 def _r_said(parts):
     """The value of transaction that another copy of the program said
@@ -4323,6 +4575,8 @@ def _r_write_file(state, path, data):
     (unhandled: an effect leaves the transaction) fails the transaction
     (startup, or an update: _r_transact); else the file is written once
     the transaction succeeds (the host holds it till then)."""
+    if state.get("asking", False):
+        fail("a query can't write files: it only answers")
     if _n_none(path) or _n_none(data):
         x = path if _n_none(path) else data
         if state["started"]:

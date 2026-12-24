@@ -34,6 +34,7 @@ left out here.
 | `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
 | `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable. Rows made with `for` go with their row by themselves |
 | Insert an order and its lines together | `an order_line for line in order.lines:` | Works, in one update |
+| `SELECT … WHERE x = $1`, asked by a page or a client | `query orders_of(who):` | Works, and uses the automatic indexes. Computed when asked |
 | A query typed while the program runs | none | Missing |
 | `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
 
@@ -231,25 +232,19 @@ once, would fix it for good.
 
 ### Queries that aren’t in the program
 
-A running program accepts new values, not new expressions. `/api/order` gives the
-whole relation, or one member by `id`. The admin pages search, sort and filter,
-but don’t join or total.
+A `query` ([EXTENSIONS.md](../EXTENSIONS.md), “Queries”) answers a question
+that depends on who asks: `/api/orders_of?who=3`, or a page’s
+`$for="orders_of(query.who)"`. It is written in the program, though, and a
+running program accepts new values, not new expressions. The admin pages
+search, sort and filter, but don’t join or total. A gRPC call can’t be answered
+by a query yet.
 
-```python
-query orders_of(who): [o for o in order if o.customer_id == who]
-```
-
-This would be computed when asked, not kept up to date. A page or
-`/api/orders_of?who=3` could use it, with the parameter’s type checked. It sits
-at top level, so what it reads is visible there. It would need the same owner
-filter that pages have.
-
-The same expressions, typed at a prompt connected to the running server, would be
-the tool for ad hoc queries: `psql`, but in Raisin. They would run in a worker
-with its own copy of the state and a limit on time and memory, so that a bad
-query can’t hold up the program. They would see every user’s rows, so they are
-for admins only. A small program compiles, is type checked and starts in under a
-second, so compiling isn’t in the way.
+The same expressions, typed by an admin at a prompt connected to the running
+server, would be the tool for ad hoc queries: `psql`, but in Raisin. They would
+run in a process with its own copy of the state and a limit on time and memory,
+so that a bad query can’t hold up the program. They would see every user’s rows,
+so they are for admins only. A small program compiles, is type checked and
+starts in under a second, so compiling isn’t in the way.
 
 ### Seeing what is slow
 
@@ -296,7 +291,7 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **`query`, and a prompt on the running server.**
+1. **A prompt on the running server.**
 2. **Checkpoints, backup, and rules for changed relations.**
 3. **Rows on disk**, if needed.
 

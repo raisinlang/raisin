@@ -104,6 +104,38 @@ const r = req(`${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0
 out.length = before;
 out.push(`== ${U}/pick_time?slots.prep=bath&slots.day=Monday&contact=646-555-0000 -o /dev/null -w %{http_code}`, "", `${r.status}`, "", "");
 
+// queries (EXTENSIONS.md, "Queries"), asked by a page and by /api
+files.set("/app/q/q.ray", Buffer.from(`an n:
+    v: i.v
+query least(v = 0):
+    if v < 0:
+        fail("too small")
+    return [m for m in n if m.v >= v]
+query count(): return len(n)
+`));
+files.set("/app/q/index.html", Buffer.from(`<form method="post" action="/i"><input name="v" type="number" required></form>
+$for least(query.v)
+$least.v
+$endfor
+$for count()
+of $count
+$endfor
+`));
+const q = new WebServer({ serve, compiler, checker, files, store: new Map(), now, log: (t) => (log += t) });
+q.start({ program: "/app/q/q.ray", journal: "/data/q.journal" });
+const ask = (path, query = {}, form = null) => {
+  const res = q.handle({ method: form ? "POST" : "GET", path, query, referer: `${U}/`, origin: "", host: "localhost:18473", form: form ?? {} }, { jar: null });
+  return `${res.status} ${new TextDecoder().decode(res.body).replace(/<form.*\n/, "").trim()}`;
+};
+for (const v of ["3", "5", "8"]) ask("/i", {}, { v: [v] });
+const asked = [ask("/", { v: "5" }), ask("/", { v: "-1" }), ask("/api/least", { v: "6" }), ask("/api/count"), ask("/", { v: "8" })];
+const wanted = ["200 5\n8\nof 3", "400 too small", '200 [{"id":3,"v":8}]', "200 3", "200 8\nof 3"];
+if (JSON.stringify(asked) !== JSON.stringify(wanted)) {
+  console.log(`serve web: queries: MISMATCH: got ${JSON.stringify(asked)}, want ${JSON.stringify(wanted)}`);
+  if (log) console.log(log);
+  process.exitCode = 1;
+}
+
 // serve/host.ray's json, as starlark-go's
 let json = "";
 const jstatus = runModule(new WebAssembly.Module(compileStar(join(ROOT, "tests/serve/host_json.ray"), ["--recursion"])), {

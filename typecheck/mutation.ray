@@ -34,6 +34,9 @@
 # other name of that collection ("links"), unless its type says that it
 # holds no function.
 #
+# Nor may a query (compiler/ext/query.ray), a def that reads the reactive
+# variables: what it changed would stay so, and no journal would have it.
+#
 # Nor may a reactive definition read the clock or a file (time.now(),
 # read_file(): READERS), directly or through a function it calls: what it
 # gave would depend on when it was computed, and replaying a journal
@@ -45,6 +48,7 @@
 # leaves holding a reader (`now = time.now`) is one too, as above
 # (`page = render(name, read_file)` isn't: a string).
 
+load("../compiler/ext/query.ray", "is_query")
 load("../compiler/resolve.ray", "module_name", "plain_name", "target_names")
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("frames.ray", "new_frame", "witness")
@@ -1112,17 +1116,23 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
             break
 
     errors = []
+    for s in stmts:
+        # (a query, too, reads what the program holds, and changes nothing)
+        if s["kind"] == "def" and is_query(s):
+            w = cx["defs"][_def_name(s)]["nonlocal"]
+            if type(w) != "NoneType":
+                errors.append(_error("query '" + _def_name(s) + "'", "may mutate a collection that it didn't make", w))
     for s, rf in rframes:
         if type(rf["nonlocal"]) != "NoneType":
-            errors.append(_error(s["name"], "may mutate a collection that existed before it was computed", rf["nonlocal"]))
+            errors.append(_error("reactive variable '" + s["name"] + "'", "may mutate a collection that existed before it was computed", rf["nonlocal"]))
         if type(rf["reads"]) != "NoneType":
-            errors.append(_error(s["name"], "may depend on something that isn't an input", rf["reads"]))
+            errors.append(_error("reactive variable '" + s["name"] + "'", "may depend on something that isn't an input", rf["reads"]))
     rec = {"defs": cx["defs"], "tainted": cx["tainted"], "readers": cx["readers"]}
     return rec, errors
 
 def _error(name, what, w):
-    """(file, pos, message, notes) from a witness chain: reactive variable
-    `name` does what w is a witness of."""
+    """(file, pos, message, notes) from a witness chain: name (a reactive
+    variable, a query) does what w is a witness of."""
     notes = []
     n = w["next"]
     for _ in range(100):
@@ -1130,5 +1140,5 @@ def _error(name, what, w):
             break
         notes.append({"file": n["file"], "pos": n["pos"], "msg": n["text"]})
         n = n["next"]
-    msg = "reactive variable '" + name + "' " + what + ": " + w["text"]
+    msg = name + " " + what + ": " + w["text"]
     return (w["file"], w["pos"], msg, notes)

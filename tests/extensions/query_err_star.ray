@@ -1,0 +1,5 @@
+# error: a query's parameters are named one by one
+an order:
+    qty: order_in.qty
+best : 5
+query q(*a): return a

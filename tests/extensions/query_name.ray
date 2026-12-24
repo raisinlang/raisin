@@ -1,0 +1,5 @@
+# `query` is an ordinary name everywhere else.
+query = 3
+def f(query):
+    return query + 1
+print(query, [query for query in [1]], f(query))

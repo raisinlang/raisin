@@ -1,0 +1,200 @@
+# ext/query.ray — `query orders_of(who, least = 0):`, a question about a
+# reactive program's variables (EXTENSIONS.md, "Queries").
+#
+# The parser gives a def with "query": True, so what holds for a def holds
+# for a query: its own scope, its statements, `return`. What differs: it
+# may read reactive variables (a relation is the list of its members), and
+# only what is outside the program asks it: a page, /api, the REPL.
+#
+# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# reflect.ray share: which names a query (or a def) reads, and what is wrong
+# with the queries of a program. At run time: ext/reactive.ray, `_r_query`.
+
+load("../resolve.ray", "free_names", "plain_name")
+
+NESTED = "a query must be at top level"
+NOT_REACTIVE = "a query is for a reactive program, and this one has no reactive variables: use def"
+IN_MODULE = "queries can only be defined in the main file, not in a loaded module"
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("query: not a name: " + repr(x))
+
+def _list(x):
+    """x, any value, if it is a list (or tuple), as a list, else []."""
+    return [v for v in x] if type(x) == "list" or type(x) == "tuple" else []
+
+def is_query(s):
+    """Is s, any value, a query's node?"""
+    if type(s) != "dict":
+        return False
+    b = s.get("query")
+    return type(b) == "bool" and b
+
+def queries(stmts):
+    """The queries among stmts, in order."""
+    return [s for s in stmts if s["kind"] == "def" and is_query(s)]
+
+def nested_queries(stmts):
+    """The queries inside the blocks of stmts, where none may be."""
+    out = []
+    for s in stmts:
+        k = s["kind"]
+        blocks = []
+        if k in ("def", "for", "while"):
+            blocks = [s["body"]]
+        elif k == "if":
+            blocks = [s["body"], s["else_"]]
+        for b in blocks:
+            out += queries(b) + nested_queries(b)
+    return out
+
+def def_reads(d):
+    """The names (AST nodes) that def d reads, but its own: its
+    parameters, what it assigns, and the variables of its comprehensions,
+    lambdas and nested defs."""
+    out = []
+    _reads(d, {}, out)
+    return out
+
+# (the nodes that free_names walks)
+_EXPRESSIONS = {k: True for k in ["name", "list", "tuple", "dict", "binop", "unop", "dot", "cond", "call", "index", "slice", "lambda", "comp"]}
+
+def _reads(x, bound, out):
+    """Append to out the names that AST x (statements, or anything in them)
+    reads, but those bound."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _reads(v, bound, out)
+        return
+    if t != "dict":
+        return
+    k = x.get("kind")
+    if type(k) == "string" and k in _EXPRESSIONS:
+        free_names(x, bound, out)
+        return
+    if type(k) == "string" and k == "def":
+        inner = dict(bound)
+        for p in _list(x["params"]):
+            free_names(p["default"], bound, out)
+            if type(p["name"]) != "NoneType":
+                inner[_text(p["name"])] = True
+        _bindings(x["body"], inner)
+        _reads(x["body"], inner, out)
+        return
+    for key, v in x.items():
+        if type(key) == "string" and key in ("lhs", "target"):
+            _target_reads(v, bound, out)
+        elif not (type(key) == "string" and key == "pos"):
+            _reads(v, bound, out)
+
+def _bindings(x, out):
+    """out[n] = True for each name n that AST x, statements, binds."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _bindings(v, out)
+        return
+    if t != "dict":
+        return
+    k = x.get("kind")
+    if type(k) == "string" and k in _EXPRESSIONS:
+        return
+    if type(k) == "string" and k == "def":
+        out[_text(x["name"])] = True
+        return
+    for key, v in x.items():
+        if type(key) == "string" and key in ("lhs", "target"):
+            _bound_by(v, out)
+        elif not (type(key) == "string" and key == "pos"):
+            _bindings(v, out)
+
+def _bound_by(t, out):
+    """_bindings, of what is assigned to."""
+    if type(t) != "dict":
+        return
+    k = t.get("kind")
+    if type(k) != "string":
+        return
+    if k == "name":
+        out[_text(t["id"])] = True
+    elif k == "tuple" or k == "list":
+        for e in _list(t["elems"]):
+            _bound_by(e, out)
+
+def _target_reads(t, bound, out):
+    """_reads, of what is assigned to: x and i of `x[i] = 1`."""
+    if type(t) != "dict":
+        return
+    k = t.get("kind")
+    if type(k) != "string" or k == "name":
+        return
+    if k == "tuple" or k == "list":
+        for e in _list(t["elems"]):
+            _target_reads(e, bound, out)
+    else:
+        free_names(t, bound, out)
+
+def _is_default(e):
+    """Is e, the default of a query's parameter, one that says what type a
+    page's text is converted to: a str, int, float or bool, or None?"""
+    k = e["kind"]
+    if k == "unop":
+        return e["op"] == "-" and e["x"]["kind"] in ("int", "float")
+    if k == "name":
+        return e["id"] in ("True", "False", "None")
+    return k in ("string", "int", "float")
+
+def header_errors(stmts):
+    """What is wrong with the first lines of the queries of stmts, and where
+    they are: [(position, message)]."""
+    errors = [(s["pos"], NESTED) for s in nested_queries(stmts)]
+    for s in queries(stmts):
+        if s["kind"] != "def":
+            continue
+        for p in s["params"]:
+            if p["star"] != "":
+                errors.append((p["pos"], "a query's parameters are named one by one: who asks gives each by its name"))
+            elif type(p["default"]) != "NoneType" and not _is_default(p["default"]):
+                errors.append((p["default"]["pos"], "the default of a query's parameter is a number, a string, True, False or None: it says what type the text that a page gives has"))
+    return errors
+
+def body_errors(stmts, gone, transaction):
+    """What the queries of stmts read that they can't: [(position,
+    message)]. gone: the inputs whose events are forgotten once used
+    (keep.ray's forgotten); transaction: is `transaction` raisin's? (The
+    compiler has renamed write_file: ext/reactive.ray's _effects.)"""
+    errors = []
+    for s in queries(stmts):
+        for u in def_reads(s):
+            written = _text(u["id"])
+            n = plain_name(written)
+            if n == "transaction" and transaction:
+                errors.append((u["pos"], "a query can't read transaction: it is about the last event, whoever sent it"))
+            elif n in gone:
+                errors.append((u["pos"], n + " has only its newest member here: its events are gone once used (to keep them, write `keep " + n + ".id`)"))
+            elif written in ("write_file", "%prelude._r_write_file"):
+                errors.append((u["pos"], "a query can't write files: it only answers"))
+    return errors
+
+def asked_inside(stmts, repl):
+    """Where the program itself asks one of its queries, which it can't:
+    [(position, message)]. repl: in a REPL session, an expression asks."""
+    names = {_text(s["name"]): True for s in queries(stmts) if s["kind"] == "def"}
+    if not names:
+        return []
+    uses = []
+    for s in stmts:
+        if s["kind"] == "reactive":
+            for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+                free_names(part, {}, uses)
+            loop = s.get("loop")
+            if type(loop) == "dict":
+                for c in loop["clauses"]:
+                    free_names(c["iter"] if c["kind"] == "for" else c["test"], {}, uses)
+    _reads([s for s in stmts if s["kind"] != "reactive" and not is_query(s) and not (repl and s["kind"] in ("expr", "assign"))], {}, uses)
+    return [(u["pos"], _text(u["id"]) + " is a query: a page, /api or the REPL asks it, not the program itself (what both need can be a def, given what it reads as arguments)")
+            for u in uses if _text(u["id"]) in names]

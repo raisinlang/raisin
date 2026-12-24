@@ -1,0 +1,5 @@
+# error: the default of a query's parameter is a number, a string, True, False or None
+an order:
+    qty: order_in.qty
+best : 5
+query q(a = []): return a

@@ -256,3 +256,29 @@ line = struct(id = 2, place = (1, "b"), qty = 5)
 total = 5
 total = 11
 11
+session cleared
+order = struct(id = 1, qty = 5)
+order = struct(id = 2, qty = 7)
+[5, 7]
+[7]
+<input 7>:1:4: error: argument 'least' of of(): expected int, got str
+      | of("a")
+      |    ^
+<input 6>:1:4: note: int is expected because of this (argument 'least' of of())
+      | of(6)
+      |    ^
+order = struct(id = 3, qty = 9)
+[7, 9]
+[7]
+<input 12>:1:5: error: of is a query: a page, /api or the REPL asks it, not the program itself (what both need can be a def, given what it reads as arguments)
+      | n : of(6)
+      |     ^
+<input 13>:1:7: error: definition of 'of': expected (least: int = ...) -> list[_], got (least: int = ...) -> int (int vs list[_])
+      | query of(least = 0): return len(order)
+      |       ^
+<input 4>:3:12: note: list[_] is expected because of this (return value of of())
+      |     return [o.qty for o in order if o.qty >= least]
+      |            ^
+[5, 7, 9]
+None
+a

@@ -1,0 +1,6 @@
+partition 1 line line_in parcel
+key line id
+root line_in id
+key parcel id
+excluded order query orders reads order
+excluded order_in order reads order_in

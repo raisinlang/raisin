@@ -1,0 +1,6 @@
+# error: q is a query: a page, /api or the REPL asks it, not the program itself
+an order:
+    qty: order_in.qty
+best : 5
+def f(): return q()
+query q(): return 1

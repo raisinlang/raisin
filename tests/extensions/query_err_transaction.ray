@@ -1,0 +1,5 @@
+# error: a query can't read transaction
+an order:
+    qty: order_in.qty
+best : 5
+query q(): return transaction

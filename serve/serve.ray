@@ -309,6 +309,9 @@ def start(config):
         "templates": config["templates"],
         "data": config.get("data", "") or config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
+        "queries": {q.name: q for q in program(src, path).queries},
+        "answer": {"text": None, "said": []},  # the last query's (_ask)
+        "refusal": [],  # why a query that the page being made asks wasn't answered (_page)
         "query_names": _query_names(config["templates"]),
         # does the program, or a template, read `transaction`: then a POST's
         # is handed to the page it redirects to, and an API answer has it
@@ -446,6 +449,87 @@ def _exchange(server, lines, whole = False):
             kept["keys"][k] = True
     return changed, log
 
+def _ask(server, me, name, given):
+    """Asks the program's query name, for user me (None: nobody logged in):
+    given has its arguments, by name, as a page or a URL gives them (text,
+    which is converted to the type of the parameter's default; an empty
+    text for a number is as none given). Returns (its answer, "", 200), or
+    (None, what is wrong, the status that says so)."""
+    params = {p.name: p.literal for p in server["queries"][name].params}
+    args = []
+    for k, v in given.items():
+        if k not in params:
+            return None, "%s has no parameter %s" % (name, k), 400
+        if type(v) == "NoneType":
+            continue
+        default = params[k]
+        kind = _kind(default) if default and type(default[0]) != "NoneType" else "string"
+        if kind == "string":
+            v = _text(v)
+        elif type(v) == "string":
+            if v.strip() == "" and kind != "bool":
+                continue
+            v, wrong = _convert(kind, v)
+            if wrong is not None:
+                return None, "%s %s" % (k, wrong), 400
+        elif kind == "float" and type(v) == "int":
+            v = float(v)
+        elif not same(type(v), kind):
+            return None, "%s must be %s" % (k, {"int": "a whole number", "float": "a number", "bool": "true or false"}.get(kind, "text")), 400
+        args.append("%s = %s" % (k, _source(v)))
+    for k, default in params.items():
+        if not default and type(given.get(k)) == "NoneType":
+            return None, "%s is required" % k, 400
+    # (with users, only the members that are this one's: as _members_seen)
+    whose = ""
+    if server["users"] and not _admin_allowed(server, me):
+        whose = " as " + (repr(_text(me.get("name"))) if me is not None else "None")
+    server["answer"] = {"text": None, "said": []}
+    _exchange(server, [".query %s(%s)%s" % (name, ", ".join(args), whose)], whole = True)
+    text = server["answer"]["text"]
+    if type(text) != "string":
+        said = server["answer"]["said"]
+        if said:
+            return None, "; ".join(said), 400
+        return None, "%s failed (the server's log says why)" % name, 500
+    x = parse_value(text)
+    if not x:
+        return None, "%s gave a value that can't be sent" % name, 500
+    return (_no_passwords(x[0]) if server["users"] else x[0]), "", 200
+
+def _no_passwords(v):
+    """v, an answer to a query, without the hashes of the users' passwords
+    (_public)."""
+    if type(v) == "dict":
+        return {k: _no_passwords(x) for k, x in v.items() if not (type(k) == "string" and k == "password")}
+    if type(v) == "list" or type(v) == "tuple":
+        return [_no_passwords(x) for x in v]
+    return v
+
+def _asker(server, me, name):
+    """What a page calls for `name(value, ...)` (template.ray): the answer
+    of the program's query name. One that isn't answered is noted
+    (server["refusal"]), and lists nothing."""
+    known = {}  # (asked once for a page, however often the page does)
+    names = [p.name for p in server["queries"][name].params]
+
+    def ask(*args, **named):
+        given = dict(named)
+        for i, v in enumerate(args):
+            if i >= len(names) or names[i] in named:
+                server["refusal"].append(("%s takes %d arguments" % (name, len(names)) if i >= len(names) else "%s is given %s twice" % (name, names[i]), 500))
+                return []
+            given[names[i]] = v
+        key = repr(sorted([(k, repr(v)) for k, v in given.items()]))
+        if key not in known:
+            v, wrong, status = _ask(server, me, name, given)
+            if wrong != "":
+                server["refusal"].append((wrong, status))
+            known[key] = _shown(v) if v is not None else []
+        return known[key]
+
+    return ask
+
 def _hear(server, got, changed, log, heard):
     """Takes in a line that the program printed (_exchange)."""
     if not got.startswith("%") or got.startswith("%%"):
@@ -463,6 +547,7 @@ def _hear(server, got, changed, log, heard):
                 why["said"].append(got[len(FAILED):])
         return
     name, sep, text = got[1:].partition(" ")
+    why = heard["why"]
     of = name[:-len("_error")] if name.endswith("_error") else ""
     if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
         x = parse_value(text[len("+ "):])
@@ -473,6 +558,10 @@ def _hear(server, got, changed, log, heard):
     else:
         heard["why"] = {"said": [], "other": False}
         heard["told"] = False
+    if name in server["queries"]:
+        # (the answer to _ask: `= value`, or `!` if there is none)
+        server["answer"] = {"text": text[2:] if text.startswith("= ") else None, "said": why["said"]}
+        return
     if name not in server["reactives"]:
         return  # (the copy's own: _serve_transaction, _serve_sync)
     op, sep, text = text.partition(" ")
@@ -857,6 +946,8 @@ def _vars(server, query, me = None):
     if server["users"]:
         vars[USERS] = [_public(m) for m in vars.get(USERS) ?? []]
         vars["me"] = _public(me) if me is not None else False  # (so `$if="me" $else="a.html b.html"` picks b)
+    for name in server["queries"]:
+        vars[name] = _asker(server, me, name)
     # the query's parameters, as text: `$query.day` (one a template names
     # but the query hasn't is "")
     vars["query"] = dict({n: "" for n in server["query_names"]}, **query)
@@ -894,7 +985,12 @@ def _page(server, name, vars, status = 200):
     shows that member: its inputs get the member's values, as a POST of
     the form would have sent them (_text), its checkboxes are checked as
     they are, its selects choose them."""
+    server["refusal"] = []
     body = render(server["templates"] + "/" + name, _shown(vars), read_file)
+    if server["refusal"]:
+        # (a query that the page asks wasn't answered: say why, not half a page)
+        why, status = server["refusal"][0]
+        return _status(status, why)
     for target, r in server["reactives"].items():
         if r.relation and r.source and r.errors_of == "" and ("action=\"/" + target) in body:
             body = refill(body, target, lambda id: _member_values(server, target, id, (vars.get("me") ?? False) or None))  # (False: no one is logged in)
@@ -2374,9 +2470,10 @@ def _jsonable(v):
     return v
 
 def _api(server, req, me):
-    """GET /api: the names of the reactive variables; GET /api/<name>: its
-    value (a relation: its members; ?id=3: the member with that key,
-    <name>_id);
+    """GET /api: the names of the reactive variables, and of the queries;
+    GET /api/<name>: its value (a relation: its members; ?id=3: the member
+    with that key, <name>_id); GET /api/<query>?who=ann: its answer, or
+    {"error": why there is none};
     POST /api/<name> with a JSON object: as a form posted to /<name>
     with those fields (_post), answering {"value": the member made or
     changed} or {"error": ..., "fields": [the fields that are wrong]}.
@@ -2388,7 +2485,13 @@ def _api(server, req, me):
     if name == "":
         if req["method"] != "GET":
             return _json(405, {"error": "method not allowed"})
-        return _json(200, {n: {"relation": server["reactives"][n].relation, "source": server["reactives"][n].source} for n in names})
+        listed = {n: {"relation": server["reactives"][n].relation, "source": server["reactives"][n].source} for n in names}
+        return _json(200, dict(listed, **{q.name: {"query": True, "parameters": [p.name for p in q.params]} for q in server["queries"].values()}))
+    if name in server["queries"]:
+        if req["method"] != "GET":
+            return _json(405, {"error": "%s is a query: it is asked with GET" % name})
+        v, wrong, status = _ask(server, me, name, req["query"])
+        return _json(200, _jsonable(v)) if wrong == "" else _json(status, {"error": wrong})
     r = server["reactives"].get(name)
     if r is None or r.transaction:  # (the last event's is whoever sent it's: an API answer has its own)
         return _json(404, {"error": "no reactive variable " + name})

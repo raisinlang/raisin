@@ -93,6 +93,20 @@ check_eq("template_lists", template_lists(TPL, "t", {"card": ["id", "amount"], "
 check_eq("once", program("once fill.ref\na s:\n    id fill_id: fill.id\n", "t").once, {"fill": "ref"})
 check_eq("keep", program("time : 0\nkeep fill.id\nkeep quote.id for 5\na s:\n    id fill_id: fill.id\n    q: quote.q\n", "t").keep, {"fill": True, "quote": False})
 
+Q = """\
+a s:
+    n: fill.n
+
+# Those of one name.
+query named(who, least = 0, all = False, x = None, y = -1.5):
+    return [r for r in s if r.n >= least]
+
+query count(): return len(s)
+"""
+check_eq("queries", [(q.name, q.pos, q.doc, [(a.name, a.literal) for a in q.params]) for q in program(Q, "t").queries],
+         [("named", (5, 1), "Those of one name.", [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])]), ("count", (8, 1), "", [])])
+check_eq("no queries", program("query = 1\n", "t").queries, [])
+
 # ------------------------------------------------- the served programs
 
 PROGRAMS = [

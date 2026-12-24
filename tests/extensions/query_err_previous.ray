@@ -1,0 +1,5 @@
+# error: a query is asked between updates, when no event has just come: previous means nothing in it
+an order:
+    qty: order_in.qty
+best : 5
+query q(): return previous(best)

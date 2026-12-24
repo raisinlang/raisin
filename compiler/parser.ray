@@ -281,6 +281,12 @@ def parse_stmt(p, out):
         out.append(_parse_once(p))
     elif k == "name" and peek(p)["val"] == "keep" and p["toks"][p["i"] + 1]["kind"] == "name":
         out.append(_parse_keep(p))
+    elif k == "name" and peek(p)["val"] == "query" and p["toks"][p["i"] + 1]["kind"] == "name":
+        # `query orders_of(who):`: a def that may read the program's reactive
+        # variables (extension: reactive variables; compiler/ext/query.ray)
+        n = parse_def(p)
+        n["query"] = True
+        out.append(n)
     elif k == "while":
         t = advance(p)
         n = node("while", t)

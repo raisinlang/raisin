@@ -1,0 +1,56 @@
+# `query`: questions asked between updates (EXTENSIONS.md, "Queries").
+
+a customer:
+    name: customer_in.name
+
+an order:
+    cust: order_in.cust
+    qty: order_in.qty
+    owner: order_in.owner ?? None
+    note: order_in.note ?? None
+
+a press:
+    at: click.at
+
+keep click.id
+last from(click): click.at
+best : max([o.qty for o in order] + [0])
+mine : [o for o in order]
+
+def total(rows):
+    return sum([r.qty for r in rows])
+
+# a name, an index, a lookup, a function of the program's, a default
+query orders_of(who, least = 0):
+    """The orders of customer who (its id, as text)."""
+    rows = [struct(id = o.id, qty = o.qty, name = customer[o.cust].name)
+            for o in order if o.cust == (int(who) ?? 0) and o.qty >= least]
+    if len(rows) > 3:
+        fail("too many: %d" % len(rows))
+    return rows
+
+# statements, a nested def and a lambda that read a variable, another query
+query summary(top = 1):
+    per = {}
+    for o in order:
+        per[o.cust] = per.get(o.cust, 0) + o.qty
+    def share(c):
+        all = total(order)
+        return (per[c] * 100) // all if all != 0 else 0
+    most = sorted(per, key = lambda c: (-per[c], c, len(order)))[:top]
+    return struct(most = [(c, share(c)) for c in most ?? []], best = best, clicks = len(click), anns = len(orders_of("1") ?? []))
+
+# its own names hide the program's
+query own(order, best = 2.5):
+    customer = [order for order in ["a", order]]
+    return customer + [str(best)]
+
+query row(id = 0): return order[id]
+query rows(): return order
+query lone(): return (last, mine)
+query name(id = 0): return customer[id].name
+query maybe(id = 0): return customer[id].name ?? None
+query half(n = 1): return total(order) // n if n != 0 else None
+query third(n = 1): return [1, 2][n]
+query flags(a = True, b = None, c = -1.5): return (a, b, c)
+query nothing(): pass

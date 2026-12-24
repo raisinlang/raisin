@@ -58,6 +58,7 @@ load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/keep.ray", "keep_fields", "keeps")
 load("../compiler/ext/once.ray", "once_fields")
+load("../compiler/ext/query.ray", "is_query")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of")
 
@@ -358,11 +359,11 @@ def plan(src, path):
     def outside_readers(cand):
         out = {}
         for s in stmts:
-            if s["kind"] in ("def", "once", "keep"):
+            if s["kind"] in ("once", "keep") or s["kind"] == "def" and not is_query(s):
                 continue
             if s["kind"] == "reactive" and s["name"] in cand:
                 continue
-            what = s["name"] if s["kind"] == "reactive" else "the top level"
+            what = s["name"] if s["kind"] == "reactive" else "query " + s["name"] if s["kind"] == "def" else "the top level"
             for k in closure(s):
                 base = k[:-6] if k.endswith("_error") and k[:-6] in cand else k
                 if base in cand:

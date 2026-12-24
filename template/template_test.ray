@@ -182,6 +182,20 @@ def test_input_widgets():
         "at": {"widget": "buttons", "options": []},
     })
 
+def test_calls():
+    """A call in $for and $if: of a function of the page's."""
+    seen = []
+    def rows(who = "", least = 0, *rest, **named):
+        seen.append((who, least, rest, sorted(named.items())))
+        return [{"n": n} for n in [1, 5, 9] if n >= least]
+    v = {"rows": rows, "q": {"who": "ann", "n": 5, "none": None}}
+    t("call in $for", "<i $for=\"rows(q.who, least = q.n)\">$rows.n </i>", v, "<i>5 </i><i>9 </i>")
+    t("line form", "$for rows()\n$rows.n\n$endfor\n", v, "1\n5\n9\n")
+    t("call in $if", "<b $if=\"rows(least = 9)\">some</b><b $if=\"rows(least = 10)\">none</b>", v, "<b>some</b>")
+    t("literals", "<b $if=\"rows('a, b)', -1, True, x = 1.5, y = q.none, z = False)\">ok</b>", v, "<b>ok</b>")
+    eq("what it was given", seen, [("ann", 5, (), []), ("", 0, (), []), ("", 9, (), []), ("", 10, (), []),
+                                   ("a, b)", -1, (True,), [("x", 1.5), ("y", None), ("z", False)])])
+
 def test_all():
     """Runs every test (each fails at its first mismatch): what to print."""
     test_vars()
@@ -194,6 +208,7 @@ def test_all():
     test_checks()
     test_refill()
     test_input_widgets()
+    test_calls()
     return "template: ok"
 
 print(test_all())
