@@ -450,7 +450,7 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
         else:
             read = _list_ref(n, posn) if listed and cx["relations"].get(n, False) else _value_ref(n, posn)
         if type(triggers) != "NoneType" and triggers.get(n, False):
-            # a trigger of `x on from(t): ...`: None unless it changed in this update
+            # a trigger of `x from(t): ...`: None unless it changed in this update
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
         u.update(read)
@@ -461,7 +461,7 @@ def _early(cx, u, n, may):
     could it be `previous(n)` instead (check_previous)?"""
     _err(cx["mod"], u["pos"], "reactive variable " + n + " used before its definition" +
                               (": it has no new value yet (write previous(" + n + ") for its value before the update, or move its definition up)" if may else
-                               " (a definition with triggers, `x on from(t): ...`, or a relation may read its value before the update, previous(" + n + "))"))
+                               " (a definition with triggers, `x from(t): ...`, or a relation may read its value before the update, previous(" + n + "))"))
 
 def _previous(cx, u, self, reader, shared):
     """Rewrite u, `previous(x)` in the definition of self (reader: self, if
@@ -822,7 +822,7 @@ def _copy(x):
     return x
 
 def _on_of(a):
-    """The triggers of field a (`f on from(t): value`), or None."""
+    """The triggers of field a (`f from(t): value`), or None."""
     return a.get("on") if type(a) == "dict" else None
 
 def _marks(a, key):
@@ -1140,7 +1140,7 @@ def transform(cg, mc):
             seen_def[name] = True
             cond = None
             cdeps = []
-            on = s.get("on")  # `name on from(t1) or from(t2): ...`: its triggers
+            on = s.get("on")  # `name from(t1) or from(t2): ...`: its triggers
             if type(on) != "NoneType":
                 if relation:
                     _err(main, posn, "a relation can't have triggers (on): only a lone reactive variable")
@@ -1168,7 +1168,7 @@ def transform(cg, mc):
                                        triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None, so_far = lone_block)
             # (a lone block reading itself: computed field by field, _so_far)
             so_far = lone_block and has_self
-            # its condition (`name on c: ...`, `name on from(t) and c: ...`): an
+            # its condition (`name on c: ...`, `name from(t) and c: ...`): an
             # update in which it doesn't hold leaves name as it is (_guard)
             cond = s.get("cond")
             if type(cond) != "NoneType":
@@ -1401,11 +1401,11 @@ def transform(cg, mc):
 
 def _no_field_on(block, main):
     """No field of struct block `block` (nested ones included) has
-    triggers of its own (`f on from(t): ...`)."""
+    triggers of its own (`f from(t): ...`)."""
     for a in block.get("args", []):
         if type(a.get("on")) != "NoneType":
             _err(main, a["pos"], "a field of a struct block can't have triggers (on): give them to the definition " +
-                                 "(`x on from(t):`, `a name on expr:`), or make the field a definition of a component (`return on from(t):`)")
+                                 "(`x from(t):`, `a name on expr:`), or make the field a definition of a component (`return on from(t):`)")
         if _flag(a["value"], "block"):
             _no_field_on(a["value"], main)
 
@@ -3881,7 +3881,7 @@ def _r_write_file(state, path, data):
         return None
     return write_file(path, data)
 
-# ---- triggers (`x on from(t1) or from(t2): expr`): x is recomputed only in an update in
+# ---- triggers (`x from(t1) or from(t2): expr`): x is recomputed only in an update in
 # which a trigger changed; in expr, a trigger that didn't reads as None, and
 # a value that is None (or, for a struct block, a field) because of one
 # keeps x's value (or the field's); x isn't computed on startup, and

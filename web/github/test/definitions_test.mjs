@@ -69,6 +69,9 @@ await is("math.sqr|t(2)", "lib/math.ray: def _mod_math__sqrt(*args, **kwargs):")
 await like("math.p|i", /^lib\/math\.ray: +if name == "pi"/);
 await like("|math.pi", /^lib\/math\.ray: .*_math_module/);
 await is("time.no|w()", "lib/time.ray: def _mod_time__now(*args, **kwargs):");
+await is("x from(y): 1\nprint(|x)", "1:0");
+await is("a x from(y):\n    v: 1\nprint(|x)", "1:2");
+await is("a from(y): 1\nprint(|a)", "1:0");
 await like("an x on matchin|g(x, y):\n    a: 1", /^compiler\/ext\/matching\.ray: #/);
 // every builtin that the compiler lists leads somewhere
 const listed = /^BUILTINS = \{([^]*?)^\}/m.exec(await files.read("compiler/codegen.ray"))[1];

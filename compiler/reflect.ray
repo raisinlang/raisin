@@ -47,7 +47,7 @@ def _flag(x, key):
     return type(b) == "bool" and b
 
 def _trigger_ids(a):
-    """The ids of the triggers of field a (`f on from(t): value`), [] if it
+    """The ids of the triggers of field a (`f from(t): value`), [] if it
     has none."""
     on = a.get("on") if type(a) == "dict" else None
     if type(on) != "list":

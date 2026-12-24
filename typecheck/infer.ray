@@ -3836,7 +3836,7 @@ def _infer_lone_on(st, fc, c, name):
         return
     msg = "the `on` of " + name + " is True or False, not " + show(ct)
     if c["kind"] == "name":
-        msg += ": to compute it when " + c["id"] + " comes, write `on from(" + c["id"] + ")`"
+        msg += ": to compute it when " + c["id"] + " comes, write `from(" + c["id"] + ")`"
     report(st, _ctx(fc, c["pos"]), msg)
 
 def _infer_reactive(st, fc, s):
@@ -3873,7 +3873,7 @@ def _infer_reactive(st, fc, s):
     rfc["reactive"] = True
     own = None
     if type(s.get("on")) != "NoneType":
-        # `name on from(t1) or from(t2): ...`: a trigger that didn't fire reads as None;
+        # `name from(t1) or from(t2): ...`: a trigger that didn't fire reads as None;
         # name itself, a self-reference, reads its previous value (or the
         # identity), never that None: its type without None (own)
         _copy_flow(rfc, _flow(fc))

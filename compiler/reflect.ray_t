@@ -22,7 +22,7 @@ type Field = struct[
     ref: str,               # x, if its value is `x.id`; else ""
     literal: Literal,
     block: bool,            # its value is a struct (a nested block)
-    triggers: list[str],    # `f on from(t): value`
+    triggers: list[str],    # `f from(t): value`
 ]
 
 # a reactive variable, `name : value` or a relation `a name: ...`
@@ -32,8 +32,8 @@ type Var = struct[
     doc: str,               # the comment lines just above it, as a paragraph
     relation: bool,
     feeds: bool,            # a relation, or a lone variable that one reads
-    triggers: list[str],    # the t's of `name on from(t1) or from(t2): ...`
-    cond: list[str],        # the names the rest of its `on` reads (`name on from(t) and cond:`)
+    triggers: list[str],    # the t's of `name from(t1) or from(t2): ...`
+    cond: list[str],        # the names the rest of its `on` reads (`name from(t) and cond:`)
     names: list[str],       # the names its value reads (and a relation's
                             # `on`), each once, in order
     dotted: list[str],      # of those, the names whose fields it reads (x.f),

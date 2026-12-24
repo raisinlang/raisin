@@ -14,7 +14,7 @@ mouse:
     x: 0
     y: 0
     time: 0
-down on from(mouse) and mouse.type == "down": mouse
+down from(mouse) and mouse.type == "down": mouse
 down_pos : (down.x, down.y)
 last_down_time : down.time
 shown1 : ("down at", down_pos, "time", last_down_time)

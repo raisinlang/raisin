@@ -43,10 +43,10 @@ def nav(s, k, over):
     return None               # input for another screen: ignored (gated)
 
 NO_GAME = struct(id = 0, score = 0, over = False)
-screen on from(input): nav(screen if screen else "title", input.kind, (previous(game) ?? NO_GAME).over)
+screen from(input): nav(screen if screen else "title", input.kind, (previous(game) ?? NO_GAME).over)
 sc : screen ?? "title"
 a game on (game is None) == (input.kind == "play" and sc == "game"): game_screen(input, sc)
-prefs on from(input): sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None
+prefs from(input): sorted(set(prefs if prefs else []) ^ set([input.option])) if sc == "prefs" and input.kind == "toggle" else None
 
 g : game ?? NO_GAME
 shown : "over" if g.over else sc

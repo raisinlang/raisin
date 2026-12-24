@@ -16,10 +16,10 @@ initiate:
     msg: ""
 timeout : False
 
-msg on from(initiate): initiate.msg
-retry on from(timeout): *[True]                 # defer: a new update
-send on from(initiate) or from(retry): msg if previous(idle) ?? True else None
-idle on from(timeout) or from(send): send is None                      # a timeout sets it, a send clears it
-log on from(send): log + [send]
+msg from(initiate): initiate.msg
+retry from(timeout): *[True]                 # defer: a new update
+send from(initiate) or from(retry): msg if previous(idle) ?? True else None
+idle from(timeout) or from(send): send is None                      # a timeout sets it, a send clears it
+log from(send): log + [send]
 
 shown1 : ("sent:", log ?? [], "| idle:", idle ?? True)

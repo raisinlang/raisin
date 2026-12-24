@@ -38,7 +38,7 @@ def translate(doc, id, dx, dy, lock):
 
 # the document: on a release, what was shown (shown, dr: below, as they
 # were before the release)
-released on from(mouse): previous(shown) if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).elem else None
+released from(mouse): previous(shown) if mouse.kind == "up" and (previous(dr) ?? NO_DRAG).elem else None
 doc : released ?? DOC
 
 # the element that a press is on ("" for none, or no press)

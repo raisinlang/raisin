@@ -41,16 +41,16 @@ def button(event, id):
         presses: (presses ?? 0) + 1 if event.kind == "click" and hit(event.y) == id else (presses ?? 0)
 
 # the focus: what a click hits (a click on the button doesn't take it)
-focus on from(event): hit(event.y) if event.kind == "click" and hit(event.y) != 3 else None
+focus from(event): hit(event.y) if event.kind == "click" and hit(event.y) != 3 else None
 f : focus ?? 0
 
-name_w on from(event): text_field(event, f, 1)
-email_w on from(event): text_field(event, f, 2)
-ok_w on from(event): button(event, 3)
+name_w from(event): text_field(event, f, 1)
+email_w from(event): text_field(event, f, 2)
+ok_w from(event): button(event, 3)
 name_f : name_w.text ?? ""
 email_f : email_w.text ?? ""
 ok : ok_w.presses ?? 0
 
-submit on from(ok): {1: name_f, 2: email_f}
+submit from(ok): {1: name_f, 2: email_f}
 shown1 : ("focus:", f, "| fields:", [name_f, email_f])
 shown2 : ("submitted:", submit) if (submit ?? False) else None

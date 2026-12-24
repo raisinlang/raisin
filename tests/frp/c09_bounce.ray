@@ -89,6 +89,6 @@ def next_time(b):             # the next bounce's time, or None
 
 alarm : next_time(ball) ?? None
 bounces : ball.bounces
-bounced on from(bounces): time      # an event: the time of each bounce
+bounced from(bounces): time      # an event: the time of each bounce
 shown1 : "bounce at t=%s" % bounced if (bounced ?? False) else None
 shown2 : "t=%s x=%d y=%d" % (time, int(value_at(ball.posx, time)), int(value_at(ball.posy, time)))

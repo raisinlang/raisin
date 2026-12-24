@@ -122,8 +122,8 @@ Some words have special meaning:
 
 | word | special where |
 | --- | --- |
-| `a`, `an` | first on a top-level line, followed by a name and then `:` or `on`: [a relation](#relations) |
-| `on` | after the defined name in a reactive definition (`x on expr:`, `a x on expr:`) |
+| `a`, `an` | first on a top-level line, followed by a name and then `:`, `on` or `from(`: [a relation](#relations) |
+| `on` | after the defined name in a reactive definition (`x on expr:`, `a x on expr:`); optional where `expr` begins with `from(` |
 | `match` | first in a statement or a line of a struct block, `match x:` with an indented block: [a match](#match) |
 | `case` | first on a line of a `match` |
 | `id` | first in a line of a struct block and followed by another name (`id f: ...`): [an id field](#id-fields) |
@@ -496,13 +496,13 @@ a field of the block, whose value is that of the case that applies.
 
 ### Reactive definitions
 
-    ReactiveStmt = identifier [Triggers] ':' '*' Test
-                 | identifier [Triggers] ['if' Test] ':' Test
-                 | identifier [Triggers] ['if' Test] ':' StructBlock
-                 | ('a' | 'an') identifier [Triggers] ['if' Test] ':' StructBlock
-                 | ('a' | 'an') identifier Triggers ':' Call
+    ReactiveStmt = identifier [On] ':' '*' Test
+                 | identifier [On] ':' Test
+                 | identifier [On] ':' StructBlock
+                 | ('a' | 'an') identifier [On] ':' StructBlock
+                 | ('a' | 'an') identifier [On] ':' Call
                  .
-    Triggers     = 'on' identifier {',' identifier} .
+    On           = 'on' Test | Test .    (without 'on': a Test that begins with 'from' '(')
 
 A top-level statement `name: expr` defines the *reactive variable*
 `name`, whose value is `expr`. Any program with a reactive definition is
@@ -703,6 +703,8 @@ member is updated once.
   `from(x, y)` is True for `x` None. It is False if `y` is None. It fails
   the update if several members match. It is an error if `x` and `y` have
   no id field name in common.
+- Where `expr` begins with `from(`, the `on` may be left out: `a x from(y):`
+  is `a x on from(y):`.
 - Every program has `def matching(x, y): return x is not None and from(x,
   y)` and `def new(x, y): return x is None and from(x, y)`. A def whose
   body is one `return` of an expression with `from` may be used the same
@@ -769,7 +771,7 @@ its current member. If some do but none matches, `y` reads as no member
 
 #### Lookup by key
 
-    a line on from(order):
+    a line from(order):
         id order_id: order.id
         name: customer[order.customer_id].name
 
@@ -868,9 +870,9 @@ event, whichever variable it failed in.
 
 #### When a definition is computed: `on`
 
-    count on from(click): count + 1
+    count from(click): count + 1
 
-    big on from(reading) and reading.v > 100: reading.v
+    big from(reading) and reading.v > 100: reading.v
     value on n >= 0: n
     last on n > 0:
         v: n
@@ -884,6 +886,8 @@ reads must be defined before `x`, and it must read a reactive variable.
 
 In `E`, `from(y)` is True if reactive variable `y` came in this update (it
 changed; `y` is another variable than `x`). It is short for `from(x, y)`.
+Where `E` begins with `from(`, the `on` may be left out: `x from(y): expr` is
+`x on from(y): expr`.
 Every `y` of a `from(y)` is a *trigger* of `x`, and a definition with
 triggers is an *event*.
 
@@ -907,8 +911,8 @@ a definition and a struct block's field included.
 
 #### `previous(x)`
 
-    send on from(key): key.text if previous(idle) ?? True else None
-    idle on from(send) or from(done): done is not None
+    send from(key): key.text if previous(idle) ?? True else None
+    idle from(send) or from(done): done is not None
 
 `previous(x)` is the value that reactive variable `x` had before the
 update. (If the update doesn't change `x`, that is its value now.) `x`
@@ -961,7 +965,7 @@ other than a bare name: `nickname ?? (real_name + "")`.
 
     n: *packet
 
-`name: *expr` (or `name on from(t): *expr`) makes each element of the list
+`name: *expr` (or `name from(t): *expr`) makes each element of the list
 `expr` an event of `name`, each in an update of its own. The updates run
 after the one that produced the list, in order, before the next line of
 input. A None or an empty list splits nothing, and any other value that
@@ -1381,15 +1385,15 @@ Starlark's.
     SimpleStmt      = ... | identifier ':' ['*'] Test .
 
     ReactiveStmt    = 'once' identifier '.' identifier NEWLINE
-                    | identifier 'on' TriggerList ':' (['*'] Test NEWLINE | StructBlock)
+                    | identifier On ':' (['*'] Test NEWLINE | StructBlock)
                     | identifier ':' StructBlock
-                    | ('a' | 'an') identifier ['on' Test] ':' StructBlock
-                    | ('a' | 'an') identifier ['on' Test] ':' Call NEWLINE
+                    | ('a' | 'an') identifier [On] ':' StructBlock
+                    | ('a' | 'an') identifier [On] ':' Call NEWLINE
                     .
-    TriggerList     = identifier {',' identifier} .
+    On              = 'on' Test | Test .    (without 'on': a Test that begins with 'from' '(')
 
     StructBlock     = ':' NEWLINE INDENT FieldLine {FieldLine} OUTDENT .
-    FieldLine       = ['id'] identifier ['on' TriggerList] ':' Test NEWLINE
+    FieldLine       = ['id'] identifier [On] ':' Test NEWLINE
                     | identifier StructBlock
                     | '*' identifier ['in' identifier {',' identifier}] ':' Test NEWLINE
                     | 'del' ':' Test NEWLINE

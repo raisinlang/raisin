@@ -247,7 +247,7 @@ stop
 .reset
 n: 1
 late: n * 10
-seen on from(n): (n, previous(late), late)
+seen from(n): (n, previous(late), late)
 n: 2
 seen
 previous(late)

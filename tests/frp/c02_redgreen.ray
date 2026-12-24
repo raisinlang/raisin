@@ -10,5 +10,5 @@ red:
     clicked: True
 green:
     clicked: True
-color on from(red) or from(green): "red" if red ?? False else "green"
+color from(red) or from(green): "red" if red ?? False else "green"
 shown1 : ("label:", repr(color ?? ""))

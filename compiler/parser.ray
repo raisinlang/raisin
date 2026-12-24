@@ -55,7 +55,7 @@
 #                              relation may be defined by a
 #                              call, `a name on expr: component(args)`
 #                              (value: the call).
-#                              In a struct block, a field `f on from(t): v`
+#                              In a struct block, a field `f from(t): v`
 #                              has on: its triggers (as {id, pos});
 #                              a field template `*f: v` (or `*f in a, b: v`)
 #                              is an arg named "*f" with template: {var,
@@ -260,7 +260,7 @@ def parse_stmt(p, out):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
         # `a name on expr :`, which members an event is for
-        if p["toks"][p["i"] + 2]["kind"] not in ("name", "if") and not starts_struct_block(p, 1):
+        if p["toks"][p["i"] + 2]["kind"] not in ("name", "if", "from") and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
         article = text(advance(p))
@@ -269,7 +269,7 @@ def parse_stmt(p, out):
         out.append(parse_on_def(p))
     elif k == "name" and starts_guarded_def(p):
         name = text(peek(p))
-        error_at(p, p["toks"][p["i"] + 1], "a reactive definition's condition goes in its `on`: `" + name + " on cond:`, or `" + name + " on from(t) and cond:` for when t comes")
+        error_at(p, p["toks"][p["i"] + 1], "a reactive definition's condition goes in its `on`: `" + name + " on cond:`, or `" + name + " from(t) and cond:` for when t comes")
     elif k == "name" and p["i"] + 1 < len(p["toks"]) and p["toks"][p["i"] + 1]["kind"] == "name" and p["toks"][p["i"] + 1]["val"] == "when":
         error_at(p, p["toks"][p["i"] + 1], "an instance that exists for a while is a member of a relation of instances: " +
                      "`a name on event: component(args)`, which returns `struct(..., del = cond)`")
@@ -338,8 +338,8 @@ def parse_struct_def(p, relation, article = None):
     t = advance(p)
     n = node("reactive", t)
     n["name"] = text(t)
-    if relation and tok(p) == "name" and peek(p)["val"] == "on":
-        advance(p)
+    if relation and _at_on(p, p["i"]):
+        _skip_on(p)
         n["on_expr"] = _parse_on_expr(p, n["name"])
     if relation and tok(p) == "if":
         error_here(p, "a relation has no condition (if): " + NO_CONDITION)
@@ -397,13 +397,29 @@ def _parse_on_expr(p, name):
                       " on new(" + name + ", x) or matching(" + name + ", y):`")
     return e
 
+def _at_on(p, i):
+    """Is token i, after a defined name, the start of its `on expr`: `on`,
+    or the `from(` of an expr that begins with one, which needs no `on`
+    (`x from(y):` is `x on from(y):`)? Not after the name `on`, so that
+    `a on from(y):` defines a."""
+    toks = p["toks"]
+    t = toks[i]
+    if t["kind"] == "from":
+        return toks[i + 1]["kind"] == "(" and toks[i - 1]["val"] != "on"
+    return t["kind"] == "name" and t["val"] == "on"
+
+def _skip_on(p):
+    """Past the `on`, if it is written."""
+    if tok(p) != "from":
+        advance(p)
+
 def starts_relation(p):
-    """At `a name :`, `an name :`, `a name on`, `a name when` (or with
-    `an`; the article already checked)?"""
+    """At `a name :`, `an name :`, `a name on`, `a name from(`, `a name
+    when` (or with `an`; the article already checked)?"""
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
-            (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] in ("when", "on"))))
+            (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or _at_on(p, i + 2) or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] == "when")))
 
 def _starts_return_on(p):
     """At `return on expr` (a component's block of definitions with
@@ -414,30 +430,31 @@ def _starts_return_on(p):
             toks[i + 2]["kind"] in ("name", "from"))
 
 def starts_on_def(p):
-    """At `name on expr` (a lone reactive definition that says when it is
-    computed)?"""
+    """At `name on expr` or `name from(...` (a lone reactive definition
+    that says when it is computed)?"""
     i = p["i"]
     toks = p["toks"]
-    return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and toks[i + 1]["val"] == "on" and
+    return (i + 2 < len(toks) and _at_on(p, i + 1) and
             toks[i + 2]["kind"] not in (":", "=", "newline", "eof"))
 
 def parse_on_def(p):
-    """`name on expr: value`, or `name on expr:` + a struct block: a lone
+    """`name on expr: value`, or `name on expr:` + a struct block (without
+    the `on` where expr begins with `from(`): a lone
     reactive definition computed in the updates in which something that
     expr reads changes and expr is True (extension: reactive variables;
     see compiler/ext/reactive.ray). In expr, from(y) is True if y came in
     the update."""
     t = advance(p)
-    advance(p)  # on
+    _skip_on(p)
     n = node("reactive", t)
     name = text(t)
     n["name"] = name
     start = peek(p)
     e = parse_test_nocond(p)
     if tok(p) == ",":
-        error_here(p, "`on` is one expression: `" + name + " on from(t1) or from(t2):`")
+        error_here(p, "`on` is one expression: `" + name + " from(t1) or from(t2):`")
     if tok(p) == "if":
-        error_here(p, "a condition goes in `on`: `" + name + " on from(t) and cond:`")
+        error_here(p, "a condition is joined to the rest with `and`: `" + name + " from(t) and cond:`")
     if tok(p) != ":":
         error_here(p, "got " + token_name(tok(p)) + ", want ':' after the `on` of " + name)
     _on_triggers(p, n, e, start)
@@ -614,7 +631,7 @@ def _named(name, want):
     return type(name) != "NoneType" and name == want
 
 def _parse_spread(p, n):
-    """`name : *expr` (or `name on from(t): *expr`): a split, each element of
+    """`name : *expr` (or `name from(t): *expr`): a split, each element of
     the list expr an event of name in an update of its own (extension:
     reactive variables). Sets n["spread"], the "*"'s position."""
     if tok(p) == "*":
@@ -689,10 +706,10 @@ def parse_struct_block(p, t, relation = False, top = False, case = False):
             value = parse_struct_block(p, ft)
         else:
             advance(p)
-            if tok(p) == "name" and peek(p)["val"] == "on":
-                # `field on from(t): value`: recomputed only when a trigger
+            if _at_on(p, p["i"]):
+                # `field from(t): value`: recomputed only when a trigger
                 # changes (a relation per a source's field)
-                advance(p)
+                _skip_on(p)
                 triggers = _parse_triggers(p, text(ft))
             consume(p, ":")
             p["reactive_field"] = True
@@ -983,7 +1000,7 @@ def parse_test(p):
         if tok(p) != "else" and reactive_def != "":
             nm = reactive_def
             error_at(p, iftok, "conditional expression without else clause (a reactive definition's condition goes in its `on`: `" +
-                               nm + " on cond: value`, or `" + nm + " on from(t) and cond: value`; or write the else)")
+                               nm + " on cond: value`, or `" + nm + " from(t) and cond: value`; or write the else)")
         if tok(p) != "else" and reactive_field:
             error_at(p, iftok, "conditional expression without else clause (in a struct block's field too: `else None` is no event, " +
                                "in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x on cond:`)")
@@ -1403,11 +1420,11 @@ def _only_compared(e):
 
 def _starts_match(p):
     """At `match x:` and an indented block (not a variable or a field
-    called match, `match: x`, `match on from(t): x`)?"""
+    called match, `match: x`, `match from(t): x`)?"""
     toks = p["toks"]
     i = p["i"] + 1
     t = toks[i]
-    if t["kind"] in (":", "=", ".", ",") or (t["kind"] == "name" and t["val"] == "on" and toks[i + 1]["kind"] in ("name", "from", "not")) or t["kind"] == "if":
+    if t["kind"] in (":", "=", ".", ",", "from") or (t["kind"] == "name" and t["val"] == "on" and toks[i + 1]["kind"] in ("name", "from", "not")) or t["kind"] == "if":
         return False
     depth = 0
     for j in range(i, len(toks) - 2):
