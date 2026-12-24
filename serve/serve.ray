@@ -419,13 +419,7 @@ def _exchange(server, lines, whole = False):
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
         to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
     to_send.append(".echo " + sync)
-    changed = {}
-    server["repeated"] = {}
-    server["refused"] = []
-    log = []
-    # what the errors printed since the last change said: those of an update
-    # that fails come just before its members of the relations of errors
-    heard = {"why": {"said": [], "other": False}, "told": False}  # (told: has such a member come since?)
+    changed, log, heard = _hearing(server)
     for _ in range(1 << 30):
         got = converse(sync, to_send)
         to_send = []
@@ -437,6 +431,29 @@ def _exchange(server, lines, whole = False):
                 _hear(server, line, changed, log, heard)
         if got[-1] == sync:
             break
+    _note_changed(server, changed)
+    return changed, log
+
+def taken(server, lines):
+    """Takes in what the program printed for an event that serve.ray didn't
+    send (host/serve/pipeline.go sent it). Returns what _exchange does."""
+    changed, log, heard = _hearing(server)
+    for line in lines:
+        _hear(server, line, changed, log, heard)
+    _note_changed(server, changed)
+    return changed, log
+
+def _hearing(server):
+    """What _hear needs, before the first line: changed, log, heard."""
+    server["repeated"] = {}
+    server["refused"] = []
+    # what the errors printed since the last change said: those of an update
+    # that fails come just before its members of the relations of errors
+    heard = {"why": {"said": [], "other": False}, "told": False}  # (told: has such a member come since?)
+    return {}, [], heard
+
+def _note_changed(server, changed):
+    """Adds changed to what changed since grpc.ray last looked."""
     for name, c in changed.items():
         kept = server["changed"].setdefault(name, {"whole": False, "keys": {}})
         if c["whole"]:
@@ -444,7 +461,6 @@ def _exchange(server, lines, whole = False):
         for k in c["keys"]:
             kept["keys"].pop(k, None)  # (in the order they last changed)
             kept["keys"][k] = True
-    return changed, log
 
 def _hear(server, got, changed, log, heard):
     """Takes in a line that the program printed (_exchange)."""

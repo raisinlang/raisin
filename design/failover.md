@@ -18,7 +18,7 @@ other two choose a new one, which already has the program's state in memory.
 
 With two of the three machines down, the server refuses events: it never
 guesses which copy is right. Here the leader does all the work, and the other
-two repeat it; [sharing.md](sharing.md) proposes how to share it.
+two repeat it; [sharing.md](sharing.md) says how to share it.
 
 ## How it works
 

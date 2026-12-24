@@ -1,31 +1,23 @@
 # Sharing the load between copies of a server
 
-**Status: proposed,** nothing of it is built. It continues
-[failover.md](failover.md), where one of three copies does all the work.
+**Status: a server uses its cores** (`--shards=N`): built. **Pages from every
+copy, and each copy leading a share of the events:** proposed. It continues
+[failover.md](failover.md), where one of three copies does all the work. The
+reference is [EXTENSIONS.md](../EXTENSIONS.md), "Several cores".
 
-**Proposal:** let every copy answer requests for pages. That gave 3.2 times as
-many pages a second with three copies, for any program, and is the smaller
-change.
-
-For events (gRPC requests, posted forms), don't just let each copy lead a third
-of the shards: that gained only 10 to 30%, because a backup does 84% of the
-leader's work. A server also uses only about one core, however many it has.
-Using the others comes first, and helps a server that runs alone too.
-
-| What | Gain, measured | For which programs |
-| --- | --- | --- |
-| [Pages from every copy](#pages-from-every-copy) | 3.2 times the pages | All |
-| [A server for each shard, on one machine](#events) | 3.1 times the events, on three cores | Those that `--shards` can split |
-| Each copy leads a third of the shards | 1.1 to 1.3 times the events | The same |
-| The same, with cheaper backups | 1.7 to 2.1 times the events | The same |
+| What | Gain, measured | For which programs | |
+| --- | --- | --- | --- |
+| [Several requests at once, on one server](#several-requests-at-once) | 3.2 times the events, on four cores | All, but those with a source `time` | Built |
+| [Pages from every copy](#pages-from-every-copy) | 3.2 times the pages, with three copies | All | Proposed |
+| [Each copy leads a third of the shards](#each-copy-leads-a-share) | 1.7 to 2.1 times the events | Those that `--shards` can split | Proposed |
 
 With one machine down, the other two do its share. So plan for what two can
 do: with pages from every copy, about twice what one does, not three times.
 
 ## What limits a server now
 
-A simple journaled request, with 12 clients asking at once, on one core for
-each copy:
+This is without `--shards`. A simple journaled request, with 12 clients asking
+at once, on one core for each copy:
 
 | | CPU time a request | Requests a second |
 | --- | --- | --- |
@@ -39,9 +31,41 @@ each copy:
   reading the request and writing the answer.
 - **A server takes one request at a time,** from start to end. Without being
   held to one core it did 475 a second instead of 405, on four cores.
-- **`--shards` doesn't help raisinserve with small requests,** for that reason:
-  395 a second with two shards, 475 without. It helps where events don't wait
-  for the answers to those before, as with `host/run.mjs`.
+
+## Several requests at once
+
+With `--shards=N` the program is given requests as they come, without waiting
+for the answers to those before. N processes, which know nothing of the
+server's state, find each answer in what the program printed for its request.
+The server's state takes in what was printed later, a batch at a time.
+
+| 12 clients, 4 cores that they share | Without | `--shards=2` |
+| --- | --- | --- |
+| A simple request | 310 a second | 991 |
+| One with 6 ms of the program's own work | 119 | 328 |
+| A program that can't be split (tests/copies/ledger.ray) | 258 | 852 |
+| Three copies, the leader on two cores, the others on one | 133 | 316 |
+| CPU time of a backup, a request | 3.7 ms | 1.7 ms |
+
+With 32 clients and `--shards=4`, a simple request came to 1250 a second. (These
+were measured on another day than the rest of this page, when the machine was
+slower: compare them only with each other.)
+
+**One journal, not one for each group of shards.** That was the first idea:
+three separate servers on three cores took 3.1 times the events of one. But it
+would only have helped programs that can be split. It would also have
+changed the order of ids, had pages show several moments at once, and rolled
+each group back at its own event. With one journal, all of that stays as it
+is, and most programs gain. What it rules out is leading a share on each copy,
+below.
+
+**What isn't answered at once goes one at a time.** Pages, forms, replies,
+refusals and streams use the server's state, which first has to have all that
+was printed. They hold a lock that waits until no request is under way.
+
+**Backups** give the events to their programs without waiting, and take in what
+came of them a batch at a time, once there are 64 events. So one that is to lead
+usually has little to catch up with.
 
 ## Pages from every copy
 
@@ -85,35 +109,25 @@ asks. A method that a `.proto` marks `idempotency_level = NO_SIDE_EFFECTS` could
 be answered by any copy without being journaled, but the program would have to
 work out an answer without taking an event. That is a design of its own.
 
-## Events
+## Each copy leads a share
 
-Three steps, each useful without the next. The first gains the most.
+Each group of shards would have a journal of its own, and each copy would lead
+some of the groups. A request could go to any copy, which passes it on to the
+one that leads its key's group.
 
-1. **A pipeline for each group of shards:** its own journal, program and
-   serve.ray, so that they run at once. Three separate servers, each on a core,
-   did 1272 requests a second where one did 405.
-2. **Cheaper backups:** a backup gives lines to its program only, and
-   serve.ray takes in the changes when it needs them, for a page or to
-   lead. A backup's CPU time fell from 1.8 to 0.8 ms (2.1 to 1.1 ms in a second
-   run).
-3. **Each copy leads some of the groups.** A request can go to any copy, which
-   passes it on to the one that leads its key's group.
-
-| Three copies, one core each, in requests a second | Backups as now | Cheaper backups |
+| Three copies, one core each, in requests a second | Backups as they were | Cheaper backups |
 | --- | --- | --- |
 | One leads everything | 313, 358 | 293, 365 |
 | Each leads a third | 402, 408 | 596, 647 |
 
-(Two runs each.) The heavier the program, the less step 3 gives, since each
-copy still runs every event. With 4 ms of the program's own work, the CPU times
-come to 1.04 times as many events as things are, and 1.2 times with cheaper
-backups (worked out, not run).
+(Two runs each, before several requests could be under way at once.) The heavier
+the program, the less this gives, since each copy still runs every event. With
+4 ms of the program's own work it comes to 1.2 times as many events, with the
+cheaper backups (worked out, not run).
 
 **Few programs qualify.** Of this repository's examples, `--shards` can split
 order, grpc/shop and grpc/prices. It can't split the exchange, tasks, the
-calendar app (spa) or payment.
-
-What steps 1 and 3 change for those that do:
+calendar app (spa) or payment. For those that it can:
 
 - **Ids** stay unique, but are no longer in the order of the requests: each
   group gives its own.
@@ -138,19 +152,18 @@ What steps 1 and 3 change for those that do:
 
 1. Pages from every copy.
 2. serve.ray's part of a request, as it helps every program.
-3. Events, steps 1 to 3, once a real program that can be split needs more than
-   one core.
+3. Each copy leads a share, once a real program that can be split needs more
+   than one machine's cores.
 
 ## How it was measured
 
-On one 4-core machine with one disk, on 2026-12-24. Each copy was held to a core
+On one 4-core machine with one disk, on 2026-12-24. But for "Several requests at
+once", each copy was held to a core
 of its own, and the clients to the fourth, so a copy stands for a machine with
 one core. Real machines have more cores, disks of their own, and a network
 between them, which adds to each request's time. The program keeps one row for each request and
 answers with a line of text. Each figure is from 5 to 10 seconds of requests
 after a warm-up, and the same run can differ by 15%.
 
-Cheaper backups, copies that answer pages, and several requests in one step were
-throwaway changes that took shortcuts. With the cheaper backups, for one, no
-other copy could have taken over correctly: how long serve.ray needs to catch up
-then has to be measured before that is built.
+Copies that answer pages, several requests in one step, and the cheaper backups
+of "Each copy leads a share" were throwaway changes that took shortcuts.

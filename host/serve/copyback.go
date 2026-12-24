@@ -424,6 +424,9 @@ func (c *copies) passBack(conn net.Conn, line string) (bool, error) {
 func (c *copies) tellSent() {
 	for !c.stopping.Load() {
 		time.Sleep(100 * time.Millisecond)
+		if !c.unsaid() {
+			continue
+		}
 		c.mu.Lock()
 		c.flushSent()
 		c.mu.Unlock()
@@ -432,9 +435,16 @@ func (c *copies) tellSent() {
 
 // flushSent does so now. Under the program's lock.
 func (c *copies) flushSent() {
-	if len(c.sent) > 0 && c.leading.Load() {
+	if c.unsaid() && c.leading.Load() {
 		c.propose(entry{})
 	}
+}
+
+// unsaid says whether there is something to tell them.
+func (c *copies) unsaid() bool {
+	c.sentMu.Lock()
+	defer c.sentMu.Unlock()
+	return len(c.sent) > 0
 }
 
 // pack is what another copy is sent of journal: the files exts, and its first

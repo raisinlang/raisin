@@ -27,7 +27,7 @@ func serverFile(journal string) string { return filepath.Join(journal+".releases
 
 type rollbacks struct {
 	runMjs, journal string
-	mu              *sync.Mutex  // held while the program takes an update
+	mu              sync.Locker  // held while the program takes an update
 	stop            func()       // ends the program
 	relaunch        func() error // serves the journal's current release
 	die             func(error)

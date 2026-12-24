@@ -481,21 +481,23 @@ type answer struct {
 // grpcHost runs serve/grpc.ray's side: it is called under the lock
 // (*mu) that serves the program one update at a time.
 type grpcHost struct {
-	sv      *serveRay // serve.ray (and grpc.ray), whose state is the server's
-	mu      *sync.Mutex
-	byName  map[string]*method       // the methods served and called, by name
-	served  map[string]*method       // the methods served, by path
-	waiting map[string][]chan answer // (several: a request repeated, `once M_request.id`)
-	conns   map[string]*grpc.ClientConn
-	targets map[string]string // service ("" for any) -> address
-	timeout time.Duration
-	calls   *callLog        // the calls made, for the next start (nil: no journal)
-	tells   map[string]bool // the inputs that the program reads
-	busy    int             // requests (but streams) not answered yet, and calls
-	health  *health.Server  // what load balancers ask (stop.go)
-	told    map[string]bool // the services that it knows
-	closing chan struct{}   // closed when the server stops: the streams end
-	copies  *copies         // the server is one of several, or nil
+	sv        *serveRay // serve.ray (and grpc.ray), whose state is the server's
+	mu        sync.Locker
+	many      *pipeline                // several requests at once (--shards), or nil
+	byName    map[string]*method       // the methods served and called, by name
+	served    map[string]*method       // the methods served, by path
+	methodsMu sync.RWMutex             // held with mu to change byName and served: to read them, one is enough
+	waiting   map[string][]chan answer // (several: a request repeated, `once M_request.id`)
+	conns     map[string]*grpc.ClientConn
+	targets   map[string]string // service ("" for any) -> address
+	timeout   time.Duration
+	calls     *callLog        // the calls made, for the next start (nil: no journal)
+	tells     map[string]bool // the inputs that the program reads
+	busy      int             // requests (but streams) not answered yet, and calls
+	health    *health.Server  // what load balancers ask (stop.go)
+	told      map[string]bool // the services that it knows
+	closing   chan struct{}   // closed when the server stops: the streams end
+	copies    *copies         // the server is one of several, or nil
 	// calling is done when this copy leads no more: its calls end
 	calling     context.Context
 	stopCalling context.CancelFunc
@@ -572,10 +574,8 @@ func (g *grpcHost) deliver(res any) {
 			c, _ := e[0].(string)
 			msg, _ := e[1].(string)
 			a.err = status.Error(codeOf(c), msg)
-		} else if m, err := toMessage(g.byName[name].output, t[2]); err != nil {
-			a.err = status.Error(codes.Internal, err.Error())
-		} else if a.data, err = proto.Marshal(m); err != nil {
-			a.err = status.Error(codes.Internal, err.Error())
+		} else {
+			a = g.encoded(g.byName[name], t[2])
 		}
 		if !g.byName[name].streaming {
 			delete(g.waiting, waitKey(name, t[1]))
@@ -605,6 +605,20 @@ func (g *grpcHost) deliver(res any) {
 		}()
 	}
 }
+
+// encoded is value v of the program as an answer of m's.
+func (g *grpcHost) encoded(m *method, v any) (a answer) {
+	msg, err := toMessage(m.output, v)
+	if err == nil {
+		a.data, err = proto.Marshal(msg)
+	}
+	if err != nil {
+		a.err = internal(err)
+	}
+	return a
+}
+
+func internal(err error) error { return status.Error(codes.Internal, err.Error()) }
 
 // done says that a request was answered, or a call was replied to.
 func (g *grpcHost) done() {
@@ -724,6 +738,9 @@ func (g *grpcHost) setup(plan any, first bool) error {
 		return err
 	}
 	pd, _ := plan.(map[string]any)
+	if g.many != nil {
+		g.many.serves(pd)
+	}
 	g.tells = map[string]bool{}
 	for _, x := range listOf(pd["reads"]) {
 		g.tells[fmt.Sprint(x)] = true
@@ -872,9 +889,9 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	none := func() error {
 		return status.Errorf(codes.Unimplemented, "%s: the program serves no such method (it would define %s_response)", path, lastPart(path))
 	}
-	g.mu.Lock() // (a rollback may change what is served)
+	g.methodsMu.RLock() // (a rollback may change what is served)
 	m := g.served[path]
-	g.mu.Unlock()
+	g.methodsMu.RUnlock()
 	if m == nil {
 		return none()
 	}
@@ -892,6 +909,20 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	}
 	ch := make(chan answer, size)
 	inner := g.copies != nil && fromCopy(stream.Context())
+	// among others that are under way, if it can be (pipeline.go)
+	among := func() (taken bool, err error) {
+		if g.many == nil || m.streaming {
+			return false, nil
+		}
+		waits, taken := g.many.request(m, fields(req, true), ch)
+		if waits != nil {
+			defer g.done() // (settle counted it)
+			return true, g.await(stream, m, waits.id, ch)
+		} else if taken {
+			return true, g.await(stream, m, nil, ch)
+		}
+		return false, nil
+	}
 	for g.copies != nil {
 		here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
 			return g.forward(ctx, stream, m, in, to)
@@ -906,6 +937,9 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		} else if !here {
 			return nil
 		}
+		if taken, err := among(); taken {
+			return err
+		}
 		g.mu.Lock()
 		if g.copies.takes() {
 			break
@@ -913,6 +947,9 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		g.mu.Unlock()
 	}
 	if g.copies == nil {
+		if taken, err := among(); taken {
+			return err
+		}
 		g.mu.Lock()
 	}
 	if g.served[path] == nil {
@@ -922,6 +959,12 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	if !m.streaming {
 		g.busy++
 		defer g.done()
+	}
+	if g.many != nil {
+		if err := g.many.keyed(m.name); err != nil {
+			g.mu.Unlock()
+			return internal(err)
+		}
 	}
 	res, err := g.call("request", m.name, fields(req, true))
 	var id any
@@ -944,10 +987,39 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	if err != nil {
 		return err
 	}
-	ctx := stream.Context()
 	if m.streaming {
 		return g.stream(stream, m, id, ch)
 	}
+	return g.await(stream, m, id, ch)
+}
+
+// settle has the server's state take in what was printed for a request whose
+// answer isn't plain from it (pipeline.go), and says what it is, or has it
+// wait for one. Under the lock.
+func (g *grpcHost) settle(e *event) {
+	w := e.settled
+	g.busy++
+	res, err := g.call("settle", w.m.name, w.id, e.text)
+	both := listOf(res)
+	if err != nil || len(both) != 2 {
+		w.ch <- answer{err: internal(fmt.Errorf("%v", err))}
+		return
+	}
+	if e := listOf(both[0]); e != nil { // (code, message): refused
+		c, _ := e[0].(string)
+		msg, _ := e[1].(string)
+		w.ch <- answer{err: status.Error(codeOf(c), msg)}
+	} else {
+		w.id = both[0]
+		key := waitKey(w.m.name, w.id)
+		g.waiting[key] = append(g.waiting[key], w.ch)
+	}
+	g.deliver(both[1])
+}
+
+// await sends the answer to request id of m, which comes on ch.
+func (g *grpcHost) await(stream grpc.ServerStream, m *method, id any, ch chan answer) error {
+	ctx := stream.Context()
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, g.timeout)

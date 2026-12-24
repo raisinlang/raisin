@@ -2735,7 +2735,8 @@ and, on startup and after a restore, a relation's value as every
 copy's members. `transaction` being copy 0's,
 each page gets the transaction of its own POST, as with one program.
 (gRPC works the same: tests/grpc.sh passes with `--shards`, its request
-ids being the server's.)
+ids being the server's. raisinserve then also has several requests under way
+at once: "Several cores".)
 
 200 updates of a relation that each cost a few milliseconds
 (`result: work(...)`) take 2.4 s as one program, 1.3 s with
@@ -4979,7 +4980,7 @@ reading these relations:
   pages it follows them all, so a long list that each update changes (the
   exchange's `bids`) costs its printing each time: 11 ms an order there.
 - One update at a time, as for HTTP (a form posted, a request, a reply
-  are each an update); a program may serve HTTP and gRPC at once
+  are each an update), unless "Several cores" (below) says otherwise; a program may serve HTTP and gRPC at once
   (`--addr=none`: gRPC only), and serve and call.
 - The type checker (`node host/typecheck.mjs --descriptor_set=FILE`) types
   these relations from the messages: `M_request` is `struct[id:
@@ -5007,6 +5008,46 @@ reading these relations:
   tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
   stopping: host/serve/stop.go), tests/types/grpc.ray,
   err_grpc.ray.
+
+### Several cores
+
+A server does one thing at a time, and so uses little more than one core. With
+`--shards=N`, bin/raisinserve has many gRPC requests under way at once:
+
+    raisinserve --shards=3 --journal=shop.journal --descriptor_set=shop.binpb \
+      --grpc=:50051 shop.ray
+
+- The program is given requests as they come, without waiting for the answers
+  to those before. Relations that can be split ("Partitions") run in N shards,
+  on as many cores. N more processes find the answers in what the program
+  prints.
+- A program that can't be split gains too, if its own work is small: it still
+  takes one event after another, but the server's work around it, which is most
+  of a simple request, is done for several at once.
+- What a client sees doesn't change: an answer is sent once its request is in
+  the journal, there is one journal, whose order is the order of the events,
+  and each request has a number of its own.
+- These go one at a time, and wait until no request is under way: forms, pages,
+  `/api`, replies to calls, requests that are refused or that the program
+  answers later, streams, and requests whose message has an `id` or that
+  are `once M_request.id`. So a server that is asked for pages all the time
+  gains less.
+- In a program with a source `time`, every request goes one at a time.
+- With several copies, the leader works so. The others give the events to
+  their programs without waiting, and look at what came of them a batch at a
+  time, or when they are to lead (not if the program calls other servers).
+- Each of the N processes takes some memory, as does each shard. Start with
+  one less than the machine's cores.
+- Speed, on 4 cores that the clients share, with 12 of them asking at once:
+  a simple request, 991 a second with `--shards=2` and 310 without; one that
+  takes 6 ms of the program's own work, 328 and 119; tests/copies/ledger.ray,
+  which can't be split, 852 and 258. A client that asks alone waits about as
+  long as without.
+- Code: host/serve/pipeline.go, serve/grpc.ray (`quick`, `take`, `settle`),
+  host/serve/copies.go (`proposeThen`). Why it is so:
+  [design/sharing.md](design/sharing.md). Test: tests/many.mjs, in which many
+  clients place orders while pages are asked for and the server is stopped and
+  killed; and `node tests/copies.mjs ledger --shards=2`.
 
 ## Several copies
 
@@ -5093,7 +5134,8 @@ given `--copies`, and a program is the same for both.
   at the same paths. A new version of the program is a release that begins at
   each copy when that copy was restarted; what the leader's began with counts.
   `--rollback=check` tells of the copy it is run beside.
-- `--shards` works as with one server.
+- `--shards` works as with one server, and has the copies that don't lead do
+  less work: "Several cores".
 - `.snapshot` ("Snapshots") is a command on the standard input of
   host/run.mjs: raisinserve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.
@@ -5102,8 +5144,8 @@ given `--copies`, and a program is the same for both.
 - When restarting one copy after another, wait until the last one's health is
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- All the copies do all the work: they don't share it. What sharing it
-  would gain: [design/sharing.md](design/sharing.md).
+- All the copies apply all the events: they don't share them. What sharing
+  them would gain: [design/sharing.md](design/sharing.md).
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.
