@@ -103,8 +103,8 @@ query named(who, least = 0, all = False, x = None, y = -1.5):
 
 query count(): return len(s)
 """
-check_eq("queries", [(q.name, q.pos, q.doc, [(a.name, a.literal) for a in q.params]) for q in program(Q, "t").queries],
-         [("named", (5, 1), "Those of one name.", [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])]), ("count", (8, 1), "", [])])
+check_eq("queries", ["%s %r %s %r" % (q.name, q.pos, q.doc, [(a.name, a.literal) for a in q.params]) for q in program(Q, "t").queries],
+         ['named (5, 1) Those of one name. [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])]', "count (8, 1)  []"])
 check_eq("no queries", program("query = 1\n", "t").queries, [])
 
 # ------------------------------------------------- the served programs

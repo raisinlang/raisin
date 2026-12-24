@@ -10,7 +10,7 @@ examples/spa/calendar.ray: ok
 examples/spa/spa.ray: ok
 examples/tasks/tasks.ray: ok
 examples/total.ray: ok
-template/template_test.ray: 2 type errors
+template/template_test.ray: ok
 template/testdata/errors/call_argument.ray: ok
 template/testdata/errors/call_text.ray: ok
 template/testdata/errors/call_undefined.ray: ok
@@ -1244,7 +1244,7 @@ tests/partition/query.ray: ok
 tests/partition/shop.ray: ok
 tests/partition/timed.ray: ok
 tests/precedence_test.ray: ok
-tests/reflect_test.ray: 1 type error
+tests/reflect_test.ray: ok
 tests/runtime/build.ray: ok
 tests/runtime/expect.ray: 10 type errors
 tests/selfhost/frontend_driver.ray: 2 type errors
