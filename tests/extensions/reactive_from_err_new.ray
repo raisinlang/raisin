@@ -1,0 +1,3 @@
+# error: got identifier, want newline
+a x new(y):
+    id cust: y.cust

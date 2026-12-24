@@ -1028,14 +1028,18 @@ tests/extensions/reactive_fields.ray: ok
 tests/extensions/reactive_fields_order.ray: ok
 tests/extensions/reactive_fields_order_err_cycle.ray: ok
 tests/extensions/reactive_fields_sofar.ray: ok
+tests/extensions/reactive_from.ray: ok
+tests/extensions/reactive_from_err_field.ray: ok
+tests/extensions/reactive_from_err_new.ray: tests/extensions/reactive_from_err_new.ray:2:4: got identifier, want newline
+tests/extensions/reactive_from_err_on.ray: tests/extensions/reactive_from_err_on.ray:3:8: got from, want newline
 tests/extensions/reactive_frozen.ray: 5 type errors
 tests/extensions/reactive_guard.ray: ok
-tests/extensions/reactive_guard_err_comma.ray: tests/extensions/reactive_guard_err_comma.ray:3:14: `on` is one expression: `big on from(t1) or from(t2):`
+tests/extensions/reactive_guard_err_comma.ray: tests/extensions/reactive_guard_err_comma.ray:3:14: `on` is one expression: `big from(t1) or from(t2):`
 tests/extensions/reactive_guard_err_field.ray: tests/extensions/reactive_guard_err_field.ray:4:12: conditional expression without else clause (in a struct block's field too: `else None` is no event, in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x on cond:`)
-tests/extensions/reactive_guard_err_filter.ray: tests/extensions/reactive_guard_err_filter.ray:3:19: conditional expression without else clause (a reactive definition's condition goes in its `on`: `big on cond: value`, or `big on from(t) and cond: value`; or write the else)
+tests/extensions/reactive_guard_err_filter.ray: tests/extensions/reactive_guard_err_filter.ray:3:19: conditional expression without else clause (a reactive definition's condition goes in its `on`: `big on cond: value`, or `big from(t) and cond: value`; or write the else)
 tests/extensions/reactive_guard_err_inner.ray: tests/extensions/reactive_guard_err_inner.ray:3:8: conditional expression without else clause
-tests/extensions/reactive_guard_err_lone.ray: tests/extensions/reactive_guard_err_lone.ray:3:11: conditional expression without else clause (a reactive definition's condition goes in its `on`: `value on cond: value`, or `value on from(t) and cond: value`; or write the else)
-tests/extensions/reactive_guard_err_order.ray: tests/extensions/reactive_guard_err_order.ray:3:18: a condition goes in `on`: `big on from(t) and cond:`
+tests/extensions/reactive_guard_err_lone.ray: tests/extensions/reactive_guard_err_lone.ray:3:11: conditional expression without else clause (a reactive definition's condition goes in its `on`: `value on cond: value`, or `value from(t) and cond: value`; or write the else)
+tests/extensions/reactive_guard_err_order.ray: tests/extensions/reactive_guard_err_order.ray:3:18: a condition is joined to the rest with `and`: `big from(t) and cond:`
 tests/extensions/reactive_guard_err_redefine.ray: ok
 tests/extensions/reactive_guard_err_split.ray: tests/extensions/reactive_guard_err_split.ray:3:9: a split (item : *list) has no condition: filter the list instead
 tests/extensions/reactive_input_ctor.ray: ok
@@ -1047,7 +1051,7 @@ tests/extensions/reactive_merge.ray: ok
 tests/extensions/reactive_on.ray: ok
 tests/extensions/reactive_on_err_constant.ray: ok
 tests/extensions/reactive_on_err_from_what.ray: tests/extensions/reactive_on_err_from_what.ray:3:6: from takes the name of a reactive variable in the `on` of x: from(click), True if click came
-tests/extensions/reactive_on_err_if.ray: tests/extensions/reactive_on_err_if.ray:3:3: a reactive definition's condition goes in its `on`: `x on cond:`, or `x on from(t) and cond:` for when t comes
+tests/extensions/reactive_on_err_if.ray: tests/extensions/reactive_on_err_if.ray:3:3: a reactive definition's condition goes in its `on`: `x on cond:`, or `x from(t) and cond:` for when t comes
 tests/extensions/reactive_on_err_new.ray: 1 type error
 tests/extensions/reactive_on_err_order.ray: ok
 tests/extensions/reactive_on_err_self.ray: ok

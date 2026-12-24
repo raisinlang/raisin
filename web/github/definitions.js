@@ -130,9 +130,9 @@ function scan(text) {
       });
       return;
     } else if (indent === 0 && a.type === "id" && !KEYWORDS.has(a.text)) {
-      // name: expr, a name: ..., name on expr: ...
-      const [x, next] = /^an?$/.test(a.text) && b?.type === "id" && b.text !== "on" ? [b, c] : [a, b];
-      if (next && (next.text === ":" || next.text === "on")) {
+      // name: expr, a name: ..., name on expr: ..., name from(...) ...: ...
+      const [x, next] = /^an?$/.test(a.text) && b?.type === "id" && b.text !== "on" && b.text !== "from" ? [b, c] : [a, b];
+      if (next && (next.text === ":" || next.text === "on" || next.text === "from")) {
         bind("reactive", x.text, x.from, 0, code.length);
         block = { name: x.text, indent, from: line.from, to: end(n) };
         done = ts.length;

@@ -28,7 +28,7 @@ def step(s, paused, resumed, clock):
     return s
 
 START = struct(paused_at = -1.0, lost = 0.0)
-pz on from(pause) or from(resume): step(pz if pz else START, pause ?? False, resume ?? False, main_clock)
+pz from(pause) or from(resume): step(pz if pz else START, pause ?? False, resume ?? False, main_clock)
 p : pz ?? START
 game_clock : (p.paused_at if p.paused_at >= 0.0 else main_clock) - p.lost
 shown1 : "main=%s game=%s" % (main_clock, game_clock)

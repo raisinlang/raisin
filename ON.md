@@ -66,6 +66,10 @@ if there isn't one. If `y` is `None`, the answer is False. The other two are
 built on it: `matching(x, y)` is `x is not None and from(x, y)`, and `new(x, y)`
 is `x is None and from(x, y)`.
 
+**`on` is optional right before `from`.** `a customer from(order):` means
+`a customer on from(order):`, and reads better. `new` and `matching` need the
+`on`, as does anything else.
+
 **Which fields count?** The ones marked `id` in `x`, such as `id clordid` above.
 Every relation also has a built-in `id`, which others refer to by the relation's
 name: an event with an `order_id` field matches on the order's `id`.
@@ -78,7 +82,7 @@ never B's.
 
 Without an `on`, Raisin uses `from` for everything the block reads that shares
 an id field name with the relation. So this means
-`an order on from(newordersingle):`
+`an order from(newordersingle):`
 
 ```raisin
 an order:
@@ -140,7 +144,7 @@ an order:
     qty: order_request.qty
     del: order_request.cancel ?? False
 
-a customer on from(order) and order.qty > 5:
+a customer from(order) and order.qty > 5:
     id cust: order.cust
     total: customer.total + order.qty
 ```
@@ -218,7 +222,7 @@ an order:
     id order_request_id: order_request.id
     qty: int(order_request.qty)
 
-a shipment on from(fill):
+a shipment from(fill):
     id order_id: fill.order_id
     left: order.qty - int(fill.qty)
 ```
@@ -249,7 +253,7 @@ a customer:
     id id: ""
     name: ""
 
-a line on from(order):
+a line from(order):
     id order_id: order.id
     name: customer[order.customer].name
 ```
@@ -303,7 +307,7 @@ If the test were in the `on` instead, it would be True for nobody, and that
 report would be an error.
 
 That is so for events. Something that stays, like an order, can be filtered in
-the `on` itself, as in `a customer on from(order) and order.qty > 5:`.
+the `on` itself, as in `a customer from(order) and order.qty > 5:`.
 
 ### Match a key that has another name
 
@@ -419,7 +423,7 @@ only has that stays.
 One event can reach a relation by two routes. Say `price_check` and
 `credit_check` are both computed from the same `order_request`, both have a
 `clordid`, and the relation is
-`an order on from(price_check) or from(credit_check):`. One request
+`an order from(price_check) or from(credit_check):`. One request
 can then change both. Raisin still asks `on` once per order, with both checks
 visible, so the order is updated once and its block can read both.
 
@@ -429,13 +433,14 @@ two lines.
 ## Lone variables
 
 A lone variable has no members to choose from, so its `on` only says when it is
-computed. `from(click)` is True if a click just came:
+computed. `from(click)` is True if a click just came, and here too, `on` can be
+left out right before it:
 
 ```raisin
 click: 0
 price: 10
-clicks on from(click): (clicks ?? 0) + 1
-sold on from(click) and price < 20: price
+clicks from(click): (clicks ?? 0) + 1
+sold from(click) and price < 20: price
 cheapest on price < (cheapest ?? 1000): price
 ```
 

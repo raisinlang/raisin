@@ -207,7 +207,7 @@ seen = (2, 10, 20)
 <input 6>:1:1: error: previous can only be used in a reactive definition, or in a function that is one return of an expression (`def f(x): return previous(x) != x`)
       | previous(late)
       | ^
-<input 7>:1:11: error: previous(n) can only be read in a definition with triggers (diff on from(t): ...) or a relation: diff is computed on startup too, when there is no value before
+<input 7>:1:11: error: previous(n) can only be read in a definition with triggers (diff from(t): ...) or a relation: diff is computed on startup too, when there is no value before
       | diff: n - previous(n)
       |           ^
 session cleared

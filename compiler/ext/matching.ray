@@ -199,7 +199,7 @@ def check_previous(info, s, errors):
         if not is_reactive(info, n) and not (n.endswith("_error") and is_reactive(info, n[:-6])):
             errors.append((u["pos"], n + " is not a reactive variable: previous(x) is the value of reactive variable x before the update"))
         elif n != own and not _flag(s, "relation") and type(_get(s, "on")) == "NoneType":
-            errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " on from(t): ...) or a relation: " + own +
+            errors.append((u["pos"], "previous(" + n + ") can only be read in a definition with triggers (" + own + " from(t): ...) or a relation: " + own +
                                      " is computed on startup too, when there is no value before"))
 
 def expand_matching(stmts, errors):
@@ -720,7 +720,7 @@ def on_info(info, s, errors):
         n = _name_of(_sub(e))
         d = info["defs"].get(n)
         if n != name and is_reactive(info, n) and (type(d) == "NoneType" or _flag(d, "relation") or _flag(_get(d, "value"), "block")):
-            errors.append((e["pos"], "the `on` of relation " + name + " is asked of each of its members, True for those that an event is for: `on from(" +
+            errors.append((e["pos"], "the `on` of relation " + name + " is asked of each of its members, True for those that an event is for: `from(" +
                                      name + ", " + n + ")`, or new or matching (or no `on`, if each " + n + " makes one)"))
     cx = {"x": name, "events": events, "ids": id_fields(s), "asked": []}
     ways = _ways(_sub(e), cx)

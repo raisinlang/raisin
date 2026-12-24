@@ -77,14 +77,14 @@ How the primitives map:
 
 | Book | raisin |
 |---|---|
-| cell, `hold` | a lone variable; `x on from(t): ...` holds its last value, `x ?? init` gives hold's initial value |
+| cell, `hold` | a lone variable; `x from(t): ...` holds its last value, `x ?? init` gives hold's initial value |
 | stream | a definition with triggers (an event each time it fires) |
 | `map` on a cell, `lift` (any arity) | a definition reading them: `total : a + b` |
-| `map` on a stream | `y on from(x): f(x)` |
-| `merge` / `orElse` | `x : a ?? b` (the leftmost that changed), or `x on from(a) or from(b): ...` (all that fired: merge with a combining function) |
+| `map` on a stream | `y from(x): f(x)` |
+| `merge` / `orElse` | `x : a ?? b` (the leftmost that changed), or `x from(a) or from(b): ...` (all that fired: merge with a combining function) |
 | `snapshot` | a read in a definition with triggers (not a trigger) |
-| `filter` | `x on from(t) and ok: v` ("no event" where ok isn't True); `x on ok: v` keeps the value |
-| accumulator (`accum`, `CellLoop`) | a self-reference: `count on from(click): count + 1` |
+| `filter` | `x from(t) and ok: v` ("no event" where ok isn't True); `x on ok: v` keeps the value |
+| accumulator (`accum`, `CellLoop`) | a self-reference: `count from(click): count + 1` |
 | `CellLoop` / `StreamLoop` between variables | `previous(x)`: a definition with triggers reads any variable, a later one too, as it was before the update |
 | `constant` | a plain global |
 | `never` | not needed (n/a) |
@@ -92,8 +92,8 @@ How the primitives map:
 | `switch` (one of a known set) | a relation of zero or one instances of a component |
 | `switch` (many, created at run time) | a relation (of instances, or with fields of its own), deleting members with `del` |
 | `send` / `listen` | an input line / the change feed (or a definition) |
-| `updates` / `value` | `x on from(y)` / a definition that reads y |
-| `split` / `defer` | `n : *list` / `n on from(t): *[v]` |
+| `updates` / `value` | `x from(y)` / a definition that reads y |
+| `split` / `defer` | `n : *list` / `n from(t): *[v]` |
 | a module or widget class | a component |
 | `TimerSystem`, alarms | `time` and `alarm` |
 
@@ -118,7 +118,7 @@ How the primitives map:
   before any input is read, which is Sodium's initialization in one
   transaction, with no API.
 - **Messy state**: a fold triggered by the events,
-  `conn on from(connect) or from(net) or from(ack): step(...)`, sees every event that fired in
+  `conn from(connect) or from(net) or from(ack): step(...)`, sees every event that fired in
   the update (the others read as None), so simultaneous events, "the
   connection completed synchronously", need no code of their own.
 - **Threads and leaks**: one thread, one update at a time, nothing
@@ -156,20 +156,20 @@ How the primitives map:
 - **Cells and streams are both there.** A plain definition is a cell; a
   definition with triggers is a stream. The difference shows in
   clearfield: a plain definition mapping each click to `""` changes only
-  if its value differs, so it never clears; `cleared on from(clear): ""` fires
+  if its value differs, so it never clears; `cleared from(clear): ""` fires
   on every click.
 - **merge** is `a ?? b` (Sodium's `orElse`: the leftmost that changed)
   or, with a combining function, a definition with several triggers:
   every event that fired is present, and the expression combines them
   (c02_merge_simultaneous keeps both the deselect and the select).
 - **snapshot** is any non-trigger read in a definition with triggers
-  (`latin on from(translate): latin_of(english)`). **Old or new value**
+  (`latin from(translate): latin_of(english)`). **Old or new value**
   (2.9.4): a definition sees what is above it already recomputed in
   this update; `previous(x)` is x's value from before the update, as
   Sodium's snapshot gives, wherever x is defined. The program says which.
 - **hold, filter, accumulators** are a definition with triggers keeping
   its value between events, a condition in its `on` (a filter,
-  `x on from(t) and ok: v`: "no event" where ok doesn't hold), and a self-reference (the previous value; the first time,
+  `x from(t) and ok: v`: "no event" where ok doesn't hold), and a self-reference (the previous value; the first time,
   the identity, so `count + 1` counts from 0 with no initial value).
 - **Referential transparency** is enforced rather than asked for:
   functions can't refer to reactive variables (a compile error), the
@@ -345,7 +345,7 @@ with state of its own). The big merges of 7.6 don't arise.
   atomic: the change feed has each item, and an item that fails doesn't undo
   the earlier ones. It can't loop: an item updates only what is defined
   after the split, and a split reads only what is before it.
-- **defer** is a split of one item, `retry on from(timeout): *[True]`, as
+- **defer** is a split of one item, `retry from(timeout): *[True]`, as
   Sodium's defer is. The protocol's gate reads `idle` as it was before
   the update (`previous(idle)`), Sodium's hold delay, so the retry,
   in its own update, sees idle set by the timeout.
@@ -575,7 +575,7 @@ reactive variable's type (15.7, visualization and debugging).
 - **Calm by default.** A computed variable changes only when its value
   differs, which removes redundant work but means a plain definition
   can't be an event that repeats: events are definitions with triggers.
-  Choosing between `x : ...` and `x on from(t): ...` is the one decision every
+  Choosing between `x : ...` and `x from(t): ...` is the one decision every
   derived value needs.
 - **Every step is observable**, so continuous time is a convention
   (chapter 9).

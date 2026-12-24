@@ -1,0 +1,7 @@
+click : 1
+words : "a b"
+price : 30
+click : 2
+order : struct(cust="ann", qty=2)
+tip : struct(cust="ann", v=1)
+order : struct(cust="ann", qty=3)

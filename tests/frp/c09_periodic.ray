@@ -14,8 +14,8 @@ time : 0
 main:
     n: 0
 PERIOD = 1000
-ticks on from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None
+ticks from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * PERIOD else None
 alarm : ((ticks ?? 0) + 1) * PERIOD
 shown1 : "%d timer" % (ticks * PERIOD) if ticks ?? False else None
-seen on from(main): time
+seen from(main): time
 shown2 : "%d main" % seen if (seen ?? -1) >= 0 else None

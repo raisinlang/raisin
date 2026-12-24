@@ -17,5 +17,5 @@ def latin_of(t):
     return " ".join([w + "us" for w in t.strip().split(" ")])
 
 live : latin_of(english)
-latin on from(translate): latin_of(english)
+latin from(translate): latin_of(english)
 shown1 : ("latin:", repr(latin ?? ""), "| live:", live)

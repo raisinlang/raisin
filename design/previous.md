@@ -2,7 +2,7 @@
 
 2026-12-23
 
-**Status: built** ([PR 119](https://github.com/raisinlang/raisin/pull/119)). The reference is “`previous(x)`” in [SPECIFICATION.md](../SPECIFICATION.md). This is the proposal as it was approved, so “today” means before that change. One thing was added while building it: a def that is a single `return` may use `previous` too. Since then, `shown on n:` is written `shown on from(n):`, and a condition goes in the `on` instead of an `if`.
+**Status: built** ([PR 119](https://github.com/raisinlang/raisin/pull/119)). The reference is “`previous(x)`” in [SPECIFICATION.md](../SPECIFICATION.md). This is the proposal as it was approved, so “today” means before that change. One thing was added while building it: a def that is a single `return` may use `previous` too. Since then, `shown on n:` is written `shown from(n):`, and a condition goes in the `on` instead of an `if`.
 
 **Recommendation: do it.** `previous(x)` reads the value `x` had before this update, and a plain read of something defined further down becomes a compile error. Only 11 programs in the repo change, all of them tests, and it lets programs say things they can’t say today.
 
@@ -54,7 +54,7 @@ A relation can’t read anything further down today: it is already an error, in 
 - **For the whole list**, write `[s for s in previous(stock)]`.
 
 ```
-a pos on from(pos, order) or matching(pos, fill):
+a pos from(pos, order) or matching(pos, fill):
     id order_id: order.id
     qty: order.qty
     change: order.qty - (previous(order).qty ?? 0)

@@ -19,5 +19,5 @@ count : (count if count else STATE0.count) + (1 if item else 0)
 last : item if item else STATE0.last
 state : struct(count = count, last = last)
 save : False                  # an event: save now
-saved on from(save): repr(state)    # a snapshot of the state, on each save
+saved from(save): repr(state)    # a snapshot of the state, on each save
 shown1 : ("save to disk:", saved) if (saved ?? "") else None

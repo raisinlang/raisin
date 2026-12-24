@@ -13,9 +13,9 @@
 # click: `selected` is defined below: `previous(selected)`.
 click : ""                    # what was clicked ("" for empty space)
 
-deselect on from(click): previous(selected) if previous(selected) else None
-select on from(click): click if click else None
-changes on from(deselect) or from(select): [c for c in [("deselect", deselect ?? ""), ("select", select ?? "")] if c[1]]
+deselect from(click): previous(selected) if previous(selected) else None
+select from(click): click if click else None
+changes from(deselect) or from(select): [c for c in [("deselect", deselect ?? ""), ("select", select ?? "")] if c[1]]
 shown1 : ("changes:", changes ?? [])
 
 selected : click              # the selection is the last thing clicked

@@ -14,8 +14,8 @@
 # says so, or an update in which it is would fail).
 deliver1 : ""                 # the delivery streams (from the I/O)
 deliver2 : ""
-promise1 on from(deliver1): deliver1 if not promise1 else None     # once
-promise2 on from(deliver2): deliver2 if not promise2 else None
+promise1 from(deliver1): deliver1 if not promise1 else None     # once
+promise2 from(deliver2): deliver2 if not promise2 else None
 both : (promise1 + " & " + promise2) ?? None                  # lift: None till both are there
 shown1 : ("then 1:", promise1) if (promise1 ?? False) else None
 shown2 : ("then 2:", promise2) if (promise2 ?? False) else None

@@ -1,0 +1,62 @@
+1
+%order = []
+%order_error = []
+%tip = []
+%tip_error = []
+%click_error = []
+%click = 0
+%price_error = []
+%price = 10
+%words_error = []
+%words = ""
+%clicks_error = []
+%clicks = None
+%sold_error = []
+%sold = None
+%either_error = []
+%either = None
+%word_error = []
+%word = None
+%latest_error = []
+%latest = None
+%a_error = []
+%a = None
+%an_error = []
+%an = None
+%once_error = []
+%once = None
+%total = []
+%total_error = []
+%item = []
+%item_error = []
+%both = []
+%both_error = []
+%click = 1
+%clicks = 1
+%sold = 10
+%either = (1, None)
+%latest = struct(id = 1, n = 1)
+%a = 101
+%an = 201
+%once = 301
+%words = "a b"
+%word = "a"
+%word = "b"
+%price = 30
+%either = (None, 30)
+%click = 2
+%clicks = 2
+%either = (2, None)
+%latest = struct(id = 2, n = 2)
+%a = 102
+%an = 202
+%once = 302
+%order + struct(cust = "ann", id = 1, qty = 2)
+%total + struct(cust = "ann", id = 1, qty = 2)
+%item + struct(cust = "ann", id = 1, n = 1)
+%both + struct(cust = "ann", id = 1, tips = 0)
+%tip + struct(cust = "ann", id = 1, v = 1)
+%both + struct(cust = "ann", id = 1, tips = 1)
+%order + struct(cust = "ann", id = 2, qty = 3)
+%total + struct(cust = "ann", id = 1, qty = 5)
+%item + struct(cust = "ann", id = 1, n = 2)

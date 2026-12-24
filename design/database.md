@@ -34,7 +34,7 @@ left out here.
 | `NOT NULL`, `CHECK` | the default, and `fail(…)` | Works |
 | `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
 | `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable |
-| Insert an order and its lines together | a split: `item on from(order): *[…]` | Partly: each line is an update of its own, so one can fail after others were applied |
+| Insert an order and its lines together | a split: `item from(order): *[…]` | Partly: each line is an update of its own, so one can fail after others were applied |
 | A query typed while the program runs | none | Missing |
 | `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
 
@@ -46,7 +46,7 @@ left out here.
 it, in the order they first came.**
 
 ```python
-a customer_total on from(order) and order.qty > 0:
+a customer_total from(order) and order.qty > 0:
     id customer_id: order.customer_id
     qty: customer_total.qty + order.qty
 ```
@@ -147,9 +147,9 @@ an invoice that looks up its product keeps the price it was made with. A view
 that has to follow the other relation names it in `on`:
 
 ```python
-an order_page on from(order) or (order_page is not None and
-                                 customer is not None and
-                                 customer.id == order_page.customer_id):
+an order_page from(order) or (order_page is not None and
+                              customer is not None and
+                              customer.id == order_page.customer_id):
     id order_id: order.id
     customer_id: order.customer_id
     name: customer[order.customer_id].name

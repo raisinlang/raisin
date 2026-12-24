@@ -482,7 +482,7 @@ diagnostics.
     one is the relation's *current member*; the relation counts as
     changed (even if the member is the same as before), so what reads it
     is recomputed. With an `on`, what the block reads and the `on` doesn't
-    is read when a member is updated, as in a lone `x on from(t):`, and a change
+    is read when a member is updated, as in a lone `x from(t):`, and a change
     of it alone doesn't update members: a field `who: user.display` keeps
     the name the user had when the member was made (a page that wants the
     user's name now looks it up in `user`).
@@ -560,7 +560,7 @@ diagnostics.
     0`). The type checker requires a bool. Tests:
     tests/extensions/reactive_relation_del*.ray,
     reactive_relation_err_del_lone.ray.
-  - A field can't have triggers of its own (`f on from(t):` in a block is an
+  - A field can't have triggers of its own (`f from(t):` in a block is an
     error: "a field of a struct block can't have triggers (on)"). State
     that each member keeps and steps on its own events is the member's
     own fields, stepped by an `on` that is True for each member there is:
@@ -602,7 +602,7 @@ diagnostics.
     A None key gives that None. It is one step, however many members
     there are:
 
-        a line on from(order):
+        a line from(order):
             id order_id: order.id
             name: customer[order.cust].name
             boss: customer[customer[order.cust].boss].name ?? "none"
@@ -646,11 +646,11 @@ diagnostics.
     of a y member that disagree make the read a None (and so the update
     fail, when it isn't handled). So with
 
-        an order on from(order, request) or matching(order, fill):
+        an order from(order, request) or matching(order, fill):
             id id: request.order_id if request is not None else order.id
             qty: request.qty if request is not None else order.qty
             executed: order.executed + (fill.qty if fill is not None else 0)
-        a shipment on from(shipment, fill):
+        a shipment from(shipment, fill):
             id order_id: fill.order_id
             of: order.qty
 
@@ -888,7 +888,12 @@ diagnostics.
         def new(x, y): return x is None and from(x, y)
 
     In x's own `on`, the first argument may be left out: `an order on
-    new(order_request) or matching(fill):`.
+    new(order_request) or matching(fill):`. And where an `on` begins with
+    `from(`, the word `on` may be left out: `a line from(order):` is `a line
+    on from(order):`. (Only for the reserved word `from`, not for new or
+    matching; a lone variable's too, and one named `on` needs it. Code:
+    `_at_on` in compiler/parser.ray, `onDef` in host/repl_core.mjs,
+    web/github/definitions.js. Test: tests/extensions/reactive_from.ray.)
 
     (unless it binds the name itself), and may define more: a def whose
     body is one `return` of an expression with `from` in it is put where it
@@ -964,7 +969,7 @@ diagnostics.
 
       keep order
 
-      a customer on from(order) and order.qty > 0:
+      a customer from(order) and order.qty > 0:
           id cust: order.cust
           total: customer.total + order.qty
 
@@ -1006,7 +1011,7 @@ diagnostics.
     corrected (tests/extensions/rows_rename.ray). One that moves to
     another member is looked up by the ids that members have now.
   - A field that reads its own value where a member can only have one row
-    (`version: line.version + 1` in `a line on from(order)` with
+    (`version: line.version + 1` in `a line from(order)` with
     `id order_id: order.id`) is a compile error that says to use `previous`: worked
     out again, it would always start afresh.
   - Cost: a new row takes one step, as an event does. A correction or a
@@ -1390,17 +1395,18 @@ diagnostics.
   doesn't ask: it is read as it is now (a snapshot, not a dependency).
   In E, `from(y)` is True if y came in this update (`from(x, y)` in full:
   the first argument of from, new and matching is x itself; new and
-  matching are for relations, "Matching events to members"). The y's of
+  matching are for relations, "Matching events to members"). An E that
+  begins with `from(` needs no `on`: `x from(y):` is `x on from(y):`. The y's of
   the from(y)s are x's triggers: a definition with any is an event.
 
       click:
           n: 0
-      count on from(click): count + 1              # counts clicks, from 0
-      latin on from(translate): latin_of(english)  # english, translated on a click
-      total on from(click) or from(price): (click and (count * 100)) ?? price
+      count from(click): count + 1              # counts clicks, from 0
+      latin from(translate): latin_of(english)  # english, translated on a click
+      total from(click) or from(price): (click and (count * 100)) ?? price
 
   - In expr, a y of a from(y) that didn't come in the update reads as None
-    (its provenance: `("absent", t, file, line, col)`): `paid on
+    (its provenance: `("absent", t, file, line, col)`): `paid
     from(card) or from(bank):` with `*field: card.field if card is not
     None else bank.field` takes the fields of whichever came
     (examples/payment/payment.ray). If expr is None only because of that,
@@ -1408,9 +1414,9 @@ diagnostics.
     each field that is keeps its previous value (a field with none yet,
     whose trigger hasn't fired, is None). So `total` above is `count *
     100` on a click and the price on a change of price.
-  - `from(y) and c`, in either order, is a filter: `big on from(reading)
+  - `from(y) and c`, in either order, is a filter: `big from(reading)
     and reading.v > 100: reading.v`. c is asked only when y came, so y
-    isn't None there, and the value may count on c: `inverse on from(n)
+    isn't None there, and the value may count on c: `inverse from(n)
     and n != 0: 100 // n`.
   - Without a from, E is asked whenever what it reads changes, and once on
     startup: `value on n >= 0: n` follows n while it is not negative, and
@@ -1420,16 +1426,16 @@ diagnostics.
     and `_r_bad` take it), and reads itself as the identity: the type
     checker makes x a `T | None`. A struct block's implicit id counts the
     updates it took.
-  - The two mix: `x on from(click) or enabled` is computed when click
+  - The two mix: `x from(click) or enabled` is computed when click
     comes, and when enabled changes and is True. A definition with a from
     anywhere isn't computed on startup.
   - E is a bool, as a relation's `on` is: the type checker refuses `x on
     n: ...` for an int n, and says to write `from(n)`. For a bool the two
-    differ: `x on enabled:` is computed when enabled becomes True, `x on
+    differ: `x on enabled:` is computed when enabled becomes True, `x
     from(enabled):` when it becomes False too. An E that reads no reactive
     variable is an error.
   - A None written in the program as the whole value is "no event" too: x
-    keeps its value: `big on from(reading): reading.v if reading.v > 100
+    keeps its value: `big from(reading): reading.v if reading.v > 100
     else None`. (A None from an error is not: the update fails, as for any
     None.) A conditional expression needs its else everywhere, as in
     Starlark: as the whole value of a definition its message says to put
@@ -1440,7 +1446,7 @@ diagnostics.
     (--globalreassign). `x if cond:`, the older form, is an error that
     says how to write it, as is `x on t1, t2:`.
   - When x is computed, it counts as changed even if its value is the
-    same: `cleared on from(click): ""` fires on every click.
+    same: `cleared from(click): ""` fires on every click.
   - x isn't computed on startup (nothing has fired). Until a
     trigger fires it reads as None (`("unfired", x, file, line, col)`), so
     `count ?? 0` gives a value till then; in x's own definition it reads
@@ -1452,7 +1458,7 @@ diagnostics.
     reactive variable x had before the update, wherever x is defined, and
     not a dependency. That closes loops, as Sodium's CellLoop does,
     without cycles: a keypad whose gate reads `previous(active)`, where
-    active is computed below from the keypad's own value (`value on from(key):
+    active is computed below from the keypad's own value (`value from(key):
     ... if previous(active) else None`, then `active : value < 100`), sees
     it as it was before the key. A plain read of a later variable is an
     error, "used before its definition", so moving a definition can't
@@ -1507,12 +1513,12 @@ diagnostics.
     serve/serve.ray (`analyze`). Tests: tests/extensions/reactive_on.ray,
     reactive_on_lone.ray, reactive_on_err_*.ray, reactive_guard*.ray,
     tests/types/reactive_guard.ray, err_reactive_guard.ray, err_lone_on.ray.
-- Splits: `name : *list` (or `name on from(t): *list`) makes each element of
+- Splits: `name : *list` (or `name from(t): *list`) makes each element of
   the list an event of name, in an update of its own (Sodium's `split`):
 
       packet : []
       n : *packet                  # each number, one update each
-      total on from(n): total + n        # a plain accumulator, for single numbers
+      total from(n): total + n        # a plain accumulator, for single numbers
 
   Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
   (the change feed has each). Logic downstream deals in single events and
@@ -1551,7 +1557,7 @@ diagnostics.
   fired at exactly their time:
 
       time : 0
-      ticks on from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
+      ticks from(time): (ticks if ticks else 0) + 1 if time >= ((ticks if ticks else 0) + 1) * 1000 else None
       alarm : ((ticks ?? 0) + 1) * 1000         # a tick every 1000
 
   - Before applying an input that moves `time` forward to t, the runtime
@@ -1584,8 +1590,8 @@ diagnostics.
               value: (value ?? init) + (1 if plus is not None else 0) - (1 if minus is not None else 0)
               text: "[%d]" % value
 
-      s1 on from(plus1) or from(minus1): spinner(plus1, minus1)
-      s2 on from(plus2) or from(minus2): spinner(plus2, minus2, init = 10)
+      s1 from(plus1) or from(minus1): spinner(plus1, minus1)
+      s2 from(plus2) or from(minus2): spinner(plus2, minus2, init = 10)
       print(s1.text ?? "[0]", s2.text ?? "[10]")
 
   - A component is a `def` whose body is `return:` + a struct block (a
@@ -1604,7 +1610,7 @@ diagnostics.
     itself as it was (`value ?? init`: the identity, the first time); a
     field has no triggers of its own (the instance's header names them,
     and a trigger that didn't fire for an update reads None); like any
-    `x on from(t):`, an instance with triggers is None until one fires (`s1.text
+    `x from(t):`, an instance with triggers is None until one fires (`s1.text
     ?? "[0]"`). A field of the block that is itself an instance (`sp:
     spinner(plus, minus, init = x)` in `labeled`) is a nested block
     (`l1.sp.value`), which can't have `del`, `id` or id fields.
@@ -1650,7 +1656,7 @@ diagnostics.
     drag began. (tests/extensions/reactive_relation_instances_drag.ray)
   - Logic that exists only for a while, one of a known set, is a relation
     of zero or one instances: an event makes it, keyed so that there is
-    at most one (`pick on from(button): struct(tuned_id = button.channel, ...)`,
+    at most one (`pick from(button): struct(tuned_id = button.channel, ...)`,
     for `a tuned on new(tuned, pick) or ...:`, tests/frp/c07_tv_remote.ray),
     or an `on` that makes one only where there is none (`a dr on (dr is
     None) == (mouse.kind == "down" and grab != ""):`,
@@ -2087,7 +2093,7 @@ transaction.
   a relation with no member (`last : order.item`, `y : last + "!"`:
   waiting for input, by design);
 - or it comes from a trigger that hasn't fired (`doubled : count * 2`
-  with `count on from(click): ...`), or didn't fire in this update.
+  with `count from(click): ...`), or didn't fire in this update.
 
 Any other None is *unhandled*: one that came from an error, or that was
 passed along (`{}.get(k)`, a function that returns None, a field of a
@@ -2390,8 +2396,8 @@ done, whether they stood or failed:
   `transaction.errors != []` is a type error, since the entries hold Nones.
 
 It is None until the first event (it hasn't fired), so what reads it
-tests that first (`transaction is not None and ...`, or a trigger: `on
-transaction`, which fires after every event, even one that failed).
+tests that first (`transaction is not None and ...`, or a trigger:
+`from(transaction)`, which fires after every event, even one that failed).
 Its type is `struct[event: Data, event_name: str, errors:
 list[struct[variable: str, variable_id: Data | None, trigger: str, field:
 str, value: None]]] | None`. A program that reads it nowhere doesn't have
@@ -2409,7 +2415,7 @@ value. So an event that fails can still have an answer, made from its
         qty: request.qty
         cost: COSTS.get(request.qty)       # None for a qty without a cost: the update fails
 
-    failed on from(transaction) and len(transaction.errors) > 0:
+    failed from(transaction) and len(transaction.errors) > 0:
         refused_id: transaction.event.id ?? 0   # (an event that wasn't a struct with a key: 0)
         what: transaction.event_name
         why: ", ".join(["%s.%s" % (e.variable, e.field) for e in transaction.errors])
@@ -3291,7 +3297,7 @@ types (but see None below) and no classes; types are structural.
   copy(v) ...}`, `return [copy(v) ...]`, `return x`), it returns `Any`.
   Tests: tests/types/narrow_type.ray, walk_any.ray.
 - **Triggers that didn't fire, and events that didn't come**: in a
-  definition with several triggers (`x on from(t1) or from(t2):`), a trigger that may
+  definition with several triggers (`x from(t1) or from(t2):`), a trigger that may
   not have fired in the update is a `T | None`; so is, in a relation's
   `on` and its block, an event that may not have come for the member
   ("Matching events to members"). `t is not None` (or `t is None`)
@@ -4148,7 +4154,7 @@ reads no other becomes a line of the program's standard input.
   forms post to are known (the forms', its key and `time`), so a field
   template can read it without listing them (see "Field templates"):
 
-      paid on from(card) or from(bank):                       # card.html posts to /card, bank.html to /bank
+      paid from(card) or from(bank):                       # card.html posts to /card, bank.html to /bank
           key: "card-%d" % card.id if card is not None else "bank-%d" % bank.id
           *field: card.field if card is not None else bank.field   # amount, time: what both forms send
           account: card.number if card is not None else bank.iban

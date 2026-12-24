@@ -15,9 +15,9 @@ down:
 up:
     x: 0
     y: 0
-cross on from(down) or from(up): down ?? up
+cross from(down) or from(up): down ?? up
 shown1 : "cross at (%d,%d)" % (cross.x, cross.y) if (cross ?? False) else None
 
-down_at on from(down): (down.x, down.y)
-line on from(up): (down_at + (up.x, up.y)) ?? None    # None (no line) before any down
+down_at from(down): (down.x, down.y)
+line from(up): (down_at + (up.x, up.y)) ?? None    # None (no line) before any down
 shown2 : ("line", line) if (line ?? False) else None

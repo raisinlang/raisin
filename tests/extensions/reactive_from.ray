@@ -1,0 +1,31 @@
+# option:changes
+# `on` may be left out right before `from(`: `x from(y):` is `x on from(y):`,
+# for a lone variable, a split and a relation.
+click: 0
+price: 10
+words: ""
+
+clicks from(click): (clicks ?? 0) + 1
+sold from(click) and price < 20: price
+either from (click) or from(price): (click, price)
+word from(words): *words.split(" ")
+latest from(click):
+    n: click
+a from(click): click + 100          # a variable named a
+an from(click): click + 200         # and one named an
+once from(click): click + 300       # and once
+
+a total from(order):
+    id cust: order.cust
+    qty: total.qty + order.qty
+an item from(item, order) and order.qty > 1:
+    id cust: order.cust
+    n: (previous(item).n ?? 0) + 1
+a both on from(both, order) or matching(both, tip):
+    id cust: (order ?? tip).cust
+    tips: (previous(both).tips ?? 0) + (tip.v ?? 0)
+
+def f(x):
+    from_ = x
+    return from_
+print(f(1))

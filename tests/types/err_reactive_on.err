@@ -1,4 +1,4 @@
-tests/types/err_reactive_on.ray:11:13: error: the `on` of relation order is asked of each of its members, True for those that an event is for: `on from(order, request)`, or new or matching (or no `on`, if each request makes one)
+tests/types/err_reactive_on.ray:11:13: error: the `on` of relation order is asked of each of its members, True for those that an event is for: `from(order, request)`, or new or matching (or no `on`, if each request makes one)
    11 | an order on request:
       |             ^
 tests/types/err_reactive_on.ray:11:13: error: the `on` of relation 'order' may be None (it is struct[id: int, clordid: str, num: int] | None): give a value that isn't None (x ?? default)

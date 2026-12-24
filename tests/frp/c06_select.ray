@@ -24,5 +24,5 @@ ok:
     clicked: False
 hit_name : hit(mouse_down.x, mouse_down.y)
 selected : hit_name if hit_name else (selected if selected else "cat")
-alert on from(ok): "You selected " + selected
+alert from(ok): "You selected " + selected
 shown1 : ("alert:", alert) if (alert ?? "") else None

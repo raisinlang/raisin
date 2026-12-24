@@ -1,0 +1,4 @@
+# error: a field of a struct block can't have triggers (on): give them to the definition
+tick: 0
+x:
+    n from(tick): 1

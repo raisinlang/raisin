@@ -47,7 +47,7 @@ def match_order(new, bids, asks):
     return fills
 
 # Each fill is an event of its own (the *), after the one that enters the order.
-fill on from(Enter_request): *match_order(Enter_request, previous(bids), previous(asks))
+fill from(Enter_request): *match_order(Enter_request, previous(bids), previous(asks))
 
 # -------------------------------------------------------------- the orders
 
@@ -115,7 +115,7 @@ def stream_of(name, clients):
     return 0
 
 # `order` is the one that the event changed.
-report on from(Enter_request) or from(fill) or from(cancel):
+report from(Enter_request) or from(fill) or from(cancel):
     id: report.id + 1
     exec_type: (fix.ExecType.EXEC_TYPE_TRADE if fill is not None
                 else fix.ExecType.EXEC_TYPE_CANCELED if cancel is not None
