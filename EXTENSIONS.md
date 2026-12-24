@@ -5017,7 +5017,8 @@ given `--copies`, and a program is the same for both.
 - When restarting one copy after another, wait until the last one's health is
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
-- All the copies do all the work: they don't share it.
+- All the copies do all the work: they don't share it. What sharing it
+  would gain: [design/sharing.md](design/sharing.md).
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.

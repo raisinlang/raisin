@@ -13,6 +13,7 @@ it was decided; what the language does now is in
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]` and automatic indexes built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
+| [sharing.md](sharing.md) | Using all three copies: pages from each, and events split by key, with measurements | Proposed |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).
