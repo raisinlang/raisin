@@ -1219,7 +1219,8 @@ Record Types for Tabular Data". Types are structural. The types are:
 
 - A variable has one type in its scope, and a list has one element type:
   `[1, "a"]`, or `x = 1` followed by `x = "s"`, is an error. The one
-  exception: an `int` is accepted where a `float` is wanted.
+  exception: an `int` is accepted where a `float` is wanted, and so a
+  function that takes a `float` where one that takes an `int` is.
 - `a + b` of two structs has the fields of both, with `b`'s first. Where
   two fields share a name, the first wins and the other is dropped.
 - A dict with string keys written out (`{"kind": "name", "pos": p}`,

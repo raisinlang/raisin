@@ -10,10 +10,13 @@ tests/types/err_call_shapes.ray:12:13: error: argument 'f' of call_kw(): expecte
 tests/types/err_call_shapes.ray:10:12: note: (*, x: int) -> _ is expected because of this (call of f())
    10 |     return f(x = 1)
       |            ^
-tests/types/err_call_shapes.ray:13:13: error: argument 'f' of call_kw(): expected (*, x: int) -> _, got (x: str) -> str (str vs int)
+tests/types/err_call_shapes.ray:13:13: error: argument 'f' of call_kw(): expected (*, x: int) -> _, got (x: str) -> str (int vs str)
    13 | b = call_kw(lambda x: x + "s")
       |             ^
-tests/types/err_call_shapes.ray:10:18: note: int is expected because of this (an int literal)
+tests/types/err_call_shapes.ray:13:25: note: str is expected because of this (operand of +)
+   13 | b = call_kw(lambda x: x + "s")
+      |                         ^
+tests/types/err_call_shapes.ray:10:18: note: int comes from here (an int literal)
    10 |     return f(x = 1)
       |                  ^
 tests/types/err_call_shapes.ray:18:15: error: argument 'f' of both_ways(): expected (int, int = ...) -> _, got (a: int, b: int) -> int: its parameter 'b' has no default, but some call leaves it out

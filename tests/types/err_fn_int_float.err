@@ -1,0 +1,19 @@
+tests/types/err_fn_int_float.ray:18:16: error: argument 'f' of app(): expected (float) -> _, got (n: int) -> range (float vs int)
+   18 | x = app([2.5], count)
+      |                ^
+tests/types/err_fn_int_float.ray:10:18: note: int is expected because of this (argument 'start_or_stop' of range())
+   10 |     return range(n)
+      |                  ^
+tests/types/err_fn_int_float.ray:4:27: note: float comes from here (comprehension over it)
+    4 |     return [f(r) for r in t]
+      |                           ^
+tests/types/err_fn_int_float.ray:19:17: error: argument 'f' of each(): expected (float) -> _, got (n: int) -> range (float vs int)
+   19 | y = each([2.5], count)
+      |                 ^
+tests/types/err_fn_int_float.ray:10:18: note: int is expected because of this (argument 'start_or_stop' of range())
+   10 |     return range(n)
+      |                  ^
+tests/types/err_fn_int_float.ray:20:11: error: argument 'start_or_stop' of range(): expected int, got float
+   20 | z = range(total([1], half))
+      |           ^
+3 type errors in tests/types/err_fn_int_float.ray

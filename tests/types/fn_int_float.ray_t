@@ -1,0 +1,3 @@
+def each[T, **R](t: list[struct[**R]], f: (struct[**R]) -> T) -> list[T]
+def scaled(r: struct[m: float]) -> float
+known: list[struct[m: int]]
