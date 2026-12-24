@@ -146,3 +146,12 @@ def tally():
     return:
         few: busy
         times: counted
+# one asked in an expression of another is checked as it is asked, also if
+# it has instances
+def customer_of(who):
+    return:
+        name: customer[int(who) ?? 0].name ?? "?"
+first : customer_of("1")
+def names():
+    return:
+        all: [customer_of(str(o.cust)).name for o in order]

@@ -1,0 +1,218 @@
+== http://localhost:18473/admin/ask
+HTTP/1.1 303 See Other
+Location: /login?next=/admin/ask
+
+
+== -b out/serve_ask_ann.jar http://localhost:18473/admin/ask
+HTTP/1.1 403 Forbidden
+
+forbidden: only the users in admins may use /admin
+
+== -b out/serve_ask_ann.jar -e http://localhost:18473/ -d question=1 http://localhost:18473/admin/ask
+HTTP/1.1 403 Forbidden
+
+forbidden: only the users in admins may use /admin
+
+== -b out/serve_ask_root.jar -e http://localhost:18473/ -H Origin: http://elsewhere -d question=1 http://localhost:18473/admin/ask
+HTTP/1.1 403 Forbidden
+
+forbidden: a page of another site posted this
+
+== -b out/serve_ask_root.jar http://localhost:18473/admin/ask
+HTTP/1.1 200 OK
+
+<!doctype html>
+<html lang="en" data-theme="auto">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Ask a question | shop administration</title>
+<link rel="stylesheet" href="/admin/style.css">
+<script>try{document.documentElement.dataset.theme=localStorage.getItem("raisin-admin-theme")||"auto"}catch(e){}</script>
+<script src="/admin/admin.js" defer></script>
+</head>
+<body class="with-sidebar">
+<a class="skip-link" href="#content">Skip to main content</a>
+<header id="header">
+  <a class="brand" href="/admin"><span class="logo" aria-hidden="true"></span>shop <span class="brand-sub">administration</span></a>
+  <div class="usertools"><span>Welcome, <strong>root</strong>.</span> <span aria-hidden="true">/</span> <a href="/">View site</a> <span aria-hidden="true">/</span> <form class="logout" method="post" action="/logout?next=/admin"><button type="submit">Log out</button></form> <button class="theme-toggle" type="button" title="Toggle theme" hidden><span class="visually-hidden">Toggle theme</span></button></div>
+</header>
+<nav class="breadcrumbs" aria-label="Breadcrumbs"><a href="/admin">Home</a> › <span aria-current="page">Ask a question</span></nav>
+<div class="shell">
+<nav id="nav-sidebar" aria-label="Variables">
+  <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
+  <section class="module"><h2>Data</h2><ul>
+    <li><a href="/admin/order_in">order_in</a> <a class="addlink" href="/admin/order_in/new" title="Add order in"><span class="visually-hidden">Add order in</span></a></li>
+    <li><a href="/admin/product_in">product_in</a> <a class="addlink" href="/admin/product_in/new" title="Add product in"><span class="visually-hidden">Add product in</span></a></li>
+    <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
+    <li><a href="/admin/visit">visit</a> <a class="addlink" href="/admin/visit/new" title="Add visit"><span class="visually-hidden">Add visit</span></a></li>
+  </ul></section>
+  <section class="module"><h2>Computed</h2><ul>
+    <li><a href="/admin/order">order</a></li>
+    <li><a href="/admin/product">product</a></li>
+  </ul></section>
+  <section class="module"><h2>Values</h2><ul>
+    <li><a href="/admin/admins">admins</a></li>
+    <li><a href="/admin/anonymous_posts">anonymous_posts</a></li>
+  </ul></section>
+</nav>
+<main id="content">
+  <h1>Ask a question</h1>
+  <p class="help">An expression that reads the program's variables, as of now. It changes nothing.</p>
+  <form method="post" action="/admin/ask" class="ask">
+    <textarea class="code" name="question" rows="4" spellcheck="false" autofocus aria-label="Question" placeholder="[o for o in order if ...]">
+</textarea>
+    <p><button type="submit" class="button">Ask</button>
+      <button type="submit" name="format" value="csv">CSV</button>
+      <button type="submit" name="format" value="json">JSON</button></p>
+  </form>
+</main>
+</div>
+</body>
+</html>
+
+== [struct(name = product[o.product_id].name, qty = o.qty, by = o.owner) for o in order if o.qty > 5]
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">name</th><th scope="col">qty</th><th scope="col">by</th></tr></thead>
+    <tbody>
+      <tr><td>ink</td><td class="num">7</td><td>ann</td></tr>
+      <tr><td>pen</td><td class="num">9</td><td>bob</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">2 rows, N ms</p>
+== [(o.id, o.qty) for o in order] [csv]
+1,2
+1,5
+2,7
+3,9
+== [(o.id, o.qty) for o in order] [json]
+[[1,5],[2,7],[3,9]]
+== def big(o):
+    return o.qty > least
+least = 6
+[o for o in order if big(o)]
+  <pre class="errornote" role="alert">question:2:20: error: undefined: least (did you mean cast?)
+    2 |     return o.qty &gt; least
+      |                    ^
+question:4:22: error: the condition of a comprehension may be None (it is bool | None): give a value that isn&#39;t None (x ?? default)
+    4 | [o for o in order if big(o)]
+      |                      ^</pre>
+== def big(o, least):
+    return o.qty > least
+least = 6
+[o for o in order if big(o, least)]
+    <details open><summary>Defined for this session</summary>
+      <textarea class="code" name="kept" rows="3" spellcheck="false" aria-label="Defined for this session">
+def big(o, least):
+    return o.qty &gt; least
+least = 6</textarea>
+    </details>
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">id</th><th scope="col">owner</th><th scope="col">product_id</th><th scope="col">qty</th></tr></thead>
+    <tbody>
+      <tr><td class="num">2</td><td>ann</td><td class="num">2</td><td class="num">7</td></tr>
+      <tr><td class="num">3</td><td>bob</td><td class="num">1</td><td class="num">9</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">2 rows, N ms</p>
+== least = 8  # (another)
+[o.id for o in order if big(o, least)] [kept: def big(o, least):
+    return o.qty > least
+least = 6]
+    <details open><summary>Defined for this session</summary>
+      <textarea class="code" name="kept" rows="3" spellcheck="false" aria-label="Defined for this session">
+def big(o, least):
+    return o.qty &gt; least
+least = 8  # (another)</textarea>
+    </details>
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">value</th></tr></thead>
+    <tbody>
+      <tr><td class="num">3</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">1 row, N ms</p>
+== least = 8
+    <details open><summary>Defined for this session</summary>
+      <textarea class="code" name="kept" rows="1" spellcheck="false" aria-label="Defined for this session">
+least = 8</textarea>
+    </details>
+  <pre class="answer">8</pre>
+  <p class="paginator">N ms</p>
+== orders(least = 6).total
+  <pre class="answer">16</pre>
+  <p class="paginator">N ms</p>
+== [one(str(o.id)).order_.qty for o in order]
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">value</th></tr></thead>
+    <tbody>
+      <tr><td class="num">5</td></tr>
+      <tr><td class="num">7</td></tr>
+      <tr><td class="num">9</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">3 rows, N ms</p>
+== user
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">id</th><th scope="col">name</th></tr></thead>
+    <tbody>
+      <tr><td class="num">1</td><td>ann</td></tr>
+      <tr><td class="num">2</td><td>bob</td></tr>
+      <tr><td class="num">3</td><td>root</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">3 rows, N ms</p>
+== [u.password for u in user] + [str(user)]
+  <div class="results"><table id="result_list">
+    <thead><tr><th scope="col">value</th></tr></thead>
+    <tbody>
+      <tr><td>(hidden)</td></tr>
+      <tr><td>(hidden)</td></tr>
+      <tr><td>(hidden)</td></tr>
+      <tr><td>[struct(id = 1, name = &quot;ann&quot;, password = &quot;(hidden)&quot;), struct(id = 2, name = &quot;bob&quot;, password = &quot;(hidden)&quot;), struct(id = 3, name = &quot;root&quot;, password = &quot;(hidden)&quot;)]</td></tr>
+    </tbody>
+  </table></div>
+  <p class="paginator">4 rows, N ms</p>
+== [
+  o.qtty for o in order
+]
+  <pre class="errornote" role="alert">question:2:4: error: struct has no field &#39;qtty&#39; (did you mean &#39;qty&#39;?); it has &#39;id&#39;, &#39;owner&#39;, &#39;product_id&#39;, &#39;qty&#39;
+    2 |   o.qtty for o in order
+      |    ^
+shop.ray:13:4: note: the struct is struct[id: int, owner: str, product_id: int, qty: int] (a member of relation &#39;order&#39;)
+   13 | an order:
+      |    ^</pre>
+== [o for o in order
+  <pre class="errornote" role="alert">question:1:18: got end of file, want &#39;]&#39;, for, or if</pre>
+== order_in : struct(qty = 1)
+  <pre class="errornote" role="alert">question:1:1: a question is an expression, and before it `name = value` and defs: it only reads</pre>
+== order = 1
+  <pre class="errornote" role="alert">question:1: order is the program&#39;s: choose another name</pre>
+== 1; 2
+  <pre class="errornote" role="alert">question:1:1: write each statement on a line of its own</pre>
+== 1
+2
+  <pre class="errornote" role="alert">question:1: ask one question at a time: the last line is the one answered</pre>
+== 
+  <pre class="errornote" role="alert">question: type an expression</pre>
+== write_file("out/serve_prompt.txt", "x")
+  <pre class="errornote" role="alert">the question can&#39;t be asked: it writes files</pre>
+== read_file("tests/serve/ask/shop.ray")
+  <pre class="errornote" role="alert">Traceback (most recent call last):
+  question:1:10: in question
+Error in read_file: read_file: cannot read tests/serve/ask/shop.ray</pre>
+== order[9]
+  <pre class="errornote" role="alert">its answer has a None: no order[9] at question:1:1
+  (write `?? None`, or another value, where there may be none)</pre>
+== fail("no")
+  <pre class="errornote" role="alert">Traceback (most recent call last):
+  question:1:5: in question
+Error in fail: fail: no</pre>
+== [o for o in order_in]
+  <pre class="errornote" role="alert">the question can&#39;t be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)</pre>
+== "<b>"
+  <pre class="answer">&lt;b&gt;</pre>
+  <p class="paginator">N ms</p>

@@ -246,18 +246,31 @@ export function compileStar(src, flags = [], compilerBytes = null) {
   let bytes = cached(path, want);
   if (bytes) return bytes;
 
-  if (!compilers.has(id)) compilers.set(id, loadModule(compilerBytes));
   const deps = new Map(); // stamped before reading, as want's freshness check
+  const out = compileWith(id, compilerBytes, src, flags, (p) => {
+    const s = stamp(resolve(p));
+    const data = readFileSync(p); // throws for a missing file: the compiler reports it
+    deps.set(s[0], s);
+    return data;
+  });
+  bytes = withHeader(out, { version: VERSION, ...want, deps: [...deps.values()] });
+  store(path, bytes);
+  return bytes;
+}
+
+/** As compileStar, but not cached, and with the files that readFile gives. */
+export function compileFrom(src, flags, readFile) {
+  const compilerBytes = defaultCompiler();
+  return compileWith(createHash("sha256").update(compilerBytes).digest("hex").slice(0, 16), compilerBytes, src, flags, readFile);
+}
+
+function compileWith(id, compilerBytes, src, flags, readFile) {
+  if (!compilers.has(id)) compilers.set(id, loadModule(compilerBytes));
   let out = null;
   let err = "";
   const status = runModule(compilers.get(id), {
     progArgs: [...flags, src, "<output>"],
-    readFile: (p) => {
-      const s = stamp(resolve(p));
-      const data = readFileSync(p); // throws for a missing file: the compiler reports it
-      deps.set(s[0], s);
-      return data;
-    },
+    readFile,
     writeFile: (p, data) => (out = data),
     stderr: (t) => (err += t),
   });
@@ -267,9 +280,7 @@ export function compileStar(src, flags = [], compilerBytes = null) {
     const m = /Error in fail: fail: (.*)/.exec(err);
     throw new CompileError(m ? m[1] : err.trim() || `compiler exited with status ${status}`);
   }
-  bytes = withHeader(out, { version: VERSION, ...want, deps: [...deps.values()] });
-  store(path, bytes);
-  return bytes;
+  return out;
 }
 
 /**

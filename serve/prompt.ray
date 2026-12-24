@@ -1,0 +1,178 @@
+# prompt.ray — the admin's prompt, /admin/ask (EXTENSIONS.md, "Asking a
+# question"): what a question typed there is, as a program for host/ask.mjs
+# to run, and the page. serve.ray's _prompt answers its requests.
+#
+# A question is an expression, that may read the program's variables. The
+# lines before it may define names for it, `x = value` and defs, and those
+# stay for the questions after it: the page has them in a field of its
+# form, "kept", so the server keeps nothing. In the program that is run,
+# the values are fields of a component, and the answer is its last one:
+#
+#     def question():
+#         return:
+#             x: (
+#         value
+#             )
+#             answer: (
+#     expression
+#             )
+#
+# with each line of the question's a line of its own, as it was typed: in
+# the brackets it may be indented as it is, and an error's column is right.
+
+load("../compiler/reflect.ray", "question")
+load("admin.ray", "cell", "esc", "literal", "numeric")
+
+SHOWN = 1000  # the most rows on a page (a CSV or JSON file has them all)
+
+def _free(name, texts):
+    """name, or it with _s after it: one that is in none of the texts."""
+    for _ in range(100):
+        if len([t for t in texts if name in t]) == 0:
+            return name
+        name += "_"
+    return name
+
+def _pieces(text, label):
+    """(the statements of text, wrong): each with its lines, and wrong, if
+    not "", what it isn't allowed to have."""
+    lines = text.split("\n")
+    parts = question(text, label)
+    out = []
+    for i, p in enumerate(parts):
+        after = parts[i + 1].pos[0] if i + 1 < len(parts) else len(lines) + 1
+        where = "%s:%d:%d: " % (label, p.pos[0], p.pos[1])
+        if p.kind == "other":
+            return out, where + "a question is an expression, and before it `name = value` and defs: it only reads"
+        if after == p.pos[0]:
+            return out, where + "write each statement on a line of its own"
+        out.append(struct(kind = p.kind, name = p.name, order = p.order, label = label, line = p.pos[0], value = p.value,
+                          lines = lines[p.pos[0] - 1:after - 1]))
+    return out, ""
+
+def compose(src, kept, asked, taken):
+    """The program src with the question asked in it, after the definitions
+    kept from the questions before it; taken: the names of the program's
+    variables and components. As a struct: wrong (if not "", why it is no
+    question), src, name (the component's), answer (its field that is the answer),
+    lines (host/ask.mjs's), kept (the definitions to keep after it) and
+    order (the fields of the answer's rows, if the question names them)."""
+    none = struct(wrong = "", src = "", name = "", answer = "", lines = [], kept = kept, order = [])
+    was, wrong = _pieces(kept, "kept")
+    new, wrong2 = _pieces(asked, "question")
+    if wrong != "" or wrong2 != "":
+        return _wrong(none, wrong if wrong != "" else wrong2)
+    names = {}
+    exprs = [p for p in new if p.kind == "expr"]
+    for p in new:
+        if p.name in names:
+            return _wrong(none, "question:%d: %s is defined twice" % (p.line, p.name))
+        if p.name != "":
+            names[p.name] = True
+    if not new:
+        return _wrong(none, "question: type an expression")
+    if len(exprs) > 1 or (exprs and new[-1].kind != "expr"):
+        return _wrong(none, "question:%d: ask one question at a time: the last line is the one answered" % exprs[0].line)
+    defined = [p for p in was if p.name not in names and p.kind != "expr"] + [p for p in new if p.kind != "expr"]
+    for p in defined:
+        if p.name in taken:
+            return _wrong(none, "%s:%d: %s is the program's: choose another name" % (p.label, p.line, p.name))
+    name = _free("question", [src, kept] + [l for p in new for l in p.lines])
+    answer = _free("answer", [src, kept, asked])
+    out = src.split("\n")
+    at = []
+    for p in defined:
+        if p.kind == "def":
+            at.append((len(out) + 1, len(out) + len(p.lines), p.label, p.line))
+            out += p.lines
+    out += ["def %s():" % name, "    return:"]
+    for p in [p for p in defined if p.kind == "set"] + exprs:
+        out.append("        %s: (" % (p.name if p.kind == "set" else answer))
+        at.append((len(out) + 1, len(out) + len(p.lines), p.label, p.line))
+        lines = list(p.lines)
+        if p.kind == "set":
+            row, col = p.value[0] - p.line, p.value[1] - 1
+            lines = [""] * row + [" " * col + lines[row][col:]] + lines[row + 1:]
+        out += lines + ["        )"]
+    last = new[-1]
+    if last.kind != "expr":  # (only definitions: the value of the last)
+        out.append("        %s: %s" % (answer, last.name if last.kind == "set" else "True"))
+    return struct(wrong = "", src = "\n".join(out) + "\n", name = name, answer = answer, lines = at,
+                  kept = "\n".join([l for p in defined for l in _trimmed(p.lines)]), order = last.order)
+
+def _wrong(none, why):
+    return struct(wrong = why, src = "", name = "", answer = "", lines = [], kept = none.kept, order = [])
+
+def _trimmed(lines):
+    """lines, without the empty ones at the end."""
+    n = len(lines)
+    for i in range(len(lines)):
+        if lines[len(lines) - 1 - i].strip() != "":
+            break
+        n = len(lines) - 1 - i
+    return lines[:n]
+
+def rows_of(v):
+    """The rows of answer v, if it is a table, a list: (True, them), each a dict:
+    a struct's fields, a tuple's values by their number, or `value`."""
+    if type(v) != "list":
+        return False, []
+    width = len(v[0]) if v and type(v[0]) == "tuple" else 0
+    if width > 0 and len([x for x in v if type(x) != "tuple" or len(x) != width]) == 0:
+        return True, [{str(i + 1): y for i, y in enumerate(x)} if type(x) == "tuple" else {} for x in v]
+    structs = [x for x in v if type(x) == "dict"]
+    if len(structs) == len(v):
+        return True, structs
+    return True, [{"value": x} for x in v]
+
+def _table(cols, rows):
+    out = ['  <div class="results"><table id="result_list">',
+           "    <thead><tr>%s</tr></thead>" % "".join(['<th scope="col">%s</th>' % esc(c) for c in cols]), "    <tbody>"]
+    for r in rows[:SHOWN]:
+        tds = []
+        for c in cols:
+            x = r.get(c)
+            tds.append("<td%s>%s</td>" % (' class="num"' if numeric(x) else "", cell(x)))
+        out.append("      <tr>%s</tr>" % "".join(tds))
+    return out + ["    </tbody>", "  </table></div>"]
+
+def prompt_body(asked, kept, possible, error, printed, answered, cols, names, took):
+    """The lines of the page: the form, with the question asked and the
+    definitions kept; and error, or the answer, [value] (answered; []: nothing was asked),
+    whose columns are cols if it is a table. names: the program's variables."""
+    out = ['  <h1>Ask a question</h1>']
+    if not possible:
+        return out + ["  <p>This needs a journal: start the server with <code>--journal=FILE</code>.</p>"]
+    out += [
+        '  <p class="help">An expression that reads the program\'s variables, as of now. It changes nothing.</p>',
+        '  <form method="post" action="/admin/ask" class="ask">',
+        '    <textarea class="code" name="question" rows="%d" spellcheck="false" autofocus aria-label="Question" placeholder="[o for o in %s if ...]">%s</textarea>' % (
+            max(4, min(20, len(asked.split("\n")) + 1)), esc(names[0] if names else "order"), esc("\n" + asked)),
+        '    <p><button type="submit" class="button">Ask</button>',
+        '      <button type="submit" name="format" value="csv">CSV</button>',
+        '      <button type="submit" name="format" value="json">JSON</button></p>',
+    ]
+    if kept.strip() != "":
+        out += ['    <details open><summary>Defined for this session</summary>',
+                '      <textarea class="code" name="kept" rows="%d" spellcheck="false" aria-label="Defined for this session">%s</textarea>' % (
+                    min(12, len(kept.split("\n"))), esc("\n" + kept)),
+                "    </details>"]
+    out.append("  </form>")
+    if error != "":
+        out.append('  <pre class="errornote" role="alert">%s</pre>' % esc(error))
+    if printed != "":
+        out.append("  <pre>%s</pre>" % esc(printed))
+    for v in answered:
+        table, rows = rows_of(v)
+        if table and rows:
+            out += _table(cols, rows)
+        elif type(v) == "dict" and v:
+            out += _table(["field", "value"], [{"field": k, "value": x} for k, x in v.items()])
+        elif not table:
+            out.append('  <pre class="answer">%s</pre>' % esc(v if type(v) == "string" else literal(v)))
+        n = len(rows)
+        said = ("%d row%s, " % (n, "" if n == 1 else "s") if table else "") + took
+        if n > SHOWN:
+            said = "the first %d of %s (CSV and JSON have them all)" % (SHOWN, said)
+        out.append('  <p class="paginator">%s</p>' % said)
+    return out

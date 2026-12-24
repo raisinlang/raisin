@@ -427,6 +427,66 @@ root="-b out/serve_ask_root.jar"
   req $ann $u/api/counted
   req $ann $u/api/newest
 } > out/serve_ask.got
+
+# the admins' prompt, /admin/ask (EXTENSIONS.md, "Asking a question"), of the
+# same program; then with --shards, which answers the same. Only what
+# the page says of the question, without how long it took
+prompt() {  # prompt QUESTION [KEPT [FORMAT]]
+  printf '== %s%s%s\n' "$1" "${2:+ [kept: $2]}" "${3:+ [$3]}"
+  curl -s $root -e $u/ --data-urlencode "question=$1" --data-urlencode "kept=$2" --data-urlencode "format=$3" $u/admin/ask > out/serve_prompt.html
+  if grep -q '<main' out/serve_prompt.html; then
+    sed -n '/value="json"/,/<\/main>/p' out/serve_prompt.html | sed '/value="json"/d;/<\/main>/d;/^  <\/form>/d;s/[0-9]* ms</N ms</'
+  else
+    cat out/serve_prompt.html
+  fi
+}
+prompts() {
+  prompt '[struct(name = product[o.product_id].name, qty = o.qty, by = o.owner) for o in order if o.qty > 5]'
+  prompt '[(o.id, o.qty) for o in order]' '' csv
+  prompt '[(o.id, o.qty) for o in order]' '' json
+  prompt 'def big(o):
+    return o.qty > least
+least = 6
+[o for o in order if big(o)]'
+  prompt 'def big(o, least):
+    return o.qty > least
+least = 6
+[o for o in order if big(o, least)]'
+  prompt 'least = 8  # (another)
+[o.id for o in order if big(o, least)]' 'def big(o, least):
+    return o.qty > least
+least = 6'
+  prompt 'least = 8'
+  prompt 'orders(least = 6).total'
+  prompt '[one(str(o.id)).order_.qty for o in order]'
+  prompt 'user'
+  prompt '[u.password for u in user] + [str(user)]'
+  prompt '[
+  o.qtty for o in order
+]'
+  prompt '[o for o in order'
+  prompt 'order_in : struct(qty = 1)'
+  prompt 'order = 1'
+  prompt '1; 2'
+  prompt '1
+2'
+  prompt ''
+  prompt 'write_file("out/serve_prompt.txt", "x")'
+  prompt 'read_file("tests/serve/ask/shop.ray")'
+  prompt 'order[9]'
+  prompt 'fail("no")'
+  prompt '[o for o in order_in]'
+  prompt '"<b>"'
+}
+{
+  req $u/admin/ask
+  req $ann $u/admin/ask
+  req $ann -e $u/ -d question=1 $u/admin/ask
+  req $root -e $u/ -H 'Origin: http://elsewhere' -d question=1 $u/admin/ask
+  req $root $u/admin/ask
+  prompts > out/serve_prompts.got
+  cat out/serve_prompts.got
+} > out/serve_prompt.got
 stop
 bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --shards=2 --journal="$journal" $program > out/serve.log 2>&1 &
 pid=$!
@@ -437,6 +497,7 @@ done
 for who in ann bob root; do
   asked "-b out/serve_ask_$who.jar"
 done > out/serve_ask_shards.got
+prompts > out/serve_prompts_shards.got
 stop
 if cmp -s tests/serve/ask.out out/serve_ask.got; then
   echo "serve ask: ok ($(grep -c '^== ' out/serve_ask.got) requests)"
@@ -450,6 +511,21 @@ if cmp -s out/serve_ask_asked.got out/serve_ask_shards.got; then
 else
   echo "serve ask, --shards: MISMATCH (as one vs sharded)"
   diff out/serve_ask_asked.got out/serve_ask_shards.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
+if cmp -s tests/serve/prompt.out out/serve_prompt.got; then
+  echo "serve prompt: ok ($(grep -c '^== ' out/serve_prompt.got) requests)"
+else
+  echo "serve prompt: MISMATCH (expected vs got)"
+  diff tests/serve/prompt.out out/serve_prompt.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+if cmp -s out/serve_prompts.got out/serve_prompts_shards.got; then
+  echo "serve prompt, --shards: ok"
+else
+  echo "serve prompt, --shards: MISMATCH (as one vs sharded)"
+  diff out/serve_prompts.got out/serve_prompts_shards.got | head -30 | sed 's/^/    /'
   exit 1
 fi
 

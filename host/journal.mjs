@@ -1,8 +1,11 @@
 // journal.mjs — reading a journal's files (host/run.mjs --journal: see
 // journaled() there), and running a program apart on its lines.
-import { existsSync, readFileSync, readdirSync } from "node:fs";
+import { createHash } from "node:crypto";
+import { closeSync, existsSync, openSync, readFileSync, readSync, readdirSync } from "node:fs";
 import { basename, dirname } from "node:path";
 import { runModule } from "./wasmhost.mjs";
+
+const sha256 = (data) => createHash("sha256").update(data).digest("hex");
 
 // The valid lines (each ended by "\n") of data, without their "\n"s.
 export function validLines(data) {
@@ -66,6 +69,60 @@ export function segments(path) {
 }
 
 export const restoreLine = (text) => Buffer.concat([Buffer.from("\0restore "), text]);
+
+export const STATE_HEADER = "raisin state 1 ";
+
+// The hash of the file at path as it is now, or null if it can't be read.
+export function fileKey(path) {
+  try {
+    return sha256(readFileSync(path));
+  } catch {
+    return null;
+  }
+}
+
+// The hash of the first n bytes of the file at path, or null if it is shorter.
+export function prefixKey(path, n) {
+  const hash = createHash("sha256");
+  const buf = Buffer.alloc(1 << 20);
+  const fd = openSync(path, "r");
+  try {
+    for (let off = 0; off < n; ) {
+      const k = readSync(fd, buf, 0, Math.min(buf.length, n - off), off);
+      if (k === 0) return null;
+      hash.update(buf.subarray(0, k));
+      off += k;
+    }
+  } finally {
+    closeSync(fd);
+  }
+  return hash.digest("hex");
+}
+
+// The journal at path's saved state, if it can stand for a replay (see
+// run.mjs's
+// "Saved states"): {offset: how much of the journal it holds, reads: the
+// files the program's top level read, [[path, hash]], text: the state (a
+// Buffer)}; else null. seq: the last segment's number; key: programKey;
+// keyOf: the hash of what the program would read from a file.
+export function readState(path, seq, key, keyOf = fileKey) {
+  let data;
+  try {
+    data = readFileSync(`${path}.state`);
+  } catch {
+    return null;
+  }
+  const nl = data.indexOf(10);
+  if (nl < 0 || data[data.length - 1] !== 10 || !data.subarray(0, STATE_HEADER.length).equals(Buffer.from(STATE_HEADER))) return null;
+  try {
+    const { offset, journal, segment, program, reads } = JSON.parse(data.subarray(STATE_HEADER.length, nl).toString());
+    if (segment !== seq || program !== key || prefixKey(path, offset) !== journal) return null;
+    if (reads.some(([f, k]) => keyOf(f) !== k)) return null;
+    return { offset, reads, text: data.subarray(nl + 1, data.length - 1) };
+  } catch {
+    return null; // (not what this version writes, or no journal)
+  }
+}
 
 // What gives the state that the journal's file FILE goes on from: its
 // snapshot, and the lines of the segments after it.

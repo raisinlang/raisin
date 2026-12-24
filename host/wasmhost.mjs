@@ -778,8 +778,8 @@ export function loadModule(bytes) {
  *   opts.readLine(before) -> Uint8Array (a line of standard input, without
  *                    its line end) or null if none is due (see read_line
  *                    below); default: no input
- *   opts.entry(call)  for a program compiled with --test: test_catch(f)
- *                    doesn't call f, but returns None and hands the host
+ *   opts.entry(call)  for a program compiled with --test: its first
+ *                    test_catch(f) doesn't call f, but returns None and hands the host
  *                    call, which calls f (any number of times, after the
  *                    run too: the instance lives on) and returns an exit
  *                    status as below (bin/raisinserve's serve.ray, run in a
@@ -811,6 +811,7 @@ export function runModule(module, opts = {}) {
   const utf8 = new TextDecoder();
   const encodedArgs = progArgs.map((a) => new TextEncoder().encode(a));
   let instance;
+  let entry = opts.entry ?? null; // (until it is given)
   let loaded = null; // bytes of the last file_size() call
   let outPath = null;
   let outChunks = [];
@@ -971,9 +972,11 @@ export function runModule(module, opts = {}) {
         return b.length;
       },
       catch(f) {
-        if (opts.entry) {
+        if (entry) {
           // (the host's entry point: kept, called later; see opts.entry)
-          opts.entry(() => guarded(() => instance.exports.test_call0(f)));
+          const given = entry;
+          entry = null;
+          given(() => guarded(() => instance.exports.test_call0(f)));
           return -1;
         }
         try {

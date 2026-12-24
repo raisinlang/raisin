@@ -62,7 +62,17 @@ type Program = struct[
     keep: dict[str, bool],  # `keep fill.id`: input -> True, or False if for a time
 ]
 
+# a statement typed at a server's prompt
+type Part = struct[
+    kind: str,              # "expr", "set" (name = value), "def" or "other"
+    name: str,              # what it defines, or ""
+    pos: Pos,
+    value: Pos,             # of a "set": where its value may begin (after the =)
+    order: list[str],       # the names of the first struct(...) in it
+]
+
 def program(src: str, path: str) -> Program
+def question(src: str, path: str) -> list[Part]
 def parse_value(text: str) -> Literal
 def template_lists(src: str, path: str, known: dict[str, list[str]]) -> list[tuple[Pos, str, list[str]]]
 

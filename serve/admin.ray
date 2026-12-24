@@ -167,7 +167,7 @@ def sidebar(groups, current):
     for title, items in groups:
         if not items:
             continue
-        out.append('  <section class="module"><h2>%s</h2><ul>' % esc(title))
+        out.append('  <section class="module">%s<ul>' % ("<h2>%s</h2>" % esc(title) if title != "" else ""))
         for name, url, add in items:
             here = ' class="current" aria-current="page"' if current is not None and name == current else ""
             out.append('    <li%s><a href="%s">%s</a>%s</li>' % (here, esc(url), esc(name),

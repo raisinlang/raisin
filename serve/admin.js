@@ -43,6 +43,13 @@
     });
   }
 
+  // the prompt (/admin/ask): Ctrl-Enter (or Cmd-Enter) asks
+  document.querySelectorAll("form.ask textarea").forEach(function (t) {
+    t.addEventListener("keydown", function (e) {
+      if (e.key === "Enter" && (e.ctrlKey || e.metaKey)) { e.preventDefault(); t.form.requestSubmit(); }
+    });
+  });
+
   var all = document.getElementById("action-toggle");
   var counter = document.querySelector(".action-counter");
   var boxes = Array.prototype.slice.call(document.querySelectorAll('#result_list input[name="_selected"]'));

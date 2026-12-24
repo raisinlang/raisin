@@ -338,6 +338,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
     <li><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
@@ -430,6 +433,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
     <li class="current" aria-current="page"><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>
@@ -493,6 +499,9 @@ HTTP/1.1 422 Unprocessable Entity
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/task_request">task_request</a> <a class="addlink" href="/admin/task_request/new" title="Add task request"><span class="visually-hidden">Add task request</span></a></li>
     <li class="current" aria-current="page"><a href="/admin/user">user</a> <a class="addlink" href="/admin/user/new" title="Add user"><span class="visually-hidden">Add user</span></a></li>

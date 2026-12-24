@@ -4768,6 +4768,49 @@ reads no other becomes a line of the program's standard input.
   `analyze` finds the comments, `key_of` and the `del` rule), serve/admin.ray
   (the HTML), template.ray (`_checks`' `widget`, `input_widgets`). Tests: tests/serve.sh
   (tests/serve/admin/, tests/serve/admin.out; tests/serve/tasks.out).
+- Asking a question: `/admin/ask`, for whoever may use `/admin`, answers an
+  expression that is typed there, which the program needn't have
+  foreseen. It is one of the program's language, and reads its variables as
+  they are now:
+
+      least = 5
+      [struct(name = customer[o.customer_id].name, qty = o.qty)
+       for o in order if o.qty > least]
+
+  - The answer is a table if it is a list (a column for each field of a struct,
+    or each value of a tuple; the first 1,000 rows), or a file, with the
+    buttons CSV and JSON. Ctrl-Enter asks.
+  - Before the expression there may be definitions, `name = value` (whose
+    value may read variables too) and defs (which are given what they read,
+    as any def is). They stay for the questions after it, in a second box on the
+    page, where they can be changed or removed: a new definition of a name
+    replaces the old one. The server doesn't keep them.
+  - It can call the program's functions and ask its components,
+    `orders_of("3").rows`. In fact it is a component ("Asking a component",
+    under "Reactive variables"), and what can't be read there can't be
+    here: `transaction`, `previous(x)`, events that are gone once used.
+    One worth keeping can be put in the program as it is, as the field
+    of a component.
+  - It is type checked, with the program, before it is asked: a field misspelled
+    is an error, with its place.
+  - It changes nothing, and can't hold up the program: `order : ...` and
+    writing files are refused, and it reads no file but those that the program
+    read when it started. It is answered by a process of its own, on a copy of the
+    program's state, made from the journal's saved state and the lines after it. So
+    the server needs `--journal=FILE`. (With `--shards` no state is saved: the
+    whole journal is replayed for each question.)
+  - It is stopped after 10 seconds, or when it takes over 1 GB of memory,
+    and before that if compiling it, or copying the state, takes over a
+    minute. One question is answered at a time; another is told to
+    wait.
+  - Admins see everyone's rows, but not the hashes of passwords, which read
+    `"(hidden)"` wherever they were copied to. The server's log says what was asked,
+    and by whom.
+  - A program with a variable called `ask` has that variable's page there instead,
+    and no prompt.
+  - Code: serve/prompt.ray (the program that a question is made into, and the
+    page), serve.ray (`_prompt`), host/serve/prompt.go, host/ask.mjs (the process).
+    Tests: tests/serve.sh ("the admins' prompt"), tests/prompt.mjs.
 - JSON: `/api/<name>` is every reactive variable as JSON, for clients
   other than browsers' pages (a script, a page's own JavaScript, an
   app). `GET /api` lists the names (whether each is a relation, and a

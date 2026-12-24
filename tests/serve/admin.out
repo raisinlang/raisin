@@ -98,6 +98,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -190,6 +193,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -285,6 +291,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -387,6 +396,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -448,6 +460,9 @@ HTTP/1.1 422 Unprocessable Entity
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -517,6 +532,9 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li class="current" aria-current="page"><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -591,6 +609,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -652,6 +673,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -723,6 +747,9 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -816,6 +843,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -878,6 +908,9 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -956,6 +989,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -1006,6 +1042,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -1058,6 +1097,9 @@ HTTP/1.1 422 Unprocessable Entity
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -1117,6 +1159,9 @@ HTTP/1.1 422 Unprocessable Entity
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -1177,6 +1222,9 @@ Set-Cookie: messages=; Path=/; HttpOnly; SameSite=Lax; Max-Age=0
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>
@@ -1232,6 +1280,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li><a href="/admin/item">item</a> <a class="addlink" href="/admin/item/new" title="Add item"><span class="visually-hidden">Add item</span></a></li>
   </ul></section>

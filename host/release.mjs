@@ -386,6 +386,12 @@ export function recordedInputs(rel) {
   };
 }
 
+// The hash of a file as release rel read it, or null (as fileKey).
+export function recordedKey(rel) {
+  const reads = new Map(rel.reads);
+  return (f) => reads.get(f) ?? null;
+}
+
 export const releaseProgram = (rel) => readFileSync(join(rel.dir, "program.wasm"));
 export const endStatePath = (rel) => join(rel.dir, "state");
 
