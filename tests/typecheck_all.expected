@@ -991,6 +991,7 @@ tests/extensions/previous_err_plain.ray: 1 type error
 tests/extensions/previous_err_toplevel.ray: 1 type error
 tests/extensions/previous_own.ray: ok
 tests/extensions/previous_relation.ray: ok
+tests/extensions/reactive_again.ray: ok
 tests/extensions/reactive_basic.ray: ok
 tests/extensions/reactive_component.ray: ok
 tests/extensions/reactive_component_err_call.ray: 2 type errors

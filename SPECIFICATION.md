@@ -612,10 +612,13 @@ being computed among them, have their values from before. Fields that
 read each other (`a: b + 1`, `b: a + 1`) are an error.
 
 **Partial updates.** When an update recomputes a struct block, a field
-that reads other reactive variables is recomputed only if one of them
-changed, or if a field of the block that it reads changed. Otherwise it
-keeps its previous value. A field that reads no other reactive variable
-is recomputed every time. Startup, a redefinition and an assignment from
+is recomputed only if a reactive variable that it reads changed, or if
+another field of the block that it reads was itself recomputed, whether
+or not that field's value came out different. Otherwise it keeps its
+previous value. A field that reads neither, or that reads the whole
+variable, is recomputed every time. A constant field, which reads no
+reactive variable (itself included) or only other constants, doesn't
+cause the fields that read it to be recomputed. Startup, a redefinition and an assignment from
 standard input compute every field.
 
 **Field templates.** The line `*f: value` stands for one field per name,

@@ -599,8 +599,8 @@ reactive variable's type (15.7, visualization and debugging).
   computed with it); write `x ?? default` for a value till then.
 - **Shadowing a builtin** with a reactive variable turns its uses into
   self-references (`reversed : ... reversed(...)`).
-- **Partial updates** of struct blocks keep a field whose dependencies
-  didn't change, so a field meant to change with an event must read it.
+- **Partial updates** of struct blocks keep a field when nothing
+  it reads came, so a field meant to change with an event must read it.
 - `%` has no `%.2f` (c04_pump formats money by hand).
 
 ### The tradeoff in one sentence

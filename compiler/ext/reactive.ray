@@ -945,11 +945,9 @@ def _on_of(a):
     """The triggers of field a (`f from(t): value`), or None."""
     return a.get("on") if type(a) == "dict" else None
 
-def _marks(a, key):
-    """The list that _field_deps marked field a with under key ("%deps",
-    "%sdeps"), [] if none."""
-    v = a.get(key) if type(a) == "dict" else None
-    return v if type(v) == "list" else []
+def _mark(a, key):
+    """What _field_deps marked field a with under key, or None."""
+    return a.get(key) if type(a) == "dict" else None
 
 def _copied(x):
     """A deep copy of node x (_copy)."""
@@ -1281,7 +1279,7 @@ def transform(cg, mc):
             if _flag(s["value"], "block"):
                 _field_order(main, s["value"], name)  # (before reads are rewritten)
             if _flag(s["value"], "block") and type(on) == "NoneType":
-                _field_deps(s["value"], name, cx["reactive"])  # (before reads are rewritten)
+                _field_deps(s["value"], name, cx["reactive"], False)  # (before reads are rewritten)
             merged = None if relation or type(cond) != "NoneType" or type(on) != "NoneType" or type(spread) != "NoneType" else _merge_operands(s["value"], name, cx["reactive"], relations)
             lone_block = not relation and _flag(s["value"], "block")
             deps, has_self = _top_uses(cx, defined, s["value"], name,
@@ -1732,7 +1730,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             extra[an] = [f for f in idf if f in of]
     _froms(cx, s, name)
     _field_order(main, value, name, extra)
-    _field_deps(value, name, cx["reactive"])  # (nested blocks' partial updates, before reads are rewritten)
+    _field_deps(value, name, cx["reactive"], True)  # (before reads are rewritten)
     _defines(value, name)  # (where values come from: ext/none.ray)
     fname = "%r." + str(nthunks)
     fields = []
@@ -1742,9 +1740,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
     for a in _in_order(value):
         f = _text(a["name"])
         v = _sub(a["value"])
-        sdeps = _self_fields(v, name)
-        if type(sdeps) != "NoneType":
-            sdeps = [g for g in sdeps if g != f]
+        sdeps = a["%sdeps"]
         meta = _row_meta(v, name, f, shared, oi, cx)
         fdeps, fself = _top_uses(cx, defined, v, name, reader = name, shared = shared)
         if fself:
@@ -1753,7 +1749,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
         if _flag(v, "block"):
             p = v["pos"]
             prev = _prelude_call("_r_sub", [_prelude_call("_r_rel_self", [_name(VALUES, p), _name(STATE, p), _str(name, p)], p), _str(f, p)], p)
-            _partial(v, name, True, prev)
+            _partial(v, name, True, prev, f)
             _no_del(v, main, "a nested block")
         fdeps = [d for d in fdeps if d != name]
         for d in fdeps:
@@ -1900,54 +1896,74 @@ def _one_row(main, name, oi, idf, value, metas, relations, kept_out):
             _err(main, a["pos"], "field " + f + " of " + name + " reads its own earlier value, and there never is one: a member of " + name + " has only one row, the " + t +
                                  " with its " + t + "_id, and a correction of that works the member out again from the start (previous(" + name + ")." + f + " is its value before the update)")
 
-# ---- partial updates: in an update, a struct block's field that reads
-# other reactive variables is recomputed only if one of them changed in
-# the update; else it keeps its value from the previous one (for a
-# relation, the member being replaced). A field that reads none (a
-# constant, or a counter reading only the variable's own previous value,
-# `n: x.n + 1`) is always recomputed. Fields of nested blocks likewise, each on its own. A new
+# ---- partial updates: in an update, a struct block's field is computed
+# again only if something that it reads came: a reactive variable that
+# changed in the update, or one of the block's other fields that was itself
+# computed again (whatever its new value: values aren't compared, so that a
+# second fill of 5 counts like one of 6). Else it keeps its value from the
+# previous one (for a relation, the member being replaced). A field that
+# reads neither (a counter reading only its own previous value,
+# `n: x.n + 1`) is always computed again, and so is one that reads the
+# whole of x. A constant, which reads nothing at all, never makes another
+# field be computed. Fields of nested blocks likewise, each on its own. A new
 # member, or a previous value without the field, gets every field computed.
 
-def _field_deps(block, self, reactive, top = True):
-    """Mark each field of struct block `block` (of variable self) with the
-    reactive variables it reads ("%deps", self excluded); nested blocks'
-    fields too. (The block's key, id, isn't one of its fields here.)
-    And in the block itself (top), each field with the block's other
-    fields that it reads ("%sdeps": `self.f`, or f by name), which are
-    computed before it (_field_order)."""
-    names = [a["name"] for a in block["args"] if type(a["name"]) != "NoneType"]
-    for a in block["args"]:
-        if type(a["name"]) == "NoneType" or (top and _is(a["name"], "id")):
-            continue
-        v = a["value"]
-        if top:
-            sd = []
-            _fields_read(v, self, [n for n in names if n != a["name"]], sd)
-            a["%sdeps"] = sd
-        if _flag(v, "block"):
-            _field_deps(v, self, reactive, False)
-            continue
-        uses = []
-        free_names(v, {}, uses)
-        deps = []
-        for u in uses:
-            n = _text(u["id"])
-            if n != self and type(reactive.get(n)) != "NoneType" and n not in deps:
-                deps.append(n)
-        a["%deps"] = deps
+def _field_deps(block, self, reactive, relation):
+    """Mark each field of struct block `block` (of variable self), nested
+    blocks' too, with the reactive variables it reads ("%deps", self
+    excluded) and the block's other fields that it reads ("%sdeps":
+    `self.f`, or f by name; None if it reads the whole of self), which are
+    computed before it (_field_order), but for the constants; and with
+    whether it is a constant itself ("%const")."""
+    fields = [a for a in block["args"] if type(a["name"]) != "NoneType"]
+    names = [_text(a["name"]) for a in fields]
+    # (a member's key stays; the implicit id of a lone block is the last
+    # thing in it to be computed, so what reads it reads the previous one)
+    consts = {"id": True} if relation and "id" not in names else {}
+    for _ in names:
+        n = len(consts)
+        for a in fields:
+            f = _text(a["name"])
+            if f not in consts and _is_const(a["value"], self, reactive, consts):
+                consts[f] = True
+        if len(consts) == n:
+            break
+    for a in fields:
+        f = _text(a["name"])
+        _mark_deps(a, f, self, reactive, [g for g in names if g != f and g not in consts], consts)
 
-def _fields_read(x, self, fields, out):
-    """Append to out the names in fields that AST x reads as self.f."""
-    t = type(x)
-    if t == "dict":
-        if _kind(x) == "dot" and _name_of(x.get("x")) == self and _text(x["name"]) in fields and _text(x["name"]) not in out:
-            out.append(_text(x["name"]))
-        for k, v in x.items():
-            if not _is(k, "pos"):
-                _fields_read(v, self, fields, out)
-    elif t == "list" or t == "tuple":
-        for v in x:
-            _fields_read(v, self, fields, out)
+def _is_const(v, self, reactive, consts):
+    """Does field value v read no reactive variable (nor what one was),
+    and of self only fields in consts?"""
+    own = _self_fields(v, self)
+    fields = own if type(own) != "NoneType" else []
+    if type(own) == "NoneType" or [g for g in fields if g not in consts]:
+        return False
+    uses = []
+    free_names(v, {}, uses)
+    return not [u for u in uses if _text(u["id"]) != self and type(reactive.get(plain_name(_text(u["id"])))) != "NoneType"]
+
+def _mark_deps(a, top, self, reactive, others, consts):
+    """_field_deps, for field a (or a nested block's, in the block's field
+    top); others: the fields that make those that read them be computed."""
+    v = a["value"]
+    own = _self_fields(v, self)
+    fields = own if type(own) != "NoneType" else []
+    a["%sdeps"] = [g for g in fields if g in others] if type(own) != "NoneType" else None
+    a["%const"] = _is_const(v, self, reactive, consts)
+    if _flag(v, "block"):
+        for b in v["args"]:
+            if type(b["name"]) != "NoneType":
+                _mark_deps(b, top, self, reactive, others, consts)
+        return
+    uses = []
+    free_names(v, {}, uses)
+    deps = []
+    for u in uses:
+        n = _text(u["id"])
+        if n != self and type(reactive.get(n)) != "NoneType" and n not in deps:
+            deps.append(n)
+    a["%deps"] = deps
 
 def _field_order(main, block, self, extra = {}):
     """Record as block["%order"] the order in which the fields of struct
@@ -2046,38 +2062,37 @@ def _so_far(block, name):
         a["value"] = _prelude_call("_r_put", [st, _str(name, p), _str(a["name"], p), a["value"]], p)
     return block
 
-def _partial(block, name, relation, prev = None):
+def _partial(block, name, relation, prev = None, top = ""):
     """block, a copy of variable name's struct block for an update, with
-    each field marked by _field_deps that reads other reactive variables
-    becoming `value if _r_fresh(%rstate, prev, field, deps) else
+    each field, marked by _field_deps, that isn't a constant
+    becoming `value if _r_fresh(%rstate, prev, ...) else
     _r_sub(prev, field)`; prev: the previous value (for a relation, the member being
-    replaced), or for a nested block, its field of that."""
+    replaced), or for a nested block, its field of that; top: the
+    block's field that a nested block is in."""
     if not _flag(block, "block"):
         return block
     posn = block["pos"]
-    top = type(prev) == "NoneType"
     if type(prev) == "NoneType":
         if relation:
             prev = _prelude_call("_r_rel_self", [_name(VALUES, posn), _name(STATE, posn), _str(name, posn)], posn)
         else:
             prev = _prelude_call("_r_self", [_name(VALUES, posn), _str(name, posn)], posn)
     for a in block["args"]:
-        if type(a["name"]) == "NoneType" or (top and _is(a["name"], "id")):
+        if type(a["name"]) == "NoneType":
             continue
         v = a["value"]
         p = v["pos"]
+        f = _text(a["name"])
         if _flag(v, "block"):
-            _partial(v, name, relation, _prelude_call("_r_sub", [_copied(prev), _str(a["name"], p)], p))
+            _partial(v, name, relation, _prelude_call("_r_sub", [_copied(prev), _str(f, p)], p), top or f)
             continue
-        if not _marks(a, "%deps"):
-            continue  # (none: always recomputed)
-        names = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in _marks(a, "%deps")]}
-        test = _prelude_call("_r_fresh", [_name(STATE, p), _copied(prev), _str(a["name"], p), names], p)
-        if _marks(a, "%sdeps") and not relation:
-            # (or a field of the block before it that it reads changed)
-            sdeps = {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in _marks(a, "%sdeps")]}
-            test = _prelude_call("_r_fresh_self", [test, _name(STATE, p), _copied(prev), _str(name, p), sdeps], p)
-        old = _prelude_call("_r_sub", [_copied(prev), _str(a["name"], p)], p)
+        deps = _mark(a, "%deps")
+        if type(deps) != "list" or _flag(a, "%const"):
+            continue  # (an implicit id, or a constant: always computed)
+        sdeps = _mark(a, "%sdeps")
+        tup = lambda xs: {"kind": "tuple", "pos": p, "elems": [_str(d, p) for d in xs]}
+        test = _prelude_call("_r_fresh", [_name(STATE, p), _copied(prev), _str(name, p), _str(top or f, p), _str(f, p), tup(deps), tup(sdeps) if type(sdeps) == "list" else _none(p)], p)
+        old = _prelude_call("_r_sub", [_copied(prev), _str(f, p)], p)
         a["value"] = {"kind": "cond", "test": test, "then": v, "else_": old, "pos": p}
     return block
 
@@ -2372,6 +2387,7 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("tid", posn), _none(posn)),
         (_str("wself", posn), _none(posn)),
         (_str("sofar", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("redone", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("trigger", posn), _none(posn)),
         (_str("changed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("once", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -5214,7 +5230,7 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
     ({}: changed here); fields: those to compute. last: the last row that it
     has of each relation. reads: what they read of
     what `on` doesn't name. redone: fields that others are to be computed
-    again after. Returns the member's key; what fields looked up by key is
+    again after; those computed are added. Returns the member's key; what fields looked up by key is
     in state["notes"]."""
     looks = state["rows"][name]["looks"]
     notes = {}
@@ -5226,11 +5242,12 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
     state["making"] = making
     state["tid"] = mid
     state["wself"] = _identity if making else _r_member_of(name, mid, cur)
+    state["redone"][name] = redone
     for f, fn, deps, sdeps in fields:
         if f not in cur:
             cur[f] = _identity
     for f, fn, deps, sdeps in fields:
-        if not (making or sdeps == None or (not deps and not sdeps) or [d for d in deps if view.get(d, False)] or [g for g in sdeps if redone.get(g, False)]):
+        if not (making or _r_again(deps, sdeps, view, redone)):
             continue
         with_ = reads.get(f)
         old = {}
@@ -5249,8 +5266,7 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
         if f in looks:
             notes[f] = state["looked"]
         state["over"] = came
-        if making or v != cur[f] or _n_changed(cur[f], v):
-            redone[f] = True
+        redone[f] = True
         cur[f] = v
         if f == "id" and not (v == None or _n_none(v) or _is_id(v)):
             state["tid"] = v
@@ -5720,6 +5736,22 @@ def _r_unique(values, state, name, touched):
                 return True
     return False
 
+def _r_again(deps, sdeps, changed, redone):
+    """Is a field that reads reactive variables deps and the fields sdeps
+    of its block (None: the whole of it) computed again in this update?
+    Yes if one of deps changed, or one of sdeps was itself computed again
+    (redone), whatever its value; or if it reads nothing that says (a
+    constant, its own previous value)."""
+    if sdeps == None or (not deps and not sdeps):
+        return True
+    for d in deps:
+        if changed.get(d, False):
+            return True
+    for g in sdeps:
+        if redone.get(g, False):
+            return True
+    return False
+
 def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     """Member mid of relation name, computed: prev, its previous value
     (None for a new one); came: what came for it of the events (of others
@@ -5727,10 +5759,8 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     are computed in the order fields gives (dependency order: see
     _field_order), each reading name (the self-reference) as the member
     so far: its fields computed already, the others as they were (for a
-    new member, the identity). A field is computed if it is new, if
-    something it reads changed (one of the member's fields that it reads,
-    too), or if it reads nothing that says (a constant, its own previous
-    value). Returns (the member, whether it is kept: its field del, a
+    new member, the identity). A field is computed if it is new, or if
+    _r_again says so. Returns (the member, whether it is kept: its field del, a
     bool, isn't True; it isn't one of its fields), or None if it has a
     None it may not, or a del that isn't a bool (noted in
     state["abort"])."""
@@ -5743,6 +5773,7 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     for f, _, _, _ in fields:
         cur[f] = getattr(prev, f) if prev != None and hasattr(prev, f) else _identity
     redone = {}
+    state["redone"][name] = redone
     state["changed"] = view
     state["over"] = came
     state["hit"] = hit
@@ -5753,17 +5784,13 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     looks = state["rows"][name]["looks"] if name in state["rows"] else ()
     notes = {}
     for f, fn, deps, sdeps in fields:
-        again = prev == None or sdeps == None or (not deps and not sdeps)
-        if not again:
-            again = len([d for d in deps if view.get(d, False)]) > 0 or len([g for g in sdeps if redone.get(g, False)]) > 0
-        if not again:
+        if prev != None and not _r_again(deps, sdeps, view, redone):
             continue
         state["looked"] = {}
         v = _n_try(fn)
         if f in looks:
             notes[f] = state["looked"]
-        if prev == None or v != cur[f] or _n_changed(cur[f], v):
-            redone[f] = True
+        redone[f] = True
         cur[f] = v
         if f == "id" and not (v == None or _n_none(v) or _is_id(v)):
             state["tid"] = v
@@ -5917,33 +5944,17 @@ def _r_sub(x, f):
         return getattr(x, f)
     return _identity
 
-def _r_fresh_self(fresh, state, prev, name, fields):
-    """Is a field of lone struct block name recomputed (fresh: by what
-    else it reads, _r_fresh), or did one of the block's fields before it
-    that it reads change in this computation (_so_far)?"""
-    if fresh:
-        return True
-    cur = state["sofar"].get(name)
-    if cur == None or type(prev) != "struct":
-        return True
-    for g in fields:
-        if not hasattr(prev, g):
-            return True
-        old = getattr(prev, g)
-        v = cur[g]
-        if _is_id(v) or v != old or _n_changed(old, v):
-            return True
-    return False
-
 def _r_begin(values, state, name, fields):
     """Start computing lone struct block name field by field (_so_far):
     the block so far is its previous value (or the identity for each
-    field, the first time). Returns state."""
+    field, the first time), and none of them is computed again yet
+    (_r_fresh). Returns state."""
     prev = _r_self(values, name)
     cur = {}
     for f in fields:
         cur[f] = getattr(prev, f) if type(prev) == "struct" and hasattr(prev, f) else _identity
     state["sofar"][name] = cur
+    state["redone"][name] = {}
     return state
 
 def _r_put(state, name, f, v):
@@ -5959,17 +5970,16 @@ def _r_lone_self(values, state, name):
         return _r_self(values, name)
     return struct(**cur)
 
-def _r_fresh(state, prev, f, deps):
-    """Is field f of a struct block, which reads reactive variables deps,
-    recomputed in this update (_partial)? Yes if one of them changed in
-    it, or if the previous value prev has no field f (a new member)."""
-    if type(prev) != "struct" or not hasattr(prev, f):
-        return True
-    changed = state["changed"]
-    for d in deps:
-        if changed.get(d, False):
-            return True
-    return False
+def _r_fresh(state, prev, name, top, f, deps, sdeps):
+    """Is field f of variable name's struct block (or of a nested one, in
+    the block's field top) computed again in this update (_partial,
+    _r_again)? Yes too if the previous value prev has no field f (a new
+    member). If so, what reads top is, as well."""
+    redone = state["redone"].get(name, {})
+    if type(prev) == "struct" and hasattr(prev, f) and not _r_again(deps, sdeps, state["changed"], redone):
+        return False
+    redone[top] = True
+    return True
 
 def _r_matching(values, state, name, reader, maybe, file, line, col, was = False):
     """Variable name, read in the block of relation reader, with which it

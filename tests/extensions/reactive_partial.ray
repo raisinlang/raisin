@@ -1,5 +1,6 @@
 # In an update, a struct block's field that reads other reactive variables
-# is recomputed only if one of them changed; else it keeps its value (for a
+# is recomputed only if one of them changed, or a field that it reads was
+# recomputed (reactive_again.ray); else it keeps its value (for a
 # relation, from the member being replaced). Fields that read none
 # (constants, counters reading only the variable's own previous value) are
 # always recomputed; nested blocks' fields each on their own.

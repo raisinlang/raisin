@@ -341,19 +341,38 @@ diagnostics.
   with that `id` (see "Keys" below). Nested blocks get no key, nor does
   a plain `a : struct(...)`.
   Partial updates: when an update recomputes a struct block (lone or a
-  relation's), a field that reads other reactive variables is recomputed
-  only if one of them changed in this update (directly or through others),
-  or a field of the block that it reads (`x.f`, or f by name) changed; else it keeps its value from the previous one (for a relation,
+  relation's), a field is recomputed if a reactive variable that it reads
+  changed in this update (directly or through others), or if another field
+  of the block that it reads (`x.f`, or f by name) was itself recomputed;
+  else it keeps its value from the previous one (for a relation,
   the member being replaced). So `executed: order.executed + (fill.qty ?? 0)`
   adds a fill once, when the fill arrives, and not again when the order's
-  request changes. A field that reads no other reactive variable (a
+  request changes. It doesn't matter whether the field that it reads came
+  out different: with
+
+      cost: (fill.qty ?? 0) * 10
+      paid: order.paid + cost
+
+  two fills of 5 add 50 twice. And with an id written
+  `id clordid: (new ?? cancel).clordid`, a cancel recomputes the id,
+  though it stays the same, and every field that reads it. So a field that
+  adds up is best written to read the event itself, which is None when
+  another one comes, and not a variable that keeps its value.
+  A field that reads neither a reactive variable nor another field (a
   constant, or a counter like `updates: order.updates + 1` reading only
-  the variable itself) is recomputed on every update, as is every field of
-  a new member or one missing from the previous value. The fields of a
-  nested block follow the same rule each on its own. (Startup, a
+  itself) is recomputed on every update, as is one that reads the whole
+  variable (`f(order)`: it may read any field), and every field of
+  a new member or one missing from the previous value. A constant (a field
+  that reads no reactive variable, itself included, or only constants) makes
+  no other field be recomputed: `n: n + one` with `one: 1` is `n: n + 1`.
+  Nor does the implicit id. The fields of a
+  nested block follow the same rule each on its own; one that reads another
+  field of its own nested block reads it as it was, which recomputes nothing.
+  (Startup, a
   redefinition and an assignment on standard input compute every field.)
-  Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_fresh`,
-  `_r_fresh_self`, `_r_sub`); test: tests/extensions/reactive_partial.ray.
+  Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_again`,
+  `_r_fresh`, `_r_sub`); tests: tests/extensions/reactive_partial.ray,
+  reactive_again.ray.
   The block so far: a block's fields are computed in dependency order:
   each after the fields of the block it reads (`x.f`, or f by name),
   wherever they are written, and otherwise in source order. In it the
@@ -520,11 +539,11 @@ diagnostics.
     block is (above). In the block, the relation's name is the member
     being computed (a self-reference): its fields computed so far in this
     update, the others as they were (for a new member, the identity). A
-    field that
-    reads nothing else (a constant, `zombie.pos in HOLES`, its own previous value) is recomputed
-    whenever its member is; another, when something it reads changed (a
-    field of the member that it reads included); a new member's,
-    always. (A nested block's fields each so.) So a field that adds up
+    field
+    is recomputed as in a lone block ("Partial updates", above): when a
+    variable that it reads changed, or a field of the member that it reads
+    was recomputed; whenever its member is, if it reads nothing else (a
+    constant, its own previous value); a new member's, always. So a field that adds up
     what events bring adds each once, wherever it reads no more than that
     event: `filled: order.filled + (fill.qty ?? 0)`. (When a stored row is
     corrected, a member is worked out again from its rows: "Rows and
