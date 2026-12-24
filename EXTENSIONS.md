@@ -3301,8 +3301,9 @@ types (but see None below) and no classes; types are structural.
     "one")).x` is a `str`. And `(struct(id = 0) + r).id` is an error: `r`
     may have an `id` of its own, of another type (the paper rejects it
     likewise; the message says so). Unlike the paper, a shadowed field is
-    dropped from the type: Starlark has no way to remove a field, so it
-    can never be seen again. `struct[x: str, x: int]` is `struct[x: str]`.
+    dropped from the type: the struct has only one field of the name, so
+    the other can never be seen again. `struct[x: str, x: int]` is
+    `struct[x: str]`.
   - *Field names are values* (first-class labels): a string literal has
     type `Literal["name"]` where a field name is wanted, and `getattr(r,
     field)` with a `field` that is a variable gives `field` the type `L`,
@@ -3310,8 +3311,40 @@ types (but see None below) and no classes; types are structural.
     (`column` above). `getattr(r, "name")` is `r.name`; with a string
     that is not known (or a default: `getattr(r, name, d)`), the result
     is `Any`. `hasattr` tells the checker nothing.
-  - The paper's first-class rows (records of labels, to project or
-    remove several fields at once) have no counterpart in Starlark.
+  - *Some of a struct's fields*: a struct made of another's fields, by
+    name, has the type of those fields:
+
+        public = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash"}) for c in customers]
+
+    If `customers` holds `struct[name: str, email: str, password_hash:
+    str]`s, `public` holds `struct[name: str, email: str]`s. In a def, a
+    name can be a parameter:
+
+        def without(r, name):
+            return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+        # def without[L: str, T, **R](r: struct[L: T, **R], name: L) -> struct[**R]
+
+    - The checker knows it by its form: `**` of a dict comprehension `{k:
+      getattr(x, k) for k in dir(x) if ...}`, written in the call of
+      `struct`, where `x` is a variable or a field of one (`r.addr`). Other
+      arguments of the call are more fields: `struct(link = url, **{...})`.
+    - After the `if`: `k != a`, `k not in [a, b]` (without these fields),
+      `k == a`, `k in [a, b]` (only these), or several of them with `and`
+      or an `if` each. A name is a string literal or a variable that holds
+      a field name (a parameter, as in `getattr`).
+    - Each name must be a field that `x` has, so a misspelt one is an
+      error, though the program would run: "no field 'pasword_hash' (did
+      you mean 'password_hash'?)". So is a field that was left out
+      already.
+    - Anything else (`if not k.startswith("_")`, a list of names kept in
+      a variable, an `x` that may be None) runs as well, but which fields
+      it leaves isn't known: `Any | None`, as for any `struct(**d)`.
+    - Not caught: a def that adds a field to a struct and takes it out
+      again, `without(r + struct(n = 1), "n")`, is taken to give back `r`,
+      also for an `r` that had an `n` of its own. Reading that `n` fails
+      when the program runs.
+  - The paper's first-class rows (records of labels, as values) have no
+    counterpart in Starlark.
 - **Dicts are records too**: a dict with string keys written out,
   `{"kind": "name", "id": x, "pos": p}`, has an entry type for each key,
   shown `dict[kind: str, id: T, pos: tuple[int, int], **R]`, as a
@@ -3807,7 +3840,7 @@ types (but see None below) and no classes; types are structural.
 - **`Any`** fits everything, and nothing is learned from it. The checker
   infers it only where it must: for values it can't type (`getattr` with
   an unknown name, `proto` without a descriptor set, the `time` module;
-  with contagious None, `struct(**d)`, whose fields aren't known), for the arguments
+  with contagious None, `struct(**d)` whose fields aren't known), for the arguments
   of an untyped `*args` (which may differ in type, as `print`'s), for `a and b`/`a or b` of
   different types, and where a type would have to contain itself (there
   are no recursive types: a tree whose nodes are structs has `kids:
@@ -4161,7 +4194,8 @@ reads as empty, and the exit status).
   only a caller supplies (`total = 0` in a def summing its argument) is an
   int: start it at `0.0`.
 - `struct(**d)` has an unknown row (with contagious None, it is `Any |
-  None`); a struct passed as `**kwargs` and the count of `*args` are not
+  None`), unless d is some of a struct's fields, by name ("The type
+  system"); a struct passed as `**kwargs` and the count of `*args` are not
   checked. (The values of `**kw` go to every parameter not given otherwise,
   as `*args`' elements go to every positional one, except that a dict
   used as a record gives each entry to the parameter of its name; `zip(*rows)` is a

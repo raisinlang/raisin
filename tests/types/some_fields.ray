@@ -1,0 +1,68 @@
+# struct(**{k: getattr(x, k) for k in dir(x) if ...}): some of a struct's
+# fields. Its type is known where the `if` names them.
+
+customers = [
+    struct(name = "Ann", email = "ann@example.com", password_hash = "x1f", orders = 3),
+    struct(name = "Bob", email = "bob@example.com", password_hash = "9ac", orders = 0),
+]
+
+# all but one, all but several, only some
+public = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash"}) for c in customers]
+short = [struct(**{k: getattr(c, k) for k in dir(c) if k not in ["password_hash", "orders"]}) for c in customers]
+also_short = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash" and k != "orders"}) for c in customers]
+contact = [struct(**{k: getattr(c, k) for k in dir(c) if k in ("name", "email")}) for c in customers]
+only_name = [struct(**{k: getattr(c, k) for k in dir(c) if k == "name"}) for c in customers]
+two_ifs = [struct(**{k: getattr(c, k) for k in dir(c) if k in ["name", "email"] if k != "email"}) for c in customers]
+copy = struct(**{k: getattr(customers[0], k) for k in dir(customers[0])})  # (not a variable: not known)
+same = [struct(**{k: getattr(c, k) for k in dir(c)}) for c in customers]
+twice = [struct(**{k: getattr(c, k) for k in dir(c) if k not in ["orders", "orders"]}) for c in customers]
+
+# with more fields
+def page(c):
+    return struct(link = "/customer/" + c.name, **{k: getattr(c, k) for k in dir(c) if k != "password_hash"})
+
+pages = [page(c) for c in customers]
+
+# the names as parameters
+def without(r, name):
+    return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+
+def without2(r, a, b):
+    return struct(**{k: getattr(r, k) for k in dir(r) if k not in [a, b]})
+
+def only(r, name):
+    return struct(**{k: getattr(r, k) for k in dir(r) if k == name})
+
+def renamed_email(r):
+    return without(r, "email") + struct(mail = r.email)
+
+no_orders = [without(c, "orders") for c in customers]
+bare = [without2(c, "orders", "password_hash") for c in customers]
+emails = [only(c, "email").email for c in customers]
+mails = [renamed_email(c) for c in customers]
+
+# a field's fields
+nested = struct(id = 1, addr = struct(street = "Main", secret = "s"))
+addr = struct(**{k: getattr(nested.addr, k) for k in dir(nested.addr) if k != "secret"})
+
+# rows from one row (the benchmark's pivotLonger)
+grades = [struct(name = "Bob", midterm = 77, final = 87), struct(name = "Eve", midterm = 84, final = 85)]
+long = [without2(r, "midterm", "final") + struct(exam = f, score = getattr(r, f)) for r in grades for f in ["midterm", "final"]]
+long_exams = [r.exam for r in long]
+
+# where it isn't known which fields, or of what, nothing is
+hidden = ["orders"]
+some = [struct(**{k: getattr(c, k) for k in dir(c) if k not in hidden}) for c in customers]
+other = [struct(**{k: getattr(c, k) for k in dir(c) if not k.startswith("p")}) for c in customers]
+either = [struct(**{k: getattr(c, k) for k in dir(c) if k == "name" or k == "email"}) for c in customers]
+maybe = customers[0]
+of_maybe = struct(**{k: getattr(maybe, k) for k in dir(maybe) if k != "orders"})
+values = [{k: getattr(c, k) for k in dir(c) if k in ["name", "orders"]} for c in customers]
+
+def own_dir(c):
+    dir = lambda x: ["name"]
+    return struct(**{k: getattr(c, k) for k in dir(c) if k != "orders"})
+
+print(public, short, also_short, contact, only_name, two_ifs, copy, same, twice)
+print(pages, no_orders, bare, emails, mails, addr, long, long_exams)
+print(some, other, either, of_maybe, values, own_dir(customers[0]))
