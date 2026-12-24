@@ -1,0 +1,19 @@
+# `x[key]`, the member of relation x with that key: a key of another type,
+# a field that members haven't, a member that may be None given to what
+# reads a field of it, and what a test tells of it (and doesn't, of
+# another key).
+def shout(c):
+    return c.name.upper()
+
+a customer:
+    id id: ""
+    name: ""
+
+a line on from(order):
+    id order_id: order.id
+    bad_key: customer[order.id + 1].name ?? ""
+    no_field: customer[order.cust].nome ?? ""
+    tested: shout(customer[order.cust]) if customer[order.cust] is not None else ""
+    other: shout(customer[order.agent]) if customer[order.cust] is not None else ""
+    sum: 1 + customer[order.cust].name
+    shadowed: [customer[k].name ?? "" for customer in [{"a": struct(name = "")}] for k in customer]

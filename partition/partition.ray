@@ -32,7 +32,8 @@
 #     no reactive variable);
 #   - any other x is a relation whose value is a struct block with one id
 #     field, `id k: src.g` (or that and `id id: src.g`), where src is a relation of the partition, and
-#     which reads no reactive variable but src and itself (in its `on`
+#     which reads no reactive variable but src and itself, and of those no
+#     other members (a comprehension over them, `src[key]`) (in its `on`
 #     and its fields, and in the functions it calls,
 #     transitively): every event of x is then an event of src. That event
 #     makes a member, or is matched to the one with its key (its `on`,
@@ -53,7 +54,7 @@
 # (`time : t; x : ...`, bin/raisinserve's) goes to the global copy, and
 # the event to its shard.
 
-load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "on_info", "outside", "program_info", "shares_id")
+load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from_args", "mark_lookups", "on_info", "outside", "program_info", "shares_id")
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/keep.ray", "keeps")
 load("../compiler/ext/once.ray", "once_fields")
@@ -190,7 +191,7 @@ def plan(src, path):
         called = {}
         called_names(parts, called)
         dotted = {}
-        dotted_names(parts, dotted)
+        dotted_names(parts, dotted, keeps(stmts))
         given = []
         from_args(parts, given)
         for n in given:
@@ -201,6 +202,7 @@ def plan(src, path):
             n = plain_name(_str(u["id"]))
             if dotted.get(n, False) and not called.get(n, False) and n not in reactive and n not in bound and n not in UNIVERSE and n != "transaction":
                 implicit[n] = True
+    mark_lookups(stmts, list(implicit) + [n for n, s in reactive.items() if s.get("relation", False)])
     info = program_info(stmts, list(implicit))
     known = dict(implicit)
     for n in reactive:
@@ -301,6 +303,14 @@ def plan(src, path):
         others = sorted([k for k in r if k != src])
         if others:
             excluded[n] = "it reads " + ", ".join(others) + " (besides " + src + ")"
+            continue
+        uses = []
+        for part in [s.get("on_expr"), block]:
+            free_names(part, {}, uses)
+        whole = sorted([_str(u["id"]) for u in uses if u.get("iter", False)])
+        if whole:
+            # (a shard has only its own keys' members)
+            excluded[n] = "it reads other members of " + whole[0]
             continue
         # an event finds x's member by the key (or makes one): not any of
         # them, by a scan or another field (one that src has but the

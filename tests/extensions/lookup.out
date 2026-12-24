@@ -1,0 +1,52 @@
+%order = []
+%order_error = []
+%customer = []
+%customer_error = []
+%wish = []
+%wish_error = []
+%edit = []
+%edit_error = []
+%line = []
+%line_error = []
+%granted = []
+%granted_error = []
+%first_error = []
+%first = None
+%first_name_error = []
+%first_name = "nobody"
+%task = []
+%task_error = []
+%audit = []
+%audit_error = []
+%customer + struct(boss = 2, id = 1, name = "Ann")
+%first = struct(boss = 2, id = 1, name = "Ann")
+%first_name = "Ann"
+%order + struct(cust = 1, id = 1, qty = 3)
+%line + struct(boss = "none", both = ["Ann", "-"], found = ["hi Ann"], greeting = "hi Ann", id = 1, name = "Ann", order_id = 1, was = "Ann")
+%audit + struct(id = 1, what = 3, who = "Ann")
+%customer + struct(boss = 0, id = 2, name = "Bo")
+%order + struct(cust = 1, id = 2, qty = 4)
+%line + struct(boss = "Bo", both = ["Ann", "-"], found = ["hi Ann"], greeting = "hi Ann", id = 2, name = "Ann", order_id = 2, was = "Ann")
+%audit + struct(id = 2, what = 4, who = "Ann")
+%line_error + struct(field = "name", id = 1, line_id = 3, trigger = "order", value = None)
+%audit_error + struct(audit_id = 3, field = "who", id = 1, trigger = "order", value = None)
+%order + struct(cust = 1, id = 4, qty = 6)
+%customer + struct(boss = 2, id = 1, name = "Anna")
+%line + struct(boss = "Bo", both = ["Anna", "-"], found = ["hi Anna"], greeting = "hi Anna", id = 3, name = "Anna", order_id = 4, was = "Ann")
+%first = struct(boss = 2, id = 1, name = "Anna")
+%first_name = "Anna"
+%audit + struct(id = 3, what = 6, who = "Anna")
+%customer + struct(boss = 0, id = 2, name = "Bob")
+%wish + struct(cust = 1, id = 1, what = "a cake")
+%granted + struct(id = 1, what = "a cake", wish_id = 1)
+%wish + struct(cust = 8, id = 2, what = "a car")
+%wish + struct(cust = 2, id = 2, what = "a car")
+%granted + struct(id = 2, what = "a car", wish_id = 2)
+%edit + struct(id = 1, parent = 0)
+%task + struct(depth = 1, edit_id = 1, id = 1, parent = 0, was = 0)
+%edit + struct(id = 2, parent = 1)
+%task + struct(depth = 2, edit_id = 2, id = 2, parent = 1, was = 0)
+%edit + struct(id = 3, parent = 2)
+%task + struct(depth = 3, edit_id = 3, id = 3, parent = 2, was = 0)
+%edit + struct(id = 3, parent = 1)
+%task + struct(depth = 2, edit_id = 3, id = 3, parent = 1, was = 0)

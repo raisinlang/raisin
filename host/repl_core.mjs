@@ -381,7 +381,7 @@ function whyComment(rest, entries) {
   const typed = entry ? (entry.typed ?? entry.src) : null;
   const text = typed && col !== "0" ? /^[A-Za-z_][\w.]*/.exec((typed.split("\n")[line - 1] ?? "").slice(col - 1))?.[0] : null;
   const why = {
-    relation: `${text ?? id} was None (${id} has no matching member)`,
+    relation: id.endsWith("]") ? `there is no ${id}` : `${text ?? id} was None (${id} has no matching member)`,
     literal: "None written",
     error: `an error, ${JSON.stringify(id)}`,
     builtin: `${id}() returned None`,

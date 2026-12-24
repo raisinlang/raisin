@@ -1,0 +1,4 @@
+<stdin>:5: update not applied: line.name would be None (after a change of order): no customer[9] at tests/extensions/lookup.ray:13:11
+  via .name at tests/extensions/lookup.ray:13:31
+<stdin>:5: update not applied: audit.who would be None (after a change of order): no customer[9] at tests/extensions/lookup.ray:43:10
+  via .name at tests/extensions/lookup.ray:43:30

@@ -9,7 +9,8 @@ import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 
-// name: [program, rows of an input at random (r(n): 0..n-1), with --shards?]
+// name: [program, rows of an input at random (r(n): 0..n-1), with --shards?,
+// the rows that come first]
 const programs = {
   // the filter of each entry depends on what the earlier ones did
   account: [`keep opening
@@ -64,6 +65,20 @@ a group on from(tier):
     order: (r) => ({ id: r(14), cust: r(5), qty: r(6), cancel: r(5) === 0 }),
     pay: (r) => ({ id: r(14), cust: r(5), amt: r(5) }),
   }, false],
+  // members looked up by key: by a row, and by what an earlier row left
+  priced: [`keep product
+keep order
+a bill on from(order) and (product[order.prod].price ?? 0) > 1:
+    id cust: order.cust
+    total: bill.total + order.qty * product[order.prod].price
+    all: ((bill.all ?? 0) * 3) % 1009 + order.qty * product[(bill.all ?? 0) % 6].price
+    last: product[order.prod].name
+a pair on from(bill):
+    id cust: bill.cust
+    other: product[bill.total % 6].name
+`, {
+    order: (r) => ({ id: r(14), cust: r(5), prod: r(6), qty: r(7) }),
+  }, false, [0, 1, 2, 3, 4, 5].map((i) => ["product", { id: i, name: `"p${i}"`, price: i + 1 }])],
 };
 
 const seeds = +(process.argv[2] ?? 4), changes = 120;
@@ -90,13 +105,13 @@ function members(...feeds) {
 const refusedLines = (err) => new Set([...err.matchAll(/^<stdin>:(\d+): update not applied/gm)].map((m) => +m[1]));
 
 let fail = 0, total = 0, refused = 0, skipped = 0;
-for (const [name, [src, rels, shards]] of Object.entries(programs)) {
+for (const [name, [src, rels, shards, first = []]] of Object.entries(programs)) {
   const file = join(dir, `${name}.ray`);
   writeFileSync(file, src);
   for (let seed = 1; seed <= seeds; seed++) {
     let s = seed * 7919;
     const r = (n) => { s = (Math.imul(s, 1103515245) + 12345) >>> 0; return (s >>> 16) % n; };
-    const names = Object.keys(rels), lines = [];
+    const names = Object.keys(rels), lines = [...first];
     for (let i = 0; i < changes; i++) { const rel = names[r(3) % names.length]; lines.push([rel, rels[rel](r)]); }
     const one = run(file, lines);
     const no = refusedLines(one.stderr), last = new Map();

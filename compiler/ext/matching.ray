@@ -141,6 +141,49 @@ def _name_previous(x, errors):
         if not _is(k, "pos"):
             _name_previous(v, errors)
 
+def mark_lookups(stmts, relations):
+    """Mark, in stmts (a module's), each `x[key]` that reads a member of a
+    relation (one of relations, names) by its key ("lookup"; so too
+    `previous(x)[key]`), and its x: "keyed", and "iter", as what is iterated
+    over, since it isn't the member that x alone would be."""
+    known = {n: True for n in relations}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]
+        elif s["kind"] == "expr":
+            parts = [s["x"]]
+        elif s["kind"] == "assign":
+            parts = [s["rhs"]]
+        else:
+            continue
+        free = []
+        for p in parts:
+            free_names(p, {}, free)
+        for u in free:
+            u["%free"] = True
+        for p in parts:
+            _mark_lookups(p, known)
+        for u in free:
+            u.pop("%free", None)
+
+def is_lookup(e):
+    """Is e, any value, a `x[key]` that mark_lookups marked?"""
+    return _kind_is(e, "index") and _flag(e, "lookup")
+
+def _mark_lookups(e, known):
+    t = type(e)
+    if t == "list" or t == "tuple":
+        for v in e:
+            _mark_lookups(v, known)
+    elif t == "dict":
+        if _kind_is(e, "index") and _flag(e["x"], "%free") and plain_name(_name_of(e["x"])) in known:
+            e["lookup"] = True
+            e["x"]["iter"] = True
+            e["x"]["keyed"] = True
+        for k, v in e.items():
+            if not _is(k, "pos"):
+                _mark_lookups(v, known)
+
 def check_previous(info, s, errors):
     """The `previous(x)`s of definition s: x reactive, and s one that is
     never computed on startup, where there is no value before (or x is s's
@@ -448,7 +491,10 @@ def _reads(x, out):
             _reads(v, out)
 
 def _either(e):
-    """The names that expression e is the value of one of."""
+    """The names that expression e is the value (`x[key]`: a member) of one
+    of."""
+    if _flag(e, "lookup"):
+        return [plain_name(_name_of(e["x"]))]
     if _name_of(e) != "":
         return [plain_name(_name_of(e))]
     if _kind_is(e, "cond"):
@@ -617,6 +663,7 @@ def on_info(info, s, errors):
       asked   those that `from` is asked of
       reads   the variables a change of which updates it, in the order
               they are read
+      looked  those of them that `on` only looks members of up by key
       ways    the ways in which it can be True: each {needs: the events
               that must have come, find: how to find the members: None
               (ask each of them), ("from", y) or ("eq", id field, the
@@ -627,15 +674,20 @@ def on_info(info, s, errors):
     name = _str(s["name"])
     e = s.get("on_expr")
     mode = "on"
+    looked = []
     if type(e) == "NoneType":
         mode = "from"
         uses = []
         free_names(s["value"], {}, uses)
         reads = []
         events = []
+        keyed = []
         for u in uses:
             n = _str(u["id"])
             if n == name or not is_reactive(info, n):
+                continue
+            if _flag(u, "keyed"):
+                keyed.append(n)  # (what is only looked up by key makes no member)
                 continue
             if n not in reads:
                 reads.append(n)
@@ -644,7 +696,7 @@ def on_info(info, s, errors):
                 f = _from(name, n, s["pos"])
                 e = f if type(e) == "NoneType" else {"kind": "binop", "op": "or", "x": e, "y": f, "pos": s["pos"]}
         if type(e) == "NoneType":
-            return {"mode": "each", "expr": None, "events": [], "maybe": {}, "asked": [], "reads": reads, "ways": []}
+            return {"mode": "each", "expr": None, "events": [], "maybe": {}, "asked": [], "reads": reads or keyed, "looked": [], "ways": []}
         if [n for n in events if shares(info, s, n) == "yes"]:
             reads = events
         else:
@@ -663,6 +715,7 @@ def on_info(info, s, errors):
         for n in reads:
             if [u for u in uses if _is(u["id"], n) and not _flag(u, "iter")] and shares(info, s, n) != "no":
                 events.append(n)
+        looked = [n for n in reads if not [u for u in uses if _is(u["id"], n) and not _flag(u, "keyed")]]
         _check_from(info, s, e, errors)
         n = _name_of(_sub(e))
         d = info["defs"].get(n)
@@ -672,7 +725,7 @@ def on_info(info, s, errors):
     cx = {"x": name, "events": events, "ids": id_fields(s), "asked": []}
     ways = _ways(_sub(e), cx)
     return {"mode": mode, "expr": e, "events": events, "maybe": {n: True for n in events if shares(info, s, n) == "maybe"},
-            "asked": cx["asked"], "reads": reads, "ways": ways}
+            "asked": cx["asked"], "reads": reads, "looked": looked, "ways": ways}
 
 def _from(x, y, posn):
     """from(x, y), of two names."""

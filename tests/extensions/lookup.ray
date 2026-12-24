@@ -1,0 +1,43 @@
+# `x[key]`: the member of relation x with that id, or None (EXTENSIONS.md,
+# "Lookup by key").
+# option:changes
+keep customer
+
+def greet(c):
+    return "hi " + c.name
+
+# read by another relation's field, by a None key and a missing one; as an
+# argument, tested first; in a comprehension; as it was before the update
+a line on from(order):
+    id order_id: order.id
+    name: customer[order.cust].name
+    boss: customer[customer[order.cust].boss].name ?? "none"
+    greeting: greet(customer[order.cust]) if customer[order.cust] is not None else "?"
+    was: previous(customer)[order.cust].name ?? "new"
+    both: [customer[k].name ?? "-" for k in [order.cust, 99]]
+    found: [greet(customer[k]) for k in [99, order.cust] if customer[k] is not None]
+
+# in `on`: orders of customers that aren't there are left out
+keep wish
+a granted on from(wish) and customer[wish.cust] is not None:
+    id wish_id: wish.id
+    what: wish.what
+
+# in lone variables: a dependency, and None while there is none
+first: customer[1]
+first_name: customer[1].name ?? "nobody"
+
+# in the relation itself: its members as they were before the update
+keep edit
+a task on from(edit):
+    id id: edit.id
+    id edit_id: edit.id
+    parent: edit.parent
+    depth: (task[parent].depth ?? 0) + 1
+    was: task[edit.id].depth ?? 0
+
+# where nothing shares an id field with it: only what is read otherwise
+# makes a member
+an audit:
+    what: order.qty
+    who: customer[order.cust].name

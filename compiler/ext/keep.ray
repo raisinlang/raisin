@@ -41,12 +41,14 @@ def _source_time(stmts):
     """Does the program stmts define `time`, a lone variable?"""
     return len([s for s in stmts if s["kind"] == "reactive" and _text(s["name"]) == "time" and not s.get("relation", False)]) > 0
 
-def keep_errors(stmts, implicit):
+def keep_errors(stmts, implicit, repl = False):
     """What is wrong with the `keep` statements of the program stmts, and
     with the times that its `once` statements give, whose implicit relations
-    are implicit (names): [(position, message)]."""
+    are implicit (names): [(position, message)]. repl: in a session, where
+    `fill : value` after `keep fill` gives it an event (host/repl_core.mjs)."""
     errors = [(s["pos"], NESTED_KEEP) for s in nested_once(stmts, "keep")]
     reactive = {_text(s["name"]): True for s in stmts if s["kind"] == "reactive"}
+    begun = {_text(s["name"]): s["pos"] for s in reversed(stmts) if s["kind"] == "reactive"}
     kept = keeps(stmts)
     timed = _source_time(stmts)
     seen = {}
@@ -71,6 +73,8 @@ def keep_errors(stmts, implicit):
             continue
         if n in seen:
             errors.append((pos, "keep is said twice of " + n))
+        elif n in reactive and repl and begun[n] > pos:
+            pass
         elif n in reactive:
             errors.append((pos, "keep is for an input that the program doesn't define: " + n + " is defined, and so keeps its value (or its members)"))
         elif n not in implicit:
