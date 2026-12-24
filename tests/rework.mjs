@@ -3,7 +3,7 @@
 // they hold when only the last version of each row comes, in the order in
 // which the rows first came. (With --shards too, and restarted in between
 // from its saved state.)
-// Usage: node tests/rework.mjs [number of seeds]
+// Usage: node tests/rework.mjs [number of seeds [the program]]
 import { spawnSync } from "node:child_process";
 import { mkdtempSync, writeFileSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
@@ -79,9 +79,45 @@ a pair on from(bill):
 `, {
     order: (r) => ({ id: r(14), cust: r(5), prod: r(6), qty: r(7) }),
   }, false, [0, 1, 2, 3, 4, 5].map((i) => ["product", { id: i, name: `"p${i}"`, price: i + 1 }])],
+  // members of many rows, whose sums a correction adjusts by the difference
+  // (_r_rows_quick): with a filter, two relations, a lookup, fields made from
+  // the last row and from the sums, and an update that is refused after they changed
+  many: [`keep product
+keep order
+keep pay
+def mean(a, n):
+    return a // n if n > 0 else 0
+a total on from(order) and order.qty > 0:
+    id cust: order.cust
+    qty: total.qty + order.qty * 2 - 1
+    n: 1 + total.n
+    last: order.id
+    mean: mean(total.qty, total.n)
+    paid: total.paid + (product[order.prod].price ?? 0) * order.qty
+    prod: product[order.prod].name ?? "?"
+a balance from(order) or from(pay) and pay.amt != 3:
+    id cust: order.cust if order is not None else pay.cust if pay is not None else -1
+    due: balance.due + (order.qty if order is not None else 0)
+    paid: balance.paid + (pay.amt if pay is not None else 0)
+    left: balance.due - balance.paid
+    both: (order.id if order is not None else 99) * 100 + (pay.id if pay is not None else 99)
+a mixed from(order):
+    id cust: order.cust
+    qty: mixed.qty + order.qty * 0.1
+    n: mixed.n + 1
+a rank from(total):
+    id n: total.n
+    qty: rank.qty + total.qty
+a checked from(order):
+    id order_id: order.id
+    ok: order.qty if order.qty < 5 or order.prod < 4 else product[99].price
+`, {
+    order: (r) => ({ id: r(40), cust: r(6) ? r(2) : 2 + r(2), prod: r(6), qty: r(6) }),
+    pay: (r) => ({ id: r(40), cust: r(6) ? r(2) : 2 + r(2), amt: r(6) }),
+  }, false, [0, 1, 2, 3, 4].map((i) => ["product", { id: i, name: `"p${i}"`, price: i + 1 }])],
 };
 
-const seeds = +(process.argv[2] ?? 4), changes = 120;
+const seeds = +(process.argv[2] ?? 4), only = process.argv[3], changes = 120;
 const dir = mkdtempSync(join(tmpdir(), "rework-"));
 const lit = (v) => typeof v === "boolean" ? (v ? "True" : "False") : String(v);
 const line = ([rel, row]) => `${rel} : struct(${Object.entries(row).map(([k, v]) => `${k}=${lit(v)}`).join(", ")})\n`;
@@ -106,6 +142,7 @@ const refusedLines = (err) => new Set([...err.matchAll(/^<stdin>:(\d+): update n
 
 let fail = 0, total = 0, refused = 0, skipped = 0;
 for (const [name, [src, rels, shards, first = []]] of Object.entries(programs)) {
+  if (only && only !== name) continue;
   const file = join(dir, `${name}.ray`);
   writeFileSync(file, src);
   for (let seed = 1; seed <= seeds; seed++) {

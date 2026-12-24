@@ -35,6 +35,7 @@ def reversed[X: Iterable[T], T](x: X) -> list[T]
 def enumerate[X: Iterable[T], T](x: X, start: int = ...) -> list[tuple[int, T]]
 def any[X: Iterable[T], T](x: X) -> bool
 def all[X: Iterable[T], T](x: X) -> bool
+def sum[X: Iterable[T], T: (int, float)](x: X, start: T = ...) -> T
 def range(start_or_stop: int, stop: int = ..., step: int = ...) -> range
 def abs[T: (int, float)](x: T) -> T
 def chr(i: int) -> str

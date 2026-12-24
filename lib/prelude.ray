@@ -104,6 +104,17 @@ def any(x):
             return True
     return False
 
+def sum(x, start = 0):
+    _iterable("sum", x)
+    out = start
+    for v in x:
+        if v == None:
+            return v
+        if type(v) != "int" and type(v) != "float":
+            _error("sum: got " + type(v) + ", want int or float")
+        out += v
+    return out
+
 def _comparable(a, b):
     ta = type(a)
     if (ta == "int" or ta == "float") and (type(b) == "int" or type(b) == "float"):
