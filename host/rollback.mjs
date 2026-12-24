@@ -431,11 +431,14 @@ const some = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n ===
  * are the list with that id (and there are some). print(text) writes the report. server: how to
  * have the program that runs paused, {pause(), stop()}: pause() returns once
  * it takes no more events, for as long as this runs, and stop() once it has
- * ended; without it the program mustn't be running. Returns the exit
+ * ended; without it the program mustn't be running. into, with server: the
+ * switch is made in the journal at that path instead, which stop() makes a
+ * copy of this one, and which no program has run yet: the files that it is
+ * to have written are left to its first start. Returns the exit
  * status: 0 if the check passed (and, but for mode "check", the journal is
  * rolled back), 1 if not.
  */
-export function rollback(path, mode, print, server = null) {
+export function rollback(path, mode, print, server = null, into = null) {
   const say = (text) => print(`${text}\n`);
   const cur = currentRelease(path);
   if (!cur) throw new Error(`${path}.releases has no release: only what ran with --releases can be rolled back`);
@@ -480,6 +483,11 @@ export function rollback(path, mode, print, server = null) {
   const { passed, result } = report(r, mode, say, "the program goes on");
   if (!passed) return 1;
   server.stop();
+  if (into) {
+    const copy = currentRelease(into);
+    if (copy?.number !== cur.number || eventsOf(into, copy).events.length !== result.events) throw new Error(`${into} isn't a copy of ${path}`);
+    return change(into, copy, result, say, false);
+  }
   nowRunning(path, "rollback");
   try {
     if (eventsOf(path, cur).events.length !== result.events) throw new Error("the program took an event while it was paused");
@@ -542,8 +550,8 @@ function report(r, mode, say, going = null) {
 
 // The switch, to the state that the rehearsal ended with (r: its
 // result()). The state of the release that goes is kept, so that the
-// rollback can be rolled back.
-function change(path, cur, r, say) {
+// rollback can be rolled back. write: also write files as it says.
+function change(path, cur, r, say, write = true) {
   const prev = releaseBefore(path, cur);
   if (r.theirs) replaceFile(endStatePath(cur), r.theirs);
   const through = r.last + 1;
@@ -562,7 +570,7 @@ function change(path, cur, r, say) {
     replaced: Buffer.from(held.map(([p, d]) => JSON.stringify({ path: p, key: d && sha256(d) }) + "\n").join("")),
     ...Object.fromEntries([...r.writes, ...held].filter(([, d]) => d).map(([, d]) => [`files/${sha256(d)}`, d])),
   });
-  const why = finishRollback(path, next);
+  const why = finishRollback(path, next, write);
   say(`Rolled back: ${day(next)} is release ${next.rolledBack.of}'s program. Starting release ${next.rolledBack.number}'s runs this one instead, until the program is changed (--release runs it as it is).`);
   if (r.aside.length) say(`The events set aside are in ${join(next.dir, "aside")}`);
   if (why) say(`Files not written: ${why}`);

@@ -31,6 +31,7 @@ type rollbacks struct {
 	stop            func()       // ends the program
 	relaunch        func() error // serves the journal's current release
 	die             func(error)
+	copies          *copies // the server is one of them, or nil
 	busy            sync.Mutex
 	dir             string // the socket's
 }
@@ -58,14 +59,26 @@ func (r *rollbacks) listen() error {
 			if err != nil {
 				return
 			}
-			go func() {
-				status := r.serve(conn)
-				fmt.Fprintf(conn, "\x00%d\n", status)
-				conn.Close()
-			}()
+			go r.answer(conn)
 		}
 	}()
 	return nil
+}
+
+// answer answers one request, on conn: the report, a NUL and the status.
+func (r *rollbacks) answer(conn net.Conn) {
+	defer conn.Close()
+	in := bufio.NewReader(conn)
+	line, err := in.ReadString('\n')
+	if r.copies != nil && err == nil {
+		if passed, err := r.copies.passBack(conn, line); passed {
+			if err != nil {
+				fmt.Fprintf(conn, "raisinserve: the copy of the server that leads can't be asked: %v\n\x001\n", err)
+			}
+			return
+		}
+	}
+	fmt.Fprintf(conn, "\x00%d\n", r.serve(conn, in, line, err))
 }
 
 func (r *rollbacks) close() {
@@ -86,11 +99,10 @@ func (d deaf) Write(p []byte) (int, error) {
 
 var rollbackOption = regexp.MustCompile(`^--rollback(=accept:[0-9a-f]+)?$`)
 
-// serve answers one request: a line, the option as given. What it writes is
-// the report. Returns the exit status.
-func (r *rollbacks) serve(conn net.Conn) int {
-	in := bufio.NewReader(conn)
-	line, err := in.ReadString('\n')
+// serve answers one request, a line, the option as given (err: it couldn't
+// be read); in is the rest of conn. What it writes is the report. Returns the
+// exit status.
+func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err error) int {
 	option := strings.TrimSuffix(line, "\n")
 	if err != nil || !rollbackOption.MatchString(option) {
 		fmt.Fprintln(conn, "raisinserve: the server doesn't know what is asked: is it of another version?")
@@ -111,7 +123,11 @@ func (r *rollbacks) serve(conn net.Conn) int {
 		return fail(err)
 	}
 	defer asks.Close()
-	cmd := exec.Command("node", r.runMjs, "--journal="+r.journal, option, "--live")
+	argv := []string{r.runMjs, "--journal=" + r.journal, option, "--live"}
+	if r.copies != nil {
+		argv = append(argv, "--copy", "--into="+r.copies.nextJournal())
+	}
+	cmd := exec.Command("node", argv...)
 	cmd.Stdout, cmd.Stderr = out, out
 	cmd.ExtraFiles = []*os.File{asksW}
 	answers, err := cmd.StdinPipe()
@@ -152,7 +168,12 @@ func (r *rollbacks) serve(conn net.Conn) int {
 			phase.Lock()
 			stopped = true
 			phase.Unlock()
-			r.stop()
+			if r.copies == nil {
+				r.stop()
+			} else if err := r.copies.copyNext(); err != nil {
+				fail(err)
+				cmd.Process.Kill()
+			}
 		}
 		fmt.Fprintln(answers)
 	}
@@ -161,7 +182,16 @@ func (r *rollbacks) serve(conn net.Conn) int {
 	ended := stopped
 	stopped = true // (the process is gone: nothing to kill)
 	phase.Unlock()
-	if ended {
+	if ended && r.copies != nil {
+		if err == nil {
+			if err = r.copies.adoptNext(); err != nil && r.copies.state.Adopting != nil {
+				r.die(err) // (agreed on, but not done here)
+			}
+		}
+		if err == nil {
+			fmt.Fprintln(out, "The copies of the server go on from there.")
+		}
+	} else if ended {
 		if err := r.relaunch(); err != nil {
 			fmt.Fprintln(out, "raisinserve:", err)
 			r.die(err)

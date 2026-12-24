@@ -4911,16 +4911,32 @@ given `--copies`, and a program is the same for both.
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- Not covered yet: `--rollback` and `.snapshot`. All the copies do all the
-  work: they don't share it.
+- `raisinserve --journal=FILE --rollback` ("Rolling back"), run beside any of
+  the copies, rolls them all back, at the same event, while they run: the one
+  that leads works it out, sends the result to the others, and they switch
+  once most of them have it. One that is away then follows when it is back.
+  Requests wait meanwhile, for longer than with one server, as the journal
+  is copied too. Files that the rollback changes are written on each machine,
+  at the same paths. A new version of the program is a release that begins at
+  each copy when that copy was restarted; what the leader's began with counts.
+  `--rollback=check` tells of the copy it is run beside.
+- `--shards` works as with one server.
+- `.snapshot` ("Snapshots") is a command on the standard input of
+  host/run.mjs: raisinserve gives none, with one copy or several. So the
+  journal is kept whole, and a copy that starts replays it.
+- When restarting one copy after another, wait until the last one's health is
+  `SERVING` again: with one still starting and another stopped, only one is
+  left, and nothing is taken.
+- All the copies do all the work: they don't share it.
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.
 - Code: host/serve/copies.go (the agreed journal, with
   [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
-  (the journal sent whole, and a copy replaced), host/serve/copynet.go
+  (the journal sent whole, and a copy replaced), host/serve/copyback.go
+  (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
   serve/serve.ray (`follow`, `lead`). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
-  kills, stops and holds copies while clients place orders, and has one lose
-  its files.
+  kills, stops and holds copies while clients place orders, has one lose its
+  files, and rolls the program back.

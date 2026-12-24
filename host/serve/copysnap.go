@@ -39,11 +39,14 @@ type snapNote struct {
 // sentHeader is the first line of what another copy is sent; then come the
 // files, one after another.
 type sentHeader struct {
-	Lines  int64      `json:"lines"`
-	At     int64      `json:"at"` // copyState's
-	Base   string     `json:"base"`
-	Secret string     `json:"secret,omitempty"`
-	Files  []sentFile `json:"files"`
+	Lines int64  `json:"lines"`
+	At    int64  `json:"at"` // copyState's
+	Base  string `json:"base"`
+	// copyState's
+	Before  int64      `json:"before,omitempty"`
+	Through uint64     `json:"through,omitempty"`
+	Secret  string     `json:"secret,omitempty"`
+	Files   []sentFile `json:"files"`
 }
 
 type sentFile struct {
@@ -56,6 +59,7 @@ type snapStore struct {
 	c   *copies
 	dir string
 	mu  sync.Mutex // the notes
+	fmu sync.Mutex // held while the journal's files are replaced, or opened
 	// how much of the journal its first n log lines are (offsetOf)
 	omu    sync.Mutex
 	n, off int64
@@ -173,58 +177,31 @@ func (f files) Close() error {
 // (Not under the program's lock: an update may wait for the one that asks.)
 func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	c := s.c
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
 	c.smu.Lock()
 	st := *c.state
 	c.smu.Unlock()
-	end, err := s.offsetOf(lines, st.At)
+	end, err := s.offsetOf(lines, &st)
 	if err != nil {
 		return nil, 0, err
 	}
-	head := sentHeader{Lines: lines, At: st.At, Base: st.Base, Secret: c.secret()}
-	var out files
-	var parts []io.Reader
 	exts, err := baseFiles(c.journal)
 	if err != nil {
 		return nil, 0, err
 	}
-	for _, ext := range append(exts, "") {
-		f, err := os.Open(c.journal + ext)
-		if err != nil {
-			out.Close()
-			return nil, 0, err
-		}
-		out.open = append(out.open, f)
-		size := end
-		if ext != "" {
-			st, err := f.Stat()
-			if err != nil {
-				out.Close()
-				return nil, 0, err
-			}
-			size = st.Size()
-		}
-		head.Files = append(head.Files, sentFile{ext, size})
-		parts = append(parts, io.NewSectionReader(f, 0, size))
+	more, err := releaseFiles(c.journal, false)
+	if err != nil {
+		return nil, 0, err
 	}
 	// (the calls as they are by now: the lines after these say again what
 	// became of them)
-	if calls, err := os.ReadFile(c.journal + ".calls"); err == nil {
+	calls, err := os.ReadFile(c.journal + ".calls")
+	if err == nil {
 		calls = calls[:bytes.LastIndexByte(calls, '\n')+1]
-		head.Files = append(head.Files, sentFile{".calls", int64(len(calls))})
-		parts = append(parts, bytes.NewReader(calls))
 	}
-	first, err := json.Marshal(head)
-	if err != nil {
-		out.Close()
-		return nil, 0, err
-	}
-	first = append(first, '\n')
-	size := int64(len(first))
-	for _, f := range head.Files {
-		size += f.Size
-	}
-	out.Reader = io.MultiReader(append([]io.Reader{bytes.NewReader(first)}, parts...)...)
-	return out, size, nil
+	return pack(c.journal, append(exts, more...), end, calls,
+		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
 }
 
 // baseFiles is what the journal goes on from, by what comes after its name: a
@@ -245,10 +222,14 @@ func baseFiles(journal string) ([]string, error) {
 	return out, nil
 }
 
-// offsetOf is the size of the journal up to the log's first n lines, which
-// come after its first at bytes. They are on disk when it returns; the last
-// may be about to be written.
-func (s *snapStore) offsetOf(n, at int64) (int64, error) {
+// offsetOf is the size of the journal up to the log's first n lines (st: this
+// copy's state). They are on disk when it returns; the last may be about to
+// be written. Under fmu.
+func (s *snapStore) offsetOf(n int64, st *copyState) (int64, error) {
+	if st.Adopting != nil || n < st.Before {
+		return 0, errors.New("those lines are from before a rollback")
+	}
+	n, at := n-st.Before, st.At
 	s.omu.Lock()
 	defer s.omu.Unlock()
 	if n < s.n || s.off < at {
@@ -377,10 +358,12 @@ type linesOf struct {
 
 func (l linesOf) Persist(sink raft.SnapshotSink) error {
 	k := sink.(*snapSink)
+	l.c.snaps.fmu.Lock()
+	defer l.c.snaps.fmu.Unlock()
 	l.c.smu.Lock()
-	at := l.c.state.At
+	st := *l.c.state
 	l.c.smu.Unlock()
-	if _, err := l.c.snaps.offsetOf(l.n, at); err != nil {
+	if _, err := l.c.snaps.offsetOf(l.n, &st); err != nil {
 		k.Cancel()
 		return err
 	}
@@ -393,8 +376,27 @@ func (linesOf) Release() {}
 // install puts what another copy sent (note n) in place of this one's
 // journal, whose program isn't running. Cut short, it is done again (open).
 func (s *snapStore) install(n *snapNote) error {
+	body := filepath.Join(s.dir, n.ID+".body")
+	if err := s.put(body, func(h *sentHeader) *copyState {
+		return &copyState{At: h.At, Base: h.Base, Begun: true, Before: h.Before, Through: h.Through}
+	}); err != nil {
+		return err
+	}
+	n.Body = false
+	if err := s.keep(n); err != nil {
+		return err
+	}
+	return os.Remove(body)
+}
+
+// put puts the files in body (contents, or pack) in place of the journal and
+// what is beside it, and then saves the state that they are of. Each step
+// can be done again.
+func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	c := s.c
-	f, err := os.Open(filepath.Join(s.dir, n.ID+".body"))
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
+	f, err := os.Open(body)
 	if err != nil {
 		return err
 	}
@@ -403,11 +405,17 @@ func (s *snapStore) install(n *snapNote) error {
 	if err != nil {
 		return err
 	}
+	theirs := map[string]bool{}
 	for _, one := range head.Files {
-		if one.Ext != "" && one.Ext != ".snapshot" && one.Ext != ".calls" {
-			if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil {
-				return fmt.Errorf("another copy sent a file %q", one.Ext)
-			}
+		rel, release := strings.CutPrefix(one.Ext, ".releases/")
+		if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil &&
+			!slices.Contains([]string{"", ".snapshot", ".calls"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
+			return fmt.Errorf("another copy sent a file %q", one.Ext)
+		}
+		theirs[one.Ext] = true
+		to := c.journal + one.Ext
+		if err := os.MkdirAll(filepath.Dir(to), 0o755); err != nil {
+			return err
 		}
 		tmp, err := os.OpenFile(filepath.Join(c.dir, "incoming"), os.O_CREATE|os.O_TRUNC|os.O_WRONLY, 0o600)
 		if err != nil {
@@ -417,8 +425,27 @@ func (s *snapStore) install(n *snapNote) error {
 		if err := errors.Join(err, tmp.Sync(), tmp.Close()); err != nil {
 			return err
 		}
-		if err := os.Rename(tmp.Name(), c.journal+one.Ext); err != nil {
+		if err := os.Rename(tmp.Name(), to); err != nil {
 			return err
+		}
+		if release {
+			syncDir(to)
+		}
+	}
+	// (what was here and isn't there)
+	mine, err := baseFiles(c.journal)
+	if err != nil {
+		return err
+	}
+	more, err := releaseFiles(c.journal, false)
+	if err != nil {
+		return err
+	}
+	for _, ext := range slices.Concat(mine, more, []string{".state"}) {
+		if !theirs[ext] {
+			if err := os.Remove(c.journal + ext); err != nil && !os.IsNotExist(err) {
+				return err
+			}
 		}
 	}
 	syncDir(c.journal)
@@ -427,17 +454,13 @@ func (s *snapStore) install(n *snapNote) error {
 			return err
 		}
 	}
-	if err := c.save(&copyState{At: head.At, Base: head.Base, Begun: true}); err != nil {
+	if err := c.save(state(head)); err != nil {
 		return err
 	}
 	s.omu.Lock()
 	s.n, s.off = 0, 0
 	s.omu.Unlock()
-	n.Body = false
-	if err := s.keep(n); err != nil {
-		return err
-	}
-	return os.Remove(filepath.Join(s.dir, n.ID+".body"))
+	return nil
 }
 
 // ---- a copy in place of one that lost its files

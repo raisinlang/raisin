@@ -211,7 +211,15 @@ func main() {
 				os.Exit(status)
 			}
 		}
-		cmd := exec.Command("node", runMjs, "--journal="+journal, rollback)
+		argv := []string{runMjs, "--journal=" + journal, rollback}
+		if _, err := os.Stat(journal + ".copies"); err == nil {
+			if rollback != "--rollback=check" {
+				fmt.Fprintf(os.Stderr, "raisinserve: %s is one copy of several, which are rolled back together, while they run: start them first\n", journal)
+				os.Exit(1)
+			}
+			argv = append(argv, "--copy")
+		}
+		cmd := exec.Command("node", argv...)
 		cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 		if err := cmd.Run(); err != nil {
 			if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
@@ -378,6 +386,11 @@ func main() {
 			g.tellHealth()
 			if several == nil {
 				g.after() // (calls startup makes)
+			} else if several.leading.Load() { // (after a rollback)
+				if _, _, err := sv.call("lead"); err != nil {
+					return err
+				}
+				g.after()
 			} else if err := g.follow(); err != nil {
 				return err
 			}
@@ -388,17 +401,26 @@ func main() {
 		die(err)
 	}
 	if several != nil {
-		several.reload = func(change func() error) error {
+		several.reload = func(rollback bool, change func() error) error {
 			prog.stop()
 			if err := change(); err != nil {
 				return err
 			}
-			if g != nil {
+			if g != nil && !rollback {
 				if g.calls, err = readCalls(journal); err != nil {
 					return err
 				}
 			}
-			return launch(false)
+			if rollback || rolledBack(journal) {
+				if err := prepare(rollback); err != nil {
+					return err
+				}
+			}
+			if err := launch(false); err != nil {
+				return err
+			}
+			several.programIs(journal, config["feed"], run)
+			return nil
 		}
 	}
 
@@ -421,6 +443,9 @@ func main() {
 			die(err)
 		}
 	}
+	if several != nil {
+		several.net.back = back.answer
+	}
 	mu.Lock()
 	err = launch(true)
 	mu.Unlock()
@@ -435,9 +460,10 @@ func main() {
 		if err := several.start(); err != nil {
 			die(err)
 		}
-	} else if recording {
+	}
+	if recording {
 		// a rollback may be asked for while the program is served
-		back.mu, back.stop, back.die = &mu, prog.stop, die
+		back.mu, back.stop, back.die, back.copies = &mu, prog.stop, die, several
 		back.relaunch = func() error {
 			if err := prepare(true); err != nil {
 				return err
@@ -577,13 +603,16 @@ func main() {
 		gs = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
 		healthpb.RegisterHealthServer(gs, healthServer{g.health, g.closing})
 	}
+	var inner *grpc.Server
+	var innerWeb *http.Server
 	if several != nil {
 		// what the other copies pass on
 		if grpcListener != nil {
-			inner := grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
+			inner = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
 			go inner.Serve(several.net.listener(forGRPC))
 		}
-		go http.Serve(several.net.listener(forWeb), several.webHandler(true, answer))
+		innerWeb = &http.Server{Handler: several.webHandler(true, answer)}
+		go innerWeb.Serve(several.net.listener(forWeb))
 	}
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(handler),
@@ -619,6 +648,9 @@ func main() {
 				srv.Shutdown(ctx)
 				if g != nil {
 					g.idle(limit) // (calls that the last requests made)
+				}
+				if several != nil {
+					several.farewell(inner, innerWeb)
 				}
 				close(drained)
 			}()
@@ -688,6 +720,9 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		argv := []string{runMjs, "--which"}
 		if recorded {
 			argv = append(argv, "--journal="+journal, "--releases", "--resume")
+			if slices.Contains(run, any("--copy")) {
+				argv = append(argv, "--copy")
+			}
 		} else {
 			config["program"], config["templates"] = program, templates
 			res, _, err := sv.call("release_args", config)

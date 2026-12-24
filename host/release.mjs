@@ -282,8 +282,9 @@ export const contentOf = (rel, key) => readFileSync(join(rel.dir, "files", key))
 // in it is put aside, and the files it is to have written are written.
 // Each step can be done again, so a crash between them does no harm: the
 // next start (or rollback) does them. Returns why files couldn't be
-// written, or null.
-export function finishRollback(path, rel) {
+// written, or null. write: false leaves the files, and so all this, to the
+// next start.
+export function finishRollback(path, rel, write = true) {
   const n = rel.through;
   const old = `${path}.${n}`;
   const kept = join(rootOf(path), `events-${rel.rolledBack.number}-${rel.date.replace(/[^0-9T]/g, "")}`);
@@ -300,6 +301,7 @@ export function finishRollback(path, rel) {
   for (const k of segments(path)) if (k <= n) renameSync(`${path}.${k}`, join(kept, String(k)));
   syncDir(join(kept, "x"));
   syncDir(path);
+  if (!write) return null;
   let why = null;
   const files = JSON.parse(readFileSync(join(rel.dir, "writes"), "utf8"));
   if (files.length > 0) {

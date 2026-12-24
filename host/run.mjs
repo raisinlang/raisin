@@ -75,6 +75,9 @@
 //                   (bin/raisinserve) pauses and stops it when asked to, by
 //                   a line on file descriptor 3 (`pause`, `stop`), and says
 //                   when that is done by a line on standard input
+//   --into=FILE     with --live, for one of several copies: FILE, which `stop`
+//                   makes a copy of the journal, is rolled back instead, and
+//                   the program isn't stopped (host/serve/copyback.go)
 //   --release       after a rollback, run the program given, though it is the
 //                   release that was rolled back ("Releases" below)
 //   --resume        with --journal --releases and no program: run the current
@@ -738,6 +741,7 @@ function main() {
   let site = null;
   let back = null;
   let live = false;
+  let into = null;
   let anew = false;
   let resuming = false;
   let which = false;
@@ -762,6 +766,7 @@ function main() {
     else if (a === "--rollback") back = "";
     else if (/^--rollback=(check|accept:[0-9a-f]+)$/.test(a)) back = a.slice("--rollback=".length);
     else if (a === "--live") live = true;
+    else if (a.startsWith("--into=")) into = a.slice("--into=".length);
     else if (a === "--release") anew = true;
     else if (a === "--resume") resuming = true;
     else if (a === "--which") which = true;
@@ -782,7 +787,7 @@ function main() {
       return 2;
     }
     try {
-      return rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null);
+      return rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null, into);
     } catch (e) {
       writeSync(2, `run.mjs: can't roll back ${journal}: ${e.message}\n`);
       return 1;

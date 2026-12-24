@@ -1,6 +1,6 @@
 // Test of several copies of a server (EXTENSIONS.md, "Several copies"):
 //
-//   node tests/copies.mjs
+//   node tests/copies.mjs [ledger|caller|rollback|shards]
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
 // from clients (host/serve/copiesclient) while one after another is killed,
@@ -10,7 +10,9 @@
 // changed get the others' journal.
 // Then three copies of tests/grpc/caller.ray, whose leader is killed while a
 // call to another server waits: the next one is told that it failed. The
-// copies talk over TLS, with certificates made here (openssl).
+// copies talk over TLS, with certificates made here (openssl). Last, a
+// program that is rolled back while clients place orders, as one and with
+// --shards.
 import { execFileSync, spawn } from "node:child_process";
 import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -106,6 +108,11 @@ class Copies {
     [0, 1, 2].forEach((i) => console.log(this.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
     process.exit(1);
   }
+  // waits until each copy that was started takes part
+  async up() {
+    for (const i of [0, 1, 2]) await until(() => this.log(i).slice(this.procs[i].from).includes("http://"), `${this.name}: the start of ${i}`);
+    return this.leader();
+  }
   // waits until each copy's journal is the same as the others'
   async settled() {
     let texts;
@@ -135,11 +142,11 @@ const client = (copies, prefix, workers, seconds, to = [0, 1, 2]) => new Promise
 const numbers = (answers) => answers.map((l) => Number(l.slice(l.lastIndexOf(" ") + 1)));
 
 const until = async (what, name) => {
-  for (let k = 0; k < 200; k++) {
+  for (let k = 0; k < 400; k++) {
     if (what()) return;
     await sleep(100);
   }
-  bad(`${name}: it didn't happen in 20 s`);
+  bad(`${name}: it didn't happen in 40 s`);
 };
 const lines = (c, i) => readFileSync(c.journal(i), "utf8").split("\n").length - 1;
 // how many of the lines are in what copy i's log begins after
@@ -216,7 +223,7 @@ async function ledger() {
   // all stop at once, and start again; an order sent again gets its answer
   same("the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
   [0, 1, 2].forEach((i) => c.start(i));
-  await c.leader();
+  await c.up();
   const again = await client(c, "a", 1, 0.05);
   for (const l of again.answers) if (!answers.includes(l)) bad(`an order sent again: ${l}`);
   const more = numbers((await client(c, "b", 1, 0.05)).answers);
@@ -254,7 +261,7 @@ async function ledger() {
 
   // one that was away while the others dropped what it missed from their logs
   const start = Date.now();
-  had = had.concat((await client(c, "e", 4, 3)).answers);
+  for (let k = 0; k < 20 && lines(c, x) < lines(c, at) + 450; k++) had = had.concat((await client(c, `e${k}`, 4, 1)).answers);
   const behind = () => [x, y].some((i) => snapshot(c, i) < lines(c, at) + 210);
   for (let k = 0; k < 200 && behind(); k++) await sleep(100);
   if (behind()) bad(`the logs weren't shortened in ${Date.now() - start} ms`);
@@ -335,6 +342,101 @@ async function caller() {
   server.kill();
 }
 
-const [said] = await Promise.all([ledger(), caller()]);
-if (!failed) console.log(`copies: ok (${said})`);
+// The program is rolled back (EXTENSIONS.md, "Rolling back") while clients
+// place orders: every copy goes back to the old release at the same event.
+async function rollback(name, at, ...args) {
+  const src = `${dir}/${name}`;
+  mkdirSync(src);
+  const program = `an order:
+    id Place_request_id: Place_request.id
+    customer: Place_request.customer
+
+a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is 1" % Place_request.customer
+    total_qty: 1
+    skus: []
+`;
+  const page = (version) => writeFileSync(`${src}/index.html`, `<h1>${version}</h1><p $for="order">$order.customer</p>`);
+  writeFileSync(`${src}/p.ray`, program);
+  page("old");
+  const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...args, `${src}/p.ray`]);
+  const back = (i, option) => new Promise((done) => {
+    const p = spawn("bin/raisinserve", [`--journal=${c.journal(i)}`, option], { stdio: ["ignore", "pipe", "pipe"] });
+    let text = "";
+    p.stdout.on("data", (d) => (text += d));
+    p.stderr.on("data", (d) => (text += d));
+    p.on("exit", (status) => done({ status, text }));
+  });
+  const pages = async (what, version, answers) => {
+    // (each is asked while it leads, as the others pass it on)
+    const { status, text } = await c.page(await c.leader());
+    if (status !== 200 || !text.includes(`<h1>${version}</h1>`)) bad(`${name}: ${what}: ${status} ${text.slice(0, 200)}`);
+    const there = new Set([...text.matchAll(/<p>([^<]*)/g)].map((m) => m[1]));
+    for (const l of answers) if (!there.has(l.split(":")[0])) return bad(`${name}: ${what}: an order that was answered is gone: ${l}`);
+  };
+  [0, 1, 2].forEach((i) => c.start(i));
+  await c.up();
+  if (args.length && c.log(0).includes("run as one")) bad(`${name}: the program isn't partitioned`);
+  let answers = (await client(c, "a", 2, 0.5)).answers;
+  // a new version, one copy after another
+  writeFileSync(`${src}/p.ray`, program.replace("Place_request.customer\n", "Place_request.customer\n    version: 2\n"));
+  page("new");
+  for (const i of [0, 1, 2]) {
+    await c.stop(i, "SIGTERM");
+    c.start(i);
+    await c.up();
+  }
+  await pages("the new release", "new", answers);
+  answers = answers.concat((await client(c, "b", 2, 0.5)).answers);
+  await sleep(300);
+  // asked of one that doesn't lead, while another is away
+  const lead = await c.leader();
+  const [asked, away] = [0, 1, 2].filter((i) => i !== lead);
+  const check = await back(asked, "--rollback=check");
+  if (check.status !== 0) bad(`${name}: the check: ${check.text}`);
+  await c.stop(away);
+  const load = client(c, "c", 3, 6, [asked, lead]);
+  await sleep(1000);
+  const done = await back(asked, "--rollback");
+  if (done.status !== 0 || !done.text.includes("The copies of the server go on from there")) bad(`${name}: the rollback: ${done.status} ${done.text}`);
+  c.start(away); // (it gets what the others went back to)
+  const during = await load;
+  answers = answers.concat(during.answers);
+  if (!during.said.includes(" 0 sent again")) bad(`${name}: clients during the rollback: ${during.said}`);
+  await pages("after the rollback", "old", answers);
+  await c.settled();
+  const again = await back(asked, "--rollback=accept:0");
+  if (again.status !== 1 || !again.text.includes("no problem to accept")) bad(`${name}: what isn't needed: ${again.status} ${again.text}`);
+  // the others lead, with the same state
+  await c.stop(lead);
+  await c.leader(lead);
+  await pages("another that leads", "old", answers);
+  answers = answers.concat((await client(c, "d", 2, 1, [asked, away])).answers);
+  // ... and one that lost its files has the release too
+  rmSync(`${c.journal(lead)}.copies`, { recursive: true });
+  rmSync(c.journal(lead));
+  c.start(lead);
+  await until(() => [asked, away].some((i) => c.log(i).includes(`localhost:${c.peers[lead]} joins`)), `${name}: joining`);
+  await c.settled();
+  const other = await c.leader();
+  await c.stop(other);
+  await c.leader(other);
+  await pages("after another change", "old", answers);
+  c.start(other);
+  await c.settled();
+  // all start again
+  await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM")));
+  const offline = await back(0, "--rollback");
+  if (offline.status !== 1 || !offline.text.includes("start them first")) bad(`${name}: a rollback of one that doesn't run: ${offline.text}`);
+  [0, 1, 2].forEach((i) => c.start(i));
+  await c.up();
+  await pages("after a restart", "old", answers);
+  same(`${name}: the exit statuses`, await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+}
+
+const only = process.argv[2]; // (a part's name)
+const parts = { ledger, caller, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+const [said] = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
+if (!failed) console.log(`copies: ok${said ? ` (${said})` : ""}`);
 process.exit(failed ? 1 : 0);
