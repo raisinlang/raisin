@@ -87,6 +87,11 @@
 //                   3`; first, every variable's value: changes() below);
 //                   the program's own lines that start with "%" get
 //                   another "%" in front, so a reader can tell them apart
+//   --changes=live  the same, but nothing of the journal's replay: every
+//                   variable's value after it, then each update's changes
+//                   (not with --shards, where it is --changes)
+//   --changes_of=a,b   ... of those variables only (*_error: every relation
+//                   of errors)
 //   --shards=N      (for .ray files) run the program partitioned by key, in
 //                   N + 1 copies at once, if it has relations that can run
 //                   apart (partition/partition.ray; host/shards.mjs); else
@@ -509,6 +514,10 @@ function journaled(path, readLine, snap) {
     if (recording) replacing.before(paths);
   };
   reader.replaying = () => replay.length > 0;
+  reader.toReplay = () => { // (as replaying, before the first line too)
+    if (fd < 0) open();
+    return replay.length > 0;
+  };
   return reader;
 }
 
@@ -676,16 +685,24 @@ function takeSnapshot(module, path, progArgs, n, releases, inputs) {
 // writeSync would lose the rest of the line, so wait and go on.
 function writeAll(fd, data) {
   const buf = typeof data === "string" ? Buffer.from(data) : data;
-  const pause = new Int32Array(new SharedArrayBuffer(4));
+  let pause = null;
+  let ms = 0.05; // (short at first: a reader that is there takes it at once)
   for (let off = 0; off < buf.length; ) {
     try {
       off += writeSync(fd, buf, off, buf.length - off);
+      ms = 0.05;
     } catch (e) {
       if (e.code !== "EAGAIN") throw e;
-      Atomics.wait(pause, 0, 0, 10);
+      pause ??= new Int32Array(new SharedArrayBuffer(4));
+      Atomics.wait(pause, 0, 0, ms);
+      ms = Math.min(2 * ms, 10);
     }
   }
 }
+
+// The command that asks a program for its change feed (of the variables
+// named in of, "a,b", or all).
+const changesCommand = (of) => (of ? `\0changes ${of}` : "\0changes");
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
@@ -704,7 +721,8 @@ function main() {
   let forms = null;
   let journal = null;
   let shards = 0;
-  let feed = false;
+  let feed = null; // changes, changes=live
+  let feedOf = null; // the variables that it is of, if not all
   let save = 0;
   let releases = false;
   const releaseWith = [];
@@ -726,7 +744,8 @@ function main() {
     else if (a.startsWith("--forms=") && a.length > "--forms=".length) forms = a.slice("--forms=".length);
     else if (a.startsWith("--journal=") && a.length > "--journal=".length) journal = a.slice("--journal=".length);
     else if (/^--shards=[1-9][0-9]*$/.test(a)) shards = Number(a.slice("--shards=".length));
-    else if (a === "--changes") feed = true;
+    else if (a === "--changes" || a === "--changes=live") feed = a.slice("--".length);
+    else if (/^--changes_of=[A-Za-z0-9_,*]+$/.test(a)) feedOf = a.slice("--changes_of=".length);
     else if (a === "--releases") releases = true;
     else if (a.startsWith("--release_with=")) releaseWith.push(a.slice("--release_with=".length));
     else if (a.startsWith("--publishes=")) publishes.push(a.slice("--publishes=".length));
@@ -817,7 +836,7 @@ function main() {
   }
   const recorded = recording ? { files: releaseWith, publishes, site } : null;
   if (sharded) {
-    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed, write: writeAll, releases: recorded, resume,
+    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write: writeAll, releases: recorded, resume,
       endState: (rel, segment, size) => endState(journal, rel, segment, size) });
   }
   // Files of an update that couldn't be written: a program that wants to
@@ -834,9 +853,9 @@ function main() {
   const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
   let asked = !feed;
   const readLine = (before) => {
-    if (!asked && before === 0) {
+    if (!asked && before === 0 && !(feed === "changes=live" && reader.toReplay?.())) {
       asked = true;
-      return Buffer.from("\0changes");
+      return Buffer.from(changesCommand(feedOf));
     }
     return reader(before);
   };

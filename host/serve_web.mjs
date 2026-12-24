@@ -381,12 +381,14 @@ export class WebServer {
       case "spawn":
         this.spawn(arg.split("\n"));
         return "";
-      case "send":
-        if (!this.program) throw new Error("send: no program is running");
-        this.program.pending.push(arg);
-        return "";
-      case "recv":
-        return this.recv();
+      case "converse": {
+        if (!this.program) throw new Error("converse: no program is running");
+        const [until, ...lines] = arg.split("\n");
+        this.program.pending.push(...lines);
+        const out = [];
+        for (let line; out.at(-1) !== until && (line = this.recv()) !== null; ) out.push(line);
+        return out.length ? out.join("\n") : null;
+      }
       default:
         throw new Error(`host.ray asked ${q}, which this host doesn't answer`);
     }

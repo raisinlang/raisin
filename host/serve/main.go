@@ -253,6 +253,9 @@ func main() {
 	prepare := func(recorded bool) error {
 		var err error
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release, recorded)
+		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
+			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
+		}
 		if err == nil && grpcAddr != "" && len(g.served) == 0 && !recorded {
 			err = fmt.Errorf("--grpc: the program serves no method of the descriptor set's services (it would define <Method>_response)")
 		}
@@ -408,10 +411,11 @@ func main() {
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
 			mu.Lock()
-			if _, _, err := sv.call("tick"); err != nil {
+			due, _, err := sv.call("tick")
+			if err != nil {
 				fmt.Fprintln(os.Stderr, err)
 			}
-			if g != nil {
+			if g != nil && due == true {
 				g.after() // (an alarm's update may make calls, and answer requests)
 			}
 			mu.Unlock()

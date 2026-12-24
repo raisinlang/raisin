@@ -12,11 +12,13 @@
 #   read_file(path), write_file(path, data), is_file(path), list_dir(path)
 #   append_file(path, data)   data at the end of the file (the admin's history)
 #   spawn(argv)     start the program (once); its standard output and
-#                   standard error come back, in order, through recv()
-#   send(line)      write a line to the program's standard input
-#   recv()          the program's next line of output, or None at its end
+#                   standard error come back, in order, through converse()
+#   converse(until, lines)   write lines to the program's standard input,
+#                   and give what it prints, up to the line that is until
+#                   (one question for it all: each costs the time of two
+#                   switches between processes)
 #
-# The program is run by node host/run.mjs --changes (on a copy,
+# The program is run by node host/run.mjs --changes=live (on a copy,
 # <name>.serve.ray next to it, with what _list_template_fields lists), which
 # prints the change feed (EXTENSIONS.md, "The change feed") among the
 # program's own lines: what each update changes, a line each,
@@ -34,7 +36,7 @@
 # prints up to `%serve sync <n>` is that update's output. (<n> names this
 # run of the server too: a journal replays the lines of earlier runs.)
 
-load("host.ray", "append_file", "check_password", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "now", "recv", "same", "send", "sign", "spawn", "unsign")
+load("host.ray", "append_file", "check_password", "converse", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "now", "same", "sign", "spawn", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
@@ -252,7 +254,16 @@ def _written(config, src):
     recording = []
     if releases is not None:
         recording = ["--releases"] + ["--release_with=" + f for f in list(releases) + _release_files(path, config["templates"])]
-    return recording + ["--changes", copy]
+    return recording + _feed_args(config) + [copy]
+
+def _feed_args(config):
+    """The arguments of host/run.mjs for the change feed: once the journal
+    is replayed (each value is given then); and, if only grpc.ray reads it
+    (config["feed"]: what it reads), of those variables, and of what makes
+    an update fail."""
+    if not config.get("feed", []):
+        return ["--changes=live"]
+    return ["--changes=live", "--changes_of=" + ",".join(config["feed"])]
 
 def release_args(config):
     """The arguments of host/run.mjs that run the program as start() would:
@@ -272,7 +283,9 @@ def start(config):
     (--resume); config["data"] is the directory of the program's own
     templates, where the files that aren't part of a release are.
     config["extra"] (optional): implicit relations of the program to
-    observe as well (serve/grpc.ray's), each with its relation of errors."""
+    observe as well (serve/grpc.ray's), each with its relation of errors.
+    config["feed"] (optional): the variables to observe, if not all (there
+    are no pages, and grpc.ray's plan says what it needs)."""
     path = config["program"]
     src, reactives, forms = _analyzed(config)
     users = USERS in forms
@@ -282,11 +295,15 @@ def start(config):
             print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
     releases = config.get("releases")
-    spawn(config["run"] + (["--releases", "--resume", "--changes"] if config.get("resume", False) else _written(config, src)))
+    spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
-        "keys": {},  # relation -> the keys (_key) of its members in "values"
+        # (read them with _value: these may not be up to date)
+        "unread": {},  # name -> the text of its value, not read yet
+        "members": {},  # relation -> its members by key (_held)
+        "stale": {},  # relation -> True: "values" hasn't what "members" has
+        "by": {},  # relation -> {field, keys, top}: its members by a field (watch)
         "templates": config["templates"],
         "data": config.get("data", "") or config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
@@ -303,7 +320,7 @@ def start(config):
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
         "seq": 0,
-        "changed": {},  # the variables changed since grpc.ray last looked
+        "changed": {},  # what changed since grpc.ray last looked (_exchange)
         # what grpc.ray sends is recorded (sending()): the values as the
         # program wrote them, of the variables it may send, since it last
         # looked: name -> {key (_key): text}
@@ -369,88 +386,204 @@ def _read_history(path):
 
 def _exchange(server, lines):
     """Sends lines to the program, and reads what it prints for them: the
-    reactive variables that changed (their new values go in server["values"]), and
-    the other lines, which are also printed here."""
+    reactive variables that changed (their new values: _value), each with
+    which of a relation's members did, {whole: all of them; keys: {_key:
+    True}, in order} (_touched); and the other lines, which are also printed
+    here."""
     server["seq"] += 1
-    seq = "%s.%d" % (server["run"], server["seq"])  # unlike any in a journal
+    sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
+    to_send = []
     for line in lines:
+        if "\n" in line:
+            fail("a line for the program holds a newline: %r" % line)
         # (not if the line gives time itself: a line gives a variable one value)
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
-        send(("time : %r; " % now() + line) if server["timed"] and not gives_time else line)
-    send(".echo %ssync %s" % (MARK, seq))
+        to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time else line)
+    to_send.append(".echo " + sync)
     changed = {}
     server["repeated"] = {}
     server["refused"] = []
     log = []
     # what the errors printed since the last change said: those of an update
     # that fails come just before its members of the relations of errors
-    why = {"said": [], "other": False}
-    told = False  # (has such a member come since?)
+    heard = {"why": {"said": [], "other": False}, "told": False}  # (told: has such a member come since?)
     for _ in range(1 << 30):
-        got = recv()
+        got = converse(sync, to_send)
+        to_send = []
         if got is None:
             fail("the program has stopped")
             break
-        if got.startswith(MARK + "sync "):
-            if got[len(MARK + "sync "):] == seq:
-                break
-            continue
-        if not got.startswith("%") or got.startswith("%%"):
-            got = got[1:] if got.startswith("%") else got
-            log.append(got)
-            print(got)
-            if got.startswith("Error"):
-                if told:
-                    why = {"said": [], "other": False}
-                    told = False
-                if not got.startswith(FAILED):
-                    why["other"] = why["other"] or got.startswith("Error: ") or got.startswith("Error in ")
-                elif got[len(FAILED):] not in why["said"]:
-                    why["said"].append(got[len(FAILED):])
-            continue
-        name, sep, text = got[1:].partition(" ")
-        of = name[:-len("_error")] if name.endswith("_error") else ""
-        if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
-            x = parse_value(text[len("+ "):])
-            server["refused"].append(_refusal(of, x[0] if x else None, why))
-            told = True
-            if name in server["why"] and x:
-                server["why"][name][repr(_id(x[0]))] = why["said"]
-        else:
-            why = {"said": [], "other": False}
-            told = False
-        if name not in server["reactives"]:
-            continue  # (the copy's own: _serve_transaction, _serve_sync)
-        op, sep, text = text.partition(" ")
-        if name in server["texts"] and op in ("=", "+"):
-            server["texts"][name].append(text)
-        x = parse_value(text)
-        v = x[0] if x else text  # (not data: its repr)
-        if op == "~":  # (an event that has come before: nothing changed)
-            server["repeated"][name] = v
-            continue
-        if op == "=":
-            server["values"][name] = v
-            server["keys"][name] = {_key(_id(m)): True for m in v} if type(v) == "list" else {}
-        else:
-            # a member of a relation, by its id: changed (it moves to the
-            # end, as in the program's list) or removed
-            key = _id(v) if op == "+" else v
-            old = server["values"][name] if type(server["values"][name]) == "list" else []
-            keys = server["keys"].setdefault(name, {})
-            if _key(key) in keys:  # (else it is new: no need to look for it)
-                old = [m for m in old if not same(_id(m), key)]
-                keys.pop(_key(key))
-            if op == "+" and name in server["forgotten"]:
-                old = []
-                keys.clear()
-            if op == "+":
-                old = old + [v]
-                keys[_key(key)] = True
-            server["values"][name] = old
-        changed[name] = True
-    server["changed"].update(changed)
+        for line in got:
+            if not line.startswith(MARK + "sync "):
+                _hear(server, line, changed, log, heard)
+        if got[-1] == sync:
+            break
+    for name, c in changed.items():
+        kept = server["changed"].setdefault(name, {"whole": False, "keys": {}})
+        if c["whole"]:
+            kept["whole"] = True
+        for k in c["keys"]:
+            kept["keys"].pop(k, None)  # (in the order they last changed)
+            kept["keys"][k] = True
     return changed, log
+
+def _hear(server, got, changed, log, heard):
+    """Takes in a line that the program printed (_exchange)."""
+    if not got.startswith("%") or got.startswith("%%"):
+        got = got[1:] if got.startswith("%") else got
+        log.append(got)
+        print(got)
+        if got.startswith("Error"):
+            if heard["told"]:
+                heard["why"] = {"said": [], "other": False}
+                heard["told"] = False
+            why = heard["why"]
+            if not got.startswith(FAILED):
+                why["other"] = why["other"] or got.startswith("Error: ") or got.startswith("Error in ")
+            elif got[len(FAILED):] not in why["said"]:
+                why["said"].append(got[len(FAILED):])
+        return
+    name, sep, text = got[1:].partition(" ")
+    of = name[:-len("_error")] if name.endswith("_error") else ""
+    if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
+        x = parse_value(text[len("+ "):])
+        server["refused"].append(_refusal(of, x[0] if x else None, heard["why"]))
+        heard["told"] = True
+        if name in server["why"] and x:
+            server["why"][name][repr(_id(x[0]))] = heard["why"]["said"]
+    else:
+        heard["why"] = {"said": [], "other": False}
+        heard["told"] = False
+    if name not in server["reactives"]:
+        return  # (the copy's own: _serve_transaction, _serve_sync)
+    op, sep, text = text.partition(" ")
+    if name in server["texts"] and op in ("=", "+"):
+        server["texts"][name].append(text)
+    if op == "=":
+        # (read when it is asked for: a long list may change at each update)
+        server["unread"][name] = text
+        server["members"].pop(name, None)
+        changed[name] = {"whole": True, "keys": {}}
+        if name in server["by"]:
+            _index(server, name)
+        return
+    x = parse_value(text)
+    v = x[0] if x else text  # (not data: its repr)
+    if op == "~":  # (an event that has come before: nothing changed)
+        server["repeated"][name] = v
+        return
+    # a member of a relation, by its id: changed (it moves to the end, as in
+    # the program's list) or removed
+    key = _key(_id(v) if op == "+" else v)
+    members = _held(server, name)
+    if op == "+" and name in server["forgotten"]:
+        for k in list(members):
+            _drop(server, name, k)
+    else:
+        _drop(server, name, key)
+    if op == "+":
+        members[key] = [v]
+        if name in server["by"]:
+            _note(server["by"][name], key, v)
+    server["stale"][name] = True
+    c = changed.setdefault(name, {"whole": False, "keys": {}})
+    c["keys"].pop(key, None)
+    c["keys"][key] = True
+
+# The program's values, as the change feed gives them. A relation's members
+# are kept by key, so that an update costs what it changes, not the length
+# of the relation; its list is made when it is asked for (_value).
+
+def _value(server, name):
+    """The value of a reactive variable (a relation's: the list of its
+    members), or None."""
+    text = server["unread"].pop(name, None)
+    if text is not None:
+        x = parse_value(text)
+        server["values"][name] = x[0] if x else text  # (not data: its repr)
+    if server["stale"].pop(name, False):
+        server["values"][name] = [m for ms in server["members"][name].values() for m in ms]
+    return server["values"].get(name)
+
+def _held(server, name):
+    """Relation name's members: {_key(id): [member]} (several, if they have
+    one key), in order."""
+    if name not in server["members"]:
+        v = _value(server, name)
+        out = {}
+        for m in v if type(v) == "list" else []:
+            out.setdefault(_key(_id(m)), []).append(m)
+        server["members"][name] = out
+    return server["members"][name]
+
+def _drop(server, name, key):
+    """Forgets the members of relation name with that _key, if any."""
+    gone = _held(server, name).pop(key, [])
+    if name in server["by"]:
+        by = server["by"][name]
+        for m in gone:
+            k = _key(m.get(by["field"]) if type(m) == "dict" else None)
+            if k in by["keys"]:
+                by["keys"][k].pop(key, None)
+                if not by["keys"][k]:
+                    by["keys"].pop(k)
+
+def _note(by, key, m):
+    """Adds member m, of that _key, to an index of server["by"]."""
+    v = m.get(by["field"]) if type(m) == "dict" else None
+    by["keys"].setdefault(_key(v), {})[key] = True
+    if type(v) == "int" and v > by["top"]:
+        by["top"] = v
+
+def _index(server, name):
+    by = server["by"][name]
+    by["keys"] = {}
+    for key, ms in _held(server, name).items():
+        for m in ms:
+            _note(by, key, m)
+
+def watch(server, name, field):
+    """From now on, with_field finds the members of relation name by that
+    field, and top_of the largest."""
+    if server["reactives"][name].relation:
+        server["by"][name] = {"field": field, "keys": {}, "top": 0}
+        _index(server, name)
+
+def with_field(server, name, field, v):
+    """The members of name (or the value, of a lone variable) whose field is
+    v. (A relation's: watch it by that field first.)"""
+    if name not in server["by"]:
+        m = _value(server, name)
+        return [m] if type(m) == "dict" and same(m.get(field), v) else []
+    held = _held(server, name)
+    return [m for k in server["by"][name]["keys"].get(_key(v), {}) for m in held[k] if type(m) == "dict" and same(m.get(field), v)]
+
+def top_of(server, name, field):
+    """The largest int that the field has been in the members of name
+    (watched by it), or is in a lone variable's value; or 0."""
+    if name in server["by"]:
+        return server["by"][name]["top"]
+    m = _value(server, name)
+    v = m.get(field) if type(m) == "dict" else None
+    return v if type(v) == "int" and v > 0 else 0
+
+def with_id(server, name, id):
+    """The members of relation name with that id."""
+    return _held(server, name).get(_key(id), [])
+
+def value(server, name):
+    """_value, for serve/grpc.ray."""
+    return _value(server, name)
+
+def touched(server, name, change):
+    """The members of name that an update added or changed, in order
+    (change: what _exchange, or server["changed"], says of it), or a lone
+    variable's value, if it has one."""
+    if change["whole"]:
+        v = _value(server, name)
+        return v if type(v) == "list" else [] if v is None else [v]
+    held = _held(server, name)
+    return [m for k in change["keys"] if k in held for m in held[k]]
 
 def _refusal(of, e, why):
     """A None that made an update fail: e, the new member of the relation of
@@ -488,12 +621,14 @@ def _key(id):
 def tick(server):
     """Called every few milliseconds (by host/serve/main.go): if the
     program's alarm is due, send it the time (the program's runtime then
-    fires each alarm due by then at its exact time)."""
+    fires each alarm due by then at its exact time). Was it?"""
     if not server["timed"]:
-        return
-    a = server["values"].get("alarm")
-    if type(a) in ("int", "float") and a <= now() and a > (server["values"].get("time") ?? 0):
+        return False
+    a = _value(server, "alarm")
+    if type(a) in ("int", "float") and a <= now() and a > (_value(server, "time") ?? 0):
         _exchange(server, ["time : %r" % now()])
+        return True
+    return False
 
 def came_before(server, name, f, v):
     """_came, for serve/grpc.ray."""
@@ -523,8 +658,7 @@ def sending(server, sent):
     for name, v in sent:
         by_name.setdefault(name, []).append(_sent_text(server, name, v))
     repeated = server["repeated"]
-    send(".sent " + json_encode(by_name))
-    _exchange(server, [])
+    _exchange(server, [".sent " + json_encode(by_name)])
     server["repeated"] = repeated
 
 def _sent_text(server, name, v):
@@ -697,7 +831,7 @@ def _vars(server, query, me = None):
     (?order=3) makes it the member with that key (order_id; in a lone
     variable's list, the element with that id). Returns
     (vars, None), or (None, what is missing)."""
-    vars = {k: _mine(server, me, v) for k, v in server["values"].items()}
+    vars = {k: _mine(server, me, _value(server, k)) for k in list(server["values"])}
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server["reactives"][TRANSACTION].transaction:
         vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
@@ -827,8 +961,8 @@ def _next(req, server, name, key = None):
     if type(nxt) != "string" or not nxt.startswith("/") or nxt.startswith("//") or "\\" in nxt:  # (a query's text: always a str)
         return _back(req)
     if "{id}" in nxt:
-        members = server["values"].get(name)
-        id = members[-1].get("id") if type(members) == "list" and members and type(members[-1]) == "dict" else None
+        members = _members(server, name)
+        id = _id(members[-1]) if members else None
         id = key ?? id
         nxt = nxt.replace("{id}", str(id) if id is not None else "")
     return nxt
@@ -873,7 +1007,7 @@ def _post(server, req, name, me = None):
         id = v if not_int is None else id
     member = None
     if id is not None:
-        for m in server["values"][name]:
+        for m in _value(server, name) ?? []:
             if type(m) == "dict" and same(m.get(key), id):
                 member = m
     if member is not None and not _members_seen(server, me, [member]):  # (someone else's: as if there were none)
@@ -893,7 +1027,7 @@ def _post(server, req, name, me = None):
         if r not in server["reactives"] or not server["reactives"][r].relation:
             problems.append("%s is not a relation" % r)
             continue
-        cur = [m for m in server["values"][r] if type(m) == "dict" and same(m.get("id"), id)]
+        cur = [m for m in _value(server, r) ?? [] if type(m) == "dict" and same(m.get("id"), id)]
         if not cur or f not in cur[-1] or str(_shown(cur[-1][f]) if cur[-1][f] is not None else None) != form[k]:
             problems.append("%s %s was changed by someone else: %s is now %s, not %s" % (
                 r, id, f, cur[-1][f] if cur and f in cur[-1] else "gone", form[k]))
@@ -976,7 +1110,7 @@ def _post(server, req, name, me = None):
         if not failed and not [l for l in log if l.startswith("<stdin>:")]:
             admin_said = _log_post(server, req, name, member, doomed, me)
             if req["api"]:
-                v = server["values"][name]
+                v = _value(server, name)
                 if type(v) == "list":  # (the member made or changed: the last)
                     v = v[-1] if v else None
                 answer = {"value": _jsonable(_public(v) if name == USERS else v)}
@@ -1028,7 +1162,8 @@ def _failures(server, changed, me):
     for n in changed:
         of = server["reactives"][n].errors_of
         if of != "" and of not in [v for v, _ in out]:
-            m = server["values"][n][-1] if server["values"][n] else None
+            ms = _members(server, n)
+            m = ms[-1] if ms else None
             out.append((of, (m.get("field") ?? "") if type(m) == "dict" else ""))
     return out
 
@@ -1065,7 +1200,7 @@ def _transaction(server, me):
     None if raisin doesn't give the program one (it defines its own)."""
     if not server["reactives"][TRANSACTION].transaction:
         return None
-    t = server["values"].get(TRANSACTION)
+    t = _value(server, TRANSACTION)
     if type(t) != "dict":
         return None
     if server["users"] and type(t.get("event")) == "dict":
@@ -1094,7 +1229,7 @@ def _said(server, changed):
     r = server["reactives"].get(MESSAGE)
     if r is None or r.relation or MESSAGE not in changed:
         return []
-    v = server["values"].get(MESSAGE)
+    v = _value(server, MESSAGE)
     lines = v if type(v) == "list" else [v]
     return [l for l in lines if type(l) == "string" and l.strip() != ""]
 
@@ -1113,7 +1248,7 @@ def _me(server, req):
     name = unsign(token) if token is not None else None
     if name is None:
         return None
-    found = [m for m in server["values"].get(USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name)]
+    found = [m for m in _value(server, USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name)]
     return found[-1] if found else None
 
 def _users(server, form, member, me, problems, invalid):
@@ -1131,7 +1266,7 @@ def _users(server, form, member, me, problems, invalid):
     if same(name, ""):
         problems.append("name is required")
         invalid.append("name")
-    elif [m for m in server["values"].get(USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name) and not same(m.get("id"), (member ?? {}).get("id"))]:
+    elif [m for m in _value(server, USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name) and not same(m.get("id"), (member ?? {}).get("id"))]:
         problems.append("name %s is taken" % (name,))
         invalid.append("name")
     if "name" in form:
@@ -1146,7 +1281,7 @@ def _login(server, req, me):
     redirects (_next), or renders the page again with `error`."""
     form = req["form"]
     name = form.get("name", "").strip()
-    found = [m for m in server["values"].get(USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name)]
+    found = [m for m in _value(server, USERS) ?? [] if type(m) == "dict" and same(m.get("name"), name)]
     hashed = found[-1].get("password") if found else None
     if type(hashed) != "string" or not check_password(form.get("password", ""), hashed):
         return _failed(server, req, "login", me, ["wrong name or password"], ["name", "password"], 422)
@@ -1170,10 +1305,10 @@ def _may_post(server, me, name):
     there is no user (the first is made so)."""
     if not server["users"] or me is not None:
         return True
-    anyone = server["values"].get("anonymous_posts")
-    if type(anyone) == "list" and name in anyone:
+    anyone = _value(server, "anonymous_posts")
+    if type(anyone) == "list" and [n for n in anyone if same(n, name)]:
         return True
-    return name == USERS and not (server["values"].get(USERS) ?? [])
+    return name == USERS and not (_value(server, USERS) ?? [])
 
 def _same_origin(req):
     """Was req sent by a page of this server, as far as its Origin says (a
@@ -1255,7 +1390,7 @@ def _admin_allowed(server, me):
     of names: `admins : ["alice"]`, or computed from the users)."""
     if not server["users"]:
         return True
-    admins = server["values"].get("admins")
+    admins = _value(server, "admins")
     name = me.get("name") if me is not None else None
     return type(name) == "string" and type(admins) == "list" and len([a for a in admins if same(a, name)]) > 0
 
@@ -1352,7 +1487,7 @@ def _deleter(server, name):
     return r.delete[0]
 
 def _members(server, name):
-    v = server["values"].get(name)
+    v = _value(server, name)
     if type(v) != "list":
         return []
     return [_public(m) for m in v] if name == USERS else v
@@ -1422,7 +1557,7 @@ def _admin_index(server, me, messages):
     data, computed, lone = _names(server)
     rs = server["reactives"]
     def errors(n):
-        errs = server["values"].get(n + "_error") ?? []
+        errs = _value(server, n + "_error") ?? []
         return (' <a class="badge error" href="/admin/%s_error" title="%d errors">%d</a>' % (n, len(errs), len(errs))) if errs else ""
     body = ['  <h1>Site administration</h1>', '  <div class="dashboard">', '  <div class="modules">']
     if data:
@@ -1441,7 +1576,7 @@ def _admin_index(server, me, messages):
     if lone:
         body += ['  <section class="module app">', '    <table>', '      <caption>Values <span>lone variables</span></caption>', "      <tbody>"]
         for n in lone:
-            v = server["values"][n]
+            v = _value(server, n)
             link = ('<a class="changelink" href="/admin/%s">Change</a>' % n) if _settable(server, n) else ('<a class="viewlink" href="/admin/%s">View</a>' % n)
             shown = ("%d items" % len(v)) if type(v) == "list" and v and type(v[0]) == "dict" else cell(v, 40)
             body.append('        <tr><th scope="row"><a href="/admin/%s">%s</a></th><td class="value">%s</td><td class="kind">%s</td><td>%s</td></tr>' % (
@@ -1943,7 +2078,7 @@ def _value_page(server, me, name, query, now, messages, error):
     """A lone variable: its value (a list of structs as a table), and, for a
     source, a form that gives it another."""
     r = server["reactives"][name]
-    v = server["values"][name]
+    v = _value(server, name)
     if type(v) == "list" and v and len([m for m in v if type(m) == "dict"]) == len(v):
         return _changelist(server, me, name, v, query, now, messages, error)
     base = "/admin/" + quote(name)
@@ -1993,7 +2128,7 @@ def _settable(server, name):
 
 def _value_kind(server, name):
     """The type a lone source's value has: its value's, else its literal's."""
-    v = server["values"][name]
+    v = _value(server, name)
     if v is None:
         d = server["reactives"][name].default
         v = d[0] if d else ""
@@ -2083,19 +2218,19 @@ def _admin_post(server, req, me):
             elif type(v) != kind and kind != "NoneType":
                 wrong = "must be a %s, not a %s" % ({"dict": "JSON object", "list": "JSON array"}.get(kind, kind), type(v))
         if wrong is None:
-            before = server["values"][name]
+            before = _value(server, name)
             changed, log = _exchange(server, ["%s : %s" % (name, _source(v))])
             failed = _failures(server, changed, me)
             if not failed and not [l for l in log if l.startswith("<stdin>:")]:
                 _record(server, {"time": req["time"], "user": me.get("name", "") if me is not None else "", "action": "changed", "name": name, "id": None,
-                                 "label": name, "change": "Changed %s." % name if not same(before, server["values"][name]) else "No change.", "via": "admin"})
+                                 "label": name, "change": "Changed %s." % name if not same(before, _value(server, name)) else "No change.", "via": "admin"})
                 said = _said(server, changed)
                 return 303, _flash({"Location": base}, ["The value of %s was changed successfully." % name] + said), ""
             wrong = "; ".join(_program_errors(log, failed))
         else:
             wrong = "%s %s" % (name, wrong)
         status, headers, body = _value_page(server, me, name, {}, req["time"], [], wrong)
-        return 422, headers, body.replace('name="value" value="%s"' % esc(_text(server["values"][name])), 'name="value" value="%s" aria-invalid="true"' % esc(text)) if kind in ("string", "int", "float") else body
+        return 422, headers, body.replace('name="value" value="%s"' % esc(_text(_value(server, name))), 'name="value" value="%s" aria-invalid="true"' % esc(text)) if kind in ("string", "int", "float") else body
     if not r.relation:
         return _status(405, "method not allowed")
     if len(parts) == 3 and parts[2] == "delete":
@@ -2163,7 +2298,7 @@ def _log_post(server, req, name, before, doomed, me):
     r = server["reactives"][name]
     via = req["via"] or ("api" if req["api"] else ("admin" if _back(req).startswith("/admin") else "site"))
     user = me.get("name", "") if me is not None else ""
-    v = server["values"][name]
+    v = _value(server, name)
     if not r.relation:
         _record(server, {"time": req["time"], "user": user, "action": "changed", "name": name, "id": None, "label": name, "change": "Changed %s." % name, "via": via})
         return "The value of %s was changed successfully." % name
@@ -2173,7 +2308,7 @@ def _log_post(server, req, name, before, doomed, me):
         return "The %s “%s” was deleted successfully." % (noun(doomed[0][0]), _label(doomed[0][1]))
     after = None
     if before is not None:
-        after = _find(v, str(before.get("id")))
+        after = _find(v ?? [], str(before.get("id")))
     elif type(v) == "list" and v:
         after = v[-1]
     m = after ?? before ?? {}
@@ -2253,7 +2388,7 @@ def _api(server, req, me):
     if req["method"] != "GET":
         return _json(405, {"error": "method not allowed"})
     if not r.relation:
-        return _json(200, _jsonable(_mine(server, me, server["values"][name])))
+        return _json(200, _jsonable(_mine(server, me, _value(server, name))))
     members = _members_seen(server, me, _members(server, name))  # (users without their passwords' hashes)
     id = req["query"].get("id")
     if id is None:

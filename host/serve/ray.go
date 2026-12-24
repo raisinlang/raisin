@@ -188,31 +188,45 @@ func (c *child) spawn(words []string) error {
 	if err := cmd.Start(); err != nil {
 		return err
 	}
-	c.cmd, c.in, c.out = cmd, in, bufio.NewReader(out)
+	c.cmd, c.in, c.out = cmd, in, bufio.NewReaderSize(out, 1<<16)
 	return nil
 }
 
-func (c *child) send(line string) error {
-	if c.cmd == nil || strings.Contains(line, "\n") {
-		return fmt.Errorf("send: want one line, for a running program")
-	}
-	if _, err := io.WriteString(c.in, line+"\n"); err != nil {
-		return fmt.Errorf("send: %v", err)
-	}
-	return nil
-}
+// maxTalk: about how much of the program's output one answer to serve.ray holds.
+const maxTalk = 1 << 20
 
-// recv: the program's next line of output, or nil at its end.
-func (c *child) recv() (*string, error) {
+// converse writes lines to the program's input (they end with a newline, but
+// for the last), and returns the lines it prints up to the one that is
+// until, or fewer if they are more than maxTalk (or it ends); nil at its end.
+func (c *child) converse(until, lines string) (*string, error) {
 	if c.cmd == nil {
-		return nil, fmt.Errorf("recv: no program is running")
+		return nil, fmt.Errorf("converse: no program is running")
 	}
-	line, err := c.out.ReadString('\n')
-	if err != nil && line == "" {
-		return nil, nil
+	if lines != "" {
+		if _, err := io.WriteString(c.in, lines+"\n"); err != nil {
+			return nil, fmt.Errorf("converse: %v", err)
+		}
 	}
-	line = strings.TrimRight(line, "\r\n")
-	return &line, nil
+	var out strings.Builder
+	for some := false; out.Len() < maxTalk; some = true {
+		line, err := c.out.ReadString('\n')
+		if err != nil && line == "" {
+			if !some {
+				return nil, nil
+			}
+			break
+		}
+		line = strings.TrimRight(line, "\r\n")
+		if some {
+			out.WriteByte('\n')
+		}
+		out.WriteString(line)
+		if line == until {
+			break
+		}
+	}
+	s := out.String()
+	return &s, nil
 }
 
 // stop ends the program by ending its input, as it ends normally.
@@ -250,13 +264,9 @@ func answers(prog *child, now func() float64, sig *signer) func(q, arg string) (
 				return nil, err
 			}
 			return str("")
-		case "send":
-			if err := prog.send(arg); err != nil {
-				return nil, err
-			}
-			return str("")
-		case "recv":
-			return prog.recv()
+		case "converse":
+			until, lines, _ := strings.Cut(arg, "\n")
+			return prog.converse(until, lines)
 		case "hash_password":
 			h, err := hashPassword(arg)
 			if err != nil {
