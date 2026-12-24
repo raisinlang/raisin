@@ -1,6 +1,6 @@
 # Raisin as a query language and database
 
-**Status:** the rules for `on`, lookup by key, automatic indexes, `for` (several rows from one) and fast saved states are built. Everything under
+**Status:** the rules for `on`, lookup by key, automatic indexes, `for` (several rows from one), fast saved states, backups and upgrades are built. Everything under
 “What is missing” is a proposal.
 
 A Raisin program can keep its own data on one host, without a relational
@@ -265,8 +265,9 @@ A saved state (`FILE.state`) makes restarts fast. A second run of the program
 writes it in the background, in a compact form, whenever the program has spent
 10 seconds on the lines after the last one. So a restart takes the time to load
 the state, and about 10 seconds at most. With 100,000 orders of 10,000 customers
-it is 11 MB and loads in 0.3 seconds, and a restart takes 0.6 seconds instead of
-the 28 that replaying the journal does. It takes nothing out of the journal. The
+it is 11 MB and loads in 0.3 seconds. A restart takes the program 0.6 seconds
+instead of the 28 that replaying the journal does, and the web server, which
+reads the rows too, 3 seconds. It takes nothing out of the journal. The
 reference is “Saved states” in [EXTENSIONS.md](../EXTENSIONS.md). A `.snapshot`
 does replace the journal so far, apart from the events that rolling back a
 release needs.
@@ -277,6 +278,12 @@ next one adds only what is new. `--restore=DIR` gives the journal back, up to an
 time or event, and `--backup=check:DIR` replays it apart to see that it leads to
 the saved state. The reference is “Backup and restore” in
 [EXTENSIONS.md](../EXTENSIONS.md).
+
+A new version of a program (`raisinserve --journal=FILE --upgrade shop.ray`)
+replays the journal beside the running server, which goes on answering, and
+takes over after a pause of 2.3 seconds with 100,000 orders. If it doesn’t
+compile or fails on the way, the old one stays. The reference is “Upgrading a
+server” in [EXTENSIONS.md](../EXTENSIONS.md).
 
 Still missing:
 
@@ -306,19 +313,16 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Upgrades beside the running server:** the new version replays the journal in
-   the background, and takes over after a short pause. If it fails, the old one
-   stays.
-2. **Rules for changed relations**, for when the events are gone.
-3. **Rows on disk**, if needed.
+1. **Rules for changed relations**, for when the events are gone.
+2. **Rows on disk**, if needed.
 
-After step 2, a program whose data fits in memory has no reason to use a
+After step 1, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 3.
+read the data through SQL, and data larger than memory until step 2.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 3 exists, and it
+- **Must data larger than memory work?** It decides whether step 2 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is

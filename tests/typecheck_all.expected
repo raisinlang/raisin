@@ -1156,7 +1156,7 @@ tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
 tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
-tests/extensions/unrepr.ray: 7 type errors
+tests/extensions/unrepr.ray: 12 type errors
 tests/extensions/unrepr_err.ray: 1 type error
 tests/frp/c01_airline.ray: ok
 tests/frp/c01_plague1_order.ray: ok

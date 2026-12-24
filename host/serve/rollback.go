@@ -1,6 +1,7 @@
 // Rolling back the program while it is served (EXTENSIONS.md, "Rolling
 // back"): `raisinserve --journal=FILE --rollback`, run beside the server,
-// asks it to, over a Unix socket. The work is host/rollback.mjs's: a
+// asks it to, over a Unix socket; and so does `--upgrade PROGRAM`, for another
+// program in its place (host/upgrade.mjs). The work is host/rollback.mjs's: a
 // process that this one starts, which works out the rollback while the
 // program goes on, then asks for it to be paused, and stopped, and makes
 // the switch. This process then serves the release that is current.
@@ -9,6 +10,8 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"net"
@@ -34,6 +37,10 @@ type rollbacks struct {
 	copies          *copies // the server is one of them, or nil
 	busy            sync.Mutex
 	dir             string // the socket's
+	// upgrade gets a program ready: the arguments of host/run.mjs that switch
+	// to it, once it is checked (messages go to out); switched is called once
+	// it is the journal's release
+	upgrade func(ask upgradeAsk, out io.Writer) (argv []string, switched func(), err error)
 }
 
 // listen takes requests, until the server ends (close).
@@ -104,12 +111,18 @@ var rollbackOption = regexp.MustCompile(`^--rollback(=accept:[0-9a-f]+)?$`)
 // exit status.
 func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err error) int {
 	option := strings.TrimSuffix(line, "\n")
-	if err != nil || !rollbackOption.MatchString(option) {
+	var up upgradeAsk
+	upgrading := false
+	if text, ok := strings.CutPrefix(option, "--upgrade "); ok && err == nil {
+		err = json.Unmarshal([]byte(text), &up)
+		upgrading = err == nil
+	}
+	if err != nil || !upgrading && !rollbackOption.MatchString(option) {
 		fmt.Fprintln(conn, "raisinserve: the server doesn't know what is asked: is it of another version?")
 		return 2
 	}
 	if !r.busy.TryLock() {
-		fmt.Fprintln(conn, "raisinserve: the program is being rolled back already")
+		fmt.Fprintln(conn, "raisinserve: the program is being rolled back or upgraded already")
 		return 1
 	}
 	defer r.busy.Unlock()
@@ -118,12 +131,23 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 		fmt.Fprintln(out, "raisinserve:", err)
 		return 1
 	}
+	argv := []string{r.runMjs, "--journal=" + r.journal, option, "--live"}
+	switched := func() {}
+	if upgrading {
+		if r.copies != nil {
+			return fail(errors.New("the server is one of several copies: restart them with the new version, one after another, and the others answer meanwhile"))
+		}
+		if argv, switched, err = r.upgrade(up, out); err != nil {
+			fail(err)
+			fmt.Fprintln(out, "Not upgraded: the server goes on as before.")
+			return 1
+		}
+	}
 	asks, asksW, err := os.Pipe()
 	if err != nil {
 		return fail(err)
 	}
 	defer asks.Close()
-	argv := []string{r.runMjs, "--journal=" + r.journal, option, "--live"}
 	if r.copies != nil {
 		argv = append(argv, "--copy", "--into="+r.copies.nextJournal())
 	}
@@ -192,6 +216,9 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 			fmt.Fprintln(out, "The copies of the server go on from there.")
 		}
 	} else if ended {
+		if err == nil {
+			switched()
+		}
 		if err := r.relaunch(); err != nil {
 			fmt.Fprintln(out, "raisinserve:", err)
 			r.die(err)
@@ -210,10 +237,19 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	return 0
 }
 
-// askRollback asks the server that runs the journal's program to roll it
-// back, and prints its report. Returns false if there is no server, else
+// upgradeAsk is what `raisinserve --journal=FILE --upgrade PROGRAM` asks.
+type upgradeAsk struct {
+	Program    string `json:"program"`
+	Templates  string `json:"templates"`
+	Descriptor string `json:"descriptor"` // "": the server's
+	Release    bool   `json:"release"`    // though it was rolled back
+	Dir        string `json:"dir"`        // that the paths are from
+}
+
+// askServer asks the server that runs the journal's program for a rollback or
+// an upgrade (its option, a line), and prints its report. Returns false if there is no server, else
 // the exit status.
-func askRollback(journal, option string) (int, bool) {
+func askServer(journal, option string) (int, bool) {
 	path, err := os.ReadFile(serverFile(journal))
 	if err != nil {
 		return 0, false

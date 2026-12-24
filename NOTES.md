@@ -34,6 +34,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           files/argv for compiled programs, prelude primitives
     lib/prelude.ray      builtins and methods written in Starlark (min, max,
                           zip, string methods, format, list/dict extras...)
+    lib/literal.ray      add_literal(m): reads a value from its repr, fast
+                         (unrepr's usual path, and the server's)
     lib/unicode_tables.ray  Unicode properties (generated from Go)
     lib/proto.ray        the proto module (starlark-go's lib/proto) in
                           Starlark: descriptors, messages, wire and text format

@@ -199,6 +199,16 @@ def test_calls():
     t("literals", "<b $if=\"rows('a, b)', -1, True, x = 1.5, y = q.none, z = False)\">ok</b>", v, "<b>ok</b>")
     eq("what it was given", seen, ['"ann" 5 () []', '"a, b)" -1 (True,) [("x", 1.5), ("y", None), ("z", False)]'])
 
+def test_asked():
+    """vars[""]: the variables whose value is worked out when it is read."""
+    asked = []
+    def more(name):
+        asked.append(name)
+        return {"a": [{"n": [1, 2]}], "none": [None]}.get(name, [])
+    v = {"": more, "b": "b"}
+    t("asked", "$b <i $for=\"a.n\">$a.n</i><u $if=\"none\">x</u><u $if=\"no\">x</u>", v, "b <i>1</i><i>2</i>")
+    eq("asked once each", asked, ["a", "none", "no"])
+
 def test_all():
     """Runs every test (each fails at its first mismatch): what to print."""
     test_vars()
@@ -212,6 +222,7 @@ def test_all():
     test_refill()
     test_input_widgets()
     test_calls()
+    test_asked()
     return "template: ok"
 
 print(test_all())

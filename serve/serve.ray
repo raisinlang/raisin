@@ -269,8 +269,16 @@ def _feed_args(config):
 def release_args(config):
     """The arguments of host/run.mjs that run the program as start() would:
     for bin/raisinserve to ask it (--which) if it would run a release that
-    was rolled back to instead."""
-    src, _, _ = _analyzed(config)
+    was rolled back to instead, or to upgrade to it (--upgrade). Fails where
+    start() would."""
+    src, reactives, forms = _analyzed(config)
+    path = config["program"]
+    _check_edits({
+        "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
+        "once": program(src, path).once,
+        "templates": config["templates"],
+        "program": path,
+    }, forms)
     return _written(config, src)
 
 def start(config):
@@ -517,7 +525,7 @@ def _ask(server, me, name, given):
         if said:
             return None, "; ".join(said), 400
         return None, "%s failed (the server's log says why)" % name, 500
-    x = parse_value(text)
+    x = _read(text)
     if not x:
         return None, "%s gave a value that can't be sent" % name, 500
     return (_no_passwords(x[0]) if server["users"] else x[0]), "", 200
@@ -575,7 +583,7 @@ def _hear(server, got, changed, log, heard):
     why = heard["why"]
     of = name[:-len("_error")] if name.endswith("_error") else ""
     if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
-        x = parse_value(text[len("+ "):])
+        x = _read(text[len("+ "):])
         server["refused"].append(_refusal(of, x[0] if x else None, heard["why"]))
         heard["told"] = True
         if name in server["why"] and x:
@@ -601,7 +609,7 @@ def _hear(server, got, changed, log, heard):
         if name in server["by"]:
             _index(server, name)
         return
-    x = parse_value(text)
+    x = _read(text)
     v = x[0] if x else text  # (not data: its repr)
     if op == "~":  # (an event that has come before: nothing changed)
         server["repeated"][name] = v
@@ -624,6 +632,12 @@ def _hear(server, got, changed, log, heard):
     c["keys"].pop(key, None)
     c["keys"][key] = True
 
+def _read(text):
+    """parse_value(text), of what the program's repr wrote: fast, since a
+    relation may have rows by the hundred thousand."""
+    x = test_literal(text)
+    return x if x is not None else parse_value(text)
+
 # The program's values, as the change feed gives them. A relation's members
 # are kept by key, so that an update costs what it changes, not the length
 # of the relation; its list is made when it is asked for (_value).
@@ -633,7 +647,7 @@ def _value(server, name):
     members), or None."""
     text = server["unread"].pop(name, None)
     if text is not None:
-        x = parse_value(text)
+        x = _read(text)
         server["values"][name] = x[0] if x else text  # (not data: its repr)
     if server["stale"].pop(name, False):
         server["values"][name] = [m for ms in server["members"][name].values() for m in ms]
@@ -799,7 +813,7 @@ def _sent_text(server, name, v):
     """Value v of variable name as the program wrote it (_exchange), which
     tells a struct from a dict, as v doesn't; else as source writes it."""
     for text in reversed(server["texts"].get(name, [])):
-        x = parse_value(text)
+        x = _read(text)
         if x and repr(x[0]) == repr(v):
             return text
     return _source(v)
@@ -964,13 +978,24 @@ def _vars(server, query, me = None):
     of members), except that a query parameter named like a relation
     (?order=3) makes it the member with that key (order_id; in a lone
     variable's list, the element with that id). Returns
-    (vars, None), or (None, what is missing)."""
-    vars = {k: _mine(server, me, _value(server, k)) for k in list(server["values"])}
+    (vars, None), or (None, what is missing). vars[""] gives the variables
+    that the templates turn out to read (template.ray's render): a page
+    costs nothing for the relations that it doesn't show."""
+
+    def value_of(k):
+        v = _mine(server, me, _value(server, k))
+        return [_public(m) for m in v ?? []] if k == USERS and server["users"] else v
+
+    names = [n for n in server["values"]]
+
+    def asked(k):
+        return [_shown(value_of(k))] if k in names else []
+
+    vars = {"": asked}
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server["reactives"][TRANSACTION].transaction:
         vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
     if server["users"]:
-        vars[USERS] = [_public(m) for m in vars.get(USERS) ?? []]
         vars["me"] = _public(me) if me is not None else False  # (so `$if="me" $else="a.html b.html"` picks b)
     for name in server["components"]:
         vars[name] = _asker(server, me, name)
@@ -981,12 +1006,12 @@ def _vars(server, query, me = None):
     for k, v in query.items():
         name, dot, f = k.partition(".")
         r = server["reactives"].get(name)
-        if r is None or type(vars.get(name)) != "list" or (dot != "" and not _is_name(f)):
+        if r is None or name in vars or name not in server["values"] or type(_value(server, name)) != "list" or (dot != "" and not _is_name(f)):
             continue
         wanted.setdefault(name, {})[f if dot != "" else "id"] = v
     for name, fields in wanted.items():
         key = "id"
-        members = vars[name]
+        members = value_of(name)
         if type(members) != "list":  # (it is: wanted has only lists)
             continue
         found = [m for m in members if type(m) == "dict" and

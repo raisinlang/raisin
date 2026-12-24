@@ -4,3 +4,4 @@ nan float
 [1, (2,), {"k": -350.0}]
 "ABC"
 struct(x = []) set([]) 7 -inf
+True True [1, struct(a = 1.5, b = 2, c = 1000.0)]
