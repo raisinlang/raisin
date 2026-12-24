@@ -549,6 +549,11 @@ def _lookup(path, bindings, vars):
             cur = bindings[k]["item"]
             rest = path[len(bp):]
             break
+    if type(vars) == "dict" and "" in vars and rest == path and path[0] not in vars:
+        # (one whose value is worked out when it is asked for: render)
+        given = vars[""](path[0])
+        if type(given) == "list" and len(given) > 0:
+            vars[path[0]] = given[0]
     for seg in rest:
         if type(cur) == "dict":
             if seg not in cur:
@@ -752,7 +757,9 @@ def render(name, vars, read, escape = True):
       name: the template's path, as `read` understands it.
       vars: a dict (or struct) of the template's variables. Values may be
         strings, numbers, bools, lists/tuples (for $for) and nested
-        dicts/structs (reached as $a.b).
+        dicts/structs (reached as $a.b). If it is a dict, vars[""] may be
+        a function from the name of any other variable that a template
+        reads to [its value], or [] if there is none; vars then keeps it.
       read: how templates are read: a function from a path to the file's
         contents, or a dict from paths to contents. An included file is
         read by the including template's directory + "/" + its name.

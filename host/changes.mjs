@@ -26,14 +26,15 @@ export function changes(write) {
 // opts.host (wasmhost.mjs) that calls each(line), without its "\n", for
 // each line the program tells its host, which come in pieces.
 export function hostLines(each) {
-  let pending = "";
+  let pending = []; // of the last line (it may be long: searched once)
   return (text) => {
-    pending += text;
-    for (let nl = pending.indexOf("\n"); nl >= 0; nl = pending.indexOf("\n")) {
-      const line = pending.slice(0, nl);
-      pending = pending.slice(nl + 1);
+    let at = 0;
+    for (let nl = text.indexOf("\n"); nl >= 0; nl = text.indexOf("\n", at)) {
+      const line = pending.join("") + text.slice(at, nl);
+      pending = [];
+      at = nl + 1;
       each(line);
     }
+    if (at < text.length) pending.push(text.slice(at));
   };
 }
-

@@ -257,6 +257,7 @@ BUILTINS = {
     "_unhashable": (1, 1),
     "_hash_value": (1, 1),
     "_to_bytes": (1, 1),
+    "_literal": (2, 2),
     "_struct_new": (1, 1),
     "_struct_dict": (1, 1),
     "_bound": (2, 2),
@@ -299,12 +300,13 @@ BUILTINS = {
     "test_matches": (2, 2),
     "test_freeze": (1, 1),
     "test_floateq": (2, 2),
+    "test_literal": (1, 1),
 }
 
 # Builtins visible only when compiling with --test (tests/upstream/ runs
 # starlark-go's own test files with them; add_test_builtins in
 # lib/builtins.ray documents them). Other programs get "undefined".
-TEST_BUILTINS = {"test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True}
+TEST_BUILTINS = {"test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True, "test_literal": True}
 
 SIMPLE_BUILTINS = {
     "len": "rt_len",
@@ -336,6 +338,7 @@ SIMPLE_BUILTINS = {
     "_unhashable": "rt_unhashable",
     "_hash_value": "rt_hash_value",
     "_to_bytes": "rt_to_bytes",
+    "_literal": "rt_literal",
     "_struct_new": "rt_struct_new",
     "_struct_dict": "rt_struct_dict",
     "_bound": "rt_bound",
@@ -376,6 +379,7 @@ SIMPLE_BUILTINS = {
     "test_matches": "rt_test_matches",
     "test_freeze": "rt_test_freeze",
     "test_floateq": "rt_test_floateq",
+    "test_literal": "rt_test_literal",
 }
 
 # Primitives that extensions add for the prelude (EXT_INTRINSICS in

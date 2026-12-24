@@ -2232,6 +2232,48 @@ diagnostics.
     from a backup, restore it for each of them, before they start.
   Code: host/backup.mjs, whose header has the layout of DIR, and host/times.mjs;
   tests: tests/backup.sh, tests/backup_serve.sh.
+- Upgrading a server: `bin/raisinserve --journal=FILE --upgrade shop.ray`,
+  run beside the server on FILE, has it go on with that program, without a
+  stop.
+
+      $ bin/raisinserve --journal=shop.journal --upgrade shop.ray
+      The new version is through 100,002 events, after 41.4 s.
+      Upgraded: release 5 takes the place of release 4. --rollback goes back to it.
+      The server goes on; it was paused for 2.3 s.
+
+  - A changed program has to replay the journal. Here a process apart does
+    that, while the old version goes on answering, then takes in the events
+    that came meanwhile. For the last few the server is paused: requests wait,
+    and none is refused. Then the new version takes over, with its state, its
+    pages and what it writes with `write_file`.
+  - The pause grows with the size of the state, not with the number of
+    events: with 100,000 orders of 10,000 customers it is 2.3 s. Memory use
+    doubles until then, and one more core is busy.
+  - If the program has type errors, fails on the way, or can't be served (a
+    form of its pages that doesn't fit it, say), the old version stays, and
+    nothing has changed. The command says why, and exits with status 1.
+  - The new version is a release as any other, so `--rollback` goes back
+    ("Rolling back", above). The one that was rolled back is taken again only
+    with `--release`.
+  - `--templates=DIR` is where its pages are (default: next to the program),
+    and `--descriptor_set=FILE` its descriptor set, if it has another one.
+    The server's other options can't change: restart it for those.
+  - gRPC: calls and answers that were sent stay as they were sent, and none is
+    made again, also where the new version would have sent others. A request
+    that waits for its answer gets the new version's.
+  - The next start of the server should name the new program: the old one
+    would be a changed program again. So the usual way is to put the new
+    version where the old one was, then `--upgrade` with the same path. The
+    server doesn't read the program again until then; it does read its pages,
+    so put new pages there last, or in a directory of their own.
+  - A program whose top level reads the clock, or a file that it writes
+    itself, would come to another state at each start: it is refused, and
+    takes a restart.
+  - Of several copies ("Several copies"), restart one after another with the
+    new program instead: the others answer meanwhile.
+  Code: host/upgrade.mjs, host/serve/rollback.go (the server's part), and
+  `upgradeArgs` in host/serve/main.go (the checks); tests: tests/upgrade.sh,
+  tests/upgrade_grpc.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -4947,7 +4989,9 @@ reads no other becomes a line of the program's standard input.
     a restart replays it, from the last state saved in `<journal>.state`
     if the program is the same ("Saved states"). The
     journal itself keeps every line, so it grows. `--backup=DIR` copies it
-    all elsewhere, while the server runs ("Backup and restore"). SIGTERM stops the
+    all elsewhere, while the server runs ("Backup and restore"), and
+    `--upgrade` brings in a new version of the program, which replays the
+    journal while the old one answers ("Upgrading a server"). SIGTERM stops the
     program between updates, once the requests there are have been
     answered ("gRPC", "Stopping").
   - The server reads a request's headers within 10 s and its body within
@@ -5302,7 +5346,8 @@ given `--copies`, and a program is the same for both.
   answered and its calls replied to. For that it holds new requests back, for
   a second at a time, which the next one then answers: clients of the other
   copies see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
-  of the program is brought in by restarting one copy after another.
+  of the program is brought in by restarting one copy after another
+  (`--upgrade` is for a server alone, and refused).
 - Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
   they reach each other at, three (or five: then two can fail), which can't
   change later; `--copy=HOST:PORT`, which of them this one is; and a

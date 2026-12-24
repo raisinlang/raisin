@@ -47,6 +47,10 @@
 //	                   --rollback=check only says what it would do, and
 //	                   --rollback=accept:LIST does it despite the problems of
 //	                   that list (EXTENSIONS.md, "Rolling back")
+//	--upgrade          with --journal=FILE and a program (and --templates,
+//	                   --descriptor_set): have the server that runs on FILE go
+//	                   on with that one, and end (host/upgrade.mjs;
+//	                   EXTENSIONS.md, "Upgrading a server")
 //	--backup=DIR       with --journal=FILE, and no program: back up the journal
 //	                   and what is beside it to DIR, and end; a server may run
 //	                   on it meanwhile. --backup=check:DIR: is that backup whole,
@@ -123,6 +127,8 @@ func main() {
 	copiesTimeout := 300 * time.Millisecond
 	copiesLog, copiesCheck := 10000, 1000
 	rollback := ""       // --rollback[=...]: go back to the last release, and end
+	upgrade := false     // have the server that runs go on with this program, and end
+	given := []string{}  // the options, by name
 	backup := []string{} // --backup=..., --restore=... [--until=...]: do that, and end
 	release := false     // run the program given, though it was rolled back
 	proxy := false       // behind a reverse proxy: trust its X-Forwarded-* headers
@@ -133,6 +139,8 @@ func main() {
 	args := os.Args[1:]
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
+		name, _, _ := strings.Cut(a, "=")
+		given = append(given, name)
 		switch {
 		case strings.HasPrefix(a, "--addr="):
 			addr = strings.TrimPrefix(a, "--addr=")
@@ -204,6 +212,8 @@ func main() {
 			rollback = a
 		case strings.HasPrefix(a, "--backup="), strings.HasPrefix(a, "--restore="), strings.HasPrefix(a, "--until="):
 			backup = append(backup, a)
+		case a == "--upgrade":
+			upgrade = true
 		case a == "--release":
 			release = true
 			run = append(run, a)
@@ -226,6 +236,28 @@ func main() {
 		root = filepath.Dir(filepath.Dir(exe))
 	}
 	runMjs := filepath.Join(root, "host", "run.mjs")
+	if upgrade {
+		for _, name := range given {
+			if !slices.Contains([]string{"--upgrade", "--journal", "--root", "--templates", "--descriptor_set", "--release"}, name) {
+				fmt.Fprintf(os.Stderr, "raisinserve: %s can't change while the server runs: restart it for that (--upgrade takes --templates, --descriptor_set and --release)\n", name)
+				os.Exit(2)
+			}
+		}
+		if journal == "" || len(args) != 1 {
+			fmt.Fprintln(os.Stderr, "raisinserve: --upgrade needs --journal=FILE, and the new program")
+			os.Exit(2)
+		}
+		if templates == "" {
+			templates = filepath.Dir(args[0])
+		}
+		ask, _ := json.Marshal(upgradeAsk{args[0], templates, descriptorSet, release, absolute(".")})
+		status, ok := askServer(journal, "--upgrade "+string(ask))
+		if !ok {
+			fmt.Fprintf(os.Stderr, "raisinserve: no server runs on %s: start it with the new program\n", journal)
+			os.Exit(1)
+		}
+		os.Exit(status)
+	}
 	if len(backup) > 0 {
 		argv := []string{runMjs}
 		if journal != "" {
@@ -244,7 +276,7 @@ func main() {
 		}
 		if rollback != "--rollback=check" {
 			// (a server that runs does it, without a stop)
-			if status, ok := askRollback(journal, rollback); ok {
+			if status, ok := askServer(journal, rollback); ok {
 				os.Exit(status)
 			}
 		}
@@ -262,6 +294,7 @@ func main() {
 	if len(args) != 1 {
 		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
+		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade [--templates=DIR] [--descriptor_set=FILE] [--release] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
@@ -278,21 +311,9 @@ func main() {
 	// checks the program derived from it (serve.ray's start), which it
 	// runs, with the same forms (cached: a second check is quick).
 	run = append(run, "--forms="+templates)
-	{
-		argv := []string{filepath.Join(root, "host", "typecheck.mjs"), "--print", "--forms=" + templates}
-		if descriptorSet != "" {
-			argv = append(argv, "--descriptor_set="+descriptorSet)
-		}
-		cmd := exec.Command("node", append(argv, program)...)
-		cmd.Stderr = os.Stderr
-		if err := cmd.Run(); err != nil {
-			if _, ok := err.(*exec.ExitError); !ok {
-				fmt.Fprintln(os.Stderr, "raisinserve: type check:", err)
-				os.Exit(1)
-			}
-			fmt.Fprintln(os.Stderr, "raisinserve: not serving: the program has type errors")
-			os.Exit(1)
-		}
+	if err := typeCheck(root, program, templates, descriptorSet, os.Stderr); err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve: not serving:", err)
+		os.Exit(1)
 	}
 
 	if copiesList != "" {
@@ -412,6 +433,10 @@ func main() {
 		}
 		return err
 	}
+	setGiven := func(p, t, d string) {
+		program, templates, descriptorSet = p, t, d
+		run = optionsOf(run, t, d)
+	}
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
 		if _, _, err := sv.call("start", config); err != nil {
@@ -507,6 +532,27 @@ func main() {
 				return err
 			}
 			return launch(false)
+		}
+		back.upgrade = func(ask upgradeAsk, out io.Writer) ([]string, func(), error) {
+			// (by the names that its next start is likely to use: the program
+			// compiled has them in it)
+			program, templates, descriptorSet := program, templates, descriptorSet
+			as := func(path *string, asked string) {
+				if asked == "" {
+					return
+				}
+				if !filepath.IsAbs(asked) && ask.Dir != absolute(".") {
+					asked = filepath.Join(ask.Dir, asked)
+				}
+				if absolute(*path) != absolute(asked) {
+					*path = asked
+				}
+			}
+			as(&program, ask.Program)
+			as(&templates, ask.Templates)
+			as(&descriptorSet, ask.Descriptor)
+			argv, err := upgradeArgs(root, runMjs, program, templates, descriptorSet, journal, run, g, addr == "none", ask.Release, answers(&child{}, nowFn, sig), out)
+			return argv, func() { setGiven(program, templates, descriptorSet) }, err
 		}
 		if err := back.listen(); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
@@ -881,6 +927,92 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		config["run"] = argv
 	}
 	return config, any(pd), nil
+}
+
+// typeCheck checks the program as it is written; its errors go to out.
+func typeCheck(root, program, templates, descriptorSet string, out io.Writer) error {
+	argv := []string{filepath.Join(root, "host", "typecheck.mjs"), "--print", "--forms=" + templates}
+	if descriptorSet != "" {
+		argv = append(argv, "--descriptor_set="+descriptorSet)
+	}
+	cmd := exec.Command("node", append(argv, program)...)
+	cmd.Stderr = out
+	if err := cmd.Run(); err != nil {
+		if _, ok := err.(*exec.ExitError); !ok {
+			return fmt.Errorf("type check: %v", err)
+		}
+		return fmt.Errorf("the program has type errors")
+	}
+	return nil
+}
+
+func absolute(path string) string {
+	if path == "" {
+		return ""
+	}
+	if abs, err := filepath.Abs(path); err == nil {
+		return abs
+	}
+	return path
+}
+
+// optionsOf is run, the options that the program is run with, for another one.
+func optionsOf(run []any, templates, descriptorSet string) []any {
+	options := []any{}
+	for _, a := range run {
+		s := fmt.Sprint(a)
+		if s != "--release" && !strings.HasPrefix(s, "--forms=") && !strings.HasPrefix(s, "--descriptor_set=") {
+			options = append(options, a)
+		}
+	}
+	options = append(options, "--forms="+templates)
+	if descriptorSet != "" {
+		options = append(options, "--descriptor_set="+descriptorSet)
+	}
+	return options
+}
+
+// upgradeArgs checks a program that is to take the place of the one served,
+// with a serve.ray of its own (the server's goes on answering), and is the
+// arguments of host/run.mjs that have it do so (host/upgrade.mjs). run: the
+// options that the server runs its program with; g: its gRPC, or nil.
+func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string, run []any, g *grpcHost, pageless, release bool,
+	ask func(q, arg string) (*string, error), out io.Writer) ([]string, error) {
+	if err := typeCheck(root, program, templates, descriptorSet, out); err != nil {
+		return nil, err
+	}
+	sv, err := startServeRay(root, ask)
+	if err != nil {
+		return nil, err
+	}
+	defer sv.stop()
+	var apart *grpcHost
+	if g != nil {
+		apart = &grpcHost{sv: sv, targets: g.targets}
+	}
+	options := optionsOf(run, templates, descriptorSet)
+	if release {
+		options = append(options, "--release")
+	}
+	config, plan, err := prepared(sv, apart, runMjs, program, templates, descriptorSet, journal, options, true, true, false)
+	if err != nil {
+		return nil, err
+	}
+	if g != nil && len(g.served) > 0 && len(apart.served) == 0 {
+		return nil, fmt.Errorf("the program serves no method of the descriptor set's services (it would define <Method>_response)")
+	}
+	if pd, ok := plan.(map[string]any); ok && pageless {
+		config["feed"] = pd["feed"]
+	}
+	more, _, err := sv.call("release_args", config)
+	if err != nil {
+		return nil, err
+	}
+	argv := []string{runMjs, "--upgrade", "--live"}
+	for _, a := range append(config["run"].([]any)[2:], listOf(more)...) {
+		argv = append(argv, fmt.Sprint(a))
+	}
+	return argv, nil
 }
 
 // rolledBack says whether the current release of the journal is one that a

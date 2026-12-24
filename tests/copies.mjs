@@ -505,8 +505,8 @@ a Place_response:
   writeFileSync(`${src}/p.ray`, program);
   page("old");
   const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...args, `${src}/p.ray`]);
-  const back = (i, option) => new Promise((done) => {
-    const p = spawn("bin/raisinserve", [`--journal=${c.journal(i)}`, option], { stdio: ["ignore", "pipe", "pipe"] });
+  const back = (i, ...options) => new Promise((done) => {
+    const p = spawn("bin/raisinserve", [`--journal=${c.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
     let text = "";
     p.stdout.on("data", (d) => (text += d));
     p.stderr.on("data", (d) => (text += d));
@@ -534,6 +534,8 @@ a Place_response:
   await pages("the new release", "new", answers);
   answers = answers.concat((await client(c, "b", 2, 0.5)).answers);
   await sleep(300);
+  const upgraded = await back(0, "--upgrade", `${src}/p.ray`);
+  if (upgraded.status !== 1 || !upgraded.text.includes("restart them with the new version, one after another")) bad(`${name}: an upgrade of one copy: ${upgraded.status} ${upgraded.text}`);
   // asked of one that doesn't lead, while another is away
   const lead = await c.leader();
   const [asked, away] = [0, 1, 2].filter((i) => i !== lead);

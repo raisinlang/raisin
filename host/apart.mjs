@@ -56,10 +56,19 @@ export function runApart(rel, base, lines, steps = [], own = base !== null) {
 // opts: what its top level reads (runModule's), for each copy anew. spent: as
 // stateAfter()'s, for all copies.
 export function shardsState(module, progArgs, sharded, base, lines, opts, spent = { ms: 0 }) {
-  const program = { rel: { args: progArgs, shards: sharded }, module, count: lines.length, own: base !== null, stateOnly: { opts, spent } };
-  const { state, why } = runCopies(program, base, lines.map((line) => ({ line, given: null, sent: null })));
-  if (!state) throw new Error(why);
-  return state;
+  return stateOf({ module, args: progArgs, shards: sharded }, base, lines, opts, { spent }).state;
+}
+
+// The same of any program ({module, args, shards: as shardsOf() says, or
+// null}): {state, writes: what it wrote, path -> contents, if writes is true}.
+// own: is base a state of this program's (then what it writes at startup is
+// older than what it wrote on the way to base).
+export function stateOf({ module, args, shards }, base, lines, opts, { spent = { ms: 0 }, writes = false, own = base !== null } = {}) {
+  const program = { rel: { args, shards }, module, count: lines.length, own, stateOnly: { opts, spent, writes } };
+  const events = lines.map((line) => ({ line, given: null, sent: null }));
+  const run = shards ? runCopies(program, base, events) : runCopy(program, 0, base, events.map(messages), []);
+  if (run.crash !== null || !run.state) throw new Error(run.why);
+  return { state: run.state, writes: run.writes };
 }
 
 const givenLine = ({ keys, repeated, refused }) => {
@@ -125,7 +134,7 @@ function runCopy({ rel, module, count, own, stateOnly = null }, k, base, events,
     writeFile: (p, data) => writes.set(p, Buffer.from(data)),
     // (as when it runs: not startup's, if a state of its own comes next; nor
     // a shard's)
-    beforeWrite: (paths, update) => !stateOnly && k === 0 && !(update && own && next === 0),
+    beforeWrite: (paths, update) => (!stateOnly || stateOnly.writes) && k === 0 && !(update && own && next === 0),
     readLine: (before) => {
       if (before !== 0) return null;
       if (stateOnly) {
