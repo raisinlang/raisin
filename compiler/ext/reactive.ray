@@ -454,7 +454,127 @@ def _top_uses(cx, defined, e, self = None, listed = False, reader = None, trigge
             read = _prelude_call("_r_fired", [_name(STATE, posn), _str(n, posn), read,
                                               _str(cx["mod"]["path"], posn), {"kind": "int", "val": posn[0], "pos": posn}, {"kind": "int", "val": posn[1], "pos": posn}], posn)
         u.update(read)
+    _wheres(cx, e)
     return deps, has_self
+
+# An index for a comprehension's equality (EXTENSIONS.md, "Automatic
+# indexes"): in `for o in order if o.customer_id == c.id`, order's list of
+# members becomes the members whose customer_id is c.id, in the same order
+# (_r_where). The test stays, so what is given may hold too many, never too
+# few: a member that is left out is one that the test is False for.
+
+_ALL = "%prelude._r_all"
+_COMPARE = {"==": True, "!=": True, "<": True, "<=": True, ">": True, ">=": True}
+
+def _wheres(cx, x):
+    """Rewrite so the comprehensions in x, an expression whose reads of
+    reactive variables are rewritten already."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _wheres(cx, v)
+        return
+    if t != "dict":
+        return
+    for k, v in x.items():
+        if not _is(k, "pos"):
+            _wheres(cx, v)
+    clauses = x.get("clauses")
+    if _kind(x) != "comp" or type(clauses) != "list":
+        return
+    for i in range(len(clauses) - 1):
+        c = clauses[i]
+        test = clauses[i + 1]
+        if not _is(c["kind"], "for") or not _is(test["kind"], "if") or _kind(c["iter"]) != "call" or _name_of(c["iter"]["fn"]) != _ALL:
+            continue
+        later = []  # (names that aren't bound yet where the members are listed)
+        for d in clauses[i:]:
+            if _is(d["kind"], "for"):
+                target_names(_sub(d["target"]), later)
+        name = _name_of(c["target"])
+        if name != "":
+            _where(c, name, {_text(n): True for n in later}, _sub(test["test"]))
+
+def _where(c, name, later, test):
+    """Give clause c, `for name in <a relation's members>`, only those that
+    test, which follows it, may be True for."""
+    eqs = []     # (field, the value it equals, whether a None counts as False)
+    fields = []  # name's other fields that are read before the last of eqs
+    others = []  # and other values
+    seen = ([], [])
+    for t in _conjuncts(test):
+        lax = t["kind"] == "binop" and t["op"] == "??" and _name_of(t["y"]) == "False"
+        if lax and t["kind"] == "binop":
+            t = _sub(t["x"])
+        parts = [t]
+        if t["kind"] == "unop" and t["op"] == "not":
+            parts = [_sub(t["x"])]
+        elif t["kind"] == "binop" and _COMPARE.get(_text(t["op"]), False):
+            parts = [_sub(t["x"]), _sub(t["y"])]
+        if t["kind"] == "binop" and t["op"] == "==":
+            found = False
+            for this, that in ((parts[0], parts[1]), (parts[1], parts[0])):
+                f = _own_field(this, name)
+                if f != "" and _plain(that, later):
+                    eqs.append((f, that, lax))
+                    fields += seen[0]
+                    others += seen[1]
+                    seen = ([], [])
+                    found = True
+                    break
+            if found:
+                continue
+        # (one that can't fail, but for a None: then every member is given)
+        ok = True
+        for part in parts:
+            f = _own_field(part, name)
+            if f != "":
+                seen[0].append(f)
+            elif _plain(part, later):
+                seen[1].append(part)
+            else:
+                ok = False
+        if not ok:
+            break
+    if not eqs:
+        return
+    it = c["iter"]
+    posn = _pos(it)
+    args = it["args"] if type(it) == "dict" else []
+    tup = lambda xs: {"kind": "tuple", "elems": xs, "pos": posn}
+    new = _prelude_call("_r_where", [_sub(a["value"]) for a in args] + [
+        tup([tup([_str(f, posn), _copied(v), _name("True" if lax else "False", posn)]) for f, v, lax in eqs]),
+        tup([_str(f, posn) for f in fields]),
+        tup([_copied(v) for v in others])], posn)
+    new.pop("gen")  # (the values may read the variable itself: _in_context)
+    c["iter"] = new
+
+def _conjuncts(e):
+    """The expressions that e, `a and b and ...`, is made of, in order."""
+    if e["kind"] == "binop" and e["op"] == "and":
+        return _conjuncts(_sub(e["x"])) + _conjuncts(_sub(e["y"]))
+    return [e]
+
+def _own_field(e, name):
+    """f, if e is name.f, else ""."""
+    return _text(e["name"]) if e["kind"] == "dot" and _name_of(e["x"]) == name else ""
+
+def _plain(e, later):
+    """Is e (its reads of reactive variables rewritten) a value that can be
+    read at no cost, that doesn't fail (it may be None), and that reads none
+    of later (names)?"""
+    k = e["kind"]
+    if k == "name":
+        return not later.get(_id_of(e), False)
+    if k == "dot":
+        return _plain(_sub(e["x"]), later)
+    if k == "call" and _flag(e, "lookup"):
+        return _plain(_sub(e["args"][3]["value"]), later)
+    if k == "call" and _flag(e, "gen"):
+        return _name_of(e["fn"]) != _ALL
+    if k == "index" and _flag(e, "gen"):
+        return _name_of(e["x"]) == VALUES
+    return k == "int" or k == "float" or k == "string" or k == "bytes"
 
 def _early(cx, u, n, may):
     """Fail on u, a read of reactive variable n before its definition; may:
@@ -1550,6 +1670,7 @@ def _on_uses(cx, defined, e, name, oi):
             new = _value_ref(n, posn)
         u.clear()
         u.update(new)
+    _wheres(cx, e)
 
 def _thunk(out, fname, e, posn):
     """Define function fname, which gives e; its name."""
@@ -1656,7 +1777,7 @@ def _rel_def(cx, main, defined, s, strict, redefined, redef, nthunks, out):
             find = w["find"]
             if type(find) != "NoneType":
                 how, arg = find[0], find[1]
-                if how == "eq":
+                if how != "from":
                     v = _copied(find[2])
                     _froms_in(cx, v, name, oi["events"])
                     _on_uses(cx, defined, v, name, oi)
@@ -4072,7 +4193,8 @@ def _r_has_shared(state, name, t, x):
 # (None: not known, as the member with it, "top_was", went), "by": field
 # -> value -> the keys of the members with that value, the last one last}.
 # "by" has the fields looked up so far, so that an update looks up the
-# members it is for. "base": the list of the members as of number
+# members it is for. "eq": the same for fields that aren't id fields, which
+# many members may have the same value of (_r_eq). "base": the list of the members as of number
 # "base_n", if none has gone since, else None.
 #
 # values[name + "[]"] is the list of the members, or None if it has to be
@@ -4089,7 +4211,7 @@ def _r_ix(values, state, name):
     ix = state["index"].get(name)
     members = values[name + "[]"]
     if ix == None or (members != None and len(members) != len(ix["have"])):  # (or made anew: _r_relation)
-        ix = {"have": {}, "at": {}, "n": 0, "seq": [], "lo": 0, "top": 0, "top_was": None, "by": {}, "base": None, "base_n": 0}
+        ix = {"have": {}, "at": {}, "n": 0, "seq": [], "lo": 0, "top": 0, "top_was": None, "by": {}, "eq": {}, "base": None, "base_n": 0}
         for m in members:
             _r_ix_put(ix, _r_k(name, m), m)
         ix["base"] = members
@@ -4200,6 +4322,8 @@ def _r_ix_undo(state):
                 ix["at"][k] = n
                 for f, tab in ix["by"].items():
                     _r_by_put(tab, f, k, m, ix["at"])
+                for f, e in ix["eq"].items():
+                    _r_eq_put(e, f, k, m, True)
         for x in ("n", "lo", "top", "top_was", "base", "base_n"):
             ix[x] = u[x]
     state["undo"] = {}
@@ -4234,6 +4358,8 @@ def _r_ix_put(ix, k, m):
             ix["top"] = k
     for f, tab in ix["by"].items():
         _r_by_put(tab, f, k, m, ix["at"])
+    for f, e in ix["eq"].items():
+        _r_eq_put(e, f, k, m, False)
 
 def _r_by_put(tab, f, k, m, at):
     v = getattr(m, f, None)
@@ -4271,6 +4397,97 @@ def _r_ix_take(ix, k):
             tab.pop(h)
         else:
             ks.remove(k)
+    for f, e in ix["eq"].items():
+        v = getattr(m, f, None)
+        if v == None or _n_none(v) or _is_id(v):
+            e["none"].pop(k)
+        elif type(v) in _R_SCALAR:
+            ks = e["tab"][v]
+            ks.pop(k)
+            if not ks:
+                e["tab"].pop(v)
+
+_R_SCALAR = {"int": True, "float": True, "string": True, "bool": True, "bytes": True}
+
+def _r_eq(ix, f):
+    """The members by their field f: {"tab": value -> {the keys of those
+    with that value: True}, in the order of the list; "none": the keys of
+    those where it is None, or missing; "odd": the values whose keys are out
+    of order (put back: _r_ix_undo)}. One whose value is of another type
+    than _R_SCALAR's (it equals no value of those) is in none of them."""
+    e = ix["eq"].get(f)
+    if e == None:
+        e = {"tab": {}, "none": {}, "odd": {}}
+        at = ix["at"]
+        for n, k in ix["seq"]:
+            if at.get(k) == n:
+                _r_eq_put(e, f, k, ix["have"][k], False)
+        ix["eq"][f] = e
+    return e
+
+def _r_eq_put(e, f, k, m, back):
+    v = getattr(m, f, None)
+    if v == None or _n_none(v) or _is_id(v):
+        e["none"][k] = True
+    elif type(v) in _R_SCALAR:
+        ks = e["tab"].get(v)
+        if ks == None:
+            e["tab"][v] = {k: True}
+        else:
+            ks[k] = True
+            if back:
+                e["odd"][v] = True
+
+def _r_eq_keys(ix, e, v):
+    """The keys of the members whose field is v (e: _r_eq's, of the field)."""
+    if v in e["odd"]:
+        e["odd"].pop(v)
+        if v in e["tab"]:
+            at = ix["at"]
+            e["tab"][v] = {k: True for k in sorted(e["tab"][v], key = lambda k: at[k])}
+    return e["tab"].get(v, {})
+
+def _r_where(values, state, name, eqs, fields, others):
+    """The members of relation name that a comprehension's test may be True
+    for (or a None, which fails it), in the order of its list: eqs, the
+    fields that it compares ((field, the value, whether a None counts as
+    False), ...); fields and others: the fields and the values that it
+    reads before them. All, if a None is among what it reads."""
+    ix = _r_ix(values, state, name)
+    if [1 for v in others if _n_none(v) or _is_id(v)] or [1 for f in fields if _r_eq(ix, f)["none"]]:
+        return _r_all(values, state, name)
+    best = None
+    for f, v, lax in eqs:
+        if v == None or _n_none(v) or _is_id(v):
+            return _r_all(values, state, name)
+        if type(v) not in _R_SCALAR:
+            continue
+        if f == "id":
+            ks = {v: True} if v in ix["have"] else {}
+        else:
+            e = _r_eq(ix, f)
+            if e["none"] and not lax:
+                return _r_all(values, state, name)
+            ks = _r_eq_keys(ix, e, v)
+        if best == None or len(ks) < len(best):
+            best = ks
+    if best == None:
+        return _r_all(values, state, name)
+    have = ix["have"]
+    return [have[k] for k in best]
+
+def _r_ask_where(ix, how, f, v):
+    """The keys of the members that a relation's `on` may be True for (or a
+    None) where it says that field f is v; None: any. how: "where", or
+    "some", if a None counts as False."""
+    if v == None or _n_none(v) or _is_id(v):
+        return [] if how == "some" else None
+    if type(v) not in _R_SCALAR:
+        return None
+    e = _r_eq(ix, f)
+    if e["none"] and how != "some":
+        return None
+    return list(_r_eq_keys(ix, e, v))
 
 def _r_find(ix, f, v):
     """The keys of the members whose field f is v, the last one last."""
@@ -4488,7 +4705,8 @@ def _r_rel(values, state, name, events, maybe, mode, asked, on, ways, fields):
     members that it can be True for, which ways says how to find (each
     (events that must have come, "from", the event whose member it is, "",
     ..), (.., "eq", id field, a function giving its value, ..), or (..,
-    "all", ..), whether for a member, whether for None)). What of one
+    "all", ..), whether for a member, whether for None); "where" and "some":
+    as "eq", for a field that isn't an id field: _r_ask_where). What of one
     relation belongs to one member comes as its last one. An event that
     `on` is True for no one with fails the update, as does one that
     belongs to several members (if `from` is asked of it: asked). Stored
@@ -4576,6 +4794,7 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
     adds = len(came) > 0 or len([t for t in state["on"][name] if state["changed"].get(t, False) and (t not in rels or state["touched"].get(t)) and (t not in stored or t in loose)]) > 0
     ask = {}
     every = False
+    listed = False  # (found by a field that many may share: asked in the order of the list, as every one is)
     asknew = False
     for needs, how, arg, fn, old, new in ways:
         if [t for t in needs if t not in came and t not in loose]:
@@ -4592,9 +4811,19 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
         else:
             for r in range(rounds):
                 v = _r_ask(state, fn, None, {t: vs[min(r, len(vs) - 1)] for t, vs in came.items()}, {}, loose)
-                if not _n_none(v):
+                if how != "eq":
+                    ks = _r_ask_where(ix, how, arg, v)
+                    if ks == None:
+                        every = True
+                    else:
+                        listed = True
+                        ask.update({k: True for k in ks})
+                elif not _n_none(v):
                     for k in _r_find(ix, arg, v):
                         ask[k] = True
+    if listed and not every and len(ask) > 1:
+        at = ix["at"]
+        ask = {k: True for k in sorted(ask, key = lambda k: at[k])}
     if every:
         ask = {k: True for n, k in ix["seq"] if ix["at"].get(k) == n}
     work = {}  # key -> (what came for it, whether each belongs to it)
@@ -5316,6 +5545,10 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                     x = _r_ask(state, fn, None, {t: v}, {}, loose)
                     if not _n_none(x):
                         ask.update({k: True for k in _r_find(ix, arg, x)})
+                elif how != "from":
+                    x = _r_ask(state, fn, None, {t: v}, {}, loose)
+                    ks = _r_ask_where(ix, how, arg, x)
+                    ask.update({k: True for k in (ix["have"] if ks == None else ks)})
             place = None
             for k in before:
                 for s in log[k]:

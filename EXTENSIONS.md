@@ -635,6 +635,39 @@ diagnostics.
       typecheck/infer.ray (`_infer_lookup`, `lookup_path`). Tests:
       tests/extensions/lookup*.ray, tests/types/err_lookup.ray,
       tests/rework.mjs, tests/partition/edge.ray.
+  - Automatic indexes: where a comprehension over a relation goes on with an
+    `if` that compares a field for equality, the members are found by an index
+    on that field, not by reading each:
+
+        orders: [o.id for o in order if o.cust == customer.id]
+        pairs: [(o.id, c.name) for o in order for c in customer if c.id == o.cust]
+
+    It is the same result, in the same order; nothing is declared.
+
+    - The `if` comes right after the `for`. The equality is all of it, or one of
+      the tests that `and` joins (it may have a `?? False`, in parentheses).
+      Tests before it may only read fields and plain values, compared or not
+      (`o.open and o.qty > 2 and o.cust == c.id`): any other could fail for a
+      member that the index would leave out, so then every member is read. Of
+      several equalities, the one that finds the fewest members is used.
+    - The value compared with is a name, a field, a member looked up by key,
+      or a literal, that reads nothing of the member itself. If it is a None, or neither a number, a string,
+      a bool nor bytes (a tuple), every member is read.
+    - In a relation's `on`, an equality of any of its fields finds the
+      members to ask: `from(order) or (page is not None and customer is
+      not None and customer.id == page.cust)` asks only the pages of the
+      customer that changed. The other side may be any expression that
+      doesn't read the relation.
+    - The definition still depends on the whole relation: a change of any
+      member computes it again, by the index.
+    - `previous(x)` iterated over has no index, nor has a loop in a `def`.
+    - An index is made when it is first needed, and kept up to date by each
+      update from then on, at a cost that doesn't depend on how many members there
+      are.
+    - Code: reactive.ray (`_wheres`; at run time `_r_where`, `_r_eq`,
+      `_r_ask_where`), matching.ray (`_ways`). Tests:
+      tests/extensions/index*.ray, tests/index.mjs (random changes, with
+      an index and without).
   - Keyed reads: in the definition of a relation x, when the member
     computed has a key (above), a relation y that it reads is instead y's
     member *for* that member: the last one whose fields named as x's id
@@ -954,8 +987,8 @@ diagnostics.
   - An event is found by its id fields: each has an index, so an event
     costs a lookup for each id field it has, however many members there
     are. `on` is asked of every member only where it can be True for one
-    without an event that belongs to it, or an equality with one of its id
-    fields (`x is not None and tick.n > x.at`).
+    without an event that belongs to it, or an equality with one of its
+    fields (`x is not None and tick.n > x.at`; "Automatic indexes", above).
   - Code: compiler/ext/matching.ray (`expand_matching`, `on_info`,
     `shares`), reactive.ray (`_on_uses`, `_froms`; at run time `_r_rel`,
     `_r_ask`, `_r_from`, `_r_block_from`, `_r_owners`, `_r_ix`),

@@ -1,0 +1,7 @@
+customer : struct(id=1, region="n")
+customer : struct(id=2, region="s")
+order : struct(id=1, cust=1, place=[1, 2], open=True)
+order : struct(id=2, cust=1, place=[1, 2], open=True)
+order : struct(id=1, cust=1, place=[1, 2], open=False)
+order : struct(id=2, cust=2, place=[1, 2], open=True)
+order : struct(id=2, cust=0, place=[1, 2], open=False)

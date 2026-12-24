@@ -875,6 +875,8 @@ tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
 tests/extensions/dir_reactive.ray: ok
 tests/extensions/dir_scope.ray: ok
+tests/extensions/index.ray: ok
+tests/extensions/index_on.ray: ok
 tests/extensions/keep.ray: ok
 tests/extensions/keep_err_defined.ray: 1 type error
 tests/extensions/keep_err_list.ray: 1 type error

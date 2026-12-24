@@ -1,0 +1,27 @@
+# option:changes
+# Comparing a field for equality finds the members by an index (EXTENSIONS.md,
+# "Automatic indexes"): the results, their order and what fails are those of
+# reading every member. (tests/index.mjs does random changes.)
+a customer:
+    id id: 0
+    region: ""
+an order:
+    id id: 0
+    cust: 0
+    place: (0, 0)
+    open: True
+    del: not open and cust == 0
+
+# by a field, in the order of the list (a changed order is the last)
+of_each : [(c.id, [o.id for o in order if o.cust == c.id]) for c in customer]
+# the other way around, after another test, and a None that counts as False
+opened : [(c.id, [o.id for o in order if o.open and ((c.id == o.cust) ?? False)]) for c in customer]
+# a join, by the key
+joined : [(o.id, c.region) for o in order for c in customer if c.id == o.cust]
+# values of other types: a float finds an int, a tuple is compared with each
+floats : [o.id for o in order if o.cust == 1.0]
+places : [o.id for o in order if o.place == (1, 2)]
+# a value that nothing has
+none : [o.id for o in order if o.cust == 77]
+# what is tested before the comparison isn't a plain value: no index
+checked : [o.id for o in order if len(str(o.id)) > 0 and o.cust == 1]
