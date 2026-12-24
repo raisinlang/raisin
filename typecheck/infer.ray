@@ -35,6 +35,7 @@ load("../compiler/ext/matching.ray", "check_froms", "check_previous", "either_ev
 load("../compiler/ext/case.ray", "case_uses", "check_cases")
 load("../compiler/descriptors.ray", "GRPC_OUT", "grpc_role", "proto_cases")
 load("../compiler/ext/method.ray", "method_calls")
+load("../compiler/ext/reads.ray", "mark_reads")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
@@ -48,6 +49,7 @@ load("facts.ray", "NONNEG", "NONZERO", "FLIP", "abs_", "add", "as_int", "compare
 load("mutation.ray", "analyze_module", "receiver_key")
 load("nones.ray", "param_names", "safe_setitems", "unbound_def", "unbound_lambda", "unbound_module")
 load("precedence.ray", "check_stmts")
+load("stalls.ray", "stalled")
 load("proto.ray", "all_fields", "enum_type", "has_cases", "grpc_struct", "FIELD", "FILE", "MAP", "MODULE", "REPEATED", "TYPE", "T_ONEOF", "file_type", "message_field", pb_field_type = "field_type", pb_hint = "hint", pb_kind = "kind")
 load("../template/template.ray", "server_fields")
 load(
@@ -206,8 +208,9 @@ def new_module(path, contagious):
     """A module's record: path; state, "busy" while its code is checked,
     then "done"; scope, its names once declared; contagious; skipped, if
     main.ray's --reactive_only skipped it; unbound (nones.ray); noreturn,
-    its defs that never return; mutation, mutation.ray's summary of it."""
-    return {"path": path, "state": "busy", "scope": None, "contagious": contagious, "skipped": False, "unbound": {}, "noreturn": {}, "mutation": None}
+    its defs that never return; mutation, mutation.ray's summary of it;
+    stmts, its syntax tree."""
+    return {"path": path, "state": "busy", "scope": None, "contagious": contagious, "skipped": False, "unbound": {}, "noreturn": {}, "mutation": None, "stmts": []}
 
 def new_scope(parent, level, mod):
     return env("env", parent, level, mod)
@@ -295,6 +298,7 @@ def check_module(st, path, from_ctx = None):
     if type(from_ctx) == "NoneType":
         st["reactive_program"] = reactive  # (_merge_structs)
     mod = new_module(path, st["contagious"])
+    mod["stmts"] = stmts
     st["modules"][path] = mod
     if st["contagious"]:
         # (nones.ray: a def reading a global that may be unassigned fails)
@@ -375,10 +379,45 @@ def check_module(st, path, from_ctx = None):
             summaries[lpath] = m["mutation"]
     mut, errs = analyze_module(path, stmts, loaded, scope, st["receivers"], summaries)
     mod["mutation"] = mut
+    if type(from_ctx) == "NoneType" and reactive and st["contagious"]:
+        _warn_stalled(st, fc, mod)
     for file, at, msg, notes in errs:
         report(st, {"file": file, "pos": at, "role": ""}, msg, [note_at(n, n["msg"]) for n in notes])
     mod["state"] = "done"
     return mod
+
+def _warn_stalled(st, fc, main):
+    """Warn about the fields of main's relations that keep their value when
+    they look as if they stepped (stalls.ray)."""
+    # what functions read of a member, loaded ones too, as the compiler
+    # sees it: every module by its place in mods, which its loads name
+    mods = [main]
+    at = {main["path"]: 0}
+    for i in range(1 << 30):
+        if i >= len(mods):
+            break
+        for s in mods[i]["stmts"]:
+            if s["kind"] == "load":
+                path = path_join(mods[i]["path"], s["module"])
+                m = st["modules"].get(path)
+                if type(m) == "NoneType":
+                    continue
+                if path not in at:
+                    at[path] = len(mods)
+                    mods.append(m)
+                s["mod"] = at[path]
+    mark_reads(mods, main["stmts"])
+    for s in main["stmts"]:
+        if s["kind"] != "reactive" or not s.get("relation", False) or type(s.get("on_expr")) == "NoneType" or not _block(s["value"]):
+            continue
+        name = s["name"]
+        for pos, f, events in stalled(st["matching"], s, on_info(st["matching"], s, []), st["forgotten"]):
+            if [n for n in events if loop_of(n) != n]:
+                continue  # (`x for v in list:` has no `on`: nothing to name)
+            what = " or ".join(events)
+            own = name + "." + f
+            warn(st, _ctx(fc, pos), "field " + f + " keeps its value when " + what + " updates " + name + ": this isn't computed then, as it reads nothing that comes. " +
+                                    "To compute it, name what comes (`... if " + events[0] + " is not None else " + own + "`); to keep the value, write " + own)
 
 # ---------------------------------------------------------------- declaring
 
@@ -601,13 +640,14 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
     if where == "":
         _implicit_relations(stmts, scope, bound, order)
         inputs = [n for n in order if _kind_is(bound[n]["implicit"], "members")]
-        st["forgotten"] = forgotten(stmts, inputs)
         for at, msg in once_errors(stmts, inputs) + keep_errors(stmts, inputs, st["repl"]):
             report(st, _ctx(fc, at), msg)
         _implicit_transaction(stmts, scope, bound, order)
         mark_lookups(stmts, [n for n in order if _kind_is(bound[n]["implicit"], "members") or _kind_is(bound[n]["implicit"], "errors") or _reads_members(bound[n]["reactive"])] +
                             [n + "_error" for n in order if type(bound[n]["reactive"]) != "NoneType"])
         if [s for s in stmts if s["kind"] == "reactive"]:
+            # (the program: not a module that it loads, which has none)
+            st["forgotten"] = forgotten(stmts, inputs)
             st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation

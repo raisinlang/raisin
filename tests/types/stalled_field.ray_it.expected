@@ -1,0 +1,49 @@
+# Types inferred from stalled_field.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in stalled_field.ray_t instead.
+# tests/types/stalled_field.ray:22:47: warning: field w_step keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_step`); to keep the value, write count.w_step
+#    22 |     w_step: start.n if new(count, start) else w_step + 1
+#       |                                               ^
+# tests/types/stalled_field.ray:23:51: warning: field w_function keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_function`); to keep the value, write count.w_function
+#    23 |     w_function: start.n if new(count, start) else next(count)
+#       |                                                   ^
+# tests/types/stalled_field.ray:24:47: warning: field loaded keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.loaded`); to keep the value, write count.loaded
+#    24 |     loaded: start.n if new(count, start) else later(count)               # (a loaded function: one too)
+#       |                                               ^
+# tests/types/stalled_field.ray:25:48: warning: field w_value keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_value`); to keep the value, write count.w_value
+#    25 |     w_value: start.n if new(count, start) else bump(count.w_value)
+#       |                                                ^
+# tests/types/stalled_field.ray:26:28: warning: field w_default keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_default`); to keep the value, write count.w_default
+#    26 |     w_default: start.n ?? (w_default + 1)
+#       |                            ^
+# tests/types/stalled_field.ray:27:75: warning: field w_fill keeps its value when cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if cancel is not None else count.w_fill`); to keep the value, write count.w_fill
+#    27 |     w_fill: fill.qty if fill is not None else 0 if new(count, start) else w_fill - 1     # (on a cancel or a tick)
+#       |                                                                           ^
+# tests/types/stalled_field.ray:28:51: warning: field w_previous keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_previous`); to keep the value, write count.w_previous
+#    28 |     w_previous: start.n if new(count, start) else previous(count).at
+#       |                                                   ^
+# tests/types/stalled_field.ray:29:49: warning: field w_others keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_others`); to keep the value, write count.w_others
+#    29 |     w_others: start.n if new(count, start) else rank([c for c in count])
+#       |                                                 ^
+# tests/types/stalled_field.ray:30:12: warning: field w_not keeps its value when fill or cancel or tick updates count: this isn't computed then, as it reads nothing that comes. To compute it, name what comes (`... if fill is not None else count.w_not`); to keep the value, write count.w_not
+#    30 |     w_not: w_not + 1 if not (start is not None) else start.n
+#       |            ^
+
+tick: struct[t: int]
+rate: int
+qty: int | None
+def next[T: (int, float), **R](count: struct[w_function: T, **R]) -> T
+def bump[T: (int, float)](n: T, by: int = ...) -> T
+def rank[X: Sized & NotNone](chars: X) -> int
+count: list[struct[id: Data, at: int, w_step: int, w_function: int, loaded: int, w_value: int, w_default: int, w_fill: int, w_previous: int, w_others: int, w_not: int, total: int, last: int, top: int, fills: int, name: Data, kept: int, kept_before: int, canceled: bool, ticks: int, updates: int, double: int, whole: int]]
+count_error: list[struct[id: int, count_id: int | None, trigger: str, field: str, value: None]]
+only: list[struct[id: int, count_id: Data, n: int]]
+only_error: list[struct[id: int, only_id: int | None, trigger: str, field: str, value: None]]
+fill: list[struct[qty: int, **Any]]
+fill_error: list[struct[id: int, fill_id: int | None, trigger: str, field: str, value: None]]
+start: list[struct[name: Data | None, count_id: Data, n: int, **Any]]
+start_error: list[struct[id: int, start_id: int | None, trigger: str, field: str, value: None]]
+cancel: list[struct[**Any]]
+cancel_error: list[struct[id: int, cancel_id: int | None, trigger: str, field: str, value: None]]
+tick_error: list[struct[id: int, tick_id: int | None, trigger: str, field: str, value: None]]
+rate_error: list[struct[id: int, rate_id: int | None, trigger: str, field: str, value: None]]
+qty_error: list[struct[id: int, qty_id: int | None, trigger: str, field: str, value: None]]

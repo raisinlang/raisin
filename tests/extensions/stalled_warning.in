@@ -1,0 +1,3 @@
+start : struct(count_id=1, n=5)
+tick : struct(t=1)
+tick : struct(t=2)

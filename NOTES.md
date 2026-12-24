@@ -68,11 +68,13 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           operator precedence it requires (PRECEDENCE.md);
                           mutation.ray, what reactive definitions may
                           not mutate; nones.ray, where contagious None
-                          gets past the types otherwise
+                          gets past the types otherwise; stalls.ray, a
+                          warning for fields that silently keep their value
     host/typecheck.mjs    runs it: node host/typecheck.mjs prog.ray
     host/check.mjs        runs it for typecheck.mjs, and for run.mjs (a program
                           with reactive variables is checked before it runs;
                           a check that passed is cached)
+    host/warnings.mjs     the warnings in what it prints (check.mjs, web/pages/)
     template/             a template language in plain Starlark, independent
                           of everything else here (template/README.md)
     host/serve_web.mjs    serve.ray and the program, run in a browser

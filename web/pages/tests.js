@@ -13,6 +13,7 @@
 //                {status, stdout, stderr}; edits: path -> text, read instead
 // }
 import { changes, hostLines } from "../../host/changes.mjs";
+import { warningsIn } from "../../host/warnings.mjs";
 import { callers, loadModule, runModule } from "../../host/wasmhost.mjs";
 import { checkCases, compileErrorCases, errorCases, outputCases, traceChecks, typeCases, typeErrorCases, untraced } from "./cases.js";
 
@@ -156,15 +157,18 @@ function check(env, src, options) {
  */
 export function runProgram(env, src, flags, { input = "", feed = false, unchecked = false, bytes = null, writes = null } = {}) {
   let error = null;
+  let warnings = "";
   if (!bytes) ({ bytes, error } = compile(env, src, flags));
   if (error !== null) return { status: 1, stdout: "", stderr: error };
   if (!unchecked) {
     const r = check(env, src, ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat")]);
     if (r.status !== 0) return { status: r.status, stdout: "", stderr: `${r.text}run.mjs: ${r.status === 1 ? "not run: it has type errors" : "the type checker failed"}\n` };
+    warnings = warningsIn(r.out);
   }
   const lines = input === "" ? [] : input.replace(/\n$/, "").split("\n").map((l) => l.replace(/\r$/, ""));
   if (feed) lines.unshift("\0changes");
-  return run(env, loadModule(bytes), { feed, lines, writes });
+  const ran = run(env, loadModule(bytes), { feed, lines, writes });
+  return { ...ran, stderr: warnings + ran.stderr };
 }
 
 // ---- the kinds

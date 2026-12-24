@@ -1146,6 +1146,7 @@ tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
+tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
 tests/extensions/unrepr.ray: 7 type errors
 tests/extensions/unrepr_err.ray: 1 type error
@@ -1291,6 +1292,7 @@ tests/types/err_family_or.ray: 2 type errors
 tests/types/err_family_params.ray: 1 type error
 tests/types/err_fn_int_float.ray: 3 type errors
 tests/types/err_for.ray: 4 type errors
+tests/types/err_forgotten_loaded.ray: 1 type error
 tests/types/err_forms.ray: 5 type errors
 tests/types/err_generic.ray: 13 type errors
 tests/types/err_grpc.ray: 9 type errors
@@ -1355,6 +1357,7 @@ tests/types/modules/nodes.ray: ok
 tests/types/modules/notes.ray: ok
 tests/types/modules/shapes.ray: ok
 tests/types/modules/signals.ray: ok
+tests/types/modules/steps.ray: ok
 tests/types/modules/terms.ray: ok
 tests/types/mutation.ray: ok
 tests/types/narrow_none_param.ray: ok
@@ -1391,6 +1394,7 @@ tests/types/redefine.ray: ok
 tests/types/rows.ray: ok
 tests/types/self_apply.ray: ok
 tests/types/some_fields.ray: ok
+tests/types/stalled_field.ray: ok
 tests/types/star_none.ray: ok
 tests/types/stored.ray: ok
 tests/types/walk_any.ray: ok

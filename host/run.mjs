@@ -814,7 +814,7 @@ function main() {
     bytes = resuming ? null : star ? compileStar(file, flags, compiler && readFileSync(compiler)) : readFileSync(file);
     if (compileOnly) return 0;
     if (star) {
-      const res = checkProgram(file, bytes, flags, forms);
+      const res = checkProgram(file, bytes, flags, forms, (text) => writeSync(2, text));
       if (res) {
         writeSync(2, res.text);
         writeSync(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");

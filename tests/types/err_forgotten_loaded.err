@@ -1,0 +1,4 @@
+tests/types/err_forgotten_loaded.ray:7:13: error: cancel may be None here (none may have come for this member): test `cancel is not None` before reading it, or give a default (`cancel.f ?? ...`)
+    7 |     reason: cancel.reason + 1
+      |             ^
+1 type error in tests/types/err_forgotten_loaded.ray
