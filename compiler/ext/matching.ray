@@ -666,8 +666,9 @@ def on_info(info, s, errors):
       looked  those of them that `on` only looks members of up by key
       ways    the ways in which it can be True: each {needs: the events
               that must have come, find: how to find the members: None
-              (ask each of them), ("from", y) or ("eq", id field, the
-              value it equals), old: may it be True for a member, new:
+              (ask each of them), ("from", y), ("eq", id field, the
+              value it equals), or for another field ("where", field, the
+              value), "some" where a None counts as False; old: may it be True for a member, new:
               for None}
 
     Appends to errors (pos, message)s."""
@@ -779,6 +780,13 @@ MANY = 24  # ways, at most, that _ways tells apart
 def _way(needs = {}, find = None, old = True, new = True):
     return {"needs": needs, "find": find, "old": old, "new": new}
 
+def _better(a, b):
+    """Of two ways to find the members, the one that finds the fewest: by an
+    id field, else by another."""
+    if type(a) == "NoneType" or type(b) != "NoneType" and a[0] in ("where", "some") and b[0] not in ("where", "some"):
+        return b
+    return a
+
 def _ways(e, cx):
     """The ways in which e can be True (on_info's ways)."""
     k = e["kind"]
@@ -795,12 +803,16 @@ def _ways(e, cx):
             for q in b:
                 needs = dict(p["needs"])
                 needs.update(q["needs"])
-                w = _way(needs, p["find"] if type(p["find"]) != "NoneType" else q["find"], p["old"] and q["old"], p["new"] and q["new"])
+                w = _way(needs, _better(p["find"], q["find"]), p["old"] and q["old"], p["new"] and q["new"])
                 if w["old"] or w["new"]:
                     out.append(w)
         return out
     if k == "binop" and e["op"] == "??" and _name_of(_get(e, "y")) in ("False", "None"):
-        return _ways(_sub(e["x"]), cx)
+        out = _ways(_sub(e["x"]), cx)
+        for w in out:
+            if type(w["find"]) != "NoneType" and w["find"][0] == "where":
+                w["find"] = ("some",) + w["find"][1:]
+        return out
     if k == "name" and _is(e["id"], "False"):
         return []
     if is_from(e):
@@ -825,8 +837,9 @@ def _ways(e, cx):
     new = not _strict(e, cx, "self")
     if k == "binop" and e["op"] == "==":
         for this, that in ((_sub(e["x"]), _sub(e["y"])), (_sub(e["y"]), _sub(e["x"]))):
-            if _kind_is(this, "dot") and _name_of(_get(this, "x")) == cx["x"] and _str(_get(this, "name")) in cx["ids"] and not _reads_name(that, cx["x"]):
-                return [_way(needs, ("eq", _str(_get(this, "name")), that), True, False)]
+            if _kind_is(this, "dot") and _name_of(_get(this, "x")) == cx["x"] and not _reads_name(that, cx["x"]):
+                f = _str(_get(this, "name"))
+                return [_way(needs, ("eq" if f in cx["ids"] else "where", f, that), True, False)]
     return [_way(needs, None, True, new)]
 
 def _reads_name(e, n):

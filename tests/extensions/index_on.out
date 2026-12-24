@@ -1,0 +1,39 @@
+%order = []
+%order_error = []
+%customer = []
+%customer_error = []
+%line_in = []
+%line_in_error = []
+%cancel_in = []
+%cancel_in_error = []
+%page = []
+%page_error = []
+%line = []
+%line_error = []
+%customer + struct(id = 1, name = "Ann")
+%order + struct(cust = 1, id = 1)
+%page + struct(cust = 1, id = 1, name = "Ann", order_id = 1)
+%order + struct(cust = 2, id = 2)
+%page + struct(cust = 2, id = 2, name = "?", order_id = 2)
+%order + struct(cust = 1, id = 3)
+%page + struct(cust = 1, id = 3, name = "Ann", order_id = 3)
+%customer + struct(id = 1, name = "Anna")
+%page + struct(cust = 1, id = 1, name = "Anna", order_id = 1)
+%page + struct(cust = 1, id = 3, name = "Anna", order_id = 3)
+%customer + struct(id = 2, name = "Bob")
+%page + struct(cust = 2, id = 2, name = "Bob", order_id = 2)
+%order + struct(cust = 2, id = 3)
+%page + struct(cust = 2, id = 3, name = "Bob", order_id = 3)
+%customer + struct(id = 1, name = "Anne")
+%page + struct(cust = 1, id = 1, name = "Anne", order_id = 1)
+%line_in + struct(id = 1, order = 1)
+%line + struct(id = 1, line_in_id = 1, order = 1)
+%line_in + struct(id = 2, order = 2)
+%line + struct(id = 2, line_in_id = 2, order = 2)
+%line_in + struct(id = 3, order = 1)
+%line + struct(id = 3, line_in_id = 3, order = 1)
+%cancel_in + struct(id = 1, order = 1)
+%line - 1
+%line - 3
+%line_in + struct(id = 4, order = 2)
+%line + struct(id = 3, line_in_id = 4, order = 2)

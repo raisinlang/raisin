@@ -1,0 +1,16 @@
+# option:changes
+# An `on` that compares a field that many members share finds them by an index
+# (EXTENSIONS.md, "Automatic indexes"): the orders of the customer that
+# changed follow it, and no others.
+keep customer
+keep order
+a page from(order) or (page is not None and customer is not None and customer.id == page.cust):
+    id order_id: order.id
+    cust: order.cust
+    name: customer[order.cust].name ?? "?"
+
+# a line goes with its order: `cancel` is None but when one comes
+a line from(line_in) or ((line is not None and cancel_in.order == line.order) ?? False):
+    id line_in_id: line_in.id ?? line.line_in_id
+    order: line_in.order ?? line.order
+    del: (cancel_in.order == order) ?? False

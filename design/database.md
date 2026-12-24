@@ -1,6 +1,6 @@
 # Raisin as a query language and database
 
-**Status:** the rules for `on` and lookup by key are built. Everything under
+**Status:** the rules for `on`, lookup by key and automatic indexes are built. Everything under
 “What is missing” is a proposal.
 
 A Raisin program can keep its own data on one host, without a relational
@@ -9,9 +9,8 @@ checked, and its answer stays up to date. Updates run one at a time and apply
 completely or not at all, so there are no isolation levels, locks or deadlocks
 to think about. The journal brings the state back after a restart.
 
-What a relational database still does better on one host is find rows by a field
-that isn’t a key, answer questions the program wasn’t written for, and store
-more than fits in memory. Failing over and splitting load between servers are
+What a relational database still does better on one host is answer questions the
+program wasn’t written for, and store more than fits in memory. Failing over and splitting load between servers are
 left out here.
 
 ## What SQL does, in Raisin
@@ -19,9 +18,9 @@ left out here.
 | SQL | Raisin | State |
 | --- | --- | --- |
 | `CREATE TABLE` | `an order:` with a default per field | Works |
-| `SELECT … WHERE` | `[o for o in order if o.qty > 5]` | Works, reads every row |
-| `JOIN` | `customer[order.customer_id]` | Works, one step for each row. By a field that isn’t the key (`for o in order for c in customer if …`), it compares every pair |
-| `LEFT JOIN`, `NOT EXISTS` | a comprehension with `any(…)` | Works, compares every pair |
+| `SELECT … WHERE` | `[o for o in order if o.qty > 5]` | Works. An equality (`o.customer_id == 7`) uses an index, anything else reads every row |
+| `JOIN` | `customer[order.customer_id]` | Works, one step for each row. By any other field (`for c in customer for o in order if o.customer_id == c.id`), it uses an index |
+| `LEFT JOIN`, `NOT EXISTS` | a comprehension with `any([… for o in order if o.customer_id == c.id])` | Works, uses an index |
 | `GROUP BY` | a relation with the group as its id field | Works, updated row by row |
 | `HAVING` | a comprehension over that relation | Works |
 | `SUM`, `COUNT` | a field that adds up, or `len(…)` | Works; there is no `sum` for a list |
@@ -29,7 +28,7 @@ left out here.
 | `DISTINCT` | `set(…)` | Works |
 | `WITH RECURSIVE` | a loop in a `def` | Works, recomputed in full |
 | `CREATE MATERIALIZED VIEW` | any definition | Works and is never stale. A relation is updated row by row, a comprehension is recomputed in full |
-| `UPDATE … WHERE` | an event that `on` is True for in many members | Works, asks every member |
+| `UPDATE … WHERE` | an event that `on` is True for in many members | Works. An equality uses an index, anything else asks every member |
 | `PRIMARY KEY`, `UNIQUE`, composite too | `id`, `id place: (row, seat)` | Works, and is indexed |
 | `NOT NULL`, `CHECK` | the default, and `fail(…)` | Works |
 | `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
@@ -158,6 +157,15 @@ an order_page from(order) or (order_page is not None and
 Renaming a customer changes the page of each of their orders. The reference is
 “Lookup by key” in [EXTENSIONS.md](../EXTENSIONS.md).
 
+### Automatic indexes
+
+The compiler recognizes an equality, in a comprehension such as
+`[o for o in order if o.customer_id == c.id]` or in an `on` such as
+`order_page`’s above, and finds the members by an index on that field. Nobody
+declares indexes, and the results and their order are those of reading every
+member. The reference is “Automatic indexes” in
+[EXTENSIONS.md](../EXTENSIONS.md).
+
 ## What it costs
 
 An update changes the indexes and notes what it replaced, so that a refused one
@@ -169,13 +177,13 @@ them.
 | Insert, or edit one row, with 4,000 rows or with 100,000 | 0.1 |
 | A refused update, with 4,000 rows or with 100,000 | 0.2 |
 | An order that looks its customer up by key, among 16,000 | 0.1 |
-| The same with a comprehension, `[c for c in customer if c.id == …]` | 5 |
+| One customer’s orders by a comprehension, `[o for o in order if o.customer_id == …]`, among 8,000 | 0.15 |
 | A new order in `customer_total` | 0.15 |
 | Correcting an order in `customer_total`, for a customer with 10 orders | 0.5 |
 | The same, for a customer with 8,000 orders | 96 |
-| A new order in `order_page`, with 2,000 orders | 4 |
-| The same, with 8,000 orders | 14 |
-| A new order when a comprehension reads all 16,000 | 1.6 |
+| A new order in `order_page`, with 8,000 orders | 0.4 |
+| Renaming a customer with 8 orders, in `order_page` | 0.3 |
+| A new order when a comprehension without an equality reads all 16,000 | 1.6 |
 
 Averages of 30 to 300 updates each, on a 4-core cloud machine, without a journal
 and in small programs. The journal syncs each input line to disk by itself,
@@ -183,23 +191,13 @@ which adds about 0.35 ms.
 
 So three things still cost time in proportion to the data:
 
-- a comprehension reads all the rows, on every change;
+- a comprehension is computed again on every change of what it reads, and reads
+  all the rows if no equality narrows them down;
 - a correction runs the block again over all of the member’s rows;
-- an `on` that compares a field that isn’t an id field asks every member, on
-  every update.
+- an `on` that compares otherwise than for equality (`tick.n > x.at`) asks every
+  member, on every update.
 
 ## What is missing
-
-### Automatic indexes
-
-The compiler would recognize an equality, in a comprehension such as
-`[o for o in order if o.customer_id == c.id]` or in an `on` such as
-`order_page`’s above, and use an index. Nobody declares indexes, and there is no
-new syntax. Id fields are the only ones indexed, and they have to be unique, so
-they can’t express many orders for one customer.
-
-This would make joins by any field, and views that follow another relation, cost
-what they change.
 
 ### Sums that are adjusted
 
@@ -289,8 +287,7 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Automatic indexes, adjusted sums and `sum`.** Joins stop scanning, and large
-   totals are cheap to correct.
+1. **Adjusted sums and `sum`.** Large totals are cheap to correct.
 2. **Several rows from one.** An order and its lines are stored together.
 3. **`query`, and a prompt on the running server.**
 4. **Checkpoints, backup, and rules for changed relations.**
