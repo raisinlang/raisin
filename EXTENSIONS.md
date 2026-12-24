@@ -106,6 +106,18 @@ literal. Python has no such builtin (`ast.literal_eval` comes close).
   back with it (below). Tests: tests/extensions/unrepr.ray,
   unrepr_err.ray.
 
+## sum()
+
+`sum(x, start = 0)` adds the numbers of x, any iterable, to start, as Python's
+does: `sum([o.qty for o in order if o.cust == c.id])`. Starlark has none.
+
+- The numbers are ints or floats; anything else is an error, but for a None,
+  which is the result ("Contagious None"). A program's own `sum` hides it.
+- To the type checker the numbers and start are of one type. `sum([])` is
+  the int 0, whatever the list would hold: `sum(prices, 0.0)` is a float always.
+- Code: `sum` in lib/prelude.ray, its type in typecheck/builtins.ray. Tests:
+  tests/extensions/sum.ray, tests/types/err_sum.ray.
+
 ## cast()
 
 `cast(x, t)` is x, if x is of type t; otherwise it fails ("Error in
@@ -1049,13 +1061,26 @@ diagnostics.
     out again, it would always start afresh.
   - Cost: a new row takes one step, as an event does. A correction or a
     deletion takes one for each row of the members concerned (about 0.01
-    ms each), however large the relation is. The program remembers, for
+    ms each), however large the relation is. If a member's fields only
+    add up ints, it takes a step for each corrected row instead: what
+    the row added is taken off, and what it adds now is added. That is so
+    where, for a member of 8 rows or more,
+    - each field that reads its own value is that value plus or minus
+      something (`total: customer.total + order.qty * order.price`) that is an
+      int, and reads at most one relation that `on` names. (A sum of
+      floats depends on the order of its terms.) The others read rows, looked up members and
+      other fields, not `previous(...)`, nor a relation iterated over; there
+      is no `del`;
+    - `on` is made of `from`s and tests of the row (`from(order) and
+      order.qty > 0`), and doesn't read the member;
+    - the correction doesn't change the member's ids, nor, where `on` names several relations, its first row,
+      nor takes its last row of a relation. The program remembers, for
     each such member, which rows it took: in memory, and in snapshots
     and saved states. (Of events it only remembers that they came, and how many.) One saved before raisin did so has no such record,
     and starts one from the members and rows that there are.
   - With `--shards`, each shard does this for its own members.
   - Code: reactive.ray (compile time: `_rows_meta`, `_one_row`; at run
-    time `_r_rework` and `_r_rows_*`, whose log is the value
+    time `_r_rework`, `_r_rows_quick` for sums, and `_r_rows_*`, whose log is the value
     `x~rows[]`). Tests: tests/extensions/rows*.ray, tests/rework.mjs (random
     changes against a run of the last rows alone). The rules, and why:
     design/database.md.

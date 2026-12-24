@@ -1,0 +1,8 @@
+tests/types/err_sum.ray:3:16: error: argument 'start' of sum(): expected int, got float
+    3 | print(sum([1], 0.0))
+      |                ^
+tests/types/err_sum.ray:3:12: note: int is expected because of this (an int literal)
+    3 | print(sum([1], 0.0))
+      |            ^
+<builtins>:22:12: error: bound of X: expected int or float, got str
+2 type errors in tests/types/err_sum.ray
