@@ -1534,8 +1534,7 @@ diagnostics.
     the condition in the `on`, and in a struct block's field what to write
     (`else None`, `else x.f`).
   - Not allowed: a condition (anything but from(y)s joined by `or`) for a
-    split (filter its list instead), or for a definition that is redefined
-    (--globalreassign). `x if cond:`, the older form, is an error that
+    definition that is redefined (--globalreassign). `x if cond:`, the older form, is an error that
     says how to write it, as is `x on t1, t2:`.
   - When x is computed, it counts as changed even if its value is the
     same: `cleared from(click): ""` fires on every click.
@@ -1605,43 +1604,93 @@ diagnostics.
     serve/serve.ray (`analyze`). Tests: tests/extensions/reactive_on.ray,
     reactive_on_lone.ray, reactive_on_err_*.ray, reactive_guard*.ray,
     tests/types/reactive_guard.ray, err_reactive_guard.ray, err_lone_on.ray.
-- Splits: `name : *list` (or `name from(t): *list`) makes each element of
-  the list an event of name, in an update of its own (Sodium's `split`):
+- Several from one: `x for v in list if cond: value` makes one x for each
+  element of a list, with the clauses of a comprehension (several `for`s
+  and `if`s, `for i, v in enumerate(list)`). It takes the place of the
+  `on`, for a relation (`a x for ...:`) and for a lone variable:
+
+      keep order_request.id
+      an order_line for line in order_request.lines if line.qty != 0:
+          id place: (order_request.id, line.sku)
+          qty: line.qty
 
       packet : []
-      n : *packet                  # each number, one update each
-      total from(n): total + n        # a plain accumulator, for single numbers
+      total for n in packet: total + n
 
-  Sending `[100, 15, 60]` gives totals 100, 115, 175, each its own update
-  (the change feed has each). Logic downstream deals in single events and
-  knows nothing of the batch: a fold, `x on n`, `a zombie:` reading n (one
-  member per element, so two spawns in a packet make two zombies), a
-  component.
-  - The items come right after the update that made the list, before the next input line, in order. A split
-    of an item's update (lines, then each line's words) is applied right
-    after that item: depth first. Can it loop? An item updates only what
-    is defined after the split, and a split reads only what is defined
-    before it, so no: chains are at most as deep as the program has
-    splits (and the runtime stops at 100).
-  - Each item is its own update: one that fails is reported as any
-    failed update, and the rest of that list (and of the splits made
-    before it) is dropped; the items applied stay. So a batch isn't
-    atomic, as in Sodium, where split's items are in transactions of
-    their own.
-  - name itself is an event: in the update that makes the list it
-    doesn't change; it is computed as a definition with triggers is (its
-    triggers, or else what it reads), isn't computed on startup,
-    and reads as None until an item comes (`n ?? 0`). A None as the list
-    (a trigger that didn't fire, `... if cond else None`)
-    splits nothing, as does an empty list; anything else but a list or
-    tuple is an error. Its type is the list's element type, `T | None`.
-  - Rules: the `*` is the whole value of a lone definition; it must read
-    a reactive variable (it splits what an update brings); it isn't
-    redefined; it needs contagious None. Code: parser.ray
-    (`_parse_spread`), reactive.ray (`transform`; at run time
-    `_r_spread`, `_r_splits`, called by `_r_transact`),
-    typecheck/infer.ray (`_infer_reactive`). Tests:
-    tests/extensions/reactive_split.ray, reactive_split_err_*.ray.
+  What an element is follows from what the list is in. In a member that
+  stays (of a relation that the program defines, or of an input with
+  `keep`), it is a *row*. In anything else (an event, a lone variable) it
+  is an *event*. A lone x takes events, whatever the list is in. ("Rows and
+  events" says what these two are.) The language has no other way to do it
+  (a value that begins with `*` is an error that says how to write it).
+  - Rows (order_line, above): there is one for each element, for as long as the
+    member is there and its list has the element. All of them change in the
+    update that changes the member, or none does. When the
+    order comes again, the lines that its list still has are corrected and
+    keep their `id`, new ones are made and the others go; when the order is
+    deleted, so are they. Everything made from them (`a product_total
+    from(order_line)`) follows as from any row.
+    - An element is the same one as before if it has the same id fields. So
+      the block needs one, which mostly holds the member's key and
+      something of the element. They are worked out with the list, and may
+      read only the member, the loop's variables and what isn't reactive or is named in
+      the list.
+    - Two elements of a list with the same id fields are an error, as the last
+      would take the other's place, unless a field of x adds up
+      (`qty: product_total.qty + line.qty`): then each is a step.
+    - An element that a correction adds comes after all the rows before it, also where it
+      is first in its list. It matters to a field that depends on the order of
+      the rows.
+    - If the list, its conditions or an id field read something else that is reactive (`if line.qty >
+      least`), the lists of all members are worked out again when that
+      changes. They can't read `previous(...)`.
+    - With `keep order_request.id for SECS`, what came of an order that is
+      forgotten stays, and can no longer be corrected.
+  - Events (total, above): each element is an update of its own, right
+    after the one that made the list and before the next input line, in
+    order. Sending `[100, 15, 60]` gives totals 100, 115, 175. What is
+    downstream deals in single events and knows nothing of the batch: an accumulator,
+    a relation (`a zombie for s in spawns:`, one member for each), a
+    component. The change feed has each.
+    - An element's update may make a list of its own (lines, then each
+      line's words): its elements come right after it, depth first. Can it
+      loop? An element updates only what is defined after the `for`, whose
+      list reads only what is defined before it, so no.
+    - All that an input line does stands or none of it: if an element's
+      update fails, so do those before it and the line's own. x_error gets a
+      member for it, `transaction` speaks once for the line, with all its
+      errors, and files are written at the end.
+    - The block reads the event that has the list as it was when the list was made
+      (`note: msg.note`), and any other variable as it is at the
+      element's turn.
+    - A lone x isn't computed on startup, and reads as None until an element
+      comes. In the update that makes the list it doesn't change.
+  - A None in the member, such as a line without a `qty`, refuses the
+    member, not the line only.
+  - A None as the list, where the program says that it may be one (`... if
+    cond else None`, `?? None`), is an empty list. One from an error
+    fails the update.
+  - The same event twice: where an id field has the input's own `id`
+    (`id place: (order_request.id, line.sku)`), the program has to say what the
+    same id again means, with `keep order_request.id` (a correction) or `once order_request.id` (a
+    repeat, ignored), else it doesn't compile. Without the input's `id` in
+    its key, or in a lone x, the elements of an event add up as events do,
+    and nothing need be said. The compiler can't know that another field, `clordid` say,
+    identifies the event: `keep order_request.clordid` says so.
+    (The REPL doesn't ask, as there `keep` is typed after what reads the
+    input.)
+  - Errors, all when compiling: a list that reads no reactive variable, or
+    x itself; an `on` as well; a list over a whole relation, `for o in
+    order` (that is `a x from(order):`); rows whose list reads several
+    relations (a member of another is read by its key, `product[line.sku]`).
+  - With `--shards`, x isn't partitioned, nor what it reads.
+  - Code: parser.ray (`_parse_loop`), compiler/ext/loop.ray
+    (`expand_loops`: x becomes a hidden definition `x~for`, with the
+    elements, and an x that is `from` it), reactive.ray (at run time
+    `_r_loop` for rows; `_r_spread` for events, whose updates `_r_transact`
+    runs as one group, undone together), typecheck/infer.ray (`_infer_rows`). Tests:
+    tests/extensions/for_*.ray, tests/rework.mjs (`lists`: random changes
+    against a run of the last rows alone), tests/types/for.ray, err_for.ray.
 - Time: a program that declares a source named `time` (a number: the
   time, in whatever unit the program and its host agree on; bin/raisinserve
   uses seconds) and defines a variable named `alarm` (the time it next
@@ -2408,7 +2457,8 @@ and the program goes on. That is said on standard error,
     <stdin>:3: files not written: cannot write out/b.txt: ENOENT: no such file or directory
 
 and, if the program has a source named `write_failed`, that gets a value,
-in an event of its own after the update's (and its splits'):
+in an event of its own after the update's (and those of the elements of
+its lists: "Several from one"):
 
     a problem:
         id id: write_failed.id
@@ -2463,7 +2513,8 @@ write_failed.ray, write_files.mjs.
 `transaction` is a reactive variable that the program doesn't define:
 raisin gives it a value after each event (a line of standard input, an
 assignment in the REPL, an alarm's time), once the event's updates are
-done, whether they stood or failed:
+done (those of the elements of its lists too: "Several from one"), whether
+they stood or failed:
 
     struct(event = 3, event_name = "count", errors = [])
 
@@ -4798,8 +4849,8 @@ reading these relations:
     isn't there). New is as for a call: a key (`id`) not
     sent yet, so a member that is recomputed isn't sent again. One that names no
     open stream is sent to nobody, then or later.
-  - One update can send only one message, as it makes one member. Several come from a split
-    ("Splits"): each item is an update, and a message, of its own.
+  - One update can send only one message, as it makes one member. Several come from a
+    `for` ("Several from one"), `a Reports_response for r in ...:`.
   - A stream is open until the client leaves, without a deadline but the
     client's own (`--grpc_timeout` doesn't count). The program
     can't end it, and isn't told when the client leaves. A client that

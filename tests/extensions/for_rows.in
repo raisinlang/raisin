@@ -1,0 +1,13 @@
+order_request : struct(id = 1, lines = [struct(sku = "a", qty = 3), struct(sku = "b", qty = 7)])
+order_request : struct(id = 2, note = "x", lines = [struct(sku = "a", qty = 10), struct(sku = "a", qty = 1)])
+order_request : struct(id = 2, note = "x", lines = [struct(sku = "a", qty = 10)])
+order_request : struct(id = 2, note = "y", lines = [struct(sku = "a", qty = 10)])
+order_request : struct(id = 1, lines = [struct(sku = "a", qty = 4)])
+order_request : struct(id = 1, lines = [struct(sku = "c", qty = 0)])
+order_request : struct(id = 3, lines = [struct(sku = "a", qty = 4), struct(sku = "z", qty = None)])
+order_request : struct(id = 1, lines = [])
+basket_in : struct(id = 7, owner = "ann", fruit = ["fig", "apple", "fig"])
+basket_in : struct(id = 7, owner = "bob", fruit = ["fig", "apple", "fig"])
+least : 3
+basket_in : struct(id = 8, owner = "ann", fruit = ["plum"])
+least : 0

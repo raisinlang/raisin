@@ -61,8 +61,10 @@
 #                              is an arg named "*f" with template: {var,
 #                              varpos, fields, fieldpos} (expanded by
 #                              compiler/ext/field_template.ray);
-#                              spread: the position of the "*" of
-#                              `name : *expr` (a split)
+#                              loop: of `name for v in list if c: value`,
+#                              [name for v in list if c], a comp node whose
+#                              body is unused (expanded by
+#                              compiler/ext/loop.ray)
 #   once {x, name, field, secs}   `once fill.id` (extension: reactive
 #                              variables, compiler/ext/once.ray): x is the
 #                              dot node, name fill, field id; secs: the
@@ -260,7 +262,7 @@ def parse_stmt(p, out):
         # `a name :` / `an name :` + a struct block: a relation, a reactive
         # list of structs (extension: reactive variables); or
         # `a name on expr :`, which members an event is for
-        if p["toks"][p["i"] + 2]["kind"] not in ("name", "if", "from") and not starts_struct_block(p, 1):
+        if p["toks"][p["i"] + 2]["kind"] not in ("name", "if", "from", "for") and not starts_struct_block(p, 1):
             error_here(p, "a relation (" + peek(p)["val"] + " " + p["toks"][p["i"] + 1]["val"] +
                           ") must be defined by a struct block")
         article = text(advance(p))
@@ -341,9 +343,13 @@ def parse_struct_def(p, relation, article = None):
     t = advance(p)
     n = node("reactive", t)
     n["name"] = text(t)
+    if relation and tok(p) == "for":
+        _parse_loop(p, n)
     if relation and _at_on(p, p["i"]):
         _skip_on(p)
         n["on_expr"] = _parse_on_expr(p, n["name"])
+        if tok(p) == "for":
+            error_here(p, LOOP_ON)
     if relation and tok(p) == "if":
         error_here(p, "a relation has no condition (if): " + NO_CONDITION)
     if relation and tok(p) == "name" and peek(p)["val"] == "when":
@@ -371,6 +377,19 @@ def parse_struct_def(p, relation, article = None):
 
 NO_CONDITION = ("say which members an event is for with `on` (`a x on matching(x, y):`), " +
                 "and filter the events in a variable of their own (`z: y if cond else None`)")
+
+LOOP_ON = "a definition has an `on` or a `for`, not both: with `for`, what the list reads says when it is computed"
+
+def _parse_loop(p, n):
+    """`for v in list if c`, in the head of definition n, up to its ":"."""
+    t = peek(p)
+    body = node("name", t)
+    body["id"] = "None"
+    c = node("comp", t)
+    c["comp"] = "list"
+    c["clauses"] = _parse_clauses(p, ":")
+    c["body"] = body
+    n["loop"] = c
 
 def _parse_on_expr(p, name):
     """The expression after `on` in the header of relation name: True for
@@ -422,7 +441,7 @@ def starts_relation(p):
     i = p["i"]
     toks = p["toks"]
     return (i + 2 < len(toks) and toks[i + 1]["kind"] == "name" and
-            (toks[i + 2]["kind"] == ":" or toks[i + 2]["kind"] == "if" or _at_on(p, i + 2) or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] == "when")))
+            (toks[i + 2]["kind"] in (":", "if", "for") or _at_on(p, i + 2) or (toks[i + 2]["kind"] == "name" and toks[i + 2]["val"] == "when")))
 
 def _starts_return_on(p):
     """At `return on expr` (a component's block of definitions with
@@ -433,10 +452,12 @@ def _starts_return_on(p):
             toks[i + 2]["kind"] in ("name", "from"))
 
 def starts_on_def(p):
-    """At `name on expr` or `name from(...` (a lone reactive definition
-    that says when it is computed)?"""
+    """At `name on expr`, `name from(...` or `name for v in ...` (a lone
+    reactive definition that says when it is computed)?"""
     i = p["i"]
     toks = p["toks"]
+    if i + 2 < len(toks) and toks[i + 1]["kind"] == "for":
+        return True
     return (i + 2 < len(toks) and _at_on(p, i + 1) and
             toks[i + 2]["kind"] not in (":", "=", "newline", "eof"))
 
@@ -446,21 +467,32 @@ def parse_on_def(p):
     reactive definition computed in the updates in which something that
     expr reads changes and expr is True (extension: reactive variables;
     see compiler/ext/reactive.ray). In expr, from(y) is True if y came in
-    the update."""
+    the update. Or `name for v in list if c: value` (or a block): one event
+    for each element of list."""
     t = advance(p)
-    _skip_on(p)
     n = node("reactive", t)
     name = text(t)
     n["name"] = name
+    if tok(p) == "for":
+        _parse_loop(p, n)
+        return _parse_def_value(p, n, t)
+    _skip_on(p)
     start = peek(p)
     e = parse_test_nocond(p)
     if tok(p) == ",":
         error_here(p, "`on` is one expression: `" + name + " from(t1) or from(t2):`")
     if tok(p) == "if":
         error_here(p, "a condition is joined to the rest with `and`: `" + name + " from(t) and cond:`")
+    if tok(p) == "for":
+        error_here(p, LOOP_ON)
     if tok(p) != ":":
         error_here(p, "got " + token_name(tok(p)) + ", want ':' after the `on` of " + name)
     _on_triggers(p, n, e, start)
+    return _parse_def_value(p, n, t)
+
+def _parse_def_value(p, n, t):
+    """What follows the head of lone reactive definition n (its name: t),
+    from the ":": a value, or a struct block."""
     n["colon"] = pos(peek(p))
     if p["toks"][p["i"] + 1]["kind"] == "newline" and p["i"] + 2 < len(p["toks"]) and p["toks"][p["i"] + 2]["kind"] == "indent":
         v = parse_struct_block(p, t, top = True)
@@ -468,10 +500,8 @@ def parse_on_def(p):
         n["implicit_id"] = _no_id(v)
         return n
     consume(p, ":")
-    _parse_spread(p, n)
-    if type(n.get("spread")) != "NoneType" and type(n.get("cond")) != "NoneType":
-        fail_at(p, n["ifpos"][0], n["ifpos"][1], "a split (" + name + " : *list) has no condition: filter the list instead")
-    p["reactive_def"] = name
+    _no_star(p, text(t))
+    p["reactive_def"] = text(t)
     n["value"] = parse_expr(p, False)
     if tok(p) != "eof":
         consume(p, "newline")
@@ -633,12 +663,10 @@ def _named(name, want):
     """Is an argument's name, None for a positional one, want?"""
     return type(name) != "NoneType" and name == want
 
-def _parse_spread(p, n):
-    """`name : *expr` (or `name from(t): *expr`): a split, each element of
-    the list expr an event of name in an update of its own (extension:
-    reactive variables). Sets n["spread"], the "*"'s position."""
+def _no_star(p, name):
+    """The value of name doesn't start with a `*`."""
     if tok(p) == "*":
-        n["spread"] = pos(advance(p))
+        error_here(p, "a value can't begin with `*`: for one event of " + name + " for each element of a list, write `" + name + " for v in list: v`")
 
 def _parse_triggers(p, name):
     """The expression after `on` in the head of name, a component's block
@@ -901,7 +929,7 @@ def parse_small_stmt(p):
         n = node("reactive", t)
         n["name"] = x["id"]
         n["colon"] = pos(colon)
-        _parse_spread(p, n)
+        _no_star(p, text(t))
         p["reactive_def"] = n["name"]
         n["value"] = parse_expr(p, False)
         return n
@@ -1300,7 +1328,14 @@ def _iterated(e):
         e["iter"] = True
 
 def parse_comp_clauses(p, end):
-    """The for/if clauses of a comprehension, and its closing bracket."""
+    """The for/if clauses of a comprehension, and its closing bracket; or
+    those of a definition (`x for v in list:`), and its ":"."""
+    clauses = _parse_clauses(p, end)
+    advance(p)
+    return clauses
+
+def _parse_clauses(p, end):
+    """The for/if clauses up to end."""
     clauses = []
     for _ in range(len(p["toks"])):
         t = peek(p)
@@ -1319,7 +1354,6 @@ def parse_comp_clauses(p, end):
             clauses.append({"kind": "if", "test": parse_test_nocond(p), "pos": pos(t)})
         else:
             error_here(p, "got " + token_name(k) + ", want '" + end + "', for, or if")
-    advance(p)
     return clauses
 
 # ---------------------------------------------------------------- Case values and match

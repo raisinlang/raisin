@@ -442,6 +442,67 @@ creates anything, and it is never refused because something needed the order.
 An ordinary `order_id` field, one not marked `id`, is no match, so what
 only has that stays.
 
+## One for each element of a list
+
+An order often comes with its lines in a list. `for` takes the place of `on`,
+and makes a member of each element:
+
+```raisin
+keep order_request.id
+
+an order_line for line in order_request.lines:
+    id place: (order_request.id, line.sku)
+    sku: line.sku
+    qty: line.qty
+
+a product from(order_line):
+    id sku: order_line.sku
+    sold: product.sold + order_line.qty
+```
+
+```text
+> order_request : struct(id=1, lines=[struct(sku="pen", qty=3), struct(sku="cup", qty=1)])
+%order_line + struct(id = 1, place = (1, "pen"), qty = 3, sku = "pen")
+%order_line + struct(id = 2, place = (1, "cup"), qty = 1, sku = "cup")
+%product + struct(id = 1, sku = "pen", sold = 3)
+%product + struct(id = 2, sku = "cup", sold = 1)
+> order_request : struct(id=1, lines=[struct(sku="pen", qty=5)])
+%order_line + struct(id = 1, place = (1, "pen"), qty = 5, sku = "pen")
+%order_line - 2
+%product + struct(id = 1, sku = "pen", sold = 5)
+%product - 2
+```
+
+The order stays, because of `keep`, so its lines are what its list says now:
+sending the order again corrected one line and removed the other. The id field
+says which line is which.
+
+If the list is in an event, its elements are events too, one after another, and
+what each did stays:
+
+```raisin
+a stock for item in delivery.items:
+    id sku: item.sku
+    on_hand: stock.on_hand + item.qty
+```
+
+```text
+> delivery : struct(items=[struct(sku="pen", qty=10), struct(sku="pen", qty=5)])
+%stock + struct(id = 1, on_hand = 10, sku = "pen")
+%stock + struct(id = 1, on_hand = 15, sku = "pen")
+> delivery : struct(items=[struct(sku="pen", qty=1)])
+%stock + struct(id = 1, on_hand = 16, sku = "pen")
+```
+
+If one element fails, nothing that its input line did stays.
+
+An id field that contains the input's own `id`, as `place` does, raises a
+question: what if the same order comes again? So such a program has to
+say `keep order_request.id` (a correction) or `once order_request.id` (a repeat,
+ignored).
+
+A lone variable can do it too: `total for n in packet: total + n`.
+
 ## When several things arrive at once
 
 One event can reach a relation by two routes. Say `price_check` and
@@ -498,4 +559,6 @@ With several, `from(click) or from(key)`, the one that didn't come is `None`.
 | A correction leaves another row without the member that it belongs to | While running, in `order_error` |
 | A correction needs events that are gone | While running, in `order_error` |
 | `from`, `new` or `matching` is given two things with no id field name in common | When compiling |
+| Two elements of a kept row's list have the same id fields, and no field adds up | While running, in `order_line_error` |
+| An id field of a `for` has the `id` of an input with neither `keep` nor `once` | When compiling |
 | A field adds to its own value, but a member can only ever have one row | When compiling: use `previous` |

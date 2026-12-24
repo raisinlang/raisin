@@ -8,16 +8,16 @@
 #
 # Each part is a definition, as in the book. The gate reads idle as it
 # was before the update (`previous(idle)`: idle depends on the send,
-# so it comes after it), which is hold's delay; and defer is a split of
-# one item, `retry on timeout: *[True]`: the retry comes in an update of
-# its own, right after the timeout's, and sees idle set (Sodium's defer
-# is split of a one-element list too).
+# so it comes after it), which is hold's delay; and defer is a `for`
+# over one item, `retry for _ in [timeout]: True`: the retry comes in an
+# update of its own, right after the timeout's, and sees idle set (Sodium's
+# defer is split of a one-element list too).
 initiate:
     msg: ""
 timeout : False
 
 msg from(initiate): initiate.msg
-retry from(timeout): *[True]                 # defer: a new update
+retry for _ in [timeout]: True               # defer: a new update
 send from(initiate) or from(retry): msg if previous(idle) ?? True else None
 idle from(timeout) or from(send): send is None                      # a timeout sets it, a send clears it
 log from(send): log + [send]

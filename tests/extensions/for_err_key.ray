@@ -1,0 +1,4 @@
+# error: what is order_request with the same id again? Say `keep order_request.id`
+an order_line for line in order_request.lines:
+    id place: (order_request.id, line.sku)
+    qty: line.qty

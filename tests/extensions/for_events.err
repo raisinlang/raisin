@@ -1,0 +1,5 @@
+Traceback (most recent call last):
+  tests/extensions/for_events.ray:15:47: in <toplevel>
+Error: key 0 not in dict
+  via + at tests/extensions/for_events.ray:15:40
+<stdin>:8:80: delivery.items[1].qty should be an int, not a string like "no"

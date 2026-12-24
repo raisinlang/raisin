@@ -221,13 +221,14 @@ function reactiveDefs(text) {
   return defs;
 }
 
-// A definition with an expression in its header: `name on expr: ...`, or
+// A definition with an expression in its header: `name on expr: ...`,
+// `name for v in list: ...`, or
 // a relation's `a name on expr:`, without the `on` where expr begins with
 // `from(`, unless the name is `on` (compiler/parser.ray, `_at_on`) (a ":" at the top level of the
 // statement, after it: not a lambda's, not in brackets or strings).
 // Returns [match, article or undefined, name], or null.
 function onDef(stmt) {
-  const h = /^(an?[ \t]+)?(?!on[ \t]+from\b)([A-Za-z_]\w*)[ \t]+(?:on\b|(?=from[ \t]*\())/.exec(stmt);
+  const h = /^(an?[ \t]+)?(?!on[ \t]+from\b)([A-Za-z_]\w*)[ \t]+(?:on\b|for\b|(?=from[ \t]*\())/.exec(stmt);
   if (!h) return null;
   let depth = 0, quote = null, lambdas = 0;
   for (let i = h[0].length; i < stmt.length; i++) {

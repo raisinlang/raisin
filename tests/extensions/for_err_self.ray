@@ -1,0 +1,3 @@
+# error: the list that n is made from reads n itself (previous(n)
+m : [1]
+n for x in m if x != n: x

@@ -1,0 +1,13 @@
+text : ["a b", "skip", "c"]
+nums : [5, 4]
+nums : [50, 0, 4]
+nums : [50]
+msg : struct(parts = ["x", ""])
+msg : struct(parts = ["y"], note = "n")
+delivery : struct(items = [struct(sku = "a", qty = 3), struct(sku = "b", qty = 7), struct(sku = "a", qty = 1)])
+delivery : struct(items = [struct(sku = "a", qty = 5), struct(sku = "b", qty = "no")])
+price_update : struct(prices = [struct(symbol = "a", amount = 3), struct(symbol = "b", amount = 7)])
+price_update : struct(prices = [struct(symbol = "a", amount = 4)])
+batch : struct(who = "ann", messages = ["hi", "", "yo"])
+rate : 2
+batch : struct(who = "bob", messages = ["oh"])

@@ -65,8 +65,8 @@ True, so members are created and removed as the program runs. **Components** (a
 package logic; in a **relation of instances** (`a d on new(d, press):
 dragging(...)`) each member is an instance of a component, with state of
 its own, made by an event and ending itself by returning `del = True`.
-`on` says what drives a definition, and `del` when a member goes. **Splits** (`n :
-*list`) make each element an event in an update of its own. A program
+`on` says what drives a definition, and `del` when a member goes. **`x for v
+in list:`** makes each element an event in an update of its own. A program
 with a `time` source and an `alarm` variable has its alarms fired at
 their exact time. An input line (or a form, or a gRPC message, through
 bin/raisinserve) is a transaction; the change feed (`run.mjs
@@ -93,7 +93,7 @@ How the primitives map:
 | `switch` (many, created at run time) | a relation (of instances, or with fields of its own), deleting members with `del` |
 | `send` / `listen` | an input line / the change feed (or a definition) |
 | `updates` / `value` | `x from(y)` / a definition that reads y |
-| `split` / `defer` | `n : *list` / `n from(t): *[v]` |
+| `split` / `defer` | `n for v in list: v` / `n for _ in [t]: v` |
 | a module or widget class | a component |
 | `TimerSystem`, alarms | `time` and `alarm` |
 
@@ -338,15 +338,15 @@ with state of its own). The big merges of 7.6 don't arise.
   (an event with its time, a form's fields, several members of a
   relation). A transaction can't span lines (there's no
   `Transaction.run` for the host).
-- **split**: `n : *packet` makes each element an event in an update of
+- **split**: `total for n in packet:` makes each element an event in an update of
   its own, right after the packet's, so downstream logic (a plain
   accumulator, a trigger, a relation on n, a component) deals in single
-  events and knows nothing of the batch. As in Sodium, the batch isn't
-  atomic: the change feed has each item, and an item that fails doesn't undo
-  the earlier ones. It can't loop: an item updates only what is defined
-  after the split, and a split reads only what is before it.
-- **defer** is a split of one item, `retry from(timeout): *[True]`, as
-  Sodium's defer is. The protocol's gate reads `idle` as it was before
+  events and knows nothing of the batch. Unlike in Sodium, the batch is
+  atomic: the change feed has each item, but if one fails, all that the input
+  line did is undone. It can't loop: an item updates only what is defined
+  after the `for`, whose list reads only what is before it.
+- **defer** is a `for` over one item, `retry for _ in [timeout]: True`, as
+  Sodium's defer is a split of one. The protocol's gate reads `idle` as it was before
   the update (`previous(idle)`), Sodium's hold delay, so the retry,
   in its own update, sees idle set by the timeout.
 - **Addressing** is better than Sodium's: a relation reading another
@@ -417,8 +417,8 @@ message".
   delivery fires. A definition shows it once it is there, early or late
   alike; lift is a plain definition, None until both are delivered
   (written `?? None`, as a definition that may be None must say).
-- **The map viewer**: the tiles a scroll newly needs are split, and the
-  calls a relation with a member for each tile, one call each (Sodium's spark, an event
+- **The map viewer**: the calls are a relation with a member for each of
+  the tiles that a scroll newly needs (`a Tiles_call for t in ...`), one call each (Sodium's spark, an event
   conjured from a constant, isn't needed: the list of tiles is a value).
   The workaround is in two places: a fetch can't be cancelled (a call
   made is made; a tile that arrives after scrolling away is kept), and
@@ -587,8 +587,6 @@ reactive variable's type (15.7, visualization and debugging).
   (c04_lifecycle).
 - **No cancellation of I/O**, and **no I/O on startup** (a
   program asks to be woken: c11_map_viewer).
-- **Splits aren't atomic** (as in Sodium): the items are separate
-  updates.
 
 ### Pitfalls in raisin, found along the way
 

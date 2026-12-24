@@ -15,8 +15,6 @@
 %sold = None
 %either_error = []
 %either = None
-%word_error = []
-%word = None
 %latest_error = []
 %latest = None
 %a_error = []
@@ -40,8 +38,6 @@
 %an = 201
 %once = 301
 %words = "a b"
-%word = "a"
-%word = "b"
 %price = 30
 %either = (None, 30)
 %click = 2

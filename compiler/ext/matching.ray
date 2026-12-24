@@ -102,7 +102,7 @@ def expand_previous(stmts, errors):
         if s["kind"] != "reactive":
             continue
         free = []
-        parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]
+        parts = [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]
         for p in parts:
             free_names(p, {}, free)
         for u in free:
@@ -265,6 +265,8 @@ def _expand_def(s, cx):
             out["on_expr"] = _sub(_expand(s["on_expr"], dict(cx, own = _str(s["name"])), []))
         if type(s.get("cond")) != "NoneType":
             out["cond"] = _sub(_expand(s["cond"], cx, []))
+        if type(s.get("loop")) != "NoneType":
+            out["loop"] = _sub(_expand(s["loop"], cx, []))
         return out
     fail("matching: not a reactive definition: " + s["kind"])
 
@@ -441,7 +443,7 @@ def feeds_relations(stmts):
         for s in defs:
             if _str(_get(s, "name")) in fed:
                 uses = []
-                for part in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond")]:
+                for part in [_get(s, "value"), _get(s, "on_expr"), _get(s, "cond"), _get(s, "loop")]:
                     free_names(part, {}, uses)
                 for u in uses:
                     fed[plain_name(_str(u["id"]))] = True
@@ -524,8 +526,9 @@ def _fields(info, n, seen):
         return {}, True
     seen = dict(seen)
     seen[n] = True
-    if type(s.get("spread")) != "NoneType":
-        return dict(read), False
+    if type(s.get("of")) != "NoneType":
+        # (what a `for` makes, ext/loop.ray: a list of structs)
+        return _value_fields(info, _sub(_get(_get(s, "value"), "body")), seen)
     fs, closed = _value_fields(info, _sub(_get(s, "value")), seen)
     fs = dict(fs)
     if _flag(s, "implicit_id"):

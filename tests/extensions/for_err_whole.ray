@@ -1,0 +1,5 @@
+# error: write `a line from(order):`
+an order:
+    id order_in_id: order_in.id
+a line for o in order:
+    id order_id: o.id

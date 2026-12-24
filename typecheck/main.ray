@@ -124,8 +124,8 @@ def _render_scope(scope, indent, nm, out, skip_params, only = None):
     for name in scope["order"]:
         b = scope["vars"][name]
         k = b["kind"]
-        if "%" in name:
-            continue  # (made by the compiler: a match's, compiler/parser.ray)
+        if "%" in name or "~" in name:
+            continue  # (made by the compiler: a match's, compiler/parser.ray; a `for`'s, compiler/ext/loop.ray)
         if b["loaded"] or (skip_params and b["param"]) or (type(only) != "NoneType" and name != only):
             continue
         if k == "var" and b["scheme"]:

@@ -10,10 +10,9 @@
 #
 # Fetches are outgoing calls (a relation, Tiles_call, as bin/raisinserve
 # makes for gRPC) and arrivals incoming members (Tiles_reply, here from
-# standard input). The tiles a scroll newly needs are split
-# (`tile : *...`), and each makes a member of the calls: one call per
-# tile, each in an update of its own (no spark is needed: the list of new
-# tiles is a value). Two differences remain:
+# standard input). Each of the tiles a scroll newly needs makes a member of
+# the calls (`a Tiles_call for t in ...`): one call per tile, each in an
+# update of its own (no spark is needed: the list of new tiles is a value). Two differences remain:
 #   - fetches can't be disposed: a call made is made, and a tile that
 #     arrives after scrolling away is just kept;
 #   - startup: definitions with triggers and relations aren't computed on
@@ -49,9 +48,8 @@ fetch:                        # requested so far, and what this scroll adds
 time : 0
 alarm : 1                     # wake at once: the first batch
 started from(time): None if started else True   # (once)
-tile : *(fetch.new if started ?? False else [])   # each tile to fetch, one update each
-a Tiles_call:
-    tile: tile
+a Tiles_call for t in fetch.new if started ?? False:   # each tile to fetch, one update each
+    tile: t
 shown1 : ("fetch", Tiles_call.tile) if Tiles_call else None
 
 a Tiles_reply:                # a tile arrived

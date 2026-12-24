@@ -1,0 +1,7 @@
+order : struct(id = 1, lines = [struct(sku = "a", qty = 1), struct(sku = "b", qty = 2)])
+fill : struct(id = 1, qty = 2)
+packet : [1, 2, 3]
+fill : struct(id = 2, qty = 2)
+order : struct(id = 1, lines = [struct(sku = "b", qty = 5)])
+packet : [4]
+fill : struct(id = 1, qty = 3)

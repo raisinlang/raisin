@@ -34,7 +34,7 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [Reactive definitions](#reactive-definitions)
   - [Struct blocks](#struct-blocks)
   - [Relations](#relations)
-  - [`on`, merges and splits](#on-merges-and-splits)
+  - [`on`, merges and `for`](#on-merges-and-for)
   - [Components](#components)
 - [Execution of a reactive program](#execution-of-a-reactive-program)
   - [Startup](#startup)
@@ -527,9 +527,6 @@ a reactive program. The compiler enforces these rules:
   [`previous(x)`](#previousx)). So there are no cycles,
   and source order is a valid order of computation.
 
-A definition's value may be the whole of `*expr` (a
-[split](#splits)). That form is allowed nowhere else.
-
 #### Self-reference
 
 A definition may read the variable it defines: `total: total + n`. The
@@ -726,7 +723,8 @@ member is updated once.
 - An event, or a new [stored row](#rows-and-events), that `expr` is True for no `x` with fails the update. A
   change of a variable that shares no id field name with `x` may be for
   nobody.
-- An input line gives a relation at most one member.
+- An input line gives a relation at most one member. ([`for`](#one-for-each-element-for)
+  makes several from one.)
 
 An event finds its members by an index of each id field, not by asking
 them all.
@@ -875,7 +873,7 @@ itself, with its provenance. Defining `x_error` yourself is an error.
 [`transaction.errors`](#the-transaction-variable) says the same of the last
 event, whichever variable it failed in.
 
-### `on`, merges and splits
+### `on`, merges and `for`
 
 #### When a definition is computed: `on`
 
@@ -912,8 +910,7 @@ triggers is an *event*.
   `E` is True then. Until it is first computed, `x` reads as None (in its
   own definition and `E`, as the identity).
 - An `x` with triggers can't be assigned from standard input.
-- A [split](#splits)'s `E` is only `from`s joined by `or`. A definition with
-  an `on` can't be [redefined](#redefinition).
+- A definition with an `on` can't be [redefined](#redefinition).
 
 A conditional expression needs its `else` everywhere, the whole value of
 a definition and a struct block's field included.
@@ -970,17 +967,36 @@ plain `??`. Any other use of `??` is the plain operator. To get a
 fallback between two reactive variables, write one operand as something
 other than a bare name: `nickname ?? (real_name + "")`.
 
-#### Splits
+#### One for each element: `for`
 
-    n: *packet
+    ReactiveLoop = ['a' | 'an'] identifier 'for' LoopVariables 'in' Test {CompClause} ':' value .
 
-`name: *expr` (or `name from(t): *expr`) makes each element of the list
-`expr` an event of `name`, each in an update of its own. The updates run
-after the one that produced the list, in order, before the next line of
-input. A None or an empty list splits nothing, and any other value that
-isn't a list or tuple is an error. An item's update that fails drops the
-rest of the list. The `*` must be the whole value, and the definition
-must read a reactive variable.
+    keep order_request.id
+    an order_line for line in order_request.lines if line.qty != 0:
+        id place: (order_request.id, line.sku)
+        qty: line.qty
+
+    total for n in packet: total + n
+
+`x for v in list: value` makes one `x` for each element of `list`, with the
+clauses of a comprehension. It has no `on`. The list must read a reactive variable
+other than `x`, and is None (an empty list) or a list or tuple.
+
+- If `x` is a relation and the list is in a member of a relation that the program
+  defines, or of an input with `keep`, the elements are *rows*: `x` has them for as
+  long as the member's list does. They are made, corrected and deleted in the update that
+  changes the member. `x` must have an `id` field, by which an element
+  is known again; two elements of a list may have the same only if a field of `x`
+  reads its own value (each is then a step of it). The list can read one such
+  relation, and no `previous(...)`.
+- Else the elements are *events* of `x`, each in an update of its own. These run
+  after the one that produced the list, in order, before the next line of
+  input. If one fails, all the updates of that input line are undone.
+- `value` reads the event that has the list as it was when the list was
+  computed.
+- If an `id` field of `x` reads the `id` of an input, the program must have
+  `keep` or `once` for that input.
+- A `for` over all members of a relation (`for o in order`) is an error.
 
 ### Components
 
@@ -1125,8 +1141,8 @@ read the feed (EXTENSIONS.md, "The change feed").
 
 A program that reads the name `transaction` without defining it gets an
 implicit lone reactive variable of that name. After each *event* (an input
-line, an alarm, an item of a split) has been processed, whether its update
-stood or failed, the runtime assigns it, in an update of its own:
+line with the elements of its [lists](#one-for-each-element-for), or an alarm) has
+been processed, whether its updates stood or failed, the runtime assigns it, in an update of its own:
 
     struct(event = 3, event_name = "count", errors = [])
 

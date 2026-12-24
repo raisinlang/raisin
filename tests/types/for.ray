@@ -1,0 +1,25 @@
+# `x for v in list if c: value` (EXTENSIONS.md, "Several from one"): the
+# types of rows, and of events.
+keep order_request.id
+once batch.id
+
+an order_line for i, line in enumerate(order_request.lines) if line.qty != 0:
+    id place: (order_request.id, i)
+    qty: line.qty
+    note: order_request.note ?? "-"
+
+a product_total for line in order_request.lines:
+    id sku: line.sku
+    qty: product_total.qty + line.qty
+
+text : "a b"
+packet : [1, 2]
+total for n in packet: total + n
+word for t in text.split(" "): t.upper()
+
+a message for m in batch.messages if m != "":
+    id message_id: (batch.id, m)
+    who: batch.who
+
+places : [l.place for l in order_line]
+sums : [(p.sku, p.qty / 2) for p in product_total]

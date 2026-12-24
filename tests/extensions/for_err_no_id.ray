@@ -1,0 +1,4 @@
+# error: the rows of line need an id field, which says whose each element is
+keep order.id
+a line for l in order.lines:
+    qty: l.qty
