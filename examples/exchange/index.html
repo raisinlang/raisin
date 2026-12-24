@@ -1,0 +1,14 @@
+<!doctype html>
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Order book</title>
+<h1>Order book</h1>
+<h2>Bids</h2>
+<table>
+  <tr><th>Symbol</th><th>Price</th><th>Quantity</th></tr>
+  <tr $for="bids"><td>$bids.symbol</td><td>$bids.price</td><td>$bids.leaves_qty</td></tr>
+</table>
+<h2>Asks</h2>
+<table>
+  <tr><th>Symbol</th><th>Price</th><th>Quantity</th></tr>
+  <tr $for="asks"><td>$asks.symbol</td><td>$asks.price</td><td>$asks.leaves_qty</td></tr>
+</table>

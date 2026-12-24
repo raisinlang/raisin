@@ -1,0 +1,73 @@
+# tests/exchange.sh's clients: each form posted makes a call of
+# fix.Exchange (examples/exchange/exchange.ray), and index.html shows the
+# ExecutionReports that came, by client, then the requests taken and refused.
+fix = proto.file("fix.proto")
+
+a logon:
+    client: ""
+
+an enter:
+    client: ""
+    cl_ord_id: ""
+    symbol: "ACME"
+    side: "SIDE_BUY"
+    qty: 1
+    price: 1.0
+    ord_type: "ORD_TYPE_LIMIT"
+
+a cancel:
+    client: ""
+    cl_ord_id: ""
+    orig_cl_ord_id: ""
+
+a Reports_call:
+    sender_comp_id: logon.client
+    encrypt_method: 0
+    heart_bt_int: 30
+
+an Enter_call:
+    sender_comp_id: enter.client
+    cl_ord_id: enter.cl_ord_id
+    symbol: enter.symbol
+    side: fix.Side(enter.side)
+    transact_time: "20261223-21:30:00"
+    order_qty: enter.qty
+    ord_type: fix.OrdType(enter.ord_type)
+    price: enter.price
+
+a Cancel_call:
+    sender_comp_id: cancel.client
+    cl_ord_id: cancel.cl_ord_id
+    orig_cl_ord_id: cancel.orig_cl_ord_id
+    symbol: "ACME"
+    side: fix.Side.SIDE_BUY
+    transact_time: "20261223-21:31:00"
+
+def show(r):
+    return "%s: report %s: %s (was %s) is order %s: %s %d at %s, %s, %s %d %s at %s, traded %d, left %d" % (
+        r.target_comp_id, r.exec_id, r.cl_ord_id, r.orig_cl_ord_id, r.order_id, r.exec_type, r.last_qty, r.last_px,
+        r.ord_status, r.side, r.order_qty, r.symbol, r.price, r.cum_qty, r.leaves_qty)
+
+a report:
+    call: Reports_reply.Reports_call_id
+    client: Reports_reply.target_comp_id
+    text: show(Reports_reply)
+
+reports : sorted([r for r in report], key = lambda r: r.client)    # (each client's in the order they came)
+
+a taken:
+    text: "%s of %s taken" % (Enter_reply.cl_ord_id, Enter_reply.sender_comp_id)
+
+a canceled:
+    text: "%s of %s taken" % (Cancel_reply.cl_ord_id, Cancel_reply.sender_comp_id)
+
+a refused:
+    text: "%s refused: %s: %s" % (Enter_failure.cl_ord_id, Enter_failure.code, Enter_failure.message)
+
+a refused_cancel:
+    text: "%s refused: %s: %s" % (Cancel_failure.cl_ord_id, Cancel_failure.code, Cancel_failure.message)
+
+a lost:
+    text: "%s lost its reports: %s" % (Reports_failure.sender_comp_id, Reports_failure.code)
+
+losses : sorted([l.text for l in lost])

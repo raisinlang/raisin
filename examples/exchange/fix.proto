@@ -1,0 +1,92 @@
+// The messages of examples/exchange/exchange.ray: four of FIX's (FIX Latest,
+// the FIX Trading Community's data dictionary: https://fiximate.fixtrading.org).
+//
+// A field has its FIX name, in lower case, and its tag as its number. An
+// enum's value has its FIX code as its number (F, a letter, is 15: they
+// go on after 9). Fields that FIX requires say so. The standard
+// header and trailer are left out, but for who the client is, and so are the
+// optional fields and the codes that this exchange has no use for.
+syntax = "proto3";
+
+package fix;
+
+import "google/protobuf/empty.proto";
+
+service Exchange {
+  // The reports on the client's orders, as they happen.
+  rpc Reports(Logon) returns (stream ExecutionReport);
+  rpc Enter(NewOrderSingle) returns (google.protobuf.Empty);
+  rpc Cancel(OrderCancelRequest) returns (google.protobuf.Empty);
+}
+
+enum Side {
+  SIDE_UNSPECIFIED = 0;   // (not FIX's: proto3 wants a 0)
+  SIDE_BUY = 1;
+  SIDE_SELL = 2;
+}
+
+enum OrdType {
+  ORD_TYPE_UNSPECIFIED = 0;   // (not FIX's)
+  ORD_TYPE_LIMIT = 2;
+}
+
+enum OrdStatus {
+  ORD_STATUS_NEW = 0;
+  ORD_STATUS_PARTIALLY_FILLED = 1;
+  ORD_STATUS_FILLED = 2;
+  ORD_STATUS_CANCELED = 4;
+}
+
+enum ExecType {
+  EXEC_TYPE_NEW = 0;
+  EXEC_TYPE_CANCELED = 4;
+  EXEC_TYPE_TRADE = 15;   // F
+}
+
+// MsgType A
+message Logon {
+  string sender_comp_id = 49;  // required: the client
+  int32 encrypt_method = 98;   // required: 0, none
+  int32 heart_bt_int = 108;    // required (not used: gRPC has its own)
+}
+
+// MsgType D
+message NewOrderSingle {
+  string sender_comp_id = 49;  // required: the client
+  string cl_ord_id = 11;       // required: the client's name for the order
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  string transact_time = 60;   // required: 20261223-21:30:00
+  int64 order_qty = 38;        // required
+  OrdType ord_type = 40;       // required
+  double price = 44;           // required for a limit order
+}
+
+// MsgType F
+message OrderCancelRequest {
+  string sender_comp_id = 49;  // required: the client
+  string orig_cl_ord_id = 41;  // the order to cancel
+  string cl_ord_id = 11;       // required: the client's name for this request
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  string transact_time = 60;   // required
+}
+
+// MsgType 8: something happened to an order
+message ExecutionReport {
+  string target_comp_id = 56;  // required: the client
+  string order_id = 37;        // required: the exchange's name for the order
+  string cl_ord_id = 11;       // the client's: the cancel request's, for a cancel
+  string orig_cl_ord_id = 41;  // for a cancel: the order's
+  string exec_id = 17;         // required: this report's name
+  ExecType exec_type = 150;    // required: what happened
+  OrdStatus ord_status = 39;   // required: how the order is now
+  string symbol = 55;          // required
+  Side side = 54;              // required
+  int64 order_qty = 38;
+  double price = 44;
+  int64 last_qty = 32;         // for a trade: how many
+  double last_px = 31;         // ... and at what price
+  int64 leaves_qty = 151;      // required: still open
+  int64 cum_qty = 14;          // required: traded so far
+}

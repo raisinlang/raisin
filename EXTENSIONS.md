@@ -4546,13 +4546,13 @@ reads no other becomes a line of the program's standard input.
 calls for it, from the services of a descriptor set (`protoc
 --include_imports --descriptor_set_out`). Requests, replies and calls are
 members of relations named after a method, so a program serves or calls
-`M` (any unary method of the descriptor set's services) by defining or
+`M` (any method of the descriptor set's services that takes one request) by defining or
 reading these relations:
 
 | relation | what it is | who makes it |
 | --- | --- | --- |
 | `M_request` | a request the program serves | raisinserve (an implicit relation, or one the program defines) |
-| `M_response` | the answer to it: the member that names the request | the program: defining it serves `M` |
+| `M_response` | the answer to it: the member that names the request (or a message of its stream: "Streams") | the program: defining it serves `M` |
 | `M_call` | a request to make: each new member is a call | the program: defining it calls `M` (with `--grpc_target`) |
 | `M_reply` | the reply to a call | raisinserve, if the program reads it |
 | `M_failure` | a call that failed: `code`, `message` | raisinserve, if the program reads it |
@@ -4633,8 +4633,8 @@ reading these relations:
   request's deadline (or `--grpc_timeout`, 30s by default) is
   `DEADLINE_EXCEEDED`; a method the program doesn't define `M_response` for
   is `UNIMPLEMENTED`. raisinserve stops at the start if the program serves
-  nothing, or defines `M_response` for a streaming method or for a name
-  two services have.
+  nothing, or defines `M_response` for a method that takes a stream of
+  requests or for a name two services have.
 - Calling (`--grpc_target=[SERVICE=]HOST:PORT`, repeatable; without
   `SERVICE`, for any service): each new member of `M_call` (a new value,
   for a lone variable) is a call, made while the program goes on. New
@@ -4655,6 +4655,38 @@ reading these relations:
   `DEADLINE_EXCEEDED`, ... as gRPC names them) and `message`. Each is only
   sent if the program reads it. Calls that startup (or a journal's
   replay) makes aren't made again.
+- Streams: a method that answers with a stream (`rpc Reports(Logon) returns
+  (stream ExecutionReport)`) keeps its request open, and what the program
+  has to tell is sent as it happens:
+
+      a client:                               # who asked, and on which stream
+          id sender_comp_id: Reports_request.sender_comp_id
+          stream: Reports_request.id
+
+      a Reports_response:                     # each new member is a message
+          Reports_request_id: report.stream   # ... of the stream of this request
+          ...
+
+  - Each new member of `M_response` is a message on the stream of the request that
+    its field `M_request_id` names. That isn't an id field, as many
+    members have the same (raisinserve stops at the start if it is, or
+    isn't there). New is as for a call: a key (`id`) not
+    sent yet, so a member that is recomputed isn't sent again. One that names no
+    open stream is sent to nobody, then or later.
+  - One update can send only one message, as it makes one member. Several come from a split
+    ("Splits"): each item is an update, and a message, of its own.
+  - A stream is open until the client leaves, without a deadline but the
+    client's own (`--grpc_timeout` doesn't count). The program
+    can't end it, and isn't told when the client leaves. A client that
+    is more than 10,000 messages behind has its stream ended,
+    `RESOURCE_EXHAUSTED`. After a restart the clients ask again. A
+    request that is refused is an error, as any.
+  - Calling one: each message is a new member of `M_reply`, with a key of its own
+    (`M_call_id` says which call it is of), and the call's fields. A
+    stream that fails is a member of `M_failure`; one that the server ends without an
+    error says nothing.
+  - An example, both ways: examples/exchange/ (a stock exchange that tells
+    its clients of their trades) and tests/exchange/caller.ray (its clients).
 - One update at a time, as for HTTP (a form posted, a request, a reply
   are each an update); a program may serve HTTP and gRPC at once
   (`--addr=none`: gRPC only), and serve and call.
@@ -4666,7 +4698,7 @@ reading these relations:
   the messages' fields (`Place_response (as a shop.OrderReply, for
   shop.Shop/Place): expected int for total_qty, got str`), and that a
   field read of a reply is the reply's or the call's.
-- Not covered: streaming methods; TLS and authentication (calls and the
+- Not covered: methods that take a stream of requests; TLS and authentication (calls and the
   server are plaintext); metadata and deadlines set by the program; a
   program choosing a status code for its answer; several services with a
   method of the same name.
@@ -4676,7 +4708,10 @@ reading these relations:
   (`_grpc_inputs`, `_grpc_outputs`) and proto.ray (`grpc_struct`).
   Examples: examples/grpc/ (shop.proto; regenerate shop.binpb with `go run
   -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
-  shop.proto`). Tests: tests/grpc.sh (three servers: prices, shop and
+  shop.proto`), and examples/exchange/, a stock exchange whose messages are
+  FIX's (fix.proto): what happens to an order is sent to its client
+  on a stream. Tests: tests/exchange.sh,
+  tests/grpc.sh (three servers: prices, shop and
   tests/grpc/caller.ray, driven by forms; then tests/grpc/quotes.ray and
   tests/grpc/refused.ray as the servers), tests/types/grpc.ray,
   err_grpc.ray.

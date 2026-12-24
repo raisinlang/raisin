@@ -1,0 +1,135 @@
+# A stock exchange over gRPC: an order book per symbol, with limit orders,
+# whose messages are FIX's (fix.proto).
+#
+#   bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
+#       --grpc=localhost:50071 examples/exchange/exchange.ray
+#
+# http://localhost:8080/ shows the book (index.html). A client asks for its
+# reports, which come for as long as it stays, here with grpcurl
+# (https://github.com/fullstorydev/grpcurl):
+#
+#   grpcurl -plaintext -emit-defaults -protoset examples/exchange/fix.binpb \
+#       -d '{"sender_comp_id": "ANN"}' localhost:50071 fix.Exchange/Reports
+#
+# and sends its orders:
+#
+#   grpcurl -plaintext -protoset examples/exchange/fix.binpb -d '{"sender_comp_id": "ANN",
+#       "cl_ord_id": "A", "symbol": "ACME", "side": "SIDE_BUY", "transact_time": "20261223-21:30:00",
+#       "order_qty": 10, "ord_type": "ORD_TYPE_LIMIT", "price": 9.5}' \
+#       localhost:50071 fix.Exchange/Enter
+#
+# Whatever happens to an order is told to its client with an
+# ExecutionReport: that it is in the book, each of its trades, whoever's
+# order made them, and that it is canceled. What the exchange refuses is a
+# gRPC error, INVALID_ARGUMENT.
+#
+# Kept simple: a client is who it says it is, what happens while it isn't
+# connected it isn't told later, and each request goes through all the
+# orders there have been, so this is not for millions of them.
+
+fix = proto.file("fix.proto")
+
+# ---------------------------------------------------------------- matching
+
+def match_order(new, bids, asks):
+    """The fills that a new order makes with those in the book, best first,
+    each at the price in the book: two for a trade, one for each order."""
+    buying = new.side == .SIDE_BUY
+    left = new.order_qty
+    fills = []
+    for o in asks if buying else bids:
+        good_price = o.price <= new.price if buying else o.price >= new.price
+        if o.symbol == new.symbol and good_price and left > 0:
+            qty = min(left, o.leaves_qty)
+            left -= qty
+            fills.append(struct(order_id = o.id, qty = qty, px = o.price))
+            fills.append(struct(order_id = new.id, qty = qty, px = o.price))
+    return fills
+
+# Each fill is an event of its own (the *), after the one that enters the order.
+fill on from(Enter_request): *match_order(Enter_request, previous(bids), previous(asks))
+
+# -------------------------------------------------------------- the orders
+
+def checked(new):
+    if new.side not in [.SIDE_BUY, .SIDE_SELL]:
+        fail("side must be SIDE_BUY or SIDE_SELL")
+    if new.ord_type != .ORD_TYPE_LIMIT:
+        fail("ord_type must be ORD_TYPE_LIMIT")
+    if new.order_qty <= 0 or new.price <= 0:
+        fail("order_qty and price must be more than 0")
+    return new
+
+def cancel_order(order, client):
+    if order.client != client:
+        fail("not an order of " + client)
+    if order.leaves_qty == 0:
+        fail("too late to cancel: nothing is left of the order")
+    return True
+
+def status(order):
+    if order.canceled:
+        return fix.OrdStatus.ORD_STATUS_CANCELED
+    if order.leaves_qty == 0:
+        return fix.OrdStatus.ORD_STATUS_FILLED
+    if order.cum_qty > 0:
+        return fix.OrdStatus.ORD_STATUS_PARTIALLY_FILLED
+    return fix.OrdStatus.ORD_STATUS_NEW
+
+# The order that a request cancels is the one it calls orig_cl_ord_id.
+cancel: struct(id = Cancel_request.id, cl_ord_id = Cancel_request.orig_cl_ord_id, client = Cancel_request.sender_comp_id)
+
+an order on new(Enter_request) or matching(fill) or matching(cancel):
+    id id: order.id ?? Enter_request.id
+    id cl_ord_id: order.cl_ord_id ?? Enter_request.cl_ord_id
+    client: order.client ?? Enter_request.sender_comp_id
+    side: order.side ?? checked(Enter_request).side
+    *f in symbol, order_qty, price: order.f ?? Enter_request.f
+    cum_qty: order.cum_qty + (fill.qty ?? 0)
+    canceled: cancel is not None and cancel_order(previous(order), cancel.client)
+    leaves_qty: 0 if order.canceled else order.order_qty - order.cum_qty
+    ord_status: status(order)
+
+# The book, best price first, then oldest.
+bids : sorted([o for o in order if o.side == .SIDE_BUY and o.leaves_qty > 0], key = lambda o: (-o.price, o.id))
+asks : sorted([o for o in order if o.side == .SIDE_SELL and o.leaves_qty > 0], key = lambda o: (o.price, o.id))
+
+# ------------------------------------------------------------- the answers
+
+a Enter_response:
+    id Enter_request_id: Enter_request.id
+
+a Cancel_response:
+    id Cancel_request_id: Cancel_request.id
+
+# The stream that each client reads its reports from: the last it asked for.
+a client:
+    id sender_comp_id: Reports_request.sender_comp_id
+    stream: Reports_request.id
+
+def stream_of(name, clients):
+    """The stream of the client of this name, or 0, which is none's."""
+    for c in clients:
+        if c.sender_comp_id == name:
+            return c.stream
+    return 0
+
+# `order` is the one that the event changed.
+report on from(Enter_request) or from(fill) or from(cancel):
+    id: report.id + 1
+    exec_type: (fix.ExecType.EXEC_TYPE_TRADE if fill is not None
+                else fix.ExecType.EXEC_TYPE_CANCELED if cancel is not None
+                else fix.ExecType.EXEC_TYPE_NEW)
+    last_qty: fill.qty ?? 0
+    last_px: fill.px ?? 0.0
+    cl_ord_id: Cancel_request.cl_ord_id if cancel is not None else order.cl_ord_id
+    orig_cl_ord_id: order.cl_ord_id if cancel is not None else ""
+    target_comp_id: order.client
+    stream: stream_of(order.client, [c for c in client])
+    *f in symbol, side, order_qty, price, cum_qty, leaves_qty, ord_status: order.f
+
+a Reports_response:
+    Reports_request_id: report.stream    # the stream it is sent on
+    order_id: str(order.id)
+    exec_id: str(report.id)
+    *f: report.f

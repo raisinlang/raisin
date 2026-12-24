@@ -1,0 +1,38 @@
+<p>ANN: report 1: S1 (was ) is order 1: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.5, traded 0, left 5</p>
+<p>ANN: report 2: S2 (was ) is order 2: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.0, traded 0, left 5</p>
+<p>ANN: report 4: S4 (was ) is order 4: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 9007199254740993 OTHER at 9.0, traded 0, left 9007199254740993</p>
+<p>ANN: report 7: S2 (was ) is order 2: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.0, traded 5, left 0</p>
+<p>ANN: report 14: S1 (was ) is order 1: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.5, traded 5, left 0</p>
+<p>ANN: report 17: S5 (was ) is order 8: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 1 ACME at 9.0, traded 0, left 1</p>
+<p>ANN: report 19: S5 (was ) is order 8: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_FILLED, .SIDE_SELL 1 ACME at 9.0, traded 1, left 0</p>
+<p>BOB: report 5: B1 (was ) is order 5: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 4 ACME at 9.5, traded 0, left 4</p>
+<p>BOB: report 6: B2 (was ) is order 6: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 8 ACME at 10.0, traded 0, left 8</p>
+<p>BOB: report 8: B2 (was ) is order 6: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 5, left 3</p>
+<p>BOB: report 10: B2 (was ) is order 6: .EXEC_TYPE_TRADE 3 at 10.0, .ORD_STATUS_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 8, left 0</p>
+<p>BOB: report 11: B3 (was ) is order 7: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 20 ACME at 10.5, traded 0, left 20</p>
+<p>BOB: report 13: B3 (was ) is order 7: .EXEC_TYPE_TRADE 2 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 2, left 18</p>
+<p>BOB: report 15: B3 (was ) is order 7: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 13</p>
+<p>BOB: report 16: C2 (was B3) is order 7: .EXEC_TYPE_CANCELED 0 at 0.0, .ORD_STATUS_CANCELED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 0</p>
+<p>BOB: report 18: B1 (was ) is order 5: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 4 ACME at 9.5, traded 1, left 3</p>
+<p>S1 of ANN taken</p>
+<p>S2 of ANN taken</p>
+<p>S3 of CY taken</p>
+<p>S4 of ANN taken</p>
+<p>B1 of BOB taken</p>
+<p>B2 of BOB taken</p>
+<p>B3 of BOB taken</p>
+<p>S5 of ANN taken</p>
+<p>C2 of BOB taken</p>
+<p>B1 refused: INVALID_ARGUMENT: &lt;stdin&gt;:15: update not applied: no member of order takes Enter_request (cl_ord_id "B1"): `on` isn&#39;t True for the one it belongs to, with id 5</p>
+<p>X1 refused: INVALID_ARGUMENT: order_qty and price must be more than 0</p>
+<p>X2 refused: INVALID_ARGUMENT: side must be SIDE_BUY or SIDE_SELL</p>
+<p>X3 refused: INVALID_ARGUMENT: ord_type must be ORD_TYPE_LIMIT</p>
+<p>C1 refused: INVALID_ARGUMENT: not an order of ANN; &lt;stdin&gt;:10: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: not an order of ANN order.canceled would be None; order.ord_status would be None</p>
+<p>C3 refused: INVALID_ARGUMENT: too late to cancel: nothing is left of the order; &lt;stdin&gt;:13: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: too late to cancel: nothing is left of the order order.canceled would be None; order.ord_status would be None</p>
+<p>C4 refused: INVALID_ARGUMENT: &lt;stdin&gt;:14: update not applied: no member of order takes cancel (cl_ord_id "nope"): there is none that it belongs to, and `on` makes none</p>
+<p>ANN lost its reports: UNAVAILABLE</p>
+<p>BOB lost its reports: UNAVAILABLE</p>
+<p>DI lost its reports: UNAVAILABLE</p>
+  <tr><td>ACME</td><td>9.5</td><td>3</td></tr>
+  <tr><td>OTHER</td><td>9.0</td><td>9007199254740993</td></tr>
+raisinserve: grpc: Reports_response must name the request whose stream each member is sent on, with a field that isn't an id field, as many have the same: `Reports_request_id: ...`

@@ -35,21 +35,22 @@ const OUT = 4; // to Go
 const utf8 = new TextEncoder();
 const text = (b) => new TextDecoder().decode(b);
 
-function send(x) {
-  const b = Buffer.from(JSON.stringify(x) + "\n");
+const send = (x) => sendLine(JSON.stringify(x));
+function sendLine(line) {
+  const b = Buffer.from(line + "\n");
   for (let at = 0; at < b.length; ) at += writeSync(OUT, b, at);
 }
 
 let pending = Buffer.alloc(0);
 const sleeper = new Int32Array(new SharedArrayBuffer(4));
-/** The next line from Go, parsed; null at the end of its input. */
+/** The next line from Go; null at the end of its input. */
 function receive() {
   for (;;) {
     const nl = pending.indexOf(10);
     if (nl >= 0) {
       const line = pending.subarray(0, nl).toString();
       pending = pending.subarray(nl + 1);
-      return JSON.parse(line);
+      return line;
     }
     const buf = Buffer.alloc(65536);
     let n;
@@ -96,8 +97,9 @@ function serve() {
       }
       default: {
         send({ ask: q, arg });
-        const a = receive();
-        if (a === null) process.exit(0);
+        const line = receive();
+        if (line === null) process.exit(0);
+        const a = JSON.parse(line);
         if (a.error !== undefined) throw new Error(a.error);
         return a.answer;
       }
@@ -140,8 +142,10 @@ function serve() {
     return;
   }
   send({ ready: true });
+  // (a call and its result go through as text: parsed here, 10.0 would
+  // become 10, and an int over 2^53 another)
   for (let c; (c = receive()) !== null; ) {
-    request = utf8.encode(JSON.stringify(c));
+    request = utf8.encode(c);
     response = body = null;
     err = "";
     let st;
@@ -152,7 +156,7 @@ function serve() {
       st = 3;
     }
     if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
-    else send({ value: JSON.parse(text(response)), body: Buffer.from(body ?? []).toString("base64") });
+    else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"}`);
   }
 }
 
