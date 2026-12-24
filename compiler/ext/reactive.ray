@@ -59,6 +59,7 @@ load("loop.ray", "loop_of")
 load("keep.ray", "NESTED_KEEP", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("matching.ray", "check_froms", "check_previous", "feeds_relations", "from_args", "from_parts", "id_fields", "is_from", "mark_lookups", "on_info", "outside", "program_info", "relation_of", "shares")
 load("once.ray", "NESTED", "nested_once", "once_errors", "once_fields")
+load("reads.ray", "mark_reads", "operands")
 load("../descriptors.ray", "grpc_call_of", "grpc_nones")
 load("../resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of", "read_fields", "resolve_fields", "start_of", "target_names")
 
@@ -355,7 +356,7 @@ def _lookup(cx, u, defined, name, may):
     u.update(new)
     return n if was == "" and not _is(name, n) else None
 
-def _merge_operands(e, self, reactive, relations):
+def _mergeoperands(e, self, reactive, relations):
     """If e, the definition of lone variable self, is `a ?? b ?? ...` with
     every operand the bare name of another lone reactive variable (at
     least two), those names, in order: a merge (see _r_merge). Else None:
@@ -1055,6 +1056,8 @@ def transform(cg, mc):
     if errors:
         _err(main, errors[0][0], errors[0][1])
 
+    mark_reads(mc["mods"], stmts)
+
     # what else is bound at top level
     bound = {}
     collect_bindings([s for s in stmts if s["kind"] != "reactive"], bound)
@@ -1288,7 +1291,7 @@ def transform(cg, mc):
                 _field_order(main, s["value"], name)  # (before reads are rewritten)
             if _flag(s["value"], "block") and type(on) == "NoneType":
                 _field_deps(s["value"], name, cx["reactive"], False)  # (before reads are rewritten)
-            merged = None if relation or type(cond) != "NoneType" or type(on) != "NoneType" or type(spread) != "NoneType" else _merge_operands(s["value"], name, cx["reactive"], relations)
+            merged = None if relation or type(cond) != "NoneType" or type(on) != "NoneType" or type(spread) != "NoneType" else _mergeoperands(s["value"], name, cx["reactive"], relations)
             lone_block = not relation and _flag(s["value"], "block")
             deps, has_self = _top_uses(cx, defined, s["value"], name,
                                        triggers = {_text(tr["id"]): True for tr in on} if type(on) != "NoneType" else None, so_far = lone_block)
@@ -1554,8 +1557,9 @@ def _no_del(block, main, where):
 
 def _self_fields(e, name):
     """The fields of name that e reads as name.field (or `(x ??
-    name).field`); None if it reads name otherwise (the whole member)
-    other than iterating over it."""
+    name).field`), or a function that it gives name to does (ext/reads.ray);
+    None if it reads name otherwise (the whole member) other than iterating
+    over it."""
     out = []
     todo = [e]
     for _ in range(1 << 30):
@@ -1571,29 +1575,22 @@ def _self_fields(e, name):
         if _kind(x) == "dot":
             parts = []
             rest = []
-            _operands(x["x"], parts, rest)
+            operands(x["x"], parts, rest)
             if [p for p in parts if _name_of(p) == name]:
                 if _text(x["name"]) not in out:
                     out.append(_text(x["name"]))
                 todo.extend(rest + [p for p in parts if _name_of(p) != name])
                 continue
         if _kind(x) == "name" and _is(x.get("id"), name) and not _flag(x, "iter"):
-            return None
+            reads = x.get("reads")
+            if type(reads) != "list":
+                return None
+            for f in reads:
+                if _text(f) not in out:
+                    out.append(_text(f))
+            continue
         todo.extend([v for k, v in x.items() if not _is(k, "pos")])
     return out
-
-def _operands(x, parts, rest):
-    """Append to parts the expressions that x is the value of one of (`a ??
-    b`, `a if c else b`), and to rest what else it reads (c)."""
-    if _kind(x) == "binop" and _is(x["op"], "??"):
-        _operands(x["x"], parts, rest)
-        _operands(x["y"], parts, rest)
-    elif _kind(x) == "cond":
-        rest.append(x["test"])
-        _operands(x["then"], parts, rest)
-        _operands(x["else_"], parts, rest)
-    else:
-        parts.append(x)
 
 def _struct_block(v):
     """v, a relation's value: a struct block, a call node (the parser's,
@@ -2172,7 +2169,7 @@ def _field_order(main, block, self, extra = {}):
                 f = g
             _err(main, where[path[0]], "fields of " + self + " read each other: " + " -> ".join([self + "." + g for g in path]) +
                                        " (a field reads the other fields as computed in this update, so they can't form a cycle;" +
-                                       " only its own previous value)")
+                                       " only its own previous value; previous(" + self + ")." + path[-1] + " is " + path[-1] + " as it was before the update)")
         order.append(pick)
         done[pick] = True
     block["%order"] = order

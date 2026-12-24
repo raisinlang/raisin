@@ -5878,10 +5878,129 @@ def _stored_tuple(st, fc, e):
 # Builtins with a typing rule of their own. Each returns the call's type,
 # or None to have the call checked against the builtin's signature.
 
+# struct(**{k: getattr(x, k) for k in dir(x) if k != "a"}), x without its
+# field a: the one way to take a field out of a struct (EXTENSIONS.md,
+# "Some of a struct's fields"). It is known by its form, so its type is
+# known too: x's row less the field, or, with `k in ["a", "b"]`, those
+# fields alone.
+
+def _same_value(a, b):
+    """Are a and b the same variable, or the same field of one (r.addr)?"""
+    if a["kind"] == "dot" and b["kind"] == "dot":
+        return a["name"] == b["name"] and _same_value(a["x"], b["x"])
+    return _name_of(a) != "" and _name_of(a) == _name_of(b)
+
+def _root_name(e):
+    if e["kind"] == "dot":
+        return _root_name(e["x"])
+    return _name_of(e)
+
+def _plain_args(st, fc, e, name, n):
+    """The n arguments of e if it calls builtin `name` with n positional
+    ones, else []."""
+    if e["kind"] != "call" or _name_of(e["fn"]) != name or not _special(fc, name):
+        return []
+    out = [a["value"] for a in e["args"] if type(a["name"]) == "NoneType" and a["star"] == ""]
+    return out if len(out) == n and len(e["args"]) == n else []
+
+def _field_tests(test, k, out):
+    """Add to out what test says of the field name k, [(may k be one of
+    these names, or must it not?, the names)]: `k != a`, `k == a`, `k not
+    in [a, b]`, `k in [a, b]`, and several with `and`. Is that all that
+    it says?"""
+    if test["kind"] != "binop":
+        return False
+    op = test["op"]
+    if op == "and":
+        return _field_tests(test["x"], k, out) and _field_tests(test["y"], k, out)
+    if _name_of(test["x"]) != k:
+        return False
+    if op == "!=" or op == "==":
+        names = [test["y"]]
+    elif (op == "in" or op == "not in") and test["y"]["kind"] in ("list", "tuple"):
+        names = test["y"]["elems"]
+    else:
+        return False
+    # (each written out, or a variable; a name written twice counts once)
+    once = []
+    seen = {}
+    for n in names:
+        if n["kind"] == "string":
+            if n["val"] in seen:
+                continue
+            seen[n["val"]] = True
+        elif _name_of(n) == "" or _name_of(n) == k:
+            return False
+        once.append(n)
+    out.append((op == "==" or op == "in", once))
+    return True
+
+def _some_fields(st, fc, c, pos):
+    """The row of struct(**c) if c is {k: getattr(x, k) for k in dir(x) if
+    ...} and what is after the `if`s says which fields (_field_tests), or
+    None: it isn't, or x isn't known to be a struct, or a name is any
+    string."""
+    if c["kind"] != "comp" or c["comp"] != "dict":
+        return None
+    over = c["clauses"][0]
+    if over["kind"] != "for":
+        return None
+    k = _name_of(over["target"])
+    key = _expr(c["body"][0])
+    val = _expr(c["body"][1])
+    of = _plain_args(st, fc, over["iter"], "dir", 1)
+    got = _plain_args(st, fc, val, "getattr", 2)
+    if k == "" or _name_of(key) != k or not of or not got or _name_of(got[1]) != k or not _same_value(of[0], got[0]) or _root_name(of[0]) == k:
+        return None
+    tests = []
+    for w in c["clauses"][1:]:
+        if w["kind"] != "if" or not _field_tests(w["test"], k, tests):
+            return None
+    t = infer_expr(st, fc, of[0])
+    r = resolve(t)
+    if r["kind"] != "trec" and (r["kind"] != "tvar" or r["rigid"] or r["num"] or r["sort"] != "type" or type(r["lit"]) != "NoneType"):
+        return None
+    typed = []
+    for among, names in tests:
+        nts = []
+        for n in names:
+            nt = infer_expr(st, fc, n)
+            rn = resolve(nt)
+            if rn["kind"] != "tlab" and (rn["kind"] != "tvar" or rn["num"]):
+                return None
+            nts.append((n["pos"], nt))
+        typed.append((among, nts))
+    # (what mutation.ray asks of a getattr)
+    st["receivers"][receiver_key(fc["mod"]["path"], val["pos"])] = t
+    level = fc["scope"]["level"]
+    whole = new_var(st, "row", level)
+    flow_report(st, t, rec(whole, _ctx(fc, of[0]["pos"], "its fields are used here")), _ctx(fc, of[0]["pos"], "the struct whose fields are used"))
+    left = whole
+    for among, nts in typed:
+        kept = []
+        for npos, nt in nts:
+            ctx = _ctx(fc, npos, "a field kept" if among else "the field left out")
+            label = new_var(st, "label", level)
+            if not unify_report(st, nt, lab(label, ctx), ctx):
+                return new_var(st, "row", level)
+            ft = _fresh(st, fc)
+            rest = new_var(st, "row", level)
+            flow_report(st, rec(left, _ctx(fc, pos, "a struct made here")), rec(row([field(label, ft, ctx), rest]), ctx), ctx)
+            kept.append(field(label, ft, ctx))
+            if not among:
+                left = rest
+        if among:
+            left = row(kept)
+    return left
+
 def _sp_struct(st, fc, e):
     items = []
     seen = {}
     for a in e["args"]:
+        some = _some_fields(st, fc, a["value"], e["pos"]) if a["star"] == "**" else None
+        if type(some) != "NoneType":
+            items.append(some)
+            continue
         t = infer_expr(st, fc, a["value"])
         if a["star"] == "**":
             if st["contagious"]:
@@ -5992,6 +6111,10 @@ def _sp_getattr(st, fc, e):
     nt = infer_expr(st, fc, args[1]["value"])
     npos = args[1]["value"]["pos"]
     rn = resolve(nt)
+    names = rn["lit"] if rn["kind"] == "tvar" else None
+    if type(names) == "string" and "|" in names:
+        # one of several names (`if k in ["a", "b"]`): any of them
+        rn = con("str")
     level = fc["scope"]["level"]
     if len(args) == 3:
         # the field may be missing: the result is its type or the default's

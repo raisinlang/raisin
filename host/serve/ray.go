@@ -173,10 +173,12 @@ type child struct {
 	ended    chan struct{}
 	stopping atomic.Bool
 	gone     func()
+	how      string // it ended: `exit status 1`, `signal: killed`
 	// line, of one of several copies, is given each line that isn't the
 	// host's own (".echo"), before the program is; an error keeps it from it
 	line  func(string) error
 	extra []*os.File                  // files that it keeps open
+	sent  func(sent string)           // is given what a line `.sent` says
 	heard func(text string, end bool) // is given what it prints (converse's)
 }
 
@@ -209,6 +211,7 @@ func (c *child) spawn(words []string) error {
 	c.stopping.Store(false)
 	go func() {
 		cmd.Wait()
+		c.how = cmd.ProcessState.String()
 		if !c.stopping.Load() && c.gone != nil {
 			c.gone()
 		}
@@ -235,6 +238,8 @@ func (c *child) converse(until, lines string) (*string, error) {
 				if err := c.line(l); err != nil {
 					return nil, err
 				}
+			} else if sent, ok := strings.CutPrefix(l, ".sent "); ok && c.sent != nil {
+				c.sent(sent)
 			}
 			if _, err := io.WriteString(c.in, l+"\n"); err != nil {
 				return nil, fmt.Errorf("converse: %v", err)

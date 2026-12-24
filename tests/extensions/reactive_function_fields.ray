@@ -1,0 +1,45 @@
+# A field that hands its row to a function reads the fields that the
+# function reads, as if its body were written there (compiler/ext/reads.ray;
+# EXTENSIONS.md, "Partial updates"): each x_f below, by a function, is always
+# the same as x, written directly. Only a cancel changes `canceled`, and it
+# doesn't add the last qty (a variable that keeps its value) again.
+# option:changes
+load("modules/reads_mod.ray", mod_lots = "lots")
+
+qty from(fill): fill.qty
+
+def part(order, qty):
+    return qty if order.live else 0
+
+def outer(qty, o):          # hands it on, by name
+    for _ in range(1):
+        qty = part(order = o, qty = qty)
+    return qty
+
+def twice(order):
+    return order.net * 2
+
+def whole(order, qty):      # (does something else with it: reads all of it)
+    return qty if hasattr(order, "lot") else 0
+
+an order on new(newordersingle) or matching(fill) or matching(cancel):
+    id clordid: newordersingle.clordid
+    live: newordersingle.live
+    lot: newordersingle.lot
+    canceled: cancel is not None
+    total: order.total + ((qty ?? 0) if order.live else 0)
+    total_f: order.total_f + part(order, qty ?? 0)
+    total_outer: order.total_outer + outer(qty ?? 0, order)
+    lots: order.lots + (qty ?? 0) * order.lot
+    lots_f: order.lots_f + mod_lots(order, qty ?? 0)
+    double: order.net * 2     # (computed after net)
+    double_f: twice(order)
+    net: order.total * 10
+    fees:
+        due: order.fees.due + part(order, qty ?? 0)
+    all: order.all + whole(order, qty ?? 0)   # adds the last qty again
+
+fee : 1
+sum:                          # (a lone block; fee : 2 gives live again)
+    live: fee > 0
+    total: sum.total + part(sum, qty ?? 0)

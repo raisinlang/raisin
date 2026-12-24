@@ -361,6 +361,12 @@ def follow(server, line):
     server gave its own (host/serve/copies.go)."""
     _exchange(server, [line], whole = True)
 
+def sent(server, record):
+    """Records what another copy of the server, which leads, sent to other
+    systems from the program's values: what its sending() did."""
+    if server["records"]:
+        _exchange(server, [".sent " + record])
+
 def lead(server):
     """From now on this copy gives the program its lines: the time, first."""
     if server["timed"]:

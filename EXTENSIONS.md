@@ -373,18 +373,35 @@ diagnostics.
   A field that reads neither a reactive variable nor another field (a
   constant, or a counter like `updates: order.updates + 1` reading only
   itself) is recomputed on every update, as is one that reads the whole
-  variable (`f(order)`: it may read any field), and every field of
+  variable (`str(order)`), and every field of
   a new member or one missing from the previous value. A constant (a field
   that reads no reactive variable, itself included, or only constants) makes
   no other field be recomputed: `n: n + one` with `one: 1` is `n: n + 1`.
   Nor does the implicit id. The fields of a
   nested block follow the same rule each on its own; one that reads another
   field of its own nested block reads it as it was, which recomputes nothing.
+  A field that gives the variable to a function reads the fields that the
+  function reads, itself or through the functions it gives it on to, as if
+  its body were written there: with
+
+      def part(order, qty):
+          return qty if order.live else 0
+
+  `order.total + part(order, qty)` is `order.total + (qty if order.live
+  else 0)`, and a new `order.status` doesn't recompute it. (So too in the
+  order of a block's fields, below.) That is known for a def at top level,
+  loaded ones included, that is bound once, given the variable by position
+  or by name and doing nothing with it but read its fields (`order.live`)
+  or give it to such a def. So `n: start.n if new(count, start) else
+  next(count)`, with `next` reading only `count.n`, isn't recomputed when a
+  tick updates the count: like `else n + 1`, it must name the tick. One that compares it, returns it, assigns its
+  name, or gives it to a builtin (`hasattr(order, "x")`) reads the whole.
   (Startup, a
   redefinition and an assignment on standard input compute every field.)
   Code: reactive.ray (`_field_deps`, `_partial`; at run time `_r_again`,
-  `_r_fresh`, `_r_sub`); tests: tests/extensions/reactive_partial.ray,
-  reactive_again.ray.
+  `_r_fresh`, `_r_sub`), ext/reads.ray (what functions read); tests:
+  tests/extensions/reactive_partial.ray, reactive_again.ray,
+  reactive_function_fields.ray.
   The block so far: a block's fields are computed in dependency order:
   each after the fields of the block it reads (`x.f`, or f by name),
   wherever they are written, and otherwise in source order. In it the
@@ -3334,8 +3351,9 @@ types (but see None below) and no classes; types are structural.
     "one")).x` is a `str`. And `(struct(id = 0) + r).id` is an error: `r`
     may have an `id` of its own, of another type (the paper rejects it
     likewise; the message says so). Unlike the paper, a shadowed field is
-    dropped from the type: Starlark has no way to remove a field, so it
-    can never be seen again. `struct[x: str, x: int]` is `struct[x: str]`.
+    dropped from the type: the struct has only one field of the name, so
+    the other can never be seen again. `struct[x: str, x: int]` is
+    `struct[x: str]`.
   - *Field names are values* (first-class labels): a string literal has
     type `Literal["name"]` where a field name is wanted, and `getattr(r,
     field)` with a `field` that is a variable gives `field` the type `L`,
@@ -3343,8 +3361,40 @@ types (but see None below) and no classes; types are structural.
     (`column` above). `getattr(r, "name")` is `r.name`; with a string
     that is not known (or a default: `getattr(r, name, d)`), the result
     is `Any`. `hasattr` tells the checker nothing.
-  - The paper's first-class rows (records of labels, to project or
-    remove several fields at once) have no counterpart in Starlark.
+  - *Some of a struct's fields*: a struct made of another's fields, by
+    name, has the type of those fields:
+
+        public = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash"}) for c in customers]
+
+    If `customers` holds `struct[name: str, email: str, password_hash:
+    str]`s, `public` holds `struct[name: str, email: str]`s. In a def, a
+    name can be a parameter:
+
+        def without(r, name):
+            return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+        # def without[L: str, T, **R](r: struct[L: T, **R], name: L) -> struct[**R]
+
+    - The checker knows it by its form: `**` of a dict comprehension `{k:
+      getattr(x, k) for k in dir(x) if ...}`, written in the call of
+      `struct`, where `x` is a variable or a field of one (`r.addr`). Other
+      arguments of the call are more fields: `struct(link = url, **{...})`.
+    - After the `if`: `k != a`, `k not in [a, b]` (without these fields),
+      `k == a`, `k in [a, b]` (only these), or several of them with `and`
+      or an `if` each. A name is a string literal or a variable that holds
+      a field name (a parameter, as in `getattr`).
+    - Each name must be a field that `x` has, so a misspelt one is an
+      error, though the program would run: "no field 'pasword_hash' (did
+      you mean 'password_hash'?)". So is a field that was left out
+      already.
+    - Anything else (`if not k.startswith("_")`, a list of names kept in
+      a variable, an `x` that may be None) runs as well, but which fields
+      it leaves isn't known: `Any | None`, as for any `struct(**d)`.
+    - Not caught: a def that adds a field to a struct and takes it out
+      again, `without(r + struct(n = 1), "n")`, is taken to give back `r`,
+      also for an `r` that had an `n` of its own. Reading that `n` fails
+      when the program runs.
+  - The paper's first-class rows (records of labels, as values) have no
+    counterpart in Starlark.
 - **Dicts are records too**: a dict with string keys written out,
   `{"kind": "name", "id": x, "pos": p}`, has an entry type for each key,
   shown `dict[kind: str, id: T, pos: tuple[int, int], **R]`, as a
@@ -3840,7 +3890,7 @@ types (but see None below) and no classes; types are structural.
 - **`Any`** fits everything, and nothing is learned from it. The checker
   infers it only where it must: for values it can't type (`getattr` with
   an unknown name, `proto` without a descriptor set, the `time` module;
-  with contagious None, `struct(**d)`, whose fields aren't known), for the arguments
+  with contagious None, `struct(**d)` whose fields aren't known), for the arguments
   of an untyped `*args` (which may differ in type, as `print`'s), for `a and b`/`a or b` of
   different types, and where a type would have to contain itself (there
   are no recursive types: a tree whose nodes are structs has `kids:
@@ -4165,7 +4215,8 @@ reads as empty, and the exit status).
   only a caller supplies (`total = 0` in a def summing its argument) is an
   int: start it at `0.0`.
 - `struct(**d)` has an unknown row (with contagious None, it is `Any |
-  None`); a struct passed as `**kwargs` and the count of `*args` are not
+  None`), unless d is some of a struct's fields, by name ("The type
+  system"); a struct passed as `**kwargs` and the count of `*args` are not
   checked. (The values of `**kw` go to every parameter not given otherwise,
   as `*args`' elements go to every positional one, except that a dict
   used as a record gives each entry to the parameter of its name; `zip(*rows)` is a
@@ -5001,16 +5052,32 @@ given `--copies`, and a program is the same for both.
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- Not covered yet: `--rollback` and `.snapshot`. All the copies do all the
-  work: they don't share it.
+- `raisinserve --journal=FILE --rollback` ("Rolling back"), run beside any of
+  the copies, rolls them all back, at the same event, while they run: the one
+  that leads works it out, sends the result to the others, and they switch
+  once most of them have it. One that is away then follows when it is back.
+  Requests wait meanwhile, for longer than with one server, as the journal
+  is copied too. Files that the rollback changes are written on each machine,
+  at the same paths. A new version of the program is a release that begins at
+  each copy when that copy was restarted; what the leader's began with counts.
+  `--rollback=check` tells of the copy it is run beside.
+- `--shards` works as with one server.
+- `.snapshot` ("Snapshots") is a command on the standard input of
+  host/run.mjs: raisinserve gives none, with one copy or several. So the
+  journal is kept whole, and a copy that starts replays it.
+- When restarting one copy after another, wait until the last one's health is
+  `SERVING` again: with one still starting and another stopped, only one is
+  left, and nothing is taken.
+- All the copies do all the work: they don't share it.
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.
 - Code: host/serve/copies.go (the agreed journal, with
   [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
-  (the journal sent whole, and a copy replaced), host/serve/copynet.go
+  (the journal sent whole, and a copy replaced), host/serve/copyback.go
+  (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
   serve/serve.ray (`follow`, `lead`). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
-  kills, stops and holds copies while clients place orders, and has one lose
-  its files.
+  kills, stops and holds copies while clients place orders, has one lose its
+  files, and rolls the program back.

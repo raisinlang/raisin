@@ -926,6 +926,7 @@ tests/extensions/modules/method_mod.ray: ok
 tests/extensions/modules/none_mod.ray: ok
 tests/extensions/modules/reactive_bad_mod.ray: ok
 tests/extensions/modules/reactive_mod.ray: ok
+tests/extensions/modules/reads_mod.ray: ok
 tests/extensions/noeffect_err.ray: ok
 tests/extensions/noeffect_err_top.ray: ok
 tests/extensions/noeffect_ok.ray: ok
@@ -1039,6 +1040,7 @@ tests/extensions/reactive_from_err_field.ray: ok
 tests/extensions/reactive_from_err_new.ray: tests/extensions/reactive_from_err_new.ray:2:4: got identifier, want newline
 tests/extensions/reactive_from_err_on.ray: tests/extensions/reactive_from_err_on.ray:3:8: got from, want newline
 tests/extensions/reactive_frozen.ray: 5 type errors
+tests/extensions/reactive_function_fields.ray: ok
 tests/extensions/reactive_guard.ray: ok
 tests/extensions/reactive_guard_err_comma.ray: tests/extensions/reactive_guard_err_comma.ray:3:14: `on` is one expression: `big from(t1) or from(t2):`
 tests/extensions/reactive_guard_err_field.ray: tests/extensions/reactive_guard_err_field.ray:4:12: conditional expression without else clause (in a struct block's field too: `else None` is no event, in one with triggers; `else x.f` keeps the field's value; or put the condition in the block's header, `x on cond:`)
