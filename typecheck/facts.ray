@@ -247,7 +247,7 @@ def mentions(k, name):
 # their arguments, and the methods that don't mutate their receiver.
 PURE = {n: True for n in ["abs", "all", "any", "bool", "bytes", "chr", "dict", "dir", "enumerate", "float", "getattr", "hasattr",
                            "hash", "int", "len", "list", "max", "min", "ord", "print", "range", "repr", "reversed", "set", "sorted",
-                           "str", "tuple", "type", "zip", "struct", "fail", "provenance"]}
+                           "str", "sum", "tuple", "type", "zip", "struct", "fail", "provenance"]}
 MUTATING = {n: True for n in ["append", "clear", "extend", "insert", "pop", "remove", "popitem", "setdefault", "update", "add", "discard"]}
 
 # the kinds of type terms (types.ray's node())

@@ -1,0 +1,3 @@
+# sum adds up ints or floats, and start is of the same type.
+print(sum(["a"]))
+print(sum([1], 0.0))
