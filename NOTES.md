@@ -87,7 +87,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           host/serve/ray.go)
     serve/grpc.ray       ... and over gRPC, served and called (EXTENSIONS.md,
                           "gRPC"); host/serve/grpc.go is grpc-go and the
-                          messages' conversion
+                          messages' conversion, host/serve/stop.go its health
+                          checks, and stopping once requests are answered
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages
@@ -112,6 +113,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.ray, three servers; and refusals
                           (tests/grpc/quotes.ray, refused.ray)
+    tests/grpc_stop.sh    test of its health checks, and of stopping it
     tests/exchange.sh     test of examples/exchange/, and of gRPC's streams
     tests/types/          tests of the type checker: programs with their
                           expected inferred types (.ray_it.expected) or diagnostics
