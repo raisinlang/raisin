@@ -125,6 +125,23 @@ if (!(await servers[2].start())) bad("a server that was killed doesn't start aga
 await until("the server that was killed leads its group again", () => leads(2));
 await there("when all are back", [0, 1, 2, 3]);
 
+// two are gone: the groups that had copies on both (the first and the second)
+// take nothing, and the others go on
+await Promise.all([servers[1].stop("SIGKILL"), servers[2].stop("SIGKILL")]);
+await sleep(3000);
+const group = (symbol) => {
+  let h = 0x811c9dc5;
+  for (const c of Buffer.from(symbol)) h = Math.imul(h ^ c, 0x01000193) >>> 0;
+  return h % N;
+};
+await Promise.all(symbols.flatMap((symbol) => [0, 3].map(async (i) => {
+  const { code } = await servers[i].send(enter("DI", `two-${symbol}-${i}`, symbol, 1, 1, 1));
+  same(`an order for ${symbol} at server ${i + 1}, without two servers`, code, group(symbol) < 2 ? 14 : 0);
+  const { status } = await fetch(`${servers[i].web}/?symbol=${encodeURIComponent(symbol)}`);
+  same(`the page of ${symbol} at server ${i + 1}, without two servers`, status, group(symbol) < 2 ? 503 : 200);
+})));
+same("groups with orders", new Set(symbols.map(group)).size, N);
+
 // what must be the same for each
 await servers[3].stop("SIGTERM");
 same("starting with another number of groups", await new Server(dir, "s4", base + 8, ...options(3, 5)).start(), false);

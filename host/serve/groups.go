@@ -576,12 +576,13 @@ func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone f
 			want++
 		}
 	}
+	waits := want // (this function's reads want too)
 	go func() {
 		lines := bufio.NewReader(stderr)
 		for {
 			line, err := lines.ReadString('\n')
 			if strings.HasPrefix(line, "raisinserve: grpc://") || strings.HasPrefix(line, "raisinserve: http://") {
-				if want--; want == 0 {
+				if waits--; waits == 0 {
 					close(up)
 				}
 			} else if line != "" {

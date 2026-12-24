@@ -5395,6 +5395,9 @@ event to the group of its FIELD:
   of a server without `--split` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
 - Not with it yet: `--shards`, `--upgrade`, `--rollback` and `--backup`.
+- Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
+  without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
+  143 and 1086.
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
   second with 3 groups, and 217 without. Each group takes the memory of a
   server, about 550 MB for the exchange under full load.

@@ -264,11 +264,15 @@ order looks through all the orders there have been, and a group has fewer:
 whole, the exchange slowed from 245 to 189 orders a second within 8 seconds, and
 three groups didn't slow.
 
+Three servers with three groups, all on that one machine, took 143 orders a second,
+and one leader with two backups 156. That is as expected, since nine programs share
+the four cores there. The gain of more machines hasn't been measured.
+
 ## Steps
 
 1. Built: **groups on one server,** without copies: `--split=FIELD --groups=N`,
-   with requests, streams and ids. It lets the exchange
-   use all cores of a machine.
+   with requests, streams and ids. It lets the exchange use all cores of a
+   machine.
 2. Built: **pages** over all groups, and `--split=check`.
 3. Built: **several servers,** with three copies of each group, placed over the list
    of servers.
