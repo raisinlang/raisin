@@ -1,0 +1,55 @@
+tests/types/err_some_fields.ray:6:12: error: struct has no field 'password_hash'; it has 'name', 'email', 'orders'
+    6 | hashes = [c.password_hash for c in public]
+      |            ^
+tests/types/err_some_fields.ray:5:11: note: the struct is struct[name: str, email: str, orders: int] (a struct made here)
+    5 | public = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash"}) for c in customers]
+      |           ^
+tests/types/err_some_fields.ray:7:60: error: the field left out: expected struct[pasword_hash: _, ...], got struct[name: str, email: str, password_hash: str, orders: int]: no field 'pasword_hash' (did you mean 'password_hash'?)
+    7 | typo = [struct(**{k: getattr(c, k) for k in dir(c) if k != "pasword_hash"}) for c in customers]
+      |                                                            ^
+tests/types/err_some_fields.ray:8:74: error: a field kept: expected struct[emial: _, ...], got struct[name: str, email: str, password_hash: str, orders: int]: no field 'emial' (did you mean 'email'?)
+    8 | typo_kept = [struct(**{k: getattr(c, k) for k in dir(c) if k in ["name", "emial"]}) for c in customers]
+      |                                                                          ^
+tests/types/err_some_fields.ray:10:12: error: struct has no field 'orders'; it has 'name', 'email'
+   10 | orders = [c.orders for c in kept]
+      |            ^
+tests/types/err_some_fields.ray:9:9: note: the struct is struct[name: str, email: str] (a struct made here)
+    9 | kept = [struct(**{k: getattr(c, k) for k in dir(c) if k in ["name", "email"]}) for c in customers]
+      |         ^
+tests/types/err_some_fields.ray:15:25: error: argument 'name' of without(): expected struct[emial: _, ...], got struct[name: str, email: str, password_hash: str, orders: int]: no field 'emial' (did you mean 'email'?)
+   15 | typo_name = [without(c, "emial") for c in customers]
+      |                         ^
+tests/types/err_some_fields.ray:15:22: note: required here (argument 'r' of without())
+   15 | typo_name = [without(c, "emial") for c in customers]
+      |                      ^
+tests/types/err_some_fields.ray:13:63: note: field 'emial' comes from here (the field left out)
+   13 |     return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+      |                                                               ^
+tests/types/err_some_fields.ray:16:28: error: struct has no field 'email'; it has 'name', 'password_hash', 'orders'
+   16 | gone = [without(c, "email").email for c in customers]
+      |                            ^
+tests/types/err_some_fields.ray:13:12: note: the struct is struct[name: str, password_hash: str, orders: int] (a struct made here)
+   13 |     return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+      |            ^
+tests/types/err_some_fields.ray:17:39: error: argument 'name' of without(): expected struct[email: _, ...], got struct[name: str, password_hash: str, orders: int]: no field 'email'
+   17 | twice = [without(without(c, "email"), "email") for c in customers]
+      |                                       ^
+tests/types/err_some_fields.ray:17:18: note: required here (argument 'r' of without())
+   17 | twice = [without(without(c, "email"), "email") for c in customers]
+      |                  ^
+tests/types/err_some_fields.ray:13:63: note: field 'email' comes from here (the field left out)
+   13 |     return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+      |                                                               ^
+tests/types/err_some_fields.ray:18:28: error: argument 'name' of without(): expected a field name, got str: a field name must be a string literal, so that it can be checked against the struct's fields; to take a name computed, annotate the parameter as str in a .ray_t, and the struct too, with its type (def get(r: struct[x: int, y: int], m: str) -> int)
+   18 | computed = [without(c, "e" + "mail") for c in customers]
+      |                            ^
+tests/types/err_some_fields.ray:13:63: note: a field name is expected because of this (the field left out)
+   13 |     return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+      |                                                               ^
+tests/types/err_some_fields.ray:19:18: error: argument 'r' of without(): expected struct[_: _, ...], got int
+   19 | number = without(3, "real")
+      |                  ^
+tests/types/err_some_fields.ray:13:52: note: struct[_: _, ...] is expected because of this (its fields are used here)
+   13 |     return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+      |                                                    ^
+9 type errors in tests/types/err_some_fields.ray

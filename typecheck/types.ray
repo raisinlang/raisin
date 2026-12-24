@@ -466,10 +466,10 @@ def mk_opt(t, at = None):
 def flatten(r):
     """The items of row r, in order, with solved row variables expanded:
     fields and unsolved row variables. Labels are scoped: the first field
-    of a name is the one a struct has, and since Starlark has no way to
-    remove a field, a later field of that name can never be seen: it is
-    dropped here. (The paper keeps such fields, for its restriction
-    operator.)"""
+    of a name is the one a struct has, so a later field of that name can
+    never be seen: it is dropped here. (The paper keeps such fields, for
+    its restriction operator; here taking a field out, infer.ray's
+    _some_fields, takes out the only one.)"""
     items = []
     _flatten(r, items)
     seen = {}

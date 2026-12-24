@@ -1247,6 +1247,12 @@ Record Types for Tabular Data". Types are structural. The types are:
   itself is `Any` there.
 - `getattr(r, field)` with a variable `field` gives `field` a field-name
   type `L`, and `r` the type `struct[L: T, **R]`.
+- A struct made of some of another's fields has a known type where the
+  fields are named: `struct(**{k: getattr(r, k) for k in dir(r) if k !=
+  "a"})` is `r`'s type without `a`, and `if k in ["a", "b"]` gives those
+  two fields alone. `k == "a"`, `k not in [...]` and `and` work too, and a
+  name may be a field-name parameter. A name that isn't a field of `r` is
+  an error.
 - An operator or builtin applied to a value of unknown type puts a
   *bound* on that type parameter: `Iterable[E]`, `GetItem[K, V]`,
   `Sized`, `Ordered`, `Add[B, R]`, `HasAttr["name", T]`, `(int, float)`,
