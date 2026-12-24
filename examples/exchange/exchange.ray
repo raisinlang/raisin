@@ -89,8 +89,8 @@ an order on (new(Enter_request)
              or matching(Status_request)):
     id id: order.id ?? Enter_request.id
     id cl_ord_id: order.cl_ord_id ?? Enter_request.cl_ord_id
-    order_qty: order.order_qty ?? checked(Enter_request).order_qty
-    *f in symbol, side, price: order.f ?? Enter_request.f
+    side: order.side ?? checked(Enter_request).side
+    *f in symbol, order_qty, price: order.f ?? Enter_request.f
     fills: (previous(order).fills ?? []) + trades_of(order.id, trades ?? [])
     canceled: cancel is not None and cancel_order(previous(order))
     cum_qty: filled(order.fills)

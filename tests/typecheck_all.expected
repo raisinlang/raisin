@@ -1185,6 +1185,7 @@ tests/frp/c14_immutable_library.ray: ok
 tests/frp/c14_player.ray: ok
 tests/grpc/caller.ray: ok
 tests/grpc/quotes.ray: ok
+tests/grpc/refused.ray: ok
 tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
@@ -1207,6 +1208,8 @@ tests/serve/forms/forms.ray: ok
 tests/serve/host_json.ray: ok
 tests/serve/keep/notes.ray: ok
 tests/serve/once/fills.ray: ok
+tests/serve/refused/limits.ray: ok
+tests/serve/refused/own_transaction.ray: ok
 tests/serve/txn/shop.ray: ok
 tests/types/among_bound.ray: ok
 tests/types/annotated.ray: ok

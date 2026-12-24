@@ -129,6 +129,7 @@ def setup(server, plan, waiting = {}):
         "next": {},  # method -> the last request key given (_next_id)
     }
     server["changed"] = {}
+    server["why"] = {m["name"] + "_response_error": {} for m in plan["served"]}
     # (the variables whose values are sent: sending() wants their texts)
     server["texts"] = {n: [] for n in [m["name"] + "_call" for m in plan["called"]] + [m["name"] + "_response" for m in plan["served"]]}
     g = server["grpc"]
@@ -157,6 +158,29 @@ def _struct(fields):
 def _errors(log):
     """The errors the program printed for a line of input it refused."""
     return [l for l in log if l.startswith("<stdin>:")]
+
+def _reasons(server, refused, errors):
+    """Why an update failed, each thing once, for the client: the texts
+    given to fail(), then the errors printed for its line (_errors), and
+    the fields that would have been None (refused: serve.ray's _refusal),
+    where those don't say it all. An error of another kind (a key not in a
+    dict) is told as its field only: its message is about the program."""
+    said = []
+    nones = []
+    for e in refused:
+        said += [t for t in e["said"] if t not in said]
+        what = _would_be_none(e["of"], e["field"])
+        if what not in nones and not [l for l in errors if what in l]:
+            nones.append(what)
+    said += [l for l in errors if l not in said]
+    # (a None that wasn't an error's isn't printed if the program reads the
+    # variable's errors: one more than was said may be such)
+    unsaid = [e for e in refused if e["other"]] or (
+        len(nones) > len(said) and [e for e in refused if e["of"] + "_error" in server["errors_read"]])
+    return said + nones if unsaid or not said else said
+
+def _would_be_none(name, field):
+    return "%s would be None" % (name + "." + field if field != "" else name)
 
 def request(server, m, fields):
     """Sends a request for served method m (its fields, from the message).
@@ -205,22 +229,11 @@ def request(server, m, fields):
                 if type(v) == "dict" and same(v.get(g["keys"][m]), rid):
                     g["ready"].append(_ready(m, rid, v))
                     return rid
-        why = "; ".join(errors) if errors else "the program didn't take the request"
         code = "ALREADY_EXISTS" if came is not None or came_other(errors) else "INVALID_ARGUMENT"
-        nones = []
-        for x in sorted(changed):
-            # (an update that fails gives a member to the relation of
-            # errors of the variable that would have been None)
-            e = _members(server["values"].get(x)) if x.endswith("_error") else []
-            last = e[-1] if e else None
-            if type(last) == "dict" and not errors:
-                f = last.get("field")
-                nones.append("%s would be None" % (x[:-len("_error")] + ("." + f if f ?? "" else "")))
-        if [x for x in changed if x.endswith("_error")] == [m + "_response_error"] and nones:
+        refused = server["refused"]
+        if refused and not errors and not [e for e in refused if e["of"] != resp]:
             code = "INTERNAL"  # (the answer, not the request: nothing else failed)
-        if nones:
-            why = "; ".join(nones)
-        return (code, why)
+        return (code, "; ".join(_reasons(server, refused, errors)) or "the program didn't take the request")
     members = _members(server["values"][rel])
     last = members[-1] if members else None
     id = last.get("id") if type(last) == "dict" else None
@@ -234,9 +247,13 @@ def request(server, m, fields):
             g["waiting"].pop(repr((m, id)))
     return id
 
-def _failure(resp, e):
+def _failure(server, resp, e):
     """The error of a request whose answer (of resp) failed: e, the member
-    of resp's relation of errors."""
+    of resp's relation of errors. Its message is the program's own (what
+    it gave fail()), if it has one."""
+    said = server["why"].get(resp + "_error", {}).get(repr(e.get("id")), []) if type(e) == "dict" else []
+    if said:
+        return ("INTERNAL", "; ".join(said))
     field = e.get("field") if type(e) == "dict" else None
     return ("INTERNAL", "%s.%s would be None" % (resp, field) if field ?? "" else "%s couldn't be computed" % resp)
 
@@ -248,7 +265,7 @@ def _answers(server, m, rid):
     if out:
         return out
     return [
-        _ready(m, rid, error = _failure(resp, e))
+        _ready(m, rid, error = _failure(server, resp, e))
         for e in _members(server["values"].get(resp + "_error"))
         if type(e) == "dict" and same(_answered(server, m, e.get(resp + "_id")), rid)
     ]
@@ -335,7 +352,7 @@ def after(server):
                 key = (m, _answered(server, m, e.get(resp + "_id")) if type(e) == "dict" else None)
                 if repr(key) in g["waiting"]:
                     g["waiting"].pop(repr(key))
-                    g["ready"].append(_ready(m, key[1], error = _failure(resp, e)))
+                    g["ready"].append(_ready(m, key[1], error = _failure(server, resp, e)))
     calls = []
     for m in g["called"]:
         name = m + "_call"

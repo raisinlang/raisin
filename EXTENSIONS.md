@@ -4493,7 +4493,8 @@ reads no other becomes a line of the program's standard input.
 - Tests: tests/serve.sh (the requests, with curl) and
   tests/serve/order.out (the expected responses), on examples/order/;
   tests/serve/forms.out, on tests/serve/forms/; tests/serve/payment.out,
-  on examples/payment/.
+  on examples/payment/; tests/serve/refused.out, on tests/serve/refused/
+  (a POST that only a lone variable refuses).
 
 ## gRPC
 
@@ -4561,8 +4562,8 @@ reading these relations:
   raisinserve stops at the start ("Quote_response must name the request it
   answers"). In the request's own update, a member of `M_response` added
   with another key is the answer too. Errors, as gRPC
-  statuses: a request the program refuses (its update fails: the message
-  names the variables that would be None) is `INVALID_ARGUMENT`, and
+  statuses (their messages: below): a request the program refuses (its
+  update fails) is `INVALID_ARGUMENT`, and
   `INTERNAL` if that is only `M_response` itself (an update that fails is
   undone as a whole, the request with it), as is a member of
   `M_response_error` for the request in a later update. Unless the
@@ -4577,6 +4578,16 @@ reading these relations:
           id Quote_request_id: Quote_request.id if Quote_request is not None else transaction.event.id
           sku: Quote_request.sku if Quote_request is not None else "no price for %s" % transaction.event.sku
           price: PRICES[Quote_request.sku] if Quote_request is not None else None
+
+  The message of a refusal is what the program gave `fail()`, whatever
+  failed (`an order needs a side`: a field, or a lone variable that
+  nothing reads, in the request's update or a later one that was to
+  answer it; of a text of several lines, the first); if several checks
+  failed, each one's, separated by `;`. For anything else that made the
+  update fail it names the field (`order.left would be None`): the error's
+  own message (`key "kiwi" not in dict`) is on raisinserve's output only.
+  (With both kinds in an update, the fields named include those that
+  `fail()` failed.) tests/grpc/refused.ray has one of each.
 
   No answer before the
   request's deadline (or `--grpc_timeout`, 30s by default) is
@@ -4627,6 +4638,8 @@ reading these relations:
   -C tools/protoc . -I ../../examples/grpc -o ../../examples/grpc/shop.binpb
   shop.proto`), and examples/exchange/, a stock exchange whose messages are
   FIX's (fix.proto): an order that comes in changes each order in the book
-  that it trades with, in one update. Tests: tests/exchange.sh, tests/grpc.sh (three servers: prices, shop and
-  tests/grpc/caller.ray, driven by forms), tests/types/grpc.ray,
+  that it trades with, in one update. Tests: tests/exchange.sh,
+  tests/grpc.sh (three servers: prices, shop and
+  tests/grpc/caller.ray, driven by forms; then tests/grpc/quotes.ray and
+  tests/grpc/refused.ray as the servers), tests/types/grpc.ray,
   err_grpc.ray.

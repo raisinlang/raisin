@@ -10,10 +10,10 @@
 <p>S3 order 3, report 0: .EXEC_TYPE_ORDER_STATUS .ORD_STATUS_PARTIALLY_FILLED, .SIDE_SELL 5 ACME at 10.0, traded 3, left 2 [3-6: 3 at 10.0]</p>
 <p>B3 order 7, report 0: .EXEC_TYPE_ORDER_STATUS .ORD_STATUS_CANCELED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 0 [3-7: 2 at 10.0, 1-7: 5 at 10.5]</p>
 <p>B1 refused: INVALID_ARGUMENT: &lt;stdin&gt;:15: update not applied: no member of order takes Enter_request (cl_ord_id "B1"): `on` isn&#39;t True for the one it belongs to, with id 5</p>
-<p>X1 refused: INVALID_ARGUMENT: &lt;stdin&gt;:16: update not applied: order.leaves_qty would be None (after a change of Enter_request): error fail: order_qty and price must be more than 0</p>
-<p>X2 refused: INVALID_ARGUMENT: &lt;stdin&gt;:17: update not applied: order.leaves_qty would be None (after a change of Enter_request): error fail: side must be SIDE_BUY or SIDE_SELL</p>
-<p>X3 refused: INVALID_ARGUMENT: &lt;stdin&gt;:18: update not applied: order.leaves_qty would be None (after a change of Enter_request): error fail: ord_type must be ORD_TYPE_LIMIT</p>
-<p>C2 refused: INVALID_ARGUMENT: &lt;stdin&gt;:12: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: too late to cancel: nothing is left of the order</p>
+<p>X1 refused: INVALID_ARGUMENT: order_qty and price must be more than 0</p>
+<p>X2 refused: INVALID_ARGUMENT: side must be SIDE_BUY or SIDE_SELL</p>
+<p>X3 refused: INVALID_ARGUMENT: ord_type must be ORD_TYPE_LIMIT</p>
+<p>C2 refused: INVALID_ARGUMENT: too late to cancel: nothing is left of the order; &lt;stdin&gt;:12: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: too late to cancel: nothing is left of the order order.canceled would be None; order.ord_status would be None</p>
 <p>C3 refused: INVALID_ARGUMENT: &lt;stdin&gt;:13: update not applied: no member of order takes cancel (cl_ord_id "nope"): there is none that it belongs to, and `on` makes none</p>
 <p>nope refused: INVALID_ARGUMENT: &lt;stdin&gt;:14: update not applied: no member of order takes Status_request (cl_ord_id "nope"): there is none that it belongs to, and `on` makes none</p>
   <tr><td>ACME</td><td>9.5</td><td>3</td></tr>

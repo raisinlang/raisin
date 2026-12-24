@@ -1,0 +1,52 @@
+---- limits
+== -e http://localhost:18473/admin/limit -d value=20 http://localhost:18473/admin/limit
+HTTP/1.1 422 Unprocessable Entity
+  <p class="errornote" role="alert">20 is too big</p>
+== -e http://localhost:18473/admin/limit -d value=5 http://localhost:18473/admin/limit
+HTTP/1.1 303 See Other
+== -e http://localhost:18473/ -d qty=20 http://localhost:18473/order
+HTTP/1.1 422 Unprocessable Entity
+
+<form method="post" action="/order"><input name="qty" type="number" required value="20"></form>
+<p>20 is too big</p>
+<p>limit 5</p>
+
+== -H Content-Type: application/json -d {"qty": 20} http://localhost:18473/api/order
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"20 is too big","fields":[]}
+
+== -e http://localhost:18473/ -d qty=2 http://localhost:18473/order
+HTTP/1.1 303 See Other
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<form method="post" action="/order"><input name="qty" type="number" required></form>
+<p>limit 5</p>
+
+---- own_transaction
+== -e http://localhost:18473/admin/limit -d value=20 http://localhost:18473/admin/limit
+HTTP/1.1 422 Unprocessable Entity
+  <p class="errornote" role="alert">20 is too big</p>
+== -e http://localhost:18473/admin/limit -d value=5 http://localhost:18473/admin/limit
+HTTP/1.1 303 See Other
+== -e http://localhost:18473/ -d qty=20 http://localhost:18473/order
+HTTP/1.1 422 Unprocessable Entity
+
+<form method="post" action="/order"><input name="qty" type="number" required value="20"></form>
+<p>20 is too big</p>
+<p>limit 5</p>
+
+== -H Content-Type: application/json -d {"qty": 20} http://localhost:18473/api/order
+HTTP/1.1 422 Unprocessable Entity
+
+{"error":"20 is too big","fields":[]}
+
+== -e http://localhost:18473/ -d qty=2 http://localhost:18473/order
+HTTP/1.1 303 See Other
+== http://localhost:18473/
+HTTP/1.1 200 OK
+
+<form method="post" action="/order"><input name="qty" type="number" required></form>
+<p>limit 5</p>
+
