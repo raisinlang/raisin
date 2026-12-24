@@ -488,6 +488,8 @@ type grpcHost struct {
 	conns   map[string]*grpc.ClientConn
 	targets map[string]string // service ("" for any) -> address
 	timeout time.Duration
+	calls   *callLog        // the calls made, for the next start (nil: no journal)
+	tells   map[string]bool // the inputs that the program reads
 	busy    int             // requests (but streams) not answered yet, and calls
 	health  *health.Server  // what load balancers ask (stop.go)
 	told    map[string]bool // the services that it knows
@@ -578,6 +580,7 @@ func (g *grpcHost) deliver(res any) {
 		t := listOf(c) // (method, id, value)
 		name, _ := t[0].(string)
 		m := g.byName[name]
+		g.calls.called(madeCall{name, t[1], t[2]})
 		if m.streaming {
 			go g.invoke(m, t[1], t[2])
 			continue
@@ -595,6 +598,51 @@ func (g *grpcHost) done() {
 	g.mu.Lock()
 	g.busy--
 	g.mu.Unlock()
+}
+
+// over notes that call c was replied to, or failed. Under the lock.
+func (g *grpcHost) over(c madeCall, failed bool) {
+	input := c.name + "_reply"
+	if failed {
+		input = c.name + "_failure"
+	}
+	g.calls.over(c, g.tells[input])
+}
+
+// setup has serve/grpc.ray follow the program, which has started. The calls
+// that ended with the server that made them (first: this one has made
+// none) fail now. Under the lock.
+func (g *grpcHost) setup(plan any, first bool) error {
+	res, err := g.call("setup", plan)
+	if err != nil {
+		return err
+	}
+	pd, _ := plan.(map[string]any)
+	g.tells = map[string]bool{}
+	for _, x := range listOf(pd["reads"]) {
+		g.tells[fmt.Sprint(x)] = true
+	}
+	var made []madeCall
+	for _, c := range listOf(res) {
+		t := listOf(c) // (method, id, value)
+		name, _ := t[0].(string)
+		made = append(made, madeCall{name, t[1], t[2]})
+	}
+	cut, err := g.calls.begin(made)
+	if err != nil || !first {
+		return err
+	}
+	for _, c := range cut {
+		g.over(c, true)
+		if m := g.byName[c.name]; m == nil {
+			continue // (the program calls it no more)
+		}
+		why := []string{codeName(codes.Unavailable), "the server stopped before the reply came: the call may have been made or not"}
+		if _, err := g.call("reply", c.name, c.id, [][2]string{}, why, c.v); err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 // drop has ch wait no more for the request id of method name.
@@ -621,6 +669,9 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 	tell := func(fieldsOut [][2]string, failure any) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
+		if !m.streaming || failure != nil {
+			g.over(madeCall{m.name, id, v}, failure != nil)
+		}
 		if _, err := g.call("reply", m.name, id, fieldsOut, failure, v); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
 		}
@@ -640,6 +691,9 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 		fail(status.Error(codes.Unavailable, err.Error()))
 	} else if m.streaming {
 		if err := receive(conn, m, data, func(msg protoreflect.Message) { tell(fields(msg, true), nil) }); err == nil {
+			g.mu.Lock()
+			g.calls.over(madeCall{m.name, id, v}, false)
+			g.mu.Unlock()
 			return
 		} else {
 			fail(err)

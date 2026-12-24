@@ -35,8 +35,7 @@ def _plan(state, path, methods, targets):
     return plan(path, methods, targets), ""
 
 def _setup(state, p):
-    setup(state["server"], p, state["waiting"])
-    return None, ""
+    return setup(state["server"], p, state["waiting"]), ""
 
 def _request(state, m, fields):
     """request(server, m, fields), and what it did: after(server)."""

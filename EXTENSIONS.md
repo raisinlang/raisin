@@ -4675,7 +4675,14 @@ reading these relations:
   `code` (`UNAVAILABLE`,
   `DEADLINE_EXCEEDED`, ... as gRPC names them) and `message`. Each is only
   sent if the program reads it. Calls that startup (or a journal's
-  replay) makes aren't made again.
+  replay) makes aren't made again. One whose reply hadn't come when the
+  server ended (it was killed, or its machine failed) is a member of
+  `M_failure` at the next start, with `code` `UNAVAILABLE`: nobody can tell
+  whether it was made, so the program decides whether to call again (another
+  member of `M_call`, with a key of its own). So is a stream that was open.
+  This takes a `--journal`; the calls are kept beside it, in `FILE.calls`
+  (delete it, and those that were cut off are taken as over). Code:
+  host/serve/calls.go. Test: tests/grpc_cut.sh.
 - Streams: a method that answers with a stream (`rpc Reports(Logon) returns
   (stream ExecutionReport)`) keeps its request open, and what the program
   has to tell is sent as it happens:
@@ -4722,8 +4729,8 @@ reading these relations:
 
   (Give the first more time if the journal takes longer to replay.)
 - Stopping: on SIGTERM the server takes no new request, answers those it
-  has, and waits for the replies to its program's calls, which are not made
-  again after a restart. Then it ends the streams, with `UNAVAILABLE`, once
+  has, and waits for the replies to its program's calls, which would
+  fail at the next start. Then it ends the streams, with `UNAVAILABLE`, once
   what they were to be sent is sent, and stops, with status 0. Its pages go
   on meanwhile, as what a form sends may answer a request. It waits for
   `--grpc_timeout` at most (30 s): give it a little longer before it is

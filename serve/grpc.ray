@@ -38,7 +38,7 @@
 #
 # Go calls, under one lock with serve.ray's handle():
 #   plan(path, methods, targets)   which methods the program serves and calls
-#   setup(server, plan)            after serve.ray's start()
+#   setup(server, plan)            after serve.ray's start(); the calls there are
 #   request(server, m, fields)     a request for served method m
 #   reply(server, m, id, fields, failure)   the answer to a call
 #   after(server)                  what the updates since the last look did:
@@ -131,10 +131,14 @@ def setup(server, plan, waiting = {}):
     """Remembers the plan in server; the calls already made (startup,
     a journal's replay) aren't made again. waiting: the requests that wait
     for an answer already (waiting()), when the program was rolled back
-    while it served."""
+    while it served. Returns those calls, [(method, call id, value)]
+    (host/serve/calls.go knows which were cut off)."""
     sent = {}
+    made = []
     for m in plan["called"]:
-        sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(value(server, m["name"] + "_call"))}
+        calls = _members(value(server, m["name"] + "_call"))
+        sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in calls}
+        made += [(m["name"], _seen(v, m["name"])[0], v) for v in calls]
     for m in plan["served"]:
         if m["streaming"]:
             sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(value(server, m["name"] + "_response"))}
@@ -166,6 +170,7 @@ def setup(server, plan, waiting = {}):
             g["ready"].append(found[-1])
         else:
             g["waiting"][k] = (m, rid)
+    return made
 
 def waiting(server):
     """The requests that wait for an answer, as setup takes them."""
