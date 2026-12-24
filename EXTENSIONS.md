@@ -1899,8 +1899,10 @@ diagnostics.
     variable's (`busy : busy(order)`): the name is the variable's.
   - The type checker checks a component as it is asked, with text for the
     parameters without a default (and with a number that may be 0), if
-    nothing in the program instantiates it, or if each parameter has a
-    default other than None. Any other may be meant for instances
+    nothing in the program instantiates it, if each parameter has a
+    default other than None, or if another component asks it in an
+    expression (`[orders_of(str(c.id)).total for c in customer]`, which only
+    one that is asked itself can do). Any other may be meant for instances
     alone: a wrong type in it shows up when it is asked. One that is checked
     can't change what the program holds either (`o.tags.append(1)`:
     "Mutation", above).
