@@ -121,10 +121,12 @@ function run(env, module, { progArgs = [], feed = false, lines = [], writes = nu
     },
     writeFile: (path, data) => written.set(path, data.slice()),
     stderr: (t) => (stderr += t),
-    readLine: (before) => (before === 0 && lines.length ? encoder.encode(lines.shift()) : null),
+    // (`.ask ...` asks a component, as in run.mjs)
+    readLine: (before) => (before === 0 && lines.length ? encoder.encode(lines.shift().replace(/^\.ask /, "\0ask ")) : null),
     // (files that couldn't be written: a line of input, as in run.mjs)
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) lines.unshift(line.replace(" ", " : "));
+      else if (line.startsWith("answer ")) (print?.line ?? ((l) => write(encoder.encode(l + "\n"))))(`%${line.slice("answer ".length)}`);
       else print?.line(line);
     }),
   });
