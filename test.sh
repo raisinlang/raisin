@@ -92,6 +92,8 @@ node tests/prompt.mjs || fail=1
 tests/releases.sh || fail=1
 tests/rollback.sh || fail=1
 tests/rollback_shards.sh || fail=1
+# Backups, made beside a program and a server, and what is restored.
+tests/backup.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:
 # each must type check, and print its expected output.
 tests/frp.sh || fail=1
@@ -103,6 +105,7 @@ node tests/index.mjs || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1
+tests/backup_serve.sh || fail=1
 # ... and as a browser runs it (host/serve_web.mjs): tests/serve.sh's
 # requests of examples/spa/, the same answers
 node tests/serve_web.mjs || fail=1

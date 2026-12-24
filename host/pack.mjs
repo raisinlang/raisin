@@ -42,3 +42,13 @@ function number(n) {
   for (; n > 63; n = Math.floor(n / 32)) out.push(0x20 + (n % 32));
   return Buffer.from([...out, 0x40 + n]);
 }
+
+// What hash_password makes (host/serve/auth.go), wherever it was copied to.
+const HASH = /pbkdf2_sha256\$\d+\$[\w+/=-]+\$[\w+/=-]+/g;
+
+// line (a Buffer), without the hashes of users' passwords in it.
+export function withoutHashes(line) {
+  if (!line.includes("pbkdf2_sha256$")) return line;
+  // (latin1: a byte a character, whatever it is)
+  return Buffer.from(line.toString("latin1").replace(HASH, "(hidden)"), "latin1");
+}

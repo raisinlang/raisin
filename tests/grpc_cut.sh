@@ -78,5 +78,17 @@ again rm $j.calls
 is "without FILE.calls" "$(shown)" "1 ann 2 UNAVAILABLE 3 UNAVAILABLE 4 UNAVAILABLE "
 order ed; lines $s 5; release 5; lines $u 5
 is "the next call" "$(shown)" "1 ann 2 UNAVAILABLE 3 UNAVAILABLE 4 UNAVAILABLE 5 ed "
+
+# a backup restored up to just before a reply, which the server had for long
+again true
+restored() {
+  rm -rf $j.backup
+  { bin/raisinserve --journal=$j --backup=$j.backup
+    n=$(grep -n '"ed"' $j | tail -1 | cut -d: -f1)
+    rm -rf $j $j.[!b]*
+    bin/raisinserve --journal=$j --restore=$j.backup --until=$((n - 1)); } > out/grpc_cut_backup.log 2>&1 || cat out/grpc_cut_backup.log
+}
+again restored
+is "a reply left out by --until" "$(shown)" "1 ann 2 UNAVAILABLE 3 UNAVAILABLE 4 UNAVAILABLE 5 UNAVAILABLE "
 [ $fail = 0 ] && echo "grpc cut: ok"
 exit $fail

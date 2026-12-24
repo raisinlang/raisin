@@ -196,12 +196,34 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	}
 	// (the calls as they are by now: the lines after these say again what
 	// became of them)
-	calls, err := os.ReadFile(c.journal + ".calls")
-	if err == nil {
-		calls = calls[:bytes.LastIndexByte(calls, '\n')+1]
+	var beside []besideFile
+	if calls, err := os.ReadFile(c.journal + ".calls"); err == nil {
+		beside = append(beside, besideFile{".calls", calls[:bytes.LastIndexByte(calls, '\n')+1]})
 	}
-	return pack(c.journal, append(exts, more...), end, calls,
+	if times := timesTo(c.journal, end); times != nil {
+		beside = append(beside, besideFile{".times", times})
+	}
+	return pack(c.journal, append(exts, more...), end, beside,
 		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
+}
+
+// timesTo is the journal's times (host/times.mjs) of the events in its first
+// end bytes; nil if there are none.
+func timesTo(journal string, end int64) []byte {
+	data, err := os.ReadFile(journal + ".times")
+	if err != nil {
+		return nil
+	}
+	var out []byte
+	for i, line := range bytes.SplitAfter(data, []byte("\n")) {
+		at, _, _ := bytes.Cut(line, []byte(" "))
+		n, err := strconv.ParseInt(string(at), 10, 64)
+		if i > 0 && (err != nil || n >= end) || !bytes.HasSuffix(line, []byte("\n")) {
+			break
+		}
+		out = append(out, line...)
+	}
+	return out
 }
 
 // baseFiles is what the journal goes on from, by what comes after its name: a
@@ -409,7 +431,7 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	for _, one := range head.Files {
 		rel, release := strings.CutPrefix(one.Ext, ".releases/")
 		if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil &&
-			!slices.Contains([]string{"", ".snapshot", ".calls"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
+			!slices.Contains([]string{"", ".snapshot", ".calls", ".times"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
 			return fmt.Errorf("another copy sent a file %q", one.Ext)
 		}
 		theirs[one.Ext] = true
@@ -441,7 +463,7 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	if err != nil {
 		return err
 	}
-	for _, ext := range slices.Concat(mine, more, []string{".state"}) {
+	for _, ext := range slices.Concat(mine, more, []string{".state", ".times"}) {
 		if !theirs[ext] {
 			if err := os.Remove(c.journal + ext); err != nil && !os.IsNotExist(err) {
 				return err
