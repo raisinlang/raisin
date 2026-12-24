@@ -69,12 +69,13 @@ element's content is expanded, and the attribute is removed:
   its name. Loops nest: `$for pets.toys` inside it makes `$pets.toys` the
   current toy.
 * Either can name a call instead, `name(value, ...)`, of a function that
-  the page is given: `<li $for="orders_of(query.who, least = 5)">`. A value
-  is a variable (`query.who`), a number, a `'text'`, `True` or `False`, by
-  its place or, with `name =`, by its name, and there are no other
-  expressions. In a `$for`, the function's name is the prefix for the
-  item (`$orders_of.id`), an answer that isn't a list is one item, and None
-  is none. With raisinserve, a program's queries are such functions.
+  the page is given, or something in what it gives:
+  `<li $for="orders_of(query.who, least = 5).rows">`. A value is a variable
+  (`query.who`), a number, a `'text'`, `True` or `False`, by its place or,
+  with `name =`, by its name, and there are no other expressions. In a
+  `$for`, the path without the arguments is the prefix for the item
+  (`$orders_of.rows.id`), an answer that isn't a list is one item, and None
+  is none. With raisinserve, a program's components are such functions.
 * `$include` is replaced by the expansion of another template file in the
   same directory, with the same variables. As an attribute it is allowed
   only on `<div>`, `<span>` and `<section>`, and replaces the whole element

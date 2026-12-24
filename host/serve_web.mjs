@@ -21,7 +21,7 @@
 //   the lines, then "\0dump", which gives the state after them. What it
 //   printed before the lines (its top level, run again, and every
 //   variable's value) is dropped, but on the first run, which serve.ray
-//   reads as startup's. `.echo TEXT` and `.query` lines are run.mjs's.
+//   reads as startup's. `.echo TEXT` and `.ask` lines are run.mjs's.
 //   The state is kept in the store, so the data outlasts the page: it is
 //   the journal, as one snapshot.
 // - The program is compiled (and type checked, as run.mjs does, with the
@@ -521,7 +521,7 @@ export class WebServer {
             lineStart = true;
             continue;
           }
-          if (line.startsWith(".query ")) return utf8.encode(`\0query ${line.slice(".query ".length)}`);
+          if (line.startsWith(".ask ")) return utf8.encode(`\0ask ${line.slice(".ask ".length)}`);
           if (line === "\0dump") dumping = true;
           return utf8.encode(line);
         }

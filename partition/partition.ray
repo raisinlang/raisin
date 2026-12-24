@@ -58,7 +58,8 @@ load("../compiler/ext/matching.ray", "expand_matching", "feeds_relations", "from
 load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/keep.ray", "keep_fields", "keeps")
 load("../compiler/ext/once.ray", "once_fields")
-load("../compiler/ext/query.ray", "is_query")
+load("../compiler/ext/ask.ray", "settle", "why_not")
+load("../compiler/ext/component.ray", "asked_components")
 load("../compiler/parser.ray", "parse_file")
 load("../compiler/resolve.ray", "called_names", "collect_bindings", "dotted_names", "free_names", "plain_name", "previous_of")
 
@@ -158,6 +159,10 @@ def _str(x):
         return x
     fail("partition: not a name: " + repr(x))
 
+def _strs(names):
+    """The names (a dict's keys): a list of strs."""
+    return [_str(n) for n in names]
+
 def _id_fields(block):
     """The id fields of a struct block, `id k: src.g`: [(k, src, g)]; src
     and g "" where the value isn't `name.field`."""
@@ -176,6 +181,7 @@ def plan(src, path):
     """The partitions of the program src: (lines of the plan, as above)."""
     stmts = parse_file(src, path)
     method_calls(stmts)  # x.f(y): f(x, y), as the compiler has it
+    asked = expand_matching(asked_components(stmts), [])
     stmts = expand_matching(stmts, [])  # (matching, new: what they return)
     reactive = {}
     for s in stmts:
@@ -253,6 +259,8 @@ def plan(src, path):
                             grew = True
         if not grew:
             break
+    kept = keeps(stmts)
+    settle(asked, {n: True for n in implicit if n not in kept}, "transaction" not in bound and "transaction" not in reactive, lambda n: True)
     def closure(x):
         """The reactive variables AST x reads, through the functions it
         calls too; and write_file, if it may write a file."""
@@ -359,15 +367,22 @@ def plan(src, path):
     def outside_readers(cand):
         out = {}
         for s in stmts:
-            if s["kind"] in ("once", "keep") or s["kind"] == "def" and not is_query(s):
+            if s["kind"] in ("def", "once", "keep"):
                 continue
             if s["kind"] == "reactive" and s["name"] in cand:
                 continue
-            what = s["name"] if s["kind"] == "reactive" else "query " + s["name"] if s["kind"] == "def" else "the top level"
+            what = s["name"] if s["kind"] == "reactive" else "the top level"
             for k in closure(s):
                 base = k[:-6] if k.endswith("_error") and k[:-6] in cand else k
                 if base in cand:
                     out.setdefault(base, what + " reads " + k)
+        # (a page or /api may ask a component, which copy 0 answers)
+        for s in asked:
+            if s["kind"] == "def" and why_not(s) == "":
+                for k in _strs(closure(s)):
+                    base = k[:-6] if k.endswith("_error") and k[:-6] in cand else k
+                    if base in cand:
+                        out.setdefault(base, "component " + _str(s["name"]) + " reads " + k)
         return out
     cand = dict(roots)
     for n in src_of:

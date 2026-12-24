@@ -1,0 +1,26 @@
+# tests/partition.sh: components asked while lines go to the partitions. What
+# one reads (order) isn't partitioned; the rest (line, parcel) is.
+an order:
+    id id: order_in.id
+    qty: order_in.qty
+
+a line:
+    id id: line_in.id
+    qty: line_in.qty
+
+a parcel:
+    id id: line.id
+    id line_id: line.id
+    boxes: (line.qty + 9) // 10
+
+keep line_in.id
+def orders(least = 0):
+    return:
+        rows: [o for o in order if o.qty >= least]
+def named(id):
+    return:
+        rows: [o for o in order if o.id == (int(id) ?? 0)]
+# (it can't be asked: line can be partitioned)
+def counted():
+    return:
+        n: (n ?? 0) + len(line)

@@ -34,8 +34,8 @@
 # other name of that collection ("links"), unless its type says that it
 # holds no function.
 #
-# Nor may a query (compiler/ext/query.ray), a def that reads the reactive
-# variables: what it changed would stay so, and no journal would have it.
+# Nor may a component that is asked (compiler/ext/ask.ray), a def that reads
+# the reactive variables: what it changed would stay so, and no journal would have it.
 #
 # Nor may a reactive definition read the clock or a file (time.now(),
 # read_file(): READERS), directly or through a function it calls: what it
@@ -48,7 +48,7 @@
 # leaves holding a reader (`now = time.now`) is one too, as above
 # (`page = render(name, read_file)` isn't: a string).
 
-load("../compiler/ext/query.ray", "is_query")
+load("../compiler/ext/ask.ray", "is_asked")
 load("../compiler/resolve.ray", "module_name", "plain_name", "target_names")
 load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
 load("frames.ray", "new_frame", "witness")
@@ -1117,11 +1117,11 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
 
     errors = []
     for s in stmts:
-        # (a query, too, reads what the program holds, and changes nothing)
-        if s["kind"] == "def" and is_query(s):
+        # (a component that is asked, too, reads what the program holds, and changes nothing)
+        if s["kind"] == "def" and is_asked(s):
             w = cx["defs"][_def_name(s)]["nonlocal"]
             if type(w) != "NoneType":
-                errors.append(_error("query '" + _def_name(s) + "'", "may mutate a collection that it didn't make", w))
+                errors.append(_error("component '" + _def_name(s) + "'", "may mutate a collection that it didn't make", w))
     for s, rf in rframes:
         if type(rf["nonlocal"]) != "NoneType":
             errors.append(_error("reactive variable '" + s["name"] + "'", "may mutate a collection that existed before it was computed", rf["nonlocal"]))
@@ -1132,7 +1132,7 @@ def analyze_module(path, stmts, loaded, scope, receivers, summaries):
 
 def _error(name, what, w):
     """(file, pos, message, notes) from a witness chain: name (a reactive
-    variable, a query) does what w is a witness of."""
+    variable, a component that is asked) does what w is a witness of."""
     notes = []
     n = w["next"]
     for _ in range(100):

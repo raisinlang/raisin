@@ -1,0 +1,28 @@
+Traceback (most recent call last):
+  tests/extensions/component_ask.ray:48:25: in orders_of
+  tests/extensions/component_ask.ray:23:13: in not_negative
+Error in fail: fail: least must not be negative
+orders_of not answered: its answer has a None: no customer[2] at tests/extensions/component_ask.ray:45:54
+  via .name at tests/extensions/component_ask.ray:45:70
+  (write `?? None`, or another value, where there may be none)
+Traceback (most recent call last):
+  tests/extensions/component_ask.ray:87:22: in kind_of
+Error: list index 5 out of range [-2:1]
+row not answered: its answer has a None: no order[2] at tests/extensions/component_ask.ray:68:13
+  (write `?? None`, or another value, where there may be none)
+not answered: orders_of needs who
+not answered: orders_of has no parameter most
+not answered: want ,, got "+"
+not answered: want orders_of(who = value, least = value)
+not answered: want the end of the line, got "bob"
+not answered: no component "nope"
+not answered: counter can't be asked: it keeps a value from one event to the next (n reads n)
+not answered: crossed can't be asked: it keeps a value from one event to the next (fields a, b read each other)
+not answered: pressed can't be asked: its parameter press is an event or a row (it reads press.x)
+not answered: gone can't be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)
+not answered: now_only can't be asked: it reads previous(...), and between updates no event has just come
+not answered: said can't be asked: it reads transaction, which is about the last event, whoever sent it
+not answered: writer can't be asked: it writes files
+not answered: member can't be asked: its instances are the members of a relation (it has id key)
+not answered: listed can't be asked: the default of its parameter xs isn't a number, a string, True, False or None
+not answered: no component "busy"

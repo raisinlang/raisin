@@ -34,7 +34,7 @@ left out here.
 | `FOREIGN KEY` | `customer[order.customer_id].name`: None refuses the row | Works for the row that refers. Deleting the customer isn’t refused |
 | `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable. Rows made with `for` go with their row by themselves |
 | Insert an order and its lines together | `an order_line for line in order.lines:` | Works, in one update |
-| `SELECT … WHERE x = $1`, asked by a page or a client | `query orders_of(who):` | Works, and uses the automatic indexes. Computed when asked |
+| `SELECT … WHERE x = $1`, asked by a page or a client | a component, `def orders_of(who): return:` | Works, and uses the automatic indexes. Computed when asked |
 | A query typed while the program runs | none | Missing |
 | `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
 
@@ -232,12 +232,12 @@ once, would fix it for good.
 
 ### Queries that aren’t in the program
 
-A `query` ([EXTENSIONS.md](../EXTENSIONS.md), “Queries”) answers a question
-that depends on who asks: `/api/orders_of?who=3`, or a page’s
-`$for="orders_of(query.who)"`. It is written in the program, though, and a
+A component ([EXTENSIONS.md](../EXTENSIONS.md), “Asking a component”) answers a
+question that depends on who asks: `/api/orders_of?who=3`, or a page’s
+`$for="orders_of(query.who).rows"`. It is written in the program, though, and a
 running program accepts new values, not new expressions. The admin pages
 search, sort and filter, but don’t join or total. A gRPC call can’t be answered
-by a query yet.
+by a component yet.
 
 The same expressions, typed by an admin at a prompt connected to the running
 server, would be the tool for ad hoc queries: `psql`, but in Raisin. They would

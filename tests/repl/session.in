@@ -316,21 +316,33 @@ an order:
 
 order_in : struct(qty = 5)
 order_in : struct(qty = 7)
-query of(least = 0):
+def of(least = 0):
     """Orders of at least that many."""
-    return [o.qty for o in order if o.qty >= least]
+    return:
+        qtys: [o.qty for o in order if o.qty >= least]
 
 of()
 of(6)
 of("a")
-big = of(6)
+big = of(6).qtys
 order_in : struct(qty = 9)
 of(6)
 big
 n : of(6)
-query of(least = 0): return len(order)
-of()
-query none(): return order[9]
+n.qtys
+order_in : struct(qty = 10)
+def none():
+    return:
+        x: order[9]
+
 none()
-query q(who): return who
-q("a")
+def q(who):
+    return:
+        w: who
+
+q("a").w
+def up():
+    return:
+        n: (n ?? 0) + 1
+
+up()

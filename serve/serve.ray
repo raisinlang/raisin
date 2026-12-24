@@ -309,9 +309,9 @@ def start(config):
         "templates": config["templates"],
         "data": config.get("data", "") or config["templates"],
         "users": users,  # a form posts to /user: there are users (_me)
-        "queries": {q.name: q for q in program(src, path).queries},
-        "answer": {"text": None, "said": []},  # the last query's (_ask)
-        "refusal": [],  # why a query that the page being made asks wasn't answered (_page)
+        "components": {c.name: c for c in program(src, path).components},
+        "answer": {"text": None, "said": []},  # the last component's asked (_ask)
+        "refusal": [],  # why a component that the page being made asks gave no answer (_page)
         "query_names": _query_names(config["templates"]),
         # does the program, or a template, read `transaction`: then a POST's
         # is handed to the page it redirects to, and an API answer has it
@@ -450,12 +450,15 @@ def _exchange(server, lines, whole = False):
     return changed, log
 
 def _ask(server, me, name, given):
-    """Asks the program's query name, for user me (None: nobody logged in):
+    """Asks the program's component name, for user me (None: nobody logged in):
     given has its arguments, by name, as a page or a URL gives them (text,
     which is converted to the type of the parameter's default; an empty
     text for a number is as none given). Returns (its answer, "", 200), or
     (None, what is wrong, the status that says so)."""
-    params = {p.name: p.literal for p in server["queries"][name].params}
+    c = server["components"][name]
+    if c.why != "":
+        return None, "%s can't be asked: %s" % (name, c.why), 400
+    params = {p.name: p.literal for p in c.params}
     args = []
     for k, v in given.items():
         if k not in params:
@@ -485,7 +488,7 @@ def _ask(server, me, name, given):
     if server["users"] and not _admin_allowed(server, me):
         whose = " as " + (repr(_text(me.get("name"))) if me is not None else "None")
     server["answer"] = {"text": None, "said": []}
-    _exchange(server, [".query %s(%s)%s" % (name, ", ".join(args), whose)], whole = True)
+    _exchange(server, [".ask %s(%s)%s" % (name, ", ".join(args), whose)], whole = True)
     text = server["answer"]["text"]
     if type(text) != "string":
         said = server["answer"]["said"]
@@ -498,7 +501,7 @@ def _ask(server, me, name, given):
     return (_no_passwords(x[0]) if server["users"] else x[0]), "", 200
 
 def _no_passwords(v):
-    """v, an answer to a query, without the hashes of the users' passwords
+    """v, a component's answer, without the hashes of the users' passwords
     (_public)."""
     if type(v) == "dict":
         return {k: _no_passwords(x) for k, x in v.items() if not (type(k) == "string" and k == "password")}
@@ -508,24 +511,24 @@ def _no_passwords(v):
 
 def _asker(server, me, name):
     """What a page calls for `name(value, ...)` (template.ray): the answer
-    of the program's query name. One that isn't answered is noted
+    of the program's component name. One that isn't answered is noted
     (server["refusal"]), and lists nothing."""
     known = {}  # (asked once for a page, however often the page does)
-    names = [p.name for p in server["queries"][name].params]
+    names = [p.name for p in server["components"][name].params]
 
     def ask(*args, **named):
         given = dict(named)
         for i, v in enumerate(args):
             if i >= len(names) or names[i] in named:
                 server["refusal"].append(("%s takes %d arguments" % (name, len(names)) if i >= len(names) else "%s is given %s twice" % (name, names[i]), 500))
-                return []
+                return None
             given[names[i]] = v
         key = repr(sorted([(k, repr(v)) for k, v in given.items()]))
         if key not in known:
             v, wrong, status = _ask(server, me, name, given)
             if wrong != "":
                 server["refusal"].append((wrong, status))
-            known[key] = _shown(v) if v is not None else []
+            known[key] = _shown(v) if v is not None else None
         return known[key]
 
     return ask
@@ -558,9 +561,10 @@ def _hear(server, got, changed, log, heard):
     else:
         heard["why"] = {"said": [], "other": False}
         heard["told"] = False
-    if name in server["queries"]:
-        # (the answer to _ask: `= value`, or `!` if there is none)
-        server["answer"] = {"text": text[2:] if text.startswith("= ") else None, "said": why["said"]}
+    if name in server["components"]:
+        # (the answer to _ask: `= value`, or `!` if there is none, with why
+        # if it can't be asked)
+        server["answer"] = {"text": text[2:] if text.startswith("= ") else None, "said": [name + text[1:]] if text.startswith("! ") else why["said"]}
         return
     if name not in server["reactives"]:
         return  # (the copy's own: _serve_transaction, _serve_sync)
@@ -946,7 +950,7 @@ def _vars(server, query, me = None):
     if server["users"]:
         vars[USERS] = [_public(m) for m in vars.get(USERS) ?? []]
         vars["me"] = _public(me) if me is not None else False  # (so `$if="me" $else="a.html b.html"` picks b)
-    for name in server["queries"]:
+    for name in server["components"]:
         vars[name] = _asker(server, me, name)
     # the query's parameters, as text: `$query.day` (one a template names
     # but the query hasn't is "")
@@ -988,7 +992,7 @@ def _page(server, name, vars, status = 200):
     server["refusal"] = []
     body = render(server["templates"] + "/" + name, _shown(vars), read_file)
     if server["refusal"]:
-        # (a query that the page asks wasn't answered: say why, not half a page)
+        # (a component that the page asks gave no answer: say why, not half a page)
         why, status = server["refusal"][0]
         return _status(status, why)
     for target, r in server["reactives"].items():
@@ -2470,9 +2474,9 @@ def _jsonable(v):
     return v
 
 def _api(server, req, me):
-    """GET /api: the names of the reactive variables, and of the queries;
+    """GET /api: the names of the reactive variables, and of the components that can be asked;
     GET /api/<name>: its value (a relation: its members; ?id=3: the member
-    with that key, <name>_id); GET /api/<query>?who=ann: its answer, or
+    with that key, <name>_id); GET /api/<component>?who=ann: its answer, or
     {"error": why there is none};
     POST /api/<name> with a JSON object: as a form posted to /<name>
     with those fields (_post), answering {"value": the member made or
@@ -2486,10 +2490,10 @@ def _api(server, req, me):
         if req["method"] != "GET":
             return _json(405, {"error": "method not allowed"})
         listed = {n: {"relation": server["reactives"][n].relation, "source": server["reactives"][n].source} for n in names}
-        return _json(200, dict(listed, **{q.name: {"query": True, "parameters": [p.name for p in q.params]} for q in server["queries"].values()}))
-    if name in server["queries"]:
+        return _json(200, dict(listed, **{c.name: {"component": True, "parameters": [p.name for p in c.params]} for c in server["components"].values() if c.why == ""}))
+    if name in server["components"]:
         if req["method"] != "GET":
-            return _json(405, {"error": "%s is a query: it is asked with GET" % name})
+            return _json(405, {"error": "%s is a component: it is asked with GET" % name})
         v, wrong, status = _ask(server, me, name, req["query"])
         return _json(200, _jsonable(v)) if wrong == "" else _json(status, {"error": wrong})
     r = server["reactives"].get(name)

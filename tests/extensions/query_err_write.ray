@@ -1,5 +1,0 @@
-# error: a query can't write files: it only answers
-an order:
-    qty: order_in.qty
-best : 5
-query q(): write_file("a", "b")

@@ -19,8 +19,10 @@
 # value each time: an expression has no effects). A name that is neither
 # a parameter nor a field is the program's. A field whose value is an
 # instance of a component is a nested block. The component's def itself
-# is removed: it isn't a function at run time.
+# is removed: it isn't a function at run time. In its place is the one that
+# answers a page, /api or the REPL (ext/ask.ray).
 
+load("ask.ray", "asked_def", "refuse", "variables_of")
 load("field_template.ray", "expand_field_templates")
 load("loop.ray", "expand_loops")
 load("matching.ray", "expand_matching")
@@ -44,14 +46,58 @@ def expand_components(stmts, known = {}, is_builtin = lambda n: False, repl = Fa
     for c in comps.values():
         _check_body(c, errors)
     out = []
+    asked = {_str(d["name"]): d for d in _asked(stmts, comps)}
+    reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
     for s in stmts:
-        s2 = _expand_stmt(s, comps, errors)
+        s2 = _expand_stmt(s, comps, errors, repl and reactive)
         if type(s2) != "NoneType":
             out.append(s2)
+        elif s["kind"] == "def" and comps[_str(s["name"])]["pos"] == s["pos"] and _str(s["name"]) in asked:
+            out.append(asked[_str(s["name"])])
     errors.extend(expand_field_templates(out, known))
     return expand_loops(expand_matching(out, errors), is_builtin, errors, repl), errors
 
-def _expand_stmt(s, comps, errors):
+def asked_components(stmts):
+    """The defs that ask the components of stmts, a program as parsed."""
+    comps = {}
+    for d in _defs(stmts):
+        if _is_component(d):
+            comps[_str(d["name"])] = d
+    return _asked(stmts, comps)
+
+def _asked(stmts, comps):
+    """The defs (ext/ask.ray) that ask the components comps of stmts. A
+    component can have the name of a variable (`busy : busy(order)`), and
+    then the name is the variable's."""
+    called = {}
+    _calls_in(stmts, called)
+    variables = variables_of(stmts)
+    out = []
+    for name, c in comps.items():
+        if name in variables:
+            continue
+        errors = []  # (its instances' to report)
+        block = _subst_block(_returned(c), {}, comps, [name], errors)
+        d = asked_def(c, block, name in called)
+        if errors:
+            refuse(d, errors[0][1])
+        out.append(d)
+    return out
+
+def _calls_in(x, out):
+    """out[n] = True for each name n that AST x calls."""
+    t = type(x)
+    if t == "dict":
+        n = _called(x)
+        if type(n) == "string":
+            out[n] = True
+        for v in x.values():
+            _calls_in(v, out)
+    elif t == "list" or t == "tuple":
+        for v in x:
+            _calls_in(v, out)
+
+def _expand_stmt(s, comps, errors, repl):
     """Statement s as it is kept: None for a component's def (and a
     relation that is no block), the expanded definition for an instance."""
     if s["kind"] == "def":
@@ -64,7 +110,8 @@ def _expand_stmt(s, comps, errors):
             errors.append((s["value"]["pos"], "a relation is defined by a struct block or by an instance of a component " +
                                               "(a def whose body is `return:` + a struct block)"))
             return None
-    _no_calls(s, comps, errors)
+    if not (repl and s["kind"] in ("expr", "assign")):  # (an expression typed asks: ext/ask.ray)
+        _no_calls(s, comps, errors)
     return s
 
 def _defs(stmts):
@@ -412,7 +459,7 @@ def _subst(e, env, bound):
         out["params"] = params
         out["body"] = _subst(e["body"], env, b)
         return out
-    return {key: _subst(v, env, bound) for key, v in e.items()}
+    return {key: v if _is(key, "pos") else _subst(v, env, bound) for key, v in e.items()}
 
 def _target_names(t):
     """The names that target t (a name, or a tuple or list of targets) binds."""

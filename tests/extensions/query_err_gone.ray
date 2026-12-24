@@ -1,5 +1,0 @@
-# error: order_in has only its newest member here
-an order:
-    qty: order_in.qty
-best : 5
-query q(): return [o for o in order_in]

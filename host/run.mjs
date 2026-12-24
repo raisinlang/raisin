@@ -92,11 +92,11 @@
 // program asks for its next line, after the output of the lines before
 // it (echoing() below).
 //
-// A line `.query orders_of(who = "ann", least = 5)` asks the program's query
-// orders_of (EXTENSIONS.md, "Queries"): its answer is printed on standard
+// A line `.ask orders_of(who = "ann", least = 5)` asks the program's
+// component orders_of (EXTENSIONS.md, "Asking a component"): its answer is printed on standard
 // output, `%orders_of = [...]`, or `%orders_of !` if it fails (why: on
 // standard error). It changes nothing, and isn't journaled. With ` as
-// "ann"` (or ` as None`) after it, the query sees only the members that a
+// "ann"` (or ` as None`) after it, the component sees only the members that a
 // page shows that user: those with a field owner, or user, only if it is
 // theirs.
 //
@@ -330,9 +330,9 @@ function readState(path, seq, key, keyOf = fileKey) {
   }
 }
 
-// `.query orders_of(who = "ann")`: a query of the program's to answer, as
+// `.ask orders_of(who = "ann")`: a component of the program's to ask, as
 // the command it is given, else null
-const queryCommand = (line) => (line?.subarray(0, 7).equals(Buffer.from(".query ")) ? Buffer.concat([Buffer.from("\0query "), line.subarray(7)]) : null);
+const askCommand = (line) => (line?.subarray(0, 5).equals(Buffer.from(".ask ")) ? Buffer.concat([Buffer.from("\0ask "), line.subarray(5)]) : null);
 
 const isSnapshotCommand = (line) => line.toString().trim() === ".snapshot";
 
@@ -357,8 +357,8 @@ function unjournaled(readLine, stderr) {
   return (before) => {
     for (;;) {
       const line = readLine(before);
-      const query = queryCommand(line);
-      if (query) return query;
+      const ask = askCommand(line);
+      if (ask) return ask;
       if (line !== null && isSnapshotCommand(line)) stderr("run.mjs: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
       else if (line !== null && line[0] === NUL) stderr("run.mjs: a line of standard input starting with a NUL byte: ignored\n");
       else return line;
@@ -505,8 +505,8 @@ function journaled(path, readLine, snap) {
     if (save) saveState();
     for (;;) {
       const line = readLine(before);
-      const query = queryCommand(line);
-      if (query) return query; // (it changes nothing: not journaled)
+      const ask = askCommand(line);
+      if (ask) return ask; // (it changes nothing: not journaled)
       if (line !== null && isSnapshotCommand(line)) {
         snapshot();
         continue;

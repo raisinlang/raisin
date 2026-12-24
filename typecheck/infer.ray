@@ -38,7 +38,7 @@ load("../compiler/ext/method.ray", "method_calls")
 load("../compiler/ext/reads.ray", "mark_reads")
 load("../compiler/ext/keep.ray", "forgotten", "keep_errors", "keep_fields", "keep_reads", "keeps")
 load("../compiler/ext/once.ray", "once_errors", "once_fields")
-load("../compiler/ext/query.ray", "NOT_REACTIVE", "asked_inside", "body_errors", "header_errors", "is_query", "queries")
+load("../compiler/ext/ask.ray", "asked_inside", "is_asked", "settle", "to_check", "why_not")
 load("../compiler/resolve.ray", "called_names", "dotted_names", "free_names", "module_name", "plain_name", "previous_name", "previous_of", "read_fields", "resolve_fields")
 load("../compiler/spell.ray", "nearest")
 load("contexts.ray", context = "node")
@@ -288,6 +288,7 @@ def check_module(st, path, from_ctx = None):
     for at, msg in resolve_fields(stmts, lambda n: type(st["builtins"]["vars"].get(n)) != "NoneType"):
         report(st, {"file": path, "pos": at, "role": ""}, msg)
     reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
+    stmts = to_check(stmts, st["repl"]) if reactive else [s for s in stmts if not is_asked(s)]
     if type(from_ctx) == "NoneType" and st["reactive_only"] and not reactive:
         # (main.ray's --reactive_only: a program without reactive
         # variables isn't checked)
@@ -651,10 +652,14 @@ def declare_scope(st, fc, stmts, cv, ann_vars, ann_defs, where):
             st["forgotten"] = forgotten(stmts, inputs)
             st["matching"] = program_info(stmts, [n for n in order if type(bound[n]["implicit"]) != "NoneType"])
             txn = [n for n in order if _kind_is(bound[n]["implicit"], "transaction")]
-            for at, msg in header_errors(stmts) + body_errors(stmts, st["forgotten"], len(txn) > 0) + asked_inside(stmts, st["repl"]):
+            settle(stmts, st["forgotten"], len(txn) > 0 or TRANSACTION not in bound, lambda n: True)
+            for at, msg in asked_inside(stmts, st["repl"]):
                 report(st, _ctx(fc, at), msg)
-        elif queries(stmts):
-            report(st, _ctx(fc, queries(stmts)[0]["pos"]), NOT_REACTIVE)
+            # (in a session, one asked has been reported: not undefined, too)
+            for s in [s for s in stmts if s["kind"] == "def" and why_not(s) != "" and not st["repl"]]:
+                stmts.remove(s)
+                bound.pop(s["name"])
+                order.remove(s["name"])
         if st["contagious"]:
             # with contagious None, a lone reactive variable has a relation
             # of errors too (as a relation does: collect_bound)
@@ -1325,13 +1330,13 @@ def _infer_def_node(st, b, node):
         params = [param(p[0], (T_ANY if p[0] in tested else mk_opt(new_var(st, "type", level)) if p[0] in opt else new_var(st, "type", level)), p[2], p[1], p[3]) for p in nps]
         for p in params:
             mark_param(p["type"])
-    asked = is_query(node)
+    asked = is_asked(node)
     for i, p in enumerate(params):
         pnode = nps[i][4]
         if asked and (type(pnode["default"]) == "NoneType" or _is_none(pnode["default"])):
             # (what a page or /api gives is text, unless the default says
-            # what it is converted to: serve.ray's _question)
-            given = _ctx(outer_fc, pnode["pos"], "a query's parameter, which is given text, unless it has a default, as in `n = 0`, that says otherwise")
+            # what it is converted to: serve.ray's _ask)
+            given = _ctx(outer_fc, pnode["pos"], "a parameter of a component that is asked, which is given text, unless it has a default, as in `n = 0`, that says otherwise")
             flow_report(st, con("str", [], given), p["type"], given)
         if type(pnode["default"]) != "NoneType":
             dt = infer_expr(st, outer_fc, pnode["default"])
@@ -2707,8 +2712,8 @@ def _check_divisor(st, fc, y, yt, op):
         return  # (no number: the operator's own error, if any)
     ctx = _ctx(fc, y["pos"], "divisor of " + op)
     d = _def_of(fc)
-    # (not a query's: a page or /api gives it whatever is in the address)
-    asked = type(d) != "NoneType" and d["kind"] == "fn" and type(d["node"]) != "NoneType" and is_query(d["node"])
+    # (not a component's that is asked: a page or /api gives it whatever is in the address)
+    asked = type(d) != "NoneType" and d["kind"] == "fn" and type(d["node"]) != "NoneType" and is_asked(d["node"])
     if not asked and y["kind"] == "name" and type(d) != "NoneType" and d["kind"] == "fn" and type(_own_param(fc, y["id"])) != "NoneType":
         if type(d["declared"]) != "NoneType":
             report(st, ctx, "parameter '" + y["id"] + "' is the divisor of " + op + ", which may not be 0: declare it NonZero[" + show(resolve(yt)) +

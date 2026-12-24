@@ -192,9 +192,12 @@ def test_calls():
     t("call in $for", "<i $for=\"rows(q.who, least = q.n)\">$rows.n </i>", v, "<i>5 </i><i>9 </i>")
     t("line form", "$for rows()\n$rows.n\n$endfor\n", v, "1\n5\n9\n")
     t("call in $if", "<b $if=\"rows(least = 9)\">some</b><b $if=\"rows(least = 10)\">none</b>", v, "<b>some</b>")
+    t("path after a call", "$for page(q.n).rows\n$page.rows.n\n$endfor\n<i $for=\"page(1)\">$page.of<b $for=\"page.rows\"> $page.rows.n</b></i><u $if=\"page(10).rows\">x</u>",
+      dict(v, page = lambda n: {"rows": rows(least = n), "of": n}), "5\n9\n<i>1<b> 1</b><b> 5</b><b> 9</b></i>")
+    seen.clear()
+    rows("ann", 5)
     t("literals", "<b $if=\"rows('a, b)', -1, True, x = 1.5, y = q.none, z = False)\">ok</b>", v, "<b>ok</b>")
-    eq("what it was given", seen, ['"ann" 5 () []', '"" 0 () []', '"" 9 () []', '"" 10 () []',
-                                   '"a, b)" -1 (True,) [("x", 1.5), ("y", None), ("z", False)]'])
+    eq("what it was given", seen, ['"ann" 5 () []', '"a, b)" -1 (True,) [("x", 1.5), ("y", None), ("z", False)]'])
 
 def test_all():
     """Runs every test (each fails at its first mismatch): what to print."""

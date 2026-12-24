@@ -36,7 +36,6 @@ and a lot more detail. Where the two disagree, this page is authoritative.
   - [Relations](#relations)
   - [`on`, merges and `for`](#on-merges-and-for)
   - [Components](#components)
-  - [Queries](#queries)
 - [Execution of a reactive program](#execution-of-a-reactive-program)
   - [Startup](#startup)
   - [Updates](#updates)
@@ -514,7 +513,7 @@ a reactive program. The compiler enforces these rules:
   is [redefined](#redefinition), and nothing else binds the name: no
   assignment, `for`, `def` or `load`.
 - No function (`def` or `lambda`, at any depth) refers to a reactive
-  variable, except a [query](#queries). Functions receive reactive values as arguments, so everything
+  variable. Functions receive reactive values as arguments, so everything
   a computation depends on is visible at top level. A parameter or local
   with the same name is allowed.
 - At top level, a reactive variable is read only in a reactive
@@ -1040,30 +1039,22 @@ program's. An argument may not read a name that is a field of the
 component's block. A component may instantiate other components, but
 not itself. For now, components are defined only in the main file.
 
-### Queries
+#### Asking a component
 
-    query orders_of(who, least = 0):
-        return [o for o in order if o.customer_id == (int(who) ?? 0) and o.qty >= least]
+Between updates, a host can *ask* a component, whether or not the program
+instantiates it. It gives the arguments, and gets the struct of the fields'
+values, computed from the values that the reactive variables have then.
+Nothing changes, and nothing is kept.
 
-    QueryStmt = 'query' identifier '(' [Parameters] ')' ':' Suite .
-
-A *query* is a function that a host asks of a reactive program, between
-updates. Its body may read any reactive variable of the program, wherever
-it is defined: a relation is the list of its members, and `x[key]` a
-[lookup](#relations). It is computed when it is asked, and changes nothing.
-
-- It is defined at the top level of the main file of a program with
-  reactive variables.
-- Only a host, the REPL and another query call it. Any other use of its
-  name is an error.
-- A parameter's default is a number, a string, True, False or None, and
-  there is no `*args` or `**kwargs`. A host gives an argument of the
-  default's type; for a parameter without one, or with None, a string.
-- It can't read `transaction`, nor an implicit relation without
-  [`keep`](#kept-events), and `previous`, `new`, `matching`, `from` and
-  `write_file` are errors in it. So is mutating a value that it didn't make.
-- An error, or an unhandled None in what it returns, means that it has no
-  answer. A `fail` tells its text to whoever asked.
+- An argument is of the type of the parameter's default. For a parameter
+  without one, or with None, it is a string.
+- A component can't be asked if a field depends on its own value; if it
+  reads `transaction`, `previous(x)`, `new`, `matching`, `from` or an implicit
+  relation without [`keep`](#kept-events); if it reads a field of a
+  parameter; if a default isn't a number, a string, True, False or None;
+  or if it has id fields, `del` or field templates, or calls `write_file`.
+- An error, or an unhandled None in a field, means that there is no answer.
+  A `fail` tells its text to whoever asked.
 
 ## Execution of a reactive program
 
@@ -1439,8 +1430,7 @@ These productions extend the
 `Test`, `Call`, `identifier`, `NEWLINE`, `INDENT` and `OUTDENT` are
 Starlark's.
 
-    Statement       = ... | ReactiveStmt | QueryStmt | MatchStmt .   (MatchStmt: in a def)
-    QueryStmt       = 'query' identifier '(' [Parameters] ')' ':' Suite .
+    Statement       = ... | ReactiveStmt | MatchStmt .   (MatchStmt: in a def)
     MatchStmt       = 'match' Test ':' NEWLINE INDENT {'case' Pattern ':' Suite} OUTDENT .
     Pattern         = '.' identifier ['(' identifier {',' identifier} ')']
                     | '.' identifier '|' '.' identifier {'|' '.' identifier}
@@ -1469,8 +1459,8 @@ Starlark's.
     Comparison      = ... | Test 'is' ['not'] 'None' .
     Operand         = ... | '.' identifier ['(' Test {',' Test} [','] ')'] .
 
-`a`, `an`, `on`, `once`, `query`, `id`, `match` and `case` are recognized only
-where these productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
+`a`, `an`, `on`, `once`, `id`, `match` and `case` are recognized only where these
+productions use them. A field with triggers is an error. The [precedence](#operator-precedence) and
 [None](#operations-on-none) rules are checked after parsing.
 
 ## Appendix B: implementation limits

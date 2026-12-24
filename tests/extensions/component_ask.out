@@ -1,0 +1,44 @@
+%rows = struct(all = [], at = None, lone = [])
+%summary = struct(clicks = 0, nested = struct(clicks = 0, twice = 0), shares = [])
+%orders_of = struct(key = 1, of = struct(max_ = 9, n = 2, total = 12), ok = 0, rows = [struct(id = 1, name = "Ann", qty = 5), struct(id = 2, name = "Ann", qty = 7)], total = 12)
+%orders_of = struct(key = 1, of = struct(max_ = 9, n = 1, total = 7), ok = 6, rows = [struct(id = 2, name = "Ann", qty = 7)], total = 7)
+%orders_of = struct(key = 0, of = struct(max_ = 9, n = 0, total = 0), ok = 0, rows = [], total = 0)
+%orders_of !
+%orders_of !
+%summary = struct(clicks = 1, nested = struct(clicks = 3, twice = 6), shares = [(1, 57), (2, 42)])
+%of_one = struct(name = "Ann", rows = [5, 7])
+%of_one = struct(name = None, rows = [])
+%row = struct(found = struct(it = struct(cust = 1, id = 2, note = "x", owner = "bob", qty = 7)), it = struct(cust = 1, id = 2, note = "x", owner = "bob", qty = 7))
+%rows = struct(all = [struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5), struct(cust = 1, id = 2, note = "x", owner = "bob", qty = 7), struct(cust = 2, id = 3, note = None, owner = None, qty = 9)], at = 3, lone = [struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5), struct(cust = 1, id = 2, note = "x", owner = "bob", qty = 7), struct(cust = 2, id = 3, note = None, owner = None, qty = 9)])
+%flags = struct(given = (True, None, -1.5, ".x"))
+%flags = struct(given = (False, "t", 2.0, ".x"))
+%kind_of = struct(half = None, third = 1)
+%kind_of = struct(half = 10, third = 2)
+%kind_of !
+%matched = struct(o = struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5), text = "small")
+%matched = struct(o = struct(cust = 1, id = 2, note = "x", owner = "bob", qty = 7), text = "big 7")
+%lower = struct(x = "abc")
+%rows = struct(all = [struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5)], at = 3, lone = [struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5)])
+%rows = struct(all = [], at = 3, lone = [])
+%rows = struct(all = [struct(cust = 2, id = 3, note = None, owner = None, qty = 9)], at = 3, lone = [struct(cust = 2, id = 3, note = None, owner = None, qty = 9)])
+%row !
+%row = struct(found = struct(it = struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5)), it = struct(cust = 1, id = 1, note = None, owner = "ann", qty = 5))
+%orders_of = struct(key = 1, of = struct(max_ = 9, n = 1, total = 7), ok = 0, rows = [struct(id = 2, name = "Ann", qty = 7)], total = 7)
+%orders_of !
+%orders_of !
+%orders_of !
+%orders_of !
+%rows !
+%nope !
+%counter ! can't be asked: it keeps a value from one event to the next (n reads n)
+%crossed ! can't be asked: it keeps a value from one event to the next (fields a, b read each other)
+%pressed ! can't be asked: its parameter press is an event or a row (it reads press.x)
+%gone ! can't be asked: it reads order_in, whose events are gone once used (to keep them, write `keep order_in.id`)
+%now_only ! can't be asked: it reads previous(...), and between updates no event has just come
+%said ! can't be asked: it reads transaction, which is about the last event, whoever sent it
+%writer ! can't be asked: it writes files
+%member ! can't be asked: its instances are the members of a relation (it has id key)
+%listed ! can't be asked: the default of its parameter xs isn't a number, a string, True, False or None
+%orders_of = struct(key = 2, of = struct(max_ = 9, n = 1, total = 9), ok = 0, rows = [struct(id = 3, name = "Bo", qty = 9)], total = 9)
+%busy !
+%tally = struct(few = struct(id = 4, n = 3), times = [struct(id = 1, lower = 1, n = 3, twice = 2), struct(id = 2, lower = 1, n = 9, twice = 2)])

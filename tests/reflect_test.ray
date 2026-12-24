@@ -98,14 +98,18 @@ a s:
     n: fill.n
 
 # Those of one name.
-query named(who, least = 0, all = False, x = None, y = -1.5):
-    return [r for r in s if r.n >= least]
+def named(who, least = 0, all = False, x = None, y = -1.5):
+    return:
+        rows: [r for r in s if r.n >= least]
 
-query count(): return len(s)
+def f(n): return n
+def pressed(press):
+    return:
+        x: press.x
 """
-check_eq("queries", ["%s %r %s %r" % (q.name, q.pos, q.doc, [(a.name, a.literal) for a in q.params]) for q in program(Q, "t").queries],
-         ['named (5, 1) Those of one name. [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])]', "count (8, 1)  []"])
-check_eq("no queries", program("query = 1\n", "t").queries, [])
+check_eq("components", ["%s %r %s %r %s" % (c.name, c.pos, c.doc, [(a.name, a.literal) for a in c.params], c.why) for c in program(Q, "t").components],
+         ['named (5, 1) Those of one name. [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])] ',
+          "pressed (10, 1)  [] its parameter press is an event or a row (it reads press.x)"])
 
 # ------------------------------------------------- the served programs
 

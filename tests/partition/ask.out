@@ -13,7 +13,7 @@
 %line_in + struct(id = 1, qty = 11)
 %line + struct(id = 1, qty = 11)
 %parcel + struct(boxes = 2, id = 1, line_id = 1)
-%orders = [struct(id = 1, qty = 1)]
+%orders = struct(rows = [struct(id = 1, qty = 1)])
 %order_in + struct(id = 2, qty = 2)
 %order + struct(id = 2, qty = 2)
 %line_in + struct(id = 2, qty = 5)
@@ -24,13 +24,15 @@
 %parcel + struct(boxes = 4, id = 3, line_id = 3)
 %order_in + struct(id = 3, qty = 20)
 %order + struct(id = 3, qty = 20)
-%orders = [struct(id = 2, qty = 2), struct(id = 3, qty = 20)]
-%named = [struct(id = 2, qty = 2)]
-query not answered: named needs id
+%orders = struct(rows = [struct(id = 2, qty = 2), struct(id = 3, qty = 20)])
+%named = struct(rows = [struct(id = 2, qty = 2)])
+not answered: named needs id
 %named !
+not answered: counted can't be asked: it keeps a value from one event to the next (n reads n)
+%counted ! can't be asked: it keeps a value from one event to the next (n reads n)
 %line_in + struct(id = 4, qty = 1)
 %line + struct(id = 4, qty = 1)
 %parcel + struct(boxes = 1, id = 4, line_id = 4)
 %order_in + struct(id = 4, qty = 30)
 %order + struct(id = 4, qty = 30)
-%orders = [struct(id = 3, qty = 20), struct(id = 4, qty = 30)]
+%orders = struct(rows = [struct(id = 3, qty = 20), struct(id = 4, qty = 30)])

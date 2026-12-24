@@ -1,0 +1,7 @@
+# error: component q can only be instantiated by a reactive definition
+an order:
+    qty: order_in.qty
+def q():
+    return:
+        n: len(order)
+x : [q() for o in order]

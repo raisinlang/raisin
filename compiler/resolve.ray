@@ -218,7 +218,8 @@ def resolve_fields(stmts, is_builtin):
     lambda's parameter), nor a top-level name of the module (a global, a
     def, a load, a reactive variable or its x_error: `item: item` copies
     reactive variable item), nor a builtin's (`max: max(a, b)` calls max),
-    nor `del`. So too in a relation's `on` (`a x on matching(x, t) and f >
+    nor `del`. (A component's name is no such name: the program can't read
+    it.) So too in a relation's `on` (`a x on matching(x, t) and f >
     t.f:`), with the fields of its block. And for `f.attr` in a relation's
     block, where f could be an implicit relation (one standard input
     fills), only a nested block f; an f that its `from`s say is one, never.
@@ -226,7 +227,7 @@ def resolve_fields(stmts, is_builtin):
     reactive.ray and typecheck/infer.ray both run it first, so they see
     the same program.)"""
     outer = {}
-    collect_bindings([s for s in stmts if s["kind"] != "reactive"], outer)
+    collect_bindings([s for s in stmts if s["kind"] != "reactive" and not _flag(s, "asked")], outer)
     what = {}
     for n in outer:
         what[n] = "a global"

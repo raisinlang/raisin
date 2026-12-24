@@ -213,11 +213,29 @@ def _text(st, a, b):
 
 def _check_path(st, pos, what, s):
     """What a $for or $if names, text s: a variable's path; with a call,
-    `orders_of(query.who, least = 5)`, the function's."""
+    `orders_of(query.who, least = 5).rows`, the function's name and then the
+    path in what it gives."""
     i = s.find("(")
-    if not _valid_path(s if i < 0 else s[:i].strip()) or (i >= 0 and ("." in s[:i] or not s.endswith(")"))):
+    e = _call_end(s, i)
+    if not _valid_path(s if i < 0 else s[:i].strip() + s[e + 1:]) or (i >= 0 and ("." in s[:i] or e < 0 or s[e + 1:e + 2] not in ("", "."))):
         _fail(st, pos, "%s takes a variable name, or a call `name(value, ...)`, not %r" % (what, s))
-    return [n.strip() for n in (s if i < 0 else s[:i]).split(".")]
+    return [n.strip() for n in (s if i < 0 else s[:i] + s[e + 1:]).split(".")]
+
+def _call_end(s, i):
+    """Where the ")" is of the "(" at s[i], or -1."""
+    if i < 0:
+        return -1
+    quote = ""
+    for j in range(i + 1, len(s)):
+        c = s[j]
+        if quote != "":
+            if c == quote:
+                quote = ""
+        elif c == "'" or c == "\"":
+            quote = c
+        elif c == ")":
+            return j
+    return -1
 
 def _check_args(st, pos, what, s):
     """The arguments of the call that s is ([] if it is a variable's name):
@@ -227,7 +245,7 @@ def _check_args(st, pos, what, s):
     if i < 0:
         return []
     out = []
-    parts = _split(s[i + 1:-1], ",")
+    parts = _split(s[i + 1:_call_end(s, i)], ",")
     for j, p in enumerate(parts):
         p = p.strip()
         if p == "" and j == len(parts) - 1:
@@ -544,7 +562,8 @@ def _lookup(path, bindings, vars):
 
 def _named(tok, bindings, vars, where):
     """What a $for or $if names: (is it defined, its value). Of a call,
-    what the function gives, given the values of its arguments."""
+    what the function gives, given the values of its arguments, or what is
+    at the path after the call in it (None if it gives None)."""
     if not tok["called"]:
         return _lookup(tok["path"], bindings, vars)
     name = tok["path"][0]
@@ -561,7 +580,10 @@ def _named(tok, bindings, vars, where):
             named[a["name"]] = v
         else:
             args.append(v)
-    return (True, f(*args, **named))
+    v = f(*args, **named)
+    if len(tok["path"]) == 1 or type(v) == "NoneType":
+        return (True, v)
+    return _lookup(tok["path"], [], {name: v})
 
 def _choose(where, tok, found, v):
     """The file that an $if with alternatives includes, or None."""

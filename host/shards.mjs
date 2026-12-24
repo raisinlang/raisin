@@ -445,7 +445,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         } else if (m.t === "host") {
           // what the copy tells its host, a line each: "transaction <value>"
           // and "applied 0|1" (the line's event's, for copy 0), "snapshot
-          // <state>" (a snapshot's), "answer <query> = ..." (a query's),
+          // <state>" (a snapshot's), "answer <component> = ..." (one asked),
           // "%..." (what changed: --changes)
           const text = c.hrecv + m.text;
           const cut = text.lastIndexOf("\n") + 1;
@@ -505,8 +505,8 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         if (exited === copies.length) finish();
       });
     }
-    const lineAt = []; // line number -> its entry (and a query's: "query 1")
-    let asked = 0; // queries
+    const lineAt = []; // line number -> its entry (and a question's: "ask 1")
+    let asked = 0; // components, so far
     let liveFrom = 0; // the first line not replayed, or the last that is
     let n = 0;
     const route = (line, journaled) => {
@@ -541,14 +541,14 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         sent.add(journalFile.segment, journalFile.size, text.slice(".sent ".length));
         return;
       }
-      if (text.startsWith(".query ")) {
+      if (text.startsWith(".ask ")) {
         // (copy 0 answers, after the lines before it: a relation that a
-        // query reads isn't partitioned. It is no line: not counted)
-        const id = `query ${++asked}`;
+        // component reads isn't partitioned. It is no line: not counted)
+        const id = `ask ${++asked}`;
         const entry = { n: id, owner: 0, outs: [], need: {}, txns: [], wait: false };
         lineAt[id] = entries.length;
         entries.push(entry);
-        queue0.push({ msg: { n: id, text: `\0query ${text.slice(".query ".length)}` }, entry });
+        queue0.push({ msg: { n: id, text: `\0ask ${text.slice(".ask ".length)}` }, entry });
         feed0();
         pump();
         return;

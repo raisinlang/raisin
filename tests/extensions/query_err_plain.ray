@@ -1,2 +1,0 @@
-# error: a query is for a reactive program, and this one has no reactive variables: use def
-query q(): return 1

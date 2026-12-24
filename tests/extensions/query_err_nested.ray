@@ -1,6 +1,0 @@
-# error: a query must be at top level
-an order:
-    qty: order_in.qty
-best : 5
-if True:
-    query q(): return 1

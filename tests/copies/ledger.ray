@@ -4,7 +4,9 @@ once Place_request.customer
 
 count from(Place_request): (count ?? 0) + 1
 
-query next_number(from_ = 1): return (count ?? 0) + from_
+def next_number(from_ = 1):
+    return:
+        n: (count ?? 0) + from_
 
 a Place_response:
     id Place_request_id: Place_request.id

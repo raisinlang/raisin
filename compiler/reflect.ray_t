@@ -44,18 +44,19 @@ type Var = struct[
     delete: list[DeleteRule],
 ]
 
-# `query orders_of(who, least = 0):`
-type Query = struct[
+# a component, `def orders_of(who, least = 0): return:`, as it is asked
+type Component = struct[
     name: str,
     pos: Pos,
     doc: str,               # the comment lines just above it, as a paragraph
     params: list[struct[name: str, literal: Literal]],  # each with its default, if it has one
+    why: str,               # why it can't be asked, or ""
 ]
 
 type Program = struct[
     path: str,
     vars: list[Var],
-    queries: list[Query],
+    components: list[Component],
     names: list[str],
     once: dict[str, str],   # `once fill.id`: input -> the field that names its events
     keep: dict[str, bool],  # `keep fill.id`: input -> True, or False if for a time
