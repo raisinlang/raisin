@@ -63,7 +63,9 @@
 //	                   of them (default 1000; the same for each)
 //	--addr=none        serve no HTTP (gRPC only)
 //	--shards=N         host/run.mjs's: run the program partitioned by key,
-//	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions")
+//	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions"),
+//	                   and take several gRPC requests at once (pipeline.go;
+//	                   "Several cores")
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -83,7 +85,6 @@ import (
 	"slices"
 	"strconv"
 	"strings"
-	"sync"
 	"sync/atomic"
 	"syscall"
 	"time"
@@ -107,6 +108,7 @@ func main() {
 	targets := map[string]string{}
 	timeout := 30 * time.Second
 	run := []any{}
+	shards := 0
 	args := os.Args[1:]
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
@@ -186,6 +188,7 @@ func main() {
 			run = append(run, a)
 		case strings.HasPrefix(a, "--shards="):
 			run = append(run, a)
+			shards, _ = strconv.Atoi(strings.TrimPrefix(a, "--shards="))
 		default:
 			fmt.Fprintln(os.Stderr, "raisinserve: unknown option", a)
 			os.Exit(2)
@@ -312,7 +315,7 @@ func main() {
 	}
 
 	recording := journal != ""
-	var mu sync.Mutex // the program takes one update at a time
+	var mu programLock // the program takes one update at a time
 	var g *grpcHost
 	if grpcAddr != "" || len(targets) > 0 {
 		if descriptorSet == "" {
@@ -324,6 +327,12 @@ func main() {
 			if g.calls, err = readCalls(journal); err != nil {
 				die(err)
 			}
+		}
+		if shards > 0 && grpcAddr != "" {
+			if g.many, err = newPipeline(g, prog, &mu, root, shards); err != nil {
+				die(err)
+			}
+			mu.p, prog.said = g.many, g.many.said
 		}
 		// (a server whose program has ended can answer nothing)
 		prog.gone = g.health.Shutdown
@@ -583,7 +592,7 @@ func main() {
 	// the time when an alarm is due (tick), checked every 10 ms
 	go func() {
 		for range time.Tick(10 * time.Millisecond) {
-			if several != nil && !several.leading.Load() {
+			if several != nil && !several.leading.Load() || g != nil && g.many.untimed() {
 				continue
 			}
 			mu.Lock()
@@ -789,6 +798,8 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			}
 			return nil, nil, fmt.Errorf("%s", strings.Join(texts, "\nraisinserve: "))
 		}
+		g.methodsMu.Lock()
+		defer g.methodsMu.Unlock()
 		g.byName, g.served = map[string]*method{}, map[string]*method{}
 		for _, role := range []string{"served", "called"} {
 			for _, m := range listOf(pd[role]) {

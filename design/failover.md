@@ -17,8 +17,8 @@ other two choose a new one, which already has the program's state in memory.
   requests with `once`, so that a retry isn't done twice.
 
 With two of the three machines down, the server refuses events: it never
-guesses which copy is right. Splitting the load across machines is a later
-step: here the leader does all the work, and the other two repeat it.
+guesses which copy is right. Here the leader does all the work, and the other
+two repeat it; [sharing.md](sharing.md) says how to share it.
 
 ## How it works
 
