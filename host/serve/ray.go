@@ -8,6 +8,7 @@ import (
 	"bytes"
 	"encoding/base64"
 	"encoding/json"
+	"errors"
 	"fmt"
 	"io"
 	"os"
@@ -188,6 +189,8 @@ type child struct {
 	// readers are told what it prints, too, and for which lines (saying)
 	readers *readers
 	saying  string
+	asks    int64 // how many components the server in front of the groups had asked (groups.go)
+	given   int64 // how often it was given lines, but for those that only ask a component
 }
 
 func (c *child) spawn(words []string) error {
@@ -245,6 +248,9 @@ func (c *child) converse(until, lines string) (*string, error) {
 	}
 	if lines != "" {
 		c.saying = lines
+		if !asks(lines) {
+			c.given++
+		}
 	}
 	if lines != "" && c.line != nil {
 		for l := range strings.SplitSeq(lines, "\n") {
@@ -288,6 +294,27 @@ func (c *child) converse(until, lines string) (*string, error) {
 	}
 	c.readers.said(c.saying, s)
 	return &s, nil
+}
+
+// asked writes lines, which only ask a component, and returns all that the
+// program prints up to the line that is until.
+func (c *child) asked(until, lines string) (string, error) {
+	var all strings.Builder
+	for {
+		s, err := c.converse(until, lines)
+		if err != nil {
+			return "", err
+		}
+		if s == nil {
+			return "", errors.New("the program has stopped")
+		}
+		all.WriteString(*s)
+		if *s == until || strings.HasSuffix(*s, "\n"+until) {
+			return all.String(), nil
+		}
+		all.WriteByte('\n')
+		lines = "" // (there is more: it must all be read)
+	}
 }
 
 // stop ends the program by ending its input, as it ends normally.

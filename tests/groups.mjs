@@ -8,8 +8,11 @@
 // same, but for the numbers that count over all of them, and no two orders
 // have one number. Then the split one is stopped, and killed, under load:
 // every order that was answered is there when it starts again.
+//
+// And a small shop, for the pages: a split server's show what a whole one's do,
+// or are refused.
 import { spawn } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, readdirSync, rmSync } from "node:fs";
+import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import http2 from "node:http2";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
@@ -190,7 +193,7 @@ const used = [1, 2, 3].map((k) => readFileSync(`${split.journal}.group${k}`, "ut
 if (used.some((n) => n === 0)) bad(`a group has no orders: ${used}`);
 // what has no symbol
 const page = await fetch(`${split.web}/`);
-same("a page that names no symbol", [page.status, (await page.text()).trim()], [400, "This server is split by symbol: say which, as in /?symbol=..."]);
+same("a page that names no symbol", [page.status, (await page.text()).trim()], [400, "book can be asked for one symbol only, since this server is split by it: its symbol is empty"]);
 await whole.stop("SIGTERM");
 
 // orders until the server is gone: those that were taken
@@ -233,7 +236,8 @@ if (all.length < 50) bad(`too few orders: ${all.length}`);
 // a group that ends ends the server, which would lack its symbols
 const children = readdirSync("/proc").filter((p) => /^\d+$/.test(p)).filter((p) => {
   try {
-    return Number(readFileSync(`/proc/${p}/stat`, "utf8").replace(/^.*\) /, "").split(" ")[1]) === split.proc.pid;
+    const [, name, parent] = readFileSync(`/proc/${p}/stat`, "utf8").match(/^\d+ \((.*)\) \S+ (\d+)/);
+    return name === "raisinserve" && Number(parent) === split.proc.pid;
   } catch {
     return false;
   }
@@ -245,5 +249,83 @@ same("the exit status without a group", await split.ended, 1);
 same("starting with another number of groups", await new Server("split", base + 2, "--split=symbol", "--groups=4").start(), false);
 same("starting whole", await new Server("split", base + 2).start(), false);
 same("splitting a journal that is whole", await new Server("whole", base, "--split=symbol", "--groups=3").start(), false);
+
+// ---- pages over the groups
+mkdirSync(`${dir}/shop`);
+writeFileSync(`${dir}/shop/shop.ray`, `keep order.id
+
+count : len(order)
+
+a position:
+    id symbol: order.symbol
+    qty: (position.qty ?? 0) + order.qty
+
+def of(symbol = ""):
+    return:
+        orders: [o for o in order if o.symbol == symbol]
+`);
+const form = `<form method="post" action="/order"><input name="symbol" required><input name="qty" type="number" required></form>`;
+writeFileSync(`${dir}/shop/index.html`, `<p $for="position">$position.symbol $position.qty</p><i $for="order">$order.symbol $order.qty</i>${form}`);
+writeFileSync(`${dir}/shop/one.html`, `<i $for="of(query.symbol).orders">$of.orders.symbol $of.orders.qty</i>`);
+writeFileSync(`${dir}/shop/count.html`, `<p>$count</p>`);
+writeFileSync(`${dir}/shop/note.css`, `p { color: red }`);
+class Shop extends Server {
+  constructor(name, at, ...args) {
+    super(name, at);
+    this.args = [`--addr=localhost:${at}`, `--journal=${this.journal}`, ...args, `${dir}/shop/shop.ray`];
+  }
+  async get(path) {
+    const r = await fetch(this.web + path);
+    return [r.status, await r.text()];
+  }
+  async order(symbol, qty, json) {
+    const r = json
+      ? await fetch(`${this.web}/api/order`, { method: "POST", headers: { "content-type": "application/json" }, body: JSON.stringify({ symbol, qty }) })
+      : await fetch(`${this.web}/order`, { method: "POST", redirect: "manual", body: new URLSearchParams({ symbol, qty }) });
+    if (r.status !== (json ? 200 : 303)) bad(`${this.name}: an order: ${r.status} ${await r.text()}`);
+  }
+}
+const one = new Shop("one", base + 4);
+const three = new Shop("three", base + 6, "--split=symbol", "--groups=3", "--readers=2");
+if (!(await one.start()) || !(await three.start())) bad(`the shop doesn't start: ${readFileSync(three.log, "utf8").slice(-1000)}`);
+else {
+  for (const s of [one, three]) for (let k = 0; k < 40; k++) await s.order(symbols[(k * k) % 11], k + 1, k % 3 === 0);
+  // (rows of the groups come in another order, and with other ids)
+  const rows = ([status, text]) => [status, (text.match(/<([pi])>.*?<\/\1>/g) ?? []).sort()];
+  same("the page over all symbols", rows(await three.get("/")), rows(await one.get("/")));
+  same("its rows", rows(await three.get("/"))[1].length > 40, true);
+  const plain = ([status, text]) => [status, JSON.parse(text).map(({ id, time, ...m }) => JSON.stringify(m)).sort()];
+  for (const name of ["order", "position"]) same(`/api/${name}`, plain(await three.get(`/api/${name}`)), plain(await one.get(`/api/${name}`)));
+  const ids = JSON.parse((await three.get("/api/order"))[1]).map((o) => o.id);
+  same("the orders' ids, in order", ids, [...new Set(ids)].sort((a, b) => a - b));
+  for (const symbol of [...symbols, "none"]) {
+    const q = `?symbol=${encodeURIComponent(symbol)}`;
+    same(`a component on a page, for ${symbol}`, await three.get(`/one${q}`), await one.get(`/one${q}`));
+    same(`the page over all symbols, with ${q}`, rows(await three.get(`/${q}`)), rows(await one.get("/")));
+  }
+  same("a file", await three.get("/note.css"), await one.get("/note.css"));
+  const refused = "count has no one value, since this server is split by symbol: a page can show relations, and ask components for one symbol";
+  same("a page with a lone variable", await three.get("/count"), [400, `${refused}\n`]);
+  same("/api of a lone variable", await three.get("/api/count"), [400, `${JSON.stringify({ error: refused })}\n`]);
+  same("the admin's page without a symbol", (await three.get("/admin"))[0], 400);
+  same("the admin's page of a group", (await three.get("/admin?symbol=ACME"))[0], 200);
+  same("what groups are asked, from outside", (await three.get("/%25group/config"))[0], 404);
+  // what was answered is on every page asked for afterwards
+  await Promise.all([...Array(6).keys()].map(async (w) => {
+    for (let k = 0; k < 25; k++) {
+      const qty = 1000 + w * 100 + k;
+      const symbol = symbols[(w + k) % 11];
+      await three.order(symbol, qty);
+      const [, page] = await three.get("/");
+      if (!page.includes(`<i>${symbol.replace("&", "&amp;")} ${qty}</i>`)) bad(`an order that was answered isn't on the page: ${symbol} ${qty}`);
+      // (a group's orders and their total are of one moment)
+      const total = {};
+      for (const [, s, n] of page.matchAll(/<i>(.*?) (\d+)<\/i>/g)) total[s] = (total[s] ?? 0) + Number(n);
+      for (const [, s, n] of page.matchAll(/<p>(.*?) (\d+)<\/p>/g)) if (total[s] !== Number(n)) bad(`the page has a total of ${n} for ${s}, whose orders add up to ${total[s]}`);
+    }
+  }));
+  await one.stop("SIGTERM");
+  same("the shop's exit status", await three.stop("SIGTERM"), 0);
+}
 if (!failed) console.log(`groups: ok (${a.count} reports, ${used.join(", ")} orders in the groups; ${all.length} more under load)`);
 process.exit(failed ? 1 : 0);

@@ -3,7 +3,9 @@
 //
 // Each group is a server of its own, a raisinserve that this one starts, with
 // a journal of its own. It gets the events whose FIELD hashes to it. This
-// process only finds the group of each request and passes it on.
+// process finds the group of each request and passes it on. A page it makes
+// itself (fronts): the relations that it lists are those of all groups, and a
+// component is asked of the group of the key that it is given.
 //
 // A group is told which one it is (--group=K/N), so that the keys that it gives
 // are no other's: K, K + N, K + 2N, ...
@@ -11,12 +13,14 @@ package main
 
 import (
 	"bufio"
+	"bytes"
 	"context"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"hash/fnv"
 	"io"
+	"maps"
 	"net"
 	"net/http"
 	"net/http/httputil"
@@ -24,6 +28,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -54,6 +59,9 @@ type groups struct {
 	methods map[string]*method // by path
 	health  *health.Server
 	closing chan struct{} // closed: the server is stopping
+	fronts  chan *front   // those that make no page now
+	now     string        // --now
+	proxy   bool          // --proxy
 }
 
 type group struct {
@@ -63,6 +71,24 @@ type group struct {
 	ended  chan struct{}
 	conn   *grpc.ClientConn
 	web    *httputil.ReverseProxy
+	http   *http.Client // to its web address, whatever the URL's host
+}
+
+// front is a process that makes pages (serve/serve.ray's, which runs no
+// program here).
+type front struct {
+	g     *groups
+	sv    *serveRay
+	next  *group            // the one that its next component is asked of
+	has   map[*group]*state // what the page that it makes was given of each group
+	moved bool              // the last call failed since a group was at another moment
+}
+
+// state is a part of what a group has, all of it at one moment.
+type state struct {
+	At      int64             `json:"at"`      // which moment: how many events it had taken
+	Members map[string]string `json:"members"` // of relations, by name, as source
+	Said    map[string]string `json:"said"`    // the program's lines for a component that was asked (`.ask of("x")`)
 }
 
 // groupsOf is what a journal's FILE.groups says: how its events were split.
@@ -74,8 +100,9 @@ type groupsOf struct {
 // runGroups is main() for a server with --split. It doesn't return.
 func runGroups(args []string) {
 	addr, grpcAddr, split, journal, descriptorSet, secret := "localhost:8080", "", "", "", "", ""
-	n := 0
+	n, fronts, root := 0, 1, ""
 	pass := []string{} // what each group is given
+	g := &groups{fields: map[string]string{}, methods: map[string]*method{}, health: health.NewServer(), closing: make(chan struct{})}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(2)
@@ -104,6 +131,18 @@ func runGroups(args []string) {
 			if name == "--descriptor_set" {
 				descriptorSet = v
 			}
+			switch name {
+			case "--now":
+				g.now = v
+			case "--root":
+				root = v
+			case "--proxy":
+				g.proxy = true
+			case "--readers":
+				if r, err := strconv.Atoi(v); err == nil && r > 1 {
+					fronts = r
+				}
+			}
 			pass = append(pass, args[0])
 		}
 	}
@@ -113,7 +152,9 @@ func runGroups(args []string) {
 	if len(args) != 1 {
 		die(errors.New("--split: want one program"))
 	}
-	g := &groups{fields: map[string]string{}, methods: map[string]*method{}, health: health.NewServer(), closing: make(chan struct{})}
+	if root == "" {
+		root = defaultRoot()
+	}
 	if err := g.splitBy(split, descriptorSet); err != nil {
 		die(err)
 	}
@@ -131,7 +172,8 @@ func runGroups(args []string) {
 	} else if secret == "" {
 		secret = filepath.Join(dir, "secret") // (this run's)
 	}
-	if _, err := newSigner(secret); err != nil { // (made once, before the groups read it)
+	sig, err := newSigner(secret)
+	if err != nil { // (made once, before the groups read it)
 		die(err)
 	}
 
@@ -207,6 +249,9 @@ func runGroups(args []string) {
 	}()
 	select {
 	case err := <-started:
+		if err == nil && listener != nil {
+			err = g.startFronts(root, fronts, sig)
+		}
 		if err != nil {
 			fail(err)
 		}
@@ -430,21 +475,28 @@ func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone f
 	if err != nil {
 		return err
 	}
+	transport := &http.Transport{
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return new(net.Dialer).DialContext(ctx, "unix", web)
+		},
+		MaxIdleConnsPerHost: 64,
+		DisableCompression:  true,
+	}
 	gr.web = &httputil.ReverseProxy{
 		Rewrite: func(r *httputil.ProxyRequest) {
 			r.Out.URL.Scheme, r.Out.URL.Host = "http", "group"
 			r.Out.Host = r.In.Host
 			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
 			r.SetXForwarded()
+			for _, h := range []string{"X-Forwarded-Host", "X-Forwarded-Proto"} {
+				if v := r.In.Header[h]; g.proxy && v != nil {
+					r.Out.Header[h] = v // (what the proxy in front of this one says)
+				}
+			}
 		},
-		Transport: &http.Transport{
-			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
-				return new(net.Dialer).DialContext(ctx, "unix", web)
-			},
-			MaxIdleConnsPerHost: 64,
-			DisableCompression:  true,
-		},
+		Transport: transport,
 	}
+	gr.http = &http.Client{Transport: transport}
 	if want == 0 {
 		return nil
 	}
@@ -569,31 +621,342 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 
 // ---- pages
 
-// page passes a request for a page, or a form, on to the group that its
-// query, or the form, names.
+// inGroups: the paths at which a group answers this process, and no one else.
+const inGroups = "/%group/"
+
+// page answers a request for a page, or passes on a form to the group that it,
+// or its address, names.
 func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 	r.Body = http.MaxBytesReader(w, r.Body, maxBody)
+	if strings.HasPrefix(r.URL.Path, inGroups) {
+		http.NotFound(w, r)
+		return
+	}
+	reads := r.Method == http.MethodGet || r.Method == http.MethodHead
+	if reads && (readable(r) || strings.Contains(lastPart(r.URL.Path), ".")) { // (/admin/style.css)
+		g.front(w, r)
+		return
+	}
 	key := r.URL.Query()[g.field]
-	if key == nil && r.Method == http.MethodPost {
+	if key == nil && !reads {
 		// (read here, and again by the group)
 		body, err := io.ReadAll(r.Body)
 		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return
 		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
+		r.Body = io.NopCloser(bytes.NewReader(body))
 		if err := r.ParseForm(); err == nil {
 			key = r.PostForm[g.field]
 		}
-		r.Body = io.NopCloser(strings.NewReader(string(body)))
-	}
-	if key == nil && r.Method != http.MethodPost && strings.Contains(lastPart(r.URL.Path), ".") {
-		g.all[0].web.ServeHTTP(w, r) // (a file, which each has)
-		return
+		if fields := map[string]any{}; key == nil && strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") && json.Unmarshal(body, &fields) == nil {
+			if text, ok := fields[g.field].(string); ok {
+				key = []string{text}
+			}
+		}
+		r.Body = io.NopCloser(bytes.NewReader(body))
 	}
 	if key == nil {
 		http.Error(w, fmt.Sprintf("This server is split by %s: say which, as in %s?%s=...", g.field, r.URL.Path, g.field), http.StatusBadRequest)
 		return
 	}
 	g.of(key[0]).web.ServeHTTP(w, r)
+}
+
+// front makes a page of what all groups have.
+func (g *groups) front(w http.ResponseWriter, r *http.Request) {
+	req, err := pageRequest(r, g.now, g.proxy)
+	if err != nil {
+		http.Error(w, err.Error(), http.StatusBadRequest)
+		return
+	}
+	f := <-g.fronts
+	f.has = map[*group]*state{}
+	res, body, err := f.sv.call("handle", req)
+	// Each group is asked for what the page needs as it turns out to. If one
+	// took an event in between, the page is made again, and gets all of that
+	// at once.
+	for tries := 0; err != nil && f.moved && tries < 10; tries++ {
+		if err = f.again(); err == nil {
+			res, body, err = f.sv.call("handle", req)
+		}
+	}
+	g.fronts <- f
+	if err != nil {
+		fmt.Fprintln(os.Stderr, err)
+		http.Error(w, err.Error(), http.StatusInternalServerError)
+		return
+	}
+	rd, _ := res.(map[string]any)
+	writePage(w, rd, body)
+}
+
+// startFronts starts n processes that make pages.
+func (g *groups) startFronts(root string, n int, sig *signer) error {
+	text, err := g.all[0].asked("config", "")
+	if err != nil {
+		return err
+	}
+	conf := map[string]any{}
+	if err := json.Unmarshal([]byte(text), &conf); err != nil {
+		return err
+	}
+	// (as a group's, but that it runs nothing)
+	for _, k := range []string{"keys", "releases", "resume", "feed"} {
+		delete(conf, k)
+	}
+	conf["id"] = fmt.Sprintf("%x", time.Now().UnixNano())
+	conf["journal"] = ""
+	conf["split"] = g.field
+	nowFn := func() float64 {
+		if t, err := time.Parse(time.RFC3339, g.now); err == nil {
+			return float64(t.UnixNano()) / 1e9
+		}
+		return float64(time.Now().UnixNano()) / 1e9
+	}
+	g.fronts = make(chan *front, n)
+	came := make(chan error, n)
+	for i := range n {
+		go func() {
+			f := &front{g: g}
+			rest := answers(&child{}, nowFn, sig)
+			sv, err := startServeRay(root, func(q, arg string) (*string, error) {
+				if a, err, ok := f.answer(q, arg); ok {
+					return a, err
+				}
+				return rest(q, arg)
+			})
+			if err == nil {
+				f.sv = sv
+				_, _, err = sv.call("start", conf)
+			}
+			if err == nil {
+				g.fronts <- f
+			} else {
+				err = fmt.Errorf("pages, %d: %v", i+1, err)
+			}
+			came <- err
+		}()
+	}
+	for range n {
+		if e := <-came; e != nil {
+			err = e
+		}
+	}
+	return err
+}
+
+// answer answers what a page needs of the groups. false: it is something else.
+func (f *front) answer(q, arg string) (*string, error, bool) {
+	switch q {
+	case "members_of":
+		if err := f.need(f.g.all, []string{arg}, nil); err != nil {
+			return nil, err, true
+		}
+		texts := []string{}
+		for _, gr := range f.g.all {
+			texts = append(texts, f.has[gr].Members[arg])
+		}
+		text := strings.Join(texts, "\n")
+		return &text, nil, true
+	case "ask_group":
+		f.next = f.g.of(arg)
+		none := ""
+		return &none, nil, true
+	case "converse": // (a component: ".ask ...", and an echo of until)
+		until, lines, _ := strings.Cut(arg, "\n")
+		ask, _, _ := strings.Cut(lines, "\n")
+		if f.next == nil || !asks(ask) {
+			return nil, errors.New("only a component can be asked, of a group"), true
+		}
+		if err := f.need([]*group{f.next}, nil, []string{ask}); err != nil {
+			return nil, err, true
+		}
+		text := f.has[f.next].Said[ask] + until
+		f.next = nil
+		return &text, nil, true
+	}
+	return nil, nil, false
+}
+
+// need makes sure that has has these relations and answers of these groups.
+func (f *front) need(of []*group, names, asked []string) error {
+	got := make([]*state, len(of))
+	errs := make([]error, len(of))
+	var all sync.WaitGroup
+	for i, gr := range of {
+		has := f.has[gr]
+		if has != nil && holds(has.Members, names) && holds(has.Said, asked) {
+			continue
+		}
+		all.Go(func() { got[i], errs[i] = gr.state(names, asked) })
+	}
+	all.Wait()
+	if err := errors.Join(errs...); err != nil {
+		return err
+	}
+	f.moved = false
+	for i, gr := range of {
+		has := f.has[gr]
+		if got[i] == nil {
+			continue
+		}
+		if has == nil {
+			f.has[gr] = got[i]
+			continue
+		}
+		f.moved = f.moved || has.At != got[i].At
+		maps.Copy(has.Members, got[i].Members)
+		maps.Copy(has.Said, got[i].Said)
+	}
+	if f.moved {
+		return errMoved
+	}
+	return nil
+}
+
+func holds(m map[string]string, keys []string) bool {
+	for _, k := range keys {
+		if _, ok := m[k]; !ok {
+			return false
+		}
+	}
+	return true
+}
+
+// again asks each group anew for all that it was asked for the page.
+func (f *front) again() error {
+	f.moved, f.next = false, nil
+	errs := make([]error, len(f.g.all))
+	news := make([]*state, len(f.g.all))
+	var all sync.WaitGroup
+	for i, gr := range f.g.all {
+		if has := f.has[gr]; has != nil {
+			all.Go(func() {
+				news[i], errs[i] = gr.state(slices.Collect(maps.Keys(has.Members)), slices.Collect(maps.Keys(has.Said)))
+			})
+		}
+	}
+	all.Wait()
+	for i, gr := range f.g.all {
+		if news[i] != nil {
+			f.has[gr] = news[i]
+		}
+	}
+	return errors.Join(errs...)
+}
+
+// state asks the group for the relations names, and the components asked.
+func (gr *group) state(names, asked []string) (*state, error) {
+	want, err := json.Marshal([][]string{names, asked})
+	if err != nil {
+		return nil, err
+	}
+	text, err := gr.asked("state", string(want))
+	if err != nil {
+		return nil, err
+	}
+	s := &state{}
+	return s, json.Unmarshal([]byte(text), s)
+}
+
+// asked asks the group something that inGroup answers.
+func (gr *group) asked(what, arg string) (string, error) {
+	res, err := gr.http.Post("http://group"+strings.Replace(inGroups, "%", "%25", 1)+what, "text/plain", strings.NewReader(arg))
+	if err != nil {
+		return "", err
+	}
+	defer res.Body.Close()
+	text, err := io.ReadAll(res.Body)
+	if err == nil && res.StatusCode != http.StatusOK {
+		err = fmt.Errorf("group %d: %s", gr.number, strings.TrimSpace(string(text)))
+	}
+	return string(text), err
+}
+
+// inGroup is handler, for a server that is a group: it also answers the one in
+// front of it. config is what it was started with (serve.ray's start()).
+func inGroup(handler http.HandlerFunc, mu *programLock, sv *serveRay, prog *child, config map[string]any) http.HandlerFunc {
+	answer := func(what, arg string) ([]byte, error) {
+		switch what {
+		case "config":
+			return json.Marshal(config)
+		case "state":
+			var want [2][]string
+			if err := json.Unmarshal([]byte(arg), &want); err != nil {
+				return nil, err
+			}
+			s, err := stateOf(want[0], want[1], mu, sv, prog)
+			if err != nil {
+				return nil, err
+			}
+			return json.Marshal(s)
+		}
+		return nil, errors.New("there is no " + what)
+	}
+	return func(w http.ResponseWriter, r *http.Request) {
+		what, ok := strings.CutPrefix(r.URL.Path, inGroups)
+		if !ok {
+			handler(w, r)
+			return
+		}
+		arg, err := io.ReadAll(r.Body)
+		var body []byte
+		if err == nil {
+			body, err = answer(what, string(arg))
+		}
+		if err != nil {
+			http.Error(w, err.Error(), http.StatusInternalServerError)
+			return
+		}
+		w.Write(body)
+	}
+}
+
+// stateOf is what this server, a group, has of the relations names, and its
+// answers to the components asked.
+func stateOf(names, asked []string, mu *programLock, sv *serveRay, prog *child) (*state, error) {
+	s := &state{Members: map[string]string{}, Said: map[string]string{}}
+	members := func(body []byte) {
+		if len(names) > 0 {
+			for i, text := range strings.Split(string(body), "\n") { // (each on a line of its own)
+				s.Members[names[i]] = text
+			}
+		}
+	}
+	if len(asked) == 0 {
+		if _, body, at, done := prog.readers.callAt("members", names); done {
+			members(body)
+			s.At = at
+			return s, nil
+		}
+	}
+	mu.Lock()
+	defer mu.Unlock()
+	if len(names) > 0 {
+		_, body, err := sv.call("members", names)
+		if err != nil {
+			return nil, err
+		}
+		members(body)
+	}
+	for _, ask := range asked {
+		if !asks(ask) || strings.Contains(ask, "\n") {
+			return nil, errors.New("only a component can be asked")
+		}
+		prog.asks++
+		until := fmt.Sprintf("%%serve sync group.%d", prog.asks)
+		said, err := prog.asked(until, ask+"\n.echo "+until)
+		if err != nil {
+			return nil, err
+		}
+		s.Said[ask] = strings.TrimSuffix(said, until)
+	}
+	s.At = prog.given
+	if rs := prog.readers; rs != nil {
+		rs.mu.Lock()
+		s.At = rs.at // (as a reader counts)
+		rs.mu.Unlock()
+	}
+	return s, nil
 }

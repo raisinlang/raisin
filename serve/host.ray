@@ -70,6 +70,15 @@ def converse(until, lines):
         return None
     return text.split("\n")
 
+def members_of(name):
+    """What each group of a split server has of relation name: a list of
+    texts, each the list of its members, as source."""
+    return _ask_str("members_of", name).split("\n")
+
+def ask_group(key):
+    """The next component that is asked is asked of the group of key."""
+    _ask_str("ask_group", key)
+
 def hash_password(password):
     return _ask_str("hash_password", password)
 

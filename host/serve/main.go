@@ -253,12 +253,7 @@ func main() {
 		}
 	}
 	if root == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "raisinserve:", err)
-			os.Exit(2)
-		}
-		root = filepath.Dir(filepath.Dir(exe))
+		root = defaultRoot()
 	}
 	runMjs := filepath.Join(root, "host", "run.mjs")
 	if upgrade {
@@ -594,70 +589,16 @@ func main() {
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		if err := r.ParseForm(); err != nil {
+		req, err := pageRequest(r, now, proxy)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return true
 		}
-		form := map[string]any{}
-		formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
-		for k, v := range r.PostForm {
-			form[k] = v[0]
-			formAll[k] = v
-		}
-		at := now
-		if at == "" {
-			at = time.Now().UTC().Format(time.RFC3339)
-		}
-		query := map[string]any{}
-		for k, v := range r.URL.Query() {
-			query[k] = v[0]
-		}
-		host, scheme := r.Host, "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		if proxy {
-			if h := r.Header.Get("X-Forwarded-Host"); h != "" {
-				host = strings.TrimSpace(strings.Split(h, ",")[0])
-			}
-			if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
-				scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
-			}
-		}
-		jsonBody := ""
-		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-			data, err := io.ReadAll(r.Body)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return true
-			}
-			jsonBody = string(data)
-		}
-		cookies := map[string]any{}
-		for _, c := range r.Cookies() {
-			cookies[c.Name] = c.Value
-		}
-		req := map[string]any{
-			"method":   r.Method,
-			"path":     r.URL.Path,
-			"query":    query,
-			"referer":  r.Referer(),
-			"host":     host,
-			"scheme":   scheme,
-			"form":     form,
-			"form_all": formAll,
-			"time":     at,
-			"origin":   r.Header.Get("Origin"),
-			"json":     jsonBody,
-			"accept":   r.Header.Get("Accept"),
-			"cookies":  cookies,
-		}
-
 		var res any
 		var body []byte
-		err, done := error(nil), false
+		done := false
 		if readable(r) && (several == nil || read || several.takes()) {
-			res, body, done = prog.readers.page(req)
+			res, body, done = prog.readers.call("handle", req)
 		}
 		if !done {
 			mu.Lock()
@@ -697,24 +638,13 @@ func main() {
 			}
 			rd, _ = res.(map[string]any)
 		}
-		status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
-		headers, ok := rd["headers"].(map[string]any)
-		if err != nil || !ok {
-			http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
-			return true
-		}
-		for k, v := range headers {
-			s, _ := v.(string)
-			for _, line := range strings.Split(s, "\n") { // (several headers: a line each)
-				w.Header().Add(k, line)
-			}
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		w.WriteHeader(status)
-		w.Write(body)
+		writePage(w, rd, body)
 		return true
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r, false) }
+	if group != "" {
+		handler = inGroup(handler, &mu, sv, prog, config)
+	}
 	if several != nil {
 		handler = several.webHandler(false, answer)
 	}
@@ -1070,4 +1000,95 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 func rolledBack(journal string) bool {
 	var rec struct{ RolledBack *struct{ ID string } }
 	return currentRelease(journal, &rec) != "" && rec.RolledBack != nil
+}
+
+// defaultRoot is where raisin is: the directory of bin/, which this program is in.
+func defaultRoot() string {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		os.Exit(2)
+	}
+	return filepath.Dir(filepath.Dir(exe))
+}
+
+// pageRequest is r, as serve.ray's handle takes it. now: the time, if it is
+// given (--now); proxy: r's X-Forwarded-* headers are to be trusted.
+func pageRequest(r *http.Request, now string, proxy bool) (map[string]any, error) {
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	form := map[string]any{}
+	formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
+	for k, v := range r.PostForm {
+		form[k] = v[0]
+		formAll[k] = v
+	}
+	at := now
+	if at == "" {
+		at = time.Now().UTC().Format(time.RFC3339)
+	}
+	query := map[string]any{}
+	for k, v := range r.URL.Query() {
+		query[k] = v[0]
+	}
+	host, scheme := r.Host, "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proxy {
+		if h := r.Header.Get("X-Forwarded-Host"); h != "" {
+			host = strings.TrimSpace(strings.Split(h, ",")[0])
+		}
+		if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+			scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
+		}
+	}
+	jsonBody := ""
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		jsonBody = string(data)
+	}
+	cookies := map[string]any{}
+	for _, c := range r.Cookies() {
+		cookies[c.Name] = c.Value
+	}
+	return map[string]any{
+		"method":   r.Method,
+		"path":     r.URL.Path,
+		"query":    query,
+		"referer":  r.Referer(),
+		"host":     host,
+		"scheme":   scheme,
+		"form":     form,
+		"form_all": formAll,
+		"time":     at,
+		"origin":   r.Header.Get("Origin"),
+		"json":     jsonBody,
+		"accept":   r.Header.Get("Accept"),
+		"cookies":  cookies,
+	}, nil
+}
+
+// writePage answers with what serve.ray's handle returned: rd, its status and
+// headers, and body.
+func writePage(w http.ResponseWriter, rd map[string]any, body []byte) {
+	status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
+	headers, ok := rd["headers"].(map[string]any)
+	if err != nil || !ok {
+		http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
+		return
+	}
+	for k, v := range headers {
+		s, _ := v.(string)
+		for _, line := range strings.Split(s, "\n") { // (several headers: a line each)
+			w.Header().Add(k, line)
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	w.Write(body)
 }

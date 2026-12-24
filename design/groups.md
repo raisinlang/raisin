@@ -72,7 +72,7 @@ program that it can split, on one machine, is better off with it.
 | A gRPC request with the field (`Enter`, `Cancel`) | The group of its symbol |
 | A stream without it (`Reports`) | Every group. The client gets what they all send, as one stream |
 | Any other gRPC request without it | Refused, with a message that says why |
-| A form | As a gRPC request: its field, or the page's `?symbol=` |
+| A form | As a gRPC request: its field, or its address's `?symbol=` |
 | A reply to a call that the program made | The group that called |
 | The time, for a program with a source `time` | Every group |
 
@@ -120,10 +120,10 @@ groups:
 | --- | --- |
 | A relation (`$for="order"`) | The rows of all groups, in the order of their ids |
 | A component with a parameter named as the field (`book("ACME")`) | The answer of that symbol's group |
-| A page asked for with the field (`/?symbol=ACME`) | Everything from that symbol's group |
-| A lone variable (`$count`, `$for="bids"`), without either | An error that names it: no one group has its value |
+| A lone variable (`$count`, `$for="bids"`) | An error that names it: no one group has its value |
 
-The exchange's page is of the third kind.
+So a page is the same as without groups, or refused. The exchange's page asks for
+a component, with the symbol of its address: `book(query.symbol)`.
 
 **Each group at its own moment.** What holds:
 
@@ -131,7 +131,10 @@ The exchange's page is of the third kind.
    every group. So whoever sends an order and then opens a page sees it.
 2. An event is on the page whole, or not at all. It belongs to one group, so no
    page shows half of a trade.
-3. What a page shows of one group is that group at one moment.
+3. What a page shows of one group is that group at one moment. Each group says how
+   many events it has taken when it is asked for something. If that has changed
+   since the page last asked it, the page is made again, with all that it needs
+   of each group asked for at once.
 
 What doesn't hold is only for events that are taken while the page is being made.
 Say ACME trades and then, 2 ms later, BOLT does. A page that is made just then

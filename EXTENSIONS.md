@@ -5357,10 +5357,25 @@ event to the group of its FIELD:
   gets what they all send, as one stream. The messages for one key come in
   order, those for keys of different groups in any order.
 - Any other request without the field is refused, with `UNIMPLEMENTED`.
-- A page has to name the key, `/?symbol=ACME`, and is then that group's page. A
-  form names it with a field, or in its address. Without it the answer is 400,
-  but for files, as `/style.css`. The group has other keys too: so the
-  page asks for its own ("Asking a component": `book(query.symbol)`).
+- A page shows what it would without `--split`, or is refused (400, with the
+  reason). `/api` is the same:
+  - A relation has the rows of all groups, in the order of their ids (without
+    `--split`, a row that changes moves to the end).
+  - A component is asked of the group of the parameter named as the field:
+    `book(query.symbol)`. Without that parameter, or if it is empty, the page is
+    refused.
+  - A lone variable (`$count`) has another value in each group, so a page that
+    reads one is refused.
+- A page has everything that was answered before it was asked for, and shows each
+  group at one moment. Two groups may be shown at moments a little apart: of two
+  events in different groups that come while the page is made, it may show the
+  second and not the first.
+- A form, or a `POST` to `/api`, names the key with a field, or in its address,
+  and goes to its group. Without it the answer is 400. If the form is
+  refused, the page that says why has the rows of that group only. `/admin`
+  is one group's too: `/admin?symbol=ACME`. A server with users can't be split
+  yet.
+- `--readers=N` starts N processes for the pages, and N more for each group.
 - Ids that raisin gives are no other group's: of three groups, the first gives
   1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
 - Each group is a server as any: its journal is FILE.group1, FILE.group2, and
@@ -5374,9 +5389,9 @@ event to the group of its FIELD:
   second with 3 groups, and 217 without. Each group takes the memory of a
   server, about 550 MB for the exchange under full load.
 - Code: host/serve/groups.go; the keys, host/wasmhost.mjs (`%keys=`) and
-  serve/grpc.ray (`_next_id`). Test: tests/groups.mjs, in which the exchange gives
-  each symbol the same reports whole and split, and is then stopped and killed
-  under load. Where it is going: [design/groups.md](design/groups.md).
+  serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
+  in which the exchange gives each symbol the same reports whole and split, and is
+  then stopped and killed under load, and a shop shows the same pages. Where it is going: [design/groups.md](design/groups.md).
 
 ## Several copies
 
