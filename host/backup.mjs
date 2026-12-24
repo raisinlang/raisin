@@ -345,7 +345,11 @@ function take(backup, path) {
   else {
     if (run) {
       const [done, found] = finished(backup, path, run, now);
-      if (!found) said = "The journal has begun again since the last backup, and the events between the two weren't found.\n";
+      // (it may have begun again more than once, each time with another segment)
+      const between = Array.from({ length: segment - run.segment - 1 }, (_, i) => run.segment + 1 + i + 1);
+      if (!found || between.some((n) => !segments(path).includes(n))) {
+        said = "The journal has begun again since the last backup, and not all events between the two were found: going back to a time then may give fewer.\n";
+      }
       fresh += done.journal.size - run.journal.size;
       before = [...before.slice(0, -1), done];
     }

@@ -146,7 +146,7 @@ T3=$(second)
 sleep 1.1
 ask 14 100 | saving p2 > /dev/null 2>&1
 backup || bad "after a rollback: $(cat out.txt)"
-grep -q "weren't found" out.txt && bad "the events before the rollback weren't found"
+grep -q "not all events" out.txt && bad "the events before the rollback weren't found"
 restore; is "after a rollback" "$(total r/j p2)" 191
 restore --until="$T3"; is "between the rollback and the next event" "$(total r/j p2)" 91
 restore --until="$T2"

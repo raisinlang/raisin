@@ -2201,7 +2201,7 @@ diagnostics.
     says so: without it people log in again. Files that the program wrote with `write_file`
     aren't in it, nor the program's source as a directory of yours: only what
     a release keeps. It has all the data, password hashes included, so keep
-    it as safe as the journal. Only its owner can read it.
+    it as safe as the journal. A DIR that it makes is for its owner only.
   - `--restore` never overwrites anything: if FILE, or a file beside it that
     it would write, is there, it says so and does nothing. Then start the
     program on FILE as usual.
