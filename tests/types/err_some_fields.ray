@@ -1,0 +1,19 @@
+# Errors about a struct made of some of another's fields.
+
+customers = [struct(name = "Ann", email = "ann@example.com", password_hash = "x1f", orders = 3)]
+
+public = [struct(**{k: getattr(c, k) for k in dir(c) if k != "password_hash"}) for c in customers]
+hashes = [c.password_hash for c in public]
+typo = [struct(**{k: getattr(c, k) for k in dir(c) if k != "pasword_hash"}) for c in customers]
+typo_kept = [struct(**{k: getattr(c, k) for k in dir(c) if k in ["name", "emial"]}) for c in customers]
+kept = [struct(**{k: getattr(c, k) for k in dir(c) if k in ["name", "email"]}) for c in customers]
+orders = [c.orders for c in kept]
+
+def without(r, name):
+    return struct(**{k: getattr(r, k) for k in dir(r) if k != name})
+
+typo_name = [without(c, "emial") for c in customers]
+gone = [without(c, "email").email for c in customers]
+twice = [without(without(c, "email"), "email") for c in customers]
+computed = [without(c, "e" + "mail") for c in customers]
+number = without(3, "real")
