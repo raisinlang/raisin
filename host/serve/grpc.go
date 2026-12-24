@@ -494,6 +494,18 @@ type grpcHost struct {
 	health  *health.Server  // what load balancers ask (stop.go)
 	told    map[string]bool // the services that it knows
 	closing chan struct{}   // closed when the server stops: the streams end
+	copies  *copies         // the server is one of several, or nil
+	// calling is done when this copy leads no more: its calls end
+	calling     context.Context
+	stopCalling context.CancelFunc
+}
+
+// leads says whether this server may take events: it is alone, or leads.
+func (g *grpcHost) leads() bool { return g.copies == nil || g.copies.leading.Load() }
+
+// notLeading refuses a request that another copy of the server may take.
+func (g *grpcHost) notLeading() error {
+	return status.Error(codes.Unavailable, errNotLeading.Error())
 }
 
 // call calls grpc.ray's function fn (serve/main.ray's "grpc." + fn), which
@@ -600,13 +612,106 @@ func (g *grpcHost) done() {
 	g.mu.Unlock()
 }
 
-// over notes that call c was replied to, or failed. Under the lock.
-func (g *grpcHost) over(c madeCall, failed bool) {
+// over notes that the call with that key (callKey) was replied to, or
+// failed. told: the program's next line says so (reply gives it). Under the
+// lock.
+func (g *grpcHost) over(key string, told bool) error {
+	switch {
+	case g.copies == nil:
+		g.calls.over(key, told)
+	case !g.leads():
+		return errNotLeading
+	case told:
+		g.copies.over = key // (noted with that line: copies.line)
+	default:
+		if err := g.copies.propose(entry{Over: key}); err != nil {
+			return err
+		}
+		g.calls.over(key, false)
+	}
+	return nil
+}
+
+// reply gives the program the reply to call c, or a message of its stream,
+// or its failure, (code, message). Under the lock.
+func (g *grpcHost) reply(c madeCall, fieldsOut [][2]string, failure any) error {
 	input := c.name + "_reply"
-	if failed {
+	if failure != nil {
 		input = c.name + "_failure"
 	}
-	g.calls.over(c, g.tells[input])
+	if m := g.byName[c.name]; failure != nil || !m.streaming {
+		if err := g.over(callKey(c.name, c.id, c.v), g.tells[input]); err != nil {
+			return err
+		}
+	}
+	_, err := g.call("reply", c.name, c.id, fieldsOut, failure, c.v)
+	return err
+}
+
+// fail tells the program that calls failed which the server that made them
+// (this one before it was started, or another copy) had no reply to. Under
+// the lock.
+func (g *grpcHost) fail(cut []madeCall) error {
+	for _, c := range cut {
+		if g.byName[c.name] == nil { // (the program calls it no more)
+			if err := g.over(callKey(c.name, c.id, c.v), false); err != nil {
+				return err
+			}
+			continue
+		}
+		why := []string{codeName(codes.Unavailable), "the server stopped before the reply came: the call may have been made or not"}
+		if err := g.reply(c, [][2]string{}, why); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// lead has this copy of the server answer requests, and make the calls.
+// Under the lock.
+func (g *grpcHost) lead() error {
+	g.calling, g.stopCalling = context.WithCancel(context.Background())
+	if err := g.fail(g.calls.cut()); err != nil {
+		return err
+	}
+	g.after()
+	g.tellHealth()
+	return nil
+}
+
+// yield ends what only the copy that leads does: its requests fail, and may
+// be sent again to the one that leads now. Under the lock.
+func (g *grpcHost) yield() {
+	g.stopCalling()
+	g.tellHealth()
+	for key, chs := range g.waiting {
+		delete(g.waiting, key)
+		for _, ch := range chs {
+			select {
+			case ch <- answer{err: g.notLeading()}:
+			default: // (a stream's that is full)
+			}
+		}
+	}
+	if _, err := g.call("forget_all"); err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+	}
+}
+
+// follow notes what an update did that another copy of the server had this
+// one's program make too: the calls, which the other makes. Under the lock.
+func (g *grpcHost) follow() error {
+	res, err := g.call("after")
+	if err != nil {
+		return err
+	}
+	d, _ := res.(map[string]any)
+	for _, c := range listOf(d["calls"]) {
+		t := listOf(c)
+		name, _ := t[0].(string)
+		g.calls.called(madeCall{name, t[1], t[2]})
+	}
+	return nil
 }
 
 // setup has serve/grpc.ray follow the program, which has started. The calls
@@ -629,20 +734,10 @@ func (g *grpcHost) setup(plan any, first bool) error {
 		made = append(made, madeCall{name, t[1], t[2]})
 	}
 	cut, err := g.calls.begin(made)
-	if err != nil || !first {
+	if err != nil || !first || g.copies != nil { // (the copy that leads may have made them: lead)
 		return err
 	}
-	for _, c := range cut {
-		g.over(c, true)
-		if m := g.byName[c.name]; m == nil {
-			continue // (the program calls it no more)
-		}
-		why := []string{codeName(codes.Unavailable), "the server stopped before the reply came: the call may have been made or not"}
-		if _, err := g.call("reply", c.name, c.id, [][2]string{}, why, c.v); err != nil {
-			return err
-		}
-	}
-	return nil
+	return g.fail(cut)
 }
 
 // drop has ch wait no more for the request id of method name.
@@ -669,10 +764,11 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 	tell := func(fieldsOut [][2]string, failure any) {
 		g.mu.Lock()
 		defer g.mu.Unlock()
-		if !m.streaming || failure != nil {
-			g.over(madeCall{m.name, id, v}, failure != nil)
+		c := madeCall{m.name, id, v}
+		if g.copies != nil && (!g.leads() || !g.calls.isOpen(callKey(m.name, id, v))) {
+			return // (the copy that leads now has said that it failed)
 		}
-		if _, err := g.call("reply", m.name, id, fieldsOut, failure, v); err != nil {
+		if err := g.reply(c, fieldsOut, failure); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
 		}
 		g.after()
@@ -690,16 +786,18 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 	} else if conn, err := g.conn(m.service); err != nil {
 		fail(status.Error(codes.Unavailable, err.Error()))
 	} else if m.streaming {
-		if err := receive(conn, m, data, func(msg protoreflect.Message) { tell(fields(msg, true), nil) }); err == nil {
+		if err := receive(g.calling, conn, m, data, func(msg protoreflect.Message) { tell(fields(msg, true), nil) }); err == nil {
 			g.mu.Lock()
-			g.calls.over(madeCall{m.name, id, v}, false)
+			if err := g.over(callKey(m.name, id, v), false); err != nil {
+				fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+			}
 			g.mu.Unlock()
 			return
 		} else {
 			fail(err)
 		}
 	} else {
-		ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
+		ctx, cancel := context.WithTimeout(g.calling, g.timeout)
 		var out []byte
 		err := conn.Invoke(ctx, m.path, &data, &out, grpc.ForceCodec(rawCodec{}))
 		cancel()
@@ -720,8 +818,8 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 // receive makes a call of m, whose answer is a stream, with the request
 // data, and gives each message to got. It returns when the stream ends: nil,
 // or why it failed.
-func receive(conn *grpc.ClientConn, m *method, data []byte, got func(protoreflect.Message)) error {
-	ctx, cancel := context.WithCancel(context.Background())
+func receive(ctx context.Context, conn *grpc.ClientConn, m *method, data []byte, got func(protoreflect.Message)) error {
+	ctx, cancel := context.WithCancel(ctx)
 	defer cancel()
 	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}))
 	if err != nil {
@@ -797,6 +895,10 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		g.mu.Unlock()
 		return none()
 	}
+	if !g.leads() {
+		g.mu.Unlock()
+		return g.notLeading()
+	}
 	if !m.streaming {
 		g.busy++
 		defer g.done()
@@ -813,6 +915,8 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			g.waiting[waitKey(m.name, id)] = append(g.waiting[waitKey(m.name, id)], ch)
 		}
 		g.deliver(both[1])
+	} else if err != nil && !g.leads() {
+		err = g.notLeading()
 	} else if err != nil {
 		err = status.Error(codes.Internal, err.Error())
 	}

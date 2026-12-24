@@ -12,7 +12,6 @@ import (
 	"io"
 	"os"
 	"path/filepath"
-	"strings"
 )
 
 // callRecord is a line of FILE.calls. The first says which release of the
@@ -165,12 +164,9 @@ func (c *callLog) begin(members []madeCall) ([]madeCall, error) {
 	w := bufio.NewWriter(tmp)
 	enc := json.NewEncoder(w)
 	enc.Encode(callRecord{Release: &release})
-	var cut []madeCall
-	for _, k := range c.order {
-		if m, ok := c.open[k]; ok {
-			cut = append(cut, m)
-			enc.Encode(callRecord{Call: m.name, ID: m.id, Value: m.v})
-		}
+	cut := c.cut()
+	for _, m := range cut {
+		enc.Encode(callRecord{Call: m.name, ID: m.id, Value: m.v})
 	}
 	for k := range c.known {
 		if _, open := c.open[k]; !open && now[k] {
@@ -188,10 +184,7 @@ func (c *callLog) begin(members []madeCall) ([]madeCall, error) {
 	if err := os.Rename(tmp.Name(), c.path); err != nil {
 		return nil, err
 	}
-	if d, err := os.Open(filepath.Dir(c.path)); err == nil {
-		d.Sync() // (not all file systems can)
-		d.Close()
-	}
+	syncDir(c.path)
 	if c.f != nil {
 		c.f.Close()
 	}
@@ -210,13 +203,30 @@ func (c *callLog) called(m madeCall) {
 	c.write(callRecord{Call: m.name, ID: m.id, Value: m.v})
 }
 
-// over notes that a call was replied to, or failed. told: the program is
+// isOpen says whether the call with that key had no reply yet.
+func (c *callLog) isOpen(key string) bool {
+	_, open := c.open[key]
+	return open
+}
+
+// cut is the calls that had no reply yet, in order.
+func (c *callLog) cut() []madeCall {
+	var out []madeCall
+	for _, k := range c.order {
+		if m, ok := c.open[k]; ok {
+			out = append(out, m)
+		}
+	}
+	return out
+}
+
+// over notes that the call with that key was replied to, or failed. told: the program is
 // given that, the journal's next line.
-func (c *callLog) over(m madeCall, told bool) {
+func (c *callLog) over(key string, told bool) {
 	if c == nil {
 		return
 	}
-	r := callRecord{Done: callKey(m.name, m.id, m.v)}
+	r := callRecord{Done: key}
 	if told {
 		at, err := validSize(c.journal)
 		if err != nil {
@@ -255,17 +265,34 @@ func (c *callLog) write(r callRecord) {
 	}
 }
 
-// releaseNow is the id of the journal's current release, or "".
-func releaseNow(journal string) string {
+// currentRelease reads the record (host/release.mjs) of the journal's current
+// release into rec, and returns its number; "" if there is none.
+func currentRelease(journal string, rec any) string {
 	n, err := os.ReadFile(filepath.Join(journal+".releases", "current"))
 	if err != nil {
 		return ""
 	}
 	n = bytes.TrimSpace(n)
 	data, err := os.ReadFile(filepath.Join(journal+".releases", string(n), "release.json"))
-	var rec struct{ ID string }
-	if err != nil || json.Unmarshal(data, &rec) != nil || strings.TrimSpace(rec.ID) == "" {
+	if err != nil || json.Unmarshal(data, rec) != nil {
 		return ""
 	}
-	return string(n) + " " + rec.ID
+	return string(n)
+}
+
+// releaseNow is the id of the journal's current release, or "".
+func releaseNow(journal string) string {
+	var rec struct{ ID string }
+	n := currentRelease(journal, &rec)
+	if n == "" || rec.ID == "" {
+		return ""
+	}
+	return n + " " + rec.ID
+}
+
+// readsClock says whether the journal's current release read the clock when
+// it started.
+func readsClock(journal string) bool {
+	var rec struct{ Clock []any }
+	return currentRelease(journal, &rec) != "" && len(rec.Clock) > 0
 }

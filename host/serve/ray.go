@@ -173,6 +173,10 @@ type child struct {
 	ended    chan struct{}
 	stopping atomic.Bool
 	gone     func()
+	// line, of one of several copies, is given each line that isn't the
+	// host's own (".echo"), before the program is; an error keeps it from it
+	line  func(string) error
+	extra []*os.File // files that it keeps open
 }
 
 func (c *child) spawn(words []string) error {
@@ -191,6 +195,7 @@ func (c *child) spawn(words []string) error {
 	if err != nil {
 		return err
 	}
+	cmd.ExtraFiles = c.extra
 	cmd.Stdout, cmd.Stderr = outW, outW // one pipe, so that errors come in order with the output
 	err = cmd.Start()
 	outW.Close()
@@ -223,7 +228,18 @@ func (c *child) converse(until, lines string) (*string, error) {
 	if c.cmd == nil {
 		return nil, fmt.Errorf("converse: no program is running")
 	}
-	if lines != "" {
+	if lines != "" && c.line != nil {
+		for l := range strings.SplitSeq(lines, "\n") {
+			if !strings.HasPrefix(l, ".") {
+				if err := c.line(l); err != nil {
+					return nil, err
+				}
+			}
+			if _, err := io.WriteString(c.in, l+"\n"); err != nil {
+				return nil, fmt.Errorf("converse: %v", err)
+			}
+		}
+	} else if lines != "" {
 		if _, err := io.WriteString(c.in, lines+"\n"); err != nil {
 			return nil, fmt.Errorf("converse: %v", err)
 		}

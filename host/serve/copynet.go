@@ -1,0 +1,239 @@
+// What the copies of a server (copies.go) say to each other: one port each,
+// encrypted (TLS 1.3, both sides with a certificate that --copies_ca signed
+// for the host of one of the copies), or in the clear between copies on one
+// machine. A connection's first byte says what it is for.
+package main
+
+import (
+	"bufio"
+	"crypto/tls"
+	"crypto/x509"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"sync"
+	"time"
+
+	"github.com/hashicorp/raft"
+)
+
+const (
+	forRaft  = 'R'
+	forHello = 'H'
+)
+
+// hello is what a copy says of its log to one that has none.
+type hello struct {
+	Base  string `json:"base"`  // the hash of the journal that it began with
+	Ready bool   `json:"ready"` // it has a log
+	Begun bool   `json:"begun"` // the copies have begun: events may have been taken
+}
+
+type copyNet struct {
+	name    string
+	names   []string
+	conf    *tls.Config // nil: in the clear
+	l       net.Listener
+	raft    chan net.Conn
+	closed  chan struct{}
+	once    sync.Once
+	mu      sync.Mutex
+	own     string // the hash of this copy's journal, while it has no log
+	answers func(base string) hello
+}
+
+func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello) (*copyNet, error) {
+	n := &copyNet{name: name, names: names, raft: make(chan net.Conn), closed: make(chan struct{}), answers: answers}
+	if cert != "" || key != "" || ca != "" {
+		pair, err := tls.LoadX509KeyPair(cert, key)
+		if err != nil {
+			return nil, fmt.Errorf("--copies_cert, --copies_key: %v", err)
+		}
+		pem, err := os.ReadFile(ca)
+		if err != nil {
+			return nil, fmt.Errorf("--copies_ca: %v", err)
+		}
+		pool := x509.NewCertPool()
+		if !pool.AppendCertsFromPEM(pem) {
+			return nil, fmt.Errorf("--copies_ca: %s: no certificate", ca)
+		}
+		n.conf = &tls.Config{
+			MinVersion:   tls.VersionTLS13,
+			Certificates: []tls.Certificate{pair},
+			RootCAs:      pool,
+			ClientCAs:    pool,
+			ClientAuth:   tls.RequireAndVerifyClientCert,
+			// (the authority may have signed others' too)
+			VerifyConnection: func(s tls.ConnectionState) error {
+				if len(s.PeerCertificates) == 0 {
+					return errors.New("no certificate")
+				}
+				for _, a := range names {
+					host, _, _ := net.SplitHostPort(a)
+					if s.PeerCertificates[0].VerifyHostname(host) == nil {
+						return nil
+					}
+				}
+				return errors.New("the certificate is for none of the copies' hosts")
+			},
+		}
+	}
+	host, port, err := net.SplitHostPort(name)
+	if err != nil {
+		return nil, err
+	}
+	local := true
+	for _, a := range names {
+		h, _, _ := net.SplitHostPort(a)
+		local = local && isLoopback(h)
+	}
+	if n.conf == nil && !local {
+		return nil, errors.New("--copies on several machines need --copies_cert, --copies_key and --copies_ca (whoever could connect to a copy could write events)")
+	}
+	if !isLoopback(host) {
+		host = "" // (the name may be another address's, outside)
+	}
+	n.l, err = net.Listen("tcp", net.JoinHostPort(host, port))
+	if err != nil {
+		return nil, err
+	}
+	go n.accept()
+	return n, nil
+}
+
+func isLoopback(host string) bool {
+	ip := net.ParseIP(host)
+	return host == "localhost" || (ip != nil && ip.IsLoopback())
+}
+
+func (n *copyNet) setBase(base string) {
+	n.mu.Lock()
+	n.own = base
+	n.mu.Unlock()
+}
+
+func (n *copyNet) base() string {
+	n.mu.Lock()
+	defer n.mu.Unlock()
+	return n.own
+}
+
+func (n *copyNet) accept() {
+	for {
+		conn, err := n.l.Accept()
+		if err != nil {
+			select {
+			case <-n.closed:
+				return
+			case <-time.After(50 * time.Millisecond): // (too many files open)
+				continue
+			}
+		}
+		go n.serve(conn)
+	}
+}
+
+func (n *copyNet) serve(conn net.Conn) {
+	if n.conf != nil {
+		conn = tls.Server(conn, n.conf)
+	}
+	conn.SetDeadline(time.Now().Add(10 * time.Second))
+	kind := make([]byte, 1)
+	if _, err := io.ReadFull(conn, kind); err != nil { // (after the handshake)
+		conn.Close()
+		return
+	}
+	switch kind[0] {
+	case forRaft:
+		conn.SetDeadline(time.Time{})
+		select {
+		case n.raft <- conn:
+		case <-n.closed:
+			conn.Close()
+		}
+	case forHello:
+		defer conn.Close()
+		var asked hello
+		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		if err != nil || json.Unmarshal(line, &asked) != nil {
+			return
+		}
+		json.NewEncoder(conn).Encode(n.answers(asked.Base))
+	default:
+		conn.Close()
+	}
+}
+
+func (n *copyNet) dial(name string, kind byte, timeout time.Duration) (net.Conn, error) {
+	d := net.Dialer{Timeout: timeout}
+	var conn net.Conn
+	var err error
+	if n.conf != nil {
+		conf := n.conf.Clone()
+		conf.ServerName, _, _ = net.SplitHostPort(name)
+		conn, err = tls.DialWithDialer(&d, "tcp", name, conf)
+	} else {
+		conn, err = d.Dial("tcp", name)
+	}
+	if err != nil {
+		return nil, err
+	}
+	if _, err := conn.Write([]byte{kind}); err != nil {
+		conn.Close()
+		return nil, err
+	}
+	return conn, nil
+}
+
+// askHello asks the copy named what it has. base: the hash of the journal of
+// this one.
+func (n *copyNet) askHello(name, base string) (hello, error) {
+	var h hello
+	conn, err := n.dial(name, forHello, time.Second)
+	if err != nil {
+		return h, err
+	}
+	defer conn.Close()
+	conn.SetDeadline(time.Now().Add(2 * time.Second))
+	if err := json.NewEncoder(conn).Encode(hello{Base: base}); err != nil {
+		return h, err
+	}
+	return h, json.NewDecoder(conn).Decode(&h)
+}
+
+// raftLayer is the connections that are Raft's.
+func (n *copyNet) raftLayer() raft.StreamLayer { return raftLayer{n} }
+
+type raftLayer struct{ n *copyNet }
+
+func (l raftLayer) Accept() (net.Conn, error) {
+	select {
+	case conn := <-l.n.raft:
+		return conn, nil
+	case <-l.n.closed:
+		return nil, net.ErrClosed
+	}
+}
+
+func (l raftLayer) Close() error {
+	l.n.once.Do(func() {
+		close(l.n.closed)
+		l.n.l.Close()
+	})
+	return nil
+}
+
+func (l raftLayer) Addr() net.Addr { return copyAddr(l.n.name) }
+
+func (l raftLayer) Dial(to raft.ServerAddress, timeout time.Duration) (net.Conn, error) {
+	return l.n.dial(string(to), forRaft, timeout)
+}
+
+// copyAddr is a copy's address, as the others know it.
+type copyAddr string
+
+func (copyAddr) Network() string  { return "tcp" }
+func (a copyAddr) String() string { return string(a) }

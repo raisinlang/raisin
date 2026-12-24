@@ -1,0 +1,11 @@
+# tests/copies.mjs's server of shop.Shop/Place, run in three copies: numbers
+# the orders, one a customer. An order sent again gets its first answer.
+once Place_request.customer
+
+count from(Place_request): (count ?? 0) + 1
+
+a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is %d" % (Place_request.customer, count)
+    total_qty: count
+    skus: []

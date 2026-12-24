@@ -39,11 +39,18 @@ func (h healthServer) Watch(req *healthpb.HealthCheckRequest, stream healthpb.He
 	return h.Server.Watch(req, watching{stream, ctx})
 }
 
+// leaderService is the name that a health check asks for the copy of the
+// server that leads.
+const leaderService = "raisin.leader"
+
 // tellHealth says which services are served: "" (the server) and those of
-// the methods that the program answers now (a rollback may change them).
-// Under the lock.
+// the methods that the program answers now (a rollback may change them); of
+// several copies of the server, by the one that leads. Under the lock.
 func (g *grpcHost) tellHealth() {
 	now := map[string]bool{"": true}
+	if g.copies != nil {
+		now[leaderService] = true
+	}
 	for _, m := range g.served {
 		now[m.service] = true
 	}
@@ -52,8 +59,12 @@ func (g *grpcHost) tellHealth() {
 			g.health.SetServingStatus(s, healthpb.HealthCheckResponse_NOT_SERVING)
 		}
 	}
+	served := healthpb.HealthCheckResponse_SERVING
+	if !g.leads() {
+		served = healthpb.HealthCheckResponse_NOT_SERVING
+	}
 	for s := range now {
-		g.health.SetServingStatus(s, healthpb.HealthCheckResponse_SERVING)
+		g.health.SetServingStatus(s, served)
 		g.told[s] = true
 	}
 }

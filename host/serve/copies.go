@@ -1,0 +1,662 @@
+// Several copies of the server that keep the same journal, so that one can
+// fail (--copies; EXTENSIONS.md, "Several copies"; design/failover.md).
+//
+// The journal's lines are agreed on with Raft (github.com/hashicorp/raft):
+// one copy, the leader, proposes each line that its program is to be given
+// (propose, called by child.converse), and gives it only once most of the
+// copies have it on disk. The others give the same lines to theirs (follow),
+// so that each is ready to lead. Each copy's program keeps its own journal
+// file, as a server that is alone does.
+package main
+
+import (
+	"bytes"
+	"crypto/rand"
+	"crypto/sha256"
+	"encoding/hex"
+	"encoding/json"
+	"errors"
+	"fmt"
+	"io"
+	"net"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"sync"
+	"sync/atomic"
+	"time"
+
+	"github.com/hashicorp/go-hclog"
+	"github.com/hashicorp/raft"
+	raftboltdb "github.com/hashicorp/raft-boltdb/v2"
+)
+
+// errNotLeading is why a line isn't taken: this copy doesn't lead (any
+// more). Whether a line it had proposed is taken all the same, by the next
+// leader, isn't known.
+var errNotLeading = errors.New("this copy of the server doesn't lead")
+
+// entry is what the copies agree on, one after another.
+type entry struct {
+	// Line is the journal's next line; without it, the entry only says Over
+	// or Begin
+	Line *string `json:"line,omitempty"`
+	// Over is the key (callKey) of a call that is replied to, or failed
+	Over string `json:"over,omitempty"`
+	// Begin says that every copy was there with the same journal: from now
+	// on, one without a log has lost it
+	Begin bool `json:"begin,omitempty"`
+	// By tells the leader its own proposal
+	By string `json:"by,omitempty"`
+}
+
+// copyState is FILE.copies/state.json: what the journal held when the
+// copies' log began.
+type copyState struct {
+	At    int64  `json:"at"`    // its size: the log's lines are what comes after
+	Base  string `json:"base"`  // the hash of what it held
+	Begun bool   `json:"begun"` // (entry.Begin)
+}
+
+// proposal is an entry that the leader waits for.
+type proposal struct {
+	by   string
+	came chan bool // true: it is agreed on; false: this copy leads no more
+}
+
+type copies struct {
+	names   []string // the addresses, as --copies gives them
+	name    string   // this one's
+	silence time.Duration
+	journal string
+	dir     string
+	lock    *os.File // held while the server, or its program, runs
+	net     *copyNet
+	raft    *raft.Raft
+	notify  chan bool
+
+	mu     *sync.Mutex // that of the program (main's)
+	follow func(e entry) error
+	lead   func() error // takes the lead (under mu)
+	yield  func()       // no longer leads (under mu)
+	die    func(error)
+
+	noteOver func(key string, told bool) // a call is over, as is agreed on (under mu)
+
+	latest   float64 // the latest time that a line gave (under mu)
+	leading  atomic.Bool
+	stopping atomic.Bool
+	run      string // unlike any other start's: entry.By
+	seq      int
+	over     string // what the next line proposed says is over (under mu)
+
+	pmu     sync.Mutex
+	waiting *proposal
+
+	smu   sync.Mutex
+	state *copyState // nil: there is no log yet
+	skip  int64      // the log's first lines, which the journal has already
+}
+
+func newCopies(list, name, journal, cert, key, ca string, silence time.Duration) (*copies, error) {
+	c := &copies{names: strings.Split(list, ","), name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64)}
+	if journal == "" {
+		return nil, fmt.Errorf("--copies needs --journal=FILE")
+	}
+	if len(c.names) != 3 && len(c.names) != 5 {
+		return nil, fmt.Errorf("--copies: want 3 (or 5) addresses, HOST:PORT,...: with fewer, or an even number, no more can fail")
+	}
+	for i, n := range c.names {
+		if _, _, err := net.SplitHostPort(n); err != nil {
+			return nil, fmt.Errorf("--copies: %v", err)
+		}
+		if slices.Contains(c.names[:i], n) {
+			return nil, fmt.Errorf("--copies: %s is there twice", n)
+		}
+	}
+	if !slices.Contains(c.names, name) {
+		return nil, fmt.Errorf("--copy: want this copy's address, one of --copies': %s", list)
+	}
+	id := make([]byte, 8)
+	if _, err := rand.Read(id); err != nil {
+		return nil, err
+	}
+	c.run = hex.EncodeToString(id)
+	var err error
+	c.net, err = newCopyNet(c.names, name, cert, key, ca, c.hello)
+	return c, err
+}
+
+func say(format string, args ...any) {
+	fmt.Fprintf(os.Stderr, "raisinserve: "+format+"\n", args...)
+}
+
+// ---- the log and the journal
+
+func (c *copies) statePath() string { return filepath.Join(c.dir, "state.json") }
+
+// open reads what this copy has, before its program starts. A copy that has
+// no log yet begins one when all the others are there, with the same journal.
+func (c *copies) open() error {
+	if err := os.MkdirAll(c.dir, 0o700); err != nil {
+		return err
+	}
+	var err error
+	if c.lock, err = lockFile(filepath.Join(c.dir, "lock")); err != nil {
+		return err
+	}
+	data, err := os.ReadFile(c.statePath())
+	if err == nil {
+		st := new(copyState)
+		if err := json.Unmarshal(data, st); err != nil {
+			return fmt.Errorf("%s: %v", c.statePath(), err)
+		}
+		size, n, err := linesAfter(c.journal, st.At)
+		if err != nil {
+			return err
+		}
+		if size < st.At {
+			return fmt.Errorf("%s holds less than when the copies began: is it another journal?", c.journal)
+		}
+		c.state, c.skip = st, n
+		return nil
+	}
+	if !os.IsNotExist(err) {
+		return err
+	}
+	st := &copyState{}
+	if st.At, _, err = linesAfter(c.journal, 0); err != nil {
+		return err
+	}
+	if st.Base, err = journalHash(c.journal, st.At); err != nil {
+		return err
+	}
+	c.net.setBase(st.Base)
+	return c.meet(st)
+}
+
+// meet waits for the other copies, and then begins this one's log.
+func (c *copies) meet(st *copyState) error {
+	said := ""
+	for {
+		missing := []string{}
+		for _, n := range c.names {
+			if n == c.name {
+				continue
+			}
+			h, err := c.net.askHello(n, st.Base)
+			switch {
+			case err != nil:
+				missing = append(missing, n)
+			case h.Begun:
+				return fmt.Errorf("%s has no log of the copies' (%s), but %s says that they have begun: it was lost, and this copy can't take part as if it had been here all along", c.name, c.dir, n)
+			case h.Base != "" && h.Base != st.Base:
+				return fmt.Errorf("%s and %s begin with different journals: give each copy the same %s (or none)", c.name, n, filepath.Base(c.journal))
+			}
+		}
+		if len(missing) == 0 {
+			break
+		}
+		if text := strings.Join(missing, ", "); text != said {
+			say("copies: waiting for %s, to begin", text)
+			said = text
+		}
+		time.Sleep(200 * time.Millisecond)
+	}
+	return c.save(st)
+}
+
+func (c *copies) save(st *copyState) error {
+	data, err := json.Marshal(st)
+	if err != nil {
+		return err
+	}
+	if err := writeSynced(c.statePath(), append(data, '\n')); err != nil {
+		return err
+	}
+	c.smu.Lock()
+	c.state = st
+	c.smu.Unlock()
+	return nil
+}
+
+func (c *copies) begun() bool {
+	c.smu.Lock()
+	defer c.smu.Unlock()
+	return c.state != nil && c.state.Begun
+}
+
+// hello answers another copy that has no log. base: its journal's hash.
+func (c *copies) hello(base string) hello {
+	c.smu.Lock()
+	defer c.smu.Unlock()
+	if c.state == nil {
+		return hello{Base: c.net.base()}
+	}
+	return hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true}
+}
+
+// writeSynced writes the file at path, whole or (after a crash) not at all.
+func writeSynced(path string, data []byte) error {
+	tmp, err := os.Create(path + ".tmp")
+	if err != nil {
+		return err
+	}
+	defer tmp.Close()
+	if _, err := tmp.Write(data); err != nil {
+		return err
+	}
+	if err := tmp.Sync(); err != nil {
+		return err
+	}
+	if err := os.Rename(tmp.Name(), path); err != nil {
+		return err
+	}
+	syncDir(path)
+	return nil
+}
+
+// syncDir makes a change to the directory that holds path durable.
+func syncDir(path string) {
+	if d, err := os.Open(filepath.Dir(path)); err == nil {
+		d.Sync() // (not all file systems can)
+		d.Close()
+	}
+}
+
+// linesAfter is the size of the journal's lines, and how many of them come
+// after its first `at` bytes.
+func linesAfter(journal string, at int64) (size, n int64, err error) {
+	size, err = validSize(journal)
+	if err != nil || size <= at {
+		return size, 0, err
+	}
+	f, err := os.Open(journal)
+	if err != nil {
+		return 0, 0, err
+	}
+	defer f.Close()
+	r := io.NewSectionReader(f, at, size-at)
+	buf := make([]byte, 1<<16)
+	for {
+		k, err := r.Read(buf)
+		n += int64(bytes.Count(buf[:k], []byte("\n")))
+		if err == io.EOF {
+			return size, n, nil
+		} else if err != nil {
+			return 0, 0, err
+		}
+	}
+}
+
+// journalHash tells whether two copies' journals (their first at bytes, and
+// what came before: a snapshot, and segments) are the same.
+func journalHash(journal string, at int64) (string, error) {
+	h := sha256.New()
+	files, err := filepath.Glob(globQuote(journal) + ".*")
+	if err != nil {
+		return "", err
+	}
+	slices.Sort(files)
+	for _, f := range append(files, journal) {
+		ext := strings.TrimPrefix(f, journal)
+		if _, err := strconv.Atoi(strings.TrimPrefix(ext, ".")); err != nil && ext != ".snapshot" && ext != "" {
+			continue
+		}
+		r, err := os.Open(f)
+		if os.IsNotExist(err) {
+			continue
+		} else if err != nil {
+			return "", err
+		}
+		var from io.Reader = r
+		if ext == "" {
+			from = io.LimitReader(r, at)
+		}
+		one := sha256.New()
+		_, err = io.Copy(one, from)
+		r.Close()
+		if err != nil {
+			return "", err
+		}
+		if ext != "" || at > 0 { // (an empty journal is as none)
+			fmt.Fprintf(h, "%s %x\n", ext, one.Sum(nil))
+		}
+	}
+	return hex.EncodeToString(h.Sum(nil))[:32], nil
+}
+
+func globQuote(s string) string {
+	var b strings.Builder
+	for _, r := range s {
+		if strings.ContainsRune(`*?[\`, r) {
+			b.WriteByte('\\')
+		}
+		b.WriteRune(r)
+	}
+	return b.String()
+}
+
+// ---- Raft
+
+// start takes part, once the program runs (and has replayed its journal).
+func (c *copies) start() error {
+	conf := raft.DefaultConfig()
+	conf.LocalID = raft.ServerID(c.name)
+	conf.HeartbeatTimeout, conf.ElectionTimeout, conf.LeaderLeaseTimeout = c.silence, c.silence, c.silence/2
+	conf.NotifyCh = c.notify
+	conf.SnapshotThreshold = 1 << 62 // (the whole log is kept)
+	conf.Logger = hclog.New(&hclog.LoggerOptions{Name: "raisinserve: copies", Level: hclog.Error, Output: os.Stderr, DisableTime: true, Exclude: c.seldom()})
+	store, err := raftboltdb.NewBoltStore(filepath.Join(c.dir, "log"))
+	if err != nil {
+		return err
+	}
+	transport := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), 3, 10*time.Second, conf.Logger)
+	snapshots := raft.NewInmemSnapshotStore()
+	had, err := raft.HasExistingState(store, store, snapshots)
+	if err != nil {
+		return err
+	}
+	if !had {
+		// (before Raft runs: the others may ask for this one's vote already)
+		var servers []raft.Server
+		for _, n := range c.names {
+			servers = append(servers, raft.Server{ID: raft.ServerID(n), Address: raft.ServerAddress(n)})
+		}
+		if err := raft.BootstrapCluster(conf, store, store, snapshots, transport, raft.Configuration{Servers: servers}); err != nil {
+			return err
+		}
+	}
+	if c.raft, err = raft.NewRaft(conf, c, store, store, snapshots, transport); err != nil {
+		return err
+	}
+	if f := c.raft.GetConfiguration(); f.Error() == nil {
+		for _, s := range f.Configuration().Servers {
+			if !slices.Contains(c.names, string(s.Address)) {
+				return fmt.Errorf("--copies: the copies began with %s, which isn't there: their addresses can't change", s.Address)
+			}
+		}
+	}
+	go c.watch()
+	return nil
+}
+
+// seldom keeps Raft from saying the same again and again (while a copy is
+// down).
+func (c *copies) seldom() func(level hclog.Level, msg string, args ...any) bool {
+	var mu sync.Mutex
+	last := map[string]time.Time{}
+	return func(_ hclog.Level, msg string, args ...any) bool {
+		mu.Lock()
+		defer mu.Unlock()
+		if t, ok := last[msg]; c.stopping.Load() || ok && time.Since(t) < time.Minute {
+			return true
+		}
+		last[msg] = time.Now()
+		return false
+	}
+}
+
+// watch takes and yields the lead as Raft says.
+func (c *copies) watch() {
+	for {
+		var leads bool
+		select {
+		case leads = <-c.notify:
+		case <-time.After(time.Second):
+			// (it leads still, as when it couldn't hand over)
+			if c.leading.Load() || c.stopping.Load() || c.raft.State() != raft.Leader {
+				continue
+			}
+			leads = true
+		}
+		if !leads {
+			c.leading.Store(false)
+			c.mu.Lock()
+			c.yield()
+			c.mu.Unlock()
+			say("copies: %s doesn't lead any more", c.name)
+			continue
+		}
+		for c.raft.State() == raft.Leader && len(c.notify) == 0 {
+			err := c.take()
+			if err == nil {
+				say("copies: %s leads", c.name)
+				break
+			}
+			if err != errNotLeading {
+				say("copies: %s can't lead yet: %v", c.name, err)
+			}
+			time.Sleep(100 * time.Millisecond)
+		}
+	}
+}
+
+// take has this copy lead, once it has applied all that was agreed on.
+func (c *copies) take() error {
+	if !c.begun() {
+		// every copy must have a log before the first event is taken: one
+		// that has none later has lost it
+		for _, n := range c.names {
+			if n == c.name {
+				continue
+			}
+			if h, err := c.net.askHello(n, ""); err != nil {
+				return fmt.Errorf("%s isn't there", n)
+			} else if !h.Ready {
+				return fmt.Errorf("%s has not begun", n)
+			}
+		}
+		data, err := json.Marshal(entry{Begin: true})
+		if err != nil {
+			return err
+		}
+		if err := c.raft.Apply(data, time.Second).Error(); err != nil {
+			return err
+		}
+	}
+	if err := c.raft.Barrier(10 * time.Second).Error(); err != nil {
+		return err
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	// (nothing has been agreed on since that this copy didn't propose, or
+	// Apply would find that it doesn't lead)
+	c.leading.Store(true)
+	if err := c.lead(); err != nil {
+		c.leading.Store(false)
+		return err
+	}
+	return nil
+}
+
+// Apply is given each entry that is agreed on, in order (raft.FSM).
+func (c *copies) Apply(l *raft.Log) any {
+	var e entry
+	if err := json.Unmarshal(l.Data, &e); err != nil {
+		c.die(fmt.Errorf("copies: entry %d of the log: %v", l.Index, err))
+		return nil
+	}
+	if e.Begin && !c.begun() {
+		c.smu.Lock()
+		st := *c.state
+		c.smu.Unlock()
+		st.Begun = true
+		if err := c.save(&st); err != nil {
+			c.die(err)
+		}
+	}
+	if e.Line == nil && e.Over == "" {
+		return nil
+	}
+	if e.Line != nil && c.skip > 0 {
+		c.skip-- // (the journal has it)
+		return nil
+	}
+	c.pmu.Lock()
+	p := c.waiting
+	c.waiting = nil
+	if p != nil && p.by == e.By {
+		c.pmu.Unlock()
+		p.came <- true // (propose's caller gives it to the program)
+		return nil
+	}
+	c.leading.Store(false) // (another's, or one that wasn't waited for)
+	c.pmu.Unlock()
+	if p != nil {
+		p.came <- false
+	}
+	c.mu.Lock()
+	defer c.mu.Unlock()
+	if err := c.follow(e); err != nil {
+		c.die(fmt.Errorf("copies: %v", err))
+	}
+	return nil
+}
+
+func (c *copies) Snapshot() (raft.FSMSnapshot, error) {
+	return nil, errors.New("the copies' log is kept whole")
+}
+
+func (c *copies) Restore(r io.ReadCloser) error {
+	r.Close()
+	return errors.New("the copies' log is kept whole")
+}
+
+// propose has the copies agree on e, and returns when most have it on disk
+// and it is this copy's turn to apply it. Under mu.
+func (c *copies) propose(e entry) error {
+	c.seq++
+	e.By = c.run + "." + strconv.Itoa(c.seq)
+	data, err := json.Marshal(e)
+	if err != nil {
+		return err
+	}
+	p := &proposal{by: e.By, came: make(chan bool, 1)}
+	c.pmu.Lock()
+	if !c.leading.Load() {
+		c.pmu.Unlock()
+		return errNotLeading
+	}
+	c.waiting = p
+	c.pmu.Unlock()
+	failed := make(chan error, 1)
+	go func() {
+		if err := c.raft.Apply(data, 0).Error(); err != nil {
+			failed <- err
+		}
+	}()
+	came := false
+	select {
+	case came = <-p.came:
+	case <-failed:
+		c.pmu.Lock()
+		if c.waiting == p {
+			c.waiting = nil // (if it is agreed on after all, it is followed)
+			c.leading.Store(false)
+			c.pmu.Unlock()
+		} else {
+			c.pmu.Unlock()
+			came = <-p.came
+		}
+	}
+	if !came {
+		return errNotLeading
+	}
+	return nil
+}
+
+// line has the copies agree on the journal's next line.
+func (c *copies) line(text string) error {
+	e := entry{Line: &text, Over: c.over}
+	c.over = ""
+	if err := c.propose(e); err != nil {
+		return err
+	}
+	c.note(e)
+	return nil
+}
+
+// note takes in what an entry says, before the program is given its line.
+// Under mu.
+func (c *copies) note(e entry) {
+	if e.Over != "" {
+		c.noteOver(e.Over, e.Line != nil)
+	}
+	if e.Line != nil {
+		if rest, ok := strings.CutPrefix(*e.Line, "time : "); ok {
+			t, _, _ := strings.Cut(rest, ";")
+			if v, err := strconv.ParseFloat(strings.TrimSpace(t), 64); err == nil {
+				c.latest = max(c.latest, v)
+			}
+		}
+	}
+}
+
+// serve ties this copy to the program that it serves (main's): prog is given
+// the lines that the copies agree on.
+func (c *copies) serve(mu *sync.Mutex, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
+	c.mu, c.die = mu, die
+	prog.extra = []*os.File{c.lock}
+	following := false // (the line comes from the log)
+	prog.line = func(line string) error {
+		if following {
+			return nil
+		}
+		return c.line(line)
+	}
+	// a copy whose program has ended is of no use: another leads
+	prog.gone = func() {
+		if g != nil {
+			g.health.Shutdown()
+		}
+		go die(errors.New("copies: the program has ended"))
+	}
+	c.noteOver = func(key string, told bool) {
+		if g != nil {
+			g.calls.over(key, told)
+		}
+	}
+	c.follow = func(e entry) error {
+		c.note(e)
+		if e.Line == nil {
+			return nil
+		}
+		following = true
+		_, _, err := sv.call("follow", *e.Line)
+		following = false
+		if err == nil && g != nil {
+			err = g.follow()
+		}
+		return err
+	}
+	c.lead = func() error {
+		if _, _, err := sv.call("lead"); err != nil {
+			return err
+		}
+		if g != nil {
+			return g.lead()
+		}
+		return nil
+	}
+	c.yield = func() {
+		if g != nil {
+			g.yield()
+		}
+	}
+}
+
+// stop leaves the others: they needn't notice that this one is gone.
+func (c *copies) stop() {
+	if c.raft == nil {
+		return
+	}
+	c.stopping.Store(true)
+	if c.leading.Load() {
+		c.leading.Store(false)
+		c.raft.LeadershipTransfer().Error()
+	}
+	c.raft.Shutdown().Error()
+}
