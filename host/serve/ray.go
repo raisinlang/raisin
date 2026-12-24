@@ -16,6 +16,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 )
 
@@ -163,9 +164,15 @@ func (s *serveRay) stop() {
 
 // child is the reactive program.
 type child struct {
-	cmd *exec.Cmd
-	in  io.WriteCloser
-	out *bufio.Reader
+	cmd  *exec.Cmd
+	in   io.WriteCloser
+	read *os.File
+	out  *bufio.Reader // of read
+	// ended is closed when it has; gone (optional) is called if stop didn't
+	// ask it to
+	ended    chan struct{}
+	stopping atomic.Bool
+	gone     func()
 }
 
 func (c *child) spawn(words []string) error {
@@ -180,14 +187,28 @@ func (c *child) spawn(words []string) error {
 	if err != nil {
 		return err
 	}
-	out, err := cmd.StdoutPipe()
+	out, outW, err := os.Pipe() // (not StdoutPipe, which Wait closes)
 	if err != nil {
 		return err
 	}
-	cmd.Stderr = cmd.Stdout // one pipe, so that errors come in order with the output
-	if err := cmd.Start(); err != nil {
+	cmd.Stdout, cmd.Stderr = outW, outW // one pipe, so that errors come in order with the output
+	err = cmd.Start()
+	outW.Close()
+	if err != nil {
+		out.Close()
 		return err
 	}
+	ended := make(chan struct{})
+	c.ended = ended
+	c.stopping.Store(false)
+	go func() {
+		cmd.Wait()
+		if !c.stopping.Load() && c.gone != nil {
+			c.gone()
+		}
+		close(ended)
+	}()
+	c.read = out
 	c.cmd, c.in, c.out = cmd, in, bufio.NewReaderSize(out, 1<<16)
 	return nil
 }
@@ -234,15 +255,15 @@ func (c *child) stop() {
 	if c.cmd == nil {
 		return
 	}
+	c.stopping.Store(true)
 	c.in.Close()
-	done := make(chan struct{})
-	go func() { c.cmd.Wait(); close(done) }()
 	select {
-	case <-done:
+	case <-c.ended:
 	case <-time.After(5 * time.Second):
 		c.cmd.Process.Kill()
-		<-done
+		<-c.ended
 	}
+	c.read.Close()
 	c.cmd = nil // (another may be spawned: a rollback)
 }
 

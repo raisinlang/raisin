@@ -12,7 +12,7 @@ if [ ! -x bin/upstreamhost ] || [ host/upstream/main.go -nt bin/upstreamhost ]; 
   (cd host && go build -o ../bin/upstreamhost ./upstream)
 fi
 
-if [ ! -x bin/raisinserve ] || [ host/serve/main.go -nt bin/raisinserve ] || [ host/serve/grpc.go -nt bin/raisinserve ]; then
+if [ ! -x bin/raisinserve ] || [ -n "$(find host/serve -maxdepth 1 -name "*.go" -newer bin/raisinserve)" ]; then
   (cd host && go build -o ../bin/raisinserve ./serve)
 fi
 
@@ -111,6 +111,7 @@ tests/grpc_refire.sh || fail=1
 tests/rollback_grpc.sh || fail=1
 tests/rollback_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1
+tests/grpc_stop.sh || fail=1
 tests/exchange.sh || fail=1
 # The type checker (typecheck/): expected inferred types and diagnostics,
 # with the checker interpreted and self-compiled.

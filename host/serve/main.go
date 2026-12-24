@@ -38,7 +38,8 @@
 //	--grpc_target=[SERVICE=]HOST:PORT  where to call SERVICE's methods
 //	                   (without SERVICE: any service's); repeatable
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
-//	                   take (default 30s)
+//	                   take (default 30s), and how long the server waits
+//	                   for those there are when it is stopped (SIGTERM)
 //	--rollback         with --journal=FILE, and no program: go back to the
 //	                   program's last release, and end; a server that runs
 //	                   does it itself, and goes on (rollback.go);
@@ -55,6 +56,7 @@
 package main
 
 import (
+	"context"
 	"encoding/json"
 	"fmt"
 	"io"
@@ -68,10 +70,13 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"syscall"
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/health"
+	healthpb "google.golang.org/grpc/health/grpc_health_v1"
 )
 
 func main() {
@@ -244,7 +249,10 @@ func main() {
 		if descriptorSet == "" {
 			die(fmt.Errorf("--grpc and --grpc_target need --descriptor_set=FILE, for the services"))
 		}
-		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout}
+		g = &grpcHost{sv: sv, mu: &mu, waiting: map[string][]chan answer{}, conns: map[string]*grpc.ClientConn{}, targets: targets, timeout: timeout,
+			health: health.NewServer(), told: map[string]bool{}, closing: make(chan struct{})}
+		// (a server whose program has ended can answer nothing)
+		prog.gone = g.health.Shutdown
 	}
 	// prepare says what to run: the program given; or, recorded, the
 	// journal's current release, as recorded, whatever the program is now.
@@ -270,6 +278,7 @@ func main() {
 			if _, err := g.call("setup", grpcPlan); err != nil {
 				return err
 			}
+			g.tellHealth()
 			g.after() // (calls startup makes)
 		}
 		return nil
@@ -422,35 +431,70 @@ func main() {
 		}
 	}()
 
-	signals := make(chan os.Signal, 1)
-	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	go func() {
-		<-signals
-		mu.Lock() // not in the middle of an update
-		back.close()
-		prog.stop()
-		sv.stop()
-		os.Exit(0)
-	}()
+	var gs *grpc.Server
 	if grpcListener != nil {
-		gs := grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
-		fmt.Fprintf(os.Stderr, "raisinserve: grpc://%s\n", grpcListener.Addr())
-		if listener == nil {
-			die(gs.Serve(grpcListener))
-		}
-		go func() { die(gs.Serve(grpcListener)) }()
+		gs = grpc.NewServer(grpc.UnknownServiceHandler(g.handle), grpc.ForceServerCodec(rawCodec{}))
+		healthpb.RegisterHealthServer(gs, healthServer{g.health, g.closing})
 	}
-	if listener == nil {
-		select {} // (--addr=none and no --grpc: just the calls)
-	}
-	fmt.Fprintf(os.Stderr, "raisinserve: http://%s/\n", listener.Addr())
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(handler),
 		ReadHeaderTimeout: 10 * time.Second, // (a client that never finishes its request holds nothing)
 		ReadTimeout:       60 * time.Second,
 		IdleTimeout:       120 * time.Second,
 	}
-	die(srv.Serve(listener))
+	// SIGTERM: the requests taken are answered first (the pages go on while
+	// gRPC's are: what a form sends may answer one). SIGINT (Ctrl-C), or a
+	// second SIGTERM: at once, but not in the middle of an update.
+	var stopping atomic.Bool
+	signals := make(chan os.Signal, 2)
+	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	go func() {
+		if <-signals == syscall.SIGTERM {
+			stopping.Store(true)
+			drained := make(chan struct{})
+			go func() {
+				limit := time.Now().Add(timeout)
+				if g != nil {
+					g.drain(gs, limit)
+				}
+				ctx, cancel := context.WithTimeout(context.Background(), 5*time.Second)
+				defer cancel()
+				srv.Shutdown(ctx)
+				if g != nil {
+					g.idle(limit) // (calls that the last requests made)
+				}
+				close(drained)
+			}()
+			select {
+			case <-drained:
+			case <-signals:
+			}
+		}
+		mu.Lock()
+		back.close()
+		prog.stop()
+		sv.stop()
+		os.Exit(0)
+	}()
+	// ended: a listener's server ended with err: as asked, or it failed
+	ended := func(err error) {
+		if stopping.Load() {
+			select {} // (the process ends once the rest has: above)
+		}
+		die(err)
+	}
+	if grpcListener != nil {
+		fmt.Fprintf(os.Stderr, "raisinserve: grpc://%s\n", grpcListener.Addr())
+		if listener == nil {
+			ended(gs.Serve(grpcListener))
+		}
+		go func() { ended(gs.Serve(grpcListener)) }()
+	}
+	if listener == nil {
+		select {} // (--addr=none and no --grpc: just the calls)
+	}
+	fmt.Fprintf(os.Stderr, "raisinserve: http://%s/\n", listener.Addr())
+	ended(srv.Serve(listener))
 }
 
 // prepared is what serves the program: serve.ray's start()'s config, and

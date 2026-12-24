@@ -24,6 +24,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/health"
 	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
@@ -42,6 +43,9 @@ func (rawCodec) Marshal(v any) ([]byte, error) {
 	if b, ok := v.(*[]byte); ok {
 		return *b, nil
 	}
+	if m, ok := v.(proto.Message); ok { // (the health service's)
+		return proto.Marshal(m)
+	}
 	return nil, fmt.Errorf("rawCodec: can't marshal %T", v)
 }
 
@@ -49,6 +53,9 @@ func (rawCodec) Unmarshal(data []byte, v any) error {
 	if b, ok := v.(*[]byte); ok {
 		*b = append([]byte(nil), data...)
 		return nil
+	}
+	if m, ok := v.(proto.Message); ok {
+		return proto.Unmarshal(data, m)
 	}
 	return fmt.Errorf("rawCodec: can't unmarshal into %T", v)
 }
@@ -481,6 +488,10 @@ type grpcHost struct {
 	conns   map[string]*grpc.ClientConn
 	targets map[string]string // service ("" for any) -> address
 	timeout time.Duration
+	busy    int             // requests (but streams) not answered yet, and calls
+	health  *health.Server  // what load balancers ask (stop.go)
+	told    map[string]bool // the services that it knows
+	closing chan struct{}   // closed when the server stops: the streams end
 }
 
 // call calls grpc.ray's function fn (serve/main.ray's "grpc." + fn), which
@@ -566,8 +577,24 @@ func (g *grpcHost) deliver(res any) {
 	for _, c := range listOf(d["calls"]) {
 		t := listOf(c) // (method, id, value)
 		name, _ := t[0].(string)
-		go g.invoke(g.byName[name], t[1], t[2])
+		m := g.byName[name]
+		if m.streaming {
+			go g.invoke(m, t[1], t[2])
+			continue
+		}
+		g.busy++
+		go func() {
+			g.invoke(m, t[1], t[2])
+			g.done()
+		}()
 	}
+}
+
+// done says that a request was answered, or a call was replied to.
+func (g *grpcHost) done() {
+	g.mu.Lock()
+	g.busy--
+	g.mu.Unlock()
 }
 
 // drop has ch wait no more for the request id of method name.
@@ -716,6 +743,10 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		g.mu.Unlock()
 		return none()
 	}
+	if !m.streaming {
+		g.busy++
+		defer g.done()
+	}
 	res, err := g.call("request", m.name, fields(req, true))
 	var id any
 	if both := listOf(res); err == nil && len(both) == 2 { // (what request gave, what after did)
@@ -772,17 +803,35 @@ func (g *grpcHost) stream(stream grpc.ServerStream, m *method, id any, ch chan a
 	if err := stream.SendHeader(metadata.MD{}); err != nil {
 		return err
 	}
+	send := func(a answer, ok bool) error {
+		if !ok {
+			return status.Errorf(codes.ResourceExhausted, "%s: more than %d messages behind", m.name, maxBehind)
+		}
+		if a.err != nil {
+			return a.err
+		}
+		return stream.SendMsg(&a.data)
+	}
 	for {
 		select {
 		case a, ok := <-ch:
-			if !ok {
-				return status.Errorf(codes.ResourceExhausted, "%s: more than %d messages behind", m.name, maxBehind)
-			}
-			if a.err != nil {
-				return a.err
-			}
-			if err := stream.SendMsg(&a.data); err != nil {
+			if err := send(a, ok); err != nil {
 				return err
+			}
+		case <-g.closing:
+			// (what it was to be sent already goes first)
+			g.mu.Lock()
+			g.drop(m.name, id, ch)
+			g.mu.Unlock()
+			for {
+				select {
+				case a, ok := <-ch:
+					if err := send(a, ok); err != nil {
+						return err
+					}
+				default:
+					return status.Error(codes.Unavailable, "the server is stopping")
+				}
 			}
 		case <-stream.Context().Done():
 			return status.FromContextError(stream.Context().Err()).Err()

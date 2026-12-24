@@ -4508,7 +4508,9 @@ reads no other becomes a line of the program's standard input.
     key of the session cookies: keep it private, and with the journal);
     a restart replays it, from the last state saved in `<journal>.state`
     if the program is the same ("Saved states"; not with `--shards`). The
-    journal itself keeps every line, so it grows. SIGTERM stops the program between updates.
+    journal itself keeps every line, so it grows. SIGTERM stops the
+    program between updates, once the requests there are have been
+    answered ("gRPC", "Stopping").
   - The server reads a request's headers within 10 s and its body within
     60 s, and closes idle connections after 2 minutes; a body is at most
     1 MB.
@@ -4534,6 +4536,8 @@ reads no other becomes a line of the program's standard input.
         }
 
   - A systemd unit runs it as a service (`Restart=on-failure`;
+    `KillMode=mixed`, or systemd stops the program along with the server,
+    which then can't answer the requests it has;
     `ExecStart=` the command above, from the checkout, with node in its
     PATH). One process serves one program, an update at a time: for
     more programs, more processes, each with its own socket. The site
@@ -4704,6 +4708,30 @@ reading these relations:
     error says nothing.
   - An example, both ways: examples/exchange/ (a stock exchange that tells
     its clients of their trades) and tests/exchange/caller.ray (its clients).
+- Health: with `--grpc`, raisinserve also serves the standard
+  `grpc.health.v1.Health` (`Check` and `Watch`), which Kubernetes' gRPC
+  probes, Envoy, Istio and gRPC's clients ask. The server (`""`) and each
+  service that the program answers are `SERVING` once the journal is
+  replayed (before that nothing answers), and `NOT_SERVING` once the
+  server is told to stop, or if its program ended by itself: the server
+  doesn't, so let the health check restart it. Another service is
+  `NOT_FOUND`.
+
+      livenessProbe:  { grpc: { port: 50051 }, initialDelaySeconds: 30 }
+      readinessProbe: { grpc: { port: 50051 } }
+
+  (Give the first more time if the journal takes longer to replay.)
+- Stopping: on SIGTERM the server takes no new request, answers those it
+  has, and waits for the replies to its program's calls, which are not made
+  again after a restart. Then it ends the streams, with `UNAVAILABLE`, once
+  what they were to be sent is sent, and stops, with status 0. Its pages go
+  on meanwhile, as what a form sends may answer a request. It waits for
+  `--grpc_timeout` at most (30 s): give it a little longer before it is
+  killed (Kubernetes' `terminationGracePeriodSeconds`, 30 s as well). A
+  second SIGTERM, or Ctrl-C, stops it at once, though never in the middle
+  of an update. A client that has not heard that the server stops is refused
+  (`UNAVAILABLE`), and can try another; where that matters, let a `preStop`
+  hook sleep a few seconds, until the load balancer knows.
 - Speed: a request to prices.ray is answered in about 1.8 ms (2.7 ms with
   `--journal`), of which the program's own work is 0.2 to 0.4 ms, and an
   order to examples/exchange/ in 5.5 ms with 500 in the book (one client
@@ -4738,5 +4766,6 @@ reading these relations:
   on a stream. Tests: tests/exchange.sh,
   tests/grpc.sh (three servers: prices, shop and
   tests/grpc/caller.ray, driven by forms; then tests/grpc/quotes.ray and
-  tests/grpc/refused.ray as the servers), tests/types/grpc.ray,
+  tests/grpc/refused.ray as the servers), tests/grpc_stop.sh (health, and
+  stopping: host/serve/stop.go), tests/types/grpc.ray,
   err_grpc.ray.
