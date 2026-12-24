@@ -78,8 +78,10 @@ then. One that differs stops, rather than one day taking over with wrong
 state. A program that reads the clock at startup is refused, as its copies
 would differ.
 
-A copy that lost its disk joins as a new one, by a command. If it just came
-back empty, it could help elect a leader that lacks an accepted event.
+A copy that lost its disk joins by itself, as a new one: under another name in
+the election, after the leader has taken out the old one and sent it the
+journal. If it came back empty under its old name, it could help elect a leader
+that lacks an accepted event.
 
 ## What it costs
 
@@ -140,6 +142,6 @@ network disk, restarted elsewhere if its machine dies, needs none of this.
    twice.
 3. Built: passing requests on to the leader, for gRPC and web pages, and handing over
    on a planned stop.
-4. Replacing a copy, and comparing the copies' checksums.
+4. Built: replacing a copy, and comparing the copies' checksums.
 5. Snapshots and rollback with three copies, and a check that `--shards` works
    with them.

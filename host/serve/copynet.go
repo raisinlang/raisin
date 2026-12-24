@@ -25,6 +25,7 @@ const (
 	forHello = 'H'
 	forGRPC  = 'G' // a request that another copy passes on (forward.go)
 	forWeb   = 'W' // ... for a page
+	forJoin  = 'J' // a copy that lost its files (copysnap.go)
 )
 
 // hello is what a copy says of its log to one that has none.
@@ -45,10 +46,11 @@ type copyNet struct {
 	mu      sync.Mutex
 	own     string // the hash of this copy's journal, while it has no log
 	answers func(base string) hello
+	joined  func(ask joinAsk, w io.Writer) error
 }
 
-func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello) (*copyNet, error) {
-	n := &copyNet{name: name, names: names, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers}
+func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
+	n := &copyNet{name: name, names: names, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers, joined: joined}
 	if cert != "" || key != "" || ca != "" {
 		pair, err := tls.LoadX509KeyPair(cert, key)
 		if err != nil {
@@ -164,9 +166,26 @@ func (n *copyNet) serve(conn net.Conn) {
 			return
 		}
 		json.NewEncoder(conn).Encode(n.answers(asked.Base))
+	case forJoin:
+		defer conn.Close()
+		var ask joinAsk
+		line, err := bufio.NewReader(conn).ReadBytes('\n')
+		if err != nil || json.Unmarshal(line, &ask) != nil {
+			return
+		}
+		conn.SetDeadline(time.Time{})
+		n.joined(ask, patient{conn})
 	default:
 		conn.Close()
 	}
+}
+
+// patient is a connection whose writes may take long together, but not each.
+type patient struct{ net.Conn }
+
+func (p patient) Write(data []byte) (int, error) {
+	p.SetWriteDeadline(time.Now().Add(20 * time.Second))
+	return p.Conn.Write(data)
 }
 
 func (n *copyNet) dial(name string, kind byte, timeout time.Duration) (net.Conn, error) {

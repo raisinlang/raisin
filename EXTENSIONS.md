@@ -4833,7 +4833,10 @@ given `--copies`, and a program is the same for both.
   copy, is safe if the program says `once` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
   (`M_failure`), as after a restart ("gRPC").
-- When another copy fails, nothing happens. It catches up when it is back.
+- When another copy fails, nothing happens. It catches up when it is back,
+  also when it was away for so long that the others no longer have what it
+  missed (`--copies_log=N`, default 10000 events): then it is sent the
+  journal, and its program starts again from that.
   When two of three have failed, no request is taken until one is back.
 - Clients may use any copy. One that doesn't lead passes requests, for gRPC
   and pages, on to the one that does, and keeps them for up to 2 s while
@@ -4863,23 +4866,36 @@ given `--copies`, and a program is the same for both.
   gives the others its key for cookies (FILE.secret), unless `--secret` names
   one, which is then to be the same for each.
 - Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
-  as a server's that runs alone. A copy that has lost these files doesn't
-  start, as it might help elect one that lacks an event that was taken. To
-  run one copy alone from then on, stop them all and remove `FILE.copies`.
+  as a server's that runs alone. To run one copy alone from then on, stop
+  them all and remove `FILE.copies`.
+- To replace a copy whose machine or disk is lost, start it at the same
+  address, with no files: it is sent the others' journal, and takes the old
+  one's place. That needs the other two (or enough of five) to be there. If
+  it finds a FILE without FILE.copies, it puts that aside, in
+  FILE.aside-TIME. The old one must not come back with its old files: its vote
+  no longer counts.
+- After every 1000 events (`--copies_check=N`, the same for each) a copy
+  compares a checksum of what its program's variables became with the one that
+  leads. If they differ, it says so and stops with status 1, rather than lead
+  one day with another state. It is to be replaced in the same way. Copies
+  that run different versions of the program, as during an upgrade, aren't
+  compared. What was wrong before a copy started is noticed only once it
+  shows in a change.
 - Every copy writes the files of `write_file`, each on its own machine, and
   one that can't be written isn't told to the program (`write_failed`), which
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- Not covered yet: replacing a copy that lost its files, `--rollback` and
-  `.snapshot`. The log is kept whole. All the
-  copies do all the work: they don't share it.
+- Not covered yet: `--rollback` and `.snapshot`. All the copies do all the
+  work: they don't share it.
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip.
 - Code: host/serve/copies.go (the agreed journal, with
-  [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copynet.go
+  [hashicorp/raft](https://github.com/hashicorp/raft)), host/serve/copysnap.go
+  (the journal sent whole, and a copy replaced), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
   serve/serve.ray (`follow`, `lead`). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
-  kills, stops and holds copies while clients place orders.
+  kills, stops and holds copies while clients place orders, and has one lose
+  its files.
