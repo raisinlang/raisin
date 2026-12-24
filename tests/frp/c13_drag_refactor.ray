@@ -41,7 +41,7 @@ NONE_D = struct(active = False, elt = find([], 0, 0), x0 = 0, y0 = 0, x = 0, y =
 # DragPending: pressed on an element (found in the document as it was
 # before this update: doc is defined below)
 pending from(mouse): (struct(active = True, elt = find(previous(doc), mouse.x, mouse.y), x0 = mouse.x, y0 = mouse.y)
-                   if find(previous(doc), mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
+                if find(previous(doc), mouse.x, mouse.y).id else NONE_P) if mouse.kind == "down" else (NONE_P if mouse.kind == "up" else None)
 p : pending ?? NONE_P
 
 # Dragging: started once the mouse has moved THRESHOLD from where it was
