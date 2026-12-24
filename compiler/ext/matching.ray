@@ -26,6 +26,7 @@
 # them all (ext/reactive.ray, _r_rel).
 
 load("../parser.ray", "node", "parse_file")
+load("ask.ray", "def_reads", "is_asked", "refuse")
 load("../resolve.ray", "collect_bindings", "free_names", "plain_name", "previous_name", "previous_of", "target_names")
 
 FROM = "from"  # (a reserved word: nothing else can have the name)
@@ -154,11 +155,16 @@ def mark_lookups(stmts, relations):
             parts = [s["x"]]
         elif s["kind"] == "assign":
             parts = [s["rhs"]]
+        elif s["kind"] == "def" and is_asked(s):
+            parts = [s["body"]]
         else:
             continue
         free = []
-        for p in parts:
-            free_names(p, {}, free)
+        if is_asked(s):
+            free = def_reads(s)
+        else:
+            for p in parts:
+                free_names(p, {}, free)
         for u in free:
             u["%free"] = True
         for p in parts:
@@ -223,7 +229,7 @@ def expand_matching(stmts, errors):
     reactive = len([s for s in stmts if s["kind"] == "reactive"]) > 0
     if reactive and PREVIOUS not in bound:
         marks[PREVIOUS] = {}
-    defs = [s for s in stmts if s["kind"] == "def"]
+    defs = [s for s in stmts if s["kind"] == "def" and not is_asked(s)]
     for _ in range(len(defs) + 1):
         grew = False
         for d in defs:
@@ -244,7 +250,9 @@ def expand_matching(stmts, errors):
             out[i] = _expand_def(s, cx)
         else:
             u = _call_of(s, marks)
-            if type(u) != "NoneType":
+            if type(u) != "NoneType" and is_asked(s):
+                refuse(s, "it reads " + _name_of(u["fn"]) + "(...), and between updates no event has just come")
+            elif type(u) != "NoneType":
                 n = _name_of(u["fn"])
                 errors.append((u["pos"], n + " can only be used in a reactive definition, or in a function that is one return of an expression " +
                                          ("(`def f(x): return previous(x) != x`)" if n == PREVIOUS else "(`def f(x, y): return ... and " + n + "(x, y)`)")))

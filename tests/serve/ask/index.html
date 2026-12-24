@@ -1,0 +1,15 @@
+<form method="post" action="/product_in"><input name="name" required><input name="price" type="number" step="0.01" required></form>
+<form method="post" action="/order_in"><input name="product_id" type="number" required><input name="qty" type="number" required></form>
+<form method="post" action="/user"><input name="name" required><input name="password" type="password" required></form>
+<form><input name="least" type="number" value="$query.least"></form>
+$if orders(query.least).rows
+<ul><li $for="orders(query.least).rows">$orders.rows.id $orders.rows.name x $orders.rows.qty by $orders.rows.by</li></ul>
+$endif
+<div $for="orders(query.least)">total $orders.total: <i $for="orders.rows">$orders.rows.qty </i></div>
+$if busy().many
+busy
+$endif
+$for prices(sorted_by = 'price').rows
+$prices.rows.name: $prices.rows.price
+$endfor
+<b $if="first().found">an order</b>

@@ -1,0 +1,15 @@
+# The types of components that are asked.
+an order:
+    cust: order_in.cust
+    qty: order_in.qty
+
+def by(cust, least = 0):
+    return:
+        n: int(cust) ?? 0
+        rows: [struct(id = o.id, big = o.qty > 9) for o in order if o.cust == n and o.qty >= least]
+        any: len(rows) > 0
+
+def count(least = 0.5):
+    return:
+        n: len([o for o in order if o.qty > least])
+busy : count(2.5)

@@ -371,6 +371,88 @@ else
   exit 1
 fi
 
+# tests/serve/ask/: components (EXTENSIONS.md, "Asking a component"), asked by a page
+# and by /api, for nobody, for two users (who see only what is theirs) and
+# for an admin; then restarted with --shards, which answers the same
+program=tests/serve/ask/shop.ray
+journal=out/serve_ask.journal
+rm -f "$journal" "$journal.history" out/serve_ask_*.jar
+echo 000102030405060708090a0b0c0d0e0f101112131415161718191a1b1c1d1e1f > "$journal.secret"
+start
+for who in ann bob root; do
+  jar="-b out/serve_ask_$who.jar -c out/serve_ask_$who.jar"
+  curl -s -o /dev/null $jar -e $u/ -d "name=$who&password=secret-$who" "$u/user?next=/"
+done
+ann="-b out/serve_ask_ann.jar"
+bob="-b out/serve_ask_bob.jar"
+root="-b out/serve_ask_root.jar"
+{
+  req $u/
+  curl -s -o /dev/null $ann -e $u/ -d 'name=pen&price=1.5' $u/product_in
+  curl -s -o /dev/null $ann -e $u/ -d 'name=ink&price=0.5' $u/product_in
+  curl -s -o /dev/null $ann -e $u/ -d 'product_id=1&qty=5' $u/order_in
+  curl -s -o /dev/null $ann -e $u/ -d 'product_id=2&qty=7' $u/order_in
+  curl -s -o /dev/null $bob -e $u/ -d 'product_id=1&qty=9' $u/order_in
+  asked() {
+    req $1 $u/
+    req $1 "$u/?least=6"
+    req $1 "$u/api/orders?least=6"
+    req $1 $u/api/totals
+    req $1 "$u/api/one?id=1"
+    req $1 "$u/api/one?id=3"
+    req $1 $u/api/people
+    req $1 $u/api/busy
+  }
+  for who in ann bob root; do
+    asked "-b out/serve_ask_$who.jar"
+  done > out/serve_ask_asked.got
+  cat out/serve_ask_asked.got
+  req $u/api/totals
+  req $u/api
+  req $ann $u/api
+  req $ann "$u/api/prices?sorted_by=price"
+  req $ann "$u/api/prices?over=0.6"
+  req $ann "$u/api/prices?over="
+  req $ann "$u/api/prices?over=x"
+  req $ann "$u/api/prices?under=1"
+  req $ann "$u/api/orders?least=1.5"
+  req $ann "$u/api/orders?least=-1"
+  req $ann $u/api/one
+  req $ann "$u/api/one?id=x%22)%20as%20None"
+  req $ann -H "$json" -d '{"least": 1}' $u/api/orders
+  req $ann "$u/?least=x"
+  req $ann "$u/?least=-1"
+  req $ann $u/bad
+  req $ann $u/counted
+  req $ann $u/api/counted
+  req $ann $u/api/newest
+} > out/serve_ask.got
+stop
+bin/raisinserve --addr=localhost:$port --now=2026-11-13T12:00:00Z --shards=2 --journal="$journal" $program > out/serve.log 2>&1 &
+pid=$!
+for _ in $(seq 100); do
+  curl -s -o /dev/null $u/ && break
+  sleep 0.2
+done
+for who in ann bob root; do
+  asked "-b out/serve_ask_$who.jar"
+done > out/serve_ask_shards.got
+stop
+if cmp -s tests/serve/ask.out out/serve_ask.got; then
+  echo "serve ask: ok ($(grep -c '^== ' out/serve_ask.got) requests)"
+else
+  echo "serve ask: MISMATCH (expected vs got)"
+  diff tests/serve/ask.out out/serve_ask.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+if cmp -s out/serve_ask_asked.got out/serve_ask_shards.got; then
+  echo "serve ask, --shards: ok"
+else
+  echo "serve ask, --shards: MISMATCH (as one vs sharded)"
+  diff out/serve_ask_asked.got out/serve_ask_shards.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
 # tests/serve/refused/: a POST that only a lone variable refuses, with raisin's
 # `transaction` and with the program's own
 for name in limits own_transaction; do

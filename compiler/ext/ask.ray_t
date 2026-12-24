@@ -1,0 +1,5 @@
+# ask.ray's walkers of any AST value, so that what one tests of it says
+# nothing of the nodes that it is given.
+def _kind(x: Any | None) -> str
+def _name_id(x: Any | None) -> str
+def _given_rows(x: Any | None, params: dict[str, bool]) -> str

@@ -1,0 +1,66 @@
+# tests/serve.sh: components that pages and /api ask, in a program with users.
+a user:
+    name: ""
+    password: ""
+
+anonymous_posts : ["user"]
+admins : ["root"]
+
+a product:
+    name: product_in.name
+    price: product_in.price
+
+an order:
+    owner: order_in.user
+    product_id: order_in.product_id
+    qty: order_in.qty
+
+# (no component reads it: it can be partitioned)
+a visit:
+    id id: visit_in.id
+    page: visit_in.page
+
+def not_negative(n):
+    if n < 0:
+        fail("least must not be negative")
+    return n
+
+def per_owner(rows):
+    per = {}
+    for o in rows:
+        per[o.owner] = per.get(o.owner, 0) + o.qty
+    return per
+
+# A user's orders of at least that many: only their own, but an admin's.
+def orders(least = 0):
+    return:
+        rows: [struct(id = o.id, name = product[o.product_id].name ?? "?", qty = o.qty, by = o.owner)
+               for o in order if o.qty >= least]
+        total: sum([r.qty for r in rows])
+        ok: not_negative(least)
+
+def totals():
+    return:
+        per: per_owner(order)
+
+def one(id):
+    return:
+        order_: order[int(id) ?? 0]
+def first():
+    return:
+        found: order[1] ?? None
+def people():
+    return:
+        all: user
+def prices(over = 0.0, sorted_by = "name"):
+    return:
+        rows: sorted([p for p in product if p.price > over], key = lambda p: (p.price if sorted_by == "price" else 0, p.name))
+def busy():
+    return:
+        many: len(order) > 1
+def newest():
+    return:
+        rows: [o.qty for o in order_in]
+def counted():
+    return:
+        n: (n ?? 0) + 1

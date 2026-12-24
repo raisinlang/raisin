@@ -1,0 +1,15 @@
+# Types inferred from component_ask.ray by raisin's type checker (typecheck/main.ray).
+# Rewritten by every check: put annotations in component_ask.ray_t instead.
+
+order: list[struct[id: int, cust: Data, qty: Data]]
+order_error: list[struct[id: int, order_id: int | None, trigger: str, field: str, value: None]]
+def by(cust: str, least: int = ...) -> struct[n: int, rows: list[struct[id: int, big: bool]], any: bool]:
+    n: int
+    rows: list[struct[id: int, big: bool]]
+    any: bool
+def count(least: float = ...) -> struct[n: int]:
+    n: int
+busy: struct[id: int, n: int]
+order_in: list[struct[cust: Data, qty: Data, **Any]]
+order_in_error: list[struct[id: int, order_in_id: int | None, trigger: str, field: str, value: None]]
+busy_error: list[struct[id: int, busy_id: int | None, trigger: str, field: str, value: None]]

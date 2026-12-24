@@ -188,6 +188,7 @@ async function ledger() {
   const others = [0, 1, 2].filter((i) => i !== first);
   await sleep(300);
   same("a page of one that doesn't lead", await c.page(others[0]), await c.page(first));
+  same("a component asked on its page", (await c.page(others[0])).text.includes("<p>next: 1</p>"), true);
   same("the leader's health", [health(c.grpc[first]), health(c.grpc[first], "shop.Shop"), health(c.grpc[first], "raisin.leader")], ["SERVING", "SERVING", "SERVING"]);
   same("another's", [health(c.grpc[others[0]]), health(c.grpc[others[0]], "raisin.leader")], ["SERVING", "NOT_SERVING"]);
   same("the keys of the copies' cookies", new Set([0, 1, 2].map((i) => readFileSync(`${c.journal(i)}.secret`, "utf8"))).size, 1);

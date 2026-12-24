@@ -1039,6 +1039,23 @@ program's. An argument may not read a name that is a field of the
 component's block. A component may instantiate other components, but
 not itself. For now, components are defined only in the main file.
 
+#### Asking a component
+
+Between updates, a host can *ask* a component, whether or not the program
+instantiates it. It gives the arguments, and gets the struct of the fields'
+values, computed from the values that the reactive variables have then.
+Nothing changes, and nothing is kept.
+
+- An argument is of the type of the parameter's default. For a parameter
+  without one, or with None, it is a string.
+- A component can't be asked if a field depends on its own value; if it
+  reads `transaction`, `previous(x)`, `new`, `matching`, `from` or an implicit
+  relation without [`keep`](#kept-events); if it reads a field of a
+  parameter; if a default isn't a number, a string, True, False or None;
+  or if it has id fields, `del` or field templates, or calls `write_file`.
+- An error, or an unhandled None in a field, means that there is no answer.
+  A `fail` tells its text to whoever asked.
+
 ## Execution of a reactive program
 
 ### Startup

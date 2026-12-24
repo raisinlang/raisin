@@ -212,9 +212,98 @@ def _text(st, a, b):
         toks.append(_text_tok(src[i:b]))
 
 def _check_path(st, pos, what, s):
-    if not _valid_path(s):
-        _fail(st, pos, "%s takes a variable name, not %r" % (what, s))
-    return s.split(".")
+    """What a $for or $if names, text s: a variable's path; with a call,
+    `orders_of(query.who, least = 5).rows`, the function's name and then the
+    path in what it gives."""
+    i = s.find("(")
+    e = _call_end(s, i)
+    if not _valid_path(s if i < 0 else s[:i].strip() + s[e + 1:]) or (i >= 0 and ("." in s[:i] or e < 0 or s[e + 1:e + 2] not in ("", "."))):
+        _fail(st, pos, "%s takes a variable name, or a call `name(value, ...)`, not %r" % (what, s))
+    return [n.strip() for n in (s if i < 0 else s[:i] + s[e + 1:]).split(".")]
+
+def _call_end(s, i):
+    """Where the ")" is of the "(" at s[i], or -1."""
+    if i < 0:
+        return -1
+    quote = ""
+    for j in range(i + 1, len(s)):
+        c = s[j]
+        if quote != "":
+            if c == quote:
+                quote = ""
+        elif c == "'" or c == "\"":
+            quote = c
+        elif c == ")":
+            return j
+    return -1
+
+def _check_args(st, pos, what, s):
+    """The arguments of the call that s is ([] if it is a variable's name):
+    dicts of name ("" for one given by its place), path (a variable's) and
+    literal, what the argument is if path is []."""
+    i = s.find("(")
+    if i < 0:
+        return []
+    out = []
+    parts = _split(s[i + 1:_call_end(s, i)], ",")
+    for j, p in enumerate(parts):
+        p = p.strip()
+        if p == "" and j == len(parts) - 1:
+            break
+        e = _ident_end(p, 0, len(p))
+        eq = _skip_ws(p, e, len(p))
+        named = ""
+        if e > 0 and eq < len(p) and p[eq] == "=":
+            named = p[:e]
+            p = p[eq + 1:].strip()
+        v = _literal(p)
+        if len(v) == 0 and not _valid_path(p):
+            _fail(st, pos, "%s: an argument of a call is a variable's name, a number, a 'text', True or False, not %r" % (what, p))
+        out.append({"name": named, "path": p.split(".") if len(v) == 0 else [], "literal": v})
+    return out
+
+def _split(s, seps):
+    """The parts of s between the characters seps (any of them), but those
+    in quotes or brackets."""
+    out = []
+    quote = ""
+    depth = 0
+    at = 0
+    for i in range(len(s)):
+        c = s[i]
+        if quote != "":
+            if c == quote:
+                quote = ""
+        elif c == "'" or c == "\"":
+            quote = c
+        elif c == "(":
+            depth += 1
+        elif c == ")":
+            depth -= 1
+        elif depth == 0 and c in seps:
+            out.append(s[at:i])
+            at = i + 1
+    out.append(s[at:])
+    return out
+
+def _words(s):
+    """The words of s; a call, `name(a, b)`, is one."""
+    return [w for w in _split(s, _WS) if w != ""]
+
+def _literal(s):
+    """[value] if s is a number, a string in quotes, True or False, else
+    []."""
+    if s == "True" or s == "False":
+        return [s == "True"]
+    if len(s) >= 2 and s[0] in "'\"" and s[-1] == s[0] and s[0] not in s[1:-1]:
+        return [s[1:-1]]
+    digits = s[1:] if s[:1] == "-" else s
+    whole, dot, part = digits.partition(".")
+    if whole.isdigit() and dot == "":
+        return [int(s)]
+    if whole.isdigit() and part.isdigit():
+        return [float(s)]
+    return []
 
 def _check_file(st, pos, what, s):
     if "/" in s or "\\" in s or s == "." or s == "..":
@@ -235,18 +324,26 @@ def _directive(st, pos, kind, words, form, inline, nl):
     if len(words) == 0:
         _fail(st, pos, "$%s takes a variable name" % kind)
     path = _check_path(st, pos, "$" + kind, words[0])
+    args = _check_args(st, pos, "$" + kind, words[0])
+    called = "(" in words[0]
     if kind == "for":
         if len(words) != 1:
             _fail(st, pos, "$for takes only a variable name")
         t = node("for", line, form)
         t["path"] = path
+        t["called"] = called
+        t["args"] = args
         return t
     if len(words) == 1:
         t = node("if", line, form)
         t["path"] = path
+        t["called"] = called
+        t["args"] = args
         return t
     t = node("alt", line, form)
     t["path"] = path
+    t["called"] = called
+    t["args"] = args
     t["files"] = [_check_file(st, pos, "$if", w) for w in words[1:]]
     t["inline"] = inline
     t["nl"] = nl
@@ -292,7 +389,7 @@ def _html_directive(st, tag, attr, els, p, t0, closes):
     src = st["src"]
     n = len(src)
     kind = attr["name"][1:]
-    words = attr["value"].split()
+    words = _words(attr["value"]) if kind != "include" else attr["value"].split()
     name = tag["name"]
     if kind == "include" and name not in _INCLUDE_TAGS:
         _fail(st, p, "$include can be an attribute of <div>, <span> or <section>, not <%s>" % name)
@@ -337,6 +434,8 @@ def _html_directive(st, tag, attr, els, p, t0, closes):
             _fail(st, p, "the $else attribute takes a list of file names")
         tok = node("alt", _line(st, p), "html")
         tok["path"] = _check_path(st, p, "$if", attr["value"].strip())
+        tok["args"] = _check_args(st, p, "$if", attr["value"].strip())
+        tok["called"] = "(" in attr["value"]
         tok["files"] = files
         tok["inline"] = not own
         tok["nl"] = own and nl >= 0
@@ -381,6 +480,8 @@ def _tokenize(name, src):
             s = src[i:eol].strip()
             if s.startswith("$"):
                 words = s.split()
+                if words[0][1:] in ("for", "if"):
+                    words = _words(s)
                 if words[0][1:] in _RESERVED:
                     if closes and closes[-1][0] < nxt:
                         _fail(st, i, "%s shares its line with a closing tag" % words[0])
@@ -458,6 +559,31 @@ def _lookup(path, bindings, vars):
         else:
             return (False, None)
     return (True, cur)
+
+def _named(tok, bindings, vars, where):
+    """What a $for or $if names: (is it defined, its value). Of a call,
+    what the function gives, given the values of its arguments, or what is
+    at the path after the call in it (None if it gives None)."""
+    if not tok["called"]:
+        return _lookup(tok["path"], bindings, vars)
+    name = tok["path"][0]
+    found, f = _lookup([name], [], vars)
+    if not found or type(f) not in ("function", "builtin_function_or_method"):
+        fail("%s: %s(...): there is no function %s" % (where, name, name))
+    args = []
+    named = {}
+    for a in tok["args"]:
+        found, v = _lookup(a["path"], bindings, vars) if len(a["path"]) > 0 else (True, a["literal"][0])
+        if not found:
+            fail("%s: %s(...): %s is not defined" % (where, name, ".".join(a["path"])))
+        if a["name"] != "":
+            named[a["name"]] = v
+        else:
+            args.append(v)
+    v = f(*args, **named)
+    if len(tok["path"]) == 1 or type(v) == "NoneType":
+        return (True, v)
+    return _lookup(tok["path"], [], {name: v})
 
 def _choose(where, tok, found, v):
     """The file that an $if with alternatives includes, or None."""
@@ -580,13 +706,15 @@ def _run(name, vars, read, prog, escape):
             if v != "":
                 out.append(v)
         elif k == "if":
-            found, v = _lookup(tok["path"], bindings, vars)
+            found, v = _named(tok, bindings, vars, where)
             if not (found and type(v) != "NoneType" and v):
                 f["pc"] = f["prog"]["jump"][pc] + 1
         elif k == "for":
-            found, v = _lookup(tok["path"], bindings, vars)
+            found, v = _named(tok, bindings, vars, where)
             if not found:
                 fail("%s: $for %s: not defined" % (where, ".".join(tok["path"])))
+            if tok["called"] and type(v) not in ("list", "tuple"):
+                v = [] if type(v) == "NoneType" else [v]  # (one answer, or none)
             if type(v) not in ("list", "tuple"):
                 fail("%s: $for %s: it is a %s, not a list" % (where, ".".join(tok["path"]), type(v)))
             if len(v) == 0:
@@ -607,7 +735,7 @@ def _run(name, vars, read, prog, escape):
         elif k == "include":
             _enter(frames, cache, read, f, tok["file"], where, out, tok["inline"], tok["nl"])
         elif k == "alt":
-            found, v = _lookup(tok["path"], bindings, vars)
+            found, v = _named(tok, bindings, vars, where)
             file = _choose(where, tok, found, v)
             if type(file) != "NoneType":
                 if tok.get("block", False):  # skip the content: it is the fallback
