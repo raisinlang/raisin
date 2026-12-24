@@ -315,12 +315,15 @@ function statementCode(src, num, names, echoed = new Set(), why = true) {
 // each new value of a variable the session echoes (queue's first item, the
 // command "\0changes" that starts the change feed, names them), "x =
 // <value>"; and a snapshot ("\0snapshot <state>", as Session.snapshot
-// reads it). The values the feed starts with aren't echoed. Call
+// reads it). The values the feed starts with aren't echoed; asked for again,
+// they are what a snapshot holds ("\0values", then their lines). Call
 // read(line) with each line readLine gives the program.
 export function replHost(queue, push) {
   const echo = new Set(queue.find((q) => q.echo)?.echo ?? []);
   let pending = "";
   let baseline = false;
+  let begun = false; // has the feed?
+  let values = false;
   const why = new Map(); // relation -> the comment on its error just made
   const shownNow = new Set(); // errors echoed since the last line read
   return {
@@ -329,6 +332,9 @@ export function replHost(queue, push) {
       // after a restore from a snapshot)
       const cmd = line !== null && line.length > 0 && line[0] === 0 ? String.fromCharCode(...line.slice(0, 9)) : "";
       baseline = cmd.startsWith("\0changes") || cmd === "\0restore ";
+      values = begun && cmd.startsWith("\0changes");
+      begun ||= cmd.startsWith("\0changes");
+      if (values) push("\0values\n");
       shownNow.clear();
     },
     host(text) {
@@ -338,6 +344,7 @@ export function replHost(queue, push) {
         pending = pending.slice(nl + 1);
         if (l.startsWith("snapshot ")) { push("\0" + l + "\n"); continue; }
         const m = /^%([A-Za-z_]\w*) ([=+~-]) (.*)$/s.exec(l);
+        if (values && m) push(l.slice(1) + "\n");
         if (!m || baseline) continue;
         const [, name, op, value] = m;
         if (op === "~") { push(`# ${name} ${value} has come before: ignored\n`); continue; } // (`once fill.id`)
@@ -673,46 +680,9 @@ function bracketEnd(line, i) {
   }
   return line.length;
 }
-// The entries of a dict's repr, text: [[key's text, value's text], ...]
-// (the values as they are written; strings and brackets in them skipped).
-function dictEntries(text) {
-  const out = [];
-  let i = text.indexOf("{") + 1, key = null, start = i;
-  for (let depth = 0; i < text.length; i++) {
-    const ch = text[i];
-    if (ch === '"' || ch === "'") i = stringEnd(text, i) - 1;
-    else if ("([{".includes(ch)) depth++;
-    else if (")]}".includes(ch) && depth > 0) depth--;
-    else if (depth === 0 && ch === ":" && key === null) { key = text.slice(start, i).trim(); start = i + 1; }
-    else if (depth === 0 && (ch === "," || ch === "}")) {
-      if (key !== null) out.push([key, text.slice(start, i).trim()]);
-      key = null;
-      start = i + 1;
-      if (ch === "}") break;
-    }
-  }
-  return out;
-}
-
-// The reactive values in a snapshot's state (compiler/ext/reactive.ray,
-// "snapshots"), as lines "name = value": a relation as its list of members,
-// its errors (x_error) only if it has some, not the runtime's own entries. (A value a link stands for in a
-// second place, a list shared, shows as None there.)
-function stateLines(state) {
-  const values = dictEntries(state).find(([k]) => k === '"values"');
-  if (!values) return [];
-  const vs = new Map(dictEntries(values[1]).map(([k, v]) => [JSON.parse(k), v]));
-  const lines = [];
-  for (const [k, v] of vs) {
-    if (!/^[A-Za-z_]\w*(\[\])?$/.test(k)) continue; // (the runtime's own: order{}, the hidden fields)
-    if (/^_why\d+_/.test(k)) continue; // (the session's own: statementCode)
-    if (k.endsWith("[]")) {
-      const name = k.slice(0, -2);
-      if (!(name.endsWith("_error") && v === "[]")) lines.push(`${name} = ${v}`);
-    } else if (!vs.has(k + "[]")) lines.push(`${k} = ${v}`);
-  }
-  return lines;
-}
+// The values that a snapshot holds, lines "name = value" (replHost), as they
+// are shown: a relation's errors (x_error) only if it has some.
+const shownValues = (lines) => lines.filter((l) => !/^_why\d+_/.test(l) && !/^\w+_error = \[\]$/.test(l)); // (_why...: the session's own, statementCode)
 
 // The end of the operand that starts at or after line[i]: a name, number,
 // string or bracket, after its unary operators, with what is applied to
@@ -1310,21 +1280,23 @@ export class Session {
     const queue = inputQueue(upto);
     const first = upto.slice(0, start).reduce((n, c) => n + (c.update || c.snapshot ? 1 : 0), 0);
     queue[first + 1] = { ...queue[first + 1], mark: true }; // (+ 1: after the queue's \0changes)
-    queue.push({ src: "\0dump", after: Infinity });
+    queue.push({ src: "\0changes", after: Infinity }, { src: "\0dump", after: Infinity });
     const r = this.runDetached ? await this.runDetached(compiled.bytes, queue) : runApart(compiled.bytes, queue, this.readFile);
     const at = r.stdout.lastIndexOf("\0snapshot ");
     if (r.status !== 0 || at < 0 || !r.stdout.endsWith("\n")) {
       throw new Error(this.mapPositions(r.err.trim().split("\n").pop() || `the session's program ended (exit status ${r.status}) before its state was printed`, upto));
     }
     const state = r.stdout.slice(at + "\0snapshot ".length, -1);
-    await this.exclusive(() => this.putSnapshot(upto, start, replaced, state, r.stdout.slice(0, at)));
+    const from = r.stdout.lastIndexOf("\0values\n", at);
+    const values = shownValues(r.stdout.slice(from, at).split("\n").slice(1, -1));
+    await this.exclusive(() => this.putSnapshot(upto, start, replaced, state, values, r.stdout.slice(0, from)));
   }
 
   // The snapshot (takeSnapshot) takes the place of the inputs replaced, at
-  // start in upto: if the session still begins with upto. printed: what
-  // the session up to there printed, with ENTRY_END where those inputs
-  // start.
-  putSnapshot(upto, start, replaced, state, printed) {
+  // start in upto: if the session still begins with upto. values: what it
+  // holds, as lines to show. printed: what the session up to there printed,
+  // with ENTRY_END where those inputs start.
+  putSnapshot(upto, start, replaced, state, values, printed) {
     if (upto.some((c, i) => this.history[i] !== c)) {
       this.err("snapshot dropped: the session changed meanwhile\n");
       return;
@@ -1341,7 +1313,7 @@ export class Session {
     this.history.splice(start, replaced.length, entry);
     this.onChange?.();
     this.out(`snapshot: ${entry.lines} update${entry.lines === 1 ? "" : "s"} replaced by the state after ${entry.lines === 1 ? "it" : "them"}:\n` +
-             stateLines(state).map((l) => "  " + l + "\n").join(""));
+             values.map((l) => "  " + l + "\n").join(""));
   }
 
   // Is an input src after `history` type checked? With .check on; with

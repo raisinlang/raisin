@@ -51,6 +51,17 @@ export function runApart(rel, base, lines, steps = [], own = base !== null) {
   return { said: said.slice(lines.length), errors: errors.slice(lines.length), values, end, writes, state, crash, why };
 }
 
+// The state (a Buffer, a "\n" at its end) of a program run in shards
+// (router.mjs's shardsOf()), after lines from the state base (as runApart's).
+// opts: what its top level reads (runModule's), for each copy anew. spent: as
+// stateAfter()'s, for all copies.
+export function shardsState(module, progArgs, sharded, base, lines, opts, spent = { ms: 0 }) {
+  const program = { rel: { args: progArgs, shards: sharded }, module, count: lines.length, own: base !== null, stateOnly: { opts, spent } };
+  const { state, why } = runCopies(program, base, lines.map((line) => ({ line, given: null, sent: null })));
+  if (!state) throw new Error(why);
+  return state;
+}
+
 const givenLine = ({ keys, repeated, refused }) => {
   const what = refused ? ['"refused": True'] : [
     Object.keys(keys).length > 0 && `"keys": {${Object.entries(keys).map(([n, k]) => `"${n}": ${k}`).join(", ")}}`,
@@ -70,18 +81,21 @@ const messages = ({ line, given, sent }) => around(sent, [...(given ? givenLine(
 // returns, but for all events: crash is the event (or events.length: after
 // the last; -1: before the first), and last, what it wrote last on standard
 // error.
-function runCopy({ rel, module, count, own }, k, base, events, first) {
+function runCopy({ rel, module, count, own, stateOnly = null }, k, base, events, first) {
   const START = -1;
   const VALUES = -2;
   const END = events.length;
   const DUMP = END + 1;
   const queue = [...first, ...(base ? [restoreLine(base)] : [])].map((m) => [START, m]);
   events.forEach((ms, i) => {
-    if (i === count) queue.push([VALUES, command("results")], [VALUES, command("changes")]);
+    if (i === count && !stateOnly) queue.push([VALUES, command("results")], [VALUES, command("changes")]);
     for (const m of ms) queue.push([i, m]);
   });
-  if (events.length === count) queue.push([VALUES, command("results")], [VALUES, command("changes")]);
-  queue.push([END, command("changes")], [DUMP, command("dump")]);
+  if (stateOnly) queue.push([DUMP, command("dump")]);
+  else {
+    if (events.length === count) queue.push([VALUES, command("results")], [VALUES, command("changes")]);
+    queue.push([END, command("changes")], [DUMP, command("dump")]);
+  }
   const said = events.map(() => []);
   const errors = events.map(() => "");
   const values = new Map();
@@ -92,8 +106,9 @@ function runCopy({ rel, module, count, own }, k, base, events, first) {
   let next = 0;
   let last = "";
   let ended = false;
+  let since = 0;
   const status = runModule(module, {
-    ...recordedInputs(rel),
+    ...(stateOnly ? stateOnly.opts : recordedInputs(rel)),
     progArgs: rel.args,
     stderr: (t) => {
       last += t;
@@ -110,9 +125,14 @@ function runCopy({ rel, module, count, own }, k, base, events, first) {
     writeFile: (p, data) => writes.set(p, Buffer.from(data)),
     // (as when it runs: not startup's, if a state of its own comes next; nor
     // a shard's)
-    beforeWrite: (paths, update) => k === 0 && !(update && own && next === 0),
+    beforeWrite: (paths, update) => !stateOnly && k === 0 && !(update && own && next === 0),
     readLine: (before) => {
       if (before !== 0) return null;
+      if (stateOnly) {
+        const now = performance.now();
+        if (at >= 0 && at < END) stateOnly.spent.ms += now - since;
+        since = now;
+      }
       if (next === queue.length) {
         ended = true;
         return null;
@@ -236,7 +256,7 @@ function sentTo(router, sent) {
   return out;
 }
 
-function splitLines(data) {
+export function splitLines(data) {
   const out = [];
   for (let at = 0; at <= data.length; ) {
     const nl = data.indexOf(10, at);

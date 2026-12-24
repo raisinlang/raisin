@@ -1,0 +1,458 @@
+# pack.ray — a reactive program's state as text that is short, and fast to
+# read (ext/reactive.ray's snapshots: _pack and _unpack).
+#
+# The text is one line of valid UTF-8 (a snapshot is passed to a program as
+# a line of its input, and kept as text by the browser's REPL), but not
+# meant for people. It starts with PREFIX; then comes one value, and END.
+# A value is a letter that says what it is, and what follows from it:
+#
+#   N T F     None (without a provenance), True, False
+#   i <n>     an int that fits in 64 bits: n is 2 * x, or -2 * x - 1 if x < 0
+#   d <n>     a float: its 64 bits
+#   s <n> <n bytes>   a string, the next in the table of strings
+#   q <n> <n bytes>   the same, as repr writes it: one with a line's end in
+#                     it, or that isn't valid UTF-8
+#   S <n>     the n-th string of that table (from 0): a string is written
+#             once, and is one string when read
+#   t <n>     a tuple, its n items after it
+#   O <n>     a struct of n fields: their names (s, q or S), which are the
+#             next in the table of structs' fields, then their values
+#   o <n>     a struct with the n-th of those fields: their values
+#   l <n>     a list, its n items after it
+#   m <n>     a dict: each key, then its value
+#   e <n>     a set: its elements
+#   Z         the list, dict or set after it is (deep) frozen
+#   @ <n>     the n-th list, dict or set of the text (from 0), again: it
+#             was reached in two places, or holds itself
+#   n         a None with a provenance: a list after it, _n_trace's
+#   x         another value: a string, what it is, and a value it is made
+#             from (`other`: _r_literal and _r_unliteral in ext/reactive.ray)
+#
+# A number <n> is written 5 bits a byte, the lowest first, each 0x20 more,
+# then the last 6 bits, 0x40 more. So it has no line's end.
+#
+# Of a frozen list, dict or set, only a place inside itself links to it: it
+# can't change, so it makes no difference whether two places hold one or
+# two, and the text is then the same however the state was reached (though
+# one a global holds, say, is a copy after a restart). Dicts' keys, sets'
+# elements and provenances ("bare" below) have no links nor provenances.
+#
+# Structs read back with the same fields share the table that finds a
+# field by its name: a struct never changes, so they need one between them.
+
+load(
+    "../../lib/dsl.ray", "I", "and_", "arr_copy", "arr_fixed", "arr_get", "arr_get_u", "arr_len", "arr_new", "arr_new_default",
+    "arr_set", "as_", "call", "drop", "eqz", "field", "for_i32", "get", "gget", "i32", "i64", "if_", "inc", "is_", "is_null",
+    "new", "null", "op", "or_", "ret", "seq", "set", "setfield", "while_",
+)
+load("../../lib/runtime.ray", "S", "fail_")
+load("../../lib/wasm.ray", "EQREF", "I32", "I64", "add_func", "add_type", "ref", "struct_type")
+
+INTRINSICS = {
+    # _pack(v, other): v as text, or None if a value in it has no literal
+    # form, or is nested too deep. other(x), for a value that isn't of the
+    # kinds above: what it is and is made from, or None.
+    "_pack": ("rt_pack", 2, 2),
+    # _unpack(s, other): the value; other(what, from).
+    "_unpack": ("rt_unpack_state", 2, 2),
+}
+
+PREFIX = "=1"
+END = "."
+MAX_DEPTH = 1000  # (reactive.ray's _R_DUMP_DEPTH, which says where)
+
+V = EQREF
+STR = ref("Str")
+LIST = ref("List")
+DICT = ref("Dict")
+VALS = ref("Vals")
+U8A = ref("U8")
+
+# How a value is written: as part of the state; in something frozen; bare.
+STATE = 0
+FROZEN = 1
+BARE = 2
+
+def _small(n):
+    """The int (value) n, an i32 >= 0 below 2^30."""
+    return op("ref.i31", n)
+
+def _n(v):
+    """The i32 that such a value is."""
+    return op("i31.get_u", as_("i31", v))
+
+def add_pack(m):
+    _add_writer(m)
+    _add_reader(m)
+
+def _add_writer(m):
+    p, v, x = get("p"), get("v"), get("x")
+    PACK = ref("Pack")
+    add_type(m, "Pack", struct_type([
+        ("b", ref("Buf"), False),
+        ("strs", DICT, False),  # string -> its number
+        ("shapes", DICT, False),  # a tuple of names -> their number
+        ("held", DICT, False),  # a list's, dict's or set's identity -> its number
+        ("n", I32, True),  # how many of those there were
+        ("bad", I32, True),  # there was a value that can't be written
+        ("other", V, False),
+    ]))
+
+    def P(f):
+        return field("Pack", f, p)
+
+    def letter(c):
+        return call("rt_buf_byte", P("b"), i32(ord(c)))
+
+    def number(n):
+        return call("rt_pack_num", P("b"), op("i64.extend_i32_u", n))
+
+    def give_up():
+        return seq(setfield("Pack", "bad", p, i32(1)), I("return"))
+
+    add_func(m, "rt_pack_num", [("b", ref("Buf")), ("x", I64)], [], seq(
+        while_(op("i64.gt_u", x, i64(63)), seq(
+            call("rt_buf_byte", get("b"), op("i32.or", op("i32.and", op("i32.wrap_i64", x), i32(31)), i32(0x20))),
+            set("x", op("i64.shr_u", x, i64(5))),
+        )),
+        call("rt_buf_byte", get("b"), op("i32.or", op("i32.wrap_i64", x), i32(0x40))),
+    ))
+
+    # can string a be written as it is: valid UTF-8, on one line?
+    add_func(m, "rt_pack_plain", [("a", U8A)], [I32], locals = [("i", I32), ("n", I32), ("c", I32)], body = seq(
+        set("n", arr_len(get("a"))),
+        while_(op("i32.lt_s", get("i"), get("n")), seq(
+            set("c", arr_get_u("U8", get("a"), get("i"))),
+            if_(op("i32.lt_u", get("c"), i32(0x80)), seq(
+                if_(or_(op("i32.eq", get("c"), i32(10)), op("i32.eq", get("c"), i32(13))), ret(i32(0))),
+                inc("i"),
+            ), seq(
+                set("c", call("rt_utf8_seq", get("a"), get("i"), get("n"))),
+                if_(eqz(get("c")), ret(i32(0))),
+                set("i", op("i32.add", get("i"), get("c"))),
+            )),
+        )),
+        i32(1),
+    ))
+
+    add_func(m, "rt_pack_str", [("p", PACK), ("s", STR)], [], locals = [("e", I32)], body = seq(
+        set("e", call("rt_dict_find", P("strs"), get("s"), call("rt_hash", get("s")))),
+        if_(op("i32.ge_s", get("e"), i32(0)), seq(  # (none is ever taken out: a string's entry is its number)
+            letter("S"),
+            number(get("e")),
+            I("return"),
+        )),
+        call("rt_dict_set", P("strs"), get("s"), gget("None")),
+        if_(call("rt_pack_plain", field("Str", "b", get("s"))), letter("s"), seq(
+            letter("q"),
+            set("s", call("rt_repr", get("s"))),
+        )),
+        number(arr_len(field("Str", "b", get("s")))),
+        call("rt_buf_str", P("b"), get("s")),
+    ))
+
+    # the items of a (n of them): each at that depth
+    add_func(m, "rt_pack_items", [("p", PACK), ("a", VALS), ("n", I32), ("depth", I32), ("how", I32)], [], locals = [("i", I32)], body = seq(
+        for_i32("i", i32(0), get("n"), call("rt_pack_value", p, arr_get("Vals", get("a"), get("i")), get("depth"), get("how"))),
+    ))
+
+    add_func(m, "rt_pack_value", [("p", PACK), ("v", V), ("depth", I32), ("how", I32)], [], locals = [
+        ("n", I64),
+        ("d", ref("Dict", True)),
+        ("i", I32),
+        ("k", V),
+        ("frozen", I32),
+    ], body = seq(
+        if_(P("bad"), I("return")),
+        if_(op("i32.gt_s", get("depth"), i32(MAX_DEPTH)), give_up()),
+        if_(or_(is_("i31", v), is_("Int", v)), seq(
+            set("n", call("rt_i64", v)),
+            letter("i"),
+            call("rt_pack_num", P("b"), op("i64.xor", op("i64.shl", get("n"), i64(1)), op("i64.shr_s", get("n"), i64(63)))),
+            I("return"),
+        )),
+        if_(is_("Str", v), seq(call("rt_pack_str", p, as_("Str", v)), I("return"))),
+        if_(is_("NoneType", v), if_(or_(op("i32.eq", get("how"), i32(BARE)), is_null(field("NoneType", "via", as_("NoneType", v)))),
+            seq(letter("N"), I("return")))),
+        if_(is_("Bool", v), seq(
+            if_(field("Bool", "v", as_("Bool", v)), letter("T"), letter("F")),
+            I("return"),
+        )),
+        if_(is_("Float", v), seq(
+            letter("d"),
+            call("rt_pack_num", P("b"), op("i64.reinterpret_f64", field("Float", "v", as_("Float", v)))),
+            I("return"),
+        )),
+        if_(is_("Tuple", v), seq(
+            letter("t"),
+            number(arr_len(field("Tuple", "items", as_("Tuple", v)))),
+            call("rt_pack_items", p, field("Tuple", "items", as_("Tuple", v)), arr_len(field("Tuple", "items", as_("Tuple", v))),
+                 op("i32.add", get("depth"), i32(1)), get("how")),
+            I("return"),
+        )),
+        if_(is_("Struct", v), seq(
+            set("d", field("Struct", "d", as_("Struct", v))),
+            set("k", call("rt_dict_keys", as_("Dict", get("d")))),
+            set("i", call("rt_dict_find", P("shapes"), get("k"), call("rt_hash", get("k")))),
+            if_(op("i32.ge_s", get("i"), i32(0)), seq(letter("o"), number(get("i"))), seq(
+                call("rt_dict_set", P("shapes"), get("k"), gget("None")),
+                letter("O"),
+                number(field("Dict", "len", as_("Dict", get("d")))),
+                call("rt_pack_items", p, field("Tuple", "items", as_("Tuple", get("k"))), field("Dict", "len", as_("Dict", get("d"))),
+                     get("depth"), i32(BARE)),
+            )),
+            # (a struct's fields have no gaps: nothing is ever taken out)
+            call("rt_pack_items", p, field("Dict", "vals", as_("Dict", get("d"))), field("Dict", "len", as_("Dict", get("d"))),
+                 op("i32.add", get("depth"), i32(1)), get("how")),
+            I("return"),
+        )),
+        if_(eqz(or_(is_("List", v), or_(is_("Dict", v), is_("Set", v)))), seq(
+            call("rt_pack_other", p, v, get("depth"), get("how")),
+            I("return"),
+        )),
+        if_(op("i32.ne", get("how"), i32(BARE)), seq(
+            set("frozen", op("i32.and", call("rt_flags", v), i32(1))),
+            set("k", call("rt_dict_get", P("held"), call("rt_ident", v))),
+            if_(eqz(is_null(get("k"))), seq(letter("@"), number(_n(get("k"))), I("return"))),
+            call("rt_dict_set", P("held"), call("rt_ident", v), _small(P("n"))),
+            setfield("Pack", "n", p, op("i32.add", P("n"), i32(1))),
+            if_(and_(get("frozen"), op("i32.eq", get("how"), i32(STATE))), seq(letter("Z"), set("how", i32(FROZEN)))),
+        )),
+        if_(is_("List", v), seq(
+            letter("l"),
+            number(field("List", "len", as_("List", v))),
+            call("rt_pack_items", p, field("List", "items", as_("List", v)), field("List", "len", as_("List", v)),
+                 op("i32.add", get("depth"), i32(1)), get("how")),
+        ), seq(
+            if_(is_("Dict", v), seq(letter("m"), set("d", as_("Dict", v))), seq(letter("e"), set("d", field("Set", "d", as_("Set", v))))),
+            number(field("Dict", "len", as_("Dict", get("d")))),
+            for_i32("i", i32(0), field("Dict", "used", as_("Dict", get("d"))), seq(
+                set("k", arr_get("Vals", field("Dict", "keys", as_("Dict", get("d"))), get("i"))),
+                if_(eqz(is_null(get("k"))), seq(
+                    call("rt_pack_value", p, get("k"), op("i32.add", get("depth"), i32(1)), i32(BARE)),
+                    if_(is_("Dict", v),
+                        call("rt_pack_value", p, arr_get("Vals", field("Dict", "vals", as_("Dict", get("d"))), get("i")),
+                             op("i32.add", get("depth"), i32(1)), get("how"))),
+                )),
+            )),
+        )),
+        if_(get("frozen"), drop(call("rt_dict_delete", P("held"), call("rt_ident", v)))),
+    ))
+
+    add_func(m, "rt_pack_other", [("p", PACK), ("v", V), ("depth", I32), ("how", I32)], [], locals = [("r", V)], body = seq(
+        set("r", call("rt_call", P("other"), arr_fixed("Vals", v), null("eq"))),
+        if_(is_("NoneType", get("r")), give_up()),
+        if_(is_("NoneType", v), seq(
+            letter("n"),
+            call("rt_pack_value", p, get("r"), get("depth"), i32(BARE)),
+        ), seq(
+            letter("x"),
+            call("rt_pack_str", p, as_("Str", arr_get("Vals", field("Tuple", "items", as_("Tuple", get("r"))), i32(0)))),
+            # (a case value holds a tuple of a name and a tuple of values:
+            # those count as one level below it)
+            call("rt_pack_value", p, arr_get("Vals", field("Tuple", "items", as_("Tuple", get("r"))), i32(1)),
+                 op("i32.sub", get("depth"), i32(1)), get("how")),
+        )),
+    ))
+
+    add_func(m, "rt_pack", [("v", V), ("other", V)], [V], locals = [("p", PACK)], body = seq(
+        set("p", new("Pack", call("rt_buf_new"), call("rt_dict_new"), call("rt_dict_new"), call("rt_dict_new"), i32(0), i32(0), get("other"))),
+        call("rt_buf_str", P("b"), S(m, PREFIX)),
+        call("rt_pack_value", p, v, i32(0), i32(STATE)),
+        if_(P("bad"), ret(gget("None"))),
+        call("rt_buf_str", P("b"), S(m, END)),
+        call("rt_buf_to_str", P("b")),
+    ))
+
+def _add_reader(m):
+    u = get("u")
+    UNPACK = ref("Unpack")
+    add_type(m, "Unpack", struct_type([
+        ("a", U8A, False),
+        ("at", I32, True),
+        ("strs", LIST, False),
+        ("shapes", LIST, False),  # for each, a dict with its names
+        ("held", LIST, False),
+        ("other", V, False),
+    ]))
+
+    def U(f):
+        return field("Unpack", f, u)
+
+    def item(l, i):
+        return call("rt_unpack_item", u, l, i)
+
+    def number():
+        return op("i32.wrap_i64", call("rt_unpack_num", u))
+
+    def value(how):
+        return call("rt_unpack_value", u, how)
+
+    def is_letter(c):
+        return op("i32.eq", get("c"), i32(ord(c)))
+
+    def note(v):
+        """v is the next of the lists, dicts and sets."""
+        return if_(op("i32.ne", get("how"), i32(BARE)), call("rt_list_append", U("held"), v))
+
+    damaged = fail_(m, "the saved state is damaged")
+
+    add_func(m, "rt_unpack_byte", [("u", UNPACK)], [I32], seq(
+        if_(op("i32.ge_u", U("at"), arr_len(U("a"))), damaged),
+        setfield("Unpack", "at", u, op("i32.add", U("at"), i32(1))),
+        arr_get_u("U8", U("a"), op("i32.sub", U("at"), i32(1))),
+    ))
+    add_func(m, "rt_unpack_num", [("u", UNPACK)], [I64], locals = [("c", I32), ("x", I64), ("shift", I64)], body = seq(
+        set("c", call("rt_unpack_byte", u)),
+        while_(op("i32.lt_u", get("c"), i32(0x40)), seq(
+            set("x", op("i64.or", get("x"), op("i64.shl", op("i64.extend_i32_u", op("i32.and", get("c"), i32(31))), get("shift")))),
+            set("shift", op("i64.add", get("shift"), i64(5))),
+            set("c", call("rt_unpack_byte", u)),
+        )),
+        op("i64.or", get("x"), op("i64.shl", op("i64.extend_i32_u", op("i32.and", get("c"), i32(63))), get("shift"))),
+    ))
+    # how many things follow: at least a byte each (so a damaged text can't ask for more memory than that)
+    add_func(m, "rt_unpack_count", [("u", UNPACK)], [I32], locals = [("n", I32)], body = seq(
+        set("n", number()),
+        if_(op("i32.gt_u", get("n"), op("i32.sub", arr_len(U("a")), U("at"))), damaged),
+        get("n"),
+    ))
+    add_func(m, "rt_unpack_item", [("u", UNPACK), ("l", LIST), ("i", I32)], [V], seq(
+        if_(op("i32.ge_u", get("i"), field("List", "len", get("l"))), damaged),
+        arr_get("Vals", field("List", "items", get("l")), get("i")),
+    ))
+    add_func(m, "rt_unpack_text", [("u", UNPACK)], [STR], locals = [("n", I32), ("a", U8A)], body = seq(
+        set("n", call("rt_unpack_count", u)),
+        set("a", arr_new_default("U8", get("n"))),
+        arr_copy("U8", get("a"), i32(0), U("a"), U("at"), get("n")),
+        setfield("Unpack", "at", u, op("i32.add", U("at"), get("n"))),
+        new("Str", i32(0), get("a")),
+    ))
+    # an empty dict with room for n entries
+    add_func(m, "rt_unpack_dict", [("n", I32)], [DICT], locals = [("size", I32)], body = seq(
+        set("size", i32(8)),
+        while_(op("i32.gt_u", get("n"), op("i32.shr_u", get("size"), i32(1))), set("size", op("i32.shl", get("size"), i32(1)))),
+        new(
+            "Dict",
+            i32(0),
+            i32(0),
+            arr_new_default("Vals", op("i32.shr_u", get("size"), i32(1))),
+            arr_new_default("Vals", op("i32.shr_u", get("size"), i32(1))),
+            arr_new_default("I32A", op("i32.shr_u", get("size"), i32(1))),
+            arr_new("I32A", i32(-1), get("size")),
+            i32(0),
+            i32(0),
+        ),
+    ))
+    add_func(m, "rt_unpack_items", [("u", UNPACK), ("n", I32), ("how", I32), ("a", VALS)], [], locals = [("i", I32)], body = seq(
+        for_i32("i", i32(0), get("n"), arr_set("Vals", get("a"), get("i"), value(get("how")))),
+    ))
+
+    add_func(m, "rt_unpack_value", [("u", UNPACK), ("how", I32)], [V], locals = [
+        ("c", I32),
+        ("n", I32),
+        ("i", I32),
+        ("x", I64),
+        ("a", ref("Vals", True)),
+        ("d", ref("Dict", True)),
+        ("v", V),
+    ], body = seq(
+        set("c", call("rt_unpack_byte", u)),
+        if_(is_letter("i"), seq(
+            set("x", call("rt_unpack_num", u)),
+            ret(call("rt_int", op("i64.xor", op("i64.shr_u", get("x"), i64(1)), op("i64.sub", i64(0), op("i64.and", get("x"), i64(1)))))),
+        )),
+        if_(is_letter("S"), ret(item(U("strs"), number()))),
+        if_(is_letter("s"), seq(
+            set("v", call("rt_unpack_text", u)),
+            call("rt_list_append", U("strs"), get("v")),
+            ret(get("v")),
+        )),
+        if_(or_(is_letter("o"), is_letter("O")), seq(
+            if_(is_letter("O"), seq(
+                set("n", call("rt_unpack_count", u)),
+                set("d", call("rt_unpack_dict", get("n"))),
+                for_i32("i", i32(0), get("n"), call("rt_dict_set", as_("Dict", get("d")), value(i32(BARE)), gget("None"))),
+                call("rt_list_append", U("shapes"), as_("Dict", get("d"))),
+            ), set("d", as_("Dict", item(U("shapes"), number())))),
+            set("n", field("Dict", "len", as_("Dict", get("d")))),
+            set("a", arr_new_default("Vals", arr_len(field("Dict", "keys", as_("Dict", get("d")))))),
+            call("rt_unpack_items", u, get("n"), get("how"), as_("Vals", get("a"))),
+            ret(new("Struct", new(
+                "Dict",
+                get("n"),
+                get("n"),
+                field("Dict", "keys", as_("Dict", get("d"))),
+                as_("Vals", get("a")),
+                field("Dict", "hashes", as_("Dict", get("d"))),
+                field("Dict", "index", as_("Dict", get("d"))),
+                i32(0),
+                i32(0),
+            ))),
+        )),
+        if_(is_letter("t"), seq(
+            set("n", call("rt_unpack_count", u)),
+            set("a", arr_new_default("Vals", get("n"))),
+            call("rt_unpack_items", u, get("n"), get("how"), as_("Vals", get("a"))),
+            ret(new("Tuple", as_("Vals", get("a")))),
+        )),
+        if_(is_letter("N"), ret(gget("None"))),
+        if_(is_letter("T"), ret(gget("True"))),
+        if_(is_letter("F"), ret(gget("False"))),
+        if_(is_letter("m"), seq(
+            set("n", call("rt_unpack_count", u)),
+            set("d", call("rt_unpack_dict", get("n"))),
+            note(as_("Dict", get("d"))),
+            for_i32("i", i32(0), get("n"), seq(
+                set("v", value(i32(BARE))),
+                call("rt_dict_set", as_("Dict", get("d")), get("v"), value(get("how"))),
+            )),
+            ret(as_("Dict", get("d"))),
+        )),
+        if_(is_letter("l"), seq(
+            set("n", call("rt_unpack_count", u)),
+            set("a", arr_new_default("Vals", get("n"))),
+            # (its items are there once all are read: one that holds itself is linked to)
+            set("v", new("List", get("n"), as_("Vals", get("a")), i32(0), i32(0))),
+            note(get("v")),
+            call("rt_unpack_items", u, get("n"), get("how"), as_("Vals", get("a"))),
+            ret(get("v")),
+        )),
+        if_(is_letter("d"), ret(new("Float", op("f64.reinterpret_i64", call("rt_unpack_num", u))))),
+        if_(is_letter("e"), seq(
+            set("n", call("rt_unpack_count", u)),
+            set("d", call("rt_unpack_dict", get("n"))),
+            set("v", new("Set", as_("Dict", get("d")))),
+            note(get("v")),
+            for_i32("i", i32(0), get("n"), call("rt_dict_set", as_("Dict", get("d")), value(i32(BARE)), gget("None"))),
+            ret(get("v")),
+        )),
+        if_(is_letter("Z"), seq(
+            set("v", value(get("how"))),
+            call("rt_freeze", get("v")),
+            ret(get("v")),
+        )),
+        if_(is_letter("@"), ret(item(U("held"), number()))),
+        if_(is_letter("q"), seq(
+            set("v", call("rt_call", U("other"), arr_fixed("Vals", S(m, "repr"), call("rt_unpack_text", u)), null("eq"))),
+            call("rt_list_append", U("strs"), get("v")),
+            ret(get("v")),
+        )),
+        if_(is_letter("n"), seq(
+            set("v", value(i32(BARE))),
+            ret(call("rt_call", U("other"), arr_fixed("Vals", S(m, "none"), get("v")), null("eq"))),
+        )),
+        if_(is_letter("x"), seq(
+            set("v", value(i32(BARE))),
+            ret(call("rt_call", U("other"), arr_fixed("Vals", get("v"), value(get("how"))), null("eq"))),
+        )),
+        damaged,
+    ))
+
+    add_func(m, "rt_unpack_state", [("s", V), ("other", V)], [V], locals = [("u", UNPACK), ("v", V)], body = seq(
+        set("u", new("Unpack", field("Str", "b", as_("Str", get("s"))), i32(len(PREFIX)), call("rt_list_new", i32(16)),
+                     call("rt_list_new", i32(16)), call("rt_list_new", i32(16)), get("other"))),
+        set("v", value(i32(STATE))),
+        if_(op("i32.ne", call("rt_unpack_byte", u), i32(ord(END))), damaged),
+        get("v"),
+    ))

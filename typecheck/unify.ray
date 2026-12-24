@@ -1892,7 +1892,7 @@ def _none_free(st, s, p, ctx):
 def data_pred(t, ctx, where):
     """The constraint that a value of type t (where, e.g. "x": what the
     message calls it) has no function in it: a reactive variable's value
-    (it is kept, in a snapshot, as its repr, which a function has none
+    (it is kept, in a snapshot, as text, which a function has none
     of). An Any is taken to be data, except for what it is made from
     (types.ray, any_of)."""
     p = pred("data", t, [], ctx)
@@ -1905,7 +1905,7 @@ def _why_data(p):
     """Why the value of constraint data p can't hold a function."""
     if type(p.get("why")) != "NoneType":
         return p["why"]
-    return "a reactive variable's value can't hold one (it is kept in snapshots, as its repr)"
+    return "a reactive variable's value can't hold one (it is kept in snapshots, as text)"
 
 def _data(st, s, p, ctx):
     """Solve constraint data (data_pred) for s, now known."""

@@ -1,0 +1,8 @@
+req : struct(n = 3)
+poke : 1
+req : struct(n = 5)
+poke : 2
+req : struct(id = 1, n = 7)
+poke : 3
+req : struct(n = 1)
+poke : 4

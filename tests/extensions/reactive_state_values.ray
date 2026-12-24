@@ -1,0 +1,56 @@
+# Values of every kind in reactive variables come back from a snapshot as
+# they were (tests/snapshot.sh restarts this program from its snapshots,
+# and from reactive_state_values.old, which an earlier raisin wrote:
+# compiler/ext/pack.ray, and "snapshots" in compiler/ext/reactive.ray).
+# option:changes
+# option:unchecked (deep() makes a value that no type says)
+def deep(n, x):
+    for _ in range(n):
+        x = [x]
+    return x
+
+def depth(x):
+    for n in range(10000):
+        if type(x) != "list":
+            return n
+        x = x[0]
+    return None
+
+def numbers(n):
+    return [
+        n, -n, 0, -1, 31, 32, 63, 64, 1 << 30, -(1 << 30), (1 << 31) - 1, 1 << 31, (1 << 62) + n, -(1 << 63), (1 << 63) - 1, 1 << 63,
+        (1 << 200) + n, -(1 << 200), n + 0.5, -0.0, 0.1, 1e300, 5e-324, float("inf"), float("-inf"), float("nan"),
+    ]
+
+def texts(n):
+    return ("", "x" * n, "é€😀", "two\nlines\r\n", "\0\t\\\"'", "=1.", "x" * 63, "x" * 64, "x" * 2049, b"", b"\xff\n\0" * n)
+
+def nothing():
+    return .nothing
+
+def pair(a, b):
+    return .pair(a, b)
+
+def held(n):
+    return struct(
+        empty = ([], (), {}, set(), struct(), range(0)),
+        dicts = ({(n, "a", None): n, (0, "b", None): 0}, {1.5: True, 2.0: False}, {"é\n": None}, {b"b": [n]}, {True: {n: {n: n}}}),
+        sets = (set([n, -n]), set([(n, "n")])),
+        ranges = range(n, 10 * n, 3),
+        cases = (pair(n, [n]), nothing(), pair(n, [])),
+        rows = [struct(a = i, b = str(i % 2)) for i in range(n)],
+    )
+
+a value:
+    n: req.n
+    numbers: numbers(req.n)
+    texts: texts(req.n)
+    held: held(req.n)
+    deep: deep(100 * req.n, req.n)
+    none: struct(a = 1).a if req.n > 100 else None
+
+def show(poke, vs):
+    return "\n".join([" ".join([str(poke), str(v.n), str(v.numbers), str(v.texts), str(v.held), str(depth(v.deep)), str(v.none)]) for v in vs])
+
+poke : 0
+shown : show(poke, [v for v in value])

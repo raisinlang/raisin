@@ -38,7 +38,7 @@ export function checker() {
  * annotations file (<file>_t: foo.ray_t, or foo.star_t for a foo.star)
  * reads as an empty one. readFile: where the files are, if not on disk.
  */
-export function runChecker(file, options, readFile = readFileSync) {
+export function runChecker(file, options, readFile = readFileSync, more = {}) {
   const out = [];
   let err = "";
   const code = runModule(checker(), {
@@ -53,6 +53,7 @@ export function runChecker(file, options, readFile = readFileSync) {
         throw e;
       }
     },
+    ...more,
   });
   const text = Buffer.concat(out).toString();
   if (code === 0) return { status: 0, out: text, text: "" };

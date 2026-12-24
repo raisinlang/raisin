@@ -1,6 +1,6 @@
 # Raisin as a query language and database
 
-**Status:** the rules for `on`, lookup by key, automatic indexes and `for` (several rows from one) are built. Everything under
+**Status:** the rules for `on`, lookup by key, automatic indexes, `for` (several rows from one) and fast saved states are built. Everything under
 “What is missing” is a proposal.
 
 A Raisin program can keep its own data on one host, without a relational
@@ -242,9 +242,9 @@ memory, so that a bad question can’t hold up the program.
 
 - A gRPC call can’t be answered by a component yet.
 - The copy is made for each question, from the saved state and the journal after
-  it: 4.5 seconds in all with 100,000 orders. With `--shards` there is no saved
-  state, so the whole journal is replayed, and past a minute the question is
-  given up. A copy kept up to date between questions would end both.
+  it: 1.5 seconds in all with 100,000 orders if the state has them all, 2.5 with
+  `--shards=3`, and up to about 10 seconds more for the lines after it (for each
+  shard). A copy kept up to date between questions would end that.
 
 ### Seeing what is slow
 
@@ -259,12 +259,20 @@ looked up. There is no way to have it refused, short of a check written by hand.
 ### Storage
 
 Every row is held in memory by the program, and again by the web server. The
-journal is a text file with every input line. A saved state (`FILE.state`) makes
-restarts fast, but is the whole state as text and takes nothing out of the
-journal. A `.snapshot` does replace the journal so far, apart from the events that
-rolling back a release needs.
+journal is a text file with every input line.
 
-- **Checkpoints of what changed**, in a binary form, instead of the whole state.
+A saved state (`FILE.state`) makes restarts fast. A second run of the program
+writes it in the background, in a compact form, whenever the program has spent
+10 seconds on the lines after the last one. So a restart takes the time to load
+the state, and about 10 seconds at most. With 100,000 orders of 10,000 customers
+it is 11 MB and loads in 0.3 seconds, and a restart takes 0.6 seconds instead of
+the 28 that replaying the journal does. It takes nothing out of the journal. The
+reference is “Saved states” in [EXTENSIONS.md](../EXTENSIONS.md). A `.snapshot`
+does replace the journal so far, apart from the events that rolling back a
+release needs.
+
+- **Saving only what changed**, instead of the whole state, once states are so
+  large that writing them is what takes the time.
 - **Syncing several input lines at once** when many are waiting, which raises
   throughput without losing safety.
 - **Backup and restore** as a command: a checkpoint plus the journal after it,
@@ -291,16 +299,20 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **Checkpoints, backup, and rules for changed relations.**
-2. **Rows on disk**, if needed.
+1. **Backup and restore**, while the server runs, to any event in the journal.
+2. **Upgrades beside the running server:** the new version replays the journal in
+   the background, and takes over after a short pause. If it fails, the old one
+   stays.
+3. **Rules for changed relations**, for when the events are gone.
+4. **Rows on disk**, if needed.
 
-After step 1, a program whose data fits in memory has no reason to use a
+After step 3, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 2.
+read the data through SQL, and data larger than memory until step 4.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 2 exists, and it
+- **Must data larger than memory work?** It decides whether step 4 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is

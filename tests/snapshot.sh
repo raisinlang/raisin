@@ -65,11 +65,21 @@ check tests/extensions/none_reactive_relation.ray tests/extensions/none_reactive
 check tests/extensions/reactive_relation_instances.ray tests/extensions/reactive_relation_instances.in 9
 check tests/extensions/reactive_relation_instances_drag.ray tests/extensions/reactive_relation_instances_drag.in 4
 check tests/extensions/reactive_snapshot_shared.ray tests/extensions/reactive_snapshot_shared.in 6
+check tests/extensions/reactive_state_values.ray tests/extensions/reactive_state_values.in 5
 check tests/extensions/case_match_fields.ray tests/extensions/case_match_fields.in 5
 check tests/extensions/reactive_transaction.ray tests/extensions/reactive_transaction.in 3
 check tests/extensions/lookup_rows.ray tests/extensions/lookup_rows.in 8
 check tests/extensions/for_rows.ray tests/extensions/for_rows.in 5
 check tests/extensions/for_events.ray tests/extensions/for_events.in 8
+
+# A snapshot that an earlier raisin took, of the first 4 lines of that input,
+# written as it did then (_r_unpack_old in compiler/ext/reactive.ray).
+j=$d/old; rm -f $j $j.*
+cp tests/extensions/reactive_state_values.old $j.snapshot
+(tail -n +5 tests/extensions/reactive_state_values.in; echo .snapshot) |
+  node host/run.mjs --journal=$j $(node tests/wasm_of.mjs tests/extensions/reactive_state_values.ray $RUNFLAGS) > /dev/null 2>&1
+cmp -s <(state $d/reactive_state_values.all) <(state $j) || bad "old: a different state"
+echo "snapshot: old: ok"
 
 # A crash's leftovers: in the middle of a snapshot, the journal has become
 # segment <n>, which is replayed on restart; after the new snapshot was
