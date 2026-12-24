@@ -320,6 +320,7 @@ def start(config):
         # is handed to the page it redirects to, and an API answer has it
         "transaction": reactives[TRANSACTION].read or _templates_read(config["templates"], TRANSACTION),
         "widgets": _widgets(config["templates"]),
+        "mentions": {},  # template -> the variables whose names it has (_mentioned)
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
         "program": path,
@@ -959,18 +960,55 @@ def _members_seen(server, me, members):
         out.append(m)
     return out
 
-def _vars(server, query, me = None):
-    """A page's variables: every reactive variable (a relation is its list
+def _mentioned(server, page):
+    """The reactive variables that the template page, or one that it may
+    include, mentions (any that its text has the name of): the others needn't be
+    made into lists, which takes time with many members."""
+    files = None  # (the templates there are, once one may include another)
+    out = {}
+    seen = {page: True}
+    todo = [page]
+    for _ in range(1 << 30):
+        if not todo:
+            break
+        n = todo.pop()
+        src = read_file(server["templates"] + "/" + n)
+        known = server["mentions"].get(n)
+        if known is None or known["src"] != src:
+            # (names: what it substitutes or asks; tags: where it can name a file)
+            known = {"src": src, "names": [v for v in server["values"] if v in src],
+                     "tags": [t.partition(">")[0] for t in src.split("$")[1:]]}
+            server["mentions"][n] = known
+        for v in known["names"]:
+            out[v] = True
+        tags = [t for t in known["tags"] if "." in t]
+        if files is None and tags:
+            files = list_dir(server["templates"])
+        for f in files ?? []:
+            if f not in seen and [t for t in tags if f in t]:
+                seen[f] = True
+                todo.append(f)
+    return out
+
+def _vars(server, page, query, me = None):
+    """The variables of the template page: every reactive variable that it
+    mentions (_mentioned), or the query names (a relation is its list
     of members), except that a query parameter named like a relation
     (?order=3) makes it the member with that key (order_id; in a lone
     variable's list, the element with that id). Returns
     (vars, None), or (None, what is missing)."""
-    vars = {k: _mine(server, me, _value(server, k)) for k in list(server["values"])}
+    names = _mentioned(server, page)
+    for k in query:
+        name = k.partition(".")[0]
+        if name in server["values"]:
+            names[name] = True
+    vars = {k: _mine(server, me, _value(server, k)) for k in names}
     vars["messages"] = []  # (what the program said to the last POST: handle)
     if server["reactives"][TRANSACTION].transaction:
         vars[TRANSACTION] = None  # (not someone else's: the page's own request's, if it answers one: _transaction)
     if server["users"]:
-        vars[USERS] = [_public(m) for m in vars.get(USERS) ?? []]
+        if USERS in vars:
+            vars[USERS] = [_public(m) for m in vars[USERS] ?? []]
         vars["me"] = _public(me) if me is not None else False  # (so `$if="me" $else="a.html b.html"` picks b)
     for name in server["components"]:
         vars[name] = _asker(server, me, name)
@@ -1326,7 +1364,7 @@ def _failed(server, req, name, me, problems, invalid, status, txn = None):
     page = _template(server, back.partition("?")[0])
     if page is None:
         return _status(status, error)
-    vars, _ = _vars(server, _query(back.partition("?")[2]), me)
+    vars, _ = _vars(server, page, _query(back.partition("?")[2]), me)
     if vars is None:  # (the member the page shows is gone)
         return _status(status, error)
     vars["error"] = error
@@ -2745,7 +2783,7 @@ def _handle(server, req):
     page = _template(server, path)
     if page is None:
         return _status(404, "not found: no template " + path.strip("/"))
-    vars, missing = _vars(server, req["query"], me)
+    vars, missing = _vars(server, page, req["query"], me)
     if vars is None:
         return _status(404, missing ?? "not found")  # (missing says why, when vars is None)
     token = req["cookies"].get(MESSAGES)

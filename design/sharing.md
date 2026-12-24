@@ -8,6 +8,7 @@ cores" and "Several copies".
 | What | Gain, measured | For which programs | |
 | --- | --- | --- | --- |
 | [Several requests at once, on one server](#several-requests-at-once) | 3.2 times the events, on four cores | All, but those with a source `time` | Built |
+| [Pages on every core](#pages-on-every-core) | 2.6 times the pages, on four cores, and twice the events while pages are asked for | All | Built |
 | [Pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All | Built |
 | [Each copy leads a third of the shards](#each-copy-leads-a-share) | 1.7 to 2.1 times the events | Those that `--shards` can split | Proposed |
 
@@ -66,6 +67,42 @@ was printed. They hold a lock that waits until no request is under way.
 **Backups** give the events to their programs without waiting, and take in what
 came of them a batch at a time, once there are 64 events. So one that is to lead
 usually has little to catch up with.
+
+## Pages on every core
+
+With `--readers=N`, N more processes keep the server's state and answer what only
+reads. Without it, a page is made under the program's lock, between two events.
+
+| 12 clients for a page of 100 rows, 12 for orders, 4 cores that they share | Pages a second | Orders a second | Both at once |
+| --- | --- | --- | --- |
+| Without | 939 | 322 | 550 pages, 140 orders |
+| `--readers=2` | 1834 | 315 | 990, 282 |
+| `--readers=3` | 2404 | 323 | 1047, 222 |
+| `--readers=2 --shards=2` | 1827 | 445 | 396, 578 |
+
+With three readers and the clients there were more processes than cores, so
+orders got less.
+
+**Processes that are given the changes, not a copy of the state for each page.**
+Each reader starts as the server's own process does, from the same first lines of
+the program, and is given what it printed since when it is next asked for a
+page. That is what the server's own process takes in too, so no second way to
+keep the state had to be written.
+
+**Never older than without.** A page is asked for once all that was answered
+has been printed. The reader takes in everything up to there first.
+
+**A component that a page asks** needs the program, which may have gone on since
+the reader took in what it printed. An answer from a later moment than the rest
+of the page would be wrong, so then the server's own process makes that page.
+
+**A page's cost.** Making a list of every variable for each page made it slower
+the more a program held. A page is now given only the variables whose names are
+in its template, or in those that it includes. That helps without readers too:
+while orders came in, 550 pages a second instead of 317.
+
+**Left out:** starting a reader again that failed, and gRPC methods that only
+read (see the end of the next section).
 
 ## Pages from every copy
 
@@ -166,6 +203,7 @@ between them, which adds to each request's time. The program keeps one row for e
 answers with a line of text. Each figure is from 5 to 10 seconds of requests
 after a warm-up, and the same run can differ by 15%.
 
+"Pages on every core" was measured with the clients on the same four cores.
 "Pages from every copy" was measured on the same day as "Several requests at once",
 with each copy held to a core. Several requests in one step, and the cheaper backups
 of "Each copy leads a share", were throwaway changes that took shortcuts.

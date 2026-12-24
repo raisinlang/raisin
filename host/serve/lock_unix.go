@@ -9,6 +9,10 @@ import (
 	"time"
 )
 
+// yieldTo has process pid, just started, give way to others that need the
+// processor.
+func yieldTo(pid int) { syscall.Setpriority(syscall.PRIO_PROCESS, pid, 5) }
+
 // lockFile opens the file at path once no other process has it: the last
 // server's program may take a moment to end after it. The lock lasts as long
 // as this process, or one that is given the file, does.

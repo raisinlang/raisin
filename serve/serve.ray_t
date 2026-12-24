@@ -2,7 +2,7 @@
 # host/typecheck.mjs --host=serve serve/serve.ray). Where its inference
 # can't say what the code means:
 
-def _vars(server, query, me):
+def _vars(server, page, query, me):
     # a page's variables: the program's values, of any type
     vars: dict[str, Any | None]
 

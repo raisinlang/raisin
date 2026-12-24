@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "answered", "follow", "handle", "lead", "release_args", "sent", "start", "tick")
+load("serve.ray", "answered", "follow", "handle", "lead", "release_args", "sent", "start", "taken", "tick")
 load("grpc.ray", "after", "forget", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
@@ -42,6 +42,15 @@ def _follow(state, line):
 
 def _sent(state, record):
     sent(state["server"], record)
+    return None, ""
+
+def _hear(state, texts):
+    """Takes in what the program printed for another process that has this
+    state too (host/serve/readers.go)."""
+    server = state["server"]
+    for text in texts:
+        taken(server, [l for l in text.split("\n") if not l.startswith("%serve sync ")])
+    server["changed"] = {}  # (grpc.ray's, which looks at it, isn't used here)
     return None, ""
 
 def _lead(state):
@@ -98,6 +107,7 @@ FUNCTIONS = {
     "answered": _answered,
     "tick": _tick,
     "follow": _follow,
+    "hear": _hear,
     "sent": _sent,
     "lead": _lead,
     "grpc.plan": _plan,

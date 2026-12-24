@@ -66,6 +66,8 @@
 //	                   in N + 1 copies at once (EXTENSIONS.md, "Partitions"),
 //	                   and take several gRPC requests at once (pipeline.go;
 //	                   "Several cores")
+//	--readers=N        N more processes answer pages, each on a core
+//	                   (readers.go; EXTENSIONS.md, "Several cores")
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -109,6 +111,7 @@ func main() {
 	timeout := 30 * time.Second
 	run := []any{}
 	shards := 0
+	readers := 0
 	args := os.Args[1:]
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
@@ -186,6 +189,13 @@ func main() {
 			run = append(run, a)
 		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
 			run = append(run, a)
+		case strings.HasPrefix(a, "--readers="):
+			n, err := strconv.Atoi(strings.TrimPrefix(a, "--readers="))
+			if err != nil || n < 0 {
+				fmt.Fprintln(os.Stderr, "raisinserve: --readers=N: want a number, 0 or more")
+				os.Exit(2)
+			}
+			readers = n
 		case strings.HasPrefix(a, "--shards="):
 			run = append(run, a)
 			shards, _ = strconv.Atoi(strings.TrimPrefix(a, "--shards="))
@@ -234,7 +244,7 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		os.Exit(2)
 	}
@@ -337,6 +347,11 @@ func main() {
 		// (a server whose program has ended can answer nothing)
 		prog.gone = g.health.Shutdown
 	}
+	if readers > 0 && addr != "none" {
+		if prog.readers, err = newReaders(root, readers, prog, &mu, answers(prog, nowFn, sig)); err != nil {
+			die(err)
+		}
+	}
 	if copiesList != "" {
 		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck); err != nil {
 			die(err)
@@ -385,9 +400,11 @@ func main() {
 	}
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
+		prog.readers.starting()
 		if _, _, err := sv.call("start", config); err != nil {
 			return err
 		}
+		prog.readers.started(config)
 		if g != nil {
 			if err := g.setup(grpcPlan, first); err != nil {
 				return err
@@ -548,16 +565,24 @@ func main() {
 			"cookies":  cookies,
 		}
 
-		mu.Lock()
-		if several != nil && !read && !several.takes() {
+		var res any
+		var body []byte
+		err, done := error(nil), false
+		if readable(r) && (several == nil || read || several.takes()) {
+			res, body, done = prog.readers.page(req)
+		}
+		if !done {
+			mu.Lock()
+			if several != nil && !read && !several.takes() {
+				mu.Unlock()
+				return false
+			}
+			res, body, err = sv.call("handle", req)
+			if g != nil && err == nil && !read {
+				g.after() // (a post may make calls, and answer requests)
+			}
 			mu.Unlock()
-			return false
 		}
-		res, body, err := sv.call("handle", req)
-		if g != nil && err == nil && !read {
-			g.after() // (a post may make calls, and answer requests)
-		}
-		mu.Unlock()
 		if err != nil && several != nil && !read && !several.leading.Load() {
 			unavailable(w, errNotLeading)
 			return true
@@ -692,6 +717,7 @@ func main() {
 		mu.Lock()
 		back.close()
 		prog.stop()
+		prog.readers.stop()
 		sv.stop()
 		os.Exit(0)
 	}()
