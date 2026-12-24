@@ -1,0 +1,45 @@
+# tests/grpc.sh: a client is told what the program gave fail(), whatever
+# failed. It serves shop.Shop/Place, and shop.Prices/Quote, which it calls
+# itself, so that Place is answered in a later update.
+STOCK = {"pear": 3, "fig": 1}
+
+def known(sku):
+    if sku == "nut":
+        fail("we don't sell %ss" % sku)
+    return sku
+
+def light(sku, qty):
+    if qty > 100:
+        fail("%d %ss are too heavy" % (qty, sku))
+    return qty
+
+def bought(sku, price):
+    if price > 9:
+        fail("%ss cost too much today" % sku)
+    return "%s at %s" % (sku, price)
+
+# a lone variable
+last_sku on from(Place_request): known(Place_request.items[0].sku ?? "")
+
+# a field that nothing else reads; and an error of another kind (a sku not
+# in STOCK), of which only the field is told
+an order:
+    id id: Place_request.id
+    qty: light(Place_request.items[0].sku ?? "", Place_request.items[0].qty)
+    left: STOCK[Place_request.items[0].sku ?? ""]
+
+a Quote_call:
+    id id: Place_request.id
+    sku: Place_request.items[0].sku ?? ""
+
+a Quote_response:
+    id Quote_request_id: Quote_request.id
+    sku: Quote_request.sku
+    price: 10.0 if Quote_request.sku == "fig" else 1.0
+
+# the answer, which fails in the reply's update
+a Place_response:
+    id id: Quote_reply.Quote_call_id
+    status: bought(Quote_reply.sku, Quote_reply.price)
+    total_qty: 1
+    skus: [Quote_reply.sku]

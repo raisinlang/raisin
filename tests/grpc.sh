@@ -6,7 +6,8 @@
 # shows the replies and failures, with tests/grpc/caller.out. Then stops
 # the price server, and the shop, and checks the failures; and last,
 # serves prices with tests/grpc/quotes.ray, which answers a request whose
-# update fails with a response made from `transaction`.
+# update fails with a response made from `transaction`, and the shop with
+# tests/grpc/refused.ray, whose refusals carry the text of its fail().
 cd "$(dirname "$0")/.."
 if ! command -v curl > /dev/null; then
   echo "grpc: skipped (no curl)"; exit 0
@@ -63,7 +64,32 @@ for _ in $(seq 150); do
 done
 post ask 'sku=kiwi' 9                  # no price: the update fails, and transaction answers it
 post ask 'sku=pear' 10
-curl -s $u/ | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/\[::1\]:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
+# the shop is tests/grpc/refused.ray, which refuses requests with fail(),
+# with a caller of its own (the first one's connection waits before it is
+# tried again)
+curl -s $u/ > out/grpc_caller.raw
+bin/raisinserve --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 --grpc_timeout=3s \
+  tests/grpc/refused.ray > out/grpc_refused.log 2>&1 &
+refused=$!
+trap 'kill $prices $shop $caller $quotes $refused 2> /dev/null; wait $prices $shop $caller $quotes $refused 2> /dev/null' EXIT
+for _ in $(seq 150); do
+  grep -q '^raisinserve: grpc://' out/grpc_refused.log && break
+  sleep 0.2
+done
+kill $caller; wait $caller 2> /dev/null
+bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 \
+  --grpc_timeout=3s tests/grpc/caller.ray > out/grpc_caller2.log 2>&1 &
+caller=$!
+for _ in $(seq 150); do
+  curl -s -o /dev/null $u/ && break
+  sleep 0.2
+done
+post order 'customer=ida&sku=pear' 1          # accepted
+post order 'customer=jo&sku=nut' 2            # a lone variable fails, and order.left
+post order 'customer=kim&sku=pear&qty=500' 3  # a field that nothing reads
+post order 'customer=lou&sku=fig' 4           # the answer fails, in the reply's update
+post order 'customer=max&sku=kiwi' 5          # not by fail(): the field's name only
+{ cat out/grpc_caller.raw; echo '== refused.ray'; curl -s $u/; } | sed -e 's/&quot;/"/g' -e 's/127\.0\.0\.1:[0-9]*/ADDR/g' -e 's/\[::1\]:[0-9]*/ADDR/g' -e 's/DEADLINE_EXCEEDED: [^(]*(/DEADLINE_EXCEEDED: ... (/' > out/grpc_caller.got
 if cmp -s tests/grpc/caller.out out/grpc_caller.got; then
   echo "grpc: ok ($(wc -l < out/grpc_caller.got | tr -d ' ') answers)"
 else

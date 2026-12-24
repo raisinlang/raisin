@@ -371,6 +371,32 @@ else
   exit 1
 fi
 
+# tests/serve/refused/: a POST that only a lone variable refuses, with raisin's
+# `transaction` and with the program's own
+for name in limits own_transaction; do
+  bin/raisinserve --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
+  pid=$!
+  for _ in $(seq 100); do
+    curl -s -o /dev/null $u/ && break
+    sleep 0.2
+  done
+  echo "---- $name"
+  req -e $u/admin/limit -d 'value=20' $u/admin/limit | grep '^==\|^HTTP\|errornote'
+  req -e $u/admin/limit -d 'value=5' $u/admin/limit | grep '^==\|^HTTP\|errornote'
+  req -e $u/ -d 'qty=20' $u/order
+  req -H 'Content-Type: application/json' -d '{"qty": 20}' $u/api/order
+  req -e $u/ -d 'qty=2' $u/order | grep '^==\|^HTTP'
+  req $u/
+  stop
+done > out/serve_refused.got
+if cmp -s tests/serve/refused.out out/serve_refused.got; then
+  echo "serve refused: ok ($(grep -c '^== ' out/serve_refused.got) requests)"
+else
+  echo "serve refused: MISMATCH (expected vs got)"
+  diff tests/serve/refused.out out/serve_refused.got | head -30 | sed 's/^/    /'
+  exit 1
+fi
+
 # examples/spa/ (a port of an appointment app): the day's times from the
 # sunset (calendar.ray), booking one, taking it again (another contact:
 # refused; the same: moved), the attendants' list, the admin's form (the

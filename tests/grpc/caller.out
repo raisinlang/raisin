@@ -5,6 +5,12 @@
 <p>Quote 2: no price for kiwi 0.0 (asked: yes)</p>
 <p>Quote 3: pear 0.75 (asked: yes)</p>
 <p>Place 3 failed: INVALID_ARGUMENT: Quote_call.sku would be None (customer di)</p>
-<p>Place 4 failed: INVALID_ARGUMENT: Quote_call.done would be None (customer gil)</p>
+<p>Place 4 failed: INVALID_ARGUMENT: an order needs a side (customer gil)</p>
 <p>Place 6 failed: DEADLINE_EXCEEDED: ... (customer ed)</p>
 <p>Place 7 failed: UNAVAILABLE: connection error: desc = "transport: Error while dialing: dial tcp ADDR: connect: connection refused" (customer fay)</p>
+== refused.ray
+<p>Place 1 (.BUY, .email("ida@example.com")): pear at 1.0 (1; pear)</p>
+<p>Place 2 failed: INVALID_ARGUMENT: we don&#39;t sell nuts; last_sku would be None; order.left would be None (customer jo)</p>
+<p>Place 3 failed: INVALID_ARGUMENT: 500 pears are too heavy (customer kim)</p>
+<p>Place 4 failed: INTERNAL: figs cost too much today (customer lou)</p>
+<p>Place 5 failed: INVALID_ARGUMENT: order.left would be None (customer max)</p>

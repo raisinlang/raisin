@@ -107,7 +107,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/serve.sh        test of bin/raisinserve: requests and the expected
                           responses (tests/serve/order.out)
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
-                          tests/grpc/caller.ray, three servers
+                          tests/grpc/caller.ray, three servers; and refusals
+                          (tests/grpc/quotes.ray, refused.ray)
     tests/types/          tests of the type checker: programs with their
                           expected inferred types (.ray_it.expected) or diagnostics
                           (.err) (tests/types.sh)
