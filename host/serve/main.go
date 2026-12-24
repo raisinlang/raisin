@@ -146,6 +146,7 @@ func main() {
 	shards := 0
 	readers := 0
 	group := ""
+	copiesFirst := false
 	args := os.Args[1:]
 	for _, a := range args {
 		if strings.HasPrefix(a, "--split=") || strings.HasPrefix(a, "--groups=") {
@@ -243,6 +244,8 @@ func main() {
 				os.Exit(2)
 			}
 			readers = n
+		case a == "--copies_first": // (of a group: groups.go)
+			copiesFirst = true
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
 			run = append(run, "--keys="+group)
@@ -422,8 +425,11 @@ func main() {
 		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck); err != nil {
 			die(err)
 		}
-		if g != nil {
-			g.copies = several
+		if several.quiet = func() bool { return true }; g != nil {
+			g.copies, several.quiet = several, g.quiet
+		}
+		if copiesFirst {
+			several.first = several.names[0]
 		}
 		several.serve(&mu, sv, g, prog, die)
 		several.secret = func() string {
@@ -590,6 +596,9 @@ func main() {
 	// nothing, if another copy of the server is to; read: this one may, as it
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
+		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, config)
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		req, err := pageRequest(r, now, proxy)
 		if err != nil {
@@ -644,11 +653,17 @@ func main() {
 		return true
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r, false) }
-	if group != "" {
-		handler = inGroup(handler, &mu, sv, prog, config)
-	}
 	if several != nil {
 		handler = several.webHandler(false, answer)
+	}
+	if outside := handler; group != "" {
+		handler = func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == inGroups+"config" { // (this copy's own)
+				answer(w, r, true)
+				return
+			}
+			outside(w, r)
+		}
 	}
 
 	// time: a program with a source `time` and a variable `alarm` is sent
@@ -711,12 +726,10 @@ func main() {
 			go func() {
 				limit := time.Now().Add(timeout)
 				if several != nil {
-					quiet := func() bool { return true }
 					if g != nil {
 						g.health.Shutdown() // (NOT_SERVING, from now on)
-						quiet = g.quiet
 					}
-					several.handOver(quiet, limit)
+					several.handOver(several.quiet, limit)
 				}
 				if g != nil {
 					g.drain(gs, limit)

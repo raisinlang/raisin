@@ -11,11 +11,11 @@
 //
 // And a small shop, for the pages: a split server's show what a whole one's do,
 // or are refused; and --split=check, which finds what splitting would change.
-import { spawn, spawnSync } from "node:child_process";
-import { mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import http2 from "node:http2";
+import { spawnSync } from "node:child_process";
+import { mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
+import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
 
 process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
 const dir = "out/groups";
@@ -31,158 +31,14 @@ const bad = (text) => {
 const same = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 };
-const running = new Set();
-process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
-// ---- messages: fields as [number, value]: text, an integer, or {double}
-const varint = (n) => {
-  const out = [];
-  for (; n > 127; n = Math.floor(n / 128)) out.push((n % 128) | 128);
-  return [...out, n];
-};
-const encode = (fields) => Buffer.from(fields.flatMap(([f, v]) => {
-  if (typeof v === "string") return [...varint(f * 8 + 2), ...varint(Buffer.byteLength(v)), ...Buffer.from(v)];
-  if (typeof v === "number") return [...varint(f * 8), ...varint(v)];
-  const b = Buffer.alloc(8);
-  b.writeDoubleLE(v.double);
-  return [...varint(f * 8 + 1), ...b];
-}));
-const decode = (b) => {
-  const out = {};
-  let i = 0;
-  const next = () => {
-    let n = 0;
-    for (let k = 1; ; k *= 128) {
-      n += (b[i] & 127) * k;
-      if (b[i++] < 128) return n;
-    }
-  };
-  while (i < b.length) {
-    const tag = next();
-    const f = tag >> 3;
-    if ((tag & 7) === 0) out[f] = next();
-    else if ((tag & 7) === 1) (out[f] = b.readDoubleLE(i)), (i += 8);
-    else {
-      const n = next();
-      out[f] = b.subarray(i, (i += n)).toString();
-    }
-  }
-  return out;
-};
-const enter = (client, name, symbol, side, qty, price) =>
-  ["Enter", [[49, client], [11, name], [55, symbol], [54, side], [60, "20261224-12:00:00"], [38, qty], [40, 2], [44, { double: price }]]];
-const cancel = (client, name, of, symbol, side) =>
-  ["Cancel", [[49, client], [41, of], [11, name], [55, symbol], [54, side], [60, "20261224-12:00:00"]]];
-
-class Server {
-  constructor(name, at, ...args) {
-    Object.assign(this, { name, web: `http://localhost:${at}`, grpc: `http://localhost:${at + 1}`, journal: `${dir}/${name}.journal`, log: `${dir}/${name}.log` });
-    this.args = [`--addr=localhost:${at}`, `--grpc=localhost:${at + 1}`, "--descriptor_set=examples/exchange/fix.binpb", `--journal=${this.journal}`, ...args, "examples/exchange/exchange.ray"];
-  }
-  // starts it: false if it ends instead
-  async start(...more) {
-    const log = openSync(this.log, "a");
-    const from = readFileSync(this.log, "utf8").length;
-    const p = (this.proc = spawn("bin/raisinserve", [...more, ...this.args], { stdio: ["ignore", log, log] }));
-    running.add(p);
-    this.ended = new Promise((r) => p.on("exit", (code, signal) => (running.delete(p), r(code ?? signal))));
-    for (let k = 0; k < 1200; k++) { // (the first start may compile the server)
-      if (readFileSync(this.log, "utf8").slice(from).includes(`raisinserve: http://`)) break;
-      if (p.exitCode !== null) return false;
-      await sleep(100);
-    }
-    this.session = http2.connect(this.grpc);
-    this.session.on("error", () => {});
-    return true;
-  }
-  stop(signal) {
-    this.proc.kill(signal);
-    return this.ended;
-  }
-  // sends a request: {code, text}, and each message of the answer to got
-  send([method, fields], got = () => {}, taken = () => {}) {
-    return new Promise((done) => {
-      const body = encode(fields);
-      const head = Buffer.alloc(5);
-      head.writeUInt32BE(body.length, 1);
-      let r;
-      try {
-        r = this.session.request({ ":method": "POST", ":path": `/fix.Exchange/${method}`, "content-type": "application/grpc", te: "trailers" });
-      } catch {
-        return done({ code: 14, text: "" });
-      }
-      let end = {};
-      let data = Buffer.alloc(0);
-      r.on("response", (h) => ((end = h), taken()));
-      r.on("trailers", (h) => (end = h));
-      r.on("data", (d) => {
-        data = Buffer.concat([data, d]);
-        while (data.length >= 5 && data.length >= 5 + data.readUInt32BE(1)) {
-          const n = 5 + data.readUInt32BE(1);
-          got(decode(data.subarray(5, n)));
-          data = data.subarray(n);
-        }
-      });
-      r.on("error", () => {});
-      r.on("close", () => done({ code: Number(end["grpc-status"] ?? 14), text: decodeURIComponent(end["grpc-message"] ?? "").replace(/<stdin>:\d+: /g, "") }));
-      r.end(Buffer.concat([head, body]));
-    });
-  }
-  // the orders of a symbol in the book, as the page shows them
-  async book(symbol) {
-    const page = await (await fetch(`${this.web}/?symbol=${encodeURIComponent(symbol)}`)).text();
-    return [...page.matchAll(/<tr><td>(.*?)<\/td><td>(.*?)<\/td><td>(.*?)<\/td><\/tr>/g)].map((m) => m.slice(1).join(" "));
-  }
-}
-
-const symbols = ["ACME", "BOLT", "CORK", "DUNE", "ECHO", "FERN", "GOLD", "HALO", "IRIS", "JADE", "a&b/é"];
-
-// Its reports, by symbol, and what each request was answered.
-async function trade(s) {
-  const reports = [];
-  const streams = [];
-  for (const client of ["ANN", "BOB"]) await new Promise((taken) => streams.push(s.send(["Reports", [[49, client]]], (m) => reports.push(m), taken)));
-  const answers = [];
-  let seed = 7;
-  const random = (n) => (seed = (seed * 1103515245 + 12345) % 2147483648) % 65537 % n;
-  const names = [];
-  for (let k = 0; k < 150; k++) {
-    const symbol = symbols[random(symbols.length)];
-    const client = ["ANN", "BOB"][random(2)];
-    const old = names[random(names.length + 1)];
-    if (old && random(4) === 0) answers.push(await s.send(cancel(client, `C${k}`, old.name, old.symbol, old.side)));
-    else {
-      const side = 1 + random(2);
-      answers.push(await s.send(enter(client, `O${k}`, symbol, side, 1 + random(9), 9 + random(5) / 2)));
-      names.push({ name: `O${k}`, symbol, side });
-    }
-  }
-  answers.push(await s.send(enter("ANN", "O0", names[0].symbol, 1, 1, 1))); // (a name used before)
-  answers.push(await s.send(enter("ANN", "X", "ACME", 0, 1, 1)));
-  const want = () => reports.length;
-  for (let last = -1; last !== want(); await sleep(300)) last = want();
-  same("reports with a number of their own", new Set(reports.map((r) => r[17])).size, reports.length);
-  const bySymbol = {};
-  const orders = new Map(); // the order's name, by its number
-  for (const { 17: exec, 37: order, ...r } of reports) {
-    if (!exec.startsWith(`${r[55]}-`)) bad(`the report ${exec} of ${r[55]}`);
-    const name = r[41] ?? r[11];
-    if ((orders.get(order) ?? name) !== name) bad(`two orders with the number ${order}: ${name} and ${orders.get(order)}`);
-    orders.set(order, name);
-    (bySymbol[`${r[55]} ${r[56]}`] ??= []).push(r);
-  }
-  const books = [];
-  for (const symbol of symbols) books.push(await s.book(symbol));
-  return { bySymbol: Object.entries(bySymbol).sort(([a], [b]) => (a < b ? -1 : 1)), answers, books, count: reports.length, streams };
-}
-
-const whole = new Server("whole", base);
-const split = new Server("split", base + 2, "--split=symbol", "--groups=3");
+const whole = new Server(dir, "whole", base);
+const split = new Server(dir, "split", base + 2, "--split=symbol", "--groups=3");
 if (!(await whole.start()) || !(await split.start())) {
   console.log(`groups: a server didn't start: ${readFileSync(split.log, "utf8").slice(-1000)}`);
   process.exit(1);
 }
-const [a, b] = await Promise.all([trade(whole), trade(split)]);
+const [a, b] = await Promise.all([trade(whole, { bad, same }), trade(split, { bad, same })]);
 const unnumbered = ({ code, text }) => [code, text.replace(/id \d+/g, "id")];
 for (const [k, answer] of a.answers.entries()) same(`the answer to request ${k}`, unnumbered(b.answers[k]), unnumbered(answer));
 for (const [k, reports] of a.bySymbol.entries()) same("a symbol's reports", b.bySymbol[k], reports);
@@ -246,9 +102,9 @@ same("groups", children.length, 3);
 process.kill(Number(children[1]), "SIGKILL");
 same("the exit status without a group", await split.ended, 1);
 // a journal's events stay in the groups that they are in
-same("starting with another number of groups", await new Server("split", base + 2, "--split=symbol", "--groups=4").start(), false);
-same("starting whole", await new Server("split", base + 2).start(), false);
-same("splitting a journal that is whole", await new Server("whole", base, "--split=symbol", "--groups=3").start(), false);
+same("starting with another number of groups", await new Server(dir, "split", base + 2, "--split=symbol", "--groups=4").start(), false);
+same("starting whole", await new Server(dir, "split", base + 2).start(), false);
+same("splitting a journal that is whole", await new Server(dir, "whole", base, "--split=symbol", "--groups=3").start(), false);
 
 // ---- pages over the groups
 mkdirSync(`${dir}/shop`);
@@ -271,7 +127,7 @@ writeFileSync(`${dir}/shop/count.html`, `<p>$count</p>`);
 writeFileSync(`${dir}/shop/note.css`, `p { color: red }`);
 class Shop extends Server {
   constructor(name, at, ...args) {
-    super(name, at);
+    super(dir, name, at);
     this.args = [`--addr=localhost:${at}`, `--journal=${this.journal}`, ...args, `${dir}/shop/shop.ray`];
   }
   async get(path) {

@@ -134,10 +134,17 @@ func (r *reads) now() progress {
 	return progress{At: r.at, Of: r.of}
 }
 
+// has is the last entry of the log that this copy has applied.
+func (r *reads) has() uint64 {
+	r.mu.Lock()
+	defer r.mu.Unlock()
+	return r.at
+}
+
 // readable says whether r only asks for what every copy has. (The admin's
 // pages show the history of the changes made at one copy.)
 func readable(r *http.Request) bool {
-	return (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path != "/admin" && !strings.HasPrefix(r.URL.Path, "/admin/")
+	return r.URL.Path == inGroups+"state" || (r.Method == http.MethodGet || r.Method == http.MethodHead) && r.URL.Path != "/admin" && !strings.HasPrefix(r.URL.Path, "/admin/")
 }
 
 // current says whether this copy, which doesn't lead, may answer a page that

@@ -112,6 +112,9 @@ type copies struct {
 	raft    *raft.Raft
 	reads   *reads // the pages that this copy answers while another leads
 	notify  chan bool
+	first   string      // the copy that is to lead when it can, or "" (--copies_first)
+	quiet   func() bool // whether every request that this copy took has its answer
+	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
 
 	mu     sync.Locker // that of the program (main's)
 	follow func(e entry) error
@@ -363,7 +366,7 @@ func (c *copies) hello(base string) hello {
 	if c.state == nil {
 		return hello{Base: c.net.base()}
 	}
-	return hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true}
+	return hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true, Has: c.reads.has()}
 }
 
 // writeSynced writes the file at path, whole or (after a crash) not at all.
@@ -621,6 +624,58 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 	}
 }
 
+const (
+	// settled is how long a copy leads before it has the first one lead instead
+	settled = 5 * time.Second
+	// behind is how many entries that one may have to get first
+	behind = 200
+)
+
+// giveFirst has the copy c.first lead, if it is there and has nearly all.
+// Meanwhile this one holds back requests, which the other then answers.
+func (c *copies) giveFirst() {
+	h, err := c.net.askHello(c.first, "")
+	if err != nil || h.Has+behind < c.raft.LastIndex() {
+		return
+	}
+	conf := c.raft.GetConfiguration()
+	if conf.Error() != nil {
+		return
+	}
+	var to *raft.Server
+	for _, s := range conf.Configuration().Servers {
+		if string(s.Address) == c.first && s.Suffrage == raft.Voter {
+			to = &s
+		}
+	}
+	if to == nil {
+		return
+	}
+	c.handing.Store(true)
+	defer c.handing.Store(false)
+	for end := time.Now().Add(time.Second); !c.quiet(); time.Sleep(2 * time.Millisecond) {
+		if time.Now().After(end) || !c.leading.Load() || c.stopping.Load() {
+			return
+		}
+	}
+	c.mu.Lock()
+	c.flushSent()
+	c.mu.Unlock()
+	for range 2 * raftConns { // (as handOver)
+		if c.raft.LeadershipTransferToServer(to.ID, to.Address).Error() == nil || !c.leading.Load() {
+			break
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	// (requests are held back until this copy knows that it doesn't lead)
+	for end := time.Now().Add(time.Second); c.raft.State() != raft.Leader && len(c.notify) == 0 && time.Now().Before(end); {
+		time.Sleep(time.Millisecond)
+	}
+	if c.raft.State() != raft.Leader {
+		c.leading.Store(false)
+	}
+}
+
 // watch takes and yields the lead as Raft says.
 func (c *copies) watch() {
 	for {
@@ -630,6 +685,10 @@ func (c *copies) watch() {
 		case <-time.After(time.Second):
 			// (it leads still, as when it couldn't hand over)
 			if c.leading.Load() || c.stopping.Load() || c.raft.State() != raft.Leader {
+				if c.leading.Load() && !c.stopping.Load() && c.first != "" && c.first != c.name && time.Since(c.since) > settled {
+					c.since = time.Now()
+					c.giveFirst()
+				}
 				continue
 			}
 			leads = true
@@ -645,7 +704,8 @@ func (c *copies) watch() {
 		for c.raft.State() == raft.Leader && len(c.notify) == 0 {
 			err := c.take()
 			if err == nil {
-				say("copies: %s leads", c.name)
+				say("copies: %s leads", c.name) // (groups.go reads it, and the one above)
+				c.since = time.Now()
 				break
 			}
 			if err != errNotLeading {

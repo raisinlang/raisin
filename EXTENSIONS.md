@@ -5394,8 +5394,7 @@ event to the group of its FIELD:
   the events were split, which can't be changed afterwards, nor can the journal
   of a server without `--split` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
-- Not with it yet: `--copies`, `--shards`, `--upgrade`, `--rollback` and
-  `--backup`.
+- Not with it yet: `--shards`, `--upgrade`, `--rollback` and `--backup`.
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
   second with 3 groups, and 217 without. Each group takes the memory of a
   server, about 550 MB for the exchange under full load.
@@ -5404,6 +5403,45 @@ event to the group of its FIELD:
   in which the exchange gives each symbol the same reports whole and split, and is
   then stopped and killed under load, and a shop shows the same
   pages. Where it is going: [design/groups.md](design/groups.md).
+
+### Groups on several servers
+
+With `--copies` too, the groups are shared out over three or more servers, and
+each leads some of them. So more servers take more events, and when one fails the
+others go on. Each server is started with the same options but its own `--copy`:
+
+    raisinserve --split=symbol --groups=8 --journal=exchange.journal \
+      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 --secret=exchange.secret \
+      --copies=a.example:7000,b.example:7000,c.example:7000,d.example:7000 \
+      --copy=a.example:7000 \
+      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem examples/exchange/exchange.ray
+
+- Each group has three copies, as in "Several copies", which says how they
+  work: group 1 is on the first, second and third server, group 2 on the second,
+  third and fourth, and so on around the list. The first of the three leads it.
+  When that one is gone another leads, within a second, and when it is back, and
+  has what it missed, it leads again after about five seconds.
+- Any server takes any request, and passes it on to the group's. A client may use
+  one, or all.
+- A group goes on while two of its three servers are there. When two servers
+  fail, the groups that have copies on both take no events, and their
+  requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
+- There must be at least as many groups as servers, and their number can't be
+  changed later, nor can the list of servers: choose two or three for each
+  server.
+- Each server uses the port that `--copies` gives, and one after it for each
+  group: 7000 to 7008 here.
+- `--secret=FILE` must hold the same key on every server. A server that finds
+  that another was given another key, `--split`, `--groups` or `--copies` stops.
+- A server that is stopped (SIGTERM) hands over the groups that it leads, and
+  the clients of the others notice nothing. Streams that it leads end with
+  `UNAVAILABLE`, also when a group's first server leads it again.
+- Every copy runs the program, so a server needs the memory of all the groups that
+  it has a copy of, and the backups' work costs nearly as much as the leader's:
+  three servers take about as many events as one with groups alone, and more only
+  add to that.
+- Code: host/serve/servers.go. Test: tests/groups_servers.mjs, with four servers
+  on one machine. It hasn't been run on several machines.
 
 ## Several copies
 

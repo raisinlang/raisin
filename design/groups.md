@@ -270,7 +270,8 @@ three groups didn't slow.
    with requests, streams and ids. It lets the exchange
    use all cores of a machine.
 2. Built: **pages** over all groups, and `--split=check`.
-3. **Several servers:** three copies of each group, placed over the list of servers.
+3. Built: **several servers,** with three copies of each group, placed over the list
+   of servers.
 4. **A third copy that only keeps the journal.**
 5. **Adding and removing servers,** and slower servers for reading.
 6. **Rolling back and backup** of all groups with one command, and making groups
