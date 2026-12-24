@@ -3,8 +3,8 @@
 #
 # bin/raisinserve (host/serve/main.go) does the transport, with grpc-go, and
 # converts messages to the program's values and back, from the descriptor
-# set; everything about the program is here. For each unary method M of a
-# service in the descriptor set:
+# set; everything about the program is here. For each method M of a
+# service in the descriptor set (but one with a stream of requests):
 #
 #   served (--grpc=ADDR), if the program defines M_response:
 #     a request is a new member of the relation M_request, a struct of the
@@ -20,6 +20,9 @@
 #     `transaction` its value (from transaction.event, which has the
 #     request's key); so a request without an id is given one here, not
 #     by the program (which would give a failed request's key again).
+#     If M answers with a stream, the request stays open until the client
+#     leaves: each new member of M_response (one with a key, id, not sent
+#     yet) whose field M_request_id names it is a message of the stream.
 #   called (--grpc_target=...), if the program defines M_call:
 #     each new member of M_call (one with a key, id, not called yet; or
 #     new value, for a lone variable, by its key if it has one) is
@@ -30,7 +33,8 @@
 #     same, unless the reply has that field); a call that fails is a
 #     member of M_failure instead: the call's fields too, M_call_id, id,
 #     code and message. Either is only sent if the program
-#     reads it.
+#     reads it. Each message of a stream is a member of M_reply, with a
+#     key of its own; a stream that ends well says nothing.
 #
 # Go calls, under one lock with serve.ray's handle():
 #   plan(path, methods, targets)   which methods the program serves and calls
@@ -46,17 +50,20 @@ load("host.ray", "same")
 load("serve.ray", "came_before", "came_other", "exchange", "sending", "source")
 
 def plan(path, methods, targets):
-    """Which of methods (each {name, path, input, output, streaming}) the
+    """Which of methods (each {name, path, service, streaming: is the answer
+    a stream, client_streaming: is the request one}) the
     program at path serves (it defines name_response) and calls (it
     defines name_call; targets: is there an address to call it at).
     Returns {served: [method], called: [method], extra: the implicit
     relations to observe, keys: {method: the field of a member of
-    M_response that is its request's key}, errors: [text]}."""
+    M_response that is its request's key}, sent_by: {method: the field that
+    tells what was sent of M_response}, errors: [text]}."""
     prog = program(read_file(path), path)
     defined = {v.name: True for v in prog.vars}
+    fields_of = {v.name: [f.name for f in v.fields] for v in prog.vars}
     ids_of = {v.name: [f.name for f in v.fields if f.key] for v in prog.vars}
     read = prog.names
-    out = {"served": [], "called": [], "extra": [], "keys": {}, "errors": []}
+    out = {"served": [], "called": [], "extra": [], "keys": {}, "sent_by": {}, "errors": []}
     seen = {}
     for m in methods:
         n = m["name"]
@@ -68,18 +75,25 @@ def plan(path, methods, targets):
             out["errors"].append("two services have a method %s (%s, %s): the program's %s_... names can't tell them apart" % (n, seen[n], m["path"], n))
             continue
         seen[n] = m["path"]
-        if m["streaming"]:
-            out["errors"].append("%s is a streaming method: only unary methods are served and called" % m["path"])
+        if m["client_streaming"]:
+            out["errors"].append("%s takes a stream of requests: only methods that take one request are served and called" % m["path"])
             continue
         if serves:
             ids = ids_of.get(n + "_response", [])
-            if n + "_request_id" in ids:
+            if m["streaming"]:
+                # (many members answer a request: its key isn't an id field)
+                if n + "_request_id" not in fields_of.get(n + "_response", []) or n + "_request_id" in ids:
+                    out["errors"].append("%s_response must name the request whose stream each member is sent on, with a field that isn't an id field, as many have the same: `%s_request_id: ...`" % (n, n))
+                    continue
+                out["keys"][n] = n + "_request_id"
+            elif n + "_request_id" in ids:
                 out["keys"][n] = n + "_request_id"
             elif "id" in ids:
                 out["keys"][n] = "id"
             else:
                 out["errors"].append("%s_response must name the request it answers: `id %s_request_id: %s_request.id` (or its own key, `id id: ...`)" % (n, n, n))
                 continue
+            out["sent_by"][n] = "id" if m["streaming"] else out["keys"][n]
             out["served"].append(m)
             if n + "_request" not in defined:
                 out["extra"].append(n + "_request")
@@ -102,7 +116,7 @@ def _members(v):
     return [] if v is None else [v]
 
 def _seen(v, m):
-    """What tells calls of method m apart: a call's key (id), if it has
+    """What tells calls (or messages of a stream) of method m apart: its key (id), if it has
     one (a member recomputed with the same key, e.g. by a change of state
     it reads, is the same call: it isn't made again), else its value."""
     if type(v) == "dict":
@@ -118,12 +132,15 @@ def setup(server, plan, waiting = {}):
     sent = {}
     for m in plan["called"]:
         sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_call"))}
+    for m in plan["served"]:
+        if m["streaming"]:
+            sent[m["name"]] = {repr(_seen(v, m["name"])): True for v in _members(server["values"].get(m["name"] + "_response"))}
     server["grpc"] = {
         "served": {m["name"]: m for m in plan["served"]},
         "called": {m["name"]: m for m in plan["called"]},
         "reads": {x: True for x in plan["reads"]},
         "keys": plan["keys"],
-        "sent": sent,  # method -> {repr(_seen(call)): True}
+        "sent": sent,  # method -> {repr(_seen(call, or message of a stream)): True}
         "waiting": {},  # repr((method, request id)) -> (method, request id) (repr: an id may be None, which no == compares)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
@@ -137,7 +154,7 @@ def setup(server, plan, waiting = {}):
         if m not in g["served"]:
             g["ready"].append(_ready(m, rid, error = ("UNAVAILABLE", "the program was rolled back, and doesn't serve %s" % m)))
             continue
-        found = _answers(server, m, rid)
+        found = [] if _streams(server, m) else _answers(server, m, rid)
         if found:
             g["ready"].append(found[-1])
         else:
@@ -146,6 +163,10 @@ def setup(server, plan, waiting = {}):
 def waiting(server):
     """The requests that wait for an answer, as setup takes them."""
     return dict(server["grpc"]["waiting"]) if "grpc" in server else {}
+
+def _streams(server, m):
+    """Is served method m answered with a stream?"""
+    return server["grpc"]["served"][m]["streaming"] ?? False
 
 def _ready(m, id = None, value = None, error = None):
     """An answer found, as after() gives them: (method, request id, value,
@@ -214,7 +235,7 @@ def request(server, m, fields):
         # (ignored: its answer is the first one's, now or when it comes)
         rid = server["repeated"][rel]
         g["waiting"][repr((m, rid))] = (m, rid)
-        found = _answers(server, m, rid)
+        found = [] if _streams(server, m) else _answers(server, m, rid)
         if found:
             g["ready"].append(found[-1])
             g["waiting"].pop(repr((m, rid)))
@@ -222,7 +243,7 @@ def request(server, m, fields):
     errors = _errors(log)
     if rel not in changed or errors:
         resp = m + "_response"
-        if resp in changed and rid is not None:
+        if resp in changed and rid is not None and not _streams(server, m):
             # (an answer all the same: one made from `transaction`, after
             # the update failed, that names it, transaction.event.id)
             for v in _members(server["values"][resp]):
@@ -239,7 +260,7 @@ def request(server, m, fields):
     id = last.get("id") if type(last) == "dict" else None
     g["waiting"][repr((m, id))] = (m, id)
     resp = m + "_response"
-    if resp in changed:
+    if resp in changed and not _streams(server, m):
         vals = _members(server["values"][resp])
         if vals and not [v for v in vals if type(v) == "dict" and same(v.get(g["keys"][m]), id)]:
             # (an explicit key: the member this update added)
@@ -316,7 +337,8 @@ def reply(server, m, id, fields, failure, call):
     given = {f: True for f, _ in fields}
     context = [(k, source(v)) for k, v in call.items() if type(k) == "string" and k != "id" and k not in given] if type(call) == "dict" else []
     given.update({k: True for k, _ in context})
-    extra = [(m + "_call_id", repr(id))] + ([("id", repr(id))] if "id" not in given and id is not None else [])
+    extra = [(m + "_call_id", repr(id))] + (
+        [("id", repr(id))] if "id" not in given and id is not None and (failure is not None or not g["called"][m]["streaming"]) else [])
     exchange(server, ["%s : %s" % (name, _struct(context + list(fields) + extra))])
 
 def _cases(v):
@@ -331,9 +353,22 @@ def _cases(v):
         return [_cases(x) for x in v]
     return v
 
+def _new(server, m, name):
+    """The members of name (method m's calls, or the messages of its
+    streams) that weren't there at the last look."""
+    sent = server["grpc"]["sent"][m]
+    out = []
+    for v in _members(server["values"][name]):
+        k = repr(_seen(v, m))
+        if k not in sent:
+            sent[k] = True
+            out.append(v)
+    return out
+
 def after(server):
     """What the updates since the last look did: {"ready": [(method,
-    request id, value, error)] the answers to requests (value: the
+    request id, value, error)] the answers to requests, or messages of
+    their streams (value: the
     response's struct, as serve.ray reads values; error: (code, message)
     or None), "calls": [(method, call id, value)] the requests to make}."""
     g = server["grpc"]
@@ -341,6 +376,12 @@ def after(server):
     server["changed"] = {}
     for m in g["served"]:
         resp = m + "_response"
+        if _streams(server, m):
+            for v in _new(server, m, resp) if resp in changed else []:
+                key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
+                if repr(key) in g["waiting"]:
+                    g["ready"].append(_ready(m, key[1], v))
+            continue
         if resp in changed:
             for v in _members(server["values"][resp]):
                 key = (m, v.get(g["keys"][m]) if type(v) == "dict" else None)
@@ -358,12 +399,7 @@ def after(server):
         name = m + "_call"
         if name not in changed:
             continue
-        for v in _members(server["values"][name]):
-            k = _seen(v, m)
-            if repr(k) in g["sent"][m]:
-                continue
-            g["sent"][m][repr(k)] = True
-            calls.append((m, k[0], v))
+        calls += [(m, _seen(v, m)[0], v) for v in _new(server, m, name)]
     ready = g["ready"]
     g["ready"] = []
     # (on disk before any is sent; an answer that is a failure, as its code

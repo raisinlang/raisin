@@ -1,0 +1,4 @@
+# tests/exchange.sh: raisinserve refuses it. Many reports go on one stream, so
+# what names the stream can't be an id field.
+a Reports_response:
+    id Reports_request_id: Reports_request.id

@@ -141,7 +141,7 @@ def _ext(pool, prefix, f):
 
 def _service(pool, data, o, span, prefix):
     """A service's methods go in pool["methods"]: name -> [{service, name,
-    input, output (full names), streaming}] (several services may have a
+    input, output (full names), client_streaming}] (several services may have a
     method of a name)."""
     name = ""
     raw = _fields(data, o, span[0], span[1])
@@ -151,7 +151,7 @@ def _service(pool, data, o, span, prefix):
     for num, wt, n, v in raw:
         if num != 2 or wt != 2:
             continue
-        m = {"service": _join(prefix, name), "name": "", "input": "", "output": "", "streaming": False}
+        m = {"service": _join(prefix, name), "name": "", "input": "", "output": "", "client_streaming": False}
         for n2, w2, _, v2 in _fields(data, o, v[0], v[1]):
             if n2 == 1 and w2 == 2:
                 m["name"] = _str(data, v2)
@@ -159,8 +159,8 @@ def _service(pool, data, o, span, prefix):
                 m["input"] = _str(data, v2).removeprefix(".")
             elif n2 == 3 and w2 == 2:
                 m["output"] = _str(data, v2).removeprefix(".")
-            elif (n2 == 5 or n2 == 6) and w2 == 0 and v2 != 0:
-                m["streaming"] = True
+            elif n2 == 5 and w2 == 0 and v2 != 0:
+                m["client_streaming"] = True
         pool["methods"].setdefault(m["name"], []).append(m)
 
 def _message(pool, data, o, span, prefix):
@@ -292,14 +292,14 @@ GRPC_OUT = ("_response", "_call")  # (those that a program gives; it is given th
 
 def grpc_role(pool, name):
     """(method, role suffix, message full name or "") if name is one of
-    the relations of a gRPC method (unary, of one service only), else
+    the relations of a gRPC method (without a stream of requests, and of one service only), else
     None."""
     if type(pool) == "NoneType":
         return None
     for suffix in GRPC_ROLES:
         if name.endswith(suffix):
             ms = pool["methods"].get(name[:-len(suffix)])
-            if type(ms) == "NoneType" or len(ms) != 1 or ms[0]["streaming"]:
+            if type(ms) == "NoneType" or len(ms) != 1 or ms[0]["client_streaming"]:
                 return None
             which = GRPC_ROLES[suffix]
             return (ms[0], suffix, ms[0]["input"] if which == "input" else ms[0]["output"] if which == "output" else "")

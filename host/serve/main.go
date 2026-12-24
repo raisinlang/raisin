@@ -525,7 +525,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		all := map[string]*method{}
 		for _, m := range methods(files) {
 			all[m.path] = m
-			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming})
+			ms = append(ms, map[string]any{"name": m.name, "path": m.path, "service": m.service, "streaming": m.streaming, "client_streaming": m.clientStreaming})
 		}
 		plan, err := g.call("plan", program, ms, g.targets)
 		if err != nil {
@@ -561,7 +561,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			return nil, nil, err
 		}
 		argv := append(config["run"].([]any), "--release_site="+string(site))
-		keys, _ := pd["keys"].(map[string]any)
+		keys, _ := pd["sent_by"].(map[string]any)
 		for _, m := range listOf(pd["served"]) {
 			name := fmt.Sprint(m.(map[string]any)["name"])
 			argv = append(argv, fmt.Sprintf("--publishes=%s_response:%v", name, keys[name]))

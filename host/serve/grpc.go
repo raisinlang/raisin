@@ -11,6 +11,7 @@ import (
 	"context"
 	"encoding/json"
 	"fmt"
+	"io"
 	"math"
 	"os"
 	"slices"
@@ -23,6 +24,7 @@ import (
 	"google.golang.org/grpc"
 	"google.golang.org/grpc/codes"
 	"google.golang.org/grpc/credentials/insecure"
+	"google.golang.org/grpc/metadata"
 	"google.golang.org/grpc/status"
 	"google.golang.org/protobuf/proto"
 	"google.golang.org/protobuf/reflect/protodesc"
@@ -57,7 +59,8 @@ func (rawCodec) Name() string { return "proto" }
 type method struct {
 	name, path, service string
 	input, output       protoreflect.MessageDescriptor
-	streaming           bool
+	streaming           bool // the answer is a stream
+	clientStreaming     bool // the request is
 }
 
 func methods(files *protoregistry.Files) []*method {
@@ -73,7 +76,9 @@ func methods(files *protoregistry.Files) []*method {
 					service:   string(sd.FullName()),
 					input:     md.Input(),
 					output:    md.Output(),
-					streaming: md.IsStreamingClient() || md.IsStreamingServer(),
+					streaming: md.IsStreamingServer(),
+
+					clientStreaming: md.IsStreamingClient(),
 				})
 			}
 		}
@@ -454,6 +459,12 @@ func value(fd protoreflect.FieldDescriptor, v any) (protoreflect.Value, error) {
 
 // ---- the server and the client
 
+// maxBehind is how many messages of a stream may wait for a client that
+// doesn't read them as fast as they come; the stream of one further behind
+// is ended.
+const maxBehind = 10000
+
+// answer is the answer to a request, or a message of its stream.
 type answer struct {
 	data []byte
 	err  error
@@ -525,7 +536,6 @@ func (g *grpcHost) after() {
 		if chs == nil {
 			continue
 		}
-		delete(g.waiting, waitKey(name, t[1]))
 		var a answer
 		if e := listOf(t[3]); e != nil {
 			c, _ := e[0].(string)
@@ -536,8 +546,16 @@ func (g *grpcHost) after() {
 		} else if a.data, err = proto.Marshal(m); err != nil {
 			a.err = status.Error(codes.Internal, err.Error())
 		}
-		for _, ch := range chs {
-			ch <- a
+		if !g.byName[name].streaming {
+			delete(g.waiting, waitKey(name, t[1]))
+		}
+		for _, ch := range slices.Clone(chs) {
+			select {
+			case ch <- a:
+			default: // (only a stream's fills up)
+				g.drop(name, t[1], ch)
+				close(ch)
+			}
 		}
 	}
 	for _, c := range listOf(d["calls"]) {
@@ -547,14 +565,35 @@ func (g *grpcHost) after() {
 	}
 }
 
+// drop has ch wait no more for the request id of method name.
+// Under the lock.
+func (g *grpcHost) drop(name string, id any, ch chan answer) {
+	key := waitKey(name, id)
+	left := slices.DeleteFunc(g.waiting[key], func(c chan answer) bool { return c == ch })
+	if len(left) > 0 {
+		g.waiting[key] = left
+	} else if _, ok := g.waiting[key]; ok {
+		delete(g.waiting, key)
+		g.call("forget", name, id)
+	}
+}
+
 func listOf(v any) []any {
 	es, _ := elements(v)
 	return es
 }
 
 // invoke makes a call of m (id: the call's id in the program; v: its
-// value) and gives the program the answer.
+// value) and gives the program the answer, or each message of a stream.
 func (g *grpcHost) invoke(m *method, id, v any) {
+	tell := func(fieldsOut [][2]string, failure any) {
+		g.mu.Lock()
+		defer g.mu.Unlock()
+		if _, err := g.call("reply", m.name, id, fieldsOut, failure, v); err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+		}
+		g.after()
+	}
 	fieldsOut := [][2]string{}
 	var failure any // (code, message), if it failed
 	fail := func(err error) {
@@ -567,6 +606,12 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 		fail(status.Error(codes.InvalidArgument, err.Error()))
 	} else if conn, err := g.conn(m.service); err != nil {
 		fail(status.Error(codes.Unavailable, err.Error()))
+	} else if m.streaming {
+		if err := receive(conn, m, data, func(msg protoreflect.Message) { tell(fields(msg, true), nil) }); err == nil {
+			return
+		} else {
+			fail(err)
+		}
 	} else {
 		ctx, cancel := context.WithTimeout(context.Background(), g.timeout)
 		var out []byte
@@ -583,12 +628,38 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 			}
 		}
 	}
-	g.mu.Lock()
-	defer g.mu.Unlock()
-	if _, err := g.call("reply", m.name, id, fieldsOut, failure, v); err != nil {
-		fmt.Fprintln(os.Stderr, "raisinserve: grpc:", err)
+	tell(fieldsOut, failure)
+}
+
+// receive makes a call of m, whose answer is a stream, with the request
+// data, and gives each message to got. It returns when the stream ends: nil,
+// or why it failed.
+func receive(conn *grpc.ClientConn, m *method, data []byte, got func(protoreflect.Message)) error {
+	ctx, cancel := context.WithCancel(context.Background())
+	defer cancel()
+	stream, err := conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, m.path, grpc.ForceCodec(rawCodec{}))
+	if err != nil {
+		return err
 	}
-	g.after()
+	if err := stream.SendMsg(&data); err != nil && err != io.EOF { // (EOF: RecvMsg says why)
+		return err
+	}
+	if err := stream.CloseSend(); err != nil {
+		return err
+	}
+	for {
+		var out []byte
+		if err := stream.RecvMsg(&out); err == io.EOF {
+			return nil
+		} else if err != nil {
+			return err
+		}
+		msg := dynamicpb.NewMessage(m.output)
+		if err := proto.Unmarshal(out, msg); err != nil {
+			return status.Error(codes.Internal, err.Error())
+		}
+		got(msg)
+	}
 }
 
 func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
@@ -630,7 +701,11 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	if err := proto.Unmarshal(in, req); err != nil {
 		return status.Error(codes.InvalidArgument, err.Error())
 	}
-	ch := make(chan answer, 1)
+	size := 1
+	if m.streaming {
+		size = maxBehind
+	}
+	ch := make(chan answer, size)
 	g.mu.Lock()
 	if g.served[path] == nil {
 		g.mu.Unlock()
@@ -656,6 +731,9 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		return err
 	}
 	ctx := stream.Context()
+	if m.streaming {
+		return g.stream(stream, m, id, ch)
+	}
 	if _, ok := ctx.Deadline(); !ok {
 		var cancel context.CancelFunc
 		ctx, cancel = context.WithTimeout(ctx, g.timeout)
@@ -669,16 +747,41 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		return stream.SendMsg(&a.data)
 	case <-ctx.Done():
 		g.mu.Lock()
-		key := waitKey(m.name, id)
-		if left := slices.DeleteFunc(g.waiting[key], func(c chan answer) bool { return c == ch }); len(left) > 0 {
-			g.waiting[key] = left
-		} else {
-			delete(g.waiting, key)
-			g.call("forget", m.name, id)
-		}
+		g.drop(m.name, id, ch)
 		g.mu.Unlock()
 		idText, _ := json.Marshal(id)
 		return status.Errorf(codes.DeadlineExceeded, "%s_response: no answer to request %s", m.name, idText)
+	}
+}
+
+// stream sends the messages of ch, the answers to request id of m, until the
+// client leaves or one can't be sent.
+func (g *grpcHost) stream(stream grpc.ServerStream, m *method, id any, ch chan answer) error {
+	defer func() {
+		g.mu.Lock()
+		g.drop(m.name, id, ch)
+		g.mu.Unlock()
+	}()
+	// (now, so that the client knows that the request was taken, though
+	// there may be no message for a while)
+	if err := stream.SendHeader(metadata.MD{}); err != nil {
+		return err
+	}
+	for {
+		select {
+		case a, ok := <-ch:
+			if !ok {
+				return status.Errorf(codes.ResourceExhausted, "%s: more than %d messages behind", m.name, maxBehind)
+			}
+			if a.err != nil {
+				return a.err
+			}
+			if err := stream.SendMsg(&a.data); err != nil {
+				return err
+			}
+		case <-stream.Context().Done():
+			return status.FromContextError(stream.Context().Err()).Err()
+		}
 	}
 }
 
