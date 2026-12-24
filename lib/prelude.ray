@@ -627,7 +627,10 @@ def _ur_field(p, fields):
     s = p["s"]
     i = p["i"]
     j = i
-    while j < len(s) and s[j] in _UR_NAME:
+    # (a field that the compiler named: `%line`, `%order.note`, of the rows
+    # that `a x for ...:` keeps, compiler/ext/loop.ray)
+    names = _UR_NAME + "%." if j < len(s) and s[j] == "%" else _UR_NAME
+    while j < len(s) and s[j] in names:
         j += 1
     if j == i or s[i] in _UR_DIGITS:
         _ur_fail(p, "want a field name (struct(name = value, ...))")
