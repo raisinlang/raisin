@@ -24,7 +24,7 @@
 // The module runs in a worker thread with a 256 MB stack, as host/run.mjs's
 // (the compiler's parser, which serve.ray loads, is recursive).
 
-import { appendFileSync, readdirSync, readFileSync, readSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { appendFileSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { Worker, isMainThread } from "node:worker_threads";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { compileServe } from "./wasmcache.mjs";
@@ -131,7 +131,13 @@ function serve() {
         const q = p.slice(HOST.length);
         const a = answer(q, text(data));
         answers.set(q, utf8.encode(a === null ? "-" : "+" + a));
-      } else writeFileSync(p, data);
+      } else {
+        // (whole, or not at all: another server of the same program may be
+        // about to run it)
+        const tmp = `${p}.tmp${process.pid}`;
+        writeFileSync(tmp, data);
+        renameSync(tmp, p);
+      }
     },
     stdout: (b) => send({ print: text(b) }),
     stderr: (t) => (err += t),

@@ -5066,6 +5066,8 @@ given `--copies`, and a program is the same for both.
 - `.snapshot` ("Snapshots") is a command on the standard input of
   host/run.mjs: raisinserve gives none, with one copy or several. So the
   journal is kept whole, and a copy that starts replays it.
+- Copies on one machine may share the program's directory: each replaces
+  `<name>.serve.ray`, the program as it is run, as a whole.
 - When restarting one copy after another, wait until the last one's health is
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
