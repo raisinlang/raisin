@@ -1329,7 +1329,7 @@ diagnostics.
   values, except the runtime's `%` variables. Test:
   tests/extensions/reactive_frozen.ray.
 - Mutation: the type checker (`node host/typecheck.mjs`) requires that a
-  reactive definition (its value) never mutate
+  reactive definition (its value), or a component that is asked, never mutate
   a collection that existed before it was computed. That covers:
   - a global, or a loaded module's value;
   - another reactive variable's value (`e : pair.append(n)`), which
@@ -1786,7 +1786,7 @@ diagnostics.
     read the field: "argument x of c reads d, which in c's block is its
     field"), nor a field share a parameter's name.
   - A component may instantiate components, but not itself. A component
-    isn't a function: it can only be instantiated, not called (else
+    isn't a function: the program can only instantiate it, not call it (else
     "component c can only be instantiated by a reactive definition").
     The old forms are errors: a def holding reactive definitions and
     returning a struct ("a component is a struct block with
@@ -1859,6 +1859,75 @@ diagnostics.
   the program can tell where a line's output ends without an update
   (which would be an event: "Transactions"); bin/raisinserve does. Code:
   `echoing` in host/run.mjs.
+- Asking a component: a page, `/api` or the REPL gives a component
+  ("Components", above) its arguments, and gets the struct of what its
+  fields are for them now. Nothing keeps that answer up to date.
+
+      def orders_of(who, least = 0):
+          """The orders of customer who, of at least that many."""
+          return:
+              rows: [struct(id = o.id, qty = o.qty, name = customer[o.customer_id].name ?? "?")
+                     for o in order if o.customer_id == (int(who) ?? 0) and o.qty >= least]
+              total: sum([r.qty for r in rows])
+
+      ann : orders_of(1)     # the same component as an instance, kept up to date
+
+  - Any component can be asked, whether or not the program has an instance
+    of it, but one that needs an event or a past (below). It is worked
+    out when it is asked, and costs nothing until then. The program itself
+    can't ask one: a value that it got would go stale.
+  - The fields read what an instance's would: the parameters, each other,
+    and the program's variables, wherever they are defined. A relation is
+    the list of its members, `customer[key]` is "Lookup by key", and
+    "Automatic indexes" work, so a question about one customer's orders
+    doesn't go through all of them. A loop goes in a def that a field
+    calls.
+  - Parameters: what a page or a URL gives is text. The default says what
+    it is converted to (`least = 0`: an int; `0.0`, `False`, `"name"`);
+    without one, or with None, it is text, and `o.id == who` would compare
+    a number with text and be False: `int(who) ?? 0`, which works for the
+    1 of an instance too.
+  - It can't be asked, and whoever asks is told why, if it keeps a value
+    from one event to the next (`n: (n ?? 0) + 1`); if it reads
+    `transaction`, `previous(x)`, `new`, `matching` or `from`, or an input
+    whose events are gone once used ("Which events are kept"; write
+    `keep order_in.id`); if a parameter is an event or a row (it reads
+    `press.x`: text has no fields); if a default isn't a number, a string,
+    True, False or None; if it has id fields or `del`, writes files, or
+    has a field template. That is no error of the program's: such a
+    component is for instances. Nor can one be asked whose name is also a
+    variable's (`busy : busy(order)`): the name is the variable's.
+  - The type checker checks a component as it is asked, with text for the
+    parameters without a default (and with a number that may be 0), if
+    nothing in the program instantiates it, or if each parameter has a
+    default other than None. Any other may be meant for instances
+    alone: a wrong type in it shows up when it is asked. One that is checked
+    can't change what the program holds either (`o.tags.append(1)`:
+    "Mutation", above).
+  - No answer: a def that a field calls can refuse with `fail("...")`, and
+    whoever asked is told why (`ok: not_negative(least)`, a field for it
+    alone, will do). Any other error, or an unhandled None that the
+    component came upon (`customer[9].name` where there is none), is said on
+    standard error, with where it comes from. A None that is meant is
+    written (`?? None`), and one that a member holds is one of its values.
+  - Who asks: a page and `/api` ("Serving reactive programs"); an
+    expression typed in the REPL, `orders_of("3", least = 5).rows`; and a
+    line of standard input of host/run.mjs, with every argument by its name:
+
+        .ask orders_of(who = "3", least = 5)
+
+    It prints `%orders_of = struct(...)` on standard output, after what the
+    lines before it print, or `%orders_of !` if there is no answer. With
+    ` as "ann"` after it, the component sees what the user ann does
+    ("Users": of members with a field `owner`, or `user`, only hers; ` as
+    None`: nobody logged in). It isn't an update, so it isn't in the
+    journal.
+  - Code: compiler/ext/ask.ray (`asked_def`, the def made of the
+    component's block; `settle`, what it can't read), component.ray,
+    reactive.ray (`_ask_def`; `_r_ask_component` answers the command
+    `\0ask`). Tests: tests/extensions/component_ask*.ray,
+    tests/types/component_ask.ray and err_ask.ray, tests/journal.sh,
+    tests/partition/ask.ray, tests/serve/ask/.
 - The change feed: what each update changed, which the program tells its
   host on a channel of its own (Wasm fd 4: `_hprint` in
   compiler/ext/reactive.ray, the `host` option of host/wasmhost.mjs's
@@ -2623,7 +2692,7 @@ relations that
   (`previous(x).f` in x's block), and whose members src's are matched to by that field, or that
   makes one for each of src's. So each event of it is an event of the
   root, for one key;
-- are read by nothing else: no lone variable, no relation outside the
+- are read by nothing else: no lone variable, no component that can be asked, no relation outside the
   set, nor are their `x_error`s (a host sees them whole: the change
   feed, see below);
 - don't make files written (`write_file`: which shard's write would be
@@ -4325,6 +4394,23 @@ reads no other becomes a line of the program's standard input.
   the program storing it (examples/spa/: a day, then a time, then
   payment). The template language HTML-escapes the strings it
   substitutes.
+- Components on a page: the program's components ("Asking a component"
+  under "Reactive variables") are asked by `$for` and `$if`, with what the
+  page has as arguments:
+
+      <form><input name="who" value="$query.who"></form>
+      <tr $for="orders_of(query.who, least = query.least).rows">
+        <td>$orders_of.rows.id</td><td>$orders_of.rows.name</td>
+      </tr>
+      <p $for="orders_of(query.who)">$orders_of.total in all</p>
+
+  Without a path after it, the answer is one struct, and `$for` is a name
+  for it. Text is converted to the type of the parameter's default, and an
+  empty text for a number is as if it weren't given (a field left blank).
+  If a component refuses (`fail`) or can't be asked, or an argument doesn't
+  convert, the page is that text, with the status 400; if it breaks, the
+  status is 500, and the server's log says why. A page asks each question
+  once, however often it has it.
 - A POST to `<name>`: if its definition is a struct block, the form
   fields named like the block's fields are converted to the type of the
   block's value when that is a literal (an int, a float, a bool, a case
@@ -4564,7 +4650,11 @@ reads no other becomes a line of the program's standard input.
     user's own tasks), a selection (`?task=3`) of someone else's member is
     404, a form isn't filled from one, a POST with its key is 404 (the
     program never sees it), and `/api` leaves them out as pages do. No
-    one logged in owns nothing. The users in `admins` see everything. So
+    one logged in owns nothing. A component that is asked sees what a page does: the others'
+    members aren't in the relations, the lookups and the lists that it
+    reads, so `len(order)` is how many are one's own. (Any other value that
+    a definition computes, a total or a dict, is there as it is, for all.)
+    The users in `admins` see everything. So
     "my orders" is `owner: order_request.user` in the program, and the
     page lists `order`. (A list inside a member isn't filtered: a page
     shows what such a value holds.)
@@ -4691,7 +4781,12 @@ reads no other becomes a line of the program's standard input.
   with the status a form would get (422, 409, 403). With users, only for
   a user logged in (log in with `POST /login` and keep the cookie; else
   401), the field `user` given as for a form; users without their
-  passwords. Code: serve.ray (`_api`).
+  passwords. A component is asked with `GET /api/orders_of?who=3&least=5`,
+  which answers its fields, `{"rows": [...], "total": 12}`; `{"error":
+  "least must be a whole number"}` and 400 if it is asked wrongly, refuses
+  (`fail`) or can't be asked, 500 if it breaks. `GET /api` has the
+  components with their parameters, so it shows a client every one that the
+  program has for its pages. Code: serve.ray (`_api`).
 - Messages: what the program says to a POST that works, the new value of
   its variable `message` (a string, or a list of them) if the POST
   changed it, is shown on the page the POST goes to next, and only

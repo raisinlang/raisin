@@ -93,6 +93,24 @@ check_eq("template_lists", template_lists(TPL, "t", {"card": ["id", "amount"], "
 check_eq("once", program("once fill.ref\na s:\n    id fill_id: fill.id\n", "t").once, {"fill": "ref"})
 check_eq("keep", program("time : 0\nkeep fill.id\nkeep quote.id for 5\na s:\n    id fill_id: fill.id\n    q: quote.q\n", "t").keep, {"fill": True, "quote": False})
 
+Q = """\
+a s:
+    n: fill.n
+
+# Those of one name.
+def named(who, least = 0, all = False, x = None, y = -1.5):
+    return:
+        rows: [r for r in s if r.n >= least]
+
+def f(n): return n
+def pressed(press):
+    return:
+        x: press.x
+"""
+check_eq("components", ["%s %r %s %r %s" % (c.name, c.pos, c.doc, [(a.name, a.literal) for a in c.params], c.why) for c in program(Q, "t").components],
+         ['named (5, 1) Those of one name. [("who", []), ("least", [0]), ("all", [False]), ("x", [None]), ("y", [-1.5])] ',
+          "pressed (10, 1)  [] its parameter press is an event or a row (it reads press.x)"])
+
 # ------------------------------------------------- the served programs
 
 PROGRAMS = [

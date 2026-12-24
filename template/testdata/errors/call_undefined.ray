@@ -1,0 +1,3 @@
+# error: rows(...): q.gone is not defined
+load("../../template.ray", "render_string")
+render_string("<i $for=\"rows(q.gone)\">x</i>", {"rows": lambda x: [x], "q": {}})

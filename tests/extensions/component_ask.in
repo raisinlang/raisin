@@ -1,0 +1,53 @@
+.ask rows()
+.ask summary()
+customer_in : struct(name = "Ann")
+order_in : struct(cust = 1, qty = 5, owner = "ann")
+order_in : struct(cust = 1, qty = 7, owner = "bob", note = "x")
+order_in : struct(cust = 2, qty = 9)
+.ask orders_of(who = "1")
+.ask orders_of(who = "1", least = 6)
+.ask orders_of(who = "x")
+.ask orders_of(who = "1", least = -1)
+.ask orders_of(who = "2")
+click : struct(at = 3)
+.ask summary()
+.ask of_one()
+.ask of_one(who = 3)
+.ask row(id = 2)
+.ask rows()
+.ask flags()
+.ask flags(a = False, b = "t", c = 2.0)
+.ask kind_of(n = 0)
+.ask kind_of(n = 1)
+.ask kind_of(n = 5)
+.ask matched(id = 1)
+.ask matched(id = 2)
+.ask lower(s = "ABC")
+# what a user of the server sees: the rows with a field owner that is theirs
+.ask rows() as "ann"
+.ask rows() as "carl"
+.ask rows() as None
+.ask row(id = 2) as "ann"
+.ask row(id = 1) as "ann"
+.ask orders_of(who = "1") as "bob"
+# what is wrong with a question
+.ask orders_of()
+.ask orders_of(who = "1", most = 2)
+.ask orders_of(who = 1 + 1)
+.ask orders_of
+.ask rows() as "ann" "bob"
+.ask nope()
+.ask counter()
+.ask crossed()
+.ask pressed(press = 1)
+.ask gone()
+.ask now_only()
+.ask said()
+.ask writer()
+.ask member()
+.ask listed()
+order_in : struct(cust = 1, qty = 1); customer_in : struct(name = "Bo")
+.ask orders_of(who = "2")
+.ask busy()
+click : struct(at = 9)
+.ask tally()

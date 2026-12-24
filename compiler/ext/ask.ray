@@ -1,0 +1,406 @@
+# ext/ask.ray — a component asked as a question (EXTENSIONS.md, "Asking a
+# component"): a page, /api and the REPL give a component its arguments,
+# and get the values that its fields have for them now.
+#
+#   def orders_of(who, least = 0):
+#       return:
+#           rows: [o for o in order if o.customer == who and o.qty >= least]
+#           total: sum([o.qty for o in rows])
+#
+# ext/component.ray removes the component's def, as its instances don't need
+# it, and puts in its place the def that asked_def makes, with "asked": True:
+# the block's fields as local variables, in the order that they read each
+# other, then a return of the struct of them. So what holds for a def holds
+# for it. What differs: it may read reactive variables (a relation is the
+# list of its members). One that can't be asked, since it needs events or its
+# own past, has "why" instead of a body, which whoever asks is told: it is no
+# error, as the program may only instantiate it.
+#
+# What the compiler (ext/reactive.ray), the type checker, the partitioner and
+# reflect.ray share. At run time: ext/reactive.ray, `_r_ask_component`.
+
+load("../resolve.ray", "free_names", "plain_name")
+
+def _text(x):
+    """x, a name the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("ask: not a name: " + repr(x))
+
+def _list(x):
+    """x, any value, if it is a list (or tuple), as a list, else []."""
+    return [v for v in x] if type(x) == "list" or type(x) == "tuple" else []
+
+def _flag(x, key):
+    """Is x, any value, a dict whose entry key is True?"""
+    if type(x) != "dict":
+        return False
+    b = x.get(key)
+    return type(b) == "bool" and b
+
+def _is(a, want):
+    """Is a, any value, the string want?"""
+    return type(a) == "string" and a == want
+
+def _kind(x):
+    """x's kind if x, any value, is an AST node, else ""."""
+    if type(x) != "dict":
+        return ""
+    k = x.get("kind")
+    return k if type(k) == "string" else ""
+
+def _name_id(x):
+    """The name that x is, if it is a name's AST node, else ""."""
+    if type(x) != "dict" or _kind(x) != "name":
+        return ""
+    return _text(x["id"])
+
+def is_asked(s):
+    """Is s, any value, the def of a component to ask (asked_def)?"""
+    return _flag(s, "asked")
+
+def why_not(s):
+    """Why s, one, can't be asked, or ""."""
+    if type(s) != "dict":
+        return ""
+    w = s.get("why")
+    return w if type(w) == "string" else ""
+
+def refuse(s, why):
+    """s, one, can't be asked."""
+    if s["kind"] == "def" and why_not(s) == "":
+        s["why"] = why
+        s["params"] = []
+        s["body"] = [{"kind": "pass", "pos": s["pos"]}]
+
+def asked_def(c, block, instantiated):
+    """The def that asks component c, whose struct block is block (a copy, with
+    its own instances expanded). instantiated: does the program have an
+    instance of it?"""
+    if c["kind"] != "def":
+        fail("ask: not a def: " + c["kind"])
+    posn = c["pos"]
+    params = [dict(p) for p in c["params"]]
+    typed = True
+    for p in params:
+        if type(p["default"]) == "NoneType" or _name_id(p["default"]) == "None":
+            typed = False
+    out = dict(c, params = params, body = [])
+    out.update({"asked": True, "why": "",
+           # (one that the program instantiates may be made for more than
+           # what a page can give: its errors are those of whoever asks)
+           "checked": typed or not instantiated})
+    body = []
+    why = _header(params)
+    if why == "":
+        why = _given_rows(block, {_text(p["name"]): True for p in params if type(p["name"]) != "NoneType"})
+    if why == "":
+        why = _locals(block, "", body)
+    out["body"] = body + [{"kind": "return", "value": _struct(block, ""), "pos": posn}] if why == "" else []
+    if why != "":
+        refuse(out, why)
+    return out
+
+def _header(params):
+    for p in params:
+        if type(p["default"]) != "NoneType" and not _is_default(p["default"]):
+            return "the default of its parameter " + _text(p["name"]) + " isn't a number, a string, True, False or None"
+    return ""
+
+def _given_rows(x, params):
+    """Why the component whose block is x can't be asked, if one of its
+    parameters is an event or a row: what a page gives has no fields
+    (`press.x`; but methods, `who.lower()`)."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            w = _given_rows(v, params)
+            if w != "":
+                return w
+        return ""
+    if t != "dict":
+        return ""
+    if _kind(x) == "call" and _kind(x["fn"]) == "dot":
+        f = x["fn"]
+        return _given_rows([f["x"] if type(f) == "dict" else None, x["args"]], params)
+    if _kind(x) == "dot":
+        n = _name_id(x["x"])
+        if n in params:
+            return "its parameter " + n + " is an event or a row (it reads " + n + "." + _text(x["name"]) + ")"
+    for key, v in x.items():
+        if not (type(key) == "string" and key == "pos"):
+            w = _given_rows(v, params)
+            if w != "":
+                return w
+    return ""
+
+def _local(prefix, name):
+    """The local variable that is field name of the block nested at prefix
+    ("" for the component's own)."""
+    return prefix + name
+
+def _locals(block, prefix, out):
+    """Append to out the assignments of block's fields to local variables,
+    each after those of the fields that it reads. Why there are none, or ""."""
+    fields = []
+    for a in _list(block["args"]):
+        name = a["name"] if type(a) == "dict" else None
+        if type(name) != "string" or name.startswith("*"):
+            return "it has a field template"
+        if _flag(a, "idfield") or name == "id" or name == "del":
+            return "its instances are the members of a relation (it has " + (name if name in ("id", "del") else "id " + name) + ")"
+        fields.append(a)
+    names = {_text(a["name"]): True for a in fields}
+    reads = {}
+    for a in fields:
+        uses = []
+        _field_reads(a["value"], {}, uses)
+        reads[_text(a["name"])] = {_text(u["id"]): True for u in uses if _text(u["id"]) in names}
+        if prefix != "":
+            for u in uses:
+                if _text(u["id"]) in names:
+                    u["id"] = _local(prefix, _text(u["id"]))
+    done = {}
+    for _ in fields:
+        next = None
+        for a in fields:
+            n = _text(a["name"])
+            if n not in done and all([r in done for r in reads[n]]):
+                next = a
+                break
+        if type(next) == "NoneType":
+            stuck = [_text(a["name"]) for a in fields if _text(a["name"]) not in done]
+            own = [n for n in stuck if n in reads[n]]
+            return "it keeps a value from one event to the next (" + (own[0] + " reads " + own[0] if own else "fields " + ", ".join(stuck) + " read each other") + ")"
+        n = _text(next["name"])
+        done[n] = True
+        if _flag(next["value"], "block"):
+            why = _locals(next["value"], _local(prefix, n) + "%", out)
+            if why != "":
+                return why
+            v = _struct(next["value"], _local(prefix, n) + "%")
+        else:
+            v = next["value"]
+        out.append({"kind": "assign", "op": "=", "oppos": next["pos"], "lhs": {"kind": "name", "id": _local(prefix, n), "pos": next["pos"]}, "rhs": v, "pos": next["pos"]})
+    return ""
+
+def _field_reads(v, bound, out):
+    """free_names, of a field's value: of a nested block, what its fields read
+    but each other."""
+    if not _flag(v, "block"):
+        free_names(v, bound, out)
+        return
+    inner = dict(bound)
+    for a in _list(v["args"]):
+        if type(a["name"]) == "string":
+            inner[a["name"]] = True
+    for a in _list(v["args"]):
+        _field_reads(a["value"], inner, out)
+
+def _struct(block, prefix):
+    """struct(f = f, ...), of the local variables that are block's fields."""
+    posn = block["pos"]
+    args = [{"name": a["name"], "value": {"kind": "name", "id": _local(prefix, _text(a["name"])), "pos": a["pos"]}, "star": "", "pos": a["pos"]}
+            for a in _list(block["args"])]
+    return {"kind": "call", "fn": {"kind": "name", "id": "struct", "pos": posn}, "args": args, "pos": posn, "lparen": posn}
+
+def def_reads(d):
+    """The names (AST nodes) that def d reads, but its own: its
+    parameters, what it assigns, and the variables of its comprehensions,
+    lambdas and nested defs."""
+    out = []
+    _reads(d, {}, out)
+    return out
+
+# (the nodes that free_names walks)
+_EXPRESSIONS = {k: True for k in ["name", "list", "tuple", "dict", "binop", "unop", "dot", "cond", "call", "index", "slice", "lambda", "comp"]}
+
+def _reads(x, bound, out):
+    """Append to out the names that AST x (statements, or anything in them)
+    reads, but those bound."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _reads(v, bound, out)
+        return
+    if t != "dict":
+        return
+    k = x.get("kind")
+    if type(k) == "string" and k in _EXPRESSIONS:
+        free_names(x, bound, out)
+        return
+    if type(k) == "string" and k == "def":
+        inner = dict(bound)
+        for p in _list(x["params"]):
+            free_names(p["default"], bound, out)
+            if type(p["name"]) != "NoneType":
+                inner[_text(p["name"])] = True
+        _bindings(x["body"], inner)
+        _reads(x["body"], inner, out)
+        return
+    for key, v in x.items():
+        if type(key) == "string" and key in ("lhs", "target"):
+            _target_reads(v, bound, out)
+        elif not (type(key) == "string" and key == "pos"):
+            _reads(v, bound, out)
+
+def _bindings(x, out):
+    """out[n] = True for each name n that AST x, statements, binds."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _bindings(v, out)
+        return
+    if t != "dict":
+        return
+    k = x.get("kind")
+    if type(k) == "string" and k in _EXPRESSIONS:
+        return
+    if type(k) == "string" and k == "def":
+        out[_text(x["name"])] = True
+        return
+    for key, v in x.items():
+        if type(key) == "string" and key in ("lhs", "target"):
+            _bound_by(v, out)
+        elif not (type(key) == "string" and key == "pos"):
+            _bindings(v, out)
+
+def _bound_by(t, out):
+    """_bindings, of what is assigned to."""
+    if type(t) != "dict":
+        return
+    k = t.get("kind")
+    if type(k) != "string":
+        return
+    if k == "name":
+        out[_text(t["id"])] = True
+    elif k == "tuple" or k == "list":
+        for e in _list(t["elems"]):
+            _bound_by(e, out)
+
+def _target_reads(t, bound, out):
+    """_reads, of what is assigned to: x and i of `x[i] = 1`."""
+    if type(t) != "dict":
+        return
+    k = t.get("kind")
+    if type(k) != "string" or k == "name":
+        return
+    if k == "tuple" or k == "list":
+        for e in _list(t["elems"]):
+            _target_reads(e, bound, out)
+    else:
+        free_names(t, bound, out)
+
+def _is_default(e):
+    """Is e, the default of a parameter, one that says what type a page's
+    text is converted to: a str, int, float or bool, or None?"""
+    k = e["kind"]
+    if k == "unop":
+        return e["op"] == "-" and e["x"]["kind"] in ("int", "float")
+    if k == "name":
+        return e["id"] in ("True", "False", "None")
+    return k in ("string", "int", "float")
+
+def settle(stmts, gone, transaction, known):
+    """Refuse the components of stmts that read what there isn't between
+    updates. gone: the inputs whose events are forgotten once used (keep.ray's
+    forgotten); transaction: is `transaction` raisin's? known(name): is it
+    defined? (The compiler has renamed write_file: ext/reactive.ray's
+    _effects.)"""
+    for s in stmts:
+        if s["kind"] != "def" or not is_asked(s) or why_not(s) != "":
+            continue
+        for u in def_reads(s):
+            written = _text(u["id"])
+            n = plain_name(written)
+            if n == "transaction" and transaction:
+                refuse(s, "it reads transaction, which is about the last event, whoever sent it")
+            elif n in gone:
+                refuse(s, "it reads " + n + ", whose events are gone once used (to keep them, write `keep " + n + ".id`)")
+            elif written in ("write_file", "%prelude._r_write_file"):
+                refuse(s, "it writes files")
+            elif not written.startswith("%") and not known(n):
+                refuse(s, n + " is not defined")
+
+def _definition_reads(s, out):
+    """Append to out the names that s, a reactive definition, reads."""
+    for part in [s["value"], s.get("on_expr"), s.get("cond")]:
+        free_names(part, {}, out)
+    loop = s.get("loop")
+    if type(loop) == "dict":
+        for c in loop["clauses"]:
+            free_names(c["iter"] if c["kind"] == "for" else c["test"], {}, out)
+
+def variables_of(stmts):
+    """The names that are a reactive variable's in stmts, a program as
+    parsed: {name: True} of those that a definition defines, and of those
+    that one reads other than by calling them (inputs, among others: a
+    component is never read), but a block's own fields."""
+    out = {}
+    for s in stmts:
+        if s["kind"] == "reactive":
+            out[_text(s["name"])] = True
+            uses = []
+            _definition_reads(s, uses)
+            called = {}
+            fields = {}
+            _called_and_fields([s["value"], s.get("on_expr"), s.get("cond"), s.get("loop")], called, fields)
+            for u in uses:
+                n = _text(u["id"])
+                if u["pos"] not in called and n not in fields:
+                    out[n] = True
+    return out
+
+def _called_and_fields(x, called, fields):
+    """called[pos] = True for each name that AST x calls, by where it is;
+    fields[n] = True for each field n of its struct blocks."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _called_and_fields(v, called, fields)
+    elif t == "dict":
+        fn = x.get("fn")
+        if _name_id(fn) != "" and type(fn) == "dict":
+            called[fn["pos"]] = True
+        if _flag(x, "block"):
+            for a in _list(x["args"]):
+                fields[_text(a["name"])] = True
+        for v in x.values():
+            _called_and_fields(v, called, fields)
+
+def asked_inside(stmts, repl):
+    """Where the program itself asks a component, which it can't:
+    [(position, message)]. repl: in a REPL session, an expression asks."""
+    names = {_text(s["name"]): s for s in stmts if s["kind"] == "def" and is_asked(s)}
+    if not names:
+        return []
+    uses = []
+    for s in stmts:
+        if s["kind"] == "reactive":
+            _definition_reads(s, uses)
+    _reads([s for s in stmts if s["kind"] != "reactive" and not is_asked(s) and not (repl and s["kind"] in ("expr", "assign"))], {}, uses)
+    errors = [(u["pos"], "component " + _text(u["id"]) + " can only be instantiated by a reactive definition (name : " + _text(u["id"]) + "(...)) or a field of a component")
+              for u in uses if _text(u["id"]) in names]
+    if repl:
+        for u in asking(stmts):
+            why = why_not(names[_text(u["id"])])
+            if why != "":
+                errors.append((u["pos"], "component " + _text(u["id"]) + " can't be asked: " + why))
+    return errors
+
+def asking(stmts):
+    """The names of components that the expressions of a REPL session read."""
+    names = {_text(s["name"]): True for s in stmts if s["kind"] == "def" and is_asked(s)}
+    uses = []
+    _reads([s for s in stmts if s["kind"] in ("expr", "assign")], {}, uses)
+    return [u for u in uses if _text(u["id"]) in names]
+
+def to_check(stmts, repl):
+    """stmts without the components that the type checker doesn't check as
+    asked: (asked_def) those that the program instantiates, unless their
+    defaults say what type each parameter is. In a REPL session, those that
+    no expression asks. (Those that can't be asked it drops itself, once it
+    has said so.)"""
+    typed = {_text(u["id"]): True for u in asking(stmts)} if repl else {}
+    return [s for s in stmts if not (s["kind"] == "def" and is_asked(s)) or
+            (_text(s["name"]) in typed if repl else _flag(s, "checked") or why_not(s) != "")]

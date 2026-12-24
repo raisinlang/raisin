@@ -24,5 +24,20 @@ cmp -s $j $in || fail=1
 # what each update changes; --changes_of: of those variables only
 echo 'width : 5' | node host/run.mjs --changes=live --changes_of=width,size $RUNFLAGS --journal=$j $src 2> /dev/null | grep '^%[a-z]' > out/journal_live.got
 printf '%%width = 6\n%%size = 30\n%%width = 5\n%%size = 25\n' | cmp -s - out/journal_live.got || fail=1
+# `.ask` isn't journaled, but answered by the state replayed
+cat > out/journal_ask.ray <<'EOT'
+a n:
+    v: i.v
+def all_(least = 0):
+    return:
+        vs: [m.v for m in n if m.v >= least]
+EOT
+q=out/journal_ask.log
+rm -f $q $q.*
+printf '.ask all_()\ni : struct(v = 1)\n.ask all_()\ni : struct(v = 2)\n.ask all_(x = 1)\n' |
+  node host/run.mjs $RUNFLAGS --journal=$q out/journal_ask.ray > out/journal_ask.got 2>&1 || fail=1
+printf '.ask all_(least = 2)\n.snapshot\n.ask all_()\n' | node host/run.mjs $RUNFLAGS --journal=$q out/journal_ask.ray >> out/journal_ask.got 2>&1 || fail=1
+echo '.ask all_()' | node host/run.mjs $RUNFLAGS --journal=$q out/journal_ask.ray >> out/journal_ask.got 2>&1 || fail=1
+printf '%%all_ = struct(vs = [])\n%%all_ = struct(vs = [1])\nnot answered: all_ has no parameter x\n%%all_ !\n%%all_ = struct(vs = [2])\n%%all_ = struct(vs = [1, 2])\n%%all_ = struct(vs = [1, 2])\n' | cmp -s - out/journal_ask.got || fail=1
 if [ $fail = 0 ]; then echo "journal: ok"; else echo "journal: MISMATCH (see out/journal.*)"; fi
 exit $fail

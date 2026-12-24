@@ -1,0 +1,52 @@
+# A component that nothing instantiates, or whose defaults say what its
+# parameters are, is checked as a page asks it: its other parameters are text.
+an order:
+    cust: order_in.cust
+    qty: order_in.qty
+    tags: order_in.tags ?? ["new"]
+
+def tag(o):
+    o.tags.append("seen")
+    return o
+
+best : [1]
+
+def least(n = 0):
+    return:
+        rows: [o.qtty for o in order if o.qty >= n]
+
+def plus(id = 1):
+    return:
+        n: order[id].qty + 1
+
+def share(n = 1):
+    return:
+        x: 100 // n
+
+def shout(s = ""):
+    return:
+        x: s + 1
+
+def ring(times):
+    return:
+        x: times * 2.5
+
+# it changes nothing that the program holds
+def tagged():
+    return:
+        rows: [tag(o) for o in order]
+def pushed(n = 1):
+    return:
+        x: best.append(n)
+
+# an instance made with a number, which a page can't give (who has no
+# default): its errors are those of whoever asks
+def of_one(who):
+    return:
+        n: who * 2.5
+one : of_one(1)
+
+# it can't be asked: nothing is said
+def pressed(press):
+    return:
+        x: press.x + 1

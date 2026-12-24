@@ -25,6 +25,8 @@ load("ext/field_template.ray", "expand_field_templates")
 load("ext/matching.ray", "expand_matching", "feeds_relations", "from_args")
 load("ext/keep.ray", "keeps")
 load("ext/once.ray", "once_fields")
+load("ext/component.ray", "asked_components")
+load("ext/ask.ray", "why_not")
 load("resolve.ray", "plain_name", "previous_of", "read_through")
 
 def _none(x):
@@ -284,13 +286,30 @@ def _var(s, lines, blocks, feeds):
         delete = delete,
     )
 
+def _component(s, lines):
+    """Component s, as it is asked: its parameters, each with its default;
+    or why it can't be (as far as it says itself: one may also read what the
+    program doesn't keep), else ""."""
+    if s["kind"] != "def":
+        fail("reflect: not a def: " + s["kind"])
+    return struct(
+        name = _text(s["name"]),
+        pos = _pos(s),
+        doc = _doc_above(lines, s["pos"][0]),
+        params = [struct(name = _text(p["name"]), literal = [] if _none(p["default"]) else _literal(p["default"])) for p in s["params"]],
+        why = why_not(s),
+    )
+
 def program(src, path):
     """The reactive variables of the program src (from file path), in
-    order, and the names it reads anywhere (in defs too), in order."""
+    order, its components, and the names it reads anywhere (in defs too), in
+    order."""
     lines = src.split("\n")
     # (matching, new and functions of the program's made of `from`: as what
     # they return; an error in one is the compiler's to report)
-    stmts = expand_matching(parse_file(src, path), [])
+    parsed = parse_file(src, path)
+    asked = expand_matching(asked_components(parsed), [])
+    stmts = expand_matching(parsed, [])
     blocks = _blocks(stmts)
     feeds = {s["name"]: True for s in feeds_relations(stmts)}
     names = []
@@ -298,6 +317,7 @@ def program(src, path):
     return struct(
         path = path,
         vars = [_var(s, lines, blocks, feeds) for s in stmts if s["kind"] == "reactive"],
+        components = [_component(s, lines) for s in asked],
         names = names,
         once = once_fields(stmts),
         keep = keeps(stmts),

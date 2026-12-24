@@ -175,7 +175,7 @@ type child struct {
 	gone     func()
 	how      string // it ended: `exit status 1`, `signal: killed`
 	// line, of one of several copies, is given each line that isn't the
-	// host's own (".echo"), before the program is; an error keeps it from it
+	// host's own (".echo", ".ask"), before the program is; an error keeps it from it
 	line  func(string) error
 	said  func(string)                // is given each such line, before that (optional)
 	extra []*os.File                  // files that it keeps open

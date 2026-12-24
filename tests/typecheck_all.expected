@@ -11,6 +11,10 @@ examples/spa/spa.ray: ok
 examples/tasks/tasks.ray: ok
 examples/total.ray: ok
 template/template_test.ray: ok
+template/testdata/errors/call_argument.ray: ok
+template/testdata/errors/call_text.ray: ok
+template/testdata/errors/call_undefined.ray: ok
+template/testdata/errors/call_unknown.ray: ok
 template/testdata/errors/cycle.ray: ok
 template/testdata/errors/else_alone.ray: ok
 template/testdata/errors/endif.ray: ok
@@ -874,6 +878,9 @@ tests/extensions/cast.ray: ok
 tests/extensions/cast_err.ray: ok
 tests/extensions/cast_starlarkcompat.ray: ok
 tests/extensions/coalesce.ray: 5 type errors
+tests/extensions/component_ask.ray: ok
+tests/extensions/component_ask_err_def.ray: 1 type error
+tests/extensions/component_ask_err_inside.ray: 1 type error
 tests/extensions/dir_reactive.ray: ok
 tests/extensions/dir_scope.ray: ok
 tests/extensions/for_atomic.ray: ok
@@ -1217,7 +1224,9 @@ tests/grpc/refused.ray: ok
 tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
 tests/lexer_test.ray: ok
+tests/many/orders.ray: ok
 tests/parser_test.ray: ok
+tests/partition/ask.ray: ok
 tests/partition/cases.ray: ok
 tests/partition/edge.ray: ok
 tests/partition/for.ray: ok
@@ -1232,6 +1241,7 @@ tests/runtime/expect.ray: 10 type errors
 tests/selfhost/frontend_driver.ray: 2 type errors
 tests/selfhost/gen_frontend_test.ray: ok
 tests/serve/admin/shop.ray: ok
+tests/serve/ask/shop.ray: ok
 tests/serve/cases/pay.ray: ok
 tests/serve/forms/forms.ray: ok
 tests/serve/host_json.ray: ok
@@ -1248,6 +1258,7 @@ tests/types/cases_proto.ray: ok
 tests/types/cast.ray: ok
 tests/types/cast_narrows.ray: ok
 tests/types/compare_inside.ray: ok
+tests/types/component_ask.ray: ok
 tests/types/contagious_any.ray: ok
 tests/types/contagious_containers.ray: ok
 tests/types/contagious_defs.ray: ok
@@ -1264,6 +1275,7 @@ tests/types/contagious_told_apart.ray: ok
 tests/types/contagious_unknown.ray: ok
 tests/types/entries_kept.ray: ok
 tests/types/err_annotated.ray: 9 type errors
+tests/types/err_ask.ray: 6 type errors
 tests/types/err_call.ray: 12 type errors
 tests/types/err_call_shapes.ray: 5 type errors
 tests/types/err_cases.ray: 7 type errors

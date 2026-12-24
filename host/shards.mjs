@@ -445,7 +445,8 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         } else if (m.t === "host") {
           // what the copy tells its host, a line each: "transaction <value>"
           // and "applied 0|1" (the line's event's, for copy 0), "snapshot
-          // <state>" (a snapshot's), "%..." (what changed: --changes)
+          // <state>" (a snapshot's), "answer <component> = ..." (one asked),
+          // "%..." (what changed: --changes)
           const text = c.hrecv + m.text;
           const cut = text.lastIndexOf("\n") + 1;
           c.hrecv = text.slice(cut);
@@ -464,6 +465,8 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
               else snap.states[k] = state;
               snap.got++;
               saveSnapshots();
+            } else if (l.startsWith("answer ")) {
+              e?.outs.push({ copy: k, seq: m.seq, data: { fd: 1, data: Buffer.from(`%${l.slice("answer ".length)}\n`), feed: true } });
             } else if (l.startsWith("%") && feed) {
               const chunk = { fd: 1, data: Buffer.from(l + "\n"), feed: true };
               if (m.line === RESTORE) (restoreOut[k] ??= []).push(l);
@@ -502,7 +505,8 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         if (exited === copies.length) finish();
       });
     }
-    const lineAt = []; // line number -> its entry
+    const lineAt = []; // line number -> its entry (and a question's: "ask 1")
+    let asked = 0; // components, so far
     let liveFrom = 0; // the first line not replayed, or the last that is
     let n = 0;
     const route = (line, journaled) => {
@@ -535,6 +539,18 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
         // (about to be sent to other systems: run.mjs, "Releases")
         sent ??= sentLog(recording.release);
         sent.add(journalFile.segment, journalFile.size, text.slice(".sent ".length));
+        return;
+      }
+      if (text.startsWith(".ask ")) {
+        // (copy 0 answers, after the lines before it: a relation that a
+        // component reads isn't partitioned. It is no line: not counted)
+        const id = `ask ${++asked}`;
+        const entry = { n: id, owner: 0, outs: [], need: {}, txns: [], wait: false };
+        lineAt[id] = entries.length;
+        entries.push(entry);
+        queue0.push({ msg: { n: id, text: `\0ask ${text.slice(".ask ".length)}` }, entry });
+        feed0();
+        pump();
         return;
       }
       if (line[0] === 0) {

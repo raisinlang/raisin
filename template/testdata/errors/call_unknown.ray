@@ -1,0 +1,3 @@
+# error: rows(...): there is no function rows
+load("../../template.ray", "render_string")
+render_string("<i $for=\"rows(1)\">x</i>", {"rows": [1]})

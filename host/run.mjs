@@ -91,6 +91,15 @@
 // either (nor journaled): TEXT is printed on standard output when the
 // program asks for its next line, after the output of the lines before
 // it (echoing() below).
+//
+// A line `.ask orders_of(who = "ann", least = 5)` asks the program's
+// component orders_of (EXTENSIONS.md, "Asking a component"): its answer is printed on standard
+// output, `%orders_of = [...]`, or `%orders_of !` if it fails (why: on
+// standard error). It changes nothing, and isn't journaled. With ` as
+// "ann"` (or ` as None`) after it, the component sees only the members that a
+// page shows that user: those with a field owner, or user, only if it is
+// theirs.
+//
 //   --changes       (also for .wasm files) a program with reactive variables
 //                   says on standard output what each update changed, a
 //                   line each (`%x = 5`, `%order + struct(...)`, `%order -
@@ -321,6 +330,10 @@ function readState(path, seq, key, keyOf = fileKey) {
   }
 }
 
+// `.ask orders_of(who = "ann")`: a component of the program's to ask, as
+// the command it is given, else null
+const askCommand = (line) => (line?.subarray(0, 5).equals(Buffer.from(".ask ")) ? Buffer.concat([Buffer.from("\0ask "), line.subarray(5)]) : null);
+
 const isSnapshotCommand = (line) => line.toString().trim() === ".snapshot";
 
 // readLine, with a line `.echo TEXT` not passed on (nor journaled): TEXT is
@@ -344,6 +357,8 @@ function unjournaled(readLine, stderr) {
   return (before) => {
     for (;;) {
       const line = readLine(before);
+      const ask = askCommand(line);
+      if (ask) return ask;
       if (line !== null && isSnapshotCommand(line)) stderr("run.mjs: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
       else if (line !== null && line[0] === NUL) stderr("run.mjs: a line of standard input starting with a NUL byte: ignored\n");
       else return line;
@@ -490,6 +505,8 @@ function journaled(path, readLine, snap) {
     if (save) saveState();
     for (;;) {
       const line = readLine(before);
+      const ask = askCommand(line);
+      if (ask) return ask; // (it changes nothing: not journaled)
       if (line !== null && isSnapshotCommand(line)) {
         snapshot();
         continue;
@@ -889,7 +906,8 @@ function main() {
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) {
         if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.replace(" ", " : ")));
-      } else out?.line(line);
+      } else if (line.startsWith("answer ")) (out?.line ?? ((l) => writeAll(1, Buffer.from(l + "\n"))))(`%${line.slice("answer ".length)}`);
+      else out?.line(line);
     }),
   });
   reader.close?.();

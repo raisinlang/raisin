@@ -1,0 +1,4 @@
+# The types of template.ray that the checker is told (the rest it infers).
+
+# a literal's value, of whatever type: [value], or []
+def _literal(s: str) -> list[Any]

@@ -1,0 +1,148 @@
+# Components that a host asks between updates (EXTENSIONS.md, "Asking a
+# component").
+
+a customer:
+    name: customer_in.name
+
+an order:
+    cust: order_in.cust
+    qty: order_in.qty
+    owner: order_in.owner ?? None
+    note: order_in.note ?? None
+
+a press:
+    at: click.at
+
+keep click.id
+last from(click): click.at
+best : max([o.qty for o in order] + [0])
+mine : [o for o in order]
+
+def not_negative(n):
+    if n < 0:
+        fail("least must not be negative")
+    return n
+
+def percents(rows):
+    per = {}
+    for r in rows:
+        per[r.cust] = per.get(r.cust, 0) + r.qty
+    all = sum([r.qty for r in rows])
+    return [(c, (n * 100) // all if all != 0 else 0) for c, n in sorted(per.items())]
+
+def sums(xs):
+    return:
+        total: sum(xs)
+        n: len(xs)
+        max_: best
+
+# a lookup, an index, a default, a def of the program's, an instance of
+# another component; fields in another order than they are computed in
+def orders_of(who, least = 0):
+    """The orders of customer who (its id, as text)."""
+    return:
+        total: of.total
+        rows: [struct(id = o.id, qty = o.qty, name = customer[o.cust].name) for o in order if o.cust == key and o.qty >= least]
+        key: int(who) ?? 0
+        of: sums([r.qty for r in rows])
+        ok: not_negative(least)
+
+def summary():
+    return:
+        shares: percents(order)
+        clicks: len(click)
+        nested:
+            clicks: last ?? 0
+            twice: clicks * 2
+
+# also an instance, which is kept up to date
+def of_one(who = 1):
+    return:
+        rows: [o.qty for o in order if o.cust == who]
+        name: customer[who].name ?? None
+ones : of_one()
+
+def row(id = 0):
+    return:
+        found: order_of(id)
+        it: order[id]
+
+def order_of(id):
+    return:
+        it: order[id] ?? None
+
+def rows():
+    return:
+        all: order
+        lone: mine
+        at: last
+
+def flags(a = True, b = None, c = -1.5, d = ".x"):
+    return:
+        given: (a, b, c, d)
+
+def kind_of(n = 0):
+    return:
+        half: 10 // n if n != 0 else None
+        third: [1, 2][n]
+
+def matched(id = 1):
+    return:
+        o: order[id] ?? None
+        match state(o.qty ?? 0):
+            case .big(n):
+                text: "big %d" % n
+            case .small:
+                text: "small"
+
+def big(n): return .big(n)
+def state(n): return big(n) if n > 6 else .small
+
+# ones that can't be asked
+def counter(step = 1):
+    return:
+        n: (n ?? 0) + step
+def crossed():
+    return:
+        a: b
+        b: a
+def pressed(press):
+    return:
+        x: press.x
+        y: press.x.lower()
+def gone():
+    return:
+        x: [o for o in order_in]
+def now_only():
+    return:
+        x: previous(order)
+def said():
+    return:
+        x: transaction
+def writer():
+    return:
+        x: write_file("a", "b")
+def member():
+    return:
+        id key: last
+def listed(xs = []):
+    return:
+        x: len(xs)
+def lower(s):
+    return:
+        x: s.lower()
+
+# the name of a variable is the variable's, and a block's field can have
+# the name of a component
+def busy(least = 3):
+    return:
+        n: len([o for o in order if o.qty > least])
+busy : busy()
+a counted:
+    n: click.at
+    lower: 1
+    twice: lower * 2
+def tally():
+    return:
+        few: busy
+        times: counted
