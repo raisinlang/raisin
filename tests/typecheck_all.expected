@@ -121,6 +121,7 @@ tests/compile_errors/toplevel_if.ray: ok
 tests/compile_errors/undefined.ray: 1 type error
 tests/compile_errors/unterminated.ray: tests/compile_errors/unterminated.ray:2:5: unexpected newline in string
 tests/compile_errors/while_default.ray: ok
+tests/copies/ledger.ray: ok
 tests/errors/aug.ray: 1 type error
 tests/errors/augidx.ray: 1 type error
 tests/errors/bigindex_01.ray: ok
