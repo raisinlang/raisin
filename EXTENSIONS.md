@@ -5173,8 +5173,8 @@ given `--copies`, and a program is the same for both.
   journal, and its program starts again from that.
   When two of three have failed, no request is taken until one is back.
 - Clients may use any copy, and pages are best spread over all of them: each
-  answers `GET` itself (pages, `/api`, static files), after it has asked the one
-  that leads how far it is, and has got as far. So no page lacks what was
+  answers `GET` itself (pages, `/api`, the components that they ask, static
+  files), after it has asked the one that leads how far it is, and has got as far. So no page lacks what was
   answered, by any copy, before it was asked for. If that takes over 250 ms, or
   the copy runs another version of the program or its templates, as during an
   upgrade, it passes the request on.

@@ -384,10 +384,10 @@ async function checks() {
 // which did, as each has its own, which is changed after they started.
 async function pages() {
   const at = (i) => `${dir}/pages${i}`;
-  const template = (i, by) => writeFileSync(`${at(i)}/index.html`, `<i>${by}</i><p>$note</p><form method="post" action="/note"><input name="note"></form>`);
+  const template = (i, by) => writeFileSync(`${at(i)}/index.html`, `<i>${by}</i><p>$note</p><b $for="noted(1)">$noted.text</b><form method="post" action="/note"><input name="note"></form>`);
   for (const i of [0, 1, 2]) {
     mkdirSync(at(i));
-    writeFileSync(`${at(i)}/p.ray`, 'note : "0"\n');
+    writeFileSync(`${at(i)}/p.ray`, 'note : "0"\n\ndef noted(times = 1):\n    return:\n        text: note * times\n');
     template(i, "");
   }
   const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);
@@ -401,6 +401,7 @@ async function pages() {
   };
   const read = async (i) => {
     const { status, text } = await c.page(i);
+    if (status === 200 && text.match(/<p>(.*)<\/p>/)[1] !== text.match(/<b>(.*)<\/b>/)[1]) bad(`pages: a component asked on a page says another moment: ${text}`);
     return status !== 200 ? null : { by: text.match(/<i>(.*)<\/i>/)[1], note: Number(text.match(/<p>(.*)<\/p>/)[1]) };
   };
   [0, 1, 2].forEach((i) => c.start(i));
