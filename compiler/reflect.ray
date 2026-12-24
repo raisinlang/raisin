@@ -15,6 +15,7 @@
 #                                      every name the program reads
 #   parse_value(text)               -> [value] if text is a literal
 #                                      (struct(...) gives a dict), else []
+#   question(src, path)             -> the statements typed at a prompt
 #   template_lists(src, path, known) -> what each field template without a
 #                                      list of fields was expanded to,
 #                                      given the fields of names the
@@ -340,3 +341,39 @@ def template_lists(src, path, known):
     listed = []
     expand_field_templates(parse_file(src, path), known, listed)
     return [((p[0], p[1]), var, list(fields)) for p, var, fields in listed]
+
+def question(src, path):
+    """The statements of src, what is typed at a server's prompt
+    (serve/prompt.ray): an "expr", "set" (`name = value`), a "def", or
+    "other"."""
+    return [_part(s) for s in parse_file(src, path)]
+
+def _part(s):
+    kind, name, value, order = "other", "", _pos(s), []
+    if s["kind"] == "expr":
+        kind = "expr"
+        _struct_fields(s["x"], order)
+    elif s["kind"] == "def":
+        kind, name = "def", _text(s["name"])
+    elif s["kind"] == "assign" and s["op"] == "=" and s["lhs"]["kind"] == "name":
+        kind, name = "set", _text(s["lhs"]["id"])
+        value = (s["oppos"][0], s["oppos"][1] + 1)
+        _struct_fields(s["rhs"], order)
+    return struct(kind = kind, name = name, pos = _pos(s), value = value, order = order)
+
+def _struct_fields(x, out):
+    """The names of the first `struct(name = ...)` in AST x, in order."""
+    if out:
+        return
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _struct_fields(v, out)
+    elif t == "dict":
+        if "kind" in x and _is_struct(x):
+            args = x["args"]
+            if type(args) == "list":
+                out.extend([_text(a["name"]) for a in args if _text(a["name"]) != ""])
+        else:
+            for v in x.values():
+                _struct_fields(v, out)

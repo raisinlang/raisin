@@ -36,9 +36,9 @@ export function checker() {
  * --print), 1 (type errors, or a syntax error: text is the diagnostics
  * and a summary line) or 3 (the checker failed: text says how). A missing
  * annotations file (<file>_t: foo.ray_t, or foo.star_t for a foo.star)
- * reads as an empty one.
+ * reads as an empty one. readFile: where the files are, if not on disk.
  */
-export function runChecker(file, options) {
+export function runChecker(file, options, readFile = readFileSync) {
   const out = [];
   let err = "";
   const code = runModule(checker(), {
@@ -47,7 +47,7 @@ export function runChecker(file, options) {
     stderr: (text) => (err += text),
     readFile: (path) => {
       try {
-        return readFileSync(path);
+        return readFile(path);
       } catch (e) {
         if (e.code === "ENOENT" && (path.endsWith(".ray_t") || path.endsWith(".star_t"))) return new Uint8Array(0);
         throw e;

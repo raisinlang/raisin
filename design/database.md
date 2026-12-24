@@ -35,7 +35,7 @@ left out here.
 | `ON DELETE CASCADE` | in the lines, an `on` and a `del` that read the order’s deletion | Works, but takes an extra variable. Rows made with `for` go with their row by themselves |
 | Insert an order and its lines together | `an order_line for line in order.lines:` | Works, in one update |
 | `SELECT … WHERE x = $1`, asked by a page or a client | a component, `def orders_of(who): return:` | Works, and uses the automatic indexes. Computed when asked |
-| A query typed while the program runs | none | Missing |
+| A query typed while the program runs | the same expressions, at `/admin/ask` | Works, for admins, on a copy of the state |
 | `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
 
 ## Views
@@ -232,19 +232,19 @@ once, would fix it for good.
 
 ### Queries that aren’t in the program
 
-A component ([EXTENSIONS.md](../EXTENSIONS.md), “Asking a component”) answers a
-question that depends on who asks: `/api/orders_of?who=3`, or a page’s
-`$for="orders_of(query.who).rows"`. It is written in the program, though, and a
-running program accepts new values, not new expressions. The admin pages
-search, sort and filter, but don’t join or total. A gRPC call can’t be answered
-by a component yet.
+A running program accepts new values, not new expressions. A question that is
+known ahead is a component ([EXTENSIONS.md](../EXTENSIONS.md), “Asking a
+component”): `/api/orders_of?who=3`, or a page’s
+`$for="orders_of(query.who).rows"`. One that isn’t is typed at `/admin/ask`
+(“Asking a question”, there): any expression, type checked against the program,
+answered by a process of its own on a copy of the state, with limits on time and
+memory, so that a bad question can’t hold up the program.
 
-The same expressions, typed by an admin at a prompt connected to the running
-server, would be the tool for ad hoc queries: `psql`, but in Raisin. They would
-run in a process with its own copy of the state and a limit on time and memory,
-so that a bad query can’t hold up the program. They would see every user’s rows,
-so they are for admins only. A small program compiles, is type checked and
-starts in under a second, so compiling isn’t in the way.
+- A gRPC call can’t be answered by a component yet.
+- The copy is made for each question, from the saved state and the journal after
+  it: 4.5 seconds in all with 100,000 orders. With `--shards` there is no saved
+  state, so the whole journal is replayed, and past a minute the question is
+  given up. A copy kept up to date between questions would end both.
 
 ### Seeing what is slow
 
@@ -291,17 +291,16 @@ needs every event since that release began, so those have to stay
 
 Each step is useful without the ones after it.
 
-1. **A prompt on the running server.**
-2. **Checkpoints, backup, and rules for changed relations.**
-3. **Rows on disk**, if needed.
+1. **Checkpoints, backup, and rules for changed relations.**
+2. **Rows on disk**, if needed.
 
-After step 2, a program whose data fits in memory has no reason to use a
+After step 1, a program whose data fits in memory has no reason to use a
 relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 3.
+read the data through SQL, and data larger than memory until step 2.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 3 exists, and it
+- **Must data larger than memory work?** It decides whether step 2 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in, since the whole journal is

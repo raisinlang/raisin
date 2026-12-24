@@ -42,3 +42,4 @@
 %orders_of = struct(key = 2, of = struct(max_ = 9, n = 1, total = 9), ok = 0, rows = [struct(id = 3, name = "Bo", qty = 9)], total = 9)
 %busy !
 %tally = struct(few = struct(id = 4, n = 3), times = [struct(id = 1, lower = 1, n = 3, twice = 2), struct(id = 2, lower = 1, n = 9, twice = 2)])
+%names = struct(all = ["Ann", "Ann", "Bo", "Ann"])

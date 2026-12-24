@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "follow", "handle", "lead", "release_args", "sent", "start", "tick")
+load("serve.ray", "answered", "follow", "handle", "lead", "release_args", "sent", "start", "tick")
 load("grpc.ray", "after", "forget", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
@@ -26,6 +26,11 @@ def _release_args(state, config):
 def _handle(state, req):
     """handle(server, req): {status, headers}, and the body."""
     status, headers, body = handle(state["server"], req)
+    return {"status": status, "headers": headers}, body
+
+def _answered(state, asked, said):
+    """answered(server, asked, said): as _handle."""
+    status, headers, body = answered(state["server"], asked, said)
     return {"status": status, "headers": headers}, body
 
 def _tick(state):
@@ -90,6 +95,7 @@ FUNCTIONS = {
     "start": _start,
     "release_args": _release_args,
     "handle": _handle,
+    "answered": _answered,
     "tick": _tick,
     "follow": _follow,
     "sent": _sent,

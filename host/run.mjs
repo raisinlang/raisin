@@ -141,10 +141,12 @@ import { shardsOf } from "./router.mjs";
 import { runSharded } from "./shards.mjs";
 import { changes, hostLines } from "./changes.mjs";
 import { replaceFile, syncDir, syncFd } from "./files.mjs";
-import { linesBefore, readSnapshot, restoreLine, segments, snapshotHeader, snapshotThrough, stateAfter, validLines } from "./journal.mjs";
+import {
+  fileKey, linesBefore, prefixKey, readSnapshot, readState, restoreLine, segments, snapshotHeader, snapshotThrough, STATE_HEADER, stateAfter, validLines,
+} from "./journal.mjs";
 import { Recording, Replacing, capturing, programKey } from "./recording.mjs";
 import {
-  currentRelease, finishRollback, materialize, readFiles, recordedInputs, releaseId, releaseProgram, sameJournal, sentLog,
+  currentRelease, finishRollback, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, sameJournal, sentLog,
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { rollback } from "./rollback.mjs";
@@ -276,59 +278,7 @@ function stdinLines() {
 const NUL = 0;
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
-const STATE_HEADER = "raisin state 1 ";
 const SAVE_MIN = 1 << 20;
-
-// The hash of the file at path as it is now, or null if it can't be read.
-function fileKey(path) {
-  try {
-    return sha256(readFileSync(path));
-  } catch {
-    return null;
-  }
-}
-
-// The hash of the first n bytes of the file at path, or null if it is shorter.
-function prefixKey(path, n) {
-  const hash = createHash("sha256");
-  const buf = Buffer.alloc(1 << 20);
-  const fd = openSync(path, "r");
-  try {
-    for (let off = 0; off < n; ) {
-      const k = readSync(fd, buf, 0, Math.min(buf.length, n - off), off);
-      if (k === 0) return null;
-      hash.update(buf.subarray(0, k));
-      off += k;
-    }
-  } finally {
-    closeSync(fd);
-  }
-  return hash.digest("hex");
-}
-
-// The journal at path's saved state, if it can stand for a replay (see
-// "Saved states"): {offset: how much of the journal it holds, reads: the
-// files the program's top level read, [[path, hash]], text: the state (a
-// Buffer)}; else null. seq: the last segment's number; key: programKey;
-// keyOf: the hash of what the program would read from a file.
-function readState(path, seq, key, keyOf = fileKey) {
-  let data;
-  try {
-    data = readFileSync(`${path}.state`);
-  } catch {
-    return null;
-  }
-  const nl = data.indexOf(10);
-  if (nl < 0 || data[data.length - 1] !== 10 || !data.subarray(0, STATE_HEADER.length).equals(Buffer.from(STATE_HEADER))) return null;
-  try {
-    const { offset, journal, segment, program, reads } = JSON.parse(data.subarray(STATE_HEADER.length, nl).toString());
-    if (segment !== seq || program !== key || prefixKey(path, offset) !== journal) return null;
-    if (reads.some(([f, k]) => keyOf(f) !== k)) return null;
-    return { offset, reads, text: data.subarray(nl + 1, data.length - 1) };
-  } catch {
-    return null; // (not what this version writes, or no journal)
-  }
-}
 
 // `.ask orders_of(who = "ann")`: a component of the program's to ask, as
 // the command it is given, else null
@@ -585,12 +535,6 @@ function endState(path, rel, seq, size) {
   // (and it can be restored: a rollback will)
   if (!runApart(rel, state.subarray(0, -1), []).state.equals(state)) throw new Error("restoring it gives another state");
   return state;
-}
-
-// The hash of a file as release rel read it, or null (as fileKey).
-function recordedKey(rel) {
-  const reads = new Map(rel.reads);
-  return (f) => reads.get(f) ?? null;
 }
 
 // The snapshots' worker thread (journaled() above): for each segment

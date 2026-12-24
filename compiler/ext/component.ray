@@ -72,13 +72,17 @@ def _asked(stmts, comps):
     called = {}
     _calls_in(stmts, called)
     variables = variables_of(stmts)
-    out = []
+    made = []
+    within = {}  # (those that one asks in an expression: they are checked, as it is)
     for name, c in comps.items():
-        if name in variables:
-            continue
-        errors = []  # (its instances' to report)
-        block = _subst_block(_returned(c), {}, comps, [name], errors)
-        d = asked_def(c, block, name in called)
+        if name not in variables:
+            errors = []  # (its instances' to report)
+            block = _subst_block(_returned(c), {}, comps, [name], errors)
+            _calls_in(block, within)
+            made.append((name, c, block, errors))
+    out = []
+    for name, c, block, errors in made:
+        d = asked_def(c, block, name in called and name not in within)
         if errors:
             refuse(d, errors[0][1])
         out.append(d)

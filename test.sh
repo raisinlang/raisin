@@ -87,6 +87,8 @@ tests/write_failed.sh || fail=1
 tests/partition.sh || fail=1
 tests/snapshot.sh || fail=1
 tests/savestate.sh || fail=1
+# the admins' prompt: where a question gets the state, and its limits
+node tests/prompt.mjs || fail=1
 tests/releases.sh || fail=1
 tests/rollback.sh || fail=1
 tests/rollback_shards.sh || fail=1

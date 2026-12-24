@@ -299,6 +299,13 @@ input[type=tel], input[type=date], input[type=time], input[type=datetime-local],
 input:focus, select:focus, textarea:focus { border-color: var(--primary); outline: 2px solid color-mix(in srgb, var(--primary) 30%, transparent); outline-offset: 0; }
 textarea { width: 100%; max-width: 40rem; }
 textarea.code { font-family: var(--mono); font-size: .88rem; }
+
+/* the prompt (/admin/ask) */
+form.ask textarea { max-width: none; }
+form.ask { margin-bottom: 1.25rem; }
+form.ask button[name=format] { margin-left: .35rem; }
+pre.errornote, pre.answer { white-space: pre-wrap; overflow-wrap: anywhere; font-family: var(--mono); font-size: .88rem; }
+pre.answer { padding: .6rem .9rem; margin: 0; border: 1px solid var(--line); border-radius: var(--radius); background: var(--bg); }
 input[type=checkbox] { width: 1rem; height: 1rem; accent-color: var(--primary); vertical-align: middle; }
 [aria-invalid="true"] { border-color: var(--error) !important; outline: 1px solid var(--error); background: var(--error-bg); }
 button, .button {

@@ -1,0 +1,3 @@
+# prompt.ray's functions of an answer, which is of any type.
+def rows_of(v: Any | None) -> tuple[bool, list[dict[Any | None, Any | None]]]
+def prompt_body(asked: str, kept: str, possible: bool, error: str, printed: str, answered: list[Any | None], cols: list[str], names: list[str], took: str) -> list[str]

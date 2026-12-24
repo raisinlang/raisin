@@ -483,6 +483,7 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
 		}
 	}
+	var prompt prompt
 	// answer answers a request for a page. It returns false, having done
 	// nothing, if another copy of the server is to; read: this one may, as it
 	// is asked for a page only
@@ -567,6 +568,22 @@ func main() {
 			return true
 		}
 		rd, _ := res.(map[string]any)
+		if fmt.Sprint(rd["status"]) == "0" { // a question at the prompt
+			job := fmt.Sprint(rd["headers"].(map[string]any)["ask"])
+			said := prompt.ask(r.Context(), filepath.Join(root, "host", "ask.mjs"), job)
+			if r.Context().Err() != nil {
+				return true // (nobody waits for it)
+			}
+			mu.Lock()
+			res, body, err = sv.call("answered", json.RawMessage(job), said)
+			mu.Unlock()
+			if err != nil {
+				fmt.Fprintln(os.Stderr, err)
+				http.Error(w, err.Error(), http.StatusInternalServerError)
+				return true
+			}
+			rd, _ = res.(map[string]any)
+		}
 		status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
 		headers, ok := rd["headers"].(map[string]any)
 		if err != nil || !ok {
@@ -718,6 +735,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		"data":    templates,
 		"journal": journal,
 		"run":     append([]any{"node", runMjs}, run...),
+		"options": slices.Clone(run),
 	}
 	if recording {
 		files := []any{}

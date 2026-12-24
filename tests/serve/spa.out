@@ -281,6 +281,9 @@ HTTP/1.1 200 OK
 <div class="shell">
 <nav id="nav-sidebar" aria-label="Variables">
   <input type="search" id="nav-filter" placeholder="Start typing to filter…" aria-label="Filter the variables" hidden>
+  <section class="module"><ul>
+    <li><a href="/admin/ask">Ask a question</a></li>
+  </ul></section>
   <section class="module"><h2>Data</h2><ul>
     <li class="current" aria-current="page"><a href="/admin/appointment_request">appointment_request</a> <a class="addlink" href="/admin/appointment_request/new" title="Add appointment request"><span class="visually-hidden">Add appointment request</span></a></li>
     <li><a href="/admin/day_config">day_config</a> <a class="addlink" href="/admin/day_config/new" title="Add day config"><span class="visually-hidden">Add day config</span></a></li>

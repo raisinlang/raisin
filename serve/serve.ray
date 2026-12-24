@@ -40,6 +40,7 @@ load("host.ray", "append_file", "check_password", "converse", "hash_password", "
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
+load("prompt.ray", "compose", "prompt_body", "rows_of")
 
 MARK = "%serve "
 SYNC = "_serve_sync"  # (set by the journals of older servers, which sent `_serve_sync : "<n>"`)
@@ -286,6 +287,8 @@ def start(config):
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
     (host/serve/copies.go), and gives the program no line until lead().
+    config["options"] (optional): the options that the program is run with,
+    of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
     are no pages, and grpc.ray's plan says what it needs)."""
     path = config["program"]
@@ -320,6 +323,9 @@ def start(config):
         "admin_css": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.css"),
         "admin_js": read_file(config["run"][1].rpartition("/host/")[0] + "/serve/admin.js"),
         "program": path,
+        "source": src,  # the program as it runs (_prompt)
+        "journal": config.get("journal", "") ?? "",
+        "options": config.get("options", []) ?? [],  # the compiler's
         # what changed, by whom (_record): kept beside the journal
         "history_file": (config["journal"] + ".history") if config.get("journal", "") else "",
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
@@ -1598,7 +1604,9 @@ def _names(server):
 
 def _nav(server, current):
     data, computed, lone = _names(server)
-    return sidebar([
+    # (a question needs a journal: host/ask.mjs)
+    ask = [("", [("Ask a question", "/admin/ask", None)])] if server["journal"] != "" and "ask" not in server["reactives"] else []
+    return sidebar(ask + [
         ("Data", [(n, "/admin/" + n, ("/admin/%s/new" % n) if _admin_fields(server, n) is not None else None) for n in data]),
         ("Computed", [(n, "/admin/" + n, None) for n in computed]),
         ("Values", [(n, "/admin/" + n, None) for n in lone]),
@@ -2274,6 +2282,8 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
     parts = [p for p in path.split("/") if p != ""][1:]
     if not parts:
         return _admin_index(server, me, messages)
+    if parts == ["ask"] and "ask" not in server["reactives"]:
+        return _prompt_page(server, me, "", "")
     name = parts[0]
     r = server["reactives"].get(name)
     if r is None:
@@ -2301,6 +2311,78 @@ def _admin(server, path, query, me, error = None, messages = [], now = ""):
             return _status(404, "the program doesn't say how to delete a member of %s (with its del)" % name)
         return _delete_page(server, me, name, [id], error)
     return _status(404, "not found: " + path)
+
+ASKING = 0  # the status that asks the host to run a question (_prompt)
+COMPILER_OPTIONS = ("--globalreassign", "--globalredefine", "--recursion")
+
+def _prompt(server, req, me):
+    """POST /admin/ask: a question about the program's values, typed by an
+    admin (prompt.ray). The answer isn't worked out here, which would hold
+    up the program: the status is ASKING, and the header "ask" what
+    the host gives host/ask.mjs (JSON), then calls answered() with what
+    that said."""
+    asked = req["form"].get("question", "").replace("\r\n", "\n")
+    kept = req["form"].get("kept", "").replace("\r\n", "\n")
+    if server["journal"] == "":
+        return _prompt_page(server, me, asked, kept)
+    taken = {n: True for n in list(server["reactives"]) + list(server["components"])}
+    made = []
+    wrong = test_catch(lambda: made.append(compose(server["source"], kept, asked, taken)))
+    if wrong is not None or not made:
+        return _prompt_page(server, me, asked, kept, (wrong ?? "").removeprefix("fail: "), status = 422)
+    q = made[0]
+    if q.wrong != "":
+        return _prompt_page(server, me, asked, kept, q.wrong, status = 422)
+    who = _text(me.get("name")) if me is not None else ""
+    print("raisinserve: %s asked: %s" % (who if who != "" else "an admin", " ".join(asked.split())))
+    program = server["program"]
+    return ASKING, {"ask": json_encode({
+        "path": (program[:-len(".ray")] if program.endswith(".ray") else program) + ".ask.ray",
+        "src": q.src,
+        "name": q.name,
+        "lines": [list(l) for l in q.lines],
+        "program": program.rpartition("/")[2],
+        "flags": [o for o in server["options"] if o in COMPILER_OPTIONS or o.startswith("--descriptor_set=")],
+        "templates": server["templates"],
+        "journal": server["journal"],
+        # (for answered())
+        "page": {"who": who, "question": asked, "kept": kept, "keep": q.kept, "answer": q.answer, "order": ",".join(q.order), "format": req["form"].get("format", "")},
+    })}, ""
+
+def answered(server, raw, said):
+    """The answer to the POST that asked raw (_prompt's header), given what
+    host/ask.mjs said (JSON)."""
+    page = _texts(raw.get("page")) if type(raw) == "dict" else {}
+    name = page.get("who", "")
+    me = {"name": name} if name != "" else None
+    asked, kept = page.get("question", ""), page.get("kept", "")
+    x = said if type(said) == "dict" else {}
+    if type(x.get("answer")) != "string":
+        why = _text_of(x.get("error"))
+        return _prompt_page(server, me, asked, kept, why if why != "" else "the question ended without an answer", status = 422)
+    v = parse_value(_text_of(x.get("answer")))
+    found = v[0] if v else None
+    if type(found) != "dict":
+        return _prompt_page(server, me, asked, kept, "the answer can't be shown", status = 422)
+    value = found.get(page.get("answer", ""))
+    fmt = page.get("format", "")
+    table, rows = rows_of(value)
+    cols = _columns(rows) if table else []
+    order = [n for n in page.get("order", "").split(",") if n in cols]  # (as the question has them)
+    cols = order + [c for c in cols if c not in order]
+    if fmt == "json":
+        return 200, {"Content-Type": "application/json", "Content-Disposition": 'attachment; filename="answer.json"'}, json_encode(_jsonable(value)) + "\n"
+    if fmt == "csv":
+        return 200, {"Content-Type": "text/csv; charset=utf-8", "Content-Disposition": 'attachment; filename="answer.csv"'}, csv(cols or ["value"], rows if table else [{"value": value}])
+    return _prompt_page(server, me, asked, page.get("keep", ""), "", _text_of(x.get("printed")), [value], cols, _took(x.get("seconds")))
+
+def _took(seconds):
+    return "%d ms" % int(float(seconds) * 1000) if type(seconds) == "float" or type(seconds) == "int" else ""
+
+def _prompt_page(server, me, asked, kept, error = "", printed = "", found = [], cols = [], took = "", status = 200):
+    data, computed, lone = _names(server)
+    body = prompt_body(asked, kept, server["journal"] != "", error, printed, found, cols, computed + data + lone, took)
+    return _render(server, me, "Ask a question", [("Home", "/admin"), ("Ask a question", None)], body, current = "ask", status = status)
 
 def _admin_delete(server, req, me, name, ids):
     """Deletes members ids of name, as the program says (its `del`: a form
@@ -2615,6 +2697,8 @@ def _handle(server, req):
     if method == "POST" and path.startswith("/admin/"):
         if not _admin_allowed(server, me):
             return _status(403, "forbidden: only the users in admins may use /admin")
+        if path == "/admin/ask" and "ask" not in server["reactives"]:
+            return _prompt(server, req, me)
         return _admin_post(server, req, me)
     if method == "POST":
         name = path.strip("/")
