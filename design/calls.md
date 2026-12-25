@@ -1,7 +1,7 @@
 # Calls instead of processes
 
-**Status: step 1 is built, the rest proposed.** A server is three processes that
-write text to each other. This proposes to make the reactive program something its host calls, so that it
+**Status: steps 1 and 2 are built, the rest proposed.** A server was three
+processes that write text to each other. This proposes to make the reactive program something its host calls, so that it
 can run where `serve.ray` runs, and later in another host. What a server does
 now is in [EXTENSIONS.md](../EXTENSIONS.md).
 
@@ -13,7 +13,7 @@ now is in [EXTENSIONS.md](../EXTENSIONS.md).
   themselves very little. For latency, that is the first place to look.
 - **Programs don't change,** nor does the command line.
 
-## What there is now
+## What there was
 
 ```mermaid
 flowchart LR
@@ -89,16 +89,27 @@ host/wasmhost.mjs). A host that doesn't take it is asked for lines, as before.
   program's whole state before each update, and saved it after. Now it keeps
   the program and calls it, and only saves, so that the data outlasts the page.
 
-### 2. `serve.ray` and the program in one process
+### 2. `serve.ray` and the program in one process (built)
 
-`converse` becomes a call. An order goes from 6 or 10 crossings to 2.
+`converse` is a call. An order goes from 6 or 10 crossings to 2.
 
-- **What goes:** Go's part in passing lines on, and the `.echo` lines that say
-  where one update's output ends.
-- **What moves:** the journal, saved states and releases are in host/run.mjs's
-  loop, and would become something that both it and the server call.
-- **`.sent`** becomes a write to a file, with no round trip. Its sync stays: if
+| One client, medians in ms | Three processes | Two |
+| --- | --- | --- |
+| An order that rests | 4.4 | 3.7 |
+| An order that trades | 7.5 | 6.7 |
+| One that rests, with a journal | 5.6 | 4.5 |
+| One that trades, with a journal | 8.8 | 7.4 |
+
+- **The journal, saved states and releases** are host/run.mjs's as before: its
+  `main()` can start a program and hand back what calls it (host/called.mjs).
+- **`.sent`** is a write to a file, with no round trip. Its sync stays: if
   an answer went out and a crash lost the record, a rollback wouldn't know of it.
+- **`.echo` stays.** It costs nothing in a call, and `serve.ray` says the same to
+  every host.
+- **The program is still a process of its own** with `--copies`, `--readers`,
+  `--groups` and `--shards`: there Go or other processes take part in what it is
+  given, or read what it prints. So is a release compiled before step 1, after a
+  rollback to it.
 
 ### 3. Values instead of text
 
@@ -124,10 +135,10 @@ that before anything else here.
 
 ## What it costs
 
-- **A program that crashes takes its pages with it.** Running out of memory, or
-  a definition that never ends, now stops only the program.
-- **An upgrade** runs the new program beside the old one. Both would be in one
-  process, whose memory has to hold them.
+- **A program that crashes takes its pages with it,** if it runs out of
+  memory. Before, that stopped only the program, and pages still showed what
+  they had.
+- **An upgrade** still works out the new version's state in a process apart.
 - **Several cores** still need processes or threads: `--readers`, `--shards`, and
   the short-lived checks and questions (`/admin/ask`), which stay as they are.
 - **The program's errors** come through the same pipe as its output today, in
@@ -139,6 +150,5 @@ that before anything else here.
    runtime. It decides again for each event what a definition reads and which
    members it belongs to, which the compiler mostly knows. How much can be saved there isn't
    measured yet.
-2. For simplicity: steps 1 and 2 above, which also shorten the browser's server.
-3. Step 3 once 2 is there, if text still shows in a profile.
-4. Step 4 if a trial of Wasmtime is about as fast as Node.
+2. Step 3.
+3. Step 4 if a trial of Wasmtime is about as fast as Node.
