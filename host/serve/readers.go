@@ -1,5 +1,5 @@
 // Pages answered on several cores (--readers=N; EXTENSIONS.md, "Several
-// cores"; design/sharing.md, "Pages on every core").
+// cores"; design/load.md, "Pages on every core").
 //
 // Without it, the server answers a page under the program's lock, between two
 // events. Here N more processes (serve/serve.ray's, as the server's own) keep

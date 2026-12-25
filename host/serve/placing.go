@@ -1,0 +1,253 @@
+// Which server of a cluster (cluster.go) has which copies of the groups.
+//
+// With one or two servers each group has one copy, so they share the work,
+// and one that is gone takes its groups with it. With three or more each group
+// has three, on different servers: one leads, one runs the program too, and one
+// only keeps the journal. So any one server can fail.
+//
+// Each server gets as many as the others, give or take one: of the copies that
+// run the program, then of those that lead, then of the keepers. As few copies
+// as possible move for it.
+package main
+
+import (
+	"maps"
+	"slices"
+)
+
+// copiesFor is how many copies each group has, on that many servers.
+func copiesFor(servers int) int {
+	if servers < 3 {
+		return 1
+	}
+	return 3
+}
+
+// places is what the placing works with.
+type places struct {
+	all     []place
+	servers []string        // those that stay, in the order that they came
+	alive   map[string]bool // ... and are there
+	copies  int             // of each group
+	at      int             // the version of the state that this makes
+}
+
+// count is how many copies each server that stays has, of those that `is` accepts.
+func (p *places) count(is func(i int, c copyAt) bool) map[string]int {
+	n := map[string]int{}
+	for _, s := range p.servers {
+		n[s] = 0
+	}
+	for _, pl := range p.all {
+		for i, c := range pl.Copies {
+			if _, ok := n[c.Server]; ok && is(i, c) {
+				n[c.Server]++
+			}
+		}
+	}
+	return n
+}
+
+func runs(_ int, c copyAt) bool  { return !c.Keeps }
+func leads(i int, _ copyAt) bool { return i == 0 }
+func keeps(_ int, c copyAt) bool { return c.Keeps }
+
+// least is the server of those that are there that has the fewest, by n, and isn't in `but`; or "".
+func (p *places) least(n map[string]int, but []copyAt) string {
+	best := ""
+	for _, s := range p.servers {
+		if p.alive[s] && servedBy(but, s) == nil && (best == "" || n[s] < n[best]) {
+			best = s
+		}
+	}
+	return best
+}
+
+// next says where the copies of one group are to be instead, or false: all
+// are where they should be, or can't be yet. free: the group may be moved now.
+func (p *places) next(free func(k int) bool) (int, []copyAt, bool) {
+	stays := func(c copyAt) bool { return slices.Contains(p.servers, c.Server) }
+	run, lead, keep := p.count(runs), p.count(leads), p.count(keeps)
+	// a group that has too few or too many, or one on a server that goes
+	for k, pl := range p.all {
+		goes := slices.ContainsFunc(pl.Copies, func(c copyAt) bool { return !stays(c) })
+		if len(pl.Copies) == p.copies && !goes || !free(k) && !(goes && pl.Founded && !pl.Settled) {
+			continue
+		}
+		have := slices.Concat(pl.Copies, pl.Old)
+		full := slices.DeleteFunc(slices.Clone(have), func(c copyAt) bool { return c.Keeps || !stays(c) })
+		keeper := slices.DeleteFunc(have, func(c copyAt) bool { return !c.Keeps || !stays(c) })
+		if p.copies == 1 {
+			// (one that has it, if there is one, and is there)
+			slices.SortStableFunc(full, func(a, b copyAt) int {
+				if p.alive[a.Server] != p.alive[b.Server] {
+					if p.alive[a.Server] {
+						return -1
+					}
+					return 1
+				}
+				return lead[a.Server] - lead[b.Server]
+			})
+			if len(full) == 0 {
+				if s := p.least(run, nil); s != "" {
+					full = []copyAt{{Server: s, Since: p.at}}
+				} else {
+					continue
+				}
+			}
+			return k, full[:1], true
+		}
+		full, keeper = full[:min(len(full), 2)], keeper[:min(len(keeper), 1)]
+		for len(full) < 2 {
+			s := p.least(run, slices.Concat(full, keeper))
+			if s == "" {
+				break
+			}
+			full = append(full, copyAt{Server: s, Since: p.at})
+		}
+		if len(keeper) == 0 {
+			if s := p.least(keep, full); s != "" {
+				keeper = []copyAt{{Server: s, Keeps: true, Since: p.at}}
+			}
+		}
+		if to := slices.Concat(full, keeper); len(to) == p.copies {
+			return k, to, true
+		}
+	}
+	if len(p.alive) < len(p.servers) {
+		return 0, nil, false // (the one that is away may be back soon)
+	}
+	// a server that has two more than another gives it one
+	most := func(n map[string]int) (string, string) {
+		hi, lo := p.servers[0], p.servers[0]
+		for _, s := range p.servers {
+			if n[s] > n[hi] {
+				hi = s
+			}
+			if n[s] < n[lo] {
+				lo = s
+			}
+		}
+		return hi, lo
+	}
+	for k, pl := range p.all {
+		// (the second step of what is below: three run the program for a while)
+		if n := slices.IndexFunc(pl.Copies, func(c copyAt) bool { return c.Keeps }); n < 0 && p.copies == 3 && free(k) {
+			to := slices.Clone(pl.Copies)
+			slices.SortStableFunc(to, func(a, b copyAt) int { return run[a.Server] - run[b.Server] })
+			to[2].Keeps = true
+			return k, to, true
+		}
+	}
+	if hi, lo := most(run); run[hi]-run[lo] > 1 {
+		best, kind := -1, 0
+		for k, pl := range p.all {
+			if i := slices.IndexFunc(pl.Copies, func(c copyAt) bool { return c.Server == hi && !c.Keeps }); i >= 0 && free(k) {
+				// (rather one that lo has nothing of; and the backup's than the leader's)
+				of := 1
+				switch c := servedBy(pl.Copies, lo); {
+				case c == nil && (i == 1 || p.copies == 1):
+					of = 4
+				case c == nil:
+					of = 3
+				case !c.Keeps:
+					continue
+				}
+				if of > kind {
+					best, kind = k, of
+				}
+			}
+		}
+		if best >= 0 {
+			to := slices.Clone(p.all[best].Copies)
+			if kind == 1 {
+				servedBy(to, lo).Keeps = false
+			} else {
+				*servedBy(to, hi) = copyAt{Server: lo, Since: p.at}
+			}
+			return best, to, true
+		}
+	}
+	if p.copies < 3 {
+		return 0, nil, false
+	}
+	// (the lead goes to the backup, whose server may give another away in turn)
+	if k, _, ok := p.towards(lead, free, 0, func(c []copyAt, to string) bool { return c[1].Server == to }); ok {
+		to := slices.Clone(p.all[k].Copies)
+		to[0], to[1] = to[1], to[0]
+		return k, to, true
+	}
+	if k, lo, ok := p.towards(keep, free, 2, func(c []copyAt, to string) bool { return servedBy(c, to) == nil }); ok {
+		to := slices.Clone(p.all[k].Copies)
+		to[2] = copyAt{Server: lo, Keeps: true, Since: p.at}
+		return k, to, true
+	}
+	return 0, nil, false
+}
+
+// towards is for a server that has the i-th copy of too few groups, by n: a
+// group that can give it that one, and the server. That group's has too many,
+// or gets another in turn, from one that does, by the fewest steps.
+func (p *places) towards(n map[string]int, free func(k int) bool, i int, can func(copies []copyAt, to string) bool) (int, string, bool) {
+	// (the shortest way of all, so that each step makes one shorter)
+	group, to, least := 0, "", len(p.servers)+1
+	for _, lo := range p.servers {
+		steps := map[string]int{lo: 0}
+		first := map[string]int{lo: -1} // by server that lo can get one from: the last group on the way
+		for next := []string{lo}; len(next) > 0; next = next[1:] {
+			for k, pl := range p.all {
+				if !free(k) || !can(pl.Copies, next[0]) {
+					continue
+				}
+				from := pl.Copies[i].Server
+				if _, seen := first[from]; seen {
+					continue
+				}
+				if first[from] = first[next[0]]; next[0] == lo {
+					first[from] = k
+				}
+				steps[from] = steps[next[0]] + 1
+				if n[from]-n[lo] > 1 && steps[from] < least {
+					group, to, least = first[from], lo, steps[from]
+				}
+				next = append(next, from)
+			}
+		}
+	}
+	return group, to, to != ""
+}
+
+// free is the groups that may be moved: a few at a time, each when it is
+// settled and its servers are there.
+func free(all []place, alive map[string]bool, atOnce int) func(k int) bool {
+	for _, pl := range all {
+		if !pl.Settled && !slices.ContainsFunc(pl.Copies, func(c copyAt) bool { return !alive[c.Server] }) {
+			atOnce--
+		}
+	}
+	return func(k int) bool { return atOnce > 0 && all[k].Settled && all[k].Founded }
+}
+
+// place puts group k's copies at `to`.
+func (p *places) place(k int, to []copyAt) {
+	was := p.all[k]
+	now := place{At: p.at, Copies: to, Founded: was.Founded}
+	for _, c := range slices.Concat(was.Copies, was.Old) {
+		if servedBy(to, c.Server) == nil && servedBy(now.Old, c.Server) == nil {
+			now.Old = append(now.Old, c)
+		}
+	}
+	// (one that was about to go, and is to stay after all)
+	for i, c := range to {
+		if old := servedBy(was.Old, c.Server); old != nil {
+			to[i].Since = old.Since
+		}
+	}
+	p.all[k] = now
+}
+
+func aliveOf(alive map[string]bool, servers []string) map[string]bool {
+	out := maps.Clone(alive)
+	maps.DeleteFunc(out, func(s string, is bool) bool { return !is || !slices.Contains(servers, s) })
+	return out
+}

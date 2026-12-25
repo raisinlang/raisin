@@ -1,6 +1,6 @@
-// A copy that only keeps the journal (--copies_keeps: the third copy of a
+// A copy that only keeps the journal (--copies_keeps; the third copy of a
 // group on several servers; EXTENSIONS.md, "Groups on several servers";
-// design/groups.md, "How many servers").
+// design/load.md, "How many servers").
 //
 // It takes part in agreeing on each line, as the other copies do (copies.go),
 // and writes the lines to its journal itself: it runs no program. So it costs
@@ -56,9 +56,8 @@ type besideAt struct {
 	size int64
 }
 
-// runKeeper is main() for such a copy. It doesn't return. ofGroup: a server
-// that has a group's copy started it (groups.go).
-func runKeeper(c *copies, ofGroup bool) {
+// runKeeper is main() for such a copy. It doesn't return.
+func runKeeper(c *copies) {
 	k := &keeper{c: c, getting: true}
 	die := func(err error) {
 		say("%v", err)
@@ -83,9 +82,9 @@ func runKeeper(c *copies, ofGroup bool) {
 
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
-	if ofGroup {
+	if c.moves != nil {
 		go func() {
-			io.Copy(io.Discard, os.Stdin)
+			c.moves.orphaned()
 			signals <- syscall.SIGTERM // (that server is gone)
 		}()
 	}
@@ -357,9 +356,10 @@ func (h holdBack) RequestPreVote(id raft.ServerID, target raft.ServerAddress, ar
 	return h.NetworkTransport.RequestPreVote(id, target, args, resp)
 }
 
-// full is the other copies that run the program.
+// full is the other copies that run the program (or may: their hello says
+// whether they only keep the journal).
 func (c *copies) full() []string {
-	return slices.DeleteFunc(slices.Clone(c.names), func(n string) bool { return n == c.name || n == c.keeps })
+	return slices.DeleteFunc(c.others(), func(n string) bool { return n == c.keeps })
 }
 
 // needed says whether this copy, which only keeps the journal up to that
@@ -370,7 +370,7 @@ func (c *copies) needed(term, last uint64) bool {
 	said := make(chan *hello, len(full))
 	for _, n := range full {
 		go func() {
-			if h, err := c.net.askHello(n, ""); err == nil && h.Last > 0 { // (0: it isn't ready to lead)
+			if h, err := c.net.askHello(n, ""); err == nil && h.Last > 0 && !h.Keeps { // (0: it isn't ready to lead)
 				said <- &h
 			} else {
 				said <- nil
@@ -434,7 +434,7 @@ func (c *copies) giveOver() error {
 		if s.Suffrage != raft.Voter || !slices.Contains(full, string(s.Address)) {
 			continue
 		}
-		if h, err := c.net.askHello(string(s.Address), ""); err == nil && (to == nil || h.Last > most) {
+		if h, err := c.net.askHello(string(s.Address), ""); err == nil && !h.Keeps && (to == nil || h.Last > most) {
 			to, most = &s, h.Last
 		}
 	}

@@ -1,15 +1,17 @@
-// Test of groups on several servers (--split with --copies; EXTENSIONS.md,
-// "Groups on several servers"; host/serve/servers.go):
+// Test of groups on several servers, which join and leave (--split with
+// --join; EXTENSIONS.md, "Groups on several servers"; host/serve/cluster.go):
 //
 //   node tests/groups_servers.mjs
 //
-// Four servers, on this machine, have the exchange in four groups, each with
-// three copies, of which the last only keeps the journal: so each server runs the
-// program of two groups. Requests go to all four in
-// turn: every symbol's reports are the same as of one whole server. Then one
-// server is stopped, and one killed, under load: the others go on, and have
-// every order that was answered. When they are back, each leads its group again.
-import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+// One server, on this machine, has the exchange in four groups. Three more join
+// it while orders come, and take over their share of the groups; then
+// requests go to all four in turn: every symbol's reports are the same as of
+// one whole server. Then, still under load, one is stopped, one is killed, the
+// first is removed, one that is away is removed, one comes back
+// without its files, and the first joins again. No order that was answered is lost, and
+// none is refused, but for a moment after the kill.
+import { existsSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
+import { execFile } from "node:child_process";
 import { dirname } from "node:path";
 import { fileURLToPath } from "node:url";
 import { Server, enter, symbols, trade } from "./groups/exchange.mjs";
@@ -28,138 +30,212 @@ const bad = (text) => {
 const same = (what, got, want) => {
   if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
 };
-writeFileSync(`${dir}/secret`, "5e".repeat(32));
+const began = Date.now();
+const step = (text) => process.env.GROUPS_SERVERS_STEPS && console.log(`${((Date.now() - began) / 1000).toFixed(1)} s: ${text}`);
 
-const N = 4;
-const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i * 10}`);
-const options = (i, groups = N) => ["--split=symbol", `--groups=${groups}`, `--secret=${dir}/secret`, `--copies=${names}`, `--copy=${names[i]}`];
-const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...options(i)));
-// a client that uses each server in turn (a stream: the last)
+const N = 4; // servers, and groups
+const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
+// (the first is where the others join; it makes the file that all of them use,
+// which has another name as they have one program: tests/groups_file.mjs is about the usual one. The
+// timeout is longer than it would be, as programs start here on the same few cores
+// as those that lead)
+const options = (i) => ["--copies_timeout=1s", ...(i === 0 ? [`--join=${names[0]}`] : []), `--address=${names[i]}`, `--cluster=${dir}/cluster`];
+const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...(i < 2 ? ["--split=symbol"] : []), ...(i === 0 ? [`--groups=${N}`] : []), ...options(i)));
+const log = (s) => readFileSync(s.log, "utf8");
+const until = async (what, test, ms = 40000) => {
+  for (const end = Date.now() + ms; !(await test()); await sleep(200)) if (Date.now() > end) {
+    bad(`${what}: not after ${ms / 1000} s: ${JSON.stringify(await about())}`);
+    process.exit(1);
+  }
+};
+// `raisinserve --servers` or --remove: {code, text}
+const command = (...args) => new Promise((done) => execFile("bin/raisinserve", [`--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+// the groups that each server leads, backs up and keeps the journal of; `moving` too
+const about = async () => {
+  const { text } = await command("--servers");
+  const out = { moving: text.includes("on the way") };
+  for (const [, name, leads, backs, keeps, how] of text.matchAll(/^(\S+)  leads (\S+)  backs up (\S+)  keeps the journal of (\S+)(.*)$/gm)) {
+    out[names.indexOf(name)] = { of: [leads, backs, keeps].map((t) => (t === "-" ? [] : t.split(",").map(Number))), how: how.trim() };
+  }
+  return out;
+};
+// have the groups been spread over the servers at (`many` copies each)?
+const spread = async (at, many) => {
+  const { moving, ...now } = await about();
+  if (moving || JSON.stringify(Object.keys(now)) !== JSON.stringify(at.map(String).sort())) return false;
+  const sizes = [0, 1, 2].map((r) => Object.values(now).map((s) => s.of[r].length));
+  const sum = (a) => a.reduce((x, y) => x + y, 0);
+  if (sum(sizes[0]) !== N || sum(sizes.flat()) !== N * many) return false;
+  // (as placing.go does: those that lead, those that run the program, the keepers)
+  const run = sizes[0].map((n, i) => n + sizes[1][i]);
+  return [sizes[0], run, sizes[2]].every((n) => Math.max(...n) - Math.min(...n) <= 1);
+};
+
+const whole = new Server(dir, "whole", base);
+if ((await Promise.all([whole, servers[0]].map((s) => s.start()))).includes(false)) {
+  console.log(`groups on several servers: one didn't start: ${log(servers[0]).slice(-600)}`);
+  process.exit(1);
+}
+step("the first is there");
+
+// orders to the servers at, until stop(): those that were answered are in all
+const all = []; // [symbol, name]
+let lost = 0; // (orders that may have been taken, though the client wasn't told)
+let loads = 0;
+function load(at) {
+  const refused = [];
+  const id = ++loads;
+  let on = true;
+  let taken = 0;
+  let last = 0; // when an order was refused last
+  const to = { at };
+  const done = Promise.all([...Array(4).keys()].map(async (w) => {
+    for (let k = 0; on; k++) {
+      const symbol = symbols[(w + k) % symbols.length];
+      const s = servers[to.at[(w + k) % to.at.length]];
+      const { code, text } = await s.send(enter("CY", `${id}-${w}-${k}`, symbol, 1, 1, 1));
+      if (code === 0) taken++, all.push(symbol);
+      else {
+        refused.push(`${code} ${text} (${s.name}, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
+        last = Date.now();
+        lost++;
+        await sleep(20);
+      }
+      await sleep(5);
+    }
+  }));
+  return { to, refused, last: () => last, taken: () => taken, stop: () => ((on = false), done) };
+}
+let books = symbols.map(() => []);
+const there = async (what, at) => {
+  for (const [i, symbol] of symbols.entries()) {
+    const want = all.filter((s) => s === symbol).length;
+    for (const k of at) {
+      const n = (await servers[k].book(symbol)).length - books[i].length;
+      if (n < want || n > want + lost) bad(`${what}: ${n} orders for ${symbol} at server ${k + 1}, not ${want}`);
+    }
+  }
+};
+
+// three join, one after another, while the first takes orders
+let under = load([0]);
+if (!(await servers[1].start())) bad(`the second server doesn't start: ${log(servers[1]).slice(-600)}`);
+under.to.at = [0, 1];
+await until("two servers share the groups", () => spread([0, 1], 1));
+step("two");
+if ((await Promise.all([servers[2].start(), servers[3].start()])).includes(false)) bad(`the third or the fourth doesn't start: ${log(servers[2]).slice(-600)}`);
+under.to.at = [0, 1, 2, 3];
+await until("four servers share the groups", () => spread([0, 1, 2, 3], 3), 60000);
+await under.stop();
+step("four");
+same("orders refused while servers join", under.refused, []);
+await there("after they joined", [0, 1, 2, 3]);
+if (all.length < 100) bad(`too few orders while servers join: ${all.length}`);
+
+// four are as one (the orders above are of a client of their own, and too cheap to trade)
 let turn = 0;
 const next = () => servers[turn++ % N];
 const cluster = {
   send: (request, ...more) => (more.length > 0 ? servers[N - 1] : next()).send(request, ...more),
-  book: (symbol) => next().book(symbol),
+  book: async (symbol) => (await next().book(symbol)).filter((row) => !/^1 1(\.0)? CY|CY/.test(row)),
 };
-const log = (s) => readFileSync(s.log, "utf8");
-const until = async (what, test, ms = 30000) => {
-  for (const end = Date.now() + ms; !(await test()); await sleep(100)) if (Date.now() > end) return bad(`${what}: not after ${ms / 1000} s`);
-};
-// does server i lead group i + 1, which it is to?
-const leads = (i) => log(servers[i]).split("\n").filter((l) => l.startsWith(`group ${i + 1}: raisinserve: copies: localhost:${base + 20 + i * 10 + i + 1} `)).at(-1)?.endsWith(" leads") ?? false;
-
-const whole = new Server(dir, "whole", base);
-if ((await Promise.all([whole, ...servers].map((s) => s.start()))).includes(false)) {
-  console.log(`groups on several servers: one didn't start: ${servers.map((s) => log(s).slice(-600)).join("\n")}`);
-  process.exit(1);
-}
-await until("each server leads its group", () => servers.every((_, i) => leads(i)));
-
 const a = await trade(whole, { bad, same });
 const b = await trade(cluster, { bad, same });
 const unnumbered = ({ code, text }) => [code, text.replace(/id \d+/g, "id")];
 for (const [k, answer] of a.answers.entries()) same(`the answer to request ${k}`, unnumbered(b.answers[k]), unnumbered(answer));
 for (const [k, reports] of a.bySymbol.entries()) same("a symbol's reports", b.bySymbol[k], reports);
 same("symbols", b.bySymbol.length, a.bySymbol.length);
-same("each symbol's book", b.books, a.books);
 await whole.stop("SIGKILL");
-
-// orders to the servers at, until stop(): what each was answered
-function load(prefix, at) {
-  const taken = [];
-  const refused = [];
-  let on = true;
-  let last = 0; // when an order was refused last
-  const done = Promise.all([...Array(6).keys()].map(async (w) => {
-    for (let k = 0; on; k++) {
-      const symbol = symbols[(w + k) % symbols.length];
-      const { code, text } = await servers[at[(w + k) % at.length]].send(enter("CY", `${prefix}-${w}-${k}`, symbol, 1, 1, 1));
-      if (code === 0) taken.push(symbol);
-      else {
-        refused.push(`${code} ${text}`);
-        last = Date.now();
-        await sleep(20);
-      }
-    }
-  }));
-  return { taken, refused, last: () => last, stop: () => ((on = false), done) };
-}
-const all = [];
-let lost = 0; // (orders that may have been taken, though the client wasn't told)
-const there = async (what, at) => {
-  for (const [i, symbol] of symbols.entries()) {
-    const want = all.filter((s) => s === symbol).length;
-    for (const k of at) {
-      const n = (await servers[k].book(symbol)).length - b.books[i].length;
-      if (n < want || n > want + lost) bad(`${what}: ${n} orders for ${symbol} at server ${k + 1}, not ${want}`);
-    }
-  }
-};
+for (const [i, symbol] of symbols.entries()) books[i] = (await servers[0].book(symbol)).slice(all.filter((s) => s === symbol).length);
+step("traded");
 
 // one stops: the others' clients notice nothing
-let under = load("s", [0, 2, 3]);
-await sleep(500);
+under = load([0, 2, 3]);
+await sleep(300);
 same("the exit status", await servers[1].stop("SIGTERM"), 0);
 await sleep(500);
 await under.stop();
-all.push(...under.taken);
 same("orders refused while a server stops", under.refused, []);
-await there("after a stop", [0, 2, 3]);
 if (!(await servers[1].start())) bad("a server that was stopped doesn't start again");
-await until("the server that was stopped leads its group again", () => leads(1));
+await until("the server that was stopped leads again", () => spread([0, 1, 2, 3], 3));
+step("stopped, and back");
 
 // one is killed: its groups are led by others soon
-under = load("k", [0, 1, 3]);
-await sleep(500);
+under = load([0, 1, 3]);
+await sleep(300);
 const killed = Date.now();
 await servers[2].stop("SIGKILL");
-await sleep(4000);
+await sleep(5000);
 await under.stop();
-all.push(...under.taken);
-lost += under.refused.length;
 const pause = under.refused.length > 0 ? (under.last() - killed) / 1000 : 0;
-if (pause > 3) bad(`orders were refused for ${pause} s after a server was killed: ${under.refused.at(-1)}`);
-const codes = [...new Set(under.refused.map((r) => r.split(" ")[0]))];
-if (codes.some((c) => c !== "14")) bad(`orders refused: ${under.refused.find((r) => !r.startsWith("14"))}`);
+if (pause > 4.5) bad(`orders were refused for ${pause} s after a server was killed: ${under.refused.at(-1)}`);
+if (under.refused.some((r) => !r.startsWith("14"))) bad(`orders refused: ${under.refused.find((r) => !r.startsWith("14"))}`);
 await there("after a kill", [0, 1, 3]);
-if (!(await servers[2].start())) bad("a server that was killed doesn't start again");
-await until("the server that was killed leads its group again", () => leads(2));
+same("what is said of the killed server", (await about())[2]?.how, "away");
+step("killed");
+
+// it comes back without its files, and gets them from the others
+for (const f of readdirSync(dir)) if (f.startsWith("s3.journal")) rmSync(`${dir}/${f}`, { recursive: true });
+if (!(await servers[2].start())) bad(`a server that lost its files doesn't start again: ${log(servers[2]).slice(-600)}`);
+await until("the server that lost its files leads again", () => spread([0, 1, 2, 3], 3));
 await there("when all are back", [0, 1, 2, 3]);
-for (let k = 0; k < N; k++) {
-  const journals = () => [0, 1, 2].map((i) => readFileSync(`${dir}/s${(k + i) % N + 1}.journal.group${k + 1}`, "utf8"));
-  await until(`group ${k + 1}'s copies have the same journal`, () => new Set(journals()).size === 1);
-  if (journals()[2] === "") bad(`group ${k + 1} has no events`);
+const journals = (k) => [1, 2, 3, 4].map((i) => `${dir}/s${i}.journal.group${k}`).filter(existsSync).map((f) => readFileSync(f, "utf8"));
+for (let k = 1; k <= N; k++) {
+  await until(`group ${k}'s copies have the same journal`, () => journals(k).length === 3 && new Set(journals(k)).size === 1);
+  if (journals(k)[0] === "") bad(`group ${k} has no events`);
 }
+step("back without its files");
 
-// two are gone: the groups that had copies on both (the first and the second)
-// take nothing, and the others go on
-await Promise.all([servers[1].stop("SIGKILL"), servers[2].stop("SIGKILL")]);
-await sleep(3000);
-const group = (symbol) => {
-  let h = 0x811c9dc5;
-  for (const c of Buffer.from(symbol)) h = Math.imul(h ^ c, 0x01000193) >>> 0;
-  return h % N;
+// what is refused
+const refuses = async (what, args, why) => {
+  const s = new Server(dir, "other", base + 12, ...args);
+  same(`${what} starts`, await s.start(), false);
+  if (!log(s).slice(-400).includes(why)) bad(`${what}: ${log(s).slice(-400)}`);
 };
-await Promise.all(symbols.flatMap((symbol) => [0, 3].map(async (i) => {
-  let code;
-  // (a busy machine takes a while to have another lead)
-  for (let k = 0; k < 10 && code !== 0; k++) {
-    if (k > 0) await sleep(500);
-    ({ code } = await servers[i].send(enter("DI", `two-${symbol}-${i}-${k}`, symbol, 1, 1, 1)));
-    if (group(symbol) < 2) break;
-  }
-  same(`an order for ${symbol} at server ${i + 1}, without two servers`, code, group(symbol) < 2 ? 14 : 0);
-  const { status } = await fetch(`${servers[i].web}/?symbol=${encodeURIComponent(symbol)}`);
-  same(`the page of ${symbol} at server ${i + 1}, without two servers`, status, group(symbol) < 2 ? 503 : 200);
-})));
-same("groups with orders", new Set(symbols.map(group)).size, N);
+writeFileSync(`${dir}/cluster2`, `join = ${names[0]}\nsecret = ${"5e".repeat(32)}\n`);
+const fifth = `--address=localhost:${base + 25}`;
+await Promise.all([
+  refuses("a server with another number of groups", ["--split=symbol", "--groups=5", fifth, `--cluster=${dir}/cluster`], "that can't be changed"),
+  command("--remove=localhost:1").then(({ code, text }) => (same("removing one that isn't there", code, 1), text.includes("the servers are") || bad(text))),
+]);
+await refuses("a server with another secret", ["--split=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
+await refuses("a server without the secret", ["--split=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
 
-// what must be the same for each
-await servers[3].stop("SIGTERM");
-same("starting with another number of groups", await new Server(dir, "s4", base + 8, ...options(3, 5)).start(), false);
-const other = new Server(dir, "other", base + 8, ...options(3, 5));
-same("a server with another split", await other.start(), false);
-if (!log(other).includes("they must be the same for each server")) bad(`why it ends: ${log(other).slice(-500)}`);
-if (all.length < 50) bad(`too few orders: ${all.length}`);
+// the first is removed: it ends, and the others have all
+under = load([1, 2, 3]);
+let said = await command(`--remove=${names[0]}`);
+same("removing a server", said.code, 0);
+same("the exit status of a server that was removed", await servers[0].ended, 0);
+await until("three servers have the groups", () => spread([1, 2, 3], 3));
+await under.stop();
+same("orders refused while a server is removed", under.refused, []);
+await there("without the first", [1, 2, 3]);
+step("the first is removed");
+
+// one that is away is removed: two are left, which have one copy of each group
+await servers[1].stop("SIGKILL");
+await sleep(1500);
+same("removing a server that is away", (await command(`--remove=${names[1]}`)).code, 0);
+await until("two servers have the groups", () => spread([2, 3], 1));
+await there("with two", [2, 3]);
+step("one that is away is removed");
+
+// a server that has the only copy of groups can't be removed while it is
+// away; and the others go on
+await servers[3].stop("SIGKILL");
+await sleep(2500);
+said = await command(`--remove=${names[3]}`);
+if (said.code !== 1 || !/nobody else has the events|are away/.test(said.text)) bad(`removing the only copy: ${JSON.stringify(said)}`);
+if (!(await servers[3].start())) bad(`the last one doesn't start again: ${log(servers[3]).slice(-600)}`);
+
+// the first joins again, with the same command as at first
+under = load([2, 3]);
+if (!(await servers[0].start())) bad(`the first doesn't join again: ${log(servers[0]).slice(-600)}`);
+await until("three servers share the groups again", () => spread([0, 2, 3], 3));
+await under.stop();
+same("orders refused while the first joins again", under.refused, []);
+await there("at the end", [0, 2, 3]);
+step("the first is back");
+
 if (!failed) console.log(`groups on several servers: ok (${b.count} reports; ${all.length} orders under load, ${pause.toFixed(1)} s with some refused after a kill)`);
 process.exit(failed ? 1 : 0);

@@ -4701,7 +4701,7 @@ reads no other becomes a line of the program's standard input.
 
   | request | answer |
   | --- | --- |
-  | `GET /<page>` | the template file `<page>`, or `<page>.html` (`/` is `index.html`), with every reactive variable |
+  | `GET /<page>` | the template `<page>.html` (`/` is `index.html`), with every reactive variable. No other file beside it is served, but for those in the next lines |
   | `GET /<file>.css` (`.js`, images, ...; also `/static/...`) | that file of the templates' directory, as it is ("Static files") |
   | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
 
@@ -5588,7 +5588,7 @@ holds up no event and no other page:
   long as without.
 - Code: host/serve/pipeline.go, serve/grpc.ray (`quick`, `take`, `settle`),
   host/serve/copies.go (`proposeThen`). Why it is so:
-  [design/sharing.md](design/sharing.md). Test: tests/many.mjs, in which many
+  [design/load.md](design/load.md). Test: tests/many.mjs, in which many
   clients place orders while pages are asked for and the server is stopped and
   killed; and `node tests/copies.mjs ledger --shards=2`.
 
@@ -5596,15 +5596,29 @@ holds up no event and no other page:
 
 A program that `--shards` can't split can often still be run once for each
 group of keys. An exchange is one: its book reads all orders, but no order trades
-with one for another symbol. With `--split=FIELD --groups=N`, bin/raisinserve
-runs the whole program N times, each on a core of its own, and gives each
+with one for another symbol. With `--split=FIELD`, bin/raisinserve
+runs the whole program several times, each on a core of its own, and gives each
 event to the group of its FIELD:
 
-    raisinserve --split=symbol --groups=3 --journal=exchange.journal \
+    raisinserve --split=symbol --journal=exchange.journal \
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
-- **It is for you to know that the keys don't meet.** The server doesn't check it. Each
+- `--groups=N` says how many times. Without it, or with `--groups=auto`, it is one for each
+  core that the server may use, and no more than fit in the free memory at 700 MB
+  each (what one of the exchange takes under load). One group's work keeps about one
+  core busy. The exchange took the most orders so, or close to it, with the clients
+  on another core (orders a second, one run of 6 s each):
+
+  | Cores | 1 group | 2 | 3 | 4 | 5 |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | 269 | 293 | | | |
+  | 2 | 352 | 517 | 442 | | |
+  | 3 | | 596 | 660 | 622 | 526 |
+
+  A journal keeps the number that it began with, also on a machine with more cores.
+- **You have to know that the program can handle each symbol on its own,** without looking
+  at any other. The server doesn't check it. Each
   group has only its own events, so what the program counts, adds up, or keeps
   unique over everything (`report.id + 1`, a `sum` over all orders,
   `id cl_ord_id`) it does for its group.
@@ -5658,63 +5672,140 @@ event to the group of its FIELD:
   143 and 1086.
 - Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
   second with 3 groups, and 217 without. Each group takes the memory of a
-  server, about 550 MB for the exchange under full load.
+  server: for the exchange about 450 MB at the start, and 550 under full load.
 - Code: host/serve/groups.go; the check, host/splitcheck.mjs; the keys, host/wasmhost.mjs (`%keys=`) and
   serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
   in which the exchange gives each symbol the same reports whole and split, and is
   then stopped and killed under load, and a shop shows the same
-  pages. Where it is going: [design/groups.md](design/groups.md).
+  pages. Where it is going: [design/load.md](design/load.md).
 
 ### Groups on several servers
 
-With `--copies` too, the groups are shared out over three or more servers, and
-each leads some of them. So more servers take more events, and when one fails the
-others go on. Each server is started with the same options but its own `--copy`:
+Servers share the groups when they know of each other. Start the first:
 
-    raisinserve --split=symbol --groups=8 --journal=exchange.journal \
-      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 --secret=exchange.secret \
-      --copies=a.example:7000,b.example:7000,c.example:7000,d.example:7000 \
-      --copy=a.example:7000 \
-      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem examples/exchange/exchange.ray
+    raisinserve --split=symbol --join=a.example:7000 --grpc=:50071 \
+      --descriptor_set=fix.binpb exchange.ray
 
-- Each group has three copies, as in "Several copies", which says how they
-  work: group 1 is on the first, second and third server, group 2 on the second,
-  third and fourth, and so on around the list. The first of the three leads it.
-  When that one is gone the second leads, within a second, and when the first is
-  back, and has what it missed, it leads again after about five seconds.
-- The third copy only keeps the group's journal: it writes each event to its
-  disk, which counts for the two of three that must have it, and doesn't run the
-  program. It never leads. If it has events that the second copy lacks when
-  the first fails, it gives it those before that one leads.
-- Any server takes any request, and passes it on to the group's. A client may use
-  one, or all.
+That one makes the file `raisin-cluster` beside the program. Copy the file to each other
+server, also beside the program, and `--split` and `--join` can be left out there, and
+from then on on the first too:
+
+    raisinserve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
+
+A server that joins takes over its share of the groups, a few at a time, while
+they go on taking events: nothing is refused, as long as each server answers the others within
+300 ms (`--copies_timeout=DURATION`, "Several copies"). Any server takes any request, and passes
+it on to the group's. A client may use one, or all.
+
+- `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
+  case that one is away. The first server is the one that finds itself first in that list.
+- The file `raisin-cluster` has both that and the secret that lets a server in:
+
+      # Where the servers of this cluster are: one, or several (HOST:PORT,HOST:PORT)
+      join = a.example:7000
+
+      # What lets a server in. Each has the same. Show it to nobody, and leave it as it is.
+      secret = 5e0c...
+
+  - It is used whenever it is beside the program. You can also write it
+    yourself, with the line `join` alone: the first server adds the secret.
+  - All that the servers say to each other is encrypted (TLS 1.3) with a key made from the
+    secret, and whoever has it can write events. So keep the file out of the program's
+    repository.
+  - `--join=HOST:PORT,...` is used instead of the file's line, and doesn't change it.
+    `--join=none` runs the program without the others, as does `--mode=play`.
+    `--cluster=FILE` is another file, as for several servers on one machine.
+- The journal is the program's name with `.journal` (exchange.journal, beside it), if
+  `--journal=FILE` doesn't say another. A server that isn't one of several
+  still keeps nothing without `--journal`.
+- Each server uses one port for the others, that of `--join`, and finds out its
+  own address. `--address=HOST:PORT` says it instead, if the others can't reach it
+  there, or if several servers are on one machine. A server's address can't change:
+  remove it and let it join again.
+- `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be changed, and is how
+  many servers can lead at most, so choose two or three for each that there
+  may one day be. `--split` too is known to those that join.
+
+**How the groups are shared:**
+
+- **One or two servers** have one copy of each group. They share the work, but if one
+  fails its groups stop until it is back.
+- **Three or more** have three copies of each group, on different servers, and work as
+  in "Several copies": the first leads, the second runs the program too, and the
+  third only keeps the journal. An event is answered once two of the three have it
+  on disk. So any one server can fail: another leads its groups within a second,
+  and when it is back, and has what it missed, it leads them again after
+  about five seconds.
+- Each server leads as many groups as the others, give or take one, and as many
+  second and third copies. As few copies as possible move for it.
+
+**Which servers there are,** and which groups each has:
+
+    $ raisinserve --servers exchange.ray
+    3 servers, --split=symbol, 8 groups
+    a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
+    10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
+    10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
+
+The program only says where raisin-cluster is; without one, it is in the current directory.
+
+**Removing a server** has the others take over what it has, and then it ends:
+
+    raisinserve --remove=10.0.0.7:7000 exchange.ray
+
+- Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
+  clients of the others notice nothing, but it keeps its place, as for a new version of
+  the program or of the machine. A server that is away for good has to be removed:
+  the others don't do that by themselves, and until then its groups have
+  one copy less.
+- One that is away can be removed too, unless nobody else has the events of one of
+  its groups (one of two servers).
+- With two left of three, each group goes back to one copy.
+- A server that was removed joins again as a new one when it is started again. Let
+  whatever watches it start it again only if it fails: it ends with status 0.
+- The files of a group that has gone to other servers are put aside in
+  FILE.groupK.left, until it comes and goes again. Nothing reads them.
+
+**What else to know:**
+
 - A group goes on while two of its three servers are there, any two. When two servers
   fail, the groups that have copies on both take no events, and their
   requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
-- There must be at least as many groups as servers, and their number can't be
-  changed later, nor can the list of servers: choose two or three for each
-  server.
-- Each server uses the port that `--copies` gives, and one after it for each
-  group: 7000 to 7008 here.
-- `--secret=FILE` must hold the same key on every server. A server that finds
-  that another was given another key, `--split`, `--groups` or `--copies` stops.
-- A server that is stopped (SIGTERM) hands over the groups that it leads, and
-  the clients of the others notice nothing. Streams that it leads end with
-  `UNAVAILABLE`, also when a group's first server leads it again.
-- If the first two servers of a group lose their disks, the third still has every
+- Servers join, are removed, and get groups while most of the first few are there: one of
+  two, two of three or four, three of five or more (`--servers` says which are away). What is
+  answered doesn't need them.
+- A copy that comes gets the journal and the last saved state ("Saved states") from
+  the one that leads, and runs the events since. While it catches up, that one takes each event
+  4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
+  every core busy and three servers on one machine of four, two servers had their share after
+  about 40 s.
+- A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
+  server leads that group, also when that is because a server has joined. The
+  client asks again.
+- A server that lost its disk is started with the same command, and gets its files from the
+  others. If it is the first one of `--join` and all others are away, it
+  begins anew, without events. So start the others first.
+- A server that ran alone with `--split` can be the first of several: start it with
+  `--join`, and the same `--journal`, and it goes on from there.
+- A server that finds that it was given another `--split`, `--groups` or secret
+  than the others stops, and says so. Whether the program is the same it can't tell at once:
+  the copies compare what came of the events ("Several copies").
+- If both servers that run a group's program lose their disks, the third still has every
   event that was answered, but can't go on alone. Its files for the group
   (FILE.groupK and what begins with that name, but for FILE.groupK.copies) are
-  what a server that runs alone has: copy them to all three, remove each one's
-  FILE.groupK.copies, and start them.
+  what a server that runs alone has.
 - Two copies run the program, so a server needs the memory of two groups for each that
   it leads. The second's work costs nearly as much as the leader's, and the
   third's a tenth of it (the exchange: 7.7, 7.3 and 0.8 ms of a core's time an
   order). So three servers take about one and a half times the events that one with
   groups takes alone, and more servers add to that. This is worked out, not
   measured on several machines: "Trying groups on several machines" says how to.
-- Code: host/serve/servers.go and, for the third copy, host/serve/keeper.go.
-  Tests: tests/groups_servers.mjs, with four servers on one machine, and the part
-  `keeper` of tests/copies.mjs. It hasn't been run on several machines.
+- Code: host/serve/cluster.go (who is there), placing.go (which server gets what),
+  groupcopies.go (how a group moves), clustergroups.go and, for the third copy, keeper.go.
+  Tests: tests/groups_servers.mjs, in which one server becomes four and then three
+  under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
+  raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
+  been run on several machines.
 
 ### Trying groups on several machines
 
@@ -5730,7 +5821,7 @@ machine with Go, Node, openssl and ssh:
 - `ssh`, addresses (`me@203.0.113.5=10.0.0.5`) and what the machines need are
   as in "Trying copies on three machines". All is in `~/raisin-groups-trial`
   (`--dir=NAME`), and in `out/groups-trial` here.
-- They must reach each other at ports 7001 to 7062 (`--port=N`: N to N + 61).
+- They must reach each other at ports 7001 and 7002 (`--port=N`: N and N + 1).
   Let nobody else in: the first is for clients, and open to all who reach it.
 - `run` tries these, one after another, each from an empty journal, and
   prints a table at the end. `run three kill` does only those.
@@ -5739,7 +5830,9 @@ machine with Go, Node, openssl and ssh:
     backups.
   - `three`: split over the first three machines.
   - `all`: split over all the machines, if there are more than three.
-  - `kill`: the same, and the second machine's server is killed. It says for how
+  - `join`: the first machine alone at first; the others join it while orders come. It
+    says how long that takes, and how many orders were refused.
+  - `kill`: split over all, and the second machine's server is killed. It says for how
     long the groups that it led took no orders, and starts it again.
 - After each it checks that the copies' journals are the same, and have every order
   that was answered, once.
@@ -5856,7 +5949,7 @@ given `--copies`, and a program is the same for both.
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
 - All the copies share the pages, but each applies all the events. What sharing
-  those would gain: [design/sharing.md](design/sharing.md).
+  those would gain: [design/load.md](design/load.md).
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip. Three copies answer about 2.5 times the pages of
