@@ -51,6 +51,9 @@ the tests), at the top of the checkout:
 A program's first run takes a while (it is compiled); the Wasm is cached
 in `__wasmcache__/` next to it.
 
+To run a program as a server, or a cluster of them, see [OPERATIONS](OPERATIONS.md): installing, starting,
+upgrading, rolling back and backing up, with the options in [OPERATIONS_DETAILS](OPERATIONS_DETAILS.md).
+
 For a lot more detail, see Claude's [NOTES as it goes along](NOTES.md) and its
 [attempt to document EXTENSIONS to starlark](EXTENSIONS.md);
 [ON](ON.md) is its short guide to which events update which members of a relation. You might be interested in its

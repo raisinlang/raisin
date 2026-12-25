@@ -1,0 +1,249 @@
+# Running a Raisin program
+
+The shortest way to install, start, upgrade, roll back and back up a server.
+Every **Details** link goes to the same step in
+[OPERATIONS_DETAILS.md](OPERATIONS_DETAILS.md), which has the other options, and
+what happens when you run the command.
+
+The commands run `order.ray`, the example in [examples/order](examples/order).
+For your own program, put its name in place of `order`.
+
+**One server or a cluster?** Decide before you have data that matters: the
+events of a single server can't be moved to a cluster later.
+
+| | One server | Cluster |
+| --- | --- | --- |
+| Good for | most programs | programs that need more than one machine, or that must go on when one fails |
+| Your program | any | each value of one field, such as `symbol`, can be handled on its own ([is mine?](OPERATIONS_DETAILS.md#choosing-the-field-to-split-by)) |
+| When a machine fails | down until it is back | with three or more servers, another takes over within about a second |
+
+If your program must survive a failed machine but can't be split by a field, run
+[three full copies](OPERATIONS_DETAILS.md#three-full-copies) instead.
+
+## 1. The first time
+
+### Install
+
+On each server, install Go and Node:
+
+- **macOS:** `brew install go node`
+- **Ubuntu 26.04 or later:** `sudo apt install -y git golang nodejs`
+- **Any other Linux** (needs `git` and `curl`):
+
+      case $(uname -m) in x86_64) go=amd64 node=x64;; aarch64) go=arm64 node=arm64;; esac
+      curl -fsSL https://go.dev/dl/go1.27.5.linux-$go.tar.gz | sudo tar -xz -C /usr/local
+      curl -fsSL https://nodejs.org/dist/v24.24.0/node-v24.24.0-linux-$node.tar.gz | sudo tar -xz -C /usr/local --strip-components=1
+      export PATH="$PATH:/usr/local/go/bin"
+
+Then get Raisin and build it, which takes about a minute:
+
+    git clone https://github.com/raisinlang/raisin ~/raisin
+    cd ~/raisin/host
+    go build -o ../bin/raisinhost . && go build -o ../bin/raisinserve ./serve
+    export PATH="$PATH:$HOME/raisin/bin"
+
+Add the `export` lines to `~/.profile` to keep them.
+
+[Details: installing](OPERATIONS_DETAILS.md#installing)
+
+### Start it: one server
+
+    cp -r ~/raisin/examples/order ~/order
+    cd ~/order
+    raisinserve --journal=order.journal order.ray
+
+Open <http://localhost:8080/>. The first start takes about half a minute, later
+ones a few seconds.
+
+Don't leave out `--journal`: without it, everything is lost when the server stops.
+
+[Details: starting one server](OPERATIONS_DETAILS.md#starting-one-server)
+
+### Start it: a cluster
+
+**On the first server**, name the field to split by, and this server's own
+address, which the others can reach:
+
+    cp -r ~/raisin/examples/order ~/order
+    cd ~/order
+    raisinserve --split=symbol --join=10.0.0.1:7000 order.ray
+
+The server makes a file `raisin-cluster` beside the program. Go on once it has printed its address, `http://...`.
+
+**On each other server**, copy that file and the program, then start it:
+
+    cp -r ~/raisin/examples/order ~/order
+    cd ~/order
+    scp 10.0.0.1:order/raisin-cluster .
+    raisinserve order.ray
+
+It joins, and takes its share of the work. From now on, the first server is
+started with `raisinserve order.ray` too.
+
+**See who is there**, from any of them:
+
+    raisinserve --servers order.ray
+
+- Use three servers or more if the cluster must survive losing one. With two,
+  they share the work, but there is no second copy.
+- `raisin-cluster` holds the cluster's secret. Keep it out of git.
+- Let the servers reach each other at port 7000, and nobody else.
+- A cluster needs no `--journal`: it uses `order.journal`.
+- In this example, the Cancel button is refused in a cluster, since its form
+  doesn't send `symbol`.
+
+[Details: starting a cluster](OPERATIONS_DETAILS.md#starting-a-cluster)
+
+### Let others reach it
+
+By default only the machine itself can open the pages. Add `--addr=:8080` to
+the start command to let others in. There is no HTTPS: put a proxy such as Caddy or
+nginx in front of a public site.
+
+[Details: addresses, HTTPS and gRPC](OPERATIONS_DETAILS.md#addresses-https-and-grpc)
+
+## 2. Start, stop, restart
+
+### In a terminal
+
+Start it with the same command as the first time, and stop it with Ctrl-C.
+Nothing that was answered is lost, even if the machine loses power.
+
+### As a service
+
+On Linux, this has it start with the machine, and again if it fails. Run it once,
+in the program's directory:
+
+    sudo tee /etc/systemd/system/order.service <<END
+    [Unit]
+    After=network-online.target
+    Wants=network-online.target
+
+    [Service]
+    User=$USER
+    WorkingDirectory=$PWD
+    Environment="PATH=$PATH"
+    ExecStart=$HOME/raisin/bin/raisinserve --journal=order.journal order.ray
+    Restart=on-failure
+    KillMode=mixed
+
+    [Install]
+    WantedBy=multi-user.target
+    END
+    sudo systemctl enable --now order
+
+For a cluster, leave out `--journal=order.journal`, and start each server by hand
+once first, as above. Then:
+
+    sudo systemctl start order
+    sudo systemctl stop order
+    sudo systemctl restart order
+    journalctl -u order -f          # its log
+
+**In a cluster of three or more,** restart one server at a time. Before the next, wait
+until `raisinserve --servers order.ray` shows no `away` and no `on the way`. Clients of the other servers notice
+nothing.
+
+[Details: starting, stopping and restarting](OPERATIONS_DETAILS.md#starting-stopping-and-restarting)
+
+### Remove a server from a cluster
+
+A stopped server keeps its place. To take one out for good, run this on any server:
+
+    raisinserve --remove=10.0.0.3:7000 order.ray
+
+[Details: removing or replacing a server](OPERATIONS_DETAILS.md#removing-or-replacing-a-server)
+
+## 3. Upgrade
+
+**Your program.** Put the new version in place of the old one, on every server if there
+are several. Then, in that directory on any one of them, while they run:
+
+    raisinserve --journal=order.journal --upgrade order.ray
+
+The server goes on with the new version and its data, after a pause of about a
+second. If the new version can't take over, the command says why, and the old one stays.
+To only find out, use `--upgrade=check`.
+
+[Details: upgrading the program](OPERATIONS_DETAILS.md#upgrading-the-program)
+
+**Raisin itself.** On each server, one at a time:
+
+    cd ~/raisin && git pull && cd host
+    go build -o ../bin/raisinhost . && go build -o ../bin/raisinserve ./serve
+    sudo systemctl restart order
+
+[Details: upgrading Raisin](OPERATIONS_DETAILS.md#upgrading-raisin)
+
+## 4. Roll back
+
+To go back to the version before the last upgrade, while the server runs, on any one
+server:
+
+    raisinserve --journal=order.journal --rollback
+
+The old version takes over, and is given the events that came since the upgrade. If it can't
+take one of them, the command says so and changes nothing. To only find out, use
+`--rollback=check`.
+
+Then put the old files back, on every server, so that the next upgrade starts from them.
+
+[Details: rolling back](OPERATIONS_DETAILS.md#rolling-back)
+
+## 5. Back up and restore
+
+### One server
+
+    raisinserve --journal=order.journal --backup=/backups/order
+
+Run it as often as you like, while the server runs: each run adds only what is new. For
+every ten minutes, run `crontab -e` and add a line:
+
+    */10 * * * * cd ~/order && PATH=/usr/local/bin:$PATH ~/raisin/bin/raisinserve --journal=order.journal --backup=/backups/order
+
+`/backups` should be on another disk or machine.
+
+To restore, in a directory with the program but no journal:
+
+    raisinserve --journal=order.journal --restore=/backups/order
+
+Then start the server as usual. To go back to a moment before something went wrong,
+add `--until="2026-12-24 14:05"`.
+
+[Details: backing up and restoring one server](OPERATIONS_DETAILS.md#backing-up-and-restoring-one-server)
+
+### A cluster
+
+Three or more servers already keep each event on several machines, but that doesn't help
+against a mistake, or losing them all. There is no one command for a whole cluster yet: its events
+are in groups, which are backed up one by one. With up to three servers, run this on any
+one of them, once `raisinserve --servers order.ray` shows no `away` and no `on the way`. With
+more, run it on each:
+
+    for r in order.journal.group*.releases; do
+      j=${r%.releases}
+      raisinserve --journal=$j --backup=/backups/order/${j##*.}
+    done
+    cp order.journal.groups /backups/order/
+
+Restoring takes a few more steps:
+[Details: backing up and restoring a cluster](OPERATIONS_DETAILS.md#backing-up-and-restoring-a-cluster)
+
+## When something is wrong
+
+| What you see | What to do |
+| --- | --- |
+| `address already in use` | Another server runs there. Stop it, or use `--addr=:8081`. Never run two servers on the same journal: a single server doesn't check for that |
+| `not serving: the program has type errors` | The program doesn't fit itself, or its pages. The lines above say where. Nothing was changed |
+| `Not upgraded: the server goes on as before` | The reason is just above it. [What an upgrade refuses](OPERATIONS_DETAILS.md#upgrading-the-program) |
+| `isn't the same on 10.0.0.2:7000` | Copy the new version, pages included, to that server, and upgrade again |
+| `this is release 2, which was rolled back` | Change the program, or give `--release` too |
+| `running release 3: release 2 was rolled back` | Fine: the old version runs, though the files are the new one's. Put the old files back |
+| `the copies run release 3, not the program given` | This server has other files than the cluster runs. Put the right ones there, or give `--upgrade` |
+| `can't be reached`, and a server that was joining stops | The first server wasn't ready yet. Start this one again |
+| `has no secret, or isn't there` | Copy `raisin-cluster` from the first server |
+| `this server was at 10.0.0.1:7000, and is now at ...` | Its address changed, or its files are another server's. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |
+| `--servers` shows `away` | That server is down, or can't be reached at port 7000. Start it, or `--remove` it |
+| Pages answer 503, gRPC `UNAVAILABLE` | Too few servers are there. Start those that are away |
+| The disk is full: events are refused, though pages still answer | Make room, then restart the server. Nothing that was answered is lost |
+| A server lost its disk | One server: restore the backup. A cluster: start it again as a new server, and it gets its data from the others. [Details](OPERATIONS_DETAILS.md#removing-or-replacing-a-server) |

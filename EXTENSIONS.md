@@ -4700,6 +4700,8 @@ which changes need tests.
 
 ## Serving reactive programs
 
+How to install, run, upgrade and back up a server is in [OPERATIONS.md](OPERATIONS.md).
+
     (cd host && go build -o ../bin/raisinserve ./serve)
     bin/raisinserve examples/order/order.ray      # http://localhost:8080/
 
