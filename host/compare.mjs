@@ -10,6 +10,8 @@
 // worked out only from such values); else it keeps the value that the old
 // release gave it. In doubt it is kept.
 
+import { unsafe } from "./safe.mjs";
+
 const LEFT_OUT = new Set(["at", "paren", "oppos", "callee", "reads", "iter", "keyed", "again", "lookup", "block"]);
 const isNode = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 
@@ -91,7 +93,7 @@ export class Program {
     };
     const walk = (x, bound) => {
       if (Array.isArray(x)) return x.forEach((v) => walk(v, bound));
-      if (!isNode(x)) return;
+      if (!isNode(x) || x.kind === "special") return;
       if (x.kind === "name") return read(x, null, bound);
       if (x.kind === "dot") {
         let of = x.x;
@@ -161,6 +163,7 @@ export class Program {
         for (const c of e.clauses) if (c.kind === "for") targets(c.target).forEach((n) => inner.set(n, inner.size));
         return `${e.comp}(${e.clauses.map((c, i) => `${c.kind} ${text(c.target, at, inner)} ${text(c.iter ?? c.test, at, i === 0 ? bound : inner)}`).join(";")}:${text(e.body, at, inner)})`;
       }
+      if (e.kind === "special") return text(e.def, e.path, new Map()); // (safe.mjs's: a function, for some values of its parameters)
       if (e.kind === "def") {
         const inner = new Map(bound);
         const params = e.params.map((p) => p.name);
@@ -233,6 +236,7 @@ export class Program {
         if (why) return why;
       }
       if (k === "def") return null;
+      if (k === "special") return this.mayFail(e.def.body, e.path, calls, new Set([...e.def.params.map((p) => p.name), ...assigned(e.def.body)]));
       if (k === "lambda") return go(e.body);
       for (const [key, v] of Object.entries(e)) {
         if (key === "at") continue;
@@ -504,6 +508,7 @@ export function compare(old, next, sent = new Set(), { recursion = false, safe =
   }
   for (const name of [...old.defs.keys()]) if (!next.defs.has(name) && !next.inputs.has(name) && !name.endsWith("~for")) note(null, `${name} is gone, with what it held`);
   for (const [name, i] of old.inputs) if (!next.inputs.has(name) && !next.defs.has(name) && !i.gone) note(null, `${name} is gone, with the events that it kept`);
+  if (safe) errors.push(...unsafe(old, next, sent));
   return { plan, errors, notes };
 
   function lone(def, before) {
