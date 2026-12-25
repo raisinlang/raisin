@@ -75,8 +75,8 @@ def _request(state, m, fields):
 
 def _now(state, m, fields):
     """As _request, with the fields as source; the rest is done later."""
-    answer, did, due, state["later"] = now(state["server"], m, fields)
-    return [answer, did, due], ""
+    id, refused, did, due, state["later"] = now(state["server"], m, fields)
+    return [refused if refused is not None else id, did, due], ""
 
 def _quick(state, m, key, rid, text):
     """quick(m, key, rid, lines): of a process that has no server."""

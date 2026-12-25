@@ -258,8 +258,8 @@ def request(server, m, fields):
 def now(server, m, fields):
     """Sends a request for served method m, one of the plan's quick, whose
     message has no id; fields: its fields, as source (`a = 1, b = 2`).
-    Returns (what request() returns, what after() does, due, later): the
-    answer is found in what the program printed, if that says it plainly.
+    Returns (its key, (code, message) if it is refused, what after() does,
+    due, later): the answer is found in what the program printed, if that says it plainly.
     Then the server's state takes it in only when later() is called, which is
     to be before anything else is asked of the server (else later is None);
     due: is after() to be called then, as there may be more to send?"""
@@ -268,7 +268,9 @@ def now(server, m, fields):
     lines = printed_for(server, ["%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rid)])
     found = quick(m, g["keys"][m], rid, lines)
     if found is None:
-        return settle(server, m, rid, lines), after(server), False, None
+        changed, log = taken(server, lines)
+        id, refused = _requested(server, m, rid, False, changed, log)
+        return id, refused, after(server), False, None
     sending_text(server, m + "_response", found["text"])
     if found["more"] and (g["called"] or g["waiting"]):
         g["due"] = True
@@ -279,7 +281,7 @@ def now(server, m, fields):
         if not due:
             after(server)  # (it finds nothing to send)
 
-    return rid, {"ready": [_ready(m, rid, found["value"])], "calls": []}, due, later
+    return rid, None, {"ready": [_ready(m, rid, found["value"])], "calls": []}, due, later
 
 def _requested(server, m, rid, again, changed, log):
     """What came of a request for method m: (its key, None), or (None, (code,
