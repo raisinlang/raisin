@@ -49,9 +49,16 @@ export function writeReleaseFile(rel, warn) {
 }
 
 /** ... for the program at file, as it is now. */
-export function writeReleaseFileOf(file, options, sent) {
-  putReleaseFile(file, encode(definitionsOf(file, options), sent));
+export function writeReleaseFileOf(file, options) {
+  const data = definitionsOf(file, options);
+  const defs = data.defs.map((d) => d.node.name);
+  const sent = new Set([...methods(options, defs), ...(readReleaseFile(file)?.sent ?? []).filter((n) => defs.includes(n))]);
+  putReleaseFile(file, encode(data, [...sent].sort()));
 }
+
+// The methods called and served among the names defs, as serve/grpc.ray finds
+// them: those are sent to other systems.
+const methods = (options, defs) => (options.some((o) => o.startsWith("--descriptor_set=")) ? defs.filter((n) => /_(call|response)$/.test(n)) : []);
 
 function putReleaseFile(program, text) {
   const file = releaseFile(program);
@@ -91,9 +98,7 @@ export function checkRelease(file, options, mode, publishes = [], recursion = fa
   if (!last) return null;
   const program = written(file);
   const next = new Program(definitionsOf(program, options));
-  const sent = new Set([...last.sent, ...names(publishes)]);
-  // (the methods called and served, as serve/grpc.ray finds them)
-  if (options.some((o) => o.startsWith("--descriptor_set="))) for (const n of next.defs.keys()) if (/_(call|response)$/.test(n)) sent.add(n);
+  const sent = new Set([...last.sent, ...names(publishes), ...methods(options, [...next.defs.keys()])]);
   const { errors } = compare(new Program(last.data), next, sent, { recursion, safe: mode === "safe" });
   if (errors.length === 0) return null;
   return `${errors.map((e) => located(program, e)).join("\n")}\n${program} ${mode === "safe" ? "isn't a safe release" : "can't be released"} after the one that ${releaseFile(file)} holds (--mode=play runs it all the same)\n`;

@@ -85,7 +85,9 @@ export class Program {
     const read = (n, field, bound) => {
       if (bound.has(n.id)) return;
       const { name, before } = plain(n.id);
-      if (this.reactive(name)) out.push({ name, before, iter: !!n.iter && !n.keyed, keyed: !!n.keyed, field, at: n.at });
+      if (!this.reactive(name)) return;
+      // (given whole to a function: only what that reads of it counts)
+      for (const f of field === null && n.reads?.length > 0 ? n.reads : [field]) out.push({ name, before, iter: !!n.iter && !n.keyed, keyed: !!n.keyed, field: f, at: n.at });
     };
     const walk = (x, bound) => {
       if (Array.isArray(x)) return x.forEach((v) => walk(v, bound));
@@ -313,7 +315,7 @@ function nothing(program, x, absent, bound = new Set()) {
       case "name":
         if (e.id === "None") return "none";
         if (b.has(e.id)) return "ok";
-        return program.reactive(plain(e.id).name) ? absent(program.refs(e)[0]) : "ok";
+        return program.reactive(plain(e.id).name) ? worst(program.refs(e).map(absent)) : "ok";
       case "dot": {
         const [r] = program.refs(e);
         const direct = e.x.kind === "name" && !b.has(e.x.id) && r;
