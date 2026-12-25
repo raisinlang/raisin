@@ -71,7 +71,7 @@ func newReaders(root string, n int, prog *child, lock *programLock, answers func
 		go func() {
 			r := &reader{rs: rs}
 			var err error
-			r.sv, err = startServeRay(root, func(q, arg string) (*string, error) {
+			r.sv, err = startServeRay(root, false, func(q, arg string) (*string, error) {
 				switch q {
 				case "spawn":
 					none := ""

@@ -89,7 +89,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           has of its host)
     host/serve/main.go    runs it: bin/raisinserve prog.ray, Go's net/http;
                           the Wasm runs in Node (host/serve_node.mjs,
-                          host/serve/ray.go)
+                          host/serve/ray.go), and so does the program,
+                          called from there (host/called.mjs)
     serve/grpc.ray       ... and over gRPC, served and called (EXTENSIONS.md,
                           "gRPC"); host/serve/grpc.go is grpc-go and the
                           messages' conversion, host/serve/stop.go its health

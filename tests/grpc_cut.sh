@@ -33,8 +33,9 @@ call() {
   up $u out/grpc_cut_caller.log
 }
 again() { # again [command]: kill the caller, do that, and start it again
+  runs=$(pgrep -P $caller) # (its program: it ends an update that it is in)
   kill -9 $caller; wait $caller 2> /dev/null
-  while pgrep -f "run.mjs --journal=$j " > /dev/null; do sleep 0.1; done
+  for p in $runs; do while kill -0 $p 2> /dev/null; do sleep 0.1; done; done
   "$@"
   call
 }

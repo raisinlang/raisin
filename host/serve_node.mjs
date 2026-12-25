@@ -6,8 +6,8 @@
 //
 //   Go:   {"fn": name, "args": [...]}      a call (serve/main.ray's FUNCTIONS)
 //   node: {"ask": question, "arg": text}  a question of serve/host.ray's
-//                                           that Go answers (now, spawn,
-//                                           converse, and the keys':
+//                                           that Go answers (now, and the
+//                                           keys':
 //                                           hash_password, check_password,
 //                                           sign, unsign)
 //   Go:   {"answer": text or null}         its answer
@@ -17,6 +17,15 @@
 //                                           an image's)
 //   node: {"error": text}                  or its failure (a traceback)
 //
+// The reactive program itself runs here too, called by serve.ray's spawn and
+// converse (host/called.mjs), if this is started with "--together" and it can
+// be; else those are Go's questions as well. Then there are also:
+//
+//   Go:   {"stop": true}                   end the program (another may be
+//   node: {"stopped": true}                  spawned: a rollback)
+//   node: {"gone": how}                    during a call: it has ended by
+//                                           itself ("exit status 1")
+//
 // and once, when the module's top level has run, {"ready": true} (or
 // {"error": text}). Files (read_file, write_file, and host.ray's is_file,
 // list_dir, append_file) are this process's: Node's own file access.
@@ -24,11 +33,15 @@
 // The module runs in a worker thread with a 256 MB stack, as host/run.mjs's
 // (the compiler's parser, which serve.ray loads, is recursive).
 
-import { appendFileSync, readdirSync, readFileSync, readSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
-import { Worker, isMainThread } from "node:worker_threads";
+import { appendFileSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import { Worker, isMainThread, workerData } from "node:worker_threads";
 import { loadModule, runModule } from "./wasmhost.mjs";
 import { compileServe } from "./wasmcache.mjs";
 
+const RUN = fileURLToPath(new URL("./run.mjs", import.meta.url));
+// (host/run.mjs, which it loads, is a program of its own in a main thread)
+const { start } = isMainThread ? {} : await import("./called.mjs");
 const HOST = "/%host/";
 const IN = 3; // from Go
 const OUT = 4; // to Go
@@ -75,6 +88,13 @@ function serve() {
   let body = null;
   let err = "";
   const answers = new Map(); // question -> answer (bytes), until read
+  let program = null; // called, if it runs here
+  let gone = false; // has Go been told that it has ended?
+  const stop = () => {
+    program?.stop();
+    program = null;
+    gone = false;
+  };
 
   function answer(q, arg) {
     switch (q) {
@@ -95,15 +115,36 @@ function serve() {
         appendFileSync(arg.slice(0, nl), arg.slice(nl + 1));
         return "";
       }
-      default: {
-        send({ ask: q, arg });
-        const line = receive();
-        if (line === null) process.exit(0);
-        const a = JSON.parse(line);
-        if (a.error !== undefined) throw new Error(a.error);
-        return a.answer;
+      case "spawn": {
+        if (!workerData.together) return ask(q, arg);
+        if (program) throw new Error("spawn: the program is already running");
+        const [node, run, ...cli] = arg.split("\n");
+        program = node === "node" && realpathSync(run) === RUN ? start(cli) : null;
+        return program ? "" : ask(q, arg);
       }
+      case "converse": {
+        if (!program) return ask(q, arg);
+        const nl = arg.indexOf("\n");
+        const said = program.converse(nl < 0 ? arg : arg.slice(0, nl), nl < 0 ? "" : arg.slice(nl + 1));
+        if (program.how() !== null && !gone) {
+          gone = true;
+          send({ gone: program.how() });
+        }
+        return said;
+      }
+      default:
+        return ask(q, arg);
     }
+  }
+
+  /** Go's answer to question q. */
+  function ask(q, arg) {
+    send({ ask: q, arg });
+    const line = receive();
+    if (line === null) process.exit(0);
+    const a = JSON.parse(line);
+    if (a.error !== undefined) throw new Error(a.error);
+    return a.answer;
   }
 
   let module;
@@ -151,6 +192,11 @@ function serve() {
   // (a call and its result go through as text: parsed here, 10.0 would
   // become 10, and an int over 2^53 another)
   for (let c; (c = receive()) !== null; ) {
+    if (c === '{"stop":true}') {
+      stop();
+      send({ stopped: true });
+      continue;
+    }
     request = utf8.encode(c);
     response = body = null;
     err = "";
@@ -164,10 +210,14 @@ function serve() {
     if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
     else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"}`);
   }
+  stop();
 }
 
 if (isMainThread) {
-  const w = new Worker(new URL(import.meta.url), { resourceLimits: { stackSizeMb: 256 } });
+  const w = new Worker(new URL(import.meta.url), {
+    workerData: { role: "serve", together: process.argv.includes("--together") },
+    resourceLimits: { stackSizeMb: 256 },
+  });
   w.on("error", (e) => {
     writeSync(2, `serve_node: ${e.stack || e}\n`);
     process.exitCode = 3;

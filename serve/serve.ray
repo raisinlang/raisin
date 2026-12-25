@@ -13,12 +13,12 @@
 #   append_file(path, data)   data at the end of the file (the admin's history)
 #   spawn(argv)     start the program (once); its standard output and
 #                   standard error come back, in order, through converse()
-#   converse(until, lines)   write lines to the program's standard input,
+#   converse(until, lines)   give the program lines, as its standard input,
 #                   and give what it prints, up to the line that is until
-#                   (one question for it all: each costs the time of two
-#                   switches between processes)
+#                   (one question for it all: where the program is another
+#                   process, each costs the time of two switches)
 #
-# The program is run by node host/run.mjs --changes=live (on a copy,
+# The program is run as node host/run.mjs --changes=live would (on a copy,
 # <name>.serve.ray next to it, with what _list_template_fields lists), which
 # prints the change feed (EXTENSIONS.md, "The change feed") among the
 # program's own lines: what each update changes, a line each,
