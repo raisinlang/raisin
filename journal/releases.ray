@@ -12,12 +12,13 @@
 #
 #   began    a release that begins: release, its number; record, its
 #            release.json; contents, the names of its files that the host was
-#            given; start, the path of what is to be its start, or ""; through, the
-#            last segment that its start holds; aside, the directory for the lines
-#            before that, or "" (then nothing needs them, and the journal goes
-#            on); state, the path of the snapshot that it goes on from then, or
-#            "" if it is the one given as "snapshot"; is_new, False if it began already but
-#            the journal didn't yet begin again
+#            given; head, the first line of its start if the host was given that
+#            (its state, as "state"); start, else the path of what is to be its
+#            start, or "" if it has none; through, the last segment that its
+#            start holds; aside, the directory for the lines before that, if the
+#            journal begins again with its start, or "" if it goes on (then
+#            nothing needs them); is_new, False if it began already but the
+#            journal didn't yet begin again
 
 load("../system/wanted.ray", "copy_of", "given", "gone", "text", "there")
 
@@ -42,7 +43,7 @@ record_file from(began):
 
 start_file from(began):
     name: ".releases/%d/start" % began.release
-    holds: copy_of(began.start) if began.start != "" else gone()
+    holds: copy_of(began.start) if began.start != "" else given("state", began.head) if began.head != "" else gone()
 
 current_file from(began):
     name: ".releases/current"
@@ -66,4 +67,4 @@ journal_file from(began):
 
 snapshot_file from(began):
     name: ".snapshot"
-    holds: gone() if began.aside == "" else copy_of(began.state) if began.state != "" else given("snapshot")
+    holds: gone() if began.aside == "" else given("state", began.head) if began.head != "" else copy_of(began.start)

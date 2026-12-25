@@ -122,12 +122,12 @@ export class DiskFiles {
     });
   }
 
-  _hash({ path, size }) {
+  _hash({ path, start, end }) {
     return opened(path, (fd) => {
       const hash = createHash("sha256");
-      const buf = Buffer.alloc(Math.min(BLOCK, size));
-      for (let at = 0; at < size; ) {
-        const n = fill(fd, buf.subarray(0, Math.min(buf.length, size - at)), at);
+      const buf = Buffer.alloc(Math.min(BLOCK, Math.max(0, end - start)));
+      for (let at = start; at < end; ) {
+        const n = fill(fd, buf.subarray(0, Math.min(buf.length, end - at)), at);
         if (n === 0) return null;
         hash.update(buf.subarray(0, n));
         at += n;
@@ -236,9 +236,9 @@ export class DiskFiles {
     return fd >= 0 ? "" : Buffer.concat(out);
   }
 
-  _given({ key, to }) {
+  _given({ key, to }, head) {
     if (!this.given.has(key)) throw new Error(`nothing was given as ${key}`);
-    this._write({ path: to }, this.given.get(key));
+    this._write({ path: to }, Buffer.concat([head, this.given.get(key)]));
   }
 
   // (whole at once: who finds it can read what it has)

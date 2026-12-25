@@ -17,13 +17,41 @@ def segments(path):
 def is_number(s):
     return s.isdigit() and s[0] != "0"
 
+def first_line(path):
+    """The file's first line, without its "\n", or None if it isn't there, or
+    has no whole line."""
+    text = ""
+    for end in [1000, 100 * 1000, 1000 * 1000 * 1000]:
+        text = read_part(path, 0, end) ?? ""
+        if "\n" in text or len(text) < end:
+            break
+    line, nl, _ = text.partition("\n")
+    return line if nl != "" else None
+
+def snapshot_head(through, shards):
+    """A snapshot's first line: it holds the segments up to through, of a
+    program that runs in shards + 1 copies (0: as one)."""
+    return ("raisin shards snapshot 1 %d %d\n" % (through, shards) if shards > 0 else "raisin snapshot 1 %d\n" % through)
+
+def snapshot_info(file):
+    """What the first line of the snapshot at the path file says:
+    struct(through, shards, start: where its state starts), or None if it
+    isn't one."""
+    line = first_line(file) ?? ""
+    words = line.split(" ")
+    if len(words) < 4 or [w for w in words[-2:] if not w.isdigit()]:
+        return None
+    sharded = words[1] == "shards"
+    through = int(words[-2] if sharded else words[-1])
+    shards = int(words[-1]) if sharded else 0
+    if snapshot_head(through, shards) != line + "\n":
+        return None
+    return struct(through = through, shards = shards, start = len(line) + 1)
+
 def snapshot_through(path):
     """The last segment that the journal's snapshot holds, or 0."""
-    head = (read_part(path + ".snapshot", 0, 100) ?? "").partition("\n")[0].split(" ")
-    if head[:3] == ["raisin", "snapshot", "1"] and len(head) == 4 or head[:4] == ["raisin", "shards", "snapshot", "1"] and len(head) == 6:
-        n = head[-1] if len(head) == 4 else head[4]
-        return int(n) if n.isdigit() else 0
-    return 0
+    s = snapshot_info(path + ".snapshot")
+    return s.through if s is not None else 0
 
 def last_segment(path):
     """The number of the segment that FILE comes after."""

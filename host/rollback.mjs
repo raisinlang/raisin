@@ -47,13 +47,16 @@ function eventsOf(path, rel) {
   const lastSegment = () => Math.max(rel.through, ...segments(path));
   const last = lastSegment();
   for (let k = rel.through + 1; k <= last + 1; k++) {
+    const file = k <= last ? `${path}.${k}` : path;
     let data;
     try {
-      data = readFileSync(k <= last ? `${path}.${k}` : path);
+      data = readFileSync(file);
     } catch (e) {
       if (e.code !== "ENOENT") throw e;
-      if (lastSegment() !== last) return eventsOf(path, rel); // (as below)
-      throw new Error(`${k <= last ? `${path}.${k}` : path} is missing: the events since the release aren't all there`);
+      // (as below; it isn't there for a moment while it is moved)
+      if (existsSync(`${path}.change`)) Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 5);
+      else if (lastSegment() === last && !existsSync(file)) throw new Error(`${file} is missing: the events since the release aren't all there`);
+      return eventsOf(path, rel);
     }
     let offset = 0;
     for (const line of validLines(data)) {

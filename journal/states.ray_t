@@ -1,0 +1,13 @@
+# Type annotations for states.ray.
+type Snapshot = dict[through: int, shards: int, start: int, end: int]
+type State = dict[offset: int, reads: Any, start: int, end: int]
+
+def _tell(path: str, of: str, events: list[str], last: int | None) -> None
+def finish_all(path: str) -> str
+def rotate(path: str, segment: int) -> None
+def take_snapshot(path: str, through: int, shards: int, releases: bool) -> None
+def drop_held(path: str, releases: bool) -> None
+def read_snapshot(file: str) -> Snapshot | None
+def save_state(path: str, offset: int, segment: int, program: str, shards: str | None, reads: Any, key: str) -> None
+def read_state(path: str, segment: int, program: str, shards: str | None) -> State | None
+def _size(file: str) -> int

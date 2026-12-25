@@ -5,10 +5,10 @@ load("files.ray", "change", "drop", "move", "put", "put_copy", "put_given", "put
 load("programs.ray", "send_lines", "start_program", "stop_program")
 load("wanted.ray", "gone")
 
-def run_files(program, path):
+def run_files(program, path, of = ""):
     """Starts program (as start_program names it), whose variables say which
-    files of path should be there, for tell_files."""
-    files = {"id": 0, "path": path, "rows": {}, "error": ""}
+    files of path should be there, for tell_files. of: as change's."""
+    files = {"id": 0, "path": path, "of": of, "rows": {}, "error": ""}
     _did(files, start_program(program, [("\0changes", 0)]))
     return files
 
@@ -29,14 +29,14 @@ def _did(files, ran):
         fail(ran.err.strip() if ran.err != "" else "the program ended (exit status %d)" % ran.status)
     files["id"] = ran.id
     lines = "".join([text for kind, text in ran.events if kind == "host"]).split("\n")[:-1]
-    make_wanted(files["rows"], files["path"], lines)
+    make_wanted(files["rows"], files["path"], lines, files["of"])
     return lines
 
 def stop_files(files):
     stop_program(files["id"])
     files["error"] = "it was stopped"
 
-def make_wanted(rows, path, lines):
+def make_wanted(rows, path, lines, of = ""):
     """Has the files of path be as lines of a program's change feed say.
     rows: how they are now, (variable, id) -> its row; changed too."""
     news = {}
@@ -66,12 +66,12 @@ def make_wanted(rows, path, lines):
     steps = []
     for key, row in news.items():
         steps += _steps(rows.get(key), row)
-    if steps and not change(path, steps):
+    if steps and not change(path, steps, of):
         fail("%s: a file that is to be copied isn't there" % path)
     rows.clear()
     rows.update({key: row for key, row in now.items() if row is not None})
 
-def make_files(path, files):
+def make_files(path, files, of = ""):
     """Has the files of path be as files say, [(name, holds)], all together.
     Those that they don't name stay as they are. For what is done once, and
     needs no variables. Returns False, and changes nothing, if a file that is
@@ -79,7 +79,7 @@ def make_files(path, files):
     steps = []
     for name, holds in files:
         steps += [drop(name)] if holds == gone() else _put(name, holds)
-    return change(path, steps)
+    return change(path, steps, of)
 
 def _row(name, value):
     """The id and the row that value, its source text, is; a None if there is
@@ -108,8 +108,8 @@ def _put(name, holds):
             return [put_copy(name, path)]
         case .joined(parts):
             return [put_joined(name, parts)]
-        case .given(key):
-            return [put_given(name, key)]
+        case .given(key, head):
+            return [put_given(name, key, head)]
         case .kept(dir, keys, size):
             return [put_stored(name, dir, keys, size)]
         case _:

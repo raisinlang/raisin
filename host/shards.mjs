@@ -57,11 +57,12 @@
 // input is read only then. Copy 0, which writes the files, notes what they
 // held (Replacing), and what the top level read. How the program is
 // partitioned is part of the record (router.mjs's shardsOf()).
-import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, renameSync, unlinkSync, writeSync } from "node:fs";
+import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeSync } from "node:fs";
 import { createReadStream } from "node:fs";
 import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData } from "node:worker_threads";
-import { replaceFile, syncDir } from "./files.mjs";
-import { readFrom, readSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
+import { askJournal, giveJournal } from "./askjournal.mjs";
+import { syncDir } from "./files.mjs";
+import { readFrom, readSnapshot, segments, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing } from "./recording.mjs";
 import { recordedInputs, sentLog } from "./release.mjs";
 import { Router } from "./router.mjs";
@@ -160,15 +161,11 @@ function journalOpen(path, shards, recording, saved) {
   let snapshot = held && parts(held.text);
   let seq = held?.through ?? 0;
   recording?.open(seq);
-  // (with releases, the segments since the current one began stay)
-  const dropped = (through) => (k) => k <= Math.min(through, recording?.release?.through ?? through);
+  if (held) askJournal("drop_held", path, !!recording?.release); // (a crash came before their removal)
   let replay = [];
   let leftover = false; // segments no snapshot holds yet (a crash's)
   for (const k of segments(path)) {
-    if (k <= (held?.through ?? 0)) {
-      if (dropped(held.through)(k)) unlinkSync(`${path}.${k}`); // (held by the snapshot: a crash came before its removal)
-      continue;
-    }
+    if (k <= (held?.through ?? 0)) continue;
     for (const line of validLines(readFileSync(`${path}.${k}`))) replay.push(line);
     seq = k;
     leftover = true;
@@ -218,17 +215,15 @@ function journalOpen(path, shards, recording, saved) {
       if (size === 0 && !leftover) return null; // (nothing since the last)
       seq++;
       closeSync(fd);
-      renameSync(path, `${path}.${seq}`);
-      fd = openSync(path, "wx+");
+      askJournal("rotate", path, seq);
+      fd = openSync(path, "r+");
       size = 0;
-      syncDir(path);
       leftover = false;
       return seq;
     },
     write(through, router, states) {
-      replaceFile(`${path}.snapshot`, Buffer.from(`${snapshotHeader(through, shards)}${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`));
-      for (const k of segments(path).filter(dropped(through))) unlinkSync(`${path}.${k}`);
-      syncDir(path);
+      const state = Buffer.from(`${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`);
+      giveJournal(new Map([["state", state]]), "take_snapshot", path, through, shards, !!recording?.release);
     },
     close() {
       closeSync(fd);

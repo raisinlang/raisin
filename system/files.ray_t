@@ -9,7 +9,7 @@ def info(path: str) -> struct[kind: str, size: int, time: str, id: str] | None
 def names(path: str) -> list[str] | None
 def is_writable(path: str) -> bool
 def whole_size(path: str) -> int
-def hash(path: str, size: int) -> str | None
+def hash(path: str, end: int, start: int) -> str | None
 def lock(path: str) -> str | None
 def _runs(process: str) -> bool
 def unlock(path: str) -> None
@@ -30,14 +30,14 @@ def put(name: str, data: str) -> Step
 def put_copy(name: str, source: str) -> Step
 def put_joined(name: str, parts: list[tuple[str, int]]) -> Step
 def put_stored(name: str, dir: str, keys: list[str], size: int) -> Step
-def put_given(name: str, key: str) -> Step
+def put_given(name: str, key: str, head: str) -> Step
 def move(source: str, name: str) -> Step
 def drop(name: str) -> Step
-def change(path: str, steps: list[Step]) -> bool
+def change(path: str, steps: list[Step], of: str) -> bool
 def is_changing(path: str) -> bool
-def finish(path: str) -> str
+def finish(path: str, of: str) -> str
 def _discard(at: str) -> None
-def _go_on(path: str) -> None
+def _go_on(path: str, at: str) -> None
 def _make_dirs(top: str, path: str) -> None
 def _str(x: Any | None) -> str
 def open_log(path: str) -> Log

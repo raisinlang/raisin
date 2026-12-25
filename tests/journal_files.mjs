@@ -15,9 +15,9 @@ import { loadModule } from "../host/wasmhost.mjs";
 import { Disk } from "./disk.mjs";
 
 const module = loadModule(compileJournal());
-const keeper = loadModule(compileKeeper("releases"));
+const keepers = { releases: loadModule(compileKeeper("releases")), parts: loadModule(compileKeeper("parts")) };
 const on = (files) => {
-  const programs = new Programs({ named: () => keeper });
+  const programs = new Programs({ named: (name) => keepers[name] });
   return new Raisin(module, { files, answer: (q, arg) => programs.answer(q, arg) ?? null });
 };
 let seed = 11;
@@ -127,7 +127,8 @@ const BEGUN = {
 };
 const GIVEN = { ".releases/3/program.wasm": "wasm", ".releases/3/files/g": "g", ".releases/2/state": "end" };
 const begun = (extra = {}) => new Disk({ ...BEGUN, ...extra });
-const cutEverywhere = (what, before, act, after, put = (disk) => disk) => {
+// (between: other states that it may leave, each whole)
+const cutEverywhere = (what, before, act, after, put = (disk) => disk, between = []) => {
   const run = (disk) => act(put(disk));
   const none = JSON.stringify(of(before(), "d"));
   const whole = before();
@@ -145,8 +146,8 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk) => {
       disk = stopped(disk);
       on(disk).call("finish", "d/j");
       const got = JSON.stringify(of(disk, "d"));
-      assert([all, none].includes(got), `${what} cut at ${k}: a mixture: ${got}`);
-      if (got === none) run(disk);
+      assert([all, none, ...between.map((b) => JSON.stringify(b))].includes(got), `${what} cut at ${k}: a mixture: ${got}`);
+      if (got !== all) run(disk);
       assert.equal(JSON.stringify(of(disk, "d")), all, `${what} after one cut at ${k}`);
       cuts++;
     }
@@ -160,18 +161,17 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk) => {
   };
   const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
   const giving = (more) => (disk) => Object.assign(disk, { given: { ...GIVEN, ...more } });
-  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, false), sorted({
+  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, null), sorted({
     ...common, "j.releases/3/start": BEGUN["d/j.snapshot"], "j.releases/2/release.json": "two",
   }), giving({}));
   const START = "raisin snapshot 1 3\nnew\n";
-  const more = { snapshot: START, ".releases/3/start": START };
   const aside = "j.releases/events-2-20261226T100000000";
   const { "j.times": times, ...others } = common;
   const switched = sorted({
     ...others, j: "", "j.snapshot": START, "j.releases/3/start": START,
     [`${aside}/1`]: "a\n", [`${aside}/2`]: "b\n", [`${aside}/3`]: "c\n", [`${aside}/times`]: times,
   });
-  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", [...Object.keys(GIVEN), ".releases/3/start"], 3, DATE, true), switched, giving(more));
+  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 3, DATE, 0), switched, giving({ state: "new\n" }));
 
   // An older raisin's release began, and then its switch was cut short, after
   // any of its steps.
@@ -191,6 +191,61 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk) => {
   const went = at({ ...switched, j: "d\n" })();
   on(went).call("finish_switch", "d/j", 3, "three\n", 3, DATE);
   assert.equal(of(went, "d").j, "d\n");
+}
+
+// ---- a running journal's segments, snapshots and saved states
+{
+  const parts = { "d/j": "c\n", "d/j.1": "a\n", "d/j.2": "b\n", "d/j.snapshot": "raisin snapshot 1 1\na\n", "d/j.state": "old" };
+  const there = files(parts);
+  const giving = (disk) => Object.assign(disk, { given: { state: "abc\n" } });
+  cutEverywhere("a segment", () => new Disk(parts), (disk) => on(disk).call("rotate", "d/j", 3), { j: "", ...Object.fromEntries(Object.entries({ ...there, "j.3": "c\n" }).filter(([p]) => p !== "j")) });
+  const snapshot = "raisin snapshot 1 2\nabc\n";
+  const { "j.1": _1, "j.2": _2, ...rest } = there;
+  cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, 0, false), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
+  const release = { "d/j.releases/current": "2\n", "d/j.releases/2/release.json": '{"number":2,"through":1}' };
+  cutEverywhere("a snapshot, with a release since segment 1", () => new Disk({ ...parts, ...release }), (disk) => on(disk).call("take_snapshot", "d/j", 2, 0, true),
+    { j: "c\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }, giving,
+    [{ j: "c\n", "j.1": "a\n", "j.2": "b\n", "j.releases/2/release.json": release["d/j.releases/2/release.json"], "j.releases/current": "2\n", "j.snapshot": snapshot, "j.state": "old" }]);
+
+  const { createHash } = await import("node:crypto");
+  const sha256 = (text) => createHash("sha256").update(text).digest("hex");
+  const save = (disk) => on(disk).call("save_state", "d/j", 2, 2, "program", null, [["f", null]], sha256("abc\n"));
+  const saved = giving(new Disk(parts));
+  save(saved);
+  cutEverywhere("a saved state", () => new Disk(parts), save, of(saved, "d"), giving);
+  const read = (disk, ...args) => on(disk).call("read_state", "d/j", ...args);
+  const state = read(saved, 2, "program", null);
+  assert.deepEqual([state.offset, state.reads, of(saved, "d")["j.state"].slice(state.start, state.end)], [2, [["f", null]], "abc\n"]);
+  for (const args of [[3, "program", null], [2, "another", null], [2, "program", "shards"]]) assert.equal(read(saved, ...args), null);
+  const other = (name, text) => read(new Disk({ ...saved.contents(), [name]: text }), 2, "program", null);
+  assert(other("d/j", "c\nd\n"));
+  assert.equal(other("d/j", "x\n"), null);
+  assert.equal(other("d/j", ""), null);
+  assert.equal(other("d/j.state", saved.contents()["d/j.state"].toString().replace("abc", "abd")), null);
+  assert.equal(other("d/j.state", "raisin state 2 {\nx\n"), null);
+  assert.equal(other("d/j.state", "raisin state 1\nx\n"), null);
+
+  // The three are made at the same time, by several threads: one that is cut
+  // short is no other's.
+  let later;
+  for (let k = 1; !later?.at.has("d/j.snapshot.change"); k++) {
+    const cut = giving(new Disk(parts));
+    cut.cutAt = k;
+    assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, 0, false));
+    later = giving(cut.afterKill());
+  }
+  on(later).call("rotate", "d/j", 3);
+  save(later);
+  assert(later.at.has("d/j.snapshot.change"));
+  assert.equal(on(later).call("finish", "d/j"), "");
+  assert(!later.at.has("d/j.snapshot.change"));
+
+  const read_snapshot = (text) => on(new Disk({ "d/s": text })).call("read_snapshot", "d/s");
+  assert.deepEqual(read_snapshot("raisin shards snapshot 1 12 3\nx\n"), { through: 12, shards: 3, start: 30, end: 32 });
+  assert.equal(on(new Disk({ "d/x": "" })).call("read_snapshot", "d/s"), null);
+  for (const bad of ["", "raisin snapshot 1 2", "raisin snapshot 1 x\n", "raisin snapshot 2 2\n", "raisin snapshot 1 02\n", "raisin shards snapshot 1 2\nx\n"]) {
+    assert.throws(() => read_snapshot(bad), /is not a snapshot/, bad);
+  }
 }
 
 // ---- a copy to play on: of all events that ever came, in place of an older one
