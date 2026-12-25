@@ -214,7 +214,7 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 		h, err := c.net.askHello(a.Server, "")
 		last := c.raft.LastIndex()
 		caught := err == nil && h.Ready && h.Keeps == a.Keeps && h.Last+behind >= last
-		if caught && !h.Keeps && h.Has+behind < last {
+		if caught && !h.Keeps && h.Has+near < c.reads.has() {
 			caught, late = false, true
 		}
 		if caught && s.Suffrage != raft.Voter {

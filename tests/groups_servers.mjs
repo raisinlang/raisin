@@ -93,10 +93,11 @@ function load(at) {
     for (let k = 0; on; k++) {
       const symbol = symbols[(w + k) % symbols.length];
       const s = servers[to.at[(w + k) % to.at.length]];
+      const sent = Date.now();
       const { code, text } = await s.send(enter("CY", `${id}-${w}-${k}`, symbol, 1, 1, 1));
       if (code === 0) taken++, all.push(symbol);
       else {
-        refused.push(`${code} ${text} (${s.name}, ${((Date.now() - began) / 1000).toFixed(1)} s)`);
+        refused.push(`${code} ${text} (${s.name}, ${((Date.now() - began) / 1000).toFixed(1)} s, after ${Date.now() - sent} ms)`);
         last = Date.now();
         lost++;
         await sleep(20);
