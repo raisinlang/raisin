@@ -263,11 +263,10 @@ def _written(config, src):
 def _feed_args(config):
     """The arguments of host/run.mjs for the change feed: once the journal
     is replayed (each value is given then); and, if only grpc.ray reads it
-    (config["feed"]: what it reads), of those variables, and of what makes
-    an update fail."""
-    if not config.get("feed", []):
-        return ["--changes=live"]
-    return ["--changes=live", "--changes_of=" + ",".join(config["feed"])]
+    (config["feed"]: what it reads; or config["lazy"]: until there is a
+    page), of those variables, and of what makes an update fail."""
+    names = config.get("feed", []) or config.get("lazy", [])
+    return ["--changes=live"] + (["--changes_of=" + ",".join(names)] if names else [])
 
 def release_args(config):
     """The arguments of host/run.mjs that run the program as start() would:
@@ -306,7 +305,9 @@ def start(config):
     config["options"] (optional): the options that the program is run with,
     of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
-    are no pages, and grpc.ray's plan says what it needs)."""
+    are no pages, and grpc.ray's plan says what it needs).
+    config["lazy"] (optional): the variables to observe while no page is
+    asked for (_follow)."""
     path = config["program"]
     src, reactives, forms = _analyzed(config)
     users = USERS in forms
@@ -319,13 +320,20 @@ def start(config):
     split = config.get("split", "") ?? ""
     if split != "" and USERS in forms:
         fail("a server with users can't be split (yet): each would be in one group, which the others don't know")
+    lazy = config.get("lazy", []) if split == "" else []
     if split == "":
         spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
         # (read them with _value: these may not be up to date)
-        "unread": {},  # name -> its value as the program gave it (_given), not read yet
+        # the variables that are observed while no page is asked for ([]: all
+        # always are), are all observed now, and how many lines the program
+        # was given since a page was asked for
+        "lazy": lazy,
+        "all": not lazy,
+        "idle": 0,
+        "unread": {},  # name -> its value as the program gave it (given), not read yet
         "members": {},  # relation -> its members by key (_held)
         "stale": {},  # relation -> True: "values" hasn't what "members" has
         "by": {},  # relation -> {field, keys, top}: its members by a field (watch)
@@ -437,13 +445,60 @@ def _read_history(path):
             out.append(e)
     return out
 
+# With gRPC, the program's variables are all observed only while pages are
+# asked for: what an update did to the others would be told, and taken in,
+# for nothing.
+
+IDLE = 1000  # the lines given to the program since the last page, until then
+
+def _follow(server):
+    """Has the values of all variables there, for a page."""
+    server["idle"] = 0
+    if server["all"]:
+        return
+    server["all"] = True
+    texts = server["texts"]
+    server["texts"] = {}
+    changed, log, heard = _hearing(server)
+    for line in printed_for(server, [".changes"], whole = True):
+        if not (line.startswith("%") and _lazily(server, line[1:].partition(" ")[0])):
+            _hear(server, line, changed, log, heard)
+    server["texts"] = texts
+
+def rest(server):
+    """After an update: if no page was asked for in a while, only what
+    grpc.ray needs is observed from now on (until _follow)."""
+    if not server["lazy"] or not server["all"] or server["idle"] < IDLE:
+        return
+    server["all"] = False
+    printed_for(server, [".changes " + ",".join(server["lazy"])], whole = True)  # (their values, which are here)
+    for name in list(server["values"]):
+        if not _lazily(server, name):
+            server["values"][name] = [] if server["reactives"][name].relation else None
+            for part in ("unread", "members", "stale"):
+                server[part].pop(name, None)
+
+def _lazily(server, name):
+    """Is variable name observed while no page is asked for?"""
+    return name in server["lazy"] or (name.endswith("_error") and "*_error" in server["lazy"])
+
 def _exchange(server, lines, whole = False):
     """Sends lines to the program, and reads what it prints for them: the
     reactive variables that changed (their new values: _value), each with
     which of a relation's members did, {whole: all of them; keys: {_key:
     True}, in order} (_touched); and the other lines, which are also printed
     here. whole: the lines have the time already, if they are to."""
+    changed, log, heard = _hearing(server)
+    for line in printed_for(server, lines, whole):
+        _hear(server, line, changed, log, heard)
+    _note_changed(server, changed)
+    return changed, log
+
+def printed_for(server, lines, whole = False):
+    """Sends lines to the program, as _exchange, and returns what it prints
+    for them: serve.ray's state hasn't taken it in (taken)."""
     server["seq"] += 1
+    server["idle"] += 1
     sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
     to_send = []
     for line in lines:
@@ -453,24 +508,21 @@ def _exchange(server, lines, whole = False):
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
         to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
     to_send.append(".echo " + sync)
-    changed, log, heard = _hearing(server)
+    out = []
     for _ in range(1 << 30):
         got = converse(sync, to_send)
         to_send = []
         if got is None:
             fail("the program has stopped")
             break
-        for line in got:
-            if not line.startswith(MARK + "sync "):
-                _hear(server, line, changed, log, heard)
+        out += [line for line in got if not line.startswith(MARK + "sync ")]
         if got[-1] == sync:
             break
-    _note_changed(server, changed)
-    return changed, log
+    return out
 
 def taken(server, lines):
-    """Takes in what the program printed for an event that serve.ray didn't
-    send (host/serve/pipeline.go sent it). Returns what _exchange does."""
+    """Takes in what the program printed for an event (printed_for; or that
+    host/serve/pipeline.go sent). Returns what _exchange does."""
     changed, log, heard = _hearing(server)
     for line in lines:
         _hear(server, line, changed, log, heard)
@@ -547,7 +599,7 @@ def _ask(server, me, name, given):
         if said:
             return None, "; ".join(said), 400
         return None, "%s failed (the server's log says why)" % name, 500
-    x = _read(text)
+    x = read(text)
     if not x:
         return None, "%s gave a value that can't be sent" % name, 500
     return (_no_passwords(x[0]) if server["users"] else x[0]), "", 200
@@ -605,7 +657,7 @@ def _hear(server, got, changed, log, heard):
     why = heard["why"]
     of = name[:-len("_error")] if name.endswith("_error") else ""
     if of in server["reactives"] and text.startswith("+ "):  # (a lone variable's errors too, which aren't in "reactives")
-        x = _read(_given(text[len("+ "):]))
+        x = read(given(text[len("+ "):]))
         server["refused"].append(_refusal(of, x[0] if x else None, heard["why"]))
         heard["told"] = True
         if name in server["why"] and x:
@@ -616,12 +668,12 @@ def _hear(server, got, changed, log, heard):
     if name in server["components"]:
         # (the answer to _ask: `= value`, or `!` if there is none, with why
         # if it can't be asked)
-        server["answer"] = {"text": _given(text[2:]) if text.startswith("= ") else None, "said": [name + text[1:]] if text.startswith("! ") else why["said"]}
+        server["answer"] = {"text": given(text[2:]) if text.startswith("= ") else None, "said": [name + text[1:]] if text.startswith("! ") else why["said"]}
         return
     if name not in server["reactives"]:
         return  # (the copy's own: _serve_transaction, _serve_sync)
     op, sep, rest = text.partition(" ")
-    text = _given(rest)
+    text = given(rest)
     if name in server["texts"] and op in ("=", "+"):
         server["texts"][name].append(_repr_of(text))
     if op == "=":
@@ -632,7 +684,7 @@ def _hear(server, got, changed, log, heard):
         if name in server["by"]:
             _index(server, name)
         return
-    x = _read(text)
+    x = read(text)
     v = x[0] if x else _repr_of(text)  # (not data: its repr)
     if op == "~":  # (an event that has come before: nothing changed)
         server["repeated"][name] = v
@@ -655,17 +707,17 @@ def _hear(server, got, changed, log, heard):
     c["keys"].pop(key, None)
     c["keys"][key] = True
 
-def _given(text):
+def given(text):
     """What a line of the feed has for a value: its text, or the program's
     own value (test_value), which only _read and _repr_of take."""
     return test_value(int(text[1:])) if text.startswith("\x00") else text
 
 def _repr_of(given):
-    """What the program's repr writes for a value _given."""
+    """What the program's repr writes for a value given."""
     return given if type(given) == "string" else test_text(given)
 
-def _read(given):
-    """parse_value, of a value _given, or of what the program's repr wrote:
+def read(given):
+    """parse_value, of a value given, or of what the program's repr wrote:
     fast, since a relation may have rows by the hundred thousand."""
     x = test_literal(given) if type(given) == "string" else test_data(given)
     return x if x is not None else parse_value(_repr_of(given))
@@ -681,7 +733,7 @@ def _value(server, name):
         return _from_groups(server, name)
     text = server["unread"].pop(name, None)
     if text is not None:
-        x = _read(text)
+        x = read(text)
         server["values"][name] = x[0] if x else _repr_of(text)  # (not data: its repr)
     if server["stale"].pop(name, False):
         server["values"][name] = [m for ms in server["members"][name].values() for m in ms]
@@ -698,7 +750,7 @@ def _from_groups(server, name):
         return None
     out = []
     for text in members_of(name):
-        x = _read(text)
+        x = read(text)
         if x and type(x[0]) == "list":
             out.extend(x[0])
     numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
@@ -867,6 +919,14 @@ def sending(server, sent):
     by_name = {}
     for name, v in sent:
         by_name.setdefault(name, []).append(_sent_text(server, name, v))
+    _record_sent(server, by_name)
+
+def sending_text(server, name, given):
+    """sending(), for one value, given as the program's line has it."""
+    if server["records"]:
+        _record_sent(server, {name: [_repr_of(given)]})
+
+def _record_sent(server, by_name):
     repeated = server["repeated"]
     _exchange(server, [".sent " + json_encode(by_name)])
     server["repeated"] = repeated
@@ -875,7 +935,7 @@ def _sent_text(server, name, v):
     """Value v of variable name as the program wrote it (_exchange), which
     tells a struct from a dict, as v doesn't; else as source writes it."""
     for text in reversed(server["texts"].get(name, [])):
-        x = _read(text)
+        x = read(text)
         if x and repr(x[0]) == repr(v):
             return text
     return _source(v)
@@ -2439,6 +2499,7 @@ def _prompt(server, req, me):
 def answered(server, raw, said):
     """The answer to the POST that asked raw (_prompt's header), given what
     host/ask.mjs said (JSON)."""
+    _follow(server)
     page = _texts(raw.get("page")) if type(raw) == "dict" else {}
     name = page.get("who", "")
     me = {"name": name} if name != "" else None
@@ -2757,6 +2818,7 @@ def handle(server, raw):
     says, with --proxy) marked Secure: a browser then never sends them
     over plain HTTP."""
     req = _request(raw)
+    _follow(server)
     if server["split"] != "":
         for part in ("given", "members", "by"):
             server[part] = {}  # (each page has the groups' newest)

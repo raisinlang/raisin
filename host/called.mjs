@@ -22,7 +22,7 @@ const MANY = 1 << 20; // about the most bytes that one answer holds
 //
 // told (Values of wasmhost.mjs, or null) is given the values that the change
 // feed's lines are about, if the program has the types of the module that
-// reads them; they are there until it is given lines again.
+// reads them; they are there until it is given lines again (other than `.sent`).
 export function start(cli, told = null, reader = null) {
   let printed = []; // Buffers, not returned yet
   let due = []; // lines it hasn't been given
@@ -79,7 +79,7 @@ export function start(cli, told = null, reader = null) {
   return {
     converse(until, lines) {
       if (lines !== "" && call) {
-        if (told && !printed.length) told.list = [];
+        if (told && !printed.length && !lines.startsWith(".sent ")) told.list = [];
         for (const line of lines.split("\n")) due.push(Buffer.from(line));
         const code = status(call);
         if (code !== 0) end(code);

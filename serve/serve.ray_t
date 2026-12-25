@@ -41,9 +41,9 @@ def _reactives(server) -> dict[str, Reactive]          # server["reactives"]
 
 # the program's values (server["values"]) are data of any shape: these
 # are the ways in, each with a type that doesn't depend on the value's
-def _given(text: str) -> Any
+def given(text: str) -> Any
 def _repr_of(given: Any) -> str
-def _read(given: Any) -> list[Any]
+def read(given: Any) -> list[Any]
 def _value(server, name: str) -> Any | None               # a variable's value
 def _id(m: Any | None) -> Any | None                      # a member's key, or None
 def _members(server, name: str) -> list[Any | None]       # a relation's members, or []

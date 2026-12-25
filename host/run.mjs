@@ -128,6 +128,9 @@
 // page shows that user: those with a field owner, or user, only if it is
 // theirs.
 //
+// A line `.changes a,b` has --changes, below, go on with those variables only,
+// or `.changes` with all, after their values. It isn't journaled either.
+//
 //   --changes       (also for .wasm files) a program with reactive variables
 //                   says on standard output what each update changed, a
 //                   line each (`%x = 5`, `%order + struct(...)`, `%order -
@@ -324,6 +327,19 @@ const NUL = 0;
 // the command it is given, else null
 const askCommand = (line) => (line?.subarray(0, 5).equals(Buffer.from(".ask ")) ? Buffer.concat([Buffer.from("\0ask "), line.subarray(5)]) : null);
 
+// The command that asks a program for its change feed (of the variables
+// named in of, "a,b", or all).
+const changesCommand = (of) => (of ? `\0changes ${of}` : "\0changes");
+
+// `.changes a,b`: with --changes, from now on the changes of those variables
+// only, as --changes_of has it (`.changes`: of all), after their values: the
+// command the program is given, else null
+function changesLine(line) {
+  if (!line?.subarray(0, 8).equals(Buffer.from(".changes"))) return null;
+  const m = /^\.changes(?: ([A-Za-z0-9_,*]+))?$/.exec(line.toString());
+  return m && Buffer.from(changesCommand(m[1]));
+}
+
 const isSnapshotCommand = (line) => line.toString().trim() === ".snapshot";
 
 // readLine, with a line `.echo TEXT` not passed on (nor journaled): TEXT is
@@ -347,7 +363,7 @@ function unjournaled(readLine, stderr) {
   return (before) => {
     for (;;) {
       const line = readLine(before);
-      const ask = askCommand(line);
+      const ask = askCommand(line) ?? changesLine(line);
       if (ask) return ask;
       if (line !== null && isSnapshotCommand(line)) stderr("run.mjs: .snapshot needs a journal to keep it in (--journal=FILE): ignored\n");
       else if (line !== null && line[0] === NUL) stderr("run.mjs: a line of standard input starting with a NUL byte: ignored\n");
@@ -466,7 +482,7 @@ function journaled(path, readLine, snap) {
     if (!worker) states?.save(size, seq);
     for (;;) {
       const line = readLine(before);
-      const ask = askCommand(line);
+      const ask = askCommand(line) ?? changesLine(line);
       if (ask) return ask; // (it changes nothing: not journaled)
       if (line !== null && isSnapshotCommand(line)) {
         snapshot();
@@ -606,10 +622,6 @@ function writeAll(fd, data) {
     }
   }
 }
-
-// The command that asks a program for its change feed (of the variables
-// named in of, "a,b", or all).
-const changesCommand = (of) => (of ? `\0changes ${of}` : "\0changes");
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
