@@ -1,6 +1,6 @@
-// Test of upgrading a server whose program runs once for each group of keys,
+// Test of upgrading, and rolling back, a server whose program runs once for each group of keys,
 // and all servers of a cluster (EXTENSIONS.md, "Upgrading a server";
-// host/serve/groupupgrade.go):
+// host/serve/groupupgrade.go, grouprollback.go):
 //
 //   node tests/groups_upgrade.mjs
 //
@@ -11,7 +11,8 @@
 // them, and each server shows the new version's page. What can't take the place
 // of the release changes no group; a server that is killed meanwhile
 // follows, or its groups go over when asked again; and one that joins with
-// the first version's files runs what the others do.
+// the first version's files runs what the others do. A rollback brings all of
+// them back.
 import { execFile } from "node:child_process";
 import { mkdirSync, readFileSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, resolve } from "node:path";
@@ -41,7 +42,7 @@ function put(at, v, { fee = `order.qty * ${v}` } = {}) {
   writeFileSync(`${at}/shop.ray`, `a charge:
     id order_id: order.id
     symbol: order.symbol
-    qty: order.qty
+    qty: ${v < 3 ? 'order.qty if order.qty < 100000 else fail("too many")' : "order.qty"}
     fee: ${fee}
 
 a total:
@@ -81,6 +82,10 @@ class Shop extends Server {
     } catch {
       return false;
     }
+  }
+  // `raisinserve --rollback` beside it, as below
+  rollback(how = "") {
+    return new Promise((done) => execFile("bin/raisinserve", [`--journal=${this.journal}`, `--rollback${how}`], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
   }
   // `raisinserve --upgrade` beside it: {code, text}
   upgrade(program, ...args) {
@@ -124,6 +129,10 @@ async function right(what, server, v) {
   for (const q of taken) if (!seen.has(q)) bad(`${what}: order ${q} is lost`);
   same(`${what}: the totals`, Object.entries(page.totals).sort(), Object.entries(total).sort());
 }
+// (orders since the release that went are charged as the one before does)
+const goneBack = (v) => {
+  for (const [q, fee] of charged) if (fee > q * v) charged.delete(q);
+};
 const releases = (s, n) => [...Array(n).keys()].map((k) => {
   try {
     const at = `${s.journal}.group${k + 1}.releases`;
@@ -160,6 +169,36 @@ await right("orders after", one, 2);
 if (![...charged].some(([q, f]) => f === q) || ![...charged].some(([q, f]) => f === 2 * q)) bad("no order has the old fee, or none the new one");
 said = await one.upgrade(`${one.files}/shop.ray`);
 if (said.code !== 0 || !said.text.includes("is this program already")) bad(`the same again: ${JSON.stringify(said)}`);
+// back, and again, and back with an order that the old version refuses
+said = await one.rollback("=check");
+if (said.code !== 0 || !said.text.includes("20 events since then.\n  20 apply\n") || !said.text.includes("Nothing was changed")) bad(`--rollback=check: ${JSON.stringify(said)}`);
+await right("after a check", one, 2);
+said = await one.rollback();
+step(said.text);
+if (said.code !== 0 || !said.text.includes("Rolled back: all groups")) bad(`the rollback: ${JSON.stringify(said)}`);
+goneBack(1);
+await right("rolled back", one, 1);
+said = await one.rollback();
+if (said.code !== 0) bad(`the rollback's rollback: ${JSON.stringify(said)}`);
+charged.clear();
+await right("again", one, 2);
+put(one.files, 3);
+said = await one.upgrade(`${one.files}/shop.ray`);
+if (said.code !== 0) bad(`the next upgrade: ${JSON.stringify(said)}`);
+await orders([one], 5);
+if (!(await one.order(symbols[0], 100000))) bad("a large order is refused");
+said = await one.rollback();
+step(said.text);
+const list = said.text.match(/--rollback=accept:([0-9a-f]{8})\n/)?.[1];
+if (said.code !== 1 || !list || !/group \d:   event \d+ .* can't be applied: .*too many/.test(said.text)) bad(`a rollback with a problem: ${JSON.stringify(said)}`);
+await right("after a check that failed", one, 3);
+if ((await one.rollback("=accept:00000000")).code !== 1) bad("another list is accepted");
+said = await one.rollback(`=accept:${list}`);
+step(said.text);
+if (said.code !== 0 || !said.text.includes("The events set aside are in")) bad(`the list accepted: ${JSON.stringify(said)}`);
+goneBack(2);
+await right("rolled back all the same", one, 2);
+put(one.files, 2);
 same("the exit status", await one.stop("SIGTERM"), 0);
 if (!(await one.start())) bad("it doesn't start again");
 await right("started again", one, 2);
@@ -240,6 +279,29 @@ if (!(await servers[3].start())) bad(`the fourth doesn't start: ${readFileSync(s
 await until("four servers share the groups", () => settled(4), 60000);
 await orders(servers, 20);
 for (const s of servers) await right("four servers", s, v);
+
+// all go back, asked of the one that joined, while another is killed; and then
+// that is rolled back, with the kill at another moment
+for (const [wait, to] of [[1500, v - 1], [5000, v]]) {
+  const stop = load([servers[0], servers[3]]);
+  const asked = servers[3].rollback();
+  await sleep(wait);
+  await servers[1].stop("SIGKILL");
+  said = await asked;
+  step(`rolled back, killed after ${wait} ms: ${said.code} ${said.text}`);
+  // (asked again only if some haven't, or it would bring back what went)
+  if (said.code !== 0) {
+    said = await servers[3].rollback();
+    if (said.code !== 0) bad(`the rollback, asked again: ${JSON.stringify(said)}`);
+  }
+  await stop();
+  if (to < v) goneBack(to);
+  else charged.clear();
+  for (const s of [servers[0], servers[2], servers[3]]) await right(`rolled back to ${to}`, s, to);
+  if (!(await servers[1].start())) bad("the one that was killed doesn't start again");
+  await until("four servers share the groups again", () => settled(4), 60000);
+  await right(`rolled back to ${to}, and started`, servers[1], to);
+}
 
 if (!failed) console.log(`upgrading groups: ok (${taken.size} orders; ${refused} refused after a kill)`);
 process.exit(failed ? 1 : 0);

@@ -14,7 +14,7 @@ it was decided; what the language does now is in
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
 | [sharing.md](sharing.md) | Several requests at once, and pages, on several cores; pages from all three copies; a share of the events for each; with measurements | Built, but for the last, which is proposed |
-| [groups.md](groups.md) | The program run once for each group of keys (the exchange by symbol), each group with a leader of its own, on any number of servers | Built, but for slower servers for reading, and rollback and backup of all groups |
+| [groups.md](groups.md) | The program run once for each group of keys (the exchange by symbol), each group with a leader of its own, on any number of servers | Built, but for slower servers for reading, and backup of all groups |
 | [calls.md](calls.md) | A program that its host calls, in place of a process that text is sent to: what that gains, measured, and in what steps | Step 1 of 4 built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
