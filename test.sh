@@ -110,6 +110,7 @@ node tests/guide.mjs || fail=1
 # those made from the last rows alone.
 node tests/rework.mjs || fail=1
 node tests/index.mjs || fail=1
+node tests/lists.mjs || fail=1
 # The template language (template/) and the web server on it (serve/).
 template/test.sh || fail=1
 tests/serve.sh || fail=1
@@ -134,6 +135,7 @@ tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
 tests/grpc_cut.sh || fail=1
 tests/exchange.sh || fail=1
+node tests/pages.mjs || fail=1
 # Several copies of a server, killed, stopped and held under load.
 node tests/copies.mjs || fail=1
 node tests/copies.mjs ledger --shards=2 || fail=1
