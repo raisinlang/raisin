@@ -118,6 +118,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           must print <name>.out (tests/extensions.sh)
     tests/serve.sh        test of bin/raisinserve: requests and the expected
                           responses (tests/serve/order.out)
+    tests/called.mjs      test of programs that their host calls for each line
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.ray, three servers; and refusals
                           (tests/grpc/quotes.ray, refused.ray)
@@ -523,16 +524,17 @@ all, in a service worker, and keeps the site's data.
   compiler.wasm and type checked by typecheck.wasm with the templates'
   forms, as run.mjs does, when the site starts (the Wasm is kept, with the
   hashes of the files it came from). It can't wait for its next line
-  of input (no thread to block in without SharedArrayBuffer), so it is run
-  again for each exchange: from its state after the lines before (the
-  snapshot's "\0restore"), "\0changes", the lines serve.ray sent (with
-  run.mjs's `.echo` done here), then "\0dump", the state after them. What
-  it prints before the lines (its top level again, the variables'
-  values) is dropped, except on the site's first run, which serve.ray reads
-  as startup's. So an exchange costs a run of the top level and a restore
-  of the state, not of the history; the snapshot is the journal. A
-  snapshot that no longer fits the program (it changed) is dropped, with a
-  note in the console.
+  of input (no thread to block in without SharedArrayBuffer), so it is
+  called instead: once its top level has run it hands the host a function
+  that applies the lines there are (`opts.keep` of wasmhost.mjs's runModule;
+  EXTENSIONS.md, "The change feed"), and lives on in between. serve_web.mjs
+  calls it with the lines serve.ray sent (run.mjs's `.echo` is done here),
+  then with "\0dump", which gives the state after them, to keep. A site that
+  starts gives the program that state ("\0restore"), then "\0changes": what
+  it prints from then on, and what its top level did, serve.ray reads as
+  startup's. The snapshot is the journal, so an exchange costs writing the
+  whole state. A snapshot that no longer fits the program (it changed) is
+  dropped, with a note in the console.
 - Kept in IndexedDB (database "raisin-serve", keys "<name>:<key>";
   service workers have no localStorage): the program's state, the admin's
   history (the files under the data directory), the cookie jar, the key

@@ -29,6 +29,10 @@
 //                              (before 0: at the end of the program's top
 //                              level; else at a sync point before source
 //                              line `before`, see compiler/ext/reactive.ray)
+//   keep(f)                    1 if the host will call f(), via the
+//                              reactive_call0 export, whenever it has lines
+//                              for read_line (opts.keep); else 0, and the
+//                              program asks for lines until there are none
 //   caught(ptr, len, plain, report) / caught_file() / caught_col()
 //                              an error the program catches (contagious
 //                              None): its line, file and column; if
@@ -774,6 +778,15 @@ export function loadModule(bytes) {
   }
 }
 
+/** Does this module, of a program with reactive variables, give its host a function to call (opts.keep below)? */
+export function callable(module) {
+  try {
+    return WebAssembly.Module.imports(module).some((i) => i.module === "host" && i.name === "keep");
+  } catch {
+    return true; // (Safari can't say, and has no module from before)
+  }
+}
+
 /**
  * Run an export of a compiled module.
  *   opts.exportName  default "main"
@@ -787,6 +800,14 @@ export function loadModule(bytes) {
  *   opts.readLine(before) -> Uint8Array (a line of standard input, without
  *                    its line end) or null if none is due (see read_line
  *                    below); default: no input
+ *   opts.keep(call)  for a program with reactive variables: once its top
+ *                    level has run, it hands the host call, and is done.
+ *                    call() applies the lines that opts.readLine gives until
+ *                    null, any number of times (the instance lives on), and
+ *                    returns an exit status as below: after one that isn't 0,
+ *                    the program is over. Default: it asks for its lines
+ *                    itself, until there are none (as do programs compiled
+ *                    before there was this: callable() below)
  *   opts.entry(call)  for a program compiled with --test: its first
  *                    test_catch(f) doesn't call f, but returns None and hands the host
  *                    call, which calls f (any number of times, after the
@@ -832,6 +853,7 @@ export function runModule(module, opts = {}) {
   const utf8 = new TextDecoder();
   const encodedArgs = progArgs.map((a) => new TextEncoder().encode(a));
   let instance;
+  let keep = opts.keep ?? null; // (until it is given)
   let entry = opts.entry ?? null; // (until it is given)
   let loaded = null; // bytes of the last file_size() call
   let outPath = null;
@@ -846,7 +868,7 @@ export function runModule(module, opts = {}) {
     return names;
   };
 
-  let tryDepth = 0; // inside try_call: the stack's length at its entry
+  let tries = 0; // the try_calls being run
   let caughtFile = new Uint8Array(0);
   let caughtCol = 0;
   const keptErrors = new Map(); // "file:line:col: message" -> traceback (caught, report_error)
@@ -889,10 +911,13 @@ export function runModule(module, opts = {}) {
         // where it happened, for the program; the traceback, if asked
         const message = utf8.decode(mem(ptr, len));
         let stack = new Error().stack;
-        if (tryDepth) {
+        if (tries) {
           // inside try_call: the traceback starts in the function called
+          // (try_call's own frame, the innermost, is looked for here: a
+          // stack is slow to take, and most calls need none)
           const lines = stack.split("\n");
-          stack = lines.slice(0, Math.max(1, lines.length - (tryDepth - 2))).join("\n");
+          const at = lines.findIndex((l) => /\btry_call\b/.test(l) && !/wasm:|wasm-function/.test(l));
+          if (at >= 0) stack = lines.slice(0, at + 1).join("\n");
         }
         const debug = readDebugInfo(module);
         const frames = debug ? starlarkFrames(debug, stack, plain, callNames()) : [];
@@ -1016,23 +1041,29 @@ export function runModule(module, opts = {}) {
         loaded = line; // read with file_chunk, like a file
         return line.length;
       },
+      keep(f) {
+        if (!keep) return 0;
+        const given = keep;
+        keep = null;
+        given(() => guarded(() => instance.exports.reactive_call0(f)));
+        return 1;
+      },
       try_call(f) {
-        const outer = new Error().stack.split("\n").length; // header, try_call, its callers
-        const saved = tryDepth;
-        tryDepth = outer;
+        tries++;
         try {
           instance.exports.reactive_call0(f);
-          tryDepth = saved;
           return 0;
         } catch (e) {
-          tryDepth = saved;
           if (!(e instanceof StarlarkError)) throw e;
+          const outer = new Error().stack.split("\n").length; // header, try_call, its callers
           // drop the frames of try_call's callers (the program's top level
           // at a sync point): the traceback starts in f
           const lines = e.trace.split("\n");
           const inner = lines.slice(0, Math.max(1, lines.length - (outer - 2))).join("\n");
           stderr(formatError(module, e.message, inner, e.plain, e.callnames));
           return 1;
+        } finally {
+          tries--;
         }
       },
       test_error(ptr, len) {

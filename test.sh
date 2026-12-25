@@ -103,6 +103,8 @@ tests/backup.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:
 # each must type check, and print its expected output.
 tests/frp.sh || fail=1
+# ... and the same when their host calls them for each line.
+node tests/called.mjs || fail=1
 node tests/guide.mjs || fail=1
 # Relations after random corrections, moves and deletions of rows equal
 # those made from the last rows alone.
