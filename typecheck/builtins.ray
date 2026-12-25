@@ -182,12 +182,15 @@ MODULES = {"proto": [], "time": []}
 
 # the builtins a host adds (--host=NAME): serve/main.ray, which
 # bin/raisinserve and a browser run (compiled with --test: test_catch hands
-# the host serve/host.ray's entry, test_literal reads what the program's
-# variables hold; the rest of what serve.ray has of its host is host.ray's)
+# the host serve/host.ray's entry, test_literal and test_data read
+# what the program's variables hold; the rest of what serve.ray has of its host is host.ray's)
 HOSTS = {
     "serve": ("""
 def test_catch(f: Any) -> str | None
 def test_literal(s: str) -> Any | None
+def test_value(i: int) -> list[Any]
+def test_data(l: list[Any]) -> list[Any] | None
+def test_text(l: list[Any]) -> str
 """, []),
 }
 

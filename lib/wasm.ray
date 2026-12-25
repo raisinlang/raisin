@@ -336,6 +336,7 @@ def new_module():
     return {
         "types": [],  # list of dicts: name, comp, supers, final
         "type_index": {},  # type name -> index
+        "own_group": 0,  # the first so many types are a rec group by themselves (group_types)
         "functype_index": {},  # (params, results) -> index
         "fields": {},  # struct type name -> {field name: index}
         "imports": [],
@@ -353,14 +354,24 @@ def new_module():
     }
 
 def add_type(m, tname, comp, supers = [], final = True):
-    """Declare a named struct/array/func type. All types share one rec group,
-    so types may refer to each other (and themselves) in any order."""
+    """Declare a named struct/array/func type. All types (but those before
+    group_types) share one rec group, so types may refer to each other (and
+    themselves) in any order."""
     if tname in ABSTRACT_HEAP or tname in m["type_index"]:
         fail("add_type: bad or duplicate type name %r" % tname)
     m["type_index"][tname] = len(m["types"])
     m["types"].append({"name": tname, "comp": comp, "supers": supers, "final": final})
     if comp["kind"] == "struct":
         m["fields"][tname] = {f[0]: i for i, f in enumerate(comp["fields"])}
+
+def group_types(m, cname):
+    """Make the types declared until now, which refer to each other only, a
+    rec group of their own. Another module that starts with the same group
+    has the same types, whatever its others are: a value of one can be used
+    by the other. The custom section cname has the group's bytes, by which a
+    host tells whether two modules do."""
+    m["own_group"] = len(m["types"])
+    add_custom(m, cname, _rec_group(m, m["types"]))
 
 def func_type(m, params, results):
     """Index of the (deduplicated) function type params -> results."""
@@ -478,11 +489,19 @@ def _type_section(m):
     if plain:
         # MVP-compatible encoding when there are no GC types.
         return vec([_comptype(m, t) for t in m["types"]])
+    n = m["own_group"]
+    groups = [g for g in (m["types"][:n], m["types"][n:]) if g]
+    out = uleb(len(groups))
+    for g in groups:
+        out += _rec_group(m, g)
+    return out
+
+def _rec_group(m, types):
     subs = []
-    for t in m["types"]:
+    for t in types:
         supers = [uleb(_type_ref(m, s, "supertype of %s" % t["name"])) for s in t["supers"]]
         subs.append([0x4f if t["final"] else 0x50] + vec(supers) + _comptype(m, t))
-    return uleb(1) + [0x4e] + vec(subs)  # one rec group holding every type
+    return [0x4e] + vec(subs)
 
 # ---------------------------------------------------------------- code encoding
 

@@ -1,0 +1,15 @@
+# called_reader.ray — reads a value that a program gives its host, for
+# tests/called.mjs (which compiles it with --test, as serve/main.ray is, and
+# calls text, with the value's number as the file "number"): prints what the
+# program's repr writes for it. Read as it is, it must be what its text reads
+# as.
+
+def text():
+    given = test_value(int(read_file("number")))
+    text = test_text(given)
+    data, read = test_data(given), test_literal(text)
+    if read is not None and repr([data]) != repr([read]):  # (1e+300 isn't read from text there)
+        print("%s is read as %r, not %r" % (text, data, read))
+    print(text)
+
+_called = test_catch(text)

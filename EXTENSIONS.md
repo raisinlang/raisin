@@ -2536,6 +2536,11 @@ diagnostics.
     that `readLine` then gives, until it gives null. host/serve_web.mjs runs
     programs so in a browser (NOTES.md, "Serving in a browser");
     tests/called.mjs checks that they do the same both ways.
+  - Such a host may want the feed's values and not their text ("The change
+    feed"): `_told(v)` (host import told) gives it one, or says that text is
+    wanted. Whether an update changed a value is asked without making its
+    text either (`_same(a, b)`: is repr(a) == repr(b)?), so a long list costs
+    what changed in it, if the rest are the same members as before.
   - Programs without reactive variables pay nothing: the imports,
     primitives and runtime are only added when the main file has one.
 - Dialect: reactive variables work the same in starlark-go's default
@@ -4847,14 +4852,14 @@ reads no other becomes a line of the program's standard input.
   (host/serve_node.mjs, a child process of raisinserve's), which main.go
   calls through two pipes, a JSON value a line (host/serve/ray.go). What
   serve.ray has of its host is serve/host.ray's: JSON in raisin, files
-  from Node, and the questions Node passes on to raisinserve (the time,
-  the keys that hash passwords and sign cookies, the program's input and
-  output). A browser runs the same Wasm (NOTES.md, "Serving in a
+  from Node, the program's input and output, and the questions Node passes
+  on to raisinserve (the time, the keys that hash passwords and sign
+  cookies). A browser runs the same Wasm (NOTES.md, "Serving in a
   browser"). serve.ray reads the program through compiler/reflect.ray,
   which parses it with the compiler's parser (NOTES.md, "A reflective
   API"; to find the reactive variables, which read others, and the fields'
-  types; and the templates, for their forms), and runs it with `node
-  host/run.mjs --changes=live` (on a copy, `<name>.serve.ray` next to it, with
+  types; and the templates, for their forms), and runs it as `node
+  host/run.mjs --changes=live` would (on a copy, `<name>.serve.ray` next to it, with
   the fields of field templates listed, and a definition that reads
   `transaction`, so that the program has it), which prints the change
   feed ("The change feed") among the program's lines:
@@ -4866,9 +4871,27 @@ reads no other becomes a line of the program's standard input.
   changes, not what there is. (A page reads the variables that its
   templates show.)
 
-  After each request's line it sends `.echo %serve sync <n>` (both, and
-  all that the program prints up to it, as one question to raisinserve:
-  each is two switches between processes), which
+  The program runs in serve.ray's own process and thread, which calls it
+  with each request's line (host/called.mjs: host/run.mjs, journal,
+  releases and all, but called when there is a line in place of waiting for
+  one), so that a request goes between two processes, not three. Killing
+  that process, a program that never ends an update, or one that uses up
+  the memory, stops the pages too. The program is a process of its own,
+  as with `node host/run.mjs`, whose input and output are raisinserve's
+  pipes, where more than serve.ray takes part in what it is given or
+  prints: with `--copies`, `--readers`, `--groups` and `--shards`; and if it
+  is a release from before programs could be called.
+
+  In that one thread the feed gives serve.ray the values themselves, in
+  place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
+  and serve.ray asks for the value of that number (`test_value`, and
+  `test_data` for a copy of its own, structs as dicts). This works as the types
+  that values are made of are declared first in every program, in the same
+  way (lib/runtime.ray's add_value_types), so WebAssembly takes a value of
+  one for a value of another. A program compiled by another version, whose
+  types are others, writes text (host/wasmhost.mjs's Values).
+
+  After each request's line serve.ray sends `.echo %serve sync <n>`, which
   host/run.mjs doesn't pass on to the program (nor journal) but prints
   once the program asks for its next line: the end of that update's
   output, without an update of the program's own (which would be an
@@ -5209,7 +5232,7 @@ reads no other becomes a line of the program's standard input.
         }
 
   - A systemd unit runs it as a service (`Restart=on-failure`;
-    `KillMode=mixed`, or systemd stops the program along with the server,
+    `KillMode=mixed`, or systemd stops the processes that run the program along with the server,
     which then can't answer the requests it has;
     `ExecStart=` the command above, from the checkout, with node in its
     PATH). One process serves one program, an update at a time: for
