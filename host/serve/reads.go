@@ -1,5 +1,5 @@
 // Pages that a copy of the server which doesn't lead answers itself
-// (EXTENSIONS.md, "Several copies"; design/sharing.md, "Pages from every
+// (EXTENSIONS.md, "Several copies"; design/load.md, "Pages from every
 // copy"). It has the state, but may not have heard yet of the last events, so
 // it asks the one that leads how far it is, and waits until it is as far: a
 // page never lacks what was answered before it was asked for. If that takes

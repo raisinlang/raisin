@@ -1,5 +1,5 @@
 // The program run once for each group of keys (--split=FIELD --groups=N;
-// EXTENSIONS.md, "Groups"; design/groups.md).
+// EXTENSIONS.md, "Groups"; design/load.md).
 //
 // Each group is a server of its own, a raisinserve that this one starts, with
 // a journal of its own. It gets the events whose FIELD hashes to it. This
