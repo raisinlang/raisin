@@ -496,7 +496,7 @@ func (g *groups) shows() {
 	}
 }
 
-// site is what a release is served from, for another server.
+// site is what a release is served from, for the server in front of the groups.
 type site struct {
 	Release                        string            // madeOf's
 	Program, Templates, Descriptor string            // names of files
@@ -532,7 +532,7 @@ func siteOf(root, journal string) (*site, error) {
 	return s, err
 }
 
-// siteFrom gets that of a group which another server runs, and puts in conf
+// siteFrom gets that of a group, which another server may run, and puts in conf
 // where it is now.
 func (g *groups) siteFrom(of *group, conf map[string]any) error {
 	text, err := of.asked("site", "")

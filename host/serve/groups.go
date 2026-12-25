@@ -1102,7 +1102,15 @@ func (g *groups) config(program string, given []string) (map[string]any, error) 
 		return nil, err
 	}
 	conf := map[string]any{}
-	if err := json.Unmarshal([]byte(text), &conf); err != nil || here {
+	if err := json.Unmarshal([]byte(text), &conf); err != nil {
+		return nil, err
+	}
+	if here {
+		// (what the group is served from may be beside its journal, which
+		// goes when the group moves to another server)
+		if g.cluster != nil && conf["resume"] == true {
+			err = g.siteFrom(of, conf)
+		}
 		return conf, err
 	}
 	templates := filepath.Dir(program)
