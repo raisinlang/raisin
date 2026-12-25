@@ -1765,6 +1765,12 @@ name `math` don't contain any of it.
   - Values out of Go's range (a year beyond 292 billion, a time.time
     field given as 1 << 62) are computed exactly here, where Go wraps.
 
+## Groups on several servers
+
+The servers were first a fixed list (`--split` with `--copies=LIST`), with a
+certificate for each server and a port for each group. Servers that join
+(`--split` with `--join`, design/groups.md) replaced it.
+
 ## Calls instead of processes (December 2026)
 
 How a server runs its program now is in design/calls.md. Before, it was three

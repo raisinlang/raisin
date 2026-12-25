@@ -115,6 +115,7 @@ type copies struct {
 	first   string      // the copy that is to lead when it can, or "" (--copies_first)
 	keeps   string      // the copy that only keeps the journal, or "" (--copies_keeps; keeper.go)
 	quiet   func() bool // whether every request that this copy took has its answer
+	moves   *moves      // the copies change, as those of a cluster's groups (groupcopies.go); or nil
 	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
 
 	mu     sync.Locker // that of the program (main's)
@@ -173,7 +174,11 @@ type copies struct {
 }
 
 func newCopies(list, name, journal, cert, key, ca string, silence time.Duration, keep, every int) (*copies, error) {
-	c := &copies{names: strings.Split(list, ","), name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64), gone: make(chan struct{}), sum: sha256.New(), keep: uint64(keep), every: int64(every)}
+	c, err := someCopies(name, journal, silence, keep, every)
+	if err != nil {
+		return nil, err
+	}
+	c.names = strings.Split(list, ",")
 	if journal == "" {
 		return nil, fmt.Errorf("--copies needs --journal=FILE")
 	}
@@ -191,13 +196,6 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	if !slices.Contains(c.names, name) {
 		return nil, fmt.Errorf("--copy: want this copy's address, one of --copies': %s", list)
 	}
-	c.reads = &reads{c: c, waiters: map[chan struct{}]uint64{}}
-	id := make([]byte, 8)
-	if _, err := rand.Read(id); err != nil {
-		return nil, err
-	}
-	c.run = hex.EncodeToString(id)
-	var err error
 	c.smu.Lock() // (hello, which may be asked at once, uses c.net)
 	c.net, err = newCopyNet(c.names, name, cert, key, ca, c.hello, c.joined)
 	c.smu.Unlock()
@@ -205,6 +203,43 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 		c.net.staging, c.net.reading = c.staging, c.reads.answer
 	}
 	return c, err
+}
+
+func someCopies(name, journal string, silence time.Duration, keep, every int) (*copies, error) {
+	c := &copies{name: name, silence: silence, journal: journal, dir: journal + ".copies", notify: make(chan bool, 64), gone: make(chan struct{}), sum: sha256.New(), keep: uint64(keep), every: int64(every)}
+	c.reads = &reads{c: c, waiters: map[chan struct{}]uint64{}}
+	id, err := randomID(8)
+	c.run = id
+	return c, err
+}
+
+// randomID is n random bytes, as text.
+func randomID(n int) (string, error) {
+	id := make([]byte, n)
+	_, err := rand.Read(id)
+	return hex.EncodeToString(id), err
+}
+
+// others is the addresses of the other copies.
+func (c *copies) others() []string {
+	names := c.names
+	if c.moves != nil {
+		names = c.moves.names(c)
+	}
+	return slices.DeleteFunc(slices.Clone(names), func(n string) bool { return n == c.name })
+}
+
+// onlyKeeps says whether this copy only keeps the journal (keeper.go).
+func (c *copies) onlyKeeps() bool {
+	return c.keeps == c.name || c.moves != nil && c.moves.keeps
+}
+
+// toLead is the copy that is to lead when it can, or "".
+func (c *copies) toLead() string {
+	if c.moves != nil {
+		return c.moves.first()
+	}
+	return c.first
 }
 
 func say(format string, args ...any) {
@@ -265,7 +300,10 @@ func (c *copies) open() error {
 		return err
 	}
 	c.net.setBase(st.Base)
-	begun, err := c.meet(st)
+	begun := c.moves != nil && !c.moves.founds
+	if c.moves == nil {
+		begun, err = c.meet(st)
+	}
 	if err != nil {
 		return err
 	}
@@ -319,10 +357,7 @@ func (c *copies) meet(st *copyState) (bool, error) {
 	said := ""
 	for {
 		missing := []string{}
-		for _, n := range c.names {
-			if n == c.name {
-				continue
-			}
+		for _, n := range c.others() {
 			h, err := c.net.askHello(n, st.Base)
 			switch {
 			case err != nil:
@@ -371,8 +406,8 @@ func (c *copies) hello(base string) hello {
 	if c.state == nil {
 		return hello{Base: c.net.base()}
 	}
-	h := hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true, Has: c.reads.has()}
-	if c.keeps != "" && c.joins.Load() {
+	h := hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true, Has: c.reads.has(), Keeps: c.onlyKeeps()}
+	if (c.keeps != "" || c.moves != nil) && c.joins.Load() {
 		h.Last = c.raft.LastIndex()
 		h.Term, _ = strconv.ParseUint(c.raft.Stats()["last_log_term"], 10, 64)
 	}
@@ -492,7 +527,7 @@ func (c *copies) start() error {
 	}
 	var transport raft.Transport
 	network := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
-	if transport = network; c.keeps == c.name {
+	if transport = network; c.onlyKeeps() {
 		transport = holdBack{network, c}
 	}
 	snapshots := c.snaps
@@ -503,7 +538,11 @@ func (c *copies) start() error {
 	if !had {
 		// (before Raft runs: the others may ask for this one's vote already)
 		var servers []raft.Server
-		for _, n := range c.names {
+		names := c.names
+		if c.moves != nil {
+			names = []string{c.name} // (the first copy of a group; the others join it)
+		}
+		for _, n := range names {
 			servers = append(servers, raft.Server{ID: raft.ServerID(n), Address: raft.ServerAddress(n)})
 		}
 		if err := raft.BootstrapCluster(conf, store, store, snapshots, transport, raft.Configuration{Servers: servers}); err != nil {
@@ -514,14 +553,14 @@ func (c *copies) start() error {
 		return err
 	}
 	c.joins.Store(true)
-	if f := c.raft.GetConfiguration(); f.Error() == nil {
+	if f := c.raft.GetConfiguration(); c.moves == nil && f.Error() == nil {
 		for _, s := range f.Configuration().Servers {
 			if !slices.Contains(c.names, string(s.Address)) {
 				return fmt.Errorf("--copies: the copies began with %s, which isn't there: their addresses can't change", s.Address)
 			}
 		}
 	}
-	if c.keeps == c.name {
+	if c.onlyKeeps() {
 		go c.hold()
 	} else {
 		go c.watch()
@@ -529,8 +568,11 @@ func (c *copies) start() error {
 	}
 	go c.observe()
 	go c.renote()
-	if c.id != c.name {
+	if c.id != c.name || c.moves != nil {
 		go c.joining()
+	}
+	if c.moves != nil {
+		go c.arrange()
 	}
 	return nil
 }
@@ -543,6 +585,9 @@ func (c *copies) seldom() func(level hclog.Level, msg string, args ...any) bool 
 	return func(_ hclog.Level, msg string, args ...any) bool {
 		mu.Lock()
 		defer mu.Unlock()
+		if c.moves != nil && strings.HasPrefix(msg, "failed to ") { // (copies come and go: cluster.go says which servers are away)
+			return true
+		}
 		if t, ok := last[msg]; c.stopping.Load() || ok && time.Since(t) < time.Minute {
 			return true
 		}
@@ -629,12 +674,12 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 		c.flushSent()
 		c.mu.Unlock()
 	}
-	if c.leading.Load() {
+	if c.leading.Load() && len(c.others()) > 0 {
 		// (Raft keeps connections: one to a copy that was started again since
 		// fails when it is used, and only then is another made)
 		var err error
 		for range 2 * raftConns {
-			if c.keeps != "" {
+			if c.keeps != "" || c.moves != nil {
 				err = c.giveOver() // (not to the one that can't lead)
 			} else {
 				err = c.raft.LeadershipTransfer().Error()
@@ -655,10 +700,11 @@ const (
 	behind = 200
 )
 
-// giveFirst has the copy c.first lead, if it is there and has nearly all.
+// giveFirst has the copy that is to (toLead) lead, if it is there and has nearly all.
 // Meanwhile this one holds back requests, which the other then answers.
 func (c *copies) giveFirst() {
-	h, err := c.net.askHello(c.first, "")
+	first := c.toLead()
+	h, err := c.net.askHello(first, "")
 	if err != nil || h.Has+behind < c.raft.LastIndex() {
 		return
 	}
@@ -668,7 +714,7 @@ func (c *copies) giveFirst() {
 	}
 	var to *raft.Server
 	for _, s := range conf.Configuration().Servers {
-		if string(s.Address) == c.first && s.Suffrage == raft.Voter {
+		if string(s.Address) == first && s.Suffrage == raft.Voter {
 			to = &s
 		}
 	}
@@ -709,7 +755,7 @@ func (c *copies) watch() {
 		case <-time.After(time.Second):
 			// (it leads still, as when it couldn't hand over)
 			if c.leading.Load() || c.stopping.Load() || c.raft.State() != raft.Leader {
-				if c.leading.Load() && !c.stopping.Load() && c.first != "" && c.first != c.name && time.Since(c.since) > settled {
+				if c.leading.Load() && !c.stopping.Load() && c.toLead() != "" && c.toLead() != c.name && time.Since(c.since) > settled {
 					c.since = time.Now()
 					c.giveFirst()
 				}
@@ -744,7 +790,7 @@ func (c *copies) watch() {
 func (c *copies) take() error {
 	if !c.begun() {
 		// every copy must have a log before the first event is taken: one
-		// that has none later has lost it
+		// that has none later has lost it (the first copy of a group is alone)
 		for _, n := range c.names {
 			if n == c.name {
 				continue
@@ -964,6 +1010,9 @@ func (c *copies) sends(sent string) {
 
 // line has the copies agree on the journal's next line.
 func (c *copies) line(text string) error {
+	if c.moves != nil && c.moves.slows.Load() {
+		time.Sleep(slower)
+	}
 	e := entry{Line: &text, Over: c.over}
 	c.over = ""
 	if err := c.propose(e); err != nil {

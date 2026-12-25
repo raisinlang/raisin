@@ -1,24 +1,26 @@
 # A leader for each group of keys
 
-**Status: proposed,** but for step 1, groups on one server, which is built
-([EXTENSIONS.md](../EXTENSIONS.md), "Groups"). It continues [sharing.md](sharing.md), and is for a program
-that needs more events a second than one server can take, on any number of
+**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Groups" and "Groups on several
+servers"), but for what [is left](#what-is-left). It continues [sharing.md](sharing.md), and is for
+a program that needs more events a second than one server can take, on any number of
 servers. The example is the exchange (examples/exchange), split by symbol.
 
-**Proposal:** `raisinserve --split=symbol --groups=12` runs the program once for
+`raisinserve --split=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
 group of its symbol. A group is what a server is today: one program, with one
 journal and, on several servers, three copies of which one leads. The groups are
 spread over the servers, so each server leads some.
 
 - **The language doesn't change,** and a server without the option works as now.
-  A program may need a small change: the exchange needed [two](#the-exchange).
+  A program may need a small change: the exchange has [two](#the-exchange).
 - **More servers take more events.** An event still waits for only two disks,
   however many servers there are. With 9 servers the exchange would take about 4
   times the orders for each core, and more on machines with several cores.
-- **It is right only for a program whose keys don't meet.** The exchange is
-  one: an order never trades with an order for another symbol. `--split=check:symbol`
-  tests that on a journal before you rely on it.
+- **It fits only a program that can handle each symbol on its own,** without looking at
+  any other. The exchange can: an order for ACME only ever trades with other orders
+  for ACME. A program that moves money between two accounts couldn't be split by account, as
+  the two may be in different groups. `--split=check:symbol` tests a
+  program on an existing journal before you rely on it.
 - **A page over several groups** shows each at its own moment. When that can be
   seen, and when it can't, is [below](#pages).
 
@@ -163,8 +165,8 @@ program too, which is most of it. So with three full copies the servers spend
 three times the work on each order, and three servers together take no more
 orders than one.
 
-**So the third copy only keeps the journal** (built). It acknowledges lines, and
-writes them to disk, but doesn't run the program. Measured again with one such
+**So the third copy only keeps the journal.** It acknowledges lines, and
+writes them to disk, but doesn't run the program. With one such
 copy, the leader takes 7.7 ms an order, the full backup 7.3, and this one 0.8.
 
 | Servers | Three full copies | Two, and one that keeps the journal |
@@ -191,16 +193,53 @@ groups, can take about six times the orders of the one leader that the exchange 
 - **A machine fails:** the groups that it led are led by others within a second,
   and all other symbols go on trading meanwhile. Each group can lose one of its
   three servers. If two servers fail, only the groups with copies on both stop.
-- **Placing:** group g is on servers g, g + 1 and g + 2, counted around the list,
-  and the first of them leads when it can.
 - **The number of groups** is fixed at the start, so choose more than there are
-  servers: two or three for each server that there may one day be. Each full copy
+  servers: two or three for each server that there may one day be. For one server
+  alone, one for each core is best. Each full copy
   takes memory: about 550 MB for the exchange under full load.
-- **Adding a server** moves whole groups to it, one at a time: the new copy is
-  sent the group's state, catches up, and then an old one leaves. The group
-  goes on taking events.
 - **A busy symbol** can't be split. If ACME is half of all orders, its group's
   leader is the limit. A group can be moved to a bigger machine.
+
+## Servers that come and go
+
+**One command for every server.** The programmer says what the program is split by. A server is
+told where one other is and gets the rest from it: the number of groups, who
+else is there, and which groups it is to have. Where that one is and a secret are in
+one file, raisin-cluster, the same for all. From the secret each makes the same key,
+instead of a certificate for each server.
+
+```mermaid
+sequenceDiagram
+    participant N as New server
+    participant L as The one that keeps the list
+    participant G as The leader of group 3
+    N->>L: join
+    L->>N: the list: group 3 is to be here
+    N->>G: the journal, please
+    G->>N: the journal, and then each event
+    G->>G: the new copy has caught up: it gets a vote
+    G->>N: lead
+    N->>L: group 3 is settled
+    Note over L,G: the old copy stops
+```
+
+- **The list** of servers, and of the copies that each is to have, is agreed on with Raft
+  by one, three or five of the servers. It changes only when servers come and go,
+  and no event waits for it: if those servers are away, the groups go on.
+- **Moving a group** is left to the group. The list says where its copies are to be, and the
+  copy that leads brings that about: it adds the new ones, without a vote until they
+  have caught up, hands over the lead, and takes out the old ones last. So the group
+  always has as many copies as before. If a server fails halfway, the next leader goes on.
+- **Placing:** with one or two servers a group has one copy, with more three. With
+  two copies either server's failure would stop the group, so they
+  would cost work and only guard against a lost disk. Each server gets as many programs, leaders and
+  keepers as the others, give or take one, with the fewest moves; at most two groups
+  move at a time.
+- **A server that is away** keeps its place until someone removes it. Moving its groups by
+  itself would be possible, after some minutes, but a restart must not
+  cause it, and with three servers there is nowhere to move them.
+- **One port for each server.** A connection's first bytes say which group it is for, and
+  the server passes it on to that group's process.
 
 ## Slower servers for reading
 
@@ -210,8 +249,8 @@ of full load, and with both backups slow the leader had to wait.
 
 So a slow server should not hold one of the two full copies. It can keep the
 third, the journal, which needs a fast disk rather than a fast processor. Today
-each server has first, second and third copies, by its place in the list. A list
-of servers that only have third copies is part of step 5.
+each server has first, second and third copies. Servers that say when they join that they
+only want third copies are [still to be built](#what-is-left).
 
 For pages there is another kind: *readers* of a group. They are sent its
 journal, but the leader never waits for them and they never lead (the library has this, as non-voters). They can be few or
@@ -225,7 +264,7 @@ one machine's work has no such machine.
 **Acknowledging before the disk write** would be possible, as an option that is
 off: an answered order is then lost if two machines lose power at once. With a
 fast disk on two of the three it gains nothing, as the leader waits only for the
-faster backup. So it isn't in the steps below.
+faster backup. So it isn't planned.
 
 ## Rolling back, backup, upgrades
 
@@ -241,7 +280,7 @@ faster backup. So it isn't in the steps below.
 
 ## The exchange
 
-What had to change in it:
+What it has for this:
 
 1. `exec_id` has the symbol: `ACME-12`.
 2. Its page can ask for a symbol, and shows that book with a component.
@@ -275,17 +314,10 @@ the machine was slower than for the table above). Six programs share the four
 cores there, not nine. The gain of more machines hasn't been measured:
 tools/groups/trial.mjs does that, on machines that it is given.
 
-## Steps
+## What is left
 
-1. Built: **groups on one server,** without copies: `--split=FIELD --groups=N`,
-   with requests, streams and ids. It lets the exchange use all cores of a
-   machine.
-2. Built: **pages** over all groups, and `--split=check`.
-3. Built: **several servers,** with three copies of each group, placed over the list
-   of servers.
-4. Built: **a third copy that only keeps the journal.**
-5. **Adding and removing servers,** and slower servers for reading.
-6. **Rolling back and backup** of all groups with one command, and making groups
+1. **Slower servers for reading.**
+2. **Rolling back and backup** of all groups with one command, and making groups
    from a journal.
 
 Each is a pull request with its tests and documentation, and useful by itself.

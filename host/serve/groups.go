@@ -14,7 +14,9 @@ package main
 import (
 	"bufio"
 	"bytes"
+	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -28,6 +30,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -37,7 +40,9 @@ import (
 	"time"
 
 	"google.golang.org/grpc"
+	"google.golang.org/grpc/backoff"
 	"google.golang.org/grpc/codes"
+	"google.golang.org/grpc/connectivity"
 	"google.golang.org/grpc/credentials/insecure"
 	"google.golang.org/grpc/health"
 	healthpb "google.golang.org/grpc/health/grpc_health_v1"
@@ -47,6 +52,53 @@ import (
 	"google.golang.org/protobuf/reflect/protoreflect"
 	"google.golang.org/protobuf/types/dynamicpb"
 )
+
+// defaultGroups is how many groups a cluster has at least, if --groups isn't given:
+// up to that many servers can each lead one, and two or three servers get about
+// as much to do.
+const defaultGroups = 8
+
+// memoryOfGroup is about what a group's processes take under load: the
+// exchange's (examples/exchange), in MB.
+const memoryOfGroup = 700
+
+// bestGroups is how many groups take the most events together on this machine.
+// One takes its events one after another, so it keeps about one core
+// busy: with fewer groups some cores have nothing to do, and with more they
+// only take turns (measured with the exchange, on 1 to 3 cores). Go's own count of
+// the cores heeds what a container is allowed.
+func bestGroups() int {
+	n := runtime.GOMAXPROCS(0)
+	if free := freeMemory(); free > 0 {
+		n = min(n, free/memoryOfGroup)
+	}
+	return max(1, min(n, maxGroups))
+}
+
+// freeMemory is how much memory there is for groups, in MB, or 0: unknown.
+func freeMemory() int {
+	free := 0
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == "MemAvailable:" {
+				kb, _ := strconv.Atoi(f[1])
+				free = kb / 1024
+			}
+		}
+	}
+	number := func(path string) int {
+		data, _ := os.ReadFile(path)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(data))) // ("max": 0)
+		return n >> 20
+	}
+	const cg = "/sys/fs/cgroup/memory."
+	if most := number(cg + "max"); most > 0 {
+		if left := max(1, most-number(cg+"current")); free == 0 || left < free {
+			free = left
+		}
+	}
+	return free
+}
 
 // maxGroups: more than one machine can run, and few enough to name in a list.
 const maxGroups = 1000
@@ -66,20 +118,34 @@ type groups struct {
 	now     string        // --now
 	proxy   bool          // --proxy
 	busy    atomic.Int64  // how many requests with one answer are being passed on
-	servers *servers      // nil: this one has every group
+	cluster *cluster      // nil: this server has every group, and no others
+	root    string        // --root
+	dir     string        // where the groups' sockets are
+	journal string        // --journal
+	first   chan struct{} // closed once a group runs, which may have had to compile the program
+	up      sync.Once     // (closes it)
+	begun   atomic.Bool   // a group is being started
 }
 
 type group struct {
-	number    int // from 1
-	cmd       *exec.Cmd
-	alive     io.Closer // closed: it is to stop (its standard input)
-	ended     chan struct{}
-	conn      *grpc.ClientConn
-	web       *httputil.ReverseProxy // for a request from outside
-	asIs      *httputil.ReverseProxy // ... for one that another server passes on
-	http      *http.Client           // to its web address, whatever the URL's host
-	elsewhere bool                   // this server doesn't run its program (servers.go): it has no cmd, alive and ended, unless it keeps its journal
-	proxied   bool                   // --proxy
+	g       *groups
+	number  int                    // from 1
+	web     *httputil.ReverseProxy // for a request from outside
+	http    *http.Client           // to its web address, whatever the URL's host
+	proxied bool                   // --proxy
+
+	mu    sync.Mutex
+	here  *process                    // its copy here, or nil
+	conns map[string]*grpc.ClientConn // to its copies, by server ("": the one here)
+}
+
+// process is a group's server, or a copy of it that only keeps the journal.
+type process struct {
+	cmd   *exec.Cmd
+	alive io.WriteCloser // closed: it is to stop (its standard input)
+	ended chan struct{}
+	stops atomic.Bool // it was told to
+	is    copyAt      // of a cluster
 }
 
 // front is a process that makes pages (serve/serve.ray's, which runs no
@@ -89,7 +155,7 @@ type front struct {
 	sv    *serveRay
 	next  *group            // the one that its next component is asked of
 	has   map[*group]*state // what the page that it makes was given of each group
-	gone  error             // a group that it needs can\'t be reached
+	gone  error             // a group that it needs can't be reached
 	moved bool              // the last call failed since a group was at another moment
 }
 
@@ -104,17 +170,15 @@ type state struct {
 type groupsOf struct {
 	Split  string `json:"split"`
 	Groups int    `json:"groups"`
-	// Servers is --copies: they say where each group's copies are
-	Servers string `json:"servers,omitempty"`
 }
 
 // runGroups is main() for a server with --split. It doesn't return.
 func runGroups(args []string) {
-	addr, grpcAddr, split, journal, descriptorSet, secret := "localhost:8080", "", "", "", "", ""
-	copiesList, copyName, cert, certKey, ca, silence := "", "", "", "", "", 300*time.Millisecond
+	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
+	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root := 0, 1, ""
 	pass := []string{} // what each group is given
-	g := &groups{fields: map[string]string{}, methods: map[string]*method{}, health: health.NewServer(), closing: make(chan struct{})}
+	g := &groups{fields: map[string]string{}, methods: map[string]*method{}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(2)
@@ -126,8 +190,10 @@ func runGroups(args []string) {
 			split = v
 		case "--groups":
 			var err error
-			if n, err = strconv.Atoi(v); err != nil || n < 1 || n > maxGroups {
-				die(fmt.Errorf("--groups=N: want a number, 1 to %d", maxGroups))
+			if v == "auto" {
+				n = 0
+			} else if n, err = strconv.Atoi(v); err != nil || n < 1 || n > maxGroups {
+				die(fmt.Errorf("--groups=N: want a number, 1 to %d, or auto", maxGroups))
 			}
 		case "--addr":
 			addr = v
@@ -137,10 +203,28 @@ func runGroups(args []string) {
 			journal = v
 		case "--secret":
 			secret = v
-		case "--copies":
-			copiesList = v
-		case "--copy":
-			copyName = v
+		case "--join":
+			if alone = v == "none"; alone {
+				seeds = nil
+				break
+			}
+			var err error
+			if seeds, err = addressList(v); err != nil {
+				die(fmt.Errorf("--join: %v", err))
+			}
+		case "--cluster":
+			clusterPath = v
+		case "--address":
+			if _, _, err := net.SplitHostPort(v); err != nil {
+				die(fmt.Errorf("--address: want HOST:PORT: %v", err))
+			}
+			address = v
+		case "--servers":
+			list = true
+		case "--remove":
+			remove = v
+		case "--copies", "--copy", "--copies_cert", "--copies_key", "--copies_ca":
+			die(fmt.Errorf("%s isn't for --split: --join=HOST:PORT has several servers share the groups", name))
 		case "--shards", "--rollback", "--upgrade", "--backup", "--restore", "--until":
 			die(fmt.Errorf("%s can't be used with --split (yet)", name))
 		default:
@@ -154,12 +238,6 @@ func runGroups(args []string) {
 				root = v
 			case "--proxy":
 				g.proxy = true
-			case "--copies_cert":
-				cert = v
-			case "--copies_key":
-				certKey = v
-			case "--copies_ca":
-				ca = v
 			case "--copies_timeout":
 				if d, err := time.ParseDuration(v); err == nil && d > 0 {
 					silence = d
@@ -172,8 +250,30 @@ func runGroups(args []string) {
 			pass = append(pass, args[0])
 		}
 	}
-	if split == "" || n == 0 {
-		die(errors.New("--split=FIELD and --groups=N need each other"))
+	split, check := strings.CutPrefix(split, "check:")
+	var file *clusterFile // nil: this server isn't one of a cluster
+	if !alone && !check && !slices.Contains(pass, "--mode=play") {
+		f, err := readClusterFile(cmp.Or(clusterPath, clusterFileOf(args)))
+		if err != nil {
+			die(err)
+		}
+		if len(seeds) == 0 {
+			seeds = f.join
+		}
+		if len(seeds) > 0 {
+			file = f
+		} else if f.key != nil || clusterPath != "" {
+			die(fmt.Errorf("%s doesn't say where the servers are: it needs a line join = HOST:PORT", f.path))
+		}
+	}
+	if file == nil && (address != "" || list || remove != "") {
+		die(fmt.Errorf("--address, --servers and --remove need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
+	}
+	if list || remove != "" {
+		os.Exit(aboutServers(seeds, file, remove))
+	}
+	if split == "" && file == nil {
+		die(errors.New("--groups=N needs --split=FIELD"))
 	}
 	if len(args) != 1 {
 		die(errors.New("--split: want one program"))
@@ -181,41 +281,60 @@ func runGroups(args []string) {
 	if root == "" {
 		root = defaultRoot()
 	}
-	split, check := strings.CutPrefix(split, "check:")
-	err := g.splitBy(split, descriptorSet)
-	if err != nil {
-		die(err)
+	g.root, g.journal = root, journal
+	var err error
+	if split != "" {
+		if err = g.splitBy(split, descriptorSet); err != nil {
+			die(err)
+		}
 	}
 	if check {
 		if journal == "" {
 			die(errors.New("--split=check:FIELD needs --journal=FILE, of a server without --split"))
 		}
-		os.Exit(checkSplit(root, args[0], split, n, journal, pass))
+		os.Exit(checkSplit(root, args[0], split, cmp.Or(n, defaultGroups), journal, pass))
 	}
-	as := groupsOf{Split: split, Groups: n, Servers: copiesList}
-	if copiesList != "" {
-		if journal == "" || secret == "" {
-			die(errors.New("--copies with --split needs --journal=FILE, and --secret=FILE with the same key for each server"))
-		}
-		if g.servers, err = newServers(copiesList, copyName, cert, certKey, ca, n); err != nil {
-			die(err)
-		}
-	} else if copyName != "" {
-		die(errors.New("--copy needs --copies=HOST:PORT,..."))
+	if file != nil && journal == "" {
+		journal = strings.TrimSuffix(args[0], ".ray") + ".journal"
+		g.journal = journal
 	}
 	if journal != "" {
-		if err := splitJournal(journal, as); err != nil {
+		if n, err = splitJournal(journal, split, n); err != nil {
 			die(err)
 		}
 	}
-	dir, err := os.MkdirTemp("", "raisin") // (its sockets; short, as their paths must be)
-	if err != nil {
+	if file != nil {
+		if secret != "" {
+			die(fmt.Errorf("--secret isn't for servers that share the groups: the secret is in %s", file.path))
+		}
+		if address == "" {
+			if address, err = ownAddress(seeds); err != nil {
+				die(err)
+			}
+		}
+		if file.key == nil {
+			if address != seeds[0] {
+				die(fmt.Errorf("%s has no secret, or isn't there: copy it from the first server (%s), which made it", file.path, seeds[0]))
+			}
+			file.join = seeds
+			if err := file.found(); err != nil {
+				die(err)
+			}
+			fmt.Fprintf(os.Stderr, "raisinserve: made %s: copy it to each other server, beside the program\n", file.path)
+		}
+	}
+	if g.dir, err = os.MkdirTemp("", "raisin"); err != nil { // (short, as the paths of sockets must be)
 		die(err)
 	}
-	if secret == "" && journal != "" {
+	if file != nil { // (the groups' processes read it there)
+		secret = filepath.Join(g.dir, "secret")
+		if err := writeSynced(secret, []byte(hex.EncodeToString(file.key)+"\n")); err != nil {
+			die(err)
+		}
+	} else if secret == "" && journal != "" {
 		secret = journal + ".secret"
 	} else if secret == "" {
-		secret = filepath.Join(dir, "secret") // (this run's)
+		secret = filepath.Join(g.dir, "secret") // (this run's)
 	}
 	sig, err := newSigner(secret)
 	if err != nil { // (made once, before the groups read it)
@@ -233,7 +352,7 @@ func runGroups(args []string) {
 		}
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		g.stop(os.Kill)
-		os.RemoveAll(dir)
+		os.RemoveAll(g.dir)
 		os.Exit(1)
 	}
 	if addr != "none" {
@@ -246,6 +365,37 @@ func runGroups(args []string) {
 			fail(err)
 		}
 	}
+	if file != nil {
+		conf, err := secretTLS(sig.key)
+		if err != nil {
+			fail(err)
+		}
+		if g.cluster, err = newCluster(address, journal, conf, silence); err != nil {
+			fail(fmt.Errorf("%v (--address=HOST:PORT is where the other servers reach this one)", err))
+		}
+		g.cluster.die, g.cluster.net.socket = fail, g.socket
+		go g.cluster.net.accept()
+		if err := g.cluster.enter(seeds, split, n); err != nil {
+			fail(err)
+		}
+		s, _ := g.cluster.now()
+		if split, n = s.Split, len(s.Groups); g.field == "" {
+			if err := g.splitBy(split, descriptorSet); err != nil {
+				fail(err)
+			}
+		}
+	}
+	n = cmp.Or(n, bestGroups())
+	if journal != "" {
+		if err := noteSplit(journal, groupsOf{split, n}); err != nil {
+			fail(err)
+		}
+	}
+	for k := 1; k <= n; k++ {
+		gr := &group{g: g, number: k, proxied: g.proxy, conns: map[string]*grpc.ClientConn{}}
+		gr.reach()
+		g.all = append(g.all, gr)
+	}
 	var stopping atomic.Bool
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
@@ -253,99 +403,87 @@ func runGroups(args []string) {
 	if err != nil {
 		fail(err)
 	}
-	start := func(k int) error {
-		gone := func() {
-			if !stopping.Load() {
-				fail(fmt.Errorf("group %d has ended", k))
-			}
-		}
-		if g.servers != nil && g.servers.keeps(k) {
-			argv := append(g.servers.copyOptions(k), fmt.Sprintf("--group=%d/%d", k, n), "--journal="+groupJournal(journal, k))
-			for _, a := range pass {
-				if strings.HasPrefix(a, "--copies_") {
-					argv = append(argv, a)
-				}
-			}
-			return g.keep(k, exe, append(argv, args[0]), gone)
-		}
+	// argv is what group k is started with
+	argv := func(k int) []string {
 		argv := append([]string{fmt.Sprintf("--group=%d/%d", k, n), "--secret=" + secret, "--proxy"}, pass...)
-		web, rpc := filepath.Join(dir, fmt.Sprintf("%d.web", k)), filepath.Join(dir, fmt.Sprintf("%d.grpc", k))
+		argv = append(argv, "--addr=none")
 		if listener != nil {
-			argv = append(argv, "--addr=unix:"+web)
-		} else {
-			argv = append(argv, "--addr=none")
+			argv[len(argv)-1] = "--addr=unix:" + g.socket(k, forBrowser)
 		}
 		if grpcListener != nil {
-			argv = append(argv, "--grpc=unix:"+rpc)
+			argv = append(argv, "--grpc=unix:"+g.socket(k, forClient))
 		}
 		if journal != "" {
 			argv = append(argv, "--journal="+groupJournal(journal, k))
 		}
-		if g.servers != nil {
-			argv = append(argv, g.servers.copyOptions(k)...)
+		return argv
+	}
+	gone := func(k int) func() {
+		return func() {
+			if !stopping.Load() {
+				fail(fmt.Errorf("group %d has ended", k))
+			}
 		}
-		return g.start(k, exe, append(argv, args[0]), web, rpc, gone)
 	}
 	started := make(chan error, 1)
-	leave := func() {} // the other servers pass nothing on to this one any more
-	if g.servers != nil {
-		g.servers.same(as, sig.key)
-		g.servers.watch(silence, fail)
-		for k := 1; k <= n; k++ {
-			if !g.servers.has(k) {
-				gr, err := g.servers.elsewhere(k)
-				if err != nil {
-					fail(err)
-				}
-				gr.proxied = g.proxy
-				g.add(gr)
-			}
+	removed := make(chan struct{}) // closed once this server is in no cluster any more
+	if g.cluster != nil {
+		var all sync.WaitGroup
+		for _, gr := range g.all {
+			all.Go(func() {
+				gr.follow(func(is copyAt, founds bool) []string {
+					own := []string{"--copy=" + address, "--copies_socket=" + g.socket(gr.number, 0)}
+					if founds {
+						own = append(own, "--copies_founds")
+					}
+					if is.Keeps {
+						own = append(own, "--copies_keep")
+					}
+					return slices.Concat([]string{exe}, argv(gr.number), own, args)
+				}, gone(gr.number), fail)
+			})
 		}
-	}
-	go func() {
-		if g.servers != nil {
-			// (all at once: a group starts when its copies elsewhere do)
-			mine := 0
-			came := make(chan error, n)
-			for k := 1; k <= n; k++ {
-				if g.servers.has(k) || g.servers.keeps(k) {
-					mine++
-					go func() { came <- start(k) }()
+		go func() {
+			all.Wait()
+			close(removed)
+		}()
+		go func() { started <- g.cluster.ready() }()
+	} else {
+		go func() {
+			start := func(k int) error {
+				p, up, err := g.all[k-1].start(append(append([]string{exe}, argv(k)...), args[0]), gone(k))
+				if err != nil {
+					return err
 				}
+				select {
+				case <-up:
+					return nil
+				case <-p.ended:
+					return fmt.Errorf("group %d didn't start", k)
+				}
+			}
+			// the first alone, which may compile the program: the others find it done
+			if err := start(1); err != nil || n == 1 {
+				started <- err
+				return
+			}
+			rest := make(chan error, n-1)
+			for k := 2; k <= n; k++ {
+				go func() { rest <- start(k) }()
 			}
 			var err error
-			for range mine {
-				if e := <-came; e != nil {
+			for k := 2; k <= n; k++ {
+				if e := <-rest; e != nil {
 					err = e
 				}
 			}
 			started <- err
-			return
-		}
-		// the first alone, which may compile the program: the others find it done
-		if err := start(1); err != nil || n == 1 {
-			started <- err
-			return
-		}
-		rest := make(chan error, n-1)
-		for k := 2; k <= n; k++ {
-			go func() { rest <- start(k) }()
-		}
-		var err error
-		for k := 2; k <= n; k++ {
-			if e := <-rest; e != nil {
-				err = e
-			}
-		}
-		started <- err
-	}()
+		}()
+	}
 	select {
 	case err := <-started:
-		if err == nil && g.servers != nil {
-			leave = g.servers.serve(g, grpcListener != nil)
-		}
 		if err == nil && listener != nil {
-			err = g.startFronts(root, fronts, sig)
+			err = g.startFronts(root, fronts, sig, args[0], pass)
 		}
 		if err != nil {
 			fail(err)
@@ -353,7 +491,7 @@ func runGroups(args []string) {
 	case <-signals:
 		stopping.Store(true)
 		g.stop(os.Kill)
-		os.RemoveAll(dir)
+		os.RemoveAll(g.dir)
 		os.Exit(1)
 	}
 
@@ -384,7 +522,16 @@ func runGroups(args []string) {
 	}
 	// SIGTERM: no new requests, and those that were taken are answered, as
 	// each group does; SIGINT, or a second SIGTERM: at once.
-	s := <-signals
+	// The same once this server is removed from its cluster.
+	var s os.Signal = syscall.SIGTERM
+	select {
+	case s = <-signals:
+	case <-removed:
+		if err := g.cluster.left(journal); err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		}
+		say("servers: %s was removed: the others have its groups", address)
+	}
 	stopping.Store(true)
 	done := make(chan struct{})
 	if s == syscall.SIGTERM {
@@ -394,7 +541,9 @@ func runGroups(args []string) {
 			both.Go(func() {
 				// (first the last requests are passed on: clients take a moment
 				// to hear that this server takes no more)
-				leave()
+				if g.cluster != nil {
+					g.cluster.leave()
+				}
 				time.Sleep(leaving)
 				for end := time.Now().Add(5 * time.Second); g.busy.Load() > 0 && time.Now().Before(end); time.Sleep(2 * time.Millisecond) {
 				}
@@ -419,7 +568,7 @@ func runGroups(args []string) {
 	case <-signals:
 		g.stop(os.Interrupt)
 	}
-	os.RemoveAll(dir)
+	os.RemoveAll(g.dir)
 	os.Exit(0)
 }
 
@@ -466,30 +615,45 @@ func checkSplit(root, program, split string, n int, journal string, given []stri
 
 func groupJournal(journal string, k int) string { return fmt.Sprintf("%s.group%d", journal, k) }
 
-// splitJournal makes sure that journal's events were split as they are to be.
-func splitJournal(journal string, want groupsOf) error {
+// splitJournal makes sure that journal's events were split as they are to be,
+// and returns into how many groups, if that is known. (split "": as they were)
+func splitJournal(journal, split string, n int) (int, error) {
 	path := journal + ".groups"
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
 		if st, err := os.Stat(journal); err == nil && st.Size() > 0 {
-			return fmt.Errorf("%s was made by a server without --split, and its events can't be split (yet)", journal)
+			return 0, fmt.Errorf("%s was made by a server without --split, and its events can't be split (yet)", journal)
 		}
-		data, err = json.Marshal(want)
-		if err != nil {
-			return err
-		}
-		return writeSynced(path, append(data, '\n'))
+		return n, nil
 	} else if err != nil {
+		return 0, err
+	}
+	var was struct {
+		groupsOf
+		Servers string `json:"servers"`
+	}
+	if err := json.Unmarshal(data, &was); err != nil {
+		return 0, fmt.Errorf("%s: %v", path, err)
+	}
+	if was.Servers != "" {
+		return 0, fmt.Errorf("%s was made with --copies, which --join has replaced: remove it, and each FILE.groupK.copies, on the server that is to be the first", path)
+	}
+	if split != "" && split != was.Split || n != 0 && n != was.Groups {
+		return 0, fmt.Errorf("the events of %s were split with --split=%s --groups=%d, which can't be changed (yet)", journal, was.Split, was.Groups)
+	}
+	return was.Groups, nil
+}
+
+// noteSplit notes how journal's events are split.
+func noteSplit(journal string, is groupsOf) error {
+	if _, err := os.Stat(journal + ".groups"); err == nil {
+		return nil // (as they are: splitJournal)
+	}
+	data, err := json.Marshal(is)
+	if err != nil {
 		return err
 	}
-	var was groupsOf
-	if err := json.Unmarshal(data, &was); err != nil {
-		return fmt.Errorf("%s: %v", path, err)
-	}
-	if was != want {
-		return fmt.Errorf("the events of %s were split with --split=%s --groups=%d, which can't be changed (yet)", journal, was.Split, was.Groups)
-	}
-	return nil
+	return writeSynced(journal+".groups", append(data, '\n'))
 }
 
 // splitBy reads --split's value: FIELD, then METHOD.FIELD for each method in
@@ -549,114 +713,77 @@ func (g *groups) of(key string) *group {
 	return g.all[h.Sum32()%uint32(len(g.all))]
 }
 
-var groupsMu sync.Mutex // of groups.all, and of their cmd, while they start
-
-// add puts gr among the groups, in order.
-func (g *groups) add(gr *group) {
-	groupsMu.Lock()
-	defer groupsMu.Unlock()
-	g.all = append(g.all, gr)
-	for i := len(g.all) - 1; i > 0 && g.all[i-1].number > gr.number; i-- {
-		g.all[i-1], g.all[i] = g.all[i], g.all[i-1]
+// socket is where the copy of group k that is here listens: for a client's
+// gRPC, for a browser, or (any other kind) for the other copies.
+func (g *groups) socket(k int, kind byte) string {
+	name := "copies"
+	switch kind {
+	case forClient:
+		name = "grpc"
+	case forBrowser:
+		name = "web"
 	}
+	return filepath.Join(g.dir, fmt.Sprintf("%d.%s", k, name))
 }
 
-// start runs group k, and returns once it answers. gone is called when its
-// process ends.
-func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone func()) error {
-	gr := &group{number: k, proxied: g.proxy}
-	stderr, err := gr.run(exe, argv)
+// start runs argv for the group. up is closed once it answers; gone is called
+// when it ends, unless it was told to (stops).
+func (gr *group) start(argv []string, gone func()) (p *process, up chan struct{}, err error) {
+	p = &process{ended: make(chan struct{}), cmd: exec.Command(argv[0], argv[1:]...)}
+	p.cmd.Stdout = os.Stdout
+	// (a Ctrl-C is for this process, which says when they are to stop)
+	p.cmd.SysProcAttr = ownGroup()
+	stderr, err := p.cmd.StderrPipe()
 	if err != nil {
-		return err
+		return nil, nil, err
 	}
-	g.add(gr)
-	up := make(chan struct{})
-	want := 0 // how many addresses it says that it listens at
+	if p.alive, err = p.cmd.StdinPipe(); err != nil {
+		return nil, nil, err
+	}
+	up = make(chan struct{})
+	waits := 0 // for how many addresses to be said
 	for _, a := range argv {
 		if strings.HasPrefix(a, "--addr=unix:") || strings.HasPrefix(a, "--grpc=unix:") {
-			want++
+			waits++
 		}
 	}
-	waits := want // (this function's reads want too)
-	go gr.listen(stderr, func(line string) bool {
-		if strings.HasPrefix(line, "raisinserve: grpc://") || strings.HasPrefix(line, "raisinserve: http://") {
-			if waits--; waits == 0 {
-				close(up)
-			}
-			return false
-		}
-		if g.servers != nil {
-			g.servers.heard(k, line)
-		}
-		return true
-	}, gone)
-	gr.conn, err = grpc.NewClient("unix:"+rpc, grpc.WithTransportCredentials(insecure.NewCredentials()),
-		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})))
-	if err != nil {
-		return err
+	if waits == 0 {
+		close(up)
 	}
-	gr.reach(func(ctx context.Context) (net.Conn, error) {
-		return new(net.Dialer).DialContext(ctx, "unix", web)
-	}, false)
-	if want == 0 {
-		return nil
-	}
+	gr.mu.Lock()
+	defer gr.mu.Unlock()
 	select {
-	case <-up:
-		return nil
-	case <-gr.ended:
-		return fmt.Errorf("group %d didn't start", k)
+	case <-gr.g.closing:
+		return nil, nil, errors.New("the server is stopping")
+	default:
 	}
-}
-
-// run starts the group's process, and returns what it says.
-func (gr *group) run(exe string, argv []string) (io.Reader, error) {
-	gr.ended = make(chan struct{})
-	gr.cmd = exec.Command(exe, argv...)
-	gr.cmd.Stdout = os.Stdout
-	// (a Ctrl-C is for this process, which says when they are to stop)
-	gr.cmd.SysProcAttr = ownGroup()
-	stderr, err := gr.cmd.StderrPipe()
-	if err != nil {
-		return nil, err
+	if err := p.cmd.Start(); err != nil {
+		return nil, nil, err
 	}
-	if gr.alive, err = gr.cmd.StdinPipe(); err != nil {
-		return nil, err
-	}
-	return stderr, gr.cmd.Start()
-}
-
-// listen passes on what the group's process says, but for the lines that keep
-// says no to, until it ends. gone is called then.
-func (gr *group) listen(said io.Reader, keep func(line string) bool, gone func()) {
-	lines := bufio.NewReader(said)
-	for {
-		line, err := lines.ReadString('\n')
-		if line != "" && keep(line) {
-			fmt.Fprintf(os.Stderr, "group %d: %s\n", gr.number, strings.TrimRight(line, "\n"))
+	gr.here = p
+	go func() {
+		lines := bufio.NewReader(stderr)
+		for {
+			line, err := lines.ReadString('\n')
+			switch {
+			case strings.HasPrefix(line, "raisinserve: grpc://") || strings.HasPrefix(line, "raisinserve: http://"):
+				if waits--; waits == 0 {
+					close(up)
+				}
+			case line != "" && (gr.g.cluster == nil || gr.g.cluster.heard(gr.number, line)):
+				fmt.Fprintf(os.Stderr, "group %d: %s\n", gr.number, strings.TrimRight(line, "\n"))
+			}
+			if err != nil {
+				break
+			}
 		}
-		if err != nil {
-			break
+		p.cmd.Wait()
+		close(p.ended)
+		if !p.stops.Load() {
+			gone()
 		}
-	}
-	gr.cmd.Wait()
-	close(gr.ended)
-	gone()
-}
-
-// keep runs the copy of group k that only keeps its journal (keeper.go). The
-// group, for requests, is elsewhere.
-func (g *groups) keep(k int, exe string, argv []string, gone func()) error {
-	groupsMu.Lock() // (of gr.cmd too, which stop reads)
-	defer groupsMu.Unlock()
-	gr := g.all[slices.IndexFunc(g.all, func(gr *group) bool { return gr.number == k })]
-	stderr, err := gr.run(exe, argv)
-	if err != nil {
-		gr.cmd = nil
-		return err
-	}
-	go gr.listen(stderr, func(string) bool { return true }, gone)
-	return nil
+	}()
+	return p, up, nil
 }
 
 // stop sends every group s, and waits until they have ended.
@@ -666,14 +793,20 @@ func (g *groups) stop(s os.Signal) {
 	default:
 		close(g.closing)
 	}
-	groupsMu.Lock()
-	all := slices.DeleteFunc(slices.Clone(g.all), func(gr *group) bool { return gr.cmd == nil })
-	groupsMu.Unlock()
-	for _, gr := range all {
-		gr.cmd.Process.Signal(s)
+	var all []*process
+	for _, gr := range g.all {
+		gr.mu.Lock()
+		if gr.here != nil {
+			all = append(all, gr.here)
+		}
+		gr.mu.Unlock()
 	}
-	for _, gr := range all {
-		<-gr.ended
+	for _, p := range all {
+		p.stops.Store(true)
+		p.cmd.Process.Signal(s)
+	}
+	for _, p := range all {
+		<-p.ended
 	}
 }
 
@@ -712,7 +845,7 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 	if md, ok := metadata.FromIncomingContext(ctx); ok {
 		md = md.Copy()
 		for k := range md {
-			if strings.HasPrefix(k, ":") || strings.HasPrefix(k, "grpc-") || k == "content-type" || k == "user-agent" || k == "te" || k == theGroup {
+			if strings.HasPrefix(k, ":") || strings.HasPrefix(k, "grpc-") || k == "content-type" || k == "user-agent" || k == "te" {
 				delete(md, k)
 			}
 		}
@@ -722,10 +855,11 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 		g.busy.Add(1)
 		defer g.busy.Add(-1)
 		var out []byte
-		if err := to[0].ready(ctx); err != nil {
+		conn, err := to[0].conn(ctx)
+		if err != nil {
 			return err
 		}
-		if err := to[0].conn.Invoke(to[0].context(ctx), path, &in, &out); err != nil {
+		if err := conn.Invoke(ctx, path, &in, &out); err != nil {
 			return err
 		}
 		return stream.SendMsg(&out)
@@ -737,9 +871,9 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 	for _, gr := range to {
 		go func() {
 			var from grpc.ClientStream
-			err := gr.ready(ctx)
+			conn, err := gr.conn(ctx)
 			if err == nil {
-				from, err = gr.conn.NewStream(gr.context(ctx), &grpc.StreamDesc{ServerStreams: true}, path)
+				from, err = conn.NewStream(ctx, &grpc.StreamDesc{ServerStreams: true}, path)
 			}
 			if err == nil {
 				err = from.SendMsg(&in)
@@ -785,13 +919,138 @@ func (g *groups) pass(stream grpc.ServerStream, m *method, in []byte, to []*grou
 	return nil
 }
 
-// context is ctx for a request to the group, which another server may be told
-// it is for.
-func (gr *group) context(ctx context.Context) context.Context {
-	if gr.elsewhere {
-		return metadata.AppendToOutgoingContext(ctx, theGroup, strconv.Itoa(gr.number))
+// conn is a connection for a request to the group: to its copy here, or to the
+// server whose copy leads. It waits a little for one, so that a request isn't
+// refused that hasn't been sent.
+func (gr *group) conn(ctx context.Context) (*grpc.ClientConn, error) {
+	c := gr.g.cluster
+	if c == nil {
+		return gr.connTo("")
 	}
-	return ctx
+	ctx, cancel := context.WithTimeout(ctx, holding)
+	defer cancel()
+	for {
+		if to := c.target(gr.number, false); to != "" {
+			conn, err := gr.connTo(to)
+			if err != nil {
+				return nil, err
+			}
+			at := conn.GetState()
+			if at == connectivity.Ready {
+				return conn, nil
+			}
+			conn.Connect()
+			soon, cancel := context.WithTimeout(ctx, 100*time.Millisecond)
+			conn.WaitForStateChange(soon, at)
+			cancel()
+		} else {
+			time.Sleep(20 * time.Millisecond)
+		}
+		if ctx.Err() != nil {
+			return nil, status.Errorf(codes.Unavailable, "no server that has group %d can be reached", gr.number)
+		}
+	}
+}
+
+// connTo is the connection to the group's copy at a server; "": here.
+func (gr *group) connTo(server string) (*grpc.ClientConn, error) {
+	if c := gr.g.cluster; c != nil && server == c.name {
+		server = ""
+	}
+	gr.mu.Lock()
+	defer gr.mu.Unlock()
+	if conn := gr.conns[server]; conn != nil {
+		return conn, nil
+	}
+	conn, err := grpc.NewClient(fmt.Sprintf("passthrough:///group %d", gr.number), grpc.WithTransportCredentials(insecure.NewCredentials()), // (copynet.go encrypts)
+		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})),
+		grpc.WithContextDialer(func(ctx context.Context, _ string) (net.Conn, error) { return gr.dial(ctx, server, forClient) }),
+		grpc.WithConnectParams(grpc.ConnectParams{Backoff: backoff.Config{BaseDelay: 50 * time.Millisecond, Multiplier: 1.5, Jitter: 0.2, MaxDelay: 300 * time.Millisecond}, MinConnectTimeout: 4 * time.Second}))
+	if err == nil {
+		gr.conns[server] = conn
+	}
+	return conn, err
+}
+
+// dial connects to the group's copy at a server; "": here.
+func (gr *group) dial(ctx context.Context, server string, kind byte) (net.Conn, error) {
+	if server == "" {
+		return new(net.Dialer).DialContext(ctx, "unix", gr.g.socket(gr.number, kind))
+	}
+	return gr.g.cluster.dial(server, gr.number, kind)
+}
+
+// toCopy sends requests for pages to the group's copies: to one that leads, or,
+// if read, to any that has the program, rather the one here.
+type toCopy struct {
+	*http.Transport
+	gr   *group
+	read bool
+	last *atomic.Value // the server that the last one went to
+}
+
+func (t toCopy) RoundTrip(r *http.Request) (*http.Response, error) {
+	if c := t.gr.g.cluster; c != nil {
+		if to := c.target(t.gr.number, t.read); t.last.Swap(to) != to {
+			t.CloseIdleConnections() // (those are to another)
+		}
+	}
+	return t.Transport.RoundTrip(r)
+}
+
+// reach sets how the group's web address is reached.
+func (gr *group) reach() {
+	carrier := func(read bool) toCopy {
+		return toCopy{gr: gr, read: read, last: new(atomic.Value), Transport: &http.Transport{
+			DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+				c := gr.g.cluster
+				if c == nil {
+					return gr.dial(ctx, "", forBrowser)
+				}
+				for limit := time.Now().Add(holding); ; time.Sleep(50 * time.Millisecond) {
+					to, err := c.target(gr.number, read), error(errNotThere)
+					if to != "" {
+						var conn net.Conn
+						if to == c.name {
+							to = ""
+						}
+						if conn, err = gr.dial(ctx, to, forBrowser); err == nil {
+							return conn, nil
+						}
+					}
+					if ctx.Err() != nil || time.Now().After(limit) {
+						return nil, err
+					}
+				}
+			},
+			MaxIdleConnsPerHost: 64,
+			IdleConnTimeout:     30 * time.Second,
+			DisableCompression:  true,
+		}}
+	}
+	gr.http = &http.Client{Transport: carrier(true)}
+	gr.web = &httputil.ReverseProxy{
+		Transport: carrier(false),
+		Rewrite: func(r *httputil.ProxyRequest) {
+			r.Out.URL.Scheme, r.Out.URL.Host = "http", "group"
+			r.Out.Host = r.In.Host
+			r.Out.Header["X-Forwarded-For"] = r.In.Header["X-Forwarded-For"]
+			r.SetXForwarded()
+			if gr.proxied { // (what the proxy in front of this server says)
+				for _, h := range []string{"X-Forwarded-Host", "X-Forwarded-Proto"} {
+					if v := r.In.Header[h]; v != nil {
+						r.Out.Header[h] = v
+					}
+				}
+			}
+		},
+		ErrorHandler: func(w http.ResponseWriter, r *http.Request, err error) {
+			if r.Context().Err() == nil {
+				fmt.Fprintf(os.Stderr, "raisinserve: group %d: %v\n", gr.number, err)
+			}
+			unavailable(w, fmt.Errorf("group %d can't be reached", gr.number))
+		},
+	}
 }
 
 // ---- pages
@@ -807,7 +1066,6 @@ func (g *groups) page(w http.ResponseWriter, r *http.Request) {
 		http.NotFound(w, r)
 		return
 	}
-	r.Header.Del(theGroup)
 	reads := r.Method == http.MethodGet || r.Method == http.MethodHead
 	if reads && (readable(r) || strings.Contains(lastPart(r.URL.Path), ".")) { // (/admin/style.css)
 		g.front(w, r)
@@ -873,15 +1131,38 @@ func (g *groups) front(w http.ResponseWriter, r *http.Request) {
 	writePage(w, rd, body)
 }
 
-// startFronts starts n processes that make pages.
-func (g *groups) startFronts(root string, n int, sig *signer) error {
-	own := g.all[slices.IndexFunc(g.all, func(gr *group) bool { return !gr.elsewhere })]
-	text, err := own.asked("config", "")
+// config is what a group's server was started with: one's that is here, or
+// else another server's, and then with the files that this one was given.
+func (g *groups) config(program string, given []string) (map[string]any, error) {
+	of := g.all[0]
+	here := g.cluster == nil
+	for _, gr := range g.all {
+		if !here && g.cluster.target(gr.number, true) == g.cluster.name {
+			of, here = gr, true
+		}
+	}
+	text, err := of.asked("config", "")
 	if err != nil {
-		return err
+		return nil, err
 	}
 	conf := map[string]any{}
-	if err := json.Unmarshal([]byte(text), &conf); err != nil {
+	if err := json.Unmarshal([]byte(text), &conf); err != nil || here {
+		return conf, err
+	}
+	templates := filepath.Dir(program)
+	for _, a := range given {
+		if v, ok := strings.CutPrefix(a, "--templates="); ok {
+			templates = v
+		}
+	}
+	conf["program"], conf["templates"], conf["data"] = program, templates, templates
+	return conf, nil
+}
+
+// startFronts starts n processes that make pages.
+func (g *groups) startFronts(root string, n int, sig *signer, program string, given []string) error {
+	conf, err := g.config(program, given)
+	if err != nil {
 		return err
 	}
 	// (as a group's, but that it runs nothing)
@@ -1065,9 +1346,6 @@ func (gr *group) askOnce(what, arg string) (text string, again bool, err error) 
 	req, err := http.NewRequest(http.MethodPost, "http://group"+strings.Replace(inGroups, "%", "%25", 1)+what, strings.NewReader(arg))
 	if err != nil {
 		return "", false, err
-	}
-	if gr.elsewhere {
-		req.Header.Set(theGroup, strconv.Itoa(gr.number))
 	}
 	res, err := gr.http.Do(req)
 	if err != nil {

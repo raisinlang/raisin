@@ -1031,18 +1031,17 @@ def _shown(v):
 # ---------------------------------------------------------------- requests
 
 def _template(server, path):
-    """The template file a GET of path renders: /x is x, or x.html if
-    there is no x; / is index.html. None if there is none (or path isn't
-    one plain file name)."""
+    """The template file a GET of path renders: /x and /x.html are
+    x.html; / is index.html. None if there is none (or path isn't one
+    plain file name). Other files beside them aren't for everyone: the
+    program, its journal, the servers' secret."""
     name = path.strip("/")
     if name == "":
         name = "index.html"
     if "/" in name or name.startswith("."):
         return None
-    for n in ([name] if name.endswith(".html") else [name, name + ".html"]):
-        if is_file(server["templates"] + "/" + n):
-            return n
-    return None
+    n = name if name.endswith(".html") else name + ".html"
+    return n if is_file(server["templates"] + "/" + n) else None
 
 # Files served as they are (not templates), by extension.
 STATIC = {".css": "text/css; charset=utf-8", ".js": "text/javascript; charset=utf-8", ".txt": TEXT["Content-Type"],
@@ -2833,8 +2832,8 @@ def _handle(server, req):
     (the posted fields; form_all: every value of each, as a list), referer,
     host and time: (status, headers, body).
 
-      GET  /<page>     the template <page> (or <page>.html; / is
-                       index.html), with every reactive variable (_vars)
+      GET  /<page>     the template <page>.html (/ is index.html), with every
+                       reactive variable (_vars)
       POST /<name>     a new value for reactive variable <name>, if its
                        definition reads no other one (_post); else 405
 

@@ -396,6 +396,9 @@ func (s slow) Read(p []byte) (int, error) {
 // passBack has the copy that leads answer a request for a rollback (a line, in)
 // made to this one. It says whether it did.
 func (c *copies) passBack(conn net.Conn, line string) (bool, error) {
+	if c.moves != nil {
+		return true, errors.New("one group can't be rolled back by itself (yet)")
+	}
 	to, _ := c.leader()
 	if to == c.name && c.leading.Load() {
 		return false, nil

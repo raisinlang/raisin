@@ -2,16 +2,26 @@
 // encrypted (TLS 1.3, both sides with a certificate that --copies_ca signed
 // for the host of one of the copies), or in the clear between copies on one
 // machine. A connection's first byte says what it is for.
+//
+// The servers of a cluster (cluster.go) use it too, with one port each: a
+// connection for a group's copy, which is a process that listens at a Unix
+// socket, comes to its server, which passes on what is said. There, both sides
+// have the certificate that the secret of raisin-cluster makes (secretTLS).
 package main
 
 import (
 	"bufio"
+	"crypto/ed25519"
+	"crypto/hkdf"
+	"crypto/sha256"
 	"crypto/tls"
 	"crypto/x509"
+	"encoding/binary"
 	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
+	"math/big"
 	"net"
 	"os"
 	"sync"
@@ -29,6 +39,12 @@ const (
 	forBack  = 'B' // a request for one, passed on
 	forJoin  = 'J' // a copy that lost its files (copysnap.go)
 	forRead  = 'P' // how far the one that leads is (reads.go)
+	// of a cluster's servers:
+	forGroup   = 'K' // for the copy of a group; its number and what for follow
+	forCluster = 'C' // a request about the servers (cluster.go)
+	// ... and, for a group's copy, what a client's connection would be
+	forClient  = 'g'
+	forBrowser = 'w'
 )
 
 // hello is what a copy says of its log to one that has none.
@@ -41,7 +57,13 @@ type hello struct {
 	// copies of which one only keeps the journal: keeper.go)
 	Last  uint64 `json:"last,omitempty"`
 	Term  uint64 `json:"term,omitempty"`
-	Leads []int  `json:"leads,omitempty"` // (of a server in front of groups: groups.go) those whose leader it has
+	Keeps bool   `json:"keeps,omitempty"` // it only keeps the journal
+	// Of a cluster's server (cluster.go), asked or asking:
+	Cluster string `json:"cluster,omitempty"` // the cluster's id; "": it is in none yet
+	Server  string `json:"server,omitempty"`  // its address
+	Run     string `json:"run,omitempty"`     // unlike any other start's
+	Leads   []int  `json:"leads,omitempty"`   // the groups whose leader it has
+	Runs    []int  `json:"runs,omitempty"`    // those whose program it runs
 }
 
 type copyNet struct {
@@ -59,6 +81,11 @@ type copyNet struct {
 	staging func(ask stageAsk, r io.Reader, w io.Writer)
 	reading func(conn net.Conn) // answers questions on how far this copy is
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
+	group   int                 // whose copy this is, of a cluster; or 0
+	// of a cluster's server:
+	greeted func(asked hello) hello       // answers a hello, in place of answers
+	socket  func(k int, kind byte) string // where the copy of group k is that it has, or ""
+	asked   func(conn net.Conn)           // answers forCluster
 }
 
 // newCopyNet listens at name. What isn't given (nil) isn't answered.
@@ -121,6 +148,65 @@ func newCopyNet(names []string, name, cert, key, ca string, answers func(base st
 	return n, nil
 }
 
+// newServerNet listens at name, a cluster's server's address.
+func newServerNet(name string, conf *tls.Config) (*copyNet, error) {
+	host, port, err := net.SplitHostPort(name)
+	if err != nil {
+		return nil, err
+	}
+	if !isLoopback(host) {
+		host = "" // (the name may be another address's, outside)
+	}
+	n := &copyNet{name: name, conf: conf, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn)}, closed: make(chan struct{})}
+	n.l, err = net.Listen("tcp", net.JoinHostPort(host, port))
+	return n, err // (accept is called once it can answer)
+}
+
+// newGroupNet is that of the copy of group k that the server named has: it is
+// at a Unix socket, where only that server connects to it.
+func newGroupNet(name, socket string, k int, conf *tls.Config, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
+	n := &copyNet{name: name, group: k, conf: conf, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers, joined: joined}
+	var err error
+	if n.l, err = listen("unix:" + socket); err != nil {
+		return nil, err
+	}
+	go n.accept()
+	return n, nil
+}
+
+// secretTLS is how those talk that have the same key (raisin-cluster's): each shows
+// the certificate that the key makes, and wants to see it.
+func secretTLS(key []byte) (*tls.Config, error) {
+	seed, err := hkdf.Key(sha256.New, key, nil, "raisin: the servers of a cluster", ed25519.SeedSize)
+	if err != nil {
+		return nil, err
+	}
+	own := ed25519.NewKeyFromSeed(seed)
+	about := &x509.Certificate{SerialNumber: big.NewInt(1), NotBefore: time.Unix(0, 0), NotAfter: time.Unix(1<<33, 0)}
+	cert, err := x509.CreateCertificate(nil, about, about, own.Public(), own)
+	if err != nil {
+		return nil, err
+	}
+	return &tls.Config{
+		MinVersion:   tls.VersionTLS13,
+		Certificates: []tls.Certificate{{Certificate: [][]byte{cert}, PrivateKey: own}},
+		ClientAuth:   tls.RequireAnyClientCert,
+		// (nobody signed it: that the other side has the key is what counts,
+		// which TLS makes it prove)
+		InsecureSkipVerify: true,
+		VerifyConnection: func(s tls.ConnectionState) error {
+			if len(s.PeerCertificates) == 1 {
+				if its, ok := s.PeerCertificates[0].PublicKey.(ed25519.PublicKey); ok && its.Equal(own.Public()) {
+					return nil
+				}
+			}
+			return errOtherSecret
+		},
+	}, nil
+}
+
+var errOtherSecret = errors.New("its raisin-cluster file has another secret")
+
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)
 	return host == "localhost" || (ip != nil && ip.IsLoopback())
@@ -154,7 +240,7 @@ func (n *copyNet) accept() {
 }
 
 func (n *copyNet) serve(conn net.Conn) {
-	if n.conf != nil {
+	if n.conf != nil && n.group == 0 {
 		conn = tls.Server(conn, n.conf)
 	}
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
@@ -164,7 +250,7 @@ func (n *copyNet) serve(conn net.Conn) {
 		return
 	}
 	switch {
-	case kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
+	case kind[0] == forGroup && n.socket == nil, kind[0] == forCluster && n.asked == nil, n.conns[kind[0]] == nil && (kind[0] == forGRPC || kind[0] == forWeb), kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
 		conn.Close()
 		return
 	}
@@ -183,7 +269,36 @@ func (n *copyNet) serve(conn net.Conn) {
 		if err != nil || json.Unmarshal(line, &asked) != nil {
 			return
 		}
+		if n.greeted != nil {
+			json.NewEncoder(conn).Encode(n.greeted(asked))
+			return
+		}
 		json.NewEncoder(conn).Encode(n.answers(asked.Base))
+	case forGroup:
+		defer conn.Close()
+		var to [3]byte
+		if _, err := io.ReadFull(conn, to[:]); err != nil {
+			return
+		}
+		path := n.socket(int(binary.BigEndian.Uint16(to[:2])), to[2])
+		if path == "" {
+			return
+		}
+		copyOf, err := net.DialTimeout("unix", path, time.Second)
+		if err != nil {
+			return
+		}
+		defer copyOf.Close()
+		conn.SetDeadline(time.Time{})
+		if to[2] != forClient && to[2] != forBrowser {
+			if _, err := copyOf.Write(to[2:]); err != nil {
+				return
+			}
+		}
+		splice(conn, copyOf)
+	case forCluster:
+		defer conn.Close()
+		n.asked(conn)
 	case forStage:
 		defer conn.Close()
 		conn.SetDeadline(time.Time{})
@@ -215,6 +330,18 @@ func (n *copyNet) serve(conn net.Conn) {
 	}
 }
 
+// splice passes on what either of the two says, until one ends.
+func splice(a, b net.Conn) {
+	ended := make(chan struct{}, 2)
+	for _, way := range [][2]net.Conn{{a, b}, {b, a}} {
+		go func() {
+			io.Copy(way[1], way[0])
+			ended <- struct{}{}
+		}()
+	}
+	<-ended
+}
+
 // patient is a connection whose writes may take long together, but not each.
 type patient struct{ net.Conn }
 
@@ -237,16 +364,36 @@ func (n *copyNet) dial(name string, kind byte, timeout time.Duration) (net.Conn,
 	if err != nil {
 		return nil, err
 	}
-	if _, err := conn.Write([]byte{kind}); err != nil {
+	first := []byte{kind}
+	if n.group > 0 {
+		first = toGroup(n.group, kind)
+	}
+	if _, err := conn.Write(first); err != nil {
 		conn.Close()
 		return nil, err
 	}
 	return conn, nil
 }
 
+// toGroup is how a connection begins that is for the copy of group k that a
+// server has.
+func toGroup(k int, kind byte) []byte {
+	return append(binary.BigEndian.AppendUint16([]byte{forGroup}, uint16(k)), kind)
+}
+
+// dialGroup connects to the copy of group k that the server named has.
+func (n *copyNet) dialGroup(name string, k int, kind byte, timeout time.Duration) (net.Conn, error) {
+	return (&copyNet{conf: n.conf, group: k}).dial(name, kind, timeout)
+}
+
 // askHello asks the copy named what it has. base: the hash of the journal of
 // this one.
 func (n *copyNet) askHello(name, base string) (hello, error) {
+	return n.greet(name, hello{Base: base})
+}
+
+// greet asks for a hello, and gives this one's.
+func (n *copyNet) greet(name string, own hello) (hello, error) {
 	var h hello
 	conn, err := n.dial(name, forHello, time.Second)
 	if err != nil {
@@ -254,7 +401,7 @@ func (n *copyNet) askHello(name, base string) (hello, error) {
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(2 * time.Second))
-	if err := json.NewEncoder(conn).Encode(hello{Base: base}); err != nil {
+	if err := json.NewEncoder(conn).Encode(own); err != nil {
 		return h, err
 	}
 	return h, json.NewDecoder(conn).Decode(&h)
