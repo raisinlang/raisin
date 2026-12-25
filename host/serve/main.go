@@ -110,6 +110,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -896,6 +897,34 @@ func main() {
 	ended(srv.Serve(listener))
 }
 
+// madeOfThese says whether the journal's current release, if there is one, was
+// made of the files given, which are as they were: so it is the program
+// given, and host/run.mjs, which finds that out by compiling it, needn't be asked.
+func madeOfThese(journal, program, templates, descriptorSet string) bool {
+	var rec struct {
+		Files, Reads [][]string
+		Sources      struct{ Files [][]string }
+		Site         struct{ Program, Templates, Descriptor string }
+		Cwd          string
+	}
+	if currentRelease(journal, &rec) == "" {
+		return true
+	}
+	if rec.Cwd != absolute(".") || rec.Site.Program != program || rec.Site.Templates != templates || rec.Site.Descriptor != descriptorSet {
+		return false
+	}
+	for _, f := range slices.Concat(rec.Files, rec.Sources.Files) {
+		if strings.HasSuffix(f[0], ".serve.ray") {
+			continue // (made of the others)
+		}
+		data, err := os.ReadFile(f[0])
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != f[1] {
+			return false
+		}
+	}
+	return true
+}
+
 // maxBody: the most that a request for a page may hold.
 const maxBody = 1 << 20
 
@@ -930,7 +959,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		config["releases"] = files
 	}
 	copied := slices.Contains(run, any("--copy")) // (then it runs what the copies agreed on)
-	if recorded || recording && !release && (rolledBack(journal) || copied && currentRelease(journal, &struct{}{}) != "") {
+	if recorded || recording && !release && (rolledBack(journal) || copied && !madeOfThese(journal, program, templates, descriptorSet)) {
 		argv := []string{runMjs, "--which"}
 		if recorded {
 			argv = append(argv, "--journal="+journal, "--releases", "--resume")
