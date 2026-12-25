@@ -18,16 +18,16 @@
 // problem: with one, nothing is changed, unless the caller accepts the very
 // list of them. What else differs is listed. Then the switch: a release
 // that begins with the old one's program and that state (release.mjs's
-// finishRollback() does the rest).
+// switchTo() does the rest).
 import { createHash } from "node:crypto";
 import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { reason, runApart } from "./apart.mjs";
 import { replaceFile } from "./files.mjs";
-import { parseSnapshot, segments, snapshotHeader, validLines } from "./journal.mjs";
+import { parseSnapshot, segments, validLines } from "./journal.mjs";
 import {
-  beginRelease, contentOf, contentsNow, currentRelease, endStatePath, finishRollback, notRunning, nowRunning, readReplaced,
-  readSent, releaseAt, releaseProgram, runningNow,
+  contentOf, contentsNow, currentRelease, endStatePath, finishSwitch, notRunning, nowRunning, readReplaced, readSent, releaseAt,
+  releaseProgram, runningNow, switchTo,
 } from "./release.mjs";
 import { field, listed, parts } from "./values.mjs";
 
@@ -226,7 +226,7 @@ class Rehearsal {
     let known = 0;
     if (this.dead === null) {
       const { base, lines } = this.now ? { base: this.now.state.subarray(0, -1), lines: [] } : before;
-      const now = runApart(cur, base, lines, fresh.map((e) => ({ line: e.line, given: null, sent: null })), !!this.now || !!cur.rolledBack);
+      const now = runApart(cur, base, lines, fresh.map((e) => ({ line: e.line, given: null, sent: null })), !!this.now || !!cur.rolledBack || !!cur.upgraded);
       said = now.said;
       known = now.crash ?? fresh.length;
       if (now.crash !== null) this.dead = from + now.crash;
@@ -440,13 +440,15 @@ const some = (n, one, many = `${one}s`) => `${n.toLocaleString("en-US")} ${n ===
  */
 export function rollback(path, mode, print, server = null, into = null) {
   const say = (text) => print(`${text}\n`);
-  const cur = currentRelease(path);
+  let cur = currentRelease(path);
   if (!cur) throw new Error(`${path}.releases has no release: only what ran with --releases can be rolled back`);
   if (cur.pending) {
-    if (mode === "check") throw new Error("the last rollback was cut short: start the program, or run --rollback again, to finish it");
-    const why = finishRollback(path, cur);
-    say(`The last rollback was cut short, and is finished now: ${day(cur)} is current.${why ? ` Files not written: ${why}` : ""}`);
-    return why ? 1 : 0;
+    const what = cur.rolledBack ? "rollback" : "upgrade";
+    if (mode === "check") throw new Error(`the last ${what} was cut short: start the program${cur.rolledBack ? ", or run --rollback again," : ""} to finish it`);
+    const why = finishSwitch(path, cur);
+    say(`The last ${what} was cut short, and is finished now: ${day(cur)} is current.${why ? ` Files not written: ${why}` : ""}`);
+    if (why || cur.rolledBack) return why ? 1 : 0;
+    cur = currentRelease(path);
   }
   const running = runningNow(path);
   if (mode === "check") {
@@ -554,23 +556,15 @@ function report(r, mode, say, going = null) {
 function change(path, cur, r, say, write = true) {
   const prev = releaseBefore(path, cur);
   if (r.theirs) replaceFile(endStatePath(cur), r.theirs);
-  const through = r.last + 1;
   const contents = new Map();
-  for (const [, key] of [...prev.files, ...prev.reads]) if (key !== null) contents.set(key, contentOf(prev, key));
-  const writes = r.writes.map(([p, data]) => [p, sha256(data)]);
-  const { dir, number, start, rolledBack, pending, ...rec } = prev;
-  const held = r.writes.map(([p]) => [p, contentsNow(resolve(cur.cwd ?? ".", p))]);
-  const next = beginRelease(path, cur, {
-    ...rec, date: new Date().toISOString(), start: { segment: through, offset: 0, check: sha256("") }, through,
-    cwd: cur.cwd, rolledBack: { number: cur.number, id: cur.id, of: rolledBack?.of ?? prev.number }, pending: true,
+  for (const [, key] of [...prev.files, ...prev.reads, ...(prev.sources?.files ?? [])]) if (key !== null) contents.set(key, contentOf(prev, key));
+  const { dir, number, start, through, rolledBack, upgraded, pending, ...rec } = prev;
+  const { release: next, why } = switchTo(path, cur, {
+    ...rec, date: new Date().toISOString(), cwd: cur.cwd, rolledBack: { number: cur.number, id: cur.id, of: rolledBack?.of ?? prev.number },
   }, releaseProgram(prev), contents, {
-    start: Buffer.concat([Buffer.from(snapshotHeader(through, prev.shards?.n)), r.state]),
-    writes: Buffer.from(JSON.stringify(writes)),
-    aside: Buffer.concat(r.aside.flatMap((l) => [l, Buffer.from("\n")])),
-    replaced: Buffer.from(held.map(([p, d]) => JSON.stringify({ path: p, key: d && sha256(d) }) + "\n").join("")),
-    ...Object.fromEntries([...r.writes, ...held].filter(([, d]) => d).map(([, d]) => [`files/${sha256(d)}`, d])),
-  });
-  const why = finishRollback(path, next, write);
+    last: r.last, state: r.state, shards: prev.shards?.n, writes: r.writes,
+    more: { aside: Buffer.concat(r.aside.flatMap((l) => [l, Buffer.from("\n")])) },
+  }, write);
   say(`Rolled back: ${day(next)} is release ${next.rolledBack.of}'s program. Starting release ${next.rolledBack.number}'s runs this one instead, until the program is changed (--release runs it as it is).`);
   if (r.aside.length) say(`The events set aside are in ${join(next.dir, "aside")}`);
   if (why) say(`Files not written: ${why}`);

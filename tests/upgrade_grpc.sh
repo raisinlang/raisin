@@ -88,7 +88,7 @@ until_calls 3 "the third"
 upgrade client $d/client/p.ray || bad "the client: $(cat $d/out.txt)"
 has "Upgraded: release 2" "the client"
 quoted "<h1>new</h1>" "the client's pages"
-has "Price 1: old 1.0 (note: none)" "a reply that came before"
+has "Quote 1: old 1.0 (note: none)" "a reply that came before keeps its text"
 go 3
 quoted "Price 3: new 2.5 (note: none)" "a reply that comes after"
 curl -s -o /dev/null -d "sku=apple" $u/ask

@@ -9,11 +9,11 @@
 //   journal          the journal's name
 //   at               when it was made (Unix time)
 //   runs             [run]: a journal begins again at a `.snapshot`, and when
-//                    its program is rolled back. The last run is the one that
+//                    its program is rolled back or upgraded. The last run is the one that
 //                    was there; those before it are kept, for going back to a
 //                    time before that. Each run: {
 //     segment        the number of the journal's segment before it
-//     began          when a rollback began it (Unix time), or null
+//     began          when a rollback or an upgrade began it (Unix time), or null
 //     journal        a log (below): FILE
 //     base           files: FILE.snapshot, FILE.<n>
 //     state          files: FILE.state, or none
@@ -235,7 +235,7 @@ const lastSegment = (path) => Math.max(snapshotThrough(path), ...segments(path))
 
 // What tells that the journal at path was begun again, or its release was, or
 // that this is being done.
-function phase(path) {
+export function phase(path) {
   const current = join(`${path}.releases`, "current");
   return {
     is: JSON.stringify([statSync(path, { throwIfNoEntry: false })?.ino, lastSegment(path), existsSync(current) ? readFileSync(current, "utf8") : ""]),
@@ -289,7 +289,7 @@ export function backUp(path, dir, print) {
       if (tries > 0) Atomics.wait(pause, 0, 0, 200);
       const before = phase(path);
       if (!before.settled) {
-        if (tries > 50) throw new Error(`${path} is being rolled back, or that was cut short (then start its program first)`);
+        if (tries > 50) throw new Error(`${path} is being rolled back or upgraded, or that was cut short (then start its program first)`);
         continue;
       }
       if (tries > 50) throw new Error(`${path} begins again all the time`);
@@ -337,7 +337,7 @@ function take(backup, path) {
       before = [...before.slice(0, -1), done];
     }
     const rel = currentRelease(path);
-    const began = rel?.rolledBack && rel.start.segment === segment ? Math.floor(Date.parse(rel.date) / 1000) : null;
+    const began = (rel?.rolledBack || rel?.upgraded) && rel.start.segment === segment ? Math.floor(Date.parse(rel.date) / 1000) : null;
     run = { segment, began, journal: NEW, base: [], state: [], beside: [], times: NEW, history: run?.history ?? NEW };
   }
   // The state comes before the journal, which so has all that it holds. What
@@ -553,7 +553,7 @@ function restoreFrom(backup, path, dir, until, print) {
   print(`${path} is restored from ${dir}: ${out > 0 ? `the first ${text(kept)} of ${events(kept + out)}` : events(kept)}${again}.\n`);
   if (kept > 0) print(`The last one:        ${event(lineBefore(backup, run.journal, end))}`);
   if (out > 0) print(`The first left out:  ${event(end)}`);
-  if (run !== backup.made.runs.at(-1)) print("That is from before its program was rolled back, or a snapshot of it was taken.\n");
+  if (run !== backup.made.runs.at(-1)) print("That is from before its program was rolled back or upgraded, or a snapshot of it was taken.\n");
   if (asked?.second > backup.made.at) print(`The backup was made at ${localTime(backup.made.at)}, before the time you gave.\n`);
   if (newer) print(`${release === null ? "No release" : `Release ${release}`} of the program had begun by then${release === null ? " that is still kept" : ""}. Starting it with the program that you have now makes a new release.\n`);
   if (out > 0 || run !== backup.made.runs.at(-1)) print("Back it up to another directory from now on: this one has the events left out.\n");

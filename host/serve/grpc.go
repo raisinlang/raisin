@@ -490,6 +490,7 @@ type grpcHost struct {
 	waiting   map[string][]chan answer // (several: a request repeated, `once M_request.id`)
 	conns     map[string]*grpc.ClientConn
 	targets   map[string]string // service ("" for any) -> address
+	uncalled  bool              // calls aren't made, but fail (--mode=play)
 	timeout   time.Duration
 	calls     *callLog        // the calls made, for the next start (nil: no journal)
 	tells     map[string]bool // the inputs that the program reads
@@ -797,7 +798,9 @@ func (g *grpcHost) invoke(m *method, id, v any) {
 		s := status.Convert(err)
 		failure = []string{codeName(s.Code()), s.Message()}
 	}
-	if req, err := toMessage(m.input, v); err != nil {
+	if g.uncalled {
+		fail(status.Error(codes.Unavailable, "it wasn't called: the program plays on a copy of a journal (--calls has it make calls)"))
+	} else if req, err := toMessage(m.input, v); err != nil {
 		fail(status.Error(codes.InvalidArgument, err.Error()))
 	} else if data, err := proto.Marshal(req); err != nil {
 		fail(status.Error(codes.InvalidArgument, err.Error()))

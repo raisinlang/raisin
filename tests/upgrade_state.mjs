@@ -194,6 +194,20 @@ sumfee: sum([o.fee + 1 for o in order])
     then: { double: "3", sumfee: "38" },
   },
   {
+    what: "the last event isn't that of the rows that are there",
+    old: `an order from(order_in):
+    qty: order_in.qty
+`,
+    next: `an order from(order_in):
+    qty: order_in.qty
+    twice: (order_in.qty * 2) ?? 0
+`,
+    before: ["order_in : struct(order_id=1, qty=2)", "order_in : struct(order_id=2, qty=3)"],
+    want: { order: "[struct(id = 1, qty = 2, twice = 0), struct(id = 2, qty = 3, twice = 0)]", order_in: "[struct(id = 2, order_id = 2, qty = 3)]" },
+    says: ["count order.twice 2 2"],
+    after: ["order_in : struct(order_id=3, qty=1)"],
+  },
+  {
     what: "what was looked up when a row came stays, with the fields that it has now",
     old: `keep order_in.order_id
 a customer from(customer_in):
@@ -310,7 +324,7 @@ last from(click):
     qty: order_in.qty
     fee: order_in.qty * 2
 `,
-    errors: [/order\.fee is new, and has no value for the members that are there: it reads order_in/],
+    errors: [/order\.fee is new, and has no value for the members that are there: it refers to order_in/],
   },
   {
     what: "another type for old values",

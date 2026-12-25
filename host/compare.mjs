@@ -276,9 +276,9 @@ export function fits(have, want) {
   if (want === "Any" || want?.fn) return true;
   if (have === "Any" || have?.fn) return "maybe";
   if (have.con === "opt") return want.con === "opt" ? fits(have.args[0], want.args[0]) : false;
+  if (have.con === "None") return ["opt", "None"].includes(want.con);
   want = strip(want);
   const all = (xs) => (xs.includes(false) ? false : xs.includes("maybe") ? "maybe" : true);
-  if (have.con === "None") return false;
   if (have.con && want.con) {
     if (have.con !== want.con) return have.con === "int" && want.con === "float";
     if (have.con === "tuple" && have.args.length !== want.args.length) return false;
@@ -390,6 +390,24 @@ function defaultOf(e) {
   return null;
 }
 
+// Where the program reads the clock when it starts: `time.now()` in a constant.
+function clocks(program) {
+  const out = [];
+  const walk = (x) => {
+    if (Array.isArray(x)) x.forEach(walk);
+    else if (isNode(x)) {
+      if (x.kind === "def" || x.kind === "lambda") return;
+      if (x.kind === "dot" && x.name === "now" && x.x.kind === "name" && x.x.id === "time") out.push(x.at ?? null);
+      Object.values(x).forEach(walk);
+    }
+  };
+  for (const m of Object.values(program.data.modules)) for (const stmts of Object.values(m.values)) walk(stmts);
+  return out;
+}
+
+/** A message of compare()'s, with its place in file (as the program is written: serve/serve.ray adds to its end). */
+export const located = (file, { at, text: t }) => `${file.replace(/\.serve\.ray$/, ".ray")}${at ? `:${at[0]}:${at[1]}` : ""}: ${t}`;
+
 // ---- the plan
 
 const errorsOf = (name) => `${name}_error`;
@@ -399,10 +417,12 @@ const errorsOf = (name) => `${name}_error`;
  * the relations and variables that are sent to other systems. Returns {plan,
  * errors: [{at, text}], notes: [{at, text}]}.
  */
-export function compare(old, next, sent = new Set()) {
+export function compare(old, next, sent = new Set(), { recursion = false, safe = false } = {}) {
   const errors = [];
   const notes = [];
   const bad = (at, text) => errors.push({ at, text });
+  if (recursion) bad(null, "it is compiled with --recursion, and a function that calls itself may never end");
+  for (const at of clocks(next)) bad(at, "the program reads the clock when it starts, and so comes to other values at each start: give it a source `time`");
   const note = (at, text) => notes.push({ at, text });
   const ops = [];
   const plan = { take: [], mixed: {}, since: [], defaults: [], types: [], ops };
@@ -426,10 +446,10 @@ export function compare(old, next, sent = new Set()) {
   // Can what is worked out fail?
   const sure = (def, field, value, why) => {
     const fails = next.mayFail(value);
-    if (fails) bad(def.fields.get(field)?.at ?? def.at, `${def.name}${field === null ? "" : `.${field}`} is worked out for ${why}, which may fail: ${fails} (say what it is then: \`... ?? value\`)`);
+    if (fails) bad(def.fields.get(field)?.at ?? def.at, `${def.name}${field === null ? "" : `.${field}`} is worked out for ${why}, which may fail: ${fails} (say what it is then: \`(...) ?? value\`)`);
     else {
       const v = def.values.find(([p]) => p === (field ?? "") || p.startsWith(`${field}.`));
-      if (v && v[2] && def.fields.size > 0) bad(def.fields.get(field)?.at ?? def.at, `${def.name}.${field} is worked out for ${why}, and may be None: say what it is then, \`... ?? value\``);
+      if (v && v[2] && def.fields.size > 0) bad(def.fields.get(field)?.at ?? def.at, `${def.name}.${field} is worked out for ${why}, and may be None: say what it is then, \`(...) ?? value\``);
     }
   };
 
@@ -515,7 +535,7 @@ export function compare(old, next, sent = new Set()) {
       const fresh = b.filter((f) => !a.some((g) => g.name === f.name));
       for (const f of fresh) {
         const v = nothing(next, f.value, (r) => (r.name === name && a.some((g) => g.name === r.field) ? "ok" : r.before || r.name === name || !next.derived(r.name) ? "none" : "ok"));
-        if (v !== "ok" || next.mayFail(f.value)) bad(f.at, `${name}.${f.name} is new, and has no value until the next event: say what it is until then, \`... ?? value\``);
+        if (v !== "ok" || next.mayFail(f.value)) bad(f.at, `${name}.${f.name} is new, and has no value until the next event: say what it is until then, \`(...) ?? value\``);
       }
       for (const f of b) if (!fresh.includes(f)) {
         const have = strip(before.type)?.rec?.[f.name];
@@ -611,7 +631,7 @@ export function compare(old, next, sent = new Set()) {
       for (const f of def.fields.values()) {
         if (f.name === "del" && !derived.get("del")) continue;
         const v = derived.get(f.name) ? "ok" : without(f, () => true);
-        if (v !== "ok") bad(f.at, `${name}.${f.name} has no value for the rows that are there: it reads ${because(refsOf.get(f.name), name)} (say what it is then: \`... ?? value\`)`);
+        if (v !== "ok") bad(f.at, `${name}.${f.name} has no value for the rows that are there: it refers to ${because(refsOf.get(f.name), name)} (say what it is then: \`(...) ?? value\`)`);
         else sure(def, f.name, f.value, "the rows that are there");
       }
       ops.push(["again", name, def.fields.has("del") && !derived.get("del") ? ["del"] : []]);
@@ -708,14 +728,14 @@ export function compare(old, next, sent = new Set()) {
         pins.push(f.name);
         typed(def, f.name, f.at, before.type?.rec?.[f.name] ?? "Any", def.type?.rec?.[f.name] ?? "Any");
         if (differs(f.name)) note(f.at, `${name}.${f.name} keeps its old values: ${isSent ? "they were sent to other systems" : `it refers to ${because(refsOf.get(f.name), name)}`}`);
-        if (again && without(f, has) !== "ok") bad(f.at, `${name}.${f.name} has no value for a member that \`on\` makes now of a row that is there: it reads ${because(refsOf.get(f.name), name)} (say what it is then: \`... ?? value\`)`);
+        if (again && without(f, has) !== "ok") bad(f.at, `${name}.${f.name} has no value for a member that \`on\` makes now of a row that is there: it refers to ${because(refsOf.get(f.name), name)} (say what it is then: \`(...) ?? value\`)`);
         continue;
       }
       if (derived.get(f.name)) {
         sure(def, f.name, f.value, "the members that are there");
         continue;
       }
-      if (without(f, (g) => has(g) || def.fields.has(g)) !== "ok" || next.mayFail(f.value)) bad(f.at, `${name}.${f.name} is new, and has no value for the members that are there: it reads ${because(refsOf.get(f.name), name)} (say what it is for them: \`... ?? value\`)`);
+      if (without(f, (g) => has(g) || def.fields.has(g)) !== "ok" || next.mayFail(f.value)) bad(f.at, `${name}.${f.name} is new, and has no value for the members that are there: it refers to ${because(refsOf.get(f.name), name)} (say what it is for them: \`(...) ?? value\`)`);
       else useDefault(f);
     }
     const now = [...def.fields.keys()].filter((f) => f !== "del" && !pins.includes(f));

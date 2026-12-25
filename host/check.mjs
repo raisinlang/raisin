@@ -90,6 +90,9 @@ export function formOptions(dir) {
     .map((n) => `--form=${join(dir, n)}`);
 }
 
+/** The checker's options for a program compiled with flags, and served with the templates in directory forms (or null). */
+export const checkOptions = (flags, forms) => [...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"), ...(forms == null ? [] : formOptions(forms))];
+
 function stamp(path) {
   try {
     const st = statSync(path);
@@ -109,8 +112,7 @@ function stamp(path) {
  * some (each time: they are kept with the cached result).
  */
 export function checkProgram(file, bytes, flags, forms = null, warn = () => {}) {
-  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"),
-    ...(forms == null ? [] : formOptions(forms))];
+  const options = ["--print", "--reactive_only", ...checkOptions(flags, forms)];
   const header = readHeader(Buffer.from(bytes));
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
   const want = () => {

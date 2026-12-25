@@ -22,7 +22,7 @@ sed 's/^RATE.*/RATE = int(time.now().unix ?? 0)/' $d/p1.ray > $d/clock.ray
 sed '1a fail("broken")' $d/p1.ray > $d/broken.ray
 echo 1 > $d/rate
 R=$d/j.releases
-start() { prog=$1; shift; cp $d/$prog.ray $d/p.ray; node host/run.mjs --journal=$d/j "$@" $d/p.ray; }
+start() { prog=$1; shift; cp $d/$prog.ray $d/p.ray; node host/run.mjs --replay --journal=$d/j "$@" $d/p.ray; }
 run() { start "$@" --releases; }
 now() { cat $R/current 2> /dev/null; }
 get() { node -e 'const r = JSON.parse(require("fs").readFileSync(process.argv[1])); console.log(JSON.stringify(eval("r." + process.argv[2])))' "$R/$1/release.json" "$2"; }
@@ -66,25 +66,26 @@ cat $d/j.1 $d/j.2 $d/j 2> /dev/null | cmp -s - $d/all || bad "snapshots didn't k
 run p2 < /dev/null > /dev/null; run p2 < /dev/null > /dev/null
 [ -s $d/j.1 ] && [ -s $d/j.2 ] || bad "a restart removed the release's lines"
 snapshot_of p2 $d/all > $d/want
-# a third release: the first is gone, and the lines before the snapshot
+# a third release: the first is gone, and the lines before it are put aside, as
+# the journal goes on from a state (all events, with p3, give it)
 run p3 < /dev/null > /dev/null
 [ "$(now)" = 3 ] && [ ! -e $R/1 ] && [ -e $R/2 ] || bad "releases kept: $(ls $R | tr '\n' ' ')"
 cmp -s $R/2/state $d/want || bad "the second release's end state, after snapshots"
 cmp -s $R/3/start $d/j.snapshot || bad "the snapshot the third release started from"
-[ "$(get 3 start.segment) $(get 3 through)" = "2 2" ] || bad "where the third release begins"
+[ "$(get 3 start.segment) $(get 3 through)" = "3 3" ] || bad "where the third release begins"
 ls $d/j.[0-9]* > /dev/null 2>&1 && bad "the second release's lines weren't removed"
 # what is sent: where in the journal, and whole lines only
 (fill 6 1; echo '.sent {"x_call": ["struct(id = 1)"]}'; echo '.echo sent'; echo .snapshot; fill 7 1
  echo '.sent {"x_call": ["struct(id = 2)"], "y_response": ["3"]}') | run p3 > $d/out
 grep -q '^sent$' $d/out || bad "no echo after .sent"
-n=$(fill 6 1 | wc -c | tr -d ' '); n3=$(fill 5 3 | wc -c | tr -d ' ')
-printf '%s\n' "{\"segment\":2,\"offset\":$((n + n3)),\"sent\":{\"x_call\":[\"struct(id = 1)\"]}}" \
-  "{\"segment\":3,\"offset\":$n,\"sent\":{\"x_call\":[\"struct(id = 2)\"],\"y_response\":[\"3\"]}}" > $d/sent
+n=$(fill 6 1 | wc -c | tr -d ' ')
+printf '%s\n' "{\"segment\":3,\"offset\":$n,\"sent\":{\"x_call\":[\"struct(id = 1)\"]}}" \
+  "{\"segment\":4,\"offset\":$n,\"sent\":{\"x_call\":[\"struct(id = 2)\"],\"y_response\":[\"3\"]}}" > $d/sent
 cmp -s $d/sent $R/3/sent || bad "what was sent: $(cat $R/3/sent)"
-grep -q '^\.sent' $d/j $d/j.3 && bad ".sent is in the journal"
-printf '{"segment":3,"off' >> $R/3/sent
+grep -q '^\.sent' $d/j $d/j.4 && bad ".sent is in the journal"
+printf '{"segment":4,"off' >> $R/3/sent
 echo '.sent {"x_call": ["4"]}' | run p3 > /dev/null
-echo "{\"segment\":3,\"offset\":$n,\"sent\":{\"x_call\":[\"4\"]}}" >> $d/sent
+echo "{\"segment\":4,\"offset\":$n,\"sent\":{\"x_call\":[\"4\"]}}" >> $d/sent
 cmp -s $d/sent $R/3/sent || bad "after a line cut short: $(cat $R/3/sent)"
 # the files a release is made of
 echo a > $d/page.html
@@ -97,7 +98,7 @@ cat $R/4/files/* | grep -q '^a$' || bad "the release's file wasn't kept"
 # a state that can't be saved: the new release isn't run, and takes no event
 rm $R/5/program.wasm; cp $d/j $d/all
 fill 8 1 | run p2 > /dev/null 2> $d/err && bad "a release that can't be rolled back ran"
-grep -q "couldn't be rolled back" $d/err || bad "nothing says that the release can't be rolled back: $(cat $d/err)"
+grep -q "couldn't be rolled back to" $d/err || bad "nothing says that the release can't be rolled back: $(cat $d/err)"
 [ "$(now)" = 5 ] && [ ! -e $R/6 ] && cmp -s $d/j $d/all || bad "after a state that can't be saved"
 mv $R $d/kept; fill 8 1 | run p2 > /dev/null || bad "without the record, the release doesn't run"
 [ "$(now)" = 1 ] || bad "the record didn't begin again"

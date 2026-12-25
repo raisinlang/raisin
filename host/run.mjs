@@ -91,6 +91,21 @@
 //                   have what runs the journal's program (asked as with
 //                   --rollback) go on with this one, once it has caught up
 //                   (upgrade.mjs)
+//   --upgrade=check --live  ... or only say whether it could, and how
+//   --mode=play|releasable|safe
+//                   what a program that isn't the one that was released last
+//                   has to meet (EXTENSIONS.md, "Checking a release";
+//                   compare.mjs). releasable, the default: it can go on from the
+//                   state of the last release (of the journal, with
+//                   --releases, else of PROGRAM.release beside it:
+//                   releasefile.mjs). safe: also, it does the same as that with
+//                   all events that it could have been given. play: nothing; it
+//                   is given all events again, on a copy of the journal if that
+//                   is a real one (play.mjs), which --fresh makes anew
+//   --replay        with --releases: have the program given work out all events
+//                   again, instead of going on from the state
+//   --play_on       with --journal and --mode=play: don't run, but print where
+//                   it would play, {path, copy}, a JSON object
 //   --release       after a rollback, run the program given, though it is the
 //                   release that was rolled back ("Releases" below)
 //   --resume        with --journal --releases and no program: run the current
@@ -146,8 +161,8 @@ import {
 } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { loadModule, runModule } from "./wasmhost.mjs";
-import { CompileError, compileStar } from "./wasmcache.mjs";
-import { checkProgram } from "./check.mjs";
+import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
+import { checkOptions, checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
 import { shardsOf } from "./router.mjs";
 import { runSharded } from "./shards.mjs";
@@ -156,16 +171,18 @@ import { replaceFile, syncDir, syncFd } from "./files.mjs";
 import {
   journalLines, readFrom, readSnapshot, readState, restoreLine, segments, snapshotHeader, snapshotThrough, stateAfter, validLines,
 } from "./journal.mjs";
-import { Recording, Replacing, capturing, programKey } from "./recording.mjs";
+import { Recording, Replacing, capturing, programKey, readSources } from "./recording.mjs";
 import {
-  currentRelease, finishRollback, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, sameJournal, sentLog,
+  currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, sameJournal, sentLog,
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
 import { Times } from "./times.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
-import { upgrade } from "./upgrade.mjs";
+import { Refused, atStart, checkCopy, upgrade } from "./upgrade.mjs";
+import { playOn, played, refusePlayed } from "./play.mjs";
+import { checkRelease, writeReleaseFile } from "./releasefile.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -261,8 +278,11 @@ function stdinLines() {
 //
 // Releases (--releases): a program run on the journal that isn't the one
 // run on it before (another program, as compiled, other arguments, or
-// other files of --release_with) is a new release. When it has replayed
-// the journal, and before it takes its first new line, FILE.releases gets
+// other files of --release_with) is a new release. Another program goes on from
+// the state that the release before it ended with (upgrade.mjs's atStart(),
+// before it is run: the journal then goes on, empty, from that state). If the
+// program itself is the same, or with --replay, it replays the journal. When it has done so,
+// and before it takes its first new line, FILE.releases gets
 // (release.mjs says how it is laid out):
 //   - the state the release before it ended with: that release's program,
 //     kept there, is run apart on the journal, with the files and times
@@ -492,12 +512,13 @@ function journaled(path, readLine, snap) {
 }
 
 // The current release of the journal at path, or null if there is none, or
-// it isn't of this journal. If a rollback was cut short, it is done first.
+// it isn't of this journal. If a rollback or an upgrade was cut short, it is
+// done first.
 function theirRelease(path) {
   let rel = currentRelease(path);
   if (rel?.pending) {
-    const why = finishRollback(path, rel);
-    if (why) writeSync(2, `run.mjs: rolling back ${path}: ${why}\n`);
+    const why = finishSwitch(path, rel);
+    if (why) writeSync(2, `run.mjs: ${rel.rolledBack ? "rolling back" : "upgrading"} ${path}: ${why}\n`);
     rel = currentRelease(path);
   }
   return rel && sameJournal(path, rel, snapshotThrough(path)) ? rel : null;
@@ -591,7 +612,7 @@ function writeAll(fd, data) {
 const changesCommand = (of) => (of ? `\0changes ${of}` : "\0changes");
 
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
-       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
+       node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
        node host/run.mjs --journal=FILE --rollback[=check|=accept:LIST]
        node host/run.mjs --journal=FILE --backup=DIR
@@ -629,6 +650,11 @@ function main() {
   let which = false;
   let keys = null;
   let upgrading = false;
+  let checking = false; // (whether it could be upgraded)
+  let mode = "releasable";
+  let replay = false;
+  let fresh = false;
+  let playing = false; // only say where
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -659,6 +685,11 @@ function main() {
     else if (a === "--resume") resuming = true;
     else if (a === "--which") which = true;
     else if (a === "--upgrade") upgrading = true;
+    else if (a === "--upgrade=check") upgrading = checking = true;
+    else if (/^--mode=(play|releasable|safe)$/.test(a)) mode = a.slice("--mode=".length);
+    else if (a === "--replay") replay = true;
+    else if (a === "--fresh") fresh = true;
+    else if (a === "--play_on") playing = true;
     else if (a === "--savestate") save = SAVE_SECONDS;
     else if (/^--savestate=[0-9]+$/.test(a)) save = Number(a.slice("--savestate=".length));
     else {
@@ -690,9 +721,28 @@ function main() {
       return 2;
     }
     try {
-      return rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null, into);
+      const status = rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null, into);
+      if (status === 0 && back !== "check" && !into && !played(journal)) writeReleaseFile(currentRelease(journal), (text) => writeAll(2, `run.mjs: ${text}`));
+      return status;
     } catch (e) {
       writeSync(2, `run.mjs: can't roll back ${journal}: ${e.message}\n`);
+      return 1;
+    }
+  }
+  if ((fresh || playing) && !(journal && mode === "play")) {
+    writeSync(2, `run.mjs: --fresh is for --mode=play on a journal (--journal=FILE)\n${USAGE}`);
+    return 2;
+  }
+  if (journal && mode === "play" && !upgrading) {
+    try {
+      const on = playOn(journal, fresh, (text) => writeSync(2, text));
+      if (playing) {
+        writeAll(1, JSON.stringify(on) + "\n");
+        return 0;
+      }
+      journal = on.path;
+    } catch (e) {
+      writeSync(2, `run.mjs: can't play on ${journal}: ${e.message}\n`);
       return 1;
     }
   }
@@ -716,8 +766,11 @@ function main() {
   }
   let module, bytes;
   let resume = null;
+  let current;
+  let sources = null;
   try {
-    const current = recording ? theirRelease(journal) : null;
+    if (recording && mode !== "play") refusePlayed(journal);
+    current = recording ? theirRelease(journal) : null;
     if (resuming && !current) throw new Error(`${journal}.releases has no release to run`);
     bytes = resuming ? null : star ? compileStar(file, flags, compiler && readFileSync(compiler)) : readFileSync(file);
     if (compileOnly) return 0;
@@ -727,6 +780,14 @@ function main() {
         writeSync(2, res.text);
         writeSync(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
+      }
+      const options = checkOptions(flags, forms);
+      if (recording) sources = readSources(file, options, readHeader(bytes)?.deps.map(([p]) => p) ?? []);
+      // (a journal's last release says more than the file)
+      const why = mode === "play" || replay || current?.sources || (copy && mode !== "safe") ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
+      if (why) {
+        writeSync(2, why);
+        return 1;
       }
     }
     if (resuming || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
@@ -760,16 +821,21 @@ function main() {
     if (plan.partitions.length > 0) sharded = shardsOf(plan, shards);
     else stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
   }
-  if (upgrading) {
+  const began = mode === "play" ? null : (rel) => writeReleaseFile(rel, (text) => stderr(`run.mjs: ${text}`));
+  const recorded = recording ? { files: releaseWith, publishes, site, sources, began } : null;
+  // (a copy of several replays, as the others do: they are to agree)
+  if (upgrading || (current && !resume)) {
+    const run = { path: journal, bytes, progArgs, sharded, releases: recorded, anew, replay: replay || mode === "play", mode, recursion: flags.includes("--recursion"),
+      endState: (rel, segment, size) => endState(journal, rel, segment, size) };
     try {
-      return upgrade({ path: journal, bytes, progArgs, sharded, releases: { files: releaseWith, publishes, site }, anew,
-        endState: (rel, segment, size) => endState(journal, rel, segment, size) }, caller(), (text) => writeAll(1, text));
+      if (upgrading) return upgrade(run, caller(), (text) => writeAll(1, text), checking);
+      if (copy) checkCopy(run, current);
+      else atStart(run, current, (text) => stderr(text.startsWith("run.mjs: ") ? text : `run.mjs: ${text}`));
     } catch (e) {
-      stderr(`run.mjs: not upgraded: ${e.message}\n`);
+      stderr(e instanceof Refused ? `${e.message}\n` : `run.mjs: not upgraded: ${e.message}\n`);
       return 1;
     }
   }
-  const recorded = recording ? { files: releaseWith, publishes, site } : null;
   if (sharded) {
     return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write: writeAll, releases: recorded, resume, copy, save,
       endState: (rel, segment, size) => endState(journal, rel, segment, size) });

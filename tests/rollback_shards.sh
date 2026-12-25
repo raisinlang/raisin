@@ -48,7 +48,7 @@ sed -e 's/^    fee: .*/    fee: ask.qty * FEE + (1 if ask.qty >= 100 else 0)/' \
     -e 's/^    return text/    write_file("new.txt", text)\n    return text/' old.ray > new.ray
 echo 10 > fee
 S=--shards=3
-start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases $S --publishes=Pay_call "$@" p.ray; }
+start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --replay $S --publishes=Pay_call "$@" p.ray; }
 back() { node "$run" --journal=j "--rollback$1" 2>&1; }
 ask() { echo "time : $3; ask : struct(${1:+id = $1}${2:+${1:+, }qty = $2})"; }
 sent() { echo ".sent {\"Pay_call\": [\"struct(id = $1, amount = $2)\"]}"; }

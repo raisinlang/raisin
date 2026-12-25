@@ -23,11 +23,11 @@ a Pay_call:
 total : (total ?? 0) + order.qty
 P
 sed 's/^    qty: ask.qty$/    qty: ask.qty + 1/' p1.ray > p2.ray
-start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --savestate=0 --publishes=Pay_call "$@" p.ray; }
+start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --replay --savestate=0 --publishes=Pay_call "$@" p.ray; }
 # ... until its state is saved
 saving() { rm -f j.state; (cat; for _ in $(seq 600); do [ -s j.state ] && break; sleep 0.1; done) | start "$@"; }
 ask() { echo "ask : struct(id = $1, qty = $2)"; }
-total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
+total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --replay --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
 backup() { node "$run" --journal=j --backup=b > out.txt 2>&1; }
 restore() { rm -rf r; mkdir r; node "$run" --journal=r/j --restore=b "$@" > out.txt 2>&1; }
 check() { node "$run" --backup=check:b > out.txt 2>&1; }

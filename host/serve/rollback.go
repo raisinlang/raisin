@@ -244,6 +244,9 @@ type upgradeAsk struct {
 	Descriptor string `json:"descriptor"` // "": the server's
 	Release    bool   `json:"release"`    // though it was rolled back
 	Dir        string `json:"dir"`        // that the paths are from
+	Mode       string `json:"mode"`       // --mode's, or ""
+	Replay     bool   `json:"replay"`
+	Check      bool   `json:"check"` // only say whether it could
 }
 
 // askServer asks the server that runs the journal's program for a rollback or

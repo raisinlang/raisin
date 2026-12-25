@@ -3546,6 +3546,22 @@ def _r_up_all(values, nodes, state, plan, vs):
         return
     for name in plan["since"]:
         values[name + "~since[]"] = values[_R_PLACE]
+    # (the last event of an input that isn't kept is still its value, but none
+    # of the rows that are worked out now came with it)
+    past = {}
+    for t in state["relations"]:
+        if not _r_stored(state, t) and not t.endswith("_error"):
+            past[t] = (values[t], _r_all(values, state, t))
+            values[t] = _unset
+            values[t + "[]"] = []
+            state["index"].pop(t, None)
+    _r_up_ops(values, state, plan, fns)
+    for t, (v, ms) in past.items():
+        values[t] = v
+        values[t + "[]"] = ms
+        state["index"].pop(t, None)
+
+def _r_up_ops(values, state, plan, fns):
     for op in plan["ops"]:
         what = op[0]
         name = op[1]
