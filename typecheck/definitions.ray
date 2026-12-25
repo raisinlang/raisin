@@ -1,0 +1,237 @@
+# definitions.ray — what a reactive program defines, as data (main.ray's
+# --definitions): for host/compare.mjs, which compares two releases of a
+# program (EXTENSIONS.md, "Upgrading a server").
+#
+# One line of JSON: {
+#   "path":    the main file
+#   "defs":    [{"node": the statement (compiler/parser.ray), its expressions
+#              as the compiler gets them: components, `from`, `for` and a
+#              block's own fields expanded; "type": its value's, or its
+#              members'; "values": [[a field, or "" for the whole, or a nested
+#              block's, "a.b"; its type; may it be None, or fail, where it
+#              may not]]; "on": of a relation, its `on` (ext/matching.ray's
+#              on_info), its id fields, and what it shares one with}], in order
+#   "inputs":  [{"name", "type": its events', "gone": are they forgotten once
+#              used, "reads": the fields that the program reads}]
+#   "modules": {path: {"defs": {name: node}, "values": {name: [the
+#              statements that have it]}, "loads": {name: [path, its name
+#              there]}}}: what their functions and constants are
+#   "marks":   [node]: the `keep` and `once` statements
+# }
+# Nodes have no positions but "at": [line, column]; the values of literals
+# are text, as repr writes them. A type is "Any", or {"con": name, "args":
+# [type]}, {"rec": {field: type}, "open": may it have others}, {"cases":
+# {name: type of what it holds}, "open": may it be another} or {"fn": true}.
+
+load("../compiler/ext/matching.ray", "id_fields", "on_info", "shares")
+load("../compiler/parser.ray", "node")  # (for the types only: the syntax tree's nodes)
+load("../compiler/resolve.ray", "free_names", "plain_name")
+load("types.ray", "case_items", "con_args", "flatten", "label_name", "resolve", "resolve_label")
+
+_HEX = "0123456789abcdef"
+_LEFT_OUT = {t: True for t in ("pos", "lparen", "colon", "colons", "eqpos", "namepos", "localpos", "fieldpos", "varpos", "ifpos", "gen", "%sdeps")}
+
+def _str(x):
+    """x, a name that the parser gave: a str."""
+    if type(x) == "string":
+        return x
+    fail("definitions: not a name: " + repr(x))
+
+def _is(a, want):
+    """Is a, any value (a field of a node, None included), the string want?"""
+    return type(a) == "string" and a == want
+
+def _quote(s):
+    if s.isalnum() or s == "":
+        return "\"" + s + "\""
+    out = []
+    for c in s.codepoints():
+        n = ord(c)
+        if c == "\"" or c == "\\":
+            out.append("\\" + c)
+        elif n < 32 or n == 0x2028 or n == 0x2029:
+            out.append("\\u" + _HEX[n >> 12] + _HEX[(n >> 8) & 15] + _HEX[(n >> 4) & 15] + _HEX[n & 15])
+        else:
+            out.append(c)
+    return "\"" + "".join(out) + "\""
+
+def _json(x, out):
+    """Append x, a value made of dicts, lists and text (or a node of the
+    syntax tree), as JSON."""
+    t = type(x)
+    if t == "NoneType":
+        out.append("null")
+    elif t == "bool":
+        out.append("true" if x else "false")
+    elif t == "int":
+        out.append(str(x))
+    elif t == "string":
+        out.append(_quote(x))
+    elif t == "dict":
+        sep = "{"
+        lit = "val" in x  # (a literal)
+        for k, v in x.items():
+            if type(k) != "string" or k in _LEFT_OUT and k != "pos":
+                continue
+            if k == "pos":
+                if type(v) != "tuple":
+                    continue
+                k = "at"
+            elif k == "val" and lit:
+                v = repr(v)
+            out.append(sep + _quote(k) + ":")
+            _json(v, out)
+            sep = ","
+        out.append("{}" if sep == "{" else "}")
+    elif t == "list" or t == "tuple":
+        out.append("[")
+        for i, v in enumerate(x):
+            if i > 0:
+                out.append(",")
+            _json(v, out)
+        out.append("]")
+    else:
+        out.append(_quote(repr(x)))
+
+def _object(fields):
+    """The JSON object with fields: (name, its value as JSON)s."""
+    return "{" + ",".join([_quote(k) + ":" + v for k, v in fields]) + "}"
+
+def _array(items):
+    return "[" + ",".join(items) + "]"
+
+def _bool(x):
+    return "true" if x else "false"
+
+def _text(x):
+    out = []
+    _json(x, out)
+    return "".join(out)
+
+def _named_types(items, depth):
+    """The fields among items, of a row: an object."""
+    fields = {}
+    for it in items:
+        if it["kind"] == "tf" and resolve_label(it["label"])["kind"] == "tlit":
+            f = label_name(it["label"])
+            if type(f) == "string" and f not in fields:
+                fields[f] = _type(it["type"], depth + 1)
+    return _object(list(fields.items()))
+
+def _more(items):
+    """Has a row of items others than those that are known?"""
+    return _bool(len([it for it in items if it["kind"] != "tf" or resolve_label(it["label"])["kind"] != "tlit"]) > 0)
+
+def _con(name, args = []):
+    return _object([("con", _quote(name)), ("args", _array(args))])
+
+def _type(t, depth = 0):
+    """Type t, as JSON."""
+    t = resolve(t)
+    k = t["kind"]
+    if depth > 30:
+        return "\"Any\""
+    if k == "tfn":
+        return "{\"fn\":true}"
+    if k == "trec":
+        items = flatten(t["row"])
+        return _object([("rec", _named_types(items, depth)), ("open", _more(items))])
+    if k == "tlab":
+        return _con("str")
+    if k == "tcon":
+        if t["name"] == "Any":
+            return "\"Any\""
+        if t["name"] == "case":
+            items = case_items(t)
+            return _object([("cases", _named_types(items, depth)), ("open", _more(items))])
+        return _con(t["name"], [_type(a, depth + 1) for a in con_args(t)[:2 if t["name"] == "dict" else 1000]])
+    if k == "tvar" and t["num"]:
+        return _con("int")
+    if k == "tvar" and type(t["lit"]) != "NoneType":
+        return _con("str")
+    return "\"Any\""
+
+def _members(t):
+    """The type of a relation's members, or a variable's value, but None."""
+    r = resolve(t)
+    if r["kind"] == "tcon" and r["name"] == "opt":
+        return resolve(r["args"][0])
+    return r
+
+def _on(st, s):
+    """What the `on` of relation s says."""
+    info = st["matching"]
+    oi = on_info(info, s, [])
+    uses = []
+    free_names(s["value"], {}, uses)
+    shared = {}
+    for u in uses:
+        n = plain_name(u["id"])
+        if n != s["name"] and (n in info["defs"] or n in info["implicit"]):
+            shared[n] = shares(info, s, n)
+    return _object([
+        ("mode", _quote(oi["mode"])), ("expr", _text(oi["expr"])), ("events", _text(oi["events"])), ("maybe", _text(sorted(oi["maybe"]))),
+        ("asked", _text(oi["asked"])), ("reads", _text(oi["reads"])), ("looked", _text(oi["looked"])), ("ids", _text(id_fields(s))),
+        ("shared", _object([(n, _quote(how)) for n, how in shared.items()])),
+        ("ways", _array([_object([("needs", _text(sorted(w["needs"]))), ("old", _bool(w["old"])), ("new", _bool(w["new"]))]) for w in oi["ways"]])),
+    ])
+
+def definitions(st, main, maybe_none, join):
+    """The line that main.ray prints: of the checked program st, whose main
+    module is main. maybe_none: infer.ray's; join: its path_join."""
+    values = {}
+    for name, path, t in st["values"]:
+        values.setdefault(name, []).append(_array([_quote(path), _type(t), _bool(type(maybe_none(st, t)) != "NoneType")]))
+    names = main["scope"]["vars"]
+    defs = []
+    marks = []
+    for s in main["stmts"]:
+        if s["kind"] == "once" or s["kind"] == "keep":
+            marks.append(_text(s))
+        if s["kind"] != "reactive":
+            continue
+        d = [("node", _text(s)), ("values", _array(values.get(s["name"], [])))]
+        if s.get("relation", False) and type(s.get("of")) == "NoneType":
+            d.append(("on", _on(st, s)))
+        b = names.get(s["name"])
+        if type(b) != "NoneType":
+            d.append(("type", _type(_members(b["type"]))))
+        defs.append(_object(d))
+    inputs = []
+    info = st["matching"]
+    for n in sorted([_str(n) for n in info["implicit"]]):
+        b = names.get(n)
+        if type(b) == "NoneType" or n.endswith("_error") and n[:-6] in names:
+            continue
+        inputs.append(_object([("name", _quote(n)), ("type", _type(_members(b["type"]))), ("gone", _bool(n in st["forgotten"])),
+                               ("reads", _text(sorted(info["reads"].get(n, {}))))]))
+    modules = []
+    for path, m in st["modules"].items():
+        fns = {}
+        consts = {}
+        loads = []
+        for s in m["stmts"]:
+            if s["kind"] == "def":
+                fns[s["name"]] = _text(s)
+            elif s["kind"] == "load":
+                for local, orig in s["names"]:
+                    loads.append((local, _array([_quote(join(path, s["module"])), _quote(orig)])))
+            elif s["kind"] != "reactive":
+                named = {}
+                _names_in(s, named)
+                for n in named:
+                    consts.setdefault(n, []).append(_text(s))
+        modules.append((path, _object([("defs", _object(list(fns.items()))), ("values", _object([(_str(n), _array(ss)) for n, ss in consts.items()])), ("loads", _object(loads))])))
+    return _object([("path", _quote(main["path"])), ("defs", _array(defs)), ("inputs", _array(inputs)), ("modules", _object(modules)), ("marks", _array(marks))])
+
+def _names_in(x, out):
+    """The names that statement x has, whatever it does with them."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _names_in(v, out)
+    elif t == "dict":
+        if _is(x.get("kind"), "name"):
+            out[_str(x["id"])] = True
+        for v in x.values():
+            _names_in(v, out)

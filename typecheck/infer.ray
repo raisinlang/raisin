@@ -3871,6 +3871,7 @@ def _infer_on_relation(st, fc, s, b, oi):
             _check_del(st, fc, a, t)
             continue
         if st["contagious"]:
+            _note_value(st, s["name"], a["name"], value, t)
             t = _committed(st, value, t)
         if a["name"] == "id":
             items[0] = field(lit(a["name"]), t, at)
@@ -4023,6 +4024,8 @@ def _infer_reactive(st, fc, s):
     if st["contagious"]:
         # (in a block with triggers, a field reading one that hasn't fired
         # yet is None: kept)
+        if type(s.get("of")) == "NoneType":
+            _note_value(st, s["name"], "", s["value"], t)
         if (type(s.get("on")) == "NoneType" or not _block(s["value"])) and type(s.get("of")) == "NoneType":
             t = _committed(st, s["value"], t)
         st["committed"].append(t)  # (_pin_committed)
@@ -4038,6 +4041,7 @@ def _infer_rows(st, fc, s, b):
     if s["kind"] != "reactive":
         fail("typecheck: not a relation: a " + s["kind"])
     t = infer_expr(st, fc, s["value"])
+    st["values"].append((s["name"], "", t))
     m_t = maybe_none(st, t)
     if type(m_t) != "NoneType":
         t = m_t
@@ -4103,6 +4107,22 @@ def _pin(st, t, ctx, depth):
         for it in flatten(t["row"]):
             if it["kind"] == "tf":
                 _pin(st, it["type"], ctx, depth + 1)
+
+def _note_value(st, name, path, e, t):
+    """Note t, the type of e, a reactive definition (name) or a field of its
+    block (path), before the Nones that it may not have are taken out
+    (_committed): definitions.ray says whether it may be one."""
+    if e["kind"] == "call" and _block(e):
+        h = resolve(t)
+        fields = {a["name"]: a["value"] for a in e["args"] if type(a["name"]) != "NoneType"}
+        for it in flatten(h["row"]) if h["kind"] == "trec" else []:
+            if it["kind"] != "tf":
+                continue
+            l = resolve_label(it["label"])
+            if l["kind"] == "tlit" and l["name"] in fields:
+                _note_value(st, name, path + "." + l["name"] if path else l["name"], fields[l["name"]], it["type"])
+    elif not _marked_none(e):
+        st["values"].append((name, path, t))
 
 def _committed(st, e, t):
     """With contagious None: t, the type of reactive definition e, as the
