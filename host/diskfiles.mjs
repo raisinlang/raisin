@@ -64,6 +64,7 @@ export class DiskFiles {
   constructor() {
     this.logs = new Map(); // id -> {fd, syncer}
     this.last = 0;
+    this.given = new Map(); // key -> contents that a program may have put in a file without seeing them
   }
 
   /** The answer to question q: "+" and bytes, "-", or "!" and why not. */
@@ -233,6 +234,11 @@ export class DiskFiles {
       if (fd >= 0) closeSync(fd);
     }
     return fd >= 0 ? "" : Buffer.concat(out);
+  }
+
+  _given({ key, to }) {
+    if (!this.given.has(key)) throw new Error(`nothing was given as ${key}`);
+    this._write({ path: to }, this.given.get(key));
   }
 
   // (whole at once: who finds it can read what it has)

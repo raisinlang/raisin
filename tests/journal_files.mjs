@@ -9,13 +9,17 @@ import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { isDeepStrictEqual } from "node:util";
 import { finishChange } from "../host/askjournal.mjs";
-import { Raisin } from "../host/system.mjs";
-import { compileJournal } from "../host/wasmcache.mjs";
+import { Programs, Raisin } from "../host/system.mjs";
+import { compileJournal, compileKeeper } from "../host/wasmcache.mjs";
 import { loadModule } from "../host/wasmhost.mjs";
 import { Disk } from "./disk.mjs";
 
 const module = loadModule(compileJournal());
-const on = (files) => new Raisin(module, { files });
+const keeper = loadModule(compileKeeper("releases"));
+const on = (files) => {
+  const programs = new Programs({ named: () => keeper });
+  return new Raisin(module, { files, answer: (q, arg) => programs.answer(q, arg) ?? null });
+};
 let seed = 11;
 const random = (n) => {
   seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -111,6 +115,82 @@ let cuts = 0;
       cuts++;
     }
   }
+}
+
+// ---- a release that begins, and a rollback's or an upgrade's switch to one:
+// all of it is so, or nothing
+const DATE = "2026-12-26T10:00:00.000Z";
+const BEGUN = {
+  "d/j": "c\n", "d/j.1": "a\n", "d/j.2": "b\n", "d/j.snapshot": "raisin snapshot 1 2\nab\n", "d/j.times": "raisin times 1 1\n0 500\n",
+  "d/j.releases/current": "2\n", "d/j.releases/1/release.json": "one", "d/j.releases/1/state": "s", "d/j.releases/2/release.json": "two", "d/j.releases/2/files/f": "f",
+  "d/j.releases/events-0-x/1": "z\n", "d/j.releases/3/files/half": "h",
+};
+const GIVEN = { ".releases/3/program.wasm": "wasm", ".releases/3/files/g": "g", ".releases/2/state": "end" };
+const begun = (extra = {}) => new Disk({ ...BEGUN, ...extra });
+const cutEverywhere = (what, before, act, after, put = (disk) => disk) => {
+  const run = (disk) => act(put(disk));
+  const none = JSON.stringify(of(before(), "d"));
+  const whole = before();
+  run(whole);
+  const all = JSON.stringify(of(whole, "d"));
+  assert.deepEqual(of(whole, "d"), after, what);
+  assert.equal(JSON.stringify(of(whole.afterCut(random), "d")), all, `${what} isn't on disk`);
+  for (let k = 1; k <= whole.asked; k++) {
+    for (let way = 0; way < WAYS; way++) {
+      let disk = before();
+      disk[way % 3 === 2 ? "failAt" : "cutAt"] = k;
+      try {
+        run(disk);
+      } catch {}
+      disk = stopped(disk);
+      on(disk).call("finish", "d/j");
+      const got = JSON.stringify(of(disk, "d"));
+      assert([all, none].includes(got), `${what} cut at ${k}: a mixture: ${got}`);
+      if (got === none) run(disk);
+      assert.equal(JSON.stringify(of(disk, "d")), all, `${what} after one cut at ${k}`);
+      cuts++;
+    }
+  }
+};
+{
+  const { "j.1": _1, "j.2": _2, "j.releases/1/release.json": _3, "j.releases/1/state": _4, "j.releases/3/files/half": _5, ...rest } = files(BEGUN);
+  const common = {
+    ...rest, "j.releases/current": "3\n", "j.releases/2/state": "end", "j.releases/3/release.json": "three\n",
+    "j.releases/3/program.wasm": "wasm", "j.releases/3/files/g": "g",
+  };
+  const sorted = (o) => Object.fromEntries(Object.entries(o).sort(([a], [b]) => (a < b ? -1 : 1)));
+  const giving = (more) => (disk) => Object.assign(disk, { given: { ...GIVEN, ...more } });
+  cutEverywhere("a release that begins", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", Object.keys(GIVEN), 2, DATE, false), sorted({
+    ...common, "j.releases/3/start": BEGUN["d/j.snapshot"], "j.releases/2/release.json": "two",
+  }), giving({}));
+  const START = "raisin snapshot 1 3\nnew\n";
+  const more = { snapshot: START, ".releases/3/start": START };
+  const aside = "j.releases/events-2-20261226T100000000";
+  const { "j.times": times, ...others } = common;
+  const switched = sorted({
+    ...others, j: "", "j.snapshot": START, "j.releases/3/start": START,
+    [`${aside}/1`]: "a\n", [`${aside}/2`]: "b\n", [`${aside}/3`]: "c\n", [`${aside}/times`]: times,
+  });
+  cutEverywhere("a switch", begun, (disk) => on(disk).call("begin_release", "d/j", 3, "three\n", [...Object.keys(GIVEN), ".releases/3/start"], 3, DATE, true), switched, giving(more));
+
+  // An older raisin's release began, and then its switch was cut short, after
+  // any of its steps.
+  const { "j.times": _t, ...begunRest } = common;
+  const half = { ...begunRest, "j.releases/3/start": START };
+  const at = (files) => () => new Disk(Object.fromEntries(Object.entries(files).filter(([, text]) => text !== undefined).map(([p, text]) => [`d/${p}`, text])));
+  const steps = [
+    { ...half, "j.1": "a\n", "j.2": "b\n", "j.times": times },
+    { ...half, j: undefined, "j.1": "a\n", "j.2": "b\n", "j.3": "c\n", "j.times": times },
+    { ...half, j: undefined, "j.1": "a\n", "j.2": "b\n", "j.3": "c\n", [`${aside}/times`]: times, "j.snapshot": START },
+    { ...half, j: "", "j.2": "b\n", "j.3": "c\n", [`${aside}/1`]: "a\n", [`${aside}/times`]: times, "j.snapshot": START },
+  ];
+  for (const [i, step] of steps.entries()) {
+    cutEverywhere(`an older switch cut short after step ${i}`, at(step), (disk) => on(disk).call("finish_switch", "d/j", 3, "three\n", 3, DATE), switched);
+  }
+  // Once it is done, doing it again changes nothing, also when events have come.
+  const went = at({ ...switched, j: "d\n" })();
+  on(went).call("finish_switch", "d/j", 3, "three\n", 3, DATE);
+  assert.equal(of(went, "d").j, "d\n");
 }
 
 // ---- a copy to play on: of all events that ever came, in place of an older one

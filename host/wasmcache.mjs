@@ -303,3 +303,6 @@ export const compileRelease = () => compileSystem("release");
 
 /** What keeps the files of a journal (host/askjournal.mjs). */
 export const compileJournal = () => compileSystem("journal");
+
+/** A program that it runs: journal/NAME.ray. */
+export const compileKeeper = (name) => compileStar(join(ROOT, "journal", `${name}.ray`));

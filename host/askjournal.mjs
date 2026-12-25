@@ -2,22 +2,41 @@
 // (design/journal.md).
 import { existsSync } from "node:fs";
 import { DiskFiles } from "./diskfiles.mjs";
-import { Raisin } from "./system.mjs";
-import { compileJournal } from "./wasmcache.mjs";
+import { Programs, Raisin } from "./system.mjs";
+import { compileJournal, compileKeeper } from "./wasmcache.mjs";
 import { loadModule } from "./wasmhost.mjs";
 
 let journal = null;
+const disk = new DiskFiles();
+const keepers = new Map(); // the programs that journal/main.ray runs: name -> module
+const programs = new Programs({
+  named: (name) => {
+    if (!keepers.has(name)) keepers.set(name, loadModule(compileKeeper(name)));
+    return keepers.get(name);
+  },
+});
 
 /** journal/main.ray's function fn. An Error has only what went wrong as its
  *  message, if the program says so itself (fail). */
 export function askJournal(fn, ...args) {
-  journal ??= new Raisin(loadModule(compileJournal()), { files: new DiskFiles() });
+  journal ??= new Raisin(loadModule(compileJournal()), { files: disk, answer: (q, arg) => programs.answer(q, arg) ?? null });
   try {
     return journal.call(fn, ...args);
   } catch (e) {
     const said = /\nError in fail: fail: ([^]*)$/.exec(e.message);
     if (said && !process.env.RAISIN_TRACE) throw new Error(said[1]);
     throw e;
+  }
+}
+
+/** The same with contents (a Map: name -> Buffer), which it may put in files by
+ *  their names. */
+export function giveJournal(contents, fn, ...args) {
+  disk.given = contents;
+  try {
+    return askJournal(fn, ...args);
+  } finally {
+    disk.given = new Map();
   }
 }
 

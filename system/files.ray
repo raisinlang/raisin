@@ -181,6 +181,11 @@ def put_stored(name, dir, keys, size):
     other."""
     return struct(what = "stored", name = name, data = json_encode({"keys": keys, "end": size}), source = dir)
 
+def put_given(name, key):
+    """... is what the host has been given by the name key: contents that the
+    program needn't see."""
+    return struct(what = "given", name = name, data = "", source = key)
+
 def move(source, name):
     """... is the one that has the name source until now. (source is free
     then: another step may put something there.)"""
@@ -209,6 +214,8 @@ def change(path, steps):
             if _copy(cast(json_decode(s.data), list) ?? [], "%s/%d" % (at, i)) is None:
                 _discard(at)
                 return False
+        elif s.what == "given":
+            _ask("given", {"key": s.source, "to": "%s/%d" % (at, i)})
         elif s.what == "stored":
             about = cast(json_decode(s.data), dict) ?? {}
             _ask("unpack", {"dir": s.source, "keys": about["keys"] ?? [], "end": about["end"] ?? 0, "to": "%s/%d" % (at, i)})

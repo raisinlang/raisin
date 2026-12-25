@@ -1,0 +1,69 @@
+# releases.ray — the files of a journal's releases, and of the journal when a
+# rollback or an upgrade begins it again: which should be there, as reactive
+# variables (system/wanted.ray). release.ray runs it, and host/release.mjs says
+# what each file is. It is told, first, what is there:
+#
+#   kept     a release that has a directory: number
+#   part     a file with lines of the journal: segment, its number (FILE's is the
+#            next one), and name
+#   beside   FILE.times, if it is there: file
+#
+# and then
+#
+#   began    a release that begins: release, its number; record, its
+#            release.json; contents, the names of its files that the host was
+#            given; start, the path of what is to be its start, or ""; through, the
+#            last segment that its start holds; aside, the directory for the lines
+#            before that, or "" (then nothing needs them, and the journal goes
+#            on); state, the path of the snapshot that it goes on from then, or
+#            "" if it is the one given as "snapshot"; is_new, False if it began already but
+#            the journal didn't yet begin again
+
+load("../system/wanted.ray", "copy_of", "given", "gone", "text", "there")
+
+# The release that begins and the one before it are kept. (One of the number
+# that begins was cut short.)
+def is_over(number, began):
+    return number < began.release - 1 or (began.is_new and number >= began.release)
+
+a release_file on new(kept) or (began is not None and release_file is not None and is_over(release_file.number, began)):
+    id number: (kept ?? release_file).number
+    name: ".releases/%d" % (kept ?? release_file).number
+    holds: there()
+    del: release_file is not None and began is not None and is_over(release_file.number, began)
+
+a content_file for name in began.contents:
+    id name: name
+    holds: given(name)
+
+record_file from(began):
+    name: ".releases/%d/release.json" % began.release
+    holds: text(began.record)
+
+start_file from(began):
+    name: ".releases/%d/start" % began.release
+    holds: copy_of(began.start) if began.start != "" else gone()
+
+current_file from(began):
+    name: ".releases/current"
+    holds: text(str(began.release) + "\n")
+
+# The journal's lines up to there: put aside, or not needed any more.
+a part_file on new(part) or (began is not None and part_file is not None and part_file.segment <= began.through):
+    id segment: (part ?? part_file).segment
+    name: part.name if part is not None else "%s/%d" % (began.aside, part_file.segment)
+    holds: there()
+    del: part_file is not None and began is not None and part_file.segment <= began.through and began.aside == ""
+
+a beside_file on new(beside) or (began is not None and beside_file is not None and began.aside != ""):
+    id file: (beside ?? beside_file).file
+    name: beside.file if beside is not None else began.aside + "/times"
+    holds: there()
+
+journal_file from(began):
+    name: ""
+    holds: text("") if began.aside != "" else gone()
+
+snapshot_file from(began):
+    name: ".snapshot"
+    holds: gone() if began.aside == "" else copy_of(began.state) if began.state != "" else given("snapshot")
