@@ -197,6 +197,11 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	if times := timesTo(c.journal, end); times != nil {
 		beside = append(beside, besideFile{".times", times})
 	}
+	// (a saved state spares the other a replay. It says of which lines it is:
+	// if it isn't of those that are sent, it isn't used)
+	if _, err := os.Stat(c.journal + ".state"); err == nil {
+		more = append(more, ".state")
+	}
 	return pack(c.journal, append(exts, more...), end, beside,
 		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
 }
@@ -490,7 +495,7 @@ func (s *snapStore) unpack(head *sentHeader, r io.Reader, mine []string, skip fu
 		}
 		rel, release := strings.CutPrefix(one.Ext, ".releases/")
 		if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil &&
-			!slices.Contains([]string{"", ".snapshot", ".calls", ".times"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
+			!slices.Contains([]string{"", ".snapshot", ".calls", ".times", ".state"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
 			return fmt.Errorf("another copy sent a file %q", one.Ext)
 		}
 		theirs[one.Ext] = true

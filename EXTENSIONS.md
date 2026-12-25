@@ -5660,6 +5660,11 @@ it on to the group's. A client may use one, or all.
 - Servers join, are removed, and get groups while most of the first few are there: one of
   two, two of three or four, three of five or more (`--servers` says which are away). What is
   answered doesn't need them.
+- A copy that comes gets the journal and the last saved state ("Saved states") from
+  the one that leads, and runs the events since. While it catches up, that one takes each event
+  4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
+  every core busy and three servers on one machine of four, two servers had their share after
+  about 50 s.
 - A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
   server leads that group, also when that is because a server has joined. The
   client asks again.
@@ -5711,7 +5716,7 @@ machine with Go, Node, openssl and ssh:
   - `three`: split over the first three machines.
   - `all`: split over all the machines, if there are more than three.
   - `join`: the first machine alone at first; the others join it while orders come. It
-    says how long that takes, and that no order was refused.
+    says how long that takes, and how many orders were refused.
   - `kill`: split over all, and the second machine's server is killed. It says for how
     long the groups that it led took no orders, and starts it again.
 - After each it checks that the copies' journals are the same, and have every order

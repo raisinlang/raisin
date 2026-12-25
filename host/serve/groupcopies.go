@@ -19,6 +19,7 @@ import (
 	"strconv"
 	"strings"
 	"sync"
+	"sync/atomic"
 	"time"
 
 	"github.com/hashicorp/raft"
@@ -52,6 +53,9 @@ func servedBy(copies []copyAt, server string) *copyAt {
 type moves struct {
 	founds bool // it is the group's first, if it has no files
 	keeps  bool // it only keeps the journal
+	// slows: another copy's program has yet to catch up with this one, which
+	// leads and so gives it time (slower)
+	slows atomic.Bool
 
 	mu     sync.Mutex
 	to     place
@@ -153,6 +157,10 @@ const (
 	// lingers is how long a copy that led still follows: the servers may not
 	// have heard yet that another does
 	lingers = time.Second
+	// slower is how much later each event is taken while another copy has to
+	// catch up: a program that has all it can do is hardly faster in a copy that
+	// follows than in the one that leads
+	slower = 4 * time.Millisecond
 )
 
 // arrange has the copies be where they are to be, while this one leads.
@@ -167,6 +175,7 @@ func (c *copies) arrange() {
 		}
 		if c.raft.State() != raft.Leader || !c.leading.Load() {
 			led = time.Time{}
+			c.moves.slows.Store(false)
 			continue
 		}
 		if led.IsZero() {
@@ -190,7 +199,8 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 	for _, s := range f.Configuration().Servers {
 		there[string(s.Address)] = s
 	}
-	whole := true
+	whole, late := true, false
+	defer func() { c.moves.slows.Store(late) }()
 	for _, a := range to.Copies {
 		s, ok := there[a.Server]
 		if !ok { // (it asks to join: copysnap.go)
@@ -202,7 +212,11 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 			continue
 		}
 		h, err := c.net.askHello(a.Server, "")
-		caught := err == nil && h.Ready && h.Keeps == a.Keeps && h.Last+behind >= c.raft.LastIndex() && (h.Keeps || h.Has+behind >= c.raft.LastIndex())
+		last := c.raft.LastIndex()
+		caught := err == nil && h.Ready && h.Keeps == a.Keeps && h.Last+behind >= last
+		if caught && !h.Keeps && h.Has+behind < last {
+			caught, late = false, true
+		}
 		if caught && s.Suffrage != raft.Voter {
 			caught = c.raft.AddVoter(s.ID, s.Address, 0, 5*time.Second).Error() == nil
 		}

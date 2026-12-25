@@ -1010,6 +1010,9 @@ func (c *copies) sends(sent string) {
 
 // line has the copies agree on the journal's next line.
 func (c *copies) line(text string) error {
+	if c.moves != nil && c.moves.slows.Load() {
+		time.Sleep(slower)
+	}
 	e := entry{Line: &text, Over: c.over}
 	c.over = ""
 	if err := c.propose(e); err != nil {

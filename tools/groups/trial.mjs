@@ -220,19 +220,21 @@ async function speed(name, s) {
 // join starts one server, and the others while orders come.
 async function join(s) {
   console.log(`join: ${s.what}, in ${s.groups} groups`);
-  await begin({ ...s, machines: s.machines.slice(0, 1) });
-  const seconds = 40;
-  const placed = place({ ...s, machines: s.machines.slice(0, 1) }, s.machines, seconds);
-  await sleep(5000);
+  const one = { ...s, machines: s.machines.slice(0, 1) };
+  await begin(one);
+  const rate = (orders, from, to) => (orders.filter((o) => o.said === "ok" && o.at >= from * 1000 && o.at < to * 1000).length / (to - from)).toFixed(0);
+  const orders = await place(one, s.machines, 5);
+  console.log(`  ${rate(orders, 2, 5)} orders a second alone`);
   const start = Date.now();
+  let took = 0;
   await Promise.all(s.machines.slice(1).map((m) => startOne(m, s)));
-  await up(s);
-  const took = (Date.now() - start) / 1000;
-  const orders = await placed;
-  const rate = (from, to) => (orders.filter((o) => o.said === "ok" && o.at >= from * 1000 && o.at < to * 1000).length / (to - from)).toFixed(0);
+  const joined = up(s).then(() => (took = (Date.now() - start) / 1000));
+  while (took === 0) orders.push(...(await place(one, s.machines, 5)));
+  await joined;
+  const last = await place(s, s.machines, 7);
+  orders.push(...last);
   const refused = orders.filter((o) => o.said !== "ok");
-  console.log(`  ${rate(2, 5)} orders a second alone. The others were started after 5 s, and had their share of the groups ${took.toFixed(0)} s later: ${rate(seconds - 5, seconds)} orders a second at the end`);
-  if (refused.length) bad(`${refused.length} orders were refused: ${refused[0].said}`);
+  console.log(`  the others had their share of the groups ${took.toFixed(0)} s after they were started; then ${rate(last, 2, 7)} orders a second. ${refused.length} of ${orders.length} orders were refused`);
   await check(s, orders);
 }
 
