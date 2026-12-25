@@ -11,10 +11,15 @@
 # data: a struct is a dict, a case value .name(x, ...) is struct(case =
 # "name", values = (x, ...)), and a set, inf and nan aren't read
 # (compiler/reflect.ray's parse_value).
+#
+# rt_data(v, 0) is the same value, not read from its text but made from v
+# itself, which another program holds (serve/serve.ray's test_data): the
+# types of values are the same in every program (lib/runtime.ray's
+# _declare). Null if there is something in it that rt_literal wouldn't read.
 
 load(
     "dsl.ray", "and_", "arr_copy", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "eqz", "field",
-    "for_i32", "get", "gget", "i32", "i64", "if_", "inc", "is_", "is_null", "new", "op", "or_", "ret", "seq", "seq_of", "set",
+    "for_i32", "get", "gget", "i32", "i64", "if_", "inc", "is_", "is_null", "new", "null", "op", "or_", "ret", "seq", "seq_of", "set",
     "setfield", "while_",
 )
 load("runtime.ray", "S")
@@ -400,4 +405,77 @@ def add_literal(m):
         new("List", i32(1), get("a"), i32(0), i32(0)),
     ))
 
+    # (True, False and None are each program's own, and what holds others
+    # is made anew: this program may change it, and that one not know)
+    d = as_("Dict", get("d"))
+    l = as_("List", get("l"))
+    a = as_("Vals", get("a"))
+    inner = seq(
+        set("w", call("rt_data", get("w"), op("i32.add", get("depth"), i32(1)))),
+        if_(is_null(get("w")), ret(null("eq"))),
+    )
+    add_func(m, "rt_data", [("v", V), ("depth", I32)], [V], locals = [
+        ("d", ref("Dict", True)),
+        ("to", ref("Dict", True)),
+        ("l", ref("List", True)),
+        ("a", ref("Vals", True)),
+        ("i", I32),
+        ("k", V),
+        ("w", V),
+    ], body = seq(
+        if_(op("i32.gt_s", get("depth"), i32(MAX_DEPTH)), ret(null("eq"))),
+        if_(or_(is_("Str", get("v")), call("rt_is_int", get("v"))), ret(get("v"))),
+        if_(is_("NoneType", get("v")), ret(gget("None"))),
+        if_(is_("Bool", get("v")), ret(call("rt_bool", field("Bool", "v", as_("Bool", get("v")))))),
+        if_(is_("Float", get("v")), seq(
+            # (not inf or nan: less itself, it isn't 0)
+            if_(op("f64.eq", op("f64.sub", field("Float", "v", as_("Float", get("v"))), field("Float", "v", as_("Float", get("v")))), op("f64.convert_i64_s", i64(0))), ret(get("v"))),
+            ret(null("eq")),
+        )),
+        if_(is_("List", get("v")), seq(
+            set("l", call("rt_list_new", field("List", "len", as_("List", get("v"))))),
+            for_i32("i", i32(0), field("List", "len", as_("List", get("v"))), seq(
+                set("w", arr_get("Vals", field("List", "items", as_("List", get("v"))), get("i"))),
+                inner,
+                call("rt_list_append", l, get("w")),
+            )),
+            ret(l),
+        )),
+        if_(is_("Tuple", get("v")), seq(
+            set("a", arr_new_default("Vals", arr_len(field("Tuple", "items", as_("Tuple", get("v")))))),
+            for_i32("i", i32(0), arr_len(a), seq(
+                set("w", arr_get("Vals", field("Tuple", "items", as_("Tuple", get("v"))), get("i"))),
+                inner,
+                arr_set("Vals", a, get("i"), get("w")),
+            )),
+            ret(new("Tuple", a)),
+        )),
+        if_(is_("Obj", get("v")), seq(
+            # (a case value: its name, and the tuple of what it holds)
+            if_(op("i32.ne", field("Obj", "kind", as_("Obj", get("v"))), i32(CASE)), ret(null("eq"))),
+            set("a", field("Tuple", "items", as_("Tuple", field("Obj", "data", as_("Obj", get("v")))))),
+            set("w", arr_get("Vals", a, i32(1))),
+            inner,
+            set("to", call("rt_dict_new")),
+            call("rt_dict_set", as_("Dict", get("to")), S(m, "case"), arr_get("Vals", a, i32(0))),
+            call("rt_dict_set", as_("Dict", get("to")), S(m, "values"), get("w")),
+            ret(new("Struct", as_("Dict", get("to")))),
+        )),
+        if_(is_("Dict", get("v")), set("d", as_("Dict", get("v"))), if_(is_("Struct", get("v")), set("d", field("Struct", "d", as_("Struct", get("v")))), ret(null("eq")))),
+        set("to", call("rt_dict_new")),
+        for_i32("i", i32(0), field("Dict", "used", d), seq(
+            set("k", arr_get("Vals", field("Dict", "keys", d), get("i"))),
+            if_(eqz(is_null(get("k"))), seq(
+                set("w", get("k")),
+                inner,
+                set("k", get("w")),
+                set("w", arr_get("Vals", field("Dict", "vals", d), get("i"))),
+                inner,
+                call("rt_dict_set", as_("Dict", get("to")), get("k"), get("w")),
+            )),
+        )),
+        as_("Dict", get("to")),
+    ))
+
+CASE = 97  # a case value's kind (_CASE in lib/prelude.ray)
 ESCAPES = (("a", "\a"), ("b", "\b"), ("f", "\f"), ("n", "\n"), ("r", "\r"), ("t", "\t"), ("v", "\v"), ("\\", "\\"), ("'", "'"), ("\"", "\""))

@@ -2547,6 +2547,11 @@ diagnostics.
     that `readLine` then gives, until it gives null. host/serve_web.mjs runs
     programs so in a browser (NOTES.md, "Serving in a browser");
     tests/called.mjs checks that they do the same both ways.
+  - Such a host may want the feed's values and not their text ("The change
+    feed"): `_told(v)` (host import told) gives it one, or says that text is
+    wanted. Whether an update changed a value is asked without making its
+    text either (`_same(a, b)`: is repr(a) == repr(b)?), so a long list costs
+    what changed in it, if the rest are the same members as before.
   - Programs without reactive variables pay nothing: the imports,
     primitives and runtime are only added when the main file has one.
 - Dialect: reactive variables work the same in starlark-go's default
@@ -4678,7 +4683,7 @@ reads no other becomes a line of the program's standard input.
 
   | request | answer |
   | --- | --- |
-  | `GET /<page>` | the template file `<page>`, or `<page>.html` (`/` is `index.html`), with every reactive variable |
+  | `GET /<page>` | the template `<page>.html` (`/` is `index.html`), with every reactive variable. No other file beside it is served, but for those in the next lines |
   | `GET /<file>.css` (`.js`, images, ...; also `/static/...`) | that file of the templates' directory, as it is ("Static files") |
   | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
 
@@ -4858,14 +4863,14 @@ reads no other becomes a line of the program's standard input.
   (host/serve_node.mjs, a child process of raisinserve's), which main.go
   calls through two pipes, a JSON value a line (host/serve/ray.go). What
   serve.ray has of its host is serve/host.ray's: JSON in raisin, files
-  from Node, and the questions Node passes on to raisinserve (the time,
-  the keys that hash passwords and sign cookies, the program's input and
-  output). A browser runs the same Wasm (NOTES.md, "Serving in a
+  from Node, the program's input and output, and the questions Node passes
+  on to raisinserve (the time, the keys that hash passwords and sign
+  cookies). A browser runs the same Wasm (NOTES.md, "Serving in a
   browser"). serve.ray reads the program through compiler/reflect.ray,
   which parses it with the compiler's parser (NOTES.md, "A reflective
   API"; to find the reactive variables, which read others, and the fields'
-  types; and the templates, for their forms), and runs it with `node
-  host/run.mjs --changes=live` (on a copy, `<name>.serve.ray` next to it, with
+  types; and the templates, for their forms), and runs it as `node
+  host/run.mjs --changes=live` would (on a copy, `<name>.serve.ray` next to it, with
   the fields of field templates listed, and a definition that reads
   `transaction`, so that the program has it), which prints the change
   feed ("The change feed") among the program's lines:
@@ -4877,9 +4882,27 @@ reads no other becomes a line of the program's standard input.
   changes, not what there is. (A page reads the variables that its
   templates show.)
 
-  After each request's line it sends `.echo %serve sync <n>` (both, and
-  all that the program prints up to it, as one question to raisinserve:
-  each is two switches between processes), which
+  The program runs in serve.ray's own process and thread, which calls it
+  with each request's line (host/called.mjs: host/run.mjs, journal,
+  releases and all, but called when there is a line in place of waiting for
+  one), so that a request goes between two processes, not three. Killing
+  that process, a program that never ends an update, or one that uses up
+  the memory, stops the pages too. The program is a process of its own,
+  as with `node host/run.mjs`, whose input and output are raisinserve's
+  pipes, where more than serve.ray takes part in what it is given or
+  prints: with `--copies`, `--readers`, `--groups` and `--shards`; and if it
+  is a release from before programs could be called.
+
+  In that one thread the feed gives serve.ray the values themselves, in
+  place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
+  and serve.ray asks for the value of that number (`test_value`, and
+  `test_data` for a copy of its own, structs as dicts). This works as the types
+  that values are made of are declared first in every program, in the same
+  way (lib/runtime.ray's add_value_types), so WebAssembly takes a value of
+  one for a value of another. A program compiled by another version, whose
+  types are others, writes text (host/wasmhost.mjs's Values).
+
+  After each request's line serve.ray sends `.echo %serve sync <n>`, which
   host/run.mjs doesn't pass on to the program (nor journal) but prints
   once the program asks for its next line: the end of that update's
   output, without an update of the program's own (which would be an
@@ -5220,7 +5243,7 @@ reads no other becomes a line of the program's standard input.
         }
 
   - A systemd unit runs it as a service (`Restart=on-failure`;
-    `KillMode=mixed`, or systemd stops the program along with the server,
+    `KillMode=mixed`, or systemd stops the processes that run the program along with the server,
     which then can't answer the requests it has;
     `ExecStart=` the command above, from the checkout, with node in its
     PATH). One process serves one program, an update at a time: for
@@ -5538,14 +5561,27 @@ A program that `--shards` can't split can often still be run once for each
 group of keys. An exchange is one: its book reads all orders, but no order trades
 with one for another symbol. With `--split=FIELD`, bin/raisinserve
 runs the whole program several times, each on a core of its own, and gives each
-event to the group of its FIELD. `--groups=N` says how many times (default 8: a group for
-each core is best for a server that stays alone):
+event to the group of its FIELD:
 
-    raisinserve --split=symbol --groups=3 --journal=exchange.journal \
+    raisinserve --split=symbol --journal=exchange.journal \
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
-- **It is for you to know that the keys don't meet.** The server doesn't check it. Each
+- `--groups=N` says how many times. Without it, or with `--groups=auto`, it is one for each
+  core that the server may use, and no more than fit in the free memory at 700 MB
+  each (what one of the exchange takes under load). One group's work keeps about one
+  core busy. The exchange took the most orders so, or close to it, with the clients
+  on another core (orders a second, one run of 6 s each):
+
+  | Cores | 1 group | 2 | 3 | 4 | 5 |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | 269 | 293 | | | |
+  | 2 | 352 | 517 | 442 | | |
+  | 3 | | 596 | 660 | 622 | 526 |
+
+  A journal keeps the number that it began with, also on a machine with more cores.
+- **You have to know that the program can handle each symbol on its own,** without looking
+  at any other. The server doesn't check it. Each
   group has only its own events, so what the program counts, adds up, or keeps
   unique over everything (`report.id + 1`, a `sum` over all orders,
   `id cl_ord_id`) it does for its group.
@@ -5609,12 +5645,16 @@ each core is best for a server that stays alone):
 
 ### Groups on several servers
 
-Servers share the groups when they are given `--join` too. Start the first, and
-then as many more as you like, at any time, each with the same command:
+Servers share the groups when they know of each other. Start the first:
 
-    raisinserve --split=symbol --join=a.example:7000 --secret=exchange.secret \
-      --journal=exchange.journal --descriptor_set=examples/exchange/fix.binpb \
-      --grpc=:50071 examples/exchange/exchange.ray
+    raisinserve --split=symbol --join=a.example:7000 --grpc=:50071 \
+      --descriptor_set=fix.binpb exchange.ray
+
+That one makes the file `raisin-cluster` beside the program. Copy the file to each other
+server, also beside the program, and `--split` and `--join` can be left out there, and
+from then on on the first too:
+
+    raisinserve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
 
 A server that joins takes over its share of the groups, a few at a time, while
 they go on taking events: nothing is refused, as long as each server answers the others within
@@ -5623,14 +5663,30 @@ it on to the group's. A client may use one, or all.
 
 - `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
   case that one is away. The first server is the one that finds itself first in that list.
-- `--secret=FILE` is what lets a server in. The first one makes the file: copy
-  it to the others. All that the servers say to each other is encrypted (TLS 1.3) with
-  a key made from it, and whoever has it can write events.
+- The file `raisin-cluster` has both that and the secret that lets a server in:
+
+      # Where the servers of this cluster are: one, or several (HOST:PORT,HOST:PORT)
+      join = a.example:7000
+
+      # What lets a server in. Each has the same. Show it to nobody, and leave it as it is.
+      secret = 5e0c...
+
+  - It is used whenever it is beside the program. You can also write it
+    yourself, with the line `join` alone: the first server adds the secret.
+  - All that the servers say to each other is encrypted (TLS 1.3) with a key made from the
+    secret, and whoever has it can write events. So keep the file out of the program's
+    repository.
+  - `--join=HOST:PORT,...` is used instead of the file's line, and doesn't change it.
+    `--join=none` runs the program without the others, as does `--mode=play`.
+    `--cluster=FILE` is another file, as for several servers on one machine.
+- The journal is the program's name with `.journal` (exchange.journal, beside it), if
+  `--journal=FILE` doesn't say another. A server that isn't one of several
+  still keeps nothing without `--journal`.
 - Each server uses one port for the others, that of `--join`, and finds out its
   own address. `--address=HOST:PORT` says it instead, if the others can't reach it
   there, or if several servers are on one machine. A server's address can't change:
   remove it and let it join again.
-- `--groups=N` is only for the first server (default 8). It can't be changed, and is how
+- `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be changed, and is how
   many servers can lead at most, so choose two or three for each that there
   may one day be. `--split` too is known to those that join.
 
@@ -5649,15 +5705,17 @@ it on to the group's. A client may use one, or all.
 
 **Which servers there are,** and which groups each has:
 
-    $ raisinserve --join=a.example:7000 --secret=exchange.secret --servers
+    $ raisinserve --servers exchange.ray
     3 servers, --split=symbol, 8 groups
     a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
     10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
     10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
 
+The program only says where raisin-cluster is; without one, it is in the current directory.
+
 **Removing a server** has the others take over what it has, and then it ends:
 
-    raisinserve --join=a.example:7000 --secret=exchange.secret --remove=10.0.0.7:7000
+    raisinserve --remove=10.0.0.7:7000 exchange.ray
 
 - Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
   clients of the others notice nothing, but it keeps its place, as for a new version of
@@ -5684,7 +5742,7 @@ it on to the group's. A client may use one, or all.
   the one that leads, and runs the events since. While it catches up, that one takes each event
   4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
   every core busy and three servers on one machine of four, two servers had their share after
-  about 50 s.
+  about 40 s.
 - A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
   server leads that group, also when that is because a server has joined. The
   client asks again.
@@ -5692,8 +5750,8 @@ it on to the group's. A client may use one, or all.
   others. If it is the first one of `--join` and all others are away, it
   begins anew, without events. So start the others first.
 - A server that ran alone with `--split` can be the first of several: start it with
-  `--join` and `--secret`, and it goes on from its journal.
-- A server that finds that it was given another `--split`, `--groups` or `--secret`
+  `--join`, and the same `--journal`, and it goes on from there.
+- A server that finds that it was given another `--split`, `--groups` or secret
   than the others stops, and says so. One that was given another program runs
   what the others do, with their pages, until `--upgrade` ("Upgrading a server").
 - If both servers that run a group's program lose their disks, the third still has every
@@ -5709,7 +5767,8 @@ it on to the group's. A client may use one, or all.
 - Code: host/serve/cluster.go (who is there), placing.go (which server gets what),
   groupcopies.go (how a group moves), clustergroups.go and, for the third copy, keeper.go.
   Tests: tests/groups_servers.mjs, in which one server becomes four and then three
-  under load, on one machine, while others are stopped, killed and removed; host/serve/placing_test.go. It hasn't
+  under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
+  raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
   been run on several machines.
 
 ### Trying groups on several machines

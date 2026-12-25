@@ -191,22 +191,15 @@ func (c *cluster) ready() error {
 // ---- raisinserve --servers, --remove
 
 // aboutServers is main() for those: it returns the exit status.
-func aboutServers(seeds []string, secret, remove string) int {
+func aboutServers(seeds []string, f *clusterFile, remove string) int {
 	bad := func(err error) int {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		return 1
 	}
-	if secret == "" {
-		return bad(errors.New("--servers and --remove need the servers' --secret=FILE"))
+	if f.key == nil {
+		return bad(fmt.Errorf("--servers and --remove need the servers' %s file, with its secret: give the program that has it beside it, or --cluster=FILE", clusterFileName))
 	}
-	if _, err := os.Stat(secret); err != nil {
-		return bad(err)
-	}
-	sig, err := newSigner(secret)
-	if err != nil {
-		return bad(err)
-	}
-	conf, err := secretTLS(sig.key)
+	conf, err := secretTLS(f.key)
 	if err != nil {
 		return bad(err)
 	}

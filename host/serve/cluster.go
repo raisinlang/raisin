@@ -1005,7 +1005,7 @@ func (c *cluster) enter(seeds []string, split string, groups int) error {
 		return errors.New("--join: the first server needs --split=FIELD")
 	}
 	if groups == 0 {
-		groups = defaultGroups
+		groups = max(defaultGroups, bestGroups()) // (more servers may come)
 	}
 	s := &clusterState{Split: split, Version: 1, Servers: []member{{Address: c.name}}}
 	if s.ID, err = randomID(8); err != nil {

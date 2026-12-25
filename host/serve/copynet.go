@@ -6,7 +6,7 @@
 // The servers of a cluster (cluster.go) use it too, with one port each: a
 // connection for a group's copy, which is a process that listens at a Unix
 // socket, comes to its server, which passes on what is said. There, both sides
-// have the certificate that --secret makes (secretTLS).
+// have the certificate that the secret of raisin-cluster makes (secretTLS).
 package main
 
 import (
@@ -174,7 +174,7 @@ func newGroupNet(name, socket string, k int, conf *tls.Config, answers func(base
 	return n, nil
 }
 
-// secretTLS is how those talk that have the same key (--secret's): each shows
+// secretTLS is how those talk that have the same key (raisin-cluster's): each shows
 // the certificate that the key makes, and wants to see it.
 func secretTLS(key []byte) (*tls.Config, error) {
 	seed, err := hkdf.Key(sha256.New, key, nil, "raisin: the servers of a cluster", ed25519.SeedSize)
@@ -205,7 +205,7 @@ func secretTLS(key []byte) (*tls.Config, error) {
 	}, nil
 }
 
-var errOtherSecret = errors.New("it was given another --secret file")
+var errOtherSecret = errors.New("its raisin-cluster file has another secret")
 
 func isLoopback(host string) bool {
 	ip := net.ParseIP(host)

@@ -1,0 +1,289 @@
+65 values
+%pick = []
+%pick_error = []
+%n_error = []
+%n = 0
+%x_error = []
+%x = 1
+%both_error = []
+%both = [1, struct(n = 1, x = 1)]
+%row = []
+%row_error = []
+%pick + struct(id = 1, n = 0, row_id = 0)
+%row + struct(id = 0, x = 1)
+%pick + struct(id = 2, n = 1, row_id = 1)
+%n = 1
+%row + struct(id = 1, x = 1.0)
+%pick + struct(id = 3, n = 2, row_id = 0)
+%n = 2
+%x = True
+%both = [True, struct(n = 1, x = True)]
+%row + struct(id = 0, x = True)
+%pick + struct(id = 4, n = 3, row_id = 1)
+%n = 3
+%x = "1"
+%both = ["1", struct(n = 1, x = "1")]
+%row + struct(id = 1, x = "1")
+%pick + struct(id = 5, n = 4, row_id = 0)
+%n = 4
+%x = 1
+%both = [1, struct(n = 1, x = 1)]
+%row + struct(id = 0, x = 1)
+%pick + struct(id = 6, n = 5, row_id = 1)
+%n = 5
+%row + struct(id = 1, x = 1)
+%pick + struct(id = 7, n = 6, row_id = 0)
+%n = 6
+%x = 0.0
+%both = [0.0, struct(n = 1, x = 0.0)]
+%row + struct(id = 0, x = 0.0)
+%pick + struct(id = 8, n = 7, row_id = 1)
+%n = 7
+%row + struct(id = 1, x = -0.0)
+%pick + struct(id = 9, n = 8, row_id = 0)
+%n = 8
+%row + struct(id = 0, x = -0.0)
+%pick + struct(id = 10, n = 9, row_id = 1)
+%n = 9
+%row + struct(id = 1, x = 0)
+%pick + struct(id = 11, n = 10, row_id = 0)
+%n = 10
+%x = False
+%both = [False, struct(n = 1, x = False)]
+%row + struct(id = 0, x = False)
+%pick + struct(id = 12, n = 11, row_id = 1)
+%n = 11
+%x = 1180591620717411303424
+%both = [1180591620717411303424, struct(n = 1, x = 1180591620717411303424)]
+%row + struct(id = 1, x = 1180591620717411303424)
+%pick + struct(id = 13, n = 12, row_id = 0)
+%n = 12
+%row + struct(id = 0, x = 1180591620717411303424)
+%pick + struct(id = 14, n = 13, row_id = 1)
+%n = 13
+%x = 1180591620717411303425
+%both = [1180591620717411303425, struct(n = 1, x = 1180591620717411303425)]
+%row + struct(id = 1, x = 1180591620717411303425)
+%pick + struct(id = 15, n = 14, row_id = 0)
+%n = 14
+%x = -4611686018427387904
+%both = [-4611686018427387904, struct(n = 1, x = -4611686018427387904)]
+%row + struct(id = 0, x = -4611686018427387904)
+%pick + struct(id = 16, n = 15, row_id = 1)
+%n = 15
+%x = 1.5
+%both = [1.5, struct(n = 1, x = 1.5)]
+%row + struct(id = 1, x = 1.5)
+%pick + struct(id = 17, n = 16, row_id = 0)
+%n = 16
+%x = 1e+300
+%both = [1e+300, struct(n = 1, x = 1e+300)]
+%row + struct(id = 0, x = 1e+300)
+%pick + struct(id = 18, n = 17, row_id = 1)
+%n = 17
+%x = +inf
+%both = [+inf, struct(n = 1, x = +inf)]
+%row + struct(id = 1, x = +inf)
+%pick + struct(id = 19, n = 18, row_id = 0)
+%n = 18
+%row + struct(id = 0, x = +inf)
+%pick + struct(id = 20, n = 19, row_id = 1)
+%n = 19
+%x = nan
+%both = [nan, struct(n = 1, x = nan)]
+%row + struct(id = 1, x = nan)
+%pick + struct(id = 21, n = 20, row_id = 0)
+%n = 20
+%row + struct(id = 0, x = nan)
+%pick + struct(id = 22, n = 21, row_id = 1)
+%n = 21
+%x = ""
+%both = ["", struct(n = 1, x = "")]
+%row + struct(id = 1, x = "")
+%pick + struct(id = 23, n = 22, row_id = 0)
+%n = 22
+%x = "a"
+%both = ["a", struct(n = 1, x = "a")]
+%row + struct(id = 0, x = "a")
+%pick + struct(id = 24, n = 23, row_id = 1)
+%n = 23
+%x = "a\n\"b\" \\ é\x00"
+%both = ["a\n\"b\" \\ é\x00", struct(n = 1, x = "a\n\"b\" \\ é\x00")]
+%row + struct(id = 1, x = "a\n\"b\" \\ é\x00")
+%pick + struct(id = 25, n = 24, row_id = 0)
+%n = 24
+%row + struct(id = 0, x = "a\n\"b\" \\ é\x00")
+%pick + struct(id = 26, n = 25, row_id = 1)
+%n = 25
+%x = b"a"
+%both = [b"a", struct(n = 1, x = b"a")]
+%row + struct(id = 1, x = b"a")
+%pick + struct(id = 27, n = 26, row_id = 0)
+%n = 26
+%row + struct(id = 0, x = b"a")
+%pick + struct(id = 28, n = 27, row_id = 1)
+%n = 27
+%x = range(3)
+%both = [range(3), struct(n = 1, x = range(3))]
+%row + struct(id = 1, x = range(3))
+%pick + struct(id = 29, n = 28, row_id = 0)
+%n = 28
+%row + struct(id = 0, x = range(3))
+%pick + struct(id = 30, n = 29, row_id = 1)
+%n = 29
+%x = <built-in function len>
+%both = [<built-in function len>, struct(n = 1, x = <built-in function len>)]
+%row + struct(id = 1, x = <built-in function len>)
+%pick + struct(id = 31, n = 30, row_id = 0)
+%n = 30
+%x = []
+%both = [[], struct(n = 1, x = [])]
+%row + struct(id = 0, x = [])
+%pick + struct(id = 32, n = 31, row_id = 1)
+%n = 31
+%x = ()
+%both = [(), struct(n = 1, x = ())]
+%row + struct(id = 1, x = ())
+%pick + struct(id = 33, n = 32, row_id = 0)
+%n = 32
+%x = {}
+%both = [{}, struct(n = 1, x = {})]
+%row + struct(id = 0, x = {})
+%pick + struct(id = 34, n = 33, row_id = 1)
+%n = 33
+%x = struct()
+%both = [struct(), struct(n = 1, x = struct())]
+%row + struct(id = 1, x = struct())
+%pick + struct(id = 35, n = 34, row_id = 0)
+%n = 34
+%x = [1]
+%both = [[1], struct(n = 1, x = [1])]
+%row + struct(id = 0, x = [1])
+%pick + struct(id = 36, n = 35, row_id = 1)
+%n = 35
+%x = (1,)
+%both = [(1,), struct(n = 1, x = (1,))]
+%row + struct(id = 1, x = (1,))
+%pick + struct(id = 37, n = 36, row_id = 0)
+%n = 36
+%x = [1.0]
+%both = [[1.0], struct(n = 1, x = [1.0])]
+%row + struct(id = 0, x = [1.0])
+%pick + struct(id = 38, n = 37, row_id = 1)
+%n = 37
+%x = [[1], (2, 3)]
+%both = [[[1], (2, 3)], struct(n = 1, x = [[1], (2, 3)])]
+%row + struct(id = 1, x = [[1], (2, 3)])
+%pick + struct(id = 39, n = 38, row_id = 0)
+%n = 38
+%row + struct(id = 0, x = [[1], (2, 3)])
+%pick + struct(id = 40, n = 39, row_id = 1)
+%n = 39
+%x = [[1], (2, 4)]
+%both = [[[1], (2, 4)], struct(n = 1, x = [[1], (2, 4)])]
+%row + struct(id = 1, x = [[1], (2, 4)])
+%pick + struct(id = 41, n = 40, row_id = 0)
+%n = 40
+%x = [[1], [2, 4]]
+%both = [[[1], [2, 4]], struct(n = 1, x = [[1], [2, 4]])]
+%row + struct(id = 0, x = [[1], [2, 4]])
+%pick + struct(id = 42, n = 41, row_id = 1)
+%n = 41
+%x = {"a": 1, "b": 2}
+%both = [{"a": 1, "b": 2}, struct(n = 1, x = {"a": 1, "b": 2})]
+%row + struct(id = 1, x = {"a": 1, "b": 2})
+%pick + struct(id = 43, n = 42, row_id = 0)
+%n = 42
+%row + struct(id = 0, x = {"b": 2, "a": 1})
+%pick + struct(id = 44, n = 43, row_id = 1)
+%n = 43
+%row + struct(id = 1, x = {"b": 2, "a": 1})
+%pick + struct(id = 45, n = 44, row_id = 0)
+%n = 44
+%x = {1: "x", (2, "y"): [3]}
+%both = [{1: "x", (2, "y"): [3]}, struct(n = 1, x = {1: "x", (2, "y"): [3]})]
+%row + struct(id = 0, x = {1: "x", (2, "y"): [3]})
+%pick + struct(id = 46, n = 45, row_id = 1)
+%n = 45
+%x = {1.0: "x"}
+%both = [{1.0: "x"}, struct(n = 1, x = {1.0: "x"})]
+%row + struct(id = 1, x = {1.0: "x"})
+%pick + struct(id = 47, n = 46, row_id = 0)
+%n = 46
+%x = {"a": 1}
+%both = [{"a": 1}, struct(n = 1, x = {"a": 1})]
+%row + struct(id = 0, x = {"a": 1})
+%pick + struct(id = 48, n = 47, row_id = 1)
+%n = 47
+%x = struct(a = 1)
+%both = [struct(a = 1), struct(n = 1, x = struct(a = 1))]
+%row + struct(id = 1, x = struct(a = 1))
+%pick + struct(id = 49, n = 48, row_id = 0)
+%n = 48
+%row + struct(id = 0, x = struct(a = 1))
+%pick + struct(id = 50, n = 49, row_id = 1)
+%n = 49
+%x = struct(a = 1, b = 2)
+%both = [struct(a = 1, b = 2), struct(n = 1, x = struct(a = 1, b = 2))]
+%row + struct(id = 1, x = struct(a = 1, b = 2))
+%pick + struct(id = 51, n = 50, row_id = 0)
+%n = 50
+%row + struct(id = 0, x = struct(a = 1, b = 2))
+%pick + struct(id = 52, n = 51, row_id = 1)
+%n = 51
+%row + struct(id = 1, x = struct(a = 1.0, b = 2))
+%pick + struct(id = 53, n = 52, row_id = 0)
+%n = 52
+%x = struct(a = struct(b = [struct(c = "d")]))
+%both = [struct(a = struct(b = [struct(c = "d")])), struct(n = 1, x = struct(a = struct(b = [struct(c = "d")])))]
+%row + struct(id = 0, x = struct(a = struct(b = [struct(c = "d")])))
+%pick + struct(id = 54, n = 53, row_id = 1)
+%n = 53
+%x = .due
+%both = [.due, struct(n = 1, x = .due)]
+%row + struct(id = 1, x = .due)
+%pick + struct(id = 55, n = 54, row_id = 0)
+%n = 54
+%row + struct(id = 0, x = .due)
+%pick + struct(id = 56, n = 55, row_id = 1)
+%n = 55
+%x = .paid(1)
+%both = [.paid(1), struct(n = 1, x = .paid(1))]
+%row + struct(id = 1, x = .paid(1))
+%pick + struct(id = 57, n = 56, row_id = 0)
+%n = 56
+%row + struct(id = 0, x = .paid(1))
+%pick + struct(id = 58, n = 57, row_id = 1)
+%n = 57
+%row + struct(id = 1, x = .paid(1.0))
+%pick + struct(id = 59, n = 58, row_id = 0)
+%n = 58
+%x = .paid(.paid(2))
+%both = [.paid(.paid(2)), struct(n = 1, x = .paid(.paid(2)))]
+%row + struct(id = 0, x = .paid(.paid(2)))
+%pick + struct(id = 60, n = 59, row_id = 1)
+%n = 59
+%x = [.due, .paid((1, "a"))]
+%both = [[.due, .paid((1, "a"))], struct(n = 1, x = [.due, .paid((1, "a"))])]
+%row + struct(id = 1, x = [.due, .paid((1, "a"))])
+%pick + struct(id = 61, n = 60, row_id = 0)
+%n = 60
+%x = struct(state = .due)
+%both = [struct(state = .due), struct(n = 1, x = struct(state = .due))]
+%row + struct(id = 0, x = struct(state = .due))
+%pick + struct(id = 62, n = 61, row_id = 1)
+%n = 61
+%x = struct(state = .paid(.due))
+%both = [struct(state = .paid(.due)), struct(n = 1, x = struct(state = .paid(.due)))]
+%row + struct(id = 1, x = struct(state = .paid(.due)))
+%pick + struct(id = 63, n = 62, row_id = 0)
+%n = 62
+%x = set([1, 2])
+%both = [set([1, 2]), struct(n = 1, x = set([1, 2]))]
+%row + struct(id = 0, x = set([1, 2]))
+%pick + struct(id = 64, n = 63, row_id = 1)
+%n = 63
+%row + struct(id = 1, x = set([1, 2]))
+%pick + struct(id = 65, n = 64, row_id = 0)
+%n = 64
+%row + struct(id = 0, x = set([2, 1]))

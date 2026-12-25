@@ -35,10 +35,11 @@ const step = (text) => process.env.GROUPS_SERVERS_STEPS && console.log(`${((Date
 
 const N = 4; // servers, and groups
 const names = [...Array(N).keys()].map((i) => `localhost:${base + 20 + i}`);
-// (the first is where the others join, so all could be given the same; the
+// (the first is where the others join; it makes the file that all of them use,
+// which has another name as they have one program: tests/groups_file.mjs is about the usual one. The
 // timeout is longer than it would be, as programs start here on the same few cores
 // as those that lead)
-const options = (i) => ["--copies_timeout=1s", `--join=${names[0]}`, `--address=${names[i]}`, `--secret=${dir}/secret`];
+const options = (i) => ["--copies_timeout=1s", ...(i === 0 ? [`--join=${names[0]}`] : []), `--address=${names[i]}`, `--cluster=${dir}/cluster`];
 const servers = names.map((_, i) => new Server(dir, `s${i + 1}`, base + 2 + 2 * i, ...(i < 2 ? ["--split=symbol"] : []), ...(i === 0 ? [`--groups=${N}`] : []), ...options(i)));
 const log = (s) => readFileSync(s.log, "utf8");
 const until = async (what, test, ms = 40000) => {
@@ -48,7 +49,7 @@ const until = async (what, test, ms = 40000) => {
   }
 };
 // `raisinserve --servers` or --remove: {code, text}
-const command = (...args) => new Promise((done) => execFile("bin/raisinserve", [`--join=${names}`, `--secret=${dir}/secret`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
+const command = (...args) => new Promise((done) => execFile("bin/raisinserve", [`--join=${names}`, `--cluster=${dir}/cluster`, ...args], (err, out, said) => done({ code: err?.code ?? 0, text: out + said })));
 // the groups that each server leads, backs up and keeps the journal of; `moving` too
 const about = async () => {
   const { text } = await command("--servers");
@@ -191,14 +192,14 @@ const refuses = async (what, args, why) => {
   same(`${what} starts`, await s.start(), false);
   if (!log(s).slice(-400).includes(why)) bad(`${what}: ${log(s).slice(-400)}`);
 };
-writeFileSync(`${dir}/secret2`, "5e".repeat(32));
+writeFileSync(`${dir}/cluster2`, `join = ${names[0]}\nsecret = ${"5e".repeat(32)}\n`);
 const fifth = `--address=localhost:${base + 25}`;
 await Promise.all([
-  refuses("a server with another number of groups", ["--split=symbol", "--groups=5", `--join=${names[0]}`, fifth, `--secret=${dir}/secret`], "that can't be changed"),
+  refuses("a server with another number of groups", ["--split=symbol", "--groups=5", fifth, `--cluster=${dir}/cluster`], "that can't be changed"),
   command("--remove=localhost:1").then(({ code, text }) => (same("removing one that isn't there", code, 1), text.includes("the servers are") || bad(text))),
 ]);
-await refuses("a server with another secret", ["--split=symbol", `--join=${names[0]}`, fifth, `--secret=${dir}/secret2`], "another --secret file");
-await refuses("a server without the secret", ["--split=symbol", `--join=${names[0]}`, fifth, `--secret=${dir}/secret3`], "copy it from the first server");
+await refuses("a server with another secret", ["--split=symbol", fifth, `--cluster=${dir}/cluster2`], "another secret");
+await refuses("a server without the secret", ["--split=symbol", `--join=${names[0]}`, fifth, `--cluster=${dir}/cluster3`], "copy it from the first server");
 
 // the first is removed: it ends, and the others have all
 under = load([1, 2, 3]);

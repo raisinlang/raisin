@@ -16,9 +16,11 @@ spread over the servers, so each server leads some.
 - **More servers take more events.** An event still waits for only two disks,
   however many servers there are. With 9 servers the exchange would take about 4
   times the orders for each core, and more on machines with several cores.
-- **It is right only for a program whose keys don't meet.** The exchange is
-  one: an order never trades with an order for another symbol. `--split=check:symbol`
-  tests that on a journal before you rely on it.
+- **It fits only a program that can handle each symbol on its own,** without looking at
+  any other. The exchange can: an order for ACME only ever trades with other orders
+  for ACME. A program that moves money between two accounts couldn't be split by account, as
+  the two may be in different groups. `--split=check:symbol` tests a
+  program on an existing journal before you rely on it.
 - **A page over several groups** shows each at its own moment. When that can be
   seen, and when it can't, is [below](#pages).
 
@@ -192,7 +194,8 @@ groups, can take about six times the orders of the one leader that the exchange 
   and all other symbols go on trading meanwhile. Each group can lose one of its
   three servers. If two servers fail, only the groups with copies on both stop.
 - **The number of groups** is fixed at the start, so choose more than there are
-  servers: two or three for each server that there may one day be. Each full copy
+  servers: two or three for each server that there may one day be. For one server
+  alone, one for each core is best. Each full copy
   takes memory: about 550 MB for the exchange under full load.
 - **A busy symbol** can't be split. If ACME is half of all orders, its group's
   leader is the limit. A group can be moved to a bigger machine.
@@ -200,9 +203,10 @@ groups, can take about six times the orders of the one leader that the exchange 
 ## Servers that come and go
 
 **One command for every server.** The programmer says what the program is split by. A server is
-told where one other is (`--join`) and gets the rest from it: the number of groups, who
-else is there, and which groups it is to have. Instead of a certificate for
-each server, all have one secret file, from which each makes the same key.
+told where one other is and gets the rest from it: the number of groups, who
+else is there, and which groups it is to have. Where that one is and a secret are in
+one file, raisin-cluster, the same for all. From the secret each makes the same key,
+instead of a certificate for each server.
 
 ```mermaid
 sequenceDiagram

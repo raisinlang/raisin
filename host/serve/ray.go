@@ -1,6 +1,7 @@
 // serve.ray, compiled to Wasm, run by Node (host/serve_node.mjs), and the
-// questions it asks of this process (serve/host.ray): the time, the
-// reactive program as a child process, and the keys (auth.go).
+// questions it asks of this process (serve/host.ray): the time, the keys
+// (auth.go), and the reactive program as a child process, if it isn't run
+// there (startServeRay's together).
 package main
 
 import (
@@ -31,6 +32,11 @@ type serveRay struct {
 	// quiet: what it prints is another's too, which prints it
 	quiet bool
 	ask   func(q, arg string) (*string, error)
+	// gone (optional) is called once the program that runs there (together)
+	// has ended by itself, as child's is
+	gone     func()
+	stopping atomic.Bool
+	ended    chan struct{} // closed when node has
 }
 
 // message is a line from host/serve_node.mjs.
@@ -42,9 +48,14 @@ type message struct {
 	Value json.RawMessage `json:"value"`
 	Body  *string         `json:"body"`
 	Error *string         `json:"error"`
+	// of the program, if it runs there
+	Gone    *string `json:"gone"`
+	Stopped bool    `json:"stopped"`
 }
 
-func startServeRay(root string, ask func(q, arg string) (*string, error)) (*serveRay, error) {
+// startServeRay starts it. together: it runs the program too, if it can, in
+// place of asking for a child (answers) that does.
+func startServeRay(root string, together bool, ask func(q, arg string) (*string, error)) (*serveRay, error) {
 	toNode, inW, err := os.Pipe() // (node reads toNode, we write inW)
 	if err != nil {
 		return nil, err
@@ -54,6 +65,9 @@ func startServeRay(root string, ask func(q, arg string) (*string, error)) (*serv
 		return nil, err
 	}
 	cmd := exec.Command("node", filepath.Join(root, "host", "serve_node.mjs"))
+	if together {
+		cmd.Args = append(cmd.Args, "--together")
+	}
 	cmd.ExtraFiles = []*os.File{toNode, fromNode} // fds 3 and 4
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
@@ -69,6 +83,14 @@ func startServeRay(root string, ask func(q, arg string) (*string, error)) (*serv
 	if !m.Ready {
 		return nil, fmt.Errorf("serve.ray: %s", errorText(m))
 	}
+	s.ended = make(chan struct{})
+	go func() {
+		s.cmd.Wait()
+		if together && !s.stopping.Load() && s.gone != nil {
+			s.gone() // (killed: the program with it)
+		}
+		close(s.ended)
+	}()
 	return s, nil
 }
 
@@ -131,6 +153,10 @@ func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
 			if !s.quiet {
 				io.WriteString(os.Stdout, *m.Print)
 			}
+		case m.Gone != nil:
+			if s.gone != nil {
+				s.gone()
+			}
 		case m.Error != nil:
 			return nil, nil, fmt.Errorf("%s", *m.Error)
 		case m.Body != nil:
@@ -157,17 +183,35 @@ func decode(data []byte) (any, error) {
 }
 
 func (s *serveRay) stop() {
+	s.stopping.Store(true)
 	s.in.Close()
-	done := make(chan struct{})
-	go func() { s.cmd.Wait(); close(done) }()
 	select {
-	case <-done:
+	case <-s.ended:
 	case <-time.After(5 * time.Second):
 		s.cmd.Process.Kill()
 	}
 }
 
-// child is the reactive program.
+// stopProgram ends the program that runs there, if one does, as the end of its
+// input would. Not in the middle of a call, but for one that never ends.
+func (s *serveRay) stopProgram() {
+	for wait := time.Now().Add(5 * time.Second); !s.mu.TryLock(); time.Sleep(time.Millisecond) {
+		if time.Now().After(wait) {
+			return // (stop() ends it, with the process)
+		}
+	}
+	defer s.mu.Unlock()
+	if s.write(map[string]any{"stop": true}) != nil {
+		return
+	}
+	for {
+		if m, err := s.next(); err != nil || m.Stopped {
+			return
+		}
+	}
+}
+
+// child is the reactive program, as a process of its own.
 type child struct {
 	cmd  *exec.Cmd
 	in   io.WriteCloser
