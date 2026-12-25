@@ -303,8 +303,8 @@ another:
 | 4 | 500 | 20 ms |
 
 The clients and three groups fill the four cores, so a fourth gives nothing here.
-Finding the group of an order costs about 6%. Splitting also helps because each
-order looks through all the orders there have been, and a group has fewer:
+Finding the group of an order costs about 6%. Splitting also helped because each
+order looked through all the orders there had been (it doesn't since), and a group has fewer:
 whole, the exchange slowed from 245 to 189 orders a second within 8 seconds, and
 three groups didn't slow.
 
