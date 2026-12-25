@@ -1765,6 +1765,32 @@ name `math` don't contain any of it.
   - Values out of Go's range (a year beyond 292 billion, a time.time
     field given as 1 << 62) are computed exactly here, where Go wraps.
 
+## Calls instead of processes (December 2026)
+
+How a server runs its program now is in design/calls.md. Before, it was three
+processes: Go (raisinserve), Node for serve.ray, and Node for the program, which
+was sent lines of text through Go. An order over gRPC crossed between them 6 times, with a
+journal 10 (the `.sent` line went there and back too). A prototype with
+two processes gained 0.1 to 0.8 ms of 3.5 to 7.7, less than hoped: a profile of an
+order's 4.4 ms had 2.2 in the reactive runtime, 1.0 in text and JSON, 0.7
+waiting for Go and the client, and 0.5 in the rest. So the steps were for
+simplicity as much as for speed. An order of examples/exchange/, one client,
+medians in ms (rests / trades), on 4 cores:
+
+| | no journal | journal | 500 in the book, pages |
+| --- | --- | --- | --- |
+| three processes | 4.4 / 7.5 | 5.6 / 8.8 | 10.5 / 23.9 |
+| the program called in serve.ray's thread | 3.7 / 6.7 | 4.5 / 7.4 | 9.9 / 23.8 |
+| values in place of text in the feed | 3.7 / 6.6 | 4.5 / 7.2 | 5.3 / 10.9 |
+
+- `try_call` took a stack trace of each update, 0.2 ms, which only a failed one
+  needs.
+- `.echo` stayed: it costs nothing in a call, and serve.ray says the same to every
+  host. The sync of `.sent` stays: if an answer went out and a crash
+  lost the record, a rollback wouldn't know of it.
+- Whether something changed was found by comparing texts; now values are
+  compared, and rows that are the same object aren't looked into.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
