@@ -234,7 +234,7 @@ func (s *snapStore) beside() (io.ReadCloser, int64, error) {
 	return pack(s.c.journal, more, 0, beside, sentHeader{})
 }
 
-// timesTo is the journal's times (host/times.mjs) of the events in its first
+// timesTo is the journal's times (journal/times.ray) of the events in its first
 // end bytes; nil if there are none.
 func timesTo(journal string, end int64) []byte {
 	data, err := os.ReadFile(journal + ".times")

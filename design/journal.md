@@ -1,10 +1,9 @@
 # The journal's code in Raisin
 
-Status: steps 1 to 4 are built. What decides about a journal's files
-(appending events, snapshots, saved states, releases, rollback, upgrades,
-backups) moves from JavaScript to Raisin, on a small layer for files and
-processes that is made so that a crash, or a failing disk, can't leave them
-half changed.
+Status: built. What decides about a journal's files (appending events, snapshots,
+saved states, releases, rollback, upgrades, backups) is Raisin (`journal/`), on a
+small layer for files (`system/`) that is made so that a crash, or a failing
+disk, can't leave them half changed.
 
 The layer is no part of the language. It is modules in `system/`, which only
 raisin's own programs load. A program that people write, and the REPL, can't
@@ -15,19 +14,16 @@ and its variables say which files should be there. No code of ours says in
 which order files are written, renamed and removed: that is worked out, in one
 place, from what changed.
 
-## What is wrong now
+## What it is for
 
-About 3,000 lines of JavaScript (`host/journal.mjs`, `savestate.mjs`,
-`release.mjs`, `recording.mjs`, `rollback.mjs`, `upgrade.mjs`, `backup.mjs`,
-`play.mjs`, and parts of `run.mjs` and `shards.mjs`) change the files that
-hold all that a program knows.
+These files hold all that a program knows. So
 
-- **Each place makes its own sequence of steps safe.** Opening the journal,
-  adding to it and noting what was sent each have one.
-- **Nothing checks that systematically.** The tests stop a program at a few
-  chosen moments. None loses what wasn't synced yet, as a power cut does.
-- **Errors are easy to miss.** Which errors a call can give, and that one may
-  be ignored, is in `try` blocks and comments; no checker sees it.
+- how a change of several files is made safe is in one place, rather than in
+  each operation's own sequence of steps;
+- a test cuts the power at every step of every operation, and loses what
+  wasn't synced yet;
+- a failure can't be overlooked: it ends the call, and the type checker asks for
+  what isn't there to be handled.
 
 ## The layer
 
@@ -166,15 +162,14 @@ was cut short too, before it looks at them.
 
 ### Processes
 
-`lock` replaces the notes with process numbers in `FILE.releases/running` and
-in a backup's `lock`. Node has no call for the system's own file locks, so
-there it stays a file that is made only if it isn't there, with the number of
-the process and when that started: one whose process is gone is taken over.
-Hosts in Go use the system's.
+`lock` is for a backup's directory: one process at a time writes to it. Node has
+no call for the system's own file locks, so it is a file that is made only if it
+isn't there, with the number of the process and when that started. One whose
+process is gone is taken over.
 
-Running a program apart (for a snapshot, a saved state, a rehearsal of a
-rollback) is `system/programs.ray`'s job. It gets what `host/apart.mjs` does
-now: from a given state, on given lines, with recorded reads.
+`FILE.releases/running` only says which process runs the journal's program, or
+rolls it back (`note`), as a rollback takes over from a program that is paused.
+That two servers don't use one journal is up to `bin/raisinserve`, which locks it.
 
 ## Testing it: a disk that loses things
 
@@ -199,6 +194,11 @@ every host has to pass, on a real disk.
 
 ## What stays outside Raisin
 
+- **Running programs.** `host/run.mjs` and `shards.mjs` hand a program its lines, and
+  decide when a snapshot or a saved state is due. For those, and to rehearse a
+  rollback or an upgrade, `host/apart.mjs` runs a program apart: from a given
+  state, on given lines, with recorded reads. They work with states of many
+  megabytes, which the journal's program only names.
 - **The answers to the questions**, about 300 lines in each host. In Node
   that is JavaScript, but it holds no order of steps, and nothing about
   journals. If servers run in Go alone (NOTES.md, "Wasmtime's speed"), Go
@@ -213,30 +213,15 @@ in the cloud container, for a line of 100 bytes:
 | | median | 99 in 100 |
 | --- | --- | --- |
 | writing it from JavaScript | 1 µs | 3 µs |
-| writing it from Raisin | 9 µs | 39 µs |
+| writing it from Raisin, called from JavaScript | 25 µs | 80 µs |
 | syncing it to disk | 160 µs | 3,300 µs |
 
-So about 8 µs more for each event, beside a sync that takes 20 times as long.
-Several events that are synced together are given to the journal's program in
-one call, so that they share most of that.
+So about 25 µs more for each event, beside a sync that takes 6 times as long.
+Each start with `--journal` takes about 55 ms more, to load the journal's program.
 
 As a row of a relation, an event would take 50 to 100 µs. That is why lines go
 to a log directly. A change of files takes about eight syncs, so what the
 reactive program adds to it doesn't matter.
-
-## Steps
-
-Each is a pull request on top of the one before it. The existing tests of
-what it replaces stay as they are.
-
-1. `system/files.ray`, `wanted.ray` and `make.ray`, Node's answers, the
-   pretend disk and its test.
-2. Backup, restore and play's copies: `journal/`. (Restoring gets safe.)
-3. Releases: the record, a new release, rollback's and upgrades' switch. Go's
-   code finishes changes that were cut short.
-4. Snapshots and saved states.
-5. The running journal: opening, appending, what was sent, times; then the
-   same with `--shards`. The JavaScript that is left of all this goes.
 
 ## Guessed decisions
 

@@ -8,4 +8,6 @@ def _began(path: str, began: Began) -> None
 def update_release(path: str, number: int, record: str, contents: list[str]) -> None
 def _missing(path: str, contents: list[str]) -> list[str]
 def add_replaced(path: str, number: int, contents: list[str], lines: list[str]) -> None
+def check_at(path: str, offset: int) -> str | None
+def is_same_journal(path: str, segment: int, offset: int, check: str) -> bool
 def forget_releases(path: str) -> None

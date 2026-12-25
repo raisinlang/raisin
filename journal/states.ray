@@ -27,6 +27,7 @@ def finish_all(path):
     Returns what finish does of the ones of all its files."""
     finish(path, ".snapshot")
     finish(path, ".state")
+    finish(path, ".times")
     return finish(path)
 
 def rotate(path, segment):

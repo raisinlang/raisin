@@ -17,7 +17,7 @@ it was decided; what the language does now is in
 | [balance.md](balance.md) | How groups do over the last week, measured by the servers, bursts included, and a job that replaces lost copies, keeps servers from running out of disk or memory, and each night changes who leads, backs up and keeps what, how many cores each server uses, and divides busy groups | Proposed |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and what running it in Go would cost | Built, but for running it in Go |
 | [calls_copies.md](calls_copies.md) | The same with several cores and copies, so that there is one way to run a program | Proposed |
-| [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Proposed |
+| [journal.md](journal.md) | The code that keeps a journal, its snapshots, releases and backups, in Raisin rather than JavaScript, on a layer for files that a crash can’t leave half changed; and how that is tested | Built |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).

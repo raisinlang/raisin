@@ -21,6 +21,15 @@ def all_parts(path):
         out.append(at[0])
     return out + [path]
 
+def _played(of):
+    """What FILE.mode says of a journal that a program played on: a copy of
+    another one, or ("") one that began so."""
+    return text("play %s\n" % of)
+
+def mark_played(path, played):
+    """Notes that a program played on the journal at path, or not."""
+    make_files(path, [(".mode", _played("") if played else gone())])
+
 def copy_journal(path, to):
     """Makes the journal at to a copy of the one at path, whose program may
     be running, in place of what is there: with all the events that ever came
@@ -36,7 +45,7 @@ def copy_journal(path, to):
             continue
         parts = all_parts(path)
         files = dict(old)
-        files[".mode"] = text("play %s\n" % path[path.rfind("/") + 1:])
+        files[".mode"] = _played(path[path.rfind("/") + 1:])
         if parts is None:
             files[".snapshot"] = copy_of(path + ".snapshot")
             parts = ["%s.%d" % (path, n) for n in segments(path) if n > snapshot_through(path)] + [path]

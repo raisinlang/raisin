@@ -1,0 +1,124 @@
+# running.ray — a journal while its program runs: what the program goes on from,
+# its events, when they came, and what was sent for them (host/run.mjs says
+# what these are for).
+#
+# An event waits for this, so its line goes straight to a log
+# (system/files.ray). What changes other files is states.ray's.
+
+load("../system/files.ray", "add", "close_log", "note", "open_log", "read", "read_part", "sync", "this_process", "unnote", "is_running", "whole_size")
+load("../system/host.ray", "json_decode")
+load("../system/make.ray", "make_files")
+load("../system/wanted.ray", "text")
+load("journal.ray", "first_line", "segments", "snapshot_through")
+load("states.ray", "drop_held", "rotate")
+load("times.ray", "parse_times", "times_text")
+
+def open_running(path, releases):
+    """The journal at path, for its program to go on from and add to: a
+    dict. releases: as drop_held's."""
+    through = snapshot_through(path)
+    drop_held(path, releases)  # (a crash came before)
+    later = [n for n in segments(path) if n > through]
+    segment = through
+    for n in later:
+        segment = n
+    # (later: the segments that no snapshot holds yet)
+    return {"path": path, "segment": segment, "later": later, "log": open_log(path), "second": 0, "times": None, "unsent": [], "sent": None}
+
+def add_event(run, line, second, waits):
+    """Adds the line of an event that came in that second (Unix time). It is
+    on disk then, or, with waits, once settle returns. Returns how many bytes
+    FILE has."""
+    if second != run["second"]:
+        run["second"] = second
+        if test_catch(lambda: _note_time(run, second)) is not None:
+            run["times"] = None  # (a time that is missing is no reason to stop)
+    log = run["log"]
+    add(log, [line], waits)
+    if not waits:
+        sync(log)
+    return log["size"]
+
+def note_sent(run, dir, said):
+    """Notes that what said says, a JSON object {variable: [value]}, is about
+    to be sent to other systems for the events so far: in the file `sent` of the
+    release whose directory dir is. It may be sent once settle returns."""
+    json_decode(said)  # (it fails if that is none)
+    run["unsent"].append((dir + "/sent", '{"segment":%d,"offset":%d,"sent":%s}' % (run["segment"], run["log"]["size"], said)))
+
+def settle(run):
+    """Returns once the events are on disk, and then what was noted as
+    sent for them."""
+    unsent = run["unsent"]
+    run["unsent"] = []  # (also if that fails: then they are of no event)
+    sync(run["log"])
+    if unsent:
+        log = run["sent"] ?? open_log(unsent[0][0])
+        run["sent"] = log
+        add(log, [line for _, line in unsent])
+        sync(log)
+
+def rotate_running(run):
+    """The events so far become a segment, whose number it returns; None, and
+    nothing changes, if there are none that no snapshot holds."""
+    if run["log"]["size"] == 0 and not run["later"]:
+        return None
+    settle(run)
+    close_log(run["log"])
+    path, segment = run["path"], run["segment"] + 1
+    rotate(path, segment)
+    run.update({"segment": segment, "later": [], "log": open_log(path), "second": 0})
+    _close(run, "times")
+    return segment
+
+def close_running(run):
+    """(settle comes first.)"""
+    close_log(run["log"])
+    _close(run, "sent")
+    _close(run, "times")
+
+def _close(run, name):
+    log = run[name]
+    if log is not None:
+        close_log(log)
+        run[name] = None
+
+def _note_time(run, second):
+    """Notes that the next event came in that second. It isn't synced, as the
+    journal is."""
+    at = run["log"]["size"]
+    log = run["times"] ?? _open_times(run["path"], run["segment"], at)
+    run["times"] = log
+    add(log, ["%d %d" % (at, second)])
+
+def _open_times(path, segment, at):
+    """FILE.times, to add to. It begins anew if it is about another file than
+    the one after that segment, which has at bytes."""
+    file = path + ".times"
+    size = whole_size(file)
+    last = (read_part(file, max(0, size - 100), size) ?? "").split("\n")[-2:-1]
+    t = parse_times("%s\n%s\n" % (first_line(file) ?? "", "".join(last)))
+    if t is None or t.segment != segment or [offset for offset, _ in t.marks if offset > at]:
+        make_files(path, [(".times", text(times_text(segment, [])))], ".times")
+    return open_log(file)
+
+# ---- FILE.releases/running: which process runs the journal's program, or
+# rolls it back: "HOST PID START", as files.ray has it, and a line that says what
+
+def note_running(path, what):
+    """Notes that this process does what now, whoever did it before."""
+    note(path + ".releases/running", what)
+
+def running(path):
+    """{what, pid}: what a process does that runs now; None if none does."""
+    process, _, what = (read(path + ".releases/running") ?? "").strip().partition("\n")
+    words = process.split(" ")
+    if what == "" and len(words) == 3:
+        # (as a raisin from before notes it: "WHAT PID START")
+        what = words[0]
+        process = " ".join(this_process().split(" ")[:1] + words[1:])
+    return {"what": what, "pid": int(process.split(" ")[1])} if what != "" and is_running(process) else None
+
+def stop_running(path):
+    """This process doesn't any more."""
+    unnote(path + ".releases/running")

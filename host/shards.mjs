@@ -57,17 +57,15 @@
 // input is read only then. Copy 0, which writes the files, notes what they
 // held (Replacing), and what the top level read. How the program is
 // partitioned is part of the record (router.mjs's shardsOf()).
-import { closeSync, fsyncSync, ftruncateSync, openSync, readFileSync, writeSync } from "node:fs";
+import { readFileSync } from "node:fs";
 import { createReadStream } from "node:fs";
 import { MessageChannel, Worker, isMainThread, receiveMessageOnPort, workerData } from "node:worker_threads";
-import { askJournal, giveJournal } from "./askjournal.mjs";
-import { syncDir } from "./files.mjs";
-import { readFrom, readSnapshot, segments, validLines } from "./journal.mjs";
+import { askJournal, giveJournal, tellJournal } from "./askjournal.mjs";
+import { readFrom, readSnapshot, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing } from "./recording.mjs";
-import { recordedInputs, sentLog } from "./release.mjs";
+import { recordedInputs } from "./release.mjs";
 import { Router } from "./router.mjs";
 import { SavedStates } from "./savestate.mjs";
-import { Times } from "./times.mjs";
 import { listed } from "./values.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
@@ -159,76 +157,43 @@ function journalOpen(path, shards, recording, saved) {
     return { router: JSON.parse(lines[0]), states: lines.slice(1) };
   };
   let snapshot = held && parts(held.text);
-  let seq = held?.through ?? 0;
-  recording?.open(seq);
-  if (held) askJournal("drop_held", path, !!recording?.release); // (a crash came before their removal)
-  let replay = [];
-  let leftover = false; // segments no snapshot holds yet (a crash's)
-  for (const k of segments(path)) {
-    if (k <= (held?.through ?? 0)) continue;
-    for (const line of validLines(readFileSync(`${path}.${k}`))) replay.push(line);
-    seq = k;
-    leftover = true;
-  }
-  let fd;
-  try {
-    fd = openSync(path, "r+");
-  } catch (e) {
-    if (e.code !== "ENOENT") throw e;
-    fd = openSync(path, "wx+");
-    syncDir(path);
-  }
-  const state = saved?.read(seq);
+  recording?.open();
+  // (journal/running.ray keeps the files)
+  let { segment, size, later } = askJournal("open", path, !!recording?.release);
+  let replay = later.flatMap((k) => validLines(readFileSync(`${path}.${k}`)));
+  const state = saved?.read(segment);
   if (state) {
     snapshot = parts(state.text); // (in place of the lines it holds)
     replay = [];
   }
-  const from = state?.offset ?? 0;
-  const buf = readFrom(path, from);
-  let size = from + buf.lastIndexOf(10) + 1;
-  if (size < from + buf.length) {
-    ftruncateSync(fd, size);
-    fsyncSync(fd);
-  }
-  for (const line of validLines(buf)) replay.push(line);
-  const times = new Times(path);
+  for (const line of validLines(readFrom(path, state?.offset ?? 0, size))) replay.push(line);
   return {
     snapshot,
     restored: !!state,
     lines: replay,
-    get segment() { return seq; },
+    get segment() { return segment; },
     get size() { return size; },
     append(line) {
-      if (line.includes(10)) throw new Error(`journal ${path}: a line can't contain "\\n"`);
-      const rec = Buffer.concat([line, Buffer.from("\n")]);
-      times.note(seq, size);
       try {
-        for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, size + off);
-        fsyncSync(fd);
+        size = tellJournal("add", Math.floor(Date.now() / 1000), line);
       } catch (e) {
-        try { ftruncateSync(fd, size); fsyncSync(fd); } catch {}
-        throw new Error(`journal ${path}: ${e.message} (the line was not applied)`);
+        throw new Error(`journal ${e.message} (the line was not applied)`);
       }
-      size += rec.length;
+    },
+    sent(text) {
+      tellJournal("sent", recording.release.dir, text);
+      tellJournal("settle", "", "");
     },
     rotate() {
-      if (size === 0 && !leftover) return null; // (nothing since the last)
-      seq++;
-      closeSync(fd);
-      askJournal("rotate", path, seq);
-      fd = openSync(path, "r+");
-      size = 0;
-      leftover = false;
-      return seq;
+      const n = askJournal("rotate");
+      if (n !== null) [segment, size] = [n, 0];
+      return n;
     },
     write(through, router, states) {
       const state = Buffer.from(`${JSON.stringify(router)}\n${states.map((t) => t + "\n").join("")}`);
       giveJournal(new Map([["state", state]]), "take_snapshot", path, through, shards, !!recording?.release);
     },
-    close() {
-      closeSync(fd);
-      times.close();
-    },
+    close: () => askJournal("close"),
   };
 }
 
@@ -422,7 +387,6 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
     };
     let journalFile = null;
     const recording = journal && releases && new Recording(journal, { bytes, progArgs, shards: sharded, stderr: (text) => write(2, Buffer.from(text)), releases, resume, endState });
-    let sent = null; // sentLog, once something is sent
     const saved = journal && save !== null ? new SavedStates(save, { path: journal, bytes, progArgs, resume, sharded }) : null;
     const spent = new Array(shards + 1).fill(0); // how long each copy took for the lines after the last saved state (ms)
     let snapped = false; // was there a .snapshot?
@@ -568,8 +532,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       }
       if (recording && text.startsWith(".sent ")) {
         // (about to be sent to other systems: run.mjs, "Releases")
-        sent ??= sentLog(recording.release);
-        sent.add([[journalFile.segment, journalFile.size, text.slice(".sent ".length)]]);
+        journalFile.sent(text.slice(".sent ".length));
         return;
       }
       if (text.startsWith(".ask ")) {

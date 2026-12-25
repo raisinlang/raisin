@@ -1,5 +1,13 @@
-# times.ray — when a journal's events came: FILE.times (host/times.mjs
-# writes it, and has its form).
+# times.ray — when a journal's events came: FILE.times, beside FILE. Restoring
+# a backup up to a time goes by it (backup.ray); nothing that a program
+# computes does. running.ray adds to it.
+#
+# Its first line says which of the journal's files it is about, by the number
+# of the segment before it: "raisin times 1 SEGMENT". Each other line,
+# "OFFSET SECOND", says that the events from there on (up to the next such
+# line's offset) came in that second (Unix time). It is written before the
+# event is, so one for an event that never got into the journal can be there:
+# of two with the same offset the last one counts.
 
 def parse_times(text):
     """The text of a times file: struct(segment, marks: [(offset, second)]):

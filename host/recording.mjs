@@ -134,14 +134,13 @@ export class Recording {
     this.release = null; // the current one
   }
 
-  // The journal is about to be read; through: the last segment in its
-  // snapshot.
-  open(through) {
+  // The journal is about to be read.
+  open() {
     const { path, run } = this;
     const other = runningNow(path);
     if (other?.what === "rollback") throw new Error(`journal ${path}: it is being rolled back, or upgraded (process ${other.pid})`);
     this.release = currentRelease(path);
-    if (this.release && !sameJournal(path, this.release, through)) {
+    if (this.release && !sameJournal(path, this.release)) {
       run.stderr(`run.mjs: ${path} isn't the journal that ${path}.releases was made for: its releases are forgotten\n`);
       forgetReleases(path);
       this.release = null;

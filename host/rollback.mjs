@@ -38,7 +38,7 @@ const MAX_CRASHES = 20;
 const MAX_STEPS = 5; // while the program runs
 
 // The journal's lines since release rel began: [{line, segment, offset}],
-// where each ends (as sentLog counts); and before: what the journal had
+// where each ends (as readSent() counts); and before: what the journal had
 // before those, {base: a state (a Buffer) or null, lines: those after it}.
 function eventsOf(path, rel) {
   const { start } = rel;
