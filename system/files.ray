@@ -1,0 +1,264 @@
+# files.ray — files that a crash can't leave half changed (design/journal.md),
+# for raisin's own programs: as separate from the language as host.ray, whose
+# channel it uses (host/diskfiles.mjs answers).
+#
+# A file is changed by adding to it (open_log), or as a whole together with
+# others (change). A file that isn't there is None; what else goes wrong ends
+# the call (fail), with the path and the system's reason.
+#
+# A path is as the host's system has it; what is read and written is bytes.
+
+load("host.ray", "HOST", "json_decode", "json_encode")
+
+def _ask(question, about, data = ""):
+    """The host's answer: a string, or None. about: {name: value}, the
+    question's arguments; data: bytes."""
+    name = HOST + "file/" + question
+    write_file(name, json_encode(about) + "\n" + data)
+    answer = read_file(name)
+    if answer.startswith("+"):
+        return answer[1:]
+    if answer == "-":
+        return None
+    fail(answer[1:])
+
+# ---- looking
+
+def read(path):
+    """What the file at path has, or None."""
+    return _ask("read", {"path": path})
+
+def read_part(path, start, end):
+    """Its bytes from start up to end (fewer, if it ends before), or None."""
+    return _ask("read", {"path": path, "start": start, "end": end})
+
+def info(path):
+    """struct(kind: "file", "dir" or "other", size, time: of the last change
+    (ms), id: tells it from another file put in its place), or None."""
+    text = _ask("info", {"path": path})
+    if text is None:
+        return None
+    kind, size, time, id = text.split(" ")
+    return struct(kind = kind, size = int(size), time = time, id = id)
+
+def names(path):
+    """What is in the directory at path, sorted, or None."""
+    text = _ask("names", {"path": path})
+    if text is None:
+        return None
+    return sorted(text.split("\0")) if text != "" else []
+
+def whole_size(path):
+    """How many bytes the file's whole lines are; 0 if it isn't there."""
+    return int(_ask("whole", {"path": path}) ?? "0")
+
+def hash(path, size):
+    """The SHA-256 of the file's first size bytes, or None if it has fewer,
+    or isn't there."""
+    return _ask("hash", {"path": path, "size": size})
+
+# ---- the steps that changes are made of; each is one thing to the system
+
+def _write(path, data):
+    """Makes the file at path anew, and syncs its contents."""
+    _ask("write", {"path": path}, data)
+
+def _copy(path, to):
+    _ask("copy", {"path": path, "to": to})
+
+def _move(path, to):
+    _ask("move", {"path": path, "to": to})
+
+def _remove(path):
+    """Removes the file, or the directory with all that is in it."""
+    _ask("remove", {"path": path})
+
+def _make_dir(path):
+    _ask("make_dir", {"path": path})
+
+def _sync_dir(path):
+    """Has what was made, moved and removed in the directory at path be on
+    disk."""
+    _ask("sync_dir", {"path": path})
+
+def dir_of(path):
+    """The directory that path is in."""
+    i = path.rfind("/")
+    return "." if i < 0 else "/" if i == 0 else path[:i]
+
+# ---- several changes as one
+
+def put(name, data):
+    """A step of change: the file is this, whatever it was."""
+    return struct(what = "put", name = name, data = data, source = "")
+
+def put_copy(name, source):
+    """... is a copy of the one at the path source, as it is now."""
+    return struct(what = "copy", name = name, data = "", source = source)
+
+def move(source, name):
+    """... is the one that has the name source until now. (source is free
+    then: another step may put something there.)"""
+    return struct(what = "move", name = name, data = "", source = source)
+
+def drop(name):
+    """The file isn't there any more, or the directory and all that is in it,
+    if it was."""
+    return struct(what = "drop", name = name, data = "", source = name)
+
+def change(path, steps):
+    """Does all of steps, or none, whatever happens meanwhile (finish).
+    Their names are what comes after path. The files that steps move or drop
+    are taken out first, and then all the others are put in: their order
+    doesn't matter. Only one process may change what belongs to path at a
+    time."""
+    finish(path)
+    at = path + ".change"
+    _make_dir(at)
+    plan = []
+    for i, s in enumerate(steps):
+        if s.what == "put":
+            _write("%s/%d" % (at, i), s.data)
+        elif s.what == "copy":
+            _copy(s.source, "%s/%d" % (at, i))
+        elif s.what == "move" and info(path + s.source) is None:
+            fail("%s: it isn't there" % (path + s.source))
+        plan.append([s.what, s.name, s.source])
+    _write(at + "/plan.new", json_encode(plan))
+    # (what the plan needs is on disk before it is: names given in one
+    # directory may get there in any order)
+    _sync_dir(at)
+    _sync_dir(dir_of(at))
+    _move(at + "/plan.new", at + "/plan")
+    _sync_dir(at)
+    _go_on(path)
+
+def is_changing(path):
+    """Was a change of path cut short, or is one being made?"""
+    return info(path + ".change") is not None
+
+def finish(path):
+    """Finishes the change of path that was cut short, or takes it back if it
+    hadn't begun yet."""
+    at = path + ".change"
+    if not is_changing(path):
+        return
+    # What is there may only be so for programs, and not on disk yet: the one
+    # that did it was stopped before it synced. So that comes first, here and
+    # in _go_on: a plan that is there or not has to stay so.
+    _sync_dir(at)
+    _sync_dir(dir_of(at))
+    if info(at + "/plan") is not None:
+        _go_on(path)
+    else:
+        _discard(at)
+
+def _discard(at):
+    """Removes the directory of a change that has no plan, or none any more:
+    what is in it is nothing."""
+    _remove(at)
+    _sync_dir(dir_of(at))
+
+def _go_on(path):
+    # Taking out is done when "taken" is there: then what has the name of
+    # something taken out is what was put there. Until then nothing was put.
+    at = path + ".change"
+    plan = [(_str(what), _str(name), _str(source)) for what, name, source in cast(json_decode(read(at + "/plan") ?? ""), list) ?? []]
+    if info(at + "/taken") is None:
+        dirs = {at: True}
+        for i, (what, _, source) in enumerate(plan):
+            to = "%s/%d" % (at, i)
+            if what in ("move", "drop"):
+                if info(to) is None and info(path + source) is not None:
+                    _move(path + source, to)
+                dirs[dir_of(path + source)] = True
+        for d in dirs:
+            if info(d) is not None:
+                _sync_dir(d)
+        _write(at + "/taken", "")
+        _sync_dir(at)
+    # the directories first, from the outside in, as what is in one that
+    # isn't on disk yet would be lost with it
+    into = {}
+    for what, name, _ in plan:
+        if what != "drop":
+            into[dir_of(path + name)] = True
+    for d in into:
+        _make_dirs(dir_of(path), d)
+    for i, (what, name, _) in enumerate(plan):
+        if what != "drop" and info("%s/%d" % (at, i)) is not None:
+            _move("%s/%d" % (at, i), path + name)
+    into[at] = True
+    for d in into:
+        _sync_dir(d)
+    _remove(at + "/plan")
+    _sync_dir(at)
+    _discard(at)
+
+def _make_dirs(top, path):
+    """Has the directory at path be there, and those that it is in up to top,
+    which is."""
+    if len(path) > len(top):
+        _make_dirs(top, dir_of(path))
+        if info(path) is None:
+            _make_dir(path)
+        _sync_dir(dir_of(path))
+
+def _str(x):
+    return cast(x, str) ?? ""
+
+# ---- files that are only added to
+
+def open_log(path):
+    """The file at path, to add lines to, made if it isn't there: a dict,
+    whose "size" is how many bytes it has, and "synced", how many of them are
+    on disk for sure. A last line without its end is cut off: a crash came
+    while it was written."""
+    size = whole_size(path)
+    id = _ask("open", {"path": path}) ?? ""
+    log = {"path": path, "id": id, "size": size, "synced": size, "error": ""}
+    _ask("cut", {"id": id, "size": size})
+    # (also if it was there: who made it, or added to it, may have been
+    # stopped before it synced)
+    _ask("sync", {"id": id})
+    _sync_dir(dir_of(path))
+    return log
+
+def add(log, lines):
+    """Adds lines (without their "\\n") to log. They are on disk once sync
+    returns."""
+    for l in lines:
+        if "\n" in l:
+            fail("%s: a line can't contain \"\\n\"" % log["path"])
+    text = "".join([l + "\n" for l in lines])
+    _of_log(log, "add", text)
+    log["size"] += len(text)
+
+def begin_sync(log):
+    """Begins syncing what was added, if that can be done meanwhile."""
+    _of_log(log, "begin_sync")
+
+def sync(log):
+    """Returns once all that was added is on disk."""
+    if log["synced"] < log["size"]:
+        _of_log(log, "sync")
+        log["synced"] = log["size"]
+
+def close_log(log):
+    _ask("close", {"id": log["id"]})
+    log["error"] = "it is closed"
+
+def _of_log(log, question, data = ""):
+    """Asks for it; if that fails, the log is cut back to what is on disk for
+    sure, and takes no more: that a write was lost may be told only once, so
+    a later sync that works proves nothing."""
+    if log["error"] == "":
+        write_file(HOST + "file/" + question, json_encode({"id": log["id"], "at": log["size"]}) + "\n" + data)
+        answer = read_file(HOST + "file/" + question)
+        if answer.startswith("+"):
+            return
+        log["error"] = answer[1:]
+        log["size"] = log["synced"]
+        write_file(HOST + "file/cut", json_encode({"id": log["id"], "size": log["synced"]}) + "\n")
+        read_file(HOST + "file/cut")  # (if that fails, too, the next open_log does it, but for whole lines)
+    fail("%s: %s" % (log["path"], log["error"]))

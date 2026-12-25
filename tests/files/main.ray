@@ -1,0 +1,52 @@
+# main.ray — system/files.ray, for tests/files.mjs to call.
+
+load("../../system/files.ray", "add", "begin_sync", "change", "close_log", "drop", "finish", "hash", "info", "is_changing", "move", "names", "open_log",
+     "put", "put_copy", "read", "read_part", "sync", "whole_size")
+load("../../system/host.ray", "entry")
+load("../../system/make.ray", "make_wanted")
+
+def _step(what, *names):
+    if what == "put":
+        return put(*names)
+    if what == "copy":
+        return put_copy(*names)
+    return move(*names) if what == "move" else drop(*names)
+
+def _change(state, path, steps):
+    return change(path, [_step(*s) for s in steps]), ""
+
+def _open(state, path):
+    state["log"] = open_log(path)
+    return state["log"]["size"], ""
+
+def _add(state, lines, how):
+    """how: "" (only added), "begin" (and its sync begun) or "sync"."""
+    add(state["log"], lines)
+    if how == "begin":
+        begin_sync(state["log"])
+    elif how == "sync":
+        sync(state["log"])
+    return state["log"]["synced"], ""
+
+def _sync(state):
+    sync(state["log"])
+    return state["log"]["synced"], ""
+
+def _close(state):
+    return close_log(state["log"]), ""
+
+def _look(state, path):
+    i = info(path)
+    return {"info": None if i is None else (i.kind, i.size if i.kind == "file" else 0), "read": read(path) if i is not None and i.kind == "file" else None,
+            "names": names(path) if i is None or i.kind == "dir" else None, "whole": whole_size(path) if i is None or i.kind == "file" else 0}, ""
+
+def _make(state, path, lines):
+    if "rows" not in state:
+        state["rows"] = {}
+    return make_wanted(state["rows"], path, lines), ""
+
+_kept = test_catch(entry({
+    "change": _change, "finish": lambda state, path: (finish(path), ""), "changing": lambda state, path: (is_changing(path), ""),
+    "make": _make, "open": _open, "add": _add, "sync": _sync, "close": _close, "look": _look,
+    "part": lambda state, path, start, end: (read_part(path, start, end), ""), "hash": lambda state, path, size: (hash(path, size), ""),
+}))

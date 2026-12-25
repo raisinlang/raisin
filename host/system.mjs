@@ -2,11 +2,13 @@
 // (NOTES.md, "Host code in raisin"): it runs one (Raisin), and answers what
 // it asks to run compiled programs (Programs). It uses no Node-only API, so
 // a browser runs it too.
+import { hostLines } from "./changes.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HOST = "/%host/";
+const FILES = HOST + "file/";
 
 const concat = (chunks) => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -22,10 +24,11 @@ const concat = (chunks) => {
  * A raisin program whose functions are called by name (system/host.ray's
  * entry). module: its WebAssembly.Module, compiled with --test (wasmcache.mjs's
  * compileSystem). answer(question, arg): the answer to a question of its,
- * text or null. readFile, writeFile: as runModule's.
+ * text or null. files: what answers system/files.ray (diskfiles.mjs), if it
+ * may change files so. readFile, writeFile: as runModule's.
  */
 export class Raisin {
-  constructor(module, { answer = () => null, readFile, writeFile } = {}) {
+  constructor(module, { answer = () => null, files = null, readFile, writeFile } = {}) {
     const read = readFile ?? globalThis.process?.getBuiltinModule?.("node:fs").readFileSync;
     const write = writeFile ?? globalThis.process?.getBuiltinModule?.("node:fs").writeFileSync;
     const answers = new Map(); // question -> answer (bytes), until read
@@ -42,6 +45,7 @@ export class Raisin {
       writeFile: (p, data) => {
         if (p === HOST + "response") this.response = data;
         else if (p === HOST + "body") return;
+        else if (files && p.startsWith(FILES)) answers.set(p, files.answer(p.slice(FILES.length), data));
         else if (p.startsWith(HOST)) {
           const a = answer(p.slice(HOST.length), decoder.decode(data));
           answers.set(p, encoder.encode(a === null ? "-" : "+" + a));
@@ -70,6 +74,49 @@ export class Raisin {
     const status = this.enter();
     if (status !== 0 || this.response === null) throw new Error(this.err.trim() || `${fn} failed (exit status ${status})`);
     return JSON.parse(decoder.decode(this.response));
+  }
+}
+
+/**
+ * A raisin program with reactive variables, given one event at a time.
+ * make(lines): called with what each changed (lines of the change feed) before
+ * event() returns it; it has the files be so (system/make.ray).
+ */
+export class Reactive {
+  constructor(module, { make = () => {}, readFile } = {}) {
+    Object.assign(this, { make, err: "", lines: [], due: null, failed: "" });
+    const status = runModule(module, {
+      readFile,
+      host: hostLines((line) => this.lines.push(line)),
+      stderr: (t) => (this.err += t),
+      readLine: (before) => {
+        const line = before === 0 ? this.due : null;
+        if (line !== null) this.due = null;
+        return line && encoder.encode(line);
+      },
+      keep: (call) => (this.enter = call),
+    });
+    if (status !== 0 || !this.enter) throw new Error(this.err || `the program's top level failed (exit status ${status})`);
+    this.event("\0changes");
+  }
+
+  /** What the event, a line of source text, changed. Throws an Error if it was
+   *  refused, or if make fails: then the program is ahead of the disk, and
+   *  takes no more. */
+  event(line) {
+    if (this.failed) throw new Error(this.failed);
+    this.lines = [];
+    this.err = "";
+    this.due = line;
+    const status = this.enter();
+    if (status !== 0 || this.err) throw new Error(this.err.trim() || `the program failed (exit status ${status})`);
+    try {
+      this.make(this.lines);
+    } catch (e) {
+      this.failed = e.message;
+      throw e;
+    }
+    return this.lines;
   }
 }
 
