@@ -1849,6 +1849,39 @@ What is left is spread thin: no function has more than a tenth of the time.
 Knowing at compile time which definitions an event reaches, which was the plan,
 would now gain little: finding them takes about 4%.
 
+## Wasmtime's speed (December 2026)
+
+Would running everything in Go be faster? Programs were run by Node 22.24 and by
+Wasmtime 52.0.1 (from Rust, and from Go through its C library, which was as fast), each
+with a small host that gives a line and takes the time until the next is
+asked for. Outputs were the same. ms an event, on 4 cores; "copying" and
+"counting" are Wasmtime's garbage collectors:
+
+| | Node | copying | counting |
+| --- | --- | --- | --- |
+| exchange, 500 in the book, rests: median / 99% | 0.88 / 1.7 | 1.18 / 9 | 11.4 |
+| the same, trades | 1.54 / 2.6 | 2.2 / 11 | 24 |
+| the same, mean of both | 1.27 | 1.90 | 17.8 |
+| exchange, 5,000 in the book, mean | 3.05 | 4.3 | |
+| examples/order, median | 0.24 | 0.31 | |
+| examples/total, median | 0.033 | 0.046 | |
+
+- The compiler compiling the exchange: 1.6 s in Node, 1.8 to 2.0 in Wasmtime. Six small
+  programs (calls, dicts, sorting, strings, floats, structs) took 0.8 to 1.5
+  times as long as in Node.
+- Without any garbage collection an order's median is as slow, so it is the code that is slower,
+  and the collector adds the pauses: 10 to 20 ms, up to 28 after 6,000
+  finished orders. A heap of 512 MB makes them rare, not shorter.
+- Wasmtime's inlining (`compiler_inlining`) gains about 10%, for 1.5 times the
+  compile time and over 1 GB of memory while compiling. The rows above are without it, but for the
+  5,000 in the book.
+- The program runs from its first line at full speed, and in the same memory as in Node (about 150 MB).
+- wasmtime-go 51 has only the counting collector, and can't pass our values
+  to Go functions: a host needs its own calls to the C library.
+- `caught` is left out for examples/order: for each error that becomes None, Node took
+  and read a whole stack trace, 0.1 ms, which was a quarter of that program's update.
+  Wasmtime would need one too.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724
