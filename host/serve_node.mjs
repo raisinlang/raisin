@@ -27,6 +27,9 @@
 //   node: {"gone": how}                    during a call: it has ended by
 //                                           itself ("exit status 1")
 //
+// What a call says to Go, and the files it writes, wait until the program's
+// journal is on disk (settled() below): once a call, however many lines.
+//
 // and once, when the module's top level has run, {"ready": true} (or
 // {"error": text}). Files (read_file, write_file, and host.ray's is_file,
 // list_dir, append_file) are this process's: Node's own file access.
@@ -99,6 +102,19 @@ function serve() {
     gone = false;
   };
 
+  /** Is all that the program was given on disk, if it has a journal? If it can't be, it has ended: Go is told. */
+  function settled() {
+    if (!program || program.settle()) return true;
+    if (!gone) {
+      gone = true;
+      send({ gone: program.how() });
+    }
+    return false;
+  }
+  function settle() {
+    if (!settled()) throw new Error("the program has ended: its journal can't be written");
+  }
+
   function answer(q, arg) {
     switch (q) {
       case "is_file":
@@ -115,6 +131,7 @@ function serve() {
         }
       case "append_file": {
         const nl = arg.indexOf("\n");
+        settle();
         appendFileSync(arg.slice(0, nl), arg.slice(nl + 1));
         return "";
       }
@@ -142,6 +159,7 @@ function serve() {
 
   /** Go's answer to question q. */
   function ask(q, arg) {
+    settle();
     send({ ask: q, arg });
     const line = receive();
     if (line === null) process.exit(0);
@@ -177,6 +195,7 @@ function serve() {
         const a = answer(q, text(data));
         answers.set(q, utf8.encode(a === null ? "-" : "+" + a));
       } else {
+        settle();
         // (whole, or not at all: another server of the same program may be
         // about to run it)
         const tmp = `${p}.tmp${process.pid}`;
@@ -184,7 +203,10 @@ function serve() {
         renameSync(tmp, p);
       }
     },
-    stdout: (b) => send({ print: text(b) }),
+    stdout: (b) => {
+      settle();
+      send({ print: text(b) });
+    },
     stderr: (t) => (err += t),
     entry: (c) => (call = c),
     values,
@@ -214,11 +236,13 @@ function serve() {
     }
     response = body = null;
     const st = run(c);
-    if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
+    if (!settled()) send({ error: "the program has ended: its journal can't be written" });
+    else if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
     else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"}`);
     if (later) {
       later = false;
       if (run("!") !== 0) writeSync(2, `raisinserve: ${err.trim()}\n`);
+      settled();
     }
   }
   stop();

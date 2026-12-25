@@ -123,6 +123,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/serve.sh        test of bin/raisinserve: requests and the expected
                           responses (tests/serve/order.out)
     tests/called.mjs      test of programs that their host calls for each line
+    tests/settle.mjs      ... and of when their journal is on disk
     tests/grpc.sh         test of its gRPC: examples/grpc/ and
                           tests/grpc/caller.ray, three servers; and refusals
                           (tests/grpc/quotes.ray, refused.ray)
@@ -1773,7 +1774,7 @@ name `math` don't contain any of it.
 
 The servers were first a fixed list (`--split` with `--copies=LIST`), with a
 certificate for each server and a port for each group. Servers that join
-(`--split` with `--join`, design/groups.md) replaced it.
+(`--split` with `--join`, design/load.md) replaced it.
 
 ## Calls instead of processes (December 2026)
 
@@ -1800,6 +1801,12 @@ needs until there is a page makes a server with pages as fast as one without.
 Keeping lists from update to update (EXTENSIONS.md, "Lists that are kept") took
 an order with 500 in the book from 3.9 / 7.1 to 2.9 / 4.6, with 3,000 from 8.8 / 20
 to 5.4 / 7.1.
+
+With a journal an order still took 0.85 ms longer: two syncs, of its line and of
+`.sent`, of which each found an idle disk and took 0.35 to 0.45 ms (0.09 in a tight
+loop, which is what had been measured before). The first is now done by another
+thread meanwhile, and what is waited for went from 0.8-0.9 ms on average to 0.5. Doing both at the end, one
+after the other, took 0.8: a file system writes its own log for each file.
 
 - `try_call` took a stack trace of each update, 0.2 ms, which only a failed one
   needs.
