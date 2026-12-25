@@ -457,7 +457,10 @@ func runGroups(args []string) {
 		}
 		go func() {
 			all.Wait()
-			close(removed)
+			// (they end too when this server stops, or one of its groups fails)
+			if s, _ := g.cluster.now(); s.member(address) == nil {
+				close(removed)
+			}
 		}()
 		go func() { started <- g.cluster.ready() }()
 	} else {

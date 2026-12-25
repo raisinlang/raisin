@@ -14,7 +14,7 @@ it was decided; what the language does now is in
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
 | [load.md](load.md) | More than one core and one server: several requests at once, pages on every core and from every copy, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built, but for slower servers for reading, and rollback and backup of all groups |
-| [balance.md](balance.md) | How groups do over the last week, measured by the servers, and a nightly job that changes who leads, backs up and keeps what, how many cores each server uses, and divides busy groups | Proposed |
+| [balance.md](balance.md) | How groups do over the last week, measured by the servers, bursts included, and a job that keeps servers from running out of disk or memory and each night changes who leads, backs up and keeps what, how many cores each server uses, and divides busy groups | Proposed |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and running it in Go | Built, but for running it in Go |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
