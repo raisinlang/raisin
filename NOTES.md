@@ -1763,6 +1763,12 @@ name `math` don't contain any of it.
   - Values out of Go's range (a year beyond 292 billion, a time.time
     field given as 1 << 62) are computed exactly here, where Go wraps.
 
+## Groups on several servers
+
+The servers were first a fixed list (`--split` with `--copies=LIST`), with a
+certificate for each server and a port for each group. Servers that join
+(`--split` with `--join`, design/groups.md) replaced it.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

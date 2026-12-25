@@ -1,18 +1,18 @@
 # A leader for each group of keys
 
-**Status: steps 1 to 5 are built** ([EXTENSIONS.md](../EXTENSIONS.md), "Groups" and "Groups on
-several servers"), the others proposed. It continues [sharing.md](sharing.md), and is for a program
-that needs more events a second than one server can take, on any number of
+**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Groups" and "Groups on several
+servers"), but for what [is left](#what-is-left). It continues [sharing.md](sharing.md), and is for
+a program that needs more events a second than one server can take, on any number of
 servers. The example is the exchange (examples/exchange), split by symbol.
 
-**Proposal:** `raisinserve --split=symbol --groups=12` runs the program once for
+`raisinserve --split=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
 group of its symbol. A group is what a server is today: one program, with one
 journal and, on several servers, three copies of which one leads. The groups are
 spread over the servers, so each server leads some.
 
 - **The language doesn't change,** and a server without the option works as now.
-  A program may need a small change: the exchange needed [two](#the-exchange).
+  A program may need a small change: the exchange has [two](#the-exchange).
 - **More servers take more events.** An event still waits for only two disks,
   however many servers there are. With 9 servers the exchange would take about 4
   times the orders for each core, and more on machines with several cores.
@@ -163,8 +163,8 @@ program too, which is most of it. So with three full copies the servers spend
 three times the work on each order, and three servers together take no more
 orders than one.
 
-**So the third copy only keeps the journal** (built). It acknowledges lines, and
-writes them to disk, but doesn't run the program. Measured again with one such
+**So the third copy only keeps the journal.** It acknowledges lines, and
+writes them to disk, but doesn't run the program. With one such
 copy, the leader takes 7.7 ms an order, the full backup 7.3, and this one 0.8.
 
 | Servers | Three full copies | Two, and one that keeps the journal |
@@ -236,8 +236,6 @@ sequenceDiagram
   cause it, and with three servers there is nowhere to move them.
 - **One port for each server.** A connection's first bytes say which group it is for, and
   the server passes it on to that group's process.
-- **It replaced** a fixed list of servers (`--copies` with `--split`), which needed a
-  certificate for each server and a port for each group.
 
 ## Slower servers for reading
 
@@ -248,7 +246,7 @@ of full load, and with both backups slow the leader had to wait.
 So a slow server should not hold one of the two full copies. It can keep the
 third, the journal, which needs a fast disk rather than a fast processor. Today
 each server has first, second and third copies. Servers that say when they join that they
-only want third copies are step 6.
+only want third copies are [still to be built](#what-is-left).
 
 For pages there is another kind: *readers* of a group. They are sent its
 journal, but the leader never waits for them and they never lead (the library has this, as non-voters). They can be few or
@@ -262,7 +260,7 @@ one machine's work has no such machine.
 **Acknowledging before the disk write** would be possible, as an option that is
 off: an answered order is then lost if two machines lose power at once. With a
 fast disk on two of the three it gains nothing, as the leader waits only for the
-faster backup. So it isn't in the steps below.
+faster backup. So it isn't planned.
 
 ## Rolling back, backup, upgrades
 
@@ -280,7 +278,7 @@ faster backup. So it isn't in the steps below.
 
 ## The exchange
 
-What had to change in it:
+What it has for this:
 
 1. `exec_id` has the symbol: `ACME-12`.
 2. Its page can ask for a symbol, and shows that book with a component.
@@ -314,17 +312,10 @@ the machine was slower than for the table above). Six programs share the four
 cores there, not nine. The gain of more machines hasn't been measured:
 tools/groups/trial.mjs does that, on machines that it is given.
 
-## Steps
+## What is left
 
-1. Built: **groups on one server,** without copies: `--split=FIELD --groups=N`,
-   with requests, streams and ids. It lets the exchange use all cores of a
-   machine.
-2. Built: **pages** over all groups, and `--split=check`.
-3. Built: **several servers,** with three copies of each group.
-4. Built: **a third copy that only keeps the journal.**
-5. Built: **adding and removing servers,** which share the groups by themselves.
-6. **Slower servers for reading.**
-7. **Rolling back and backup** of all groups with one command, and making groups
+1. **Slower servers for reading.**
+2. **Rolling back and backup** of all groups with one command, and making groups
    from a journal.
 
 Each is a pull request with its tests and documentation, and useful by itself.
