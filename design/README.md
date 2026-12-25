@@ -15,6 +15,7 @@ it was decided; what the language does now is in
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
 | [sharing.md](sharing.md) | Several requests at once, and pages, on several cores; pages from all three copies; a share of the events for each; with measurements | Built, but for the last, which is proposed |
 | [groups.md](groups.md) | The program run once for each group of keys (the exchange by symbol), each group with a leader of its own, on any number of servers | Proposed, but for groups with their pages, and copies of each on several servers, the third of which only keeps the journal, which are built |
+| [calls.md](calls.md) | A program that its host calls, in place of a process that text is sent to: what that gains, measured, and in what steps | Proposed |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and
 `new`) has a guide of its own, [ON.md](../ON.md).

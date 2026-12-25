@@ -1,0 +1,143 @@
+# Calls instead of processes
+
+**Status: proposed.** A server is three processes that write text to each other.
+This proposes to make the reactive program something its host calls, so that it
+can run where `serve.ray` runs, and later in another host. What a server does
+now is in [EXTENSIONS.md](../EXTENSIONS.md).
+
+- **It is worth doing for simplicity more than for speed.** A prototype with
+  two processes in place of three took 0.1 to 0.8 ms off an exchange order that
+  takes 3.5 to 7.7 ms.
+- **The time is mostly in the reactive runtime:** about 2.2 ms of an order's
+  4.4, where turning values into text and back is about 1 ms, and the pipes
+  themselves very little. For latency, that is the first place to look.
+- **Programs don't change,** nor does the command line.
+
+## What there is now
+
+```mermaid
+flowchart LR
+    c["Client"] <--> g["Go<br>(raisinserve)"]
+    g <-- "JSON" --> s["Node<br>(serve.ray)"]
+    g <-- "lines of text" --> p["Node<br>(the program)"]
+```
+
+`serve.ray` talks to the program through Go. So an order over gRPC crosses
+between processes 6 times:
+
+1. Go gives `serve.ray` the request.
+2. `serve.ray` asks Go to pass on an input line.
+3. Go writes it to the program.
+4. The program prints what changed.
+5. Go hands that to `serve.ray`.
+6. `serve.ray` gives Go the answer.
+
+With a journal it is 10. Before the client is answered, `serve.ray` has the
+program's host record what is being sent, which a rollback needs (`.sent`). That
+goes the same way there and back, and is synced to disk by itself.
+
+The reason for all this is that a program is a loop that waits for its next
+line. Whatever waits needs a process or a thread of its own, and can only be
+sent text.
+
+## What the prototype showed
+
+The program ran in `serve.ray`'s process and was called for each line. It still got
+and gave text. One client, a 4-core machine, medians in ms, the average of two
+runs:
+
+| | Three processes | Two |
+| --- | --- | --- |
+| An order that rests | 4.1 | 3.7 |
+| An order that trades | 6.8 | 6.2 |
+| One that rests, with a journal | 5.0 | 4.3 |
+| One that trades, with a journal | 7.7 | 7.0 |
+
+With an exchange that finds its open orders by an index, which does less work
+itself, the gain was 0.1 to 0.4 ms.
+
+It ran only what these need. It kept no releases or saved states, and didn't
+answer components, so the journal's rows flatter it a little.
+
+A profile of that one process, on the exchange with the index, says where an
+order's 4.4 ms go (the average of orders that rest and that trade, once warm):
+
+| | ms an order |
+| --- | --- |
+| The reactive runtime: finding what an event changes, and working it out | 2.2 |
+| Text: reading the line, printing the changes, reading them, JSON | 1.0 |
+| Waiting for the next request: Go, HTTP/2 and the client | 0.7 |
+| The rest of `serve.ray`, and of the host | 0.5 |
+
+In that runtime, 0.2 ms is the host taking a stack trace for each update
+(`try_call` in host/wasmhost.mjs), which only a failed one needs.
+
+## Steps
+
+Each is useful without the next.
+
+### 1. A program offers functions
+
+A program with reactive variables gives its host a function to call when there
+is a line, instead of asking for one. In the prototype this was 5 lines of
+compiler/ext/reactive.ray and 6 of host/wasmhost.mjs. `serve.ray` is called this
+way already (`entry` in serve/host.ray).
+
+- host/run.mjs keeps its loop: read a line, journal it, call the program.
+- In a browser, a page can't wait for a line. So host/serve_web.mjs restores the
+  program's whole state before each update and saves it after. It could keep
+  the program and call it.
+
+### 2. `serve.ray` and the program in one process
+
+`converse` becomes a call. An order goes from 6 or 10 crossings to 2.
+
+- **What goes:** Go's part in passing lines on, and the `.echo` lines that say
+  where one update's output ends.
+- **What moves:** the journal, saved states and releases are in host/run.mjs's
+  loop, and would become something that both it and the server call.
+- **`.sent`** becomes a write to a file, with no round trip. Its sync stays: if
+  an answer went out and a crash lost the record, a rollback wouldn't know of it.
+
+### 3. Values instead of text
+
+`serve.ray` would get the changed rows themselves. WebAssembly lets two modules
+share a value if their types are declared alike, and today they aren't: the type
+sections of `serve.ray`, the exchange and the order example all differ. The
+compiler would have to declare the types of values first, in a group that is the
+same in every program.
+
+This saves at most the 1.0 ms above, less what Go still needs as JSON. It should
+gain more for pages with long lists, which are printed whole on each change: 11
+to 12 ms an order with 500 in the book. Sending only what changed in a list
+would fix that too, and sooner.
+
+### 4. Go as the only host
+
+Wasmtime can be linked into Go, and accepts our programs since they use the
+standard's exceptions. Then nothing is between processes. The JavaScript that
+runs programs would be needed only in browsers and for the command line, and its
+work would have to exist in Go too. How fast Wasmtime runs our programs is
+unknown, and with most of the time in the program that decides it. So measure
+that before anything else here.
+
+## What it costs
+
+- **A program that crashes takes its pages with it.** Running out of memory, or
+  a definition that never ends, now stops only the program.
+- **An upgrade** runs the new program beside the old one. Both would be in one
+  process, whose memory has to hold them.
+- **Several cores** still need processes or threads: `--readers`, `--shards`, and
+  the short-lived checks and questions (`/admin/ask`), which stay as they are.
+- **The program's errors** come through the same pipe as its output today, in
+  order. A call has to keep that order.
+
+## Suggested order
+
+1. For latency: the stack trace, the exchange's index, then the reactive
+   runtime. It decides again for each event what a definition reads and which
+   members it belongs to, which the compiler mostly knows. How much can be saved there isn't
+   measured yet.
+2. For simplicity: steps 1 and 2 above, which also shorten the browser's server.
+3. Step 3 once 2 is there, if text still shows in a profile.
+4. Step 4 if a trial of Wasmtime is about as fast as Node.
