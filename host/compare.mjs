@@ -6,7 +6,11 @@ import { compileRelease } from "./wasmcache.mjs";
 import { loadModule } from "./wasmhost.mjs";
 
 let release = null;
-const ask = (fn, ...args) => (release ??= new Raisin(loadModule(compileRelease()))).call(fn, ...args);
+const program = () => (release ??= new Raisin(loadModule(compileRelease())));
+
+/** release/main.ray's functions (system.mjs's Raisin). */
+export const askRelease = { call: (fn, ...args) => program().call(fn, ...args), tell: (fn, one, two) => program().tell(fn, one, two) };
+
 const messages = (list) => list.map(([at, text]) => ({ at, text }));
 
 /** A message of compare()'s, with its place in file (as the program is written: serve/serve.ray adds to its end). */
@@ -19,9 +23,9 @@ export const located = (file, { at, text: t }) => `${file.replace(/\.serve\.ray$
  * text}]}. safe: must it also do just what old did (unsafe)?
  */
 export function compare(old, next, sent = new Set(), { recursion = false, safe = false } = {}) {
-  const { plan, errors, notes } = ask("compare", old, next, [...sent], recursion, safe);
+  const { plan, errors, notes } = askRelease.call("compare", old, next, [...sent], recursion, safe);
   return { plan, errors: messages(errors), notes: messages(notes) };
 }
 
 /** Why it can't be told that `next` does what `old` did for all that old could receive: [{at, text}]. */
-export const unsafe = (old, next, sent = new Set()) => messages(ask("unsafe", old, next, [...sent]));
+export const unsafe = (old, next, sent = new Set()) => messages(askRelease.call("unsafe", old, next, [...sent]));

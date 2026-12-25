@@ -26,7 +26,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           ("Host code in raisin"); host/system.mjs answers
     release/              what changed between two releases of a program, and
                           whether the new one can go on from the old one's
-                          state, or is safe; host/compare.mjs runs it
+                          state, or is safe; what a rollback comes to;
+                          host/compare.mjs and host/rollback.mjs run it
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
@@ -540,6 +541,13 @@ serve/, session/ and release/.
 - system/programs.ray: running a compiled program with given input, and
   one that lives on to be given more. host/system.mjs answers it
   (Programs), and runs a raisin program for its host (Raisin).
+- What moves is code that decides something. Code that is mostly files,
+  hashes and processes (host/backup.mjs, host/release.mjs) stays: in raisin
+  it would be longer, and need a question for each.
+- A call's arguments are JSON, which the program reads at about 3 MB a
+  second; as text (Raisin's tell) it splits them at 25. So release/ is given
+  a rollback's events as text: 30,000 of them take about 1.5 s more than
+  when it was JavaScript, of 9.
 
 ### Serving in a browser
 
