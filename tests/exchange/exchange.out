@@ -27,8 +27,8 @@
 <p>X1 refused: INVALID_ARGUMENT: order_qty and price must be more than 0</p>
 <p>X2 refused: INVALID_ARGUMENT: side must be SIDE_BUY or SIDE_SELL</p>
 <p>X3 refused: INVALID_ARGUMENT: ord_type must be ORD_TYPE_LIMIT</p>
-<p>C1 refused: INVALID_ARGUMENT: not an order of ANN; &lt;stdin&gt;:10: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: not an order of ANN order.canceled would be None; order.ord_status would be None</p>
-<p>C3 refused: INVALID_ARGUMENT: too late to cancel: nothing is left of the order; &lt;stdin&gt;:13: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: too late to cancel: nothing is left of the order order.canceled would be None; order.ord_status would be None</p>
+<p>C1 refused: INVALID_ARGUMENT: not an order of ANN; &lt;stdin&gt;:10: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: not an order of ANN order.canceled would be None; order.ord_status would be None; order.queue would be None</p>
+<p>C3 refused: INVALID_ARGUMENT: too late to cancel: nothing is left of the order; &lt;stdin&gt;:13: update not applied: order.leaves_qty would be None (after a change of cancel): error fail: too late to cancel: nothing is left of the order order.canceled would be None; order.ord_status would be None; order.queue would be None</p>
 <p>C4 refused: INVALID_ARGUMENT: &lt;stdin&gt;:14: update not applied: no member of order takes cancel (cl_ord_id "nope"): there is none that it belongs to, and `on` makes none</p>
 <p>ANN lost its reports: UNAVAILABLE</p>
 <p>BOB lost its reports: UNAVAILABLE</p>
