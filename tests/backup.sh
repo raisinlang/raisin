@@ -176,6 +176,7 @@ backup || bad "after one that was killed: $(cat out.txt)"
 rm -rf b j j.*
 { ask 1 1; ask 2 2; } | start p1 > /dev/null
 backup || bad "before an upgrade: $(cat out.txt)"
+sleep 1.1 # (--until leaves out the events of that second)
 T1=$(second)
 sleep 1.1
 ask 3 3 | start p1 > /dev/null # (not in a backup of its own)
