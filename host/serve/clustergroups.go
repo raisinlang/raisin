@@ -1,0 +1,326 @@
+// The copies of the groups that a cluster's server has (cluster.go says which),
+// and what `raisinserve --servers` and `--remove` do.
+package main
+
+import (
+	"encoding/json"
+	"errors"
+	"fmt"
+	"os"
+	"path/filepath"
+	"slices"
+	"strconv"
+	"strings"
+	"syscall"
+	"time"
+)
+
+// follow starts and stops the group's copy here, as the servers' list says,
+// until this server isn't among them. argv is what the copy is started with.
+func (gr *group) follow(argv func(is copyAt, founds bool) []string, gone func(), fail func(error)) {
+	c, k := gr.g.cluster, gr.number
+	said := 0 // the place that the copy knows
+	for {
+		s, changed := c.now()
+		var at place
+		if s.member(c.name) != nil {
+			at = s.Groups[k-1]
+		}
+		is := servedBy(slices.Concat(at.Copies, at.Old), c.name)
+		p := gr.here
+		if p != nil && (is == nil || is.Since != p.is.Since || is.Keeps != p.is.Keeps) {
+			gr.end(p)
+			p = nil
+		}
+		if err := gr.files(is, at.Founded); err != nil {
+			fail(err)
+		}
+		if p == nil && is != nil {
+			var up chan struct{}
+			var err error
+			if !is.Keeps {
+				gr.g.afterFirst()
+			}
+			if p, up, err = gr.start(argv(*is, !at.Founded), gone); err != nil {
+				select {
+				case <-gr.g.closing:
+					return
+				default:
+				}
+				fail(err)
+			}
+			p.is, said = *is, 0
+			if !is.Keeps {
+				go func() {
+					select {
+					case <-up:
+						c.up(k, true)
+						gr.g.firstIsUp()
+					case <-p.ended:
+					}
+				}()
+			}
+		}
+		if p != nil && said != version(at) {
+			said = version(at)
+			data, _ := json.Marshal(at)
+			p.alive.Write(append(data, '\n')) // (if it can't be told, it has ended)
+		}
+		if s.member(c.name) == nil {
+			return
+		}
+		select {
+		case <-changed:
+		case <-gr.g.closing:
+			return
+		}
+	}
+}
+
+// version tells apart what a copy is told of its place.
+func version(at place) int {
+	if at.Settled {
+		return 2*at.At + 1
+	}
+	return 2 * at.At
+}
+
+// end stops the copy here. Requests go elsewhere at once.
+func (gr *group) end(p *process) {
+	gr.g.cluster.up(gr.number, false)
+	p.stops.Store(true)
+	p.cmd.Process.Signal(syscall.SIGTERM)
+	<-p.ended
+	gr.mu.Lock()
+	if gr.here == p {
+		gr.here = nil
+	}
+	gr.mu.Unlock()
+}
+
+// afterFirst waits for the first program here to be up, for a while: it may
+// have had to compile the program, which the others then find done.
+func (g *groups) afterFirst() {
+	if !g.begun.CompareAndSwap(false, true) {
+		select {
+		case <-g.first:
+		case <-g.closing:
+		case <-time.After(30 * time.Second):
+		}
+	}
+}
+
+func (g *groups) firstIsUp() { g.up.Do(func() { close(g.first) }) }
+
+// files puts the group's files here aside, in FILE.groupK.left, if they aren't
+// those of the copy `is` (nil: there is to be none).
+func (gr *group) files(is *copyAt, founded bool) error {
+	journal := groupJournal(gr.g.journal, gr.number)
+	note := filepath.Join(gr.g.cluster.dir, "group"+strconv.Itoa(gr.number))
+	since, err := os.ReadFile(note)
+	if err != nil && !os.IsNotExist(err) {
+		return err
+	}
+	if is != nil && string(since) == strconv.Itoa(is.Since) {
+		return nil
+	}
+	// (the first server may go on from a journal that it had when it was alone)
+	if is == nil || founded || is.Since != 1 {
+		if err := putAside(journal); err != nil {
+			return err
+		}
+	}
+	if is == nil {
+		if err := os.Remove(note); err != nil && !os.IsNotExist(err) {
+			return err
+		}
+		return nil
+	}
+	return writeSynced(note, []byte(strconv.Itoa(is.Since)))
+}
+
+// putAside moves a journal, and what is beside it, to FILE.left, in place of
+// what is there.
+func putAside(journal string) error {
+	files, err := filepath.Glob(globQuote(journal) + ".*")
+	if err != nil {
+		return err
+	}
+	files = slices.DeleteFunc(append(files, journal), func(f string) bool {
+		_, err := os.Lstat(f)
+		return err != nil || f == journal+".left"
+	})
+	if len(files) == 0 {
+		return nil
+	}
+	if err := os.RemoveAll(journal + ".left"); err != nil {
+		return err
+	}
+	if err := os.MkdirAll(journal+".left", 0o700); err != nil {
+		return err
+	}
+	for _, f := range files {
+		if err := os.Rename(f, filepath.Join(journal+".left", filepath.Base(f))); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+// ready waits until each group can be reached: those whose programs are to run
+// here, and, for a while, the others.
+func (c *cluster) ready() error {
+	for began := time.Now(); ; time.Sleep(50 * time.Millisecond) {
+		s, _ := c.now()
+		waits, any := false, false
+		for i, g := range s.Groups {
+			there := c.target(i+1, false) != ""
+			any = any || there
+			mine := servedBy(g.Copies, c.name)
+			c.mu.Lock()
+			own := mine != nil && !mine.Keeps && g.Settled && !c.runs[i+1]
+			c.mu.Unlock()
+			waits = waits || own || !there && time.Since(began) < 10*time.Second
+		}
+		if !waits && any {
+			return nil
+		}
+	}
+}
+
+// ---- raisinserve --servers, --remove
+
+// aboutServers is main() for those: it returns the exit status.
+func aboutServers(seeds []string, secret, remove string) int {
+	bad := func(err error) int {
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		return 1
+	}
+	if secret == "" {
+		return bad(errors.New("--servers and --remove need the servers' --secret=FILE"))
+	}
+	if _, err := os.Stat(secret); err != nil {
+		return bad(err)
+	}
+	sig, err := newSigner(secret)
+	if err != nil {
+		return bad(err)
+	}
+	conf, err := secretTLS(sig.key)
+	if err != nil {
+		return bad(err)
+	}
+	n := &copyNet{conf: conf}
+	ask := func(q request) (*response, error) {
+		var last error
+		for limit := time.Now().Add(5 * time.Second); ; time.Sleep(200 * time.Millisecond) {
+			for _, name := range seeds {
+				if name == remove && len(seeds) > 1 && q.Op == "state" {
+					continue // (it goes)
+				}
+				a, err := askOther(n, name, q)
+				if err == nil {
+					return a, nil
+				}
+				last = fmt.Errorf("%s: %w", name, err)
+				if errors.As(err, new(final)) {
+					return nil, err
+				}
+			}
+			if time.Now().After(limit) {
+				return nil, last
+			}
+		}
+	}
+	a, err := ask(request{Op: "state"})
+	if err != nil {
+		return bad(err)
+	}
+	if remove == "" {
+		fmt.Print(serversText(a))
+		return 0
+	}
+	if a.State.member(remove) == nil {
+		return bad(fmt.Errorf("--remove=%s: the servers are %s", remove, strings.Join(addresses(a.State), ", ")))
+	}
+	seeds = append(seeds, addresses(a.State)...) // (the one that was asked may be the one that goes)
+	if _, err := ask(request{Op: "remove", Address: remove}); err != nil {
+		return bad(err)
+	}
+	said := ""
+	for ; ; time.Sleep(200 * time.Millisecond) {
+		a, err := ask(request{Op: "state"})
+		if err != nil {
+			return bad(fmt.Errorf("%s is being removed, but nobody says how far that is: %v", remove, err))
+		}
+		if a.State.member(remove) == nil {
+			fmt.Printf("%s is removed: %s have its groups\n", remove, strings.Join(addresses(a.State), ", "))
+			return 0
+		}
+		left := 0
+		for _, g := range a.State.Groups {
+			if servedBy(slices.Concat(g.Copies, g.Old), remove) != nil {
+				left++
+			}
+		}
+		if text := fmt.Sprintf("%d groups still have a copy at %s", left, remove); text != said {
+			fmt.Println(text)
+			said = text
+		}
+	}
+}
+
+func addresses(s *clusterState) []string {
+	var out []string
+	for _, m := range s.Servers {
+		out = append(out, m.Address)
+	}
+	return out
+}
+
+// serversText is the servers, a line each.
+func serversText(a *response) string {
+	var out strings.Builder
+	fmt.Fprintf(&out, "%d servers, --split=%s, %d groups\n", len(a.State.Servers), a.State.Split, len(a.State.Groups))
+	groups := func(is func(k int, g place) bool) string {
+		var ks []string
+		for i, g := range a.State.Groups {
+			if is(i, g) {
+				ks = append(ks, strconv.Itoa(i+1))
+			}
+		}
+		if ks == nil {
+			return "-"
+		}
+		return strings.Join(ks, ",")
+	}
+	for _, m := range a.State.Servers {
+		how := ""
+		if slices.Contains(a.Away, m.Address) {
+			how = "  away"
+		}
+		if m.Leaving {
+			how += "  leaving"
+		}
+		fmt.Fprintf(&out, "%s  leads %s  backs up %s  keeps the journal of %s%s\n", m.Address,
+			groups(func(k int, _ place) bool { return a.Leads[k] == m.Address }),
+			groups(func(k int, g place) bool {
+				c := servedBy(g.Copies, m.Address)
+				return c != nil && !c.Keeps && a.Leads[k] != m.Address
+			}),
+			groups(func(_ int, g place) bool {
+				c := servedBy(g.Copies, m.Address)
+				return c != nil && c.Keeps
+			}), how)
+	}
+	var moving []string
+	for i, g := range a.State.Groups {
+		if !g.Settled {
+			moving = append(moving, strconv.Itoa(i+1))
+		}
+	}
+	if moving != nil {
+		fmt.Fprintf(&out, "on the way to other servers: groups %s\n", strings.Join(moving, ","))
+	}
+	return out.String()
+}
