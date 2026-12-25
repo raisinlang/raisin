@@ -1,7 +1,7 @@
 # Calls instead of processes
 
-**Status: proposed.** A server is three processes that write text to each other.
-This proposes to make the reactive program something its host calls, so that it
+**Status: step 1 is built, the rest proposed.** A server is three processes that
+write text to each other. This proposes to make the reactive program something its host calls, so that it
 can run where `serve.ray` runs, and later in another host. What a server does
 now is in [EXTENSIONS.md](../EXTENSIONS.md).
 
@@ -69,24 +69,25 @@ order's 4.4 ms go (the average of orders that rest and that trade, once warm):
 | Waiting for the next request: Go, HTTP/2 and the client | 0.7 |
 | The rest of `serve.ray`, and of the host | 0.5 |
 
-In that runtime, 0.2 ms is the host taking a stack trace for each update
-(`try_call` in host/wasmhost.mjs), which only a failed one needs.
+In that runtime, 0.2 ms was the host taking a stack trace for each update
+(`try_call` in host/wasmhost.mjs), which only a failed one needs. Since step 1,
+only a failed one takes it.
 
 ## Steps
 
 Each is useful without the next.
 
-### 1. A program offers functions
+### 1. A program offers functions (built)
 
-A program with reactive variables gives its host a function to call when there
-is a line, instead of asking for one. In the prototype this took 15 lines,
-in compiler/ext/reactive.ray and host/wasmhost.mjs. `serve.ray` is called this
-way already (`entry` in serve/host.ray).
+A program with reactive variables offers its host a function to call when there
+is a line (`_keep` in compiler/ext/reactive.ray, the `keep` option of
+host/wasmhost.mjs). A host that doesn't take it is asked for lines, as before.
+`serve.ray` is called this way already (`entry` in serve/host.ray).
 
-- host/run.mjs keeps its loop: read a line, journal it, call the program.
-- In a browser, a page can't wait for a line. So host/serve_web.mjs restores the
-  program's whole state before each update and saves it after. It could keep
-  the program and call it.
+- host/run.mjs still has its loop, and is asked for lines: it can wait.
+- In a browser, a page can't wait for a line. So host/serve_web.mjs restored the
+  program's whole state before each update, and saved it after. Now it keeps
+  the program and calls it, and only saves, so that the data outlasts the page.
 
 ### 2. `serve.ray` and the program in one process
 
@@ -134,7 +135,7 @@ that before anything else here.
 
 ## Suggested order
 
-1. For latency: the stack trace, the exchange's index, then the reactive
+1. For latency: the exchange's index, then the reactive
    runtime. It decides again for each event what a definition reads and which
    members it belongs to, which the compiler mostly knows. How much can be saved there isn't
    measured yet.
