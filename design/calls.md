@@ -1,6 +1,6 @@
 # Calls instead of processes
 
-**Status: the server is built this way; Go as the only host is proposed.**
+**Status: the server is built this way; Go as the only host was measured, and isn't built.**
 A reactive program is something that its host calls for each line of input, not
 only a process that reads them. So `bin/raisinserve` runs it in the same Node
 thread as `serve.ray`, and gets an answer with one call. How to use a server is in
@@ -56,11 +56,23 @@ release compiled before programs could be called, after a rollback to it.
 - **An upgrade** still works out the new version's state in a process apart.
 - **Several cores** still need processes or threads.
 
-## Go as the only host (proposed)
+## Go as the only host (not built)
 
-Wasmtime can be linked into Go, and accepts our programs since they use the
-standard's exceptions. Then nothing is between processes. The JavaScript that
-runs programs would be needed only in browsers and for the command line, and its
-work would have to exist in Go too. How fast Wasmtime runs our programs is
-unknown, and with most of the time in the program that decides it. So measure
-that before anything else here.
+Wasmtime can be linked into Go and runs our programs, with the same output as
+Node. Then nothing is between processes. But a program takes longer in it than
+in Node, so this would make servers simpler, not faster:
+
+- An order of the exchange takes 1.3 to 1.5 times as long, and so do most other programs.
+- Its garbage collector stops the program, for 10 to 30 ms with the exchange's
+  data, longer the more a program keeps. That hits more than one order in
+  100. Node does most of this beside the program.
+- Go's package for Wasmtime (51) comes with an older collector, with which an order takes
+  10 times as long. The faster one needs Wasmtime 52, built by us until
+  the package has it.
+- Compiling a program to machine code takes 2 s, once: the result can be kept,
+  and loads in 5 ms.
+
+The JavaScript that runs programs would still be needed in browsers and
+for the command line, and its work would have to exist in Go too. It is worth
+another look when Wasmtime's pauses are short. The measurements are in
+[NOTES.md](../NOTES.md) ("Wasmtime's speed").
