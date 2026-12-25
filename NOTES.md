@@ -1817,6 +1817,33 @@ after the other, took 0.8: a file system writes its own log for each file.
 - Whether something changed was found by comparing texts; now values are
   compared, and rows that are the same object aren't looked into.
 
+## Less work for each event (December 2026)
+
+Of an order of examples/exchange/ with 500 in the book, the program alone took
+0.9 ms (rest) and 1.58 (trade): 0.35 and 0.61 now, called in one thread, without
+a host's pipes or files. A profile had no single cause. What it was:
+
+- A relation's row was built again after each of its fields, so that the next
+  could read it (`order.qty` in `left: order.qty - ...`): for 20 fields, 20
+  structs, each sorted. It is now one that grows (`_r_so_far`, with
+  `_struct_put`). A field that hands the whole row on (`text(order)`) still
+  gets a copy of its own, as whoever takes it may keep it.
+- Making a struct was written in Starlark (sort the names, make a dict), and so
+  was `dict(d)`. Both are native, and use the hashes that are there.
+- `x.name` was a call of the prelude's `_attr`; now the call is only made if x
+  isn't a struct with that field.
+- Comparing two values tried the rare types first. Two strings or two small
+  ints, nearly all there are, are now looked at first; `in`, `<` and `d[k]`
+  the same.
+- An input line was read character by character in Starlark, 15% of what was
+  left. An ordinary one is read natively (`rt_line`, lib/literal.ray); one with
+  a None, an escape or a mistake still goes to `_r_line`, which has the
+  messages, and works out where on the line something is only if asked.
+
+What is left is spread thin: no function has more than a tenth of the time.
+Knowing at compile time which definitions an event reaches, which was the plan,
+would now gain little: finding them takes about 4%.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

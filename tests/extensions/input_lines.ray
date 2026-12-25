@@ -1,0 +1,13 @@
+# Lines of standard input, ordinary, odd and wrong: what each gives, and what
+# is said of the wrong ones, is the same whichever way a line is read (most
+# at once, in lib/literal.ray; else by _r_line in compiler/ext/reactive.ray).
+def foo(x):
+    return .foo(x)
+a : 0
+s : struct(x = 1, y = "q")
+l : 1
+c : struct(x = 1, n = struct(k = "s"), side = foo(2))
+log : show((a, s, l, c))
+def show(x):
+    print(repr(x))
+    return 0

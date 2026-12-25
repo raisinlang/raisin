@@ -900,6 +900,7 @@ tests/extensions/for_previous.ray: ok
 tests/extensions/for_rows.ray: ok
 tests/extensions/index.ray: ok
 tests/extensions/index_on.ray: ok
+tests/extensions/input_lines.ray: ok
 tests/extensions/keep.ray: ok
 tests/extensions/keep_err_bare.ray: tests/extensions/keep_err_bare.ray:2:6: keep also names the field that says which events are the same one, corrected: `keep fill.id`
 tests/extensions/keep_err_defined.ray: 1 type error
@@ -1156,6 +1157,7 @@ tests/extensions/rows_err_own.ray: ok
 tests/extensions/rows_events.ray: ok
 tests/extensions/rows_last.ray: ok
 tests/extensions/rows_rename.ray: ok
+tests/extensions/self_so_far.ray: ok
 tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
 tests/extensions/unrepr.ray: 12 type errors

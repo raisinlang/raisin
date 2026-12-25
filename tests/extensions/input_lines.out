@@ -1,0 +1,7 @@
+(0, struct(x = 1, y = "q"), 1, struct(n = struct(k = "s"), side = .foo(2), x = 1))
+(5, struct(x = 1, y = "q"), 1, struct(n = struct(k = "s"), side = .foo(2), x = 1))
+(0, struct(x = 1, y = "q"), 1, struct(n = struct(k = "s"), side = .foo(2), x = 1))
+(31, struct(x = 1, y = "q"), 1, struct(n = struct(k = "s"), side = .foo(2), x = 1))
+(31, struct(x = 1, y = "q"), 123456789012345678901234567890, struct(n = struct(k = "s"), side = .foo(2), x = 1))
+(31, struct(x = 1, y = "q"), 123456789012345678901234567890, struct(n = struct(k = "r"), side = .foo(9), x = 4))
+(31, struct(x = 1, y = "q"), 3, struct(n = struct(k = "r"), side = .foo(9), x = 4))
