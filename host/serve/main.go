@@ -146,7 +146,7 @@ func main() {
 	shards := 0
 	readers := 0
 	group := ""
-	copiesFirst := false
+	copiesFirst, copiesKeeps := false, ""
 	args := os.Args[1:]
 	for _, a := range args {
 		if strings.HasPrefix(a, "--split=") || strings.HasPrefix(a, "--groups=") {
@@ -246,6 +246,8 @@ func main() {
 			readers = n
 		case a == "--copies_first": // (of a group: groups.go)
 			copiesFirst = true
+		case strings.HasPrefix(a, "--copies_keeps="): // (also: keeper.go)
+			copiesKeeps = strings.TrimPrefix(a, "--copies_keeps=")
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
 			run = append(run, "--keys="+group)
@@ -328,6 +330,15 @@ func main() {
 	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
 		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split and --groups that it was made with\n", journal)
 		os.Exit(1)
+	}
+	if copiesKeeps != "" && copiesKeeps == copyName {
+		c, err := newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck)
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+			os.Exit(1)
+		}
+		c.keeps = copiesKeeps
+		runKeeper(c, group != "")
 	}
 	program := args[0]
 	if templates == "" {
@@ -431,6 +442,7 @@ func main() {
 		if copiesFirst {
 			several.first = several.names[0]
 		}
+		several.keeps = copiesKeeps
 		several.serve(&mu, sv, g, prog, die)
 		several.secret = func() string {
 			if secretGiven {

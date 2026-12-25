@@ -113,6 +113,7 @@ type copies struct {
 	reads   *reads // the pages that this copy answers while another leads
 	notify  chan bool
 	first   string      // the copy that is to lead when it can, or "" (--copies_first)
+	keeps   string      // the copy that only keeps the journal, or "" (--copies_keeps; keeper.go)
 	quiet   func() bool // whether every request that this copy took has its answer
 	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
 
@@ -130,6 +131,7 @@ type copies struct {
 	latest   float64 // the latest time that a line gave (under mu)
 	leading  atomic.Bool
 	stopping atomic.Bool
+	joins    atomic.Bool // raft is there
 	handing  atomic.Bool // this copy is about to hand the lead over: it takes no request
 	run      string      // unlike any other start's: entry.By
 	seq      int
@@ -158,6 +160,7 @@ type copies struct {
 	leads   string        // the copy that leads, as far as this one knows, or ""
 	gone    chan struct{} // closed when it doesn't any more
 	seen    time.Time     // when there was one last
+	could   time.Time     // since when, after that, another could have led (keeper.go)
 	reached func()        // whether one leads has changed
 
 	secret    func() string      // the key that signs session cookies, if it isn't given
@@ -195,7 +198,9 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	}
 	c.run = hex.EncodeToString(id)
 	var err error
+	c.smu.Lock() // (hello, which may be asked at once, uses c.net)
 	c.net, err = newCopyNet(c.names, name, cert, key, ca, c.hello, c.joined)
+	c.smu.Unlock()
 	if err == nil {
 		c.net.staging, c.net.reading = c.staging, c.reads.answer
 	}
@@ -366,7 +371,12 @@ func (c *copies) hello(base string) hello {
 	if c.state == nil {
 		return hello{Base: c.net.base()}
 	}
-	return hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true, Has: c.reads.has()}
+	h := hello{Base: c.state.Base, Begun: c.state.Begun, Ready: true, Has: c.reads.has()}
+	if c.keeps != "" && c.joins.Load() {
+		h.Last = c.raft.LastIndex()
+		h.Term, _ = strconv.ParseUint(c.raft.Stats()["last_log_term"], 10, 64)
+	}
+	return h
 }
 
 // writeSynced writes the file at path, whole or (after a crash) not at all.
@@ -480,7 +490,11 @@ func (c *copies) start() error {
 	if err != nil {
 		return err
 	}
-	transport := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
+	var transport raft.Transport
+	network := raft.NewNetworkTransportWithLogger(c.net.raftLayer(), raftConns, 10*time.Second, conf.Logger)
+	if transport = network; c.keeps == c.name {
+		transport = holdBack{network, c}
+	}
 	snapshots := c.snaps
 	had, err := raft.HasExistingState(store, store, snapshots)
 	if err != nil {
@@ -499,6 +513,7 @@ func (c *copies) start() error {
 	if c.raft, err = raft.NewRaft(conf, c, store, store, snapshots, transport); err != nil {
 		return err
 	}
+	c.joins.Store(true)
 	if f := c.raft.GetConfiguration(); f.Error() == nil {
 		for _, s := range f.Configuration().Servers {
 			if !slices.Contains(c.names, string(s.Address)) {
@@ -506,9 +521,13 @@ func (c *copies) start() error {
 			}
 		}
 	}
-	go c.watch()
+	if c.keeps == c.name {
+		go c.hold()
+	} else {
+		go c.watch()
+		go c.tellSent()
+	}
 	go c.observe()
-	go c.tellSent()
 	go c.renote()
 	if c.id != c.name {
 		go c.joining()
@@ -615,7 +634,12 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 		// fails when it is used, and only then is another made)
 		var err error
 		for range 2 * raftConns {
-			if err = c.raft.LeadershipTransfer().Error(); err == nil || !c.leading.Load() {
+			if c.keeps != "" {
+				err = c.giveOver() // (not to the one that can't lead)
+			} else {
+				err = c.raft.LeadershipTransfer().Error()
+			}
+			if err == nil || !c.leading.Load() {
 				return
 			}
 			time.Sleep(10 * time.Millisecond)

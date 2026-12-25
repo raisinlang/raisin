@@ -5422,11 +5422,15 @@ others go on. Each server is started with the same options but its own `--copy`:
 - Each group has three copies, as in "Several copies", which says how they
   work: group 1 is on the first, second and third server, group 2 on the second,
   third and fourth, and so on around the list. The first of the three leads it.
-  When that one is gone another leads, within a second, and when it is back, and
-  has what it missed, it leads again after about five seconds.
+  When that one is gone the second leads, within a second, and when the first is
+  back, and has what it missed, it leads again after about five seconds.
+- The third copy only keeps the group's journal: it writes each event to its
+  disk, which counts for the two of three that must have it, and doesn't run the
+  program. It never leads. If it has events that the second copy lacks when
+  the first fails, it gives it those before that one leads.
 - Any server takes any request, and passes it on to the group's. A client may use
   one, or all.
-- A group goes on while two of its three servers are there. When two servers
+- A group goes on while two of its three servers are there, any two. When two servers
   fail, the groups that have copies on both take no events, and their
   requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
 - There must be at least as many groups as servers, and their number can't be
@@ -5439,12 +5443,20 @@ others go on. Each server is started with the same options but its own `--copy`:
 - A server that is stopped (SIGTERM) hands over the groups that it leads, and
   the clients of the others notice nothing. Streams that it leads end with
   `UNAVAILABLE`, also when a group's first server leads it again.
-- Every copy runs the program, so a server needs the memory of all the groups that
-  it has a copy of, and the backups' work costs nearly as much as the leader's:
-  three servers take about as many events as one with groups alone, and more only
-  add to that.
-- Code: host/serve/servers.go. Test: tests/groups_servers.mjs, with four servers
-  on one machine. It hasn't been run on several machines.
+- If the first two servers of a group lose their disks, the third still has every
+  event that was answered, but can't go on alone. Its files for the group
+  (FILE.groupK and what begins with that name, but for FILE.groupK.copies) are
+  what a server that runs alone has: copy them to all three, remove each one's
+  FILE.groupK.copies, and start them.
+- Two copies run the program, so a server needs the memory of two groups for each that
+  it leads. The second's work costs nearly as much as the leader's, and the
+  third's a tenth of it (the exchange: 7.7, 7.3 and 0.8 ms of a core's time an
+  order). So three servers take about one and a half times the events that one with
+  groups takes alone, and more servers add to that. This is worked out, not
+  measured on several machines.
+- Code: host/serve/servers.go and, for the third copy, host/serve/keeper.go.
+  Tests: tests/groups_servers.mjs, with four servers on one machine, and the part
+  `keeper` of tests/copies.mjs. It hasn't been run on several machines.
 
 ## Several copies
 

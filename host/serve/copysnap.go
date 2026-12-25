@@ -190,9 +190,24 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	if err != nil {
 		return nil, 0, err
 	}
-	more, err := releaseFiles(c.journal, false)
+	more, beside, err := s.besides()
 	if err != nil {
 		return nil, 0, err
+	}
+	if times := timesTo(c.journal, end); times != nil {
+		beside = append(beside, besideFile{".times", times})
+	}
+	return pack(c.journal, append(exts, more...), end, beside,
+		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
+}
+
+// besides is what the server and its program keep beside the journal: files
+// that are to be sent (by what comes after its name), and their contents.
+func (s *snapStore) besides() ([]string, []besideFile, error) {
+	c := s.c
+	more, err := releaseFiles(c.journal, false)
+	if err != nil {
+		return nil, nil, err
 	}
 	// (the calls as they are by now: the lines after these say again what
 	// became of them)
@@ -200,11 +215,18 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	if calls, err := os.ReadFile(c.journal + ".calls"); err == nil {
 		beside = append(beside, besideFile{".calls", calls[:bytes.LastIndexByte(calls, '\n')+1]})
 	}
-	if times := timesTo(c.journal, end); times != nil {
-		beside = append(beside, besideFile{".times", times})
+	return more, beside, nil
+}
+
+// beside is what a copy that only keeps the journal is sent (keeper.go).
+func (s *snapStore) beside() (io.ReadCloser, int64, error) {
+	s.fmu.Lock()
+	defer s.fmu.Unlock()
+	more, beside, err := s.besides()
+	if err != nil {
+		return nil, 0, err
 	}
-	return pack(c.journal, append(exts, more...), end, beside,
-		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
+	return pack(s.c.journal, more, 0, beside, sentHeader{})
 }
 
 // timesTo is the journal's times (host/times.mjs) of the events in its first
@@ -427,8 +449,45 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 	if err != nil {
 		return err
 	}
+	// (what was here and isn't there goes)
+	mine, err := baseFiles(c.journal)
+	if err != nil {
+		return err
+	}
+	more, err := releaseFiles(c.journal, false)
+	if err != nil {
+		return err
+	}
+	if err := s.unpack(head, r, slices.Concat(mine, more, []string{".state", ".times"}), nil); err != nil {
+		return err
+	}
+	if head.Secret != "" {
+		if err := c.setSecret(head.Secret); err != nil {
+			return err
+		}
+	}
+	if err := c.save(state(head)); err != nil {
+		return err
+	}
+	s.omu.Lock()
+	s.n, s.off = 0, 0
+	s.omu.Unlock()
+	return nil
+}
+
+// unpack puts the files that r holds (head.Files) in place of the journal and
+// what is beside it, but for those that skip says. Of mine, those that aren't
+// among them are removed. Under fmu.
+func (s *snapStore) unpack(head *sentHeader, r io.Reader, mine []string, skip func(ext string) bool) error {
+	c := s.c
 	theirs := map[string]bool{}
 	for _, one := range head.Files {
+		if skip != nil && skip(one.Ext) {
+			if _, err := io.CopyN(io.Discard, r, one.Size); err != nil {
+				return err
+			}
+			continue
+		}
 		rel, release := strings.CutPrefix(one.Ext, ".releases/")
 		if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil &&
 			!slices.Contains([]string{"", ".snapshot", ".calls", ".times"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
@@ -454,16 +513,7 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 			syncDir(to)
 		}
 	}
-	// (what was here and isn't there)
-	mine, err := baseFiles(c.journal)
-	if err != nil {
-		return err
-	}
-	more, err := releaseFiles(c.journal, false)
-	if err != nil {
-		return err
-	}
-	for _, ext := range slices.Concat(mine, more, []string{".state", ".times"}) {
+	for _, ext := range mine {
 		if !theirs[ext] {
 			if err := os.Remove(c.journal + ext); err != nil && !os.IsNotExist(err) {
 				return err
@@ -471,17 +521,6 @@ func (s *snapStore) put(body string, state func(*sentHeader) *copyState) error {
 		}
 	}
 	syncDir(c.journal)
-	if head.Secret != "" {
-		if err := c.setSecret(head.Secret); err != nil {
-			return err
-		}
-	}
-	if err := c.save(state(head)); err != nil {
-		return err
-	}
-	s.omu.Lock()
-	s.n, s.off = 0, 0
-	s.omu.Unlock()
 	return nil
 }
 
@@ -493,6 +532,8 @@ type joinAsk struct {
 	// ID is what Raft knows it by, unlike the one's whose place it takes (what
 	// that one agreed to, this one doesn't know); "": it wants the journal
 	ID string `json:"id"`
+	// Beside: it wants only what is beside the journal (keeper.go)
+	Beside bool `json:"beside,omitempty"`
 }
 
 type joinAnswer struct {
@@ -559,45 +600,61 @@ func (c *copies) join() error {
 
 // fetch gets the journal from the copy named, if it leads.
 func (c *copies) fetch(from string) error {
+	var k *snapSink
+	note, err := c.download(from, joinAsk{Name: c.name}, func(n *snapNote) io.Writer {
+		k = &snapSink{s: c.snaps, note: n}
+		return k
+	})
+	if err != nil {
+		if k != nil {
+			k.Cancel()
+		}
+		return err
+	}
+	if err := k.Close(); err != nil {
+		return err
+	}
+	return c.snaps.install(note)
+}
+
+// download gets what is asked for from the copy named, if it leads, and
+// writes it to what to gives.
+func (c *copies) download(from string, ask joinAsk, to func(*snapNote) io.Writer) (*snapNote, error) {
 	conn, err := c.net.dial(from, forJoin, time.Second)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	defer conn.Close()
 	conn.SetDeadline(time.Now().Add(20 * time.Second))
-	if err := json.NewEncoder(conn).Encode(joinAsk{Name: c.name}); err != nil {
-		return err
+	if err := json.NewEncoder(conn).Encode(ask); err != nil {
+		return nil, err
 	}
 	r := bufio.NewReaderSize(conn, 1<<16)
 	line, err := r.ReadBytes('\n')
 	if err != nil {
-		return err
+		return nil, err
 	}
 	var a joinAnswer
 	if err := json.Unmarshal(line, &a); err != nil {
-		return err
+		return nil, err
 	}
 	if a.Error != "" || a.Note == nil {
-		return errors.New(a.Error)
+		return nil, errors.New(a.Error)
 	}
-	k := &snapSink{s: c.snaps, note: a.Note}
+	w := to(a.Note)
 	buf := make([]byte, 1<<16)
 	for left := a.Note.Size; left > 0; {
 		conn.SetDeadline(time.Now().Add(20 * time.Second))
 		n, err := r.Read(buf[:min(left, int64(len(buf)))])
 		if err == nil {
-			_, err = k.Write(buf[:n])
+			_, err = w.Write(buf[:n])
 		}
 		if err != nil {
-			k.Cancel()
-			return err
+			return nil, err
 		}
 		left -= int64(n)
 	}
-	if err := k.Close(); err != nil {
-		return err
-	}
-	return c.snaps.install(a.Note)
+	return a.Note, nil
 }
 
 // joining asks the one that leads to have this copy take part, until it does.
@@ -654,6 +711,18 @@ func (c *copies) joined(ask joinAsk, w io.Writer) error {
 			return refuse(err)
 		}
 		return enc.Encode(joinAnswer{})
+	}
+	if ask.Beside {
+		r, size, err := c.snaps.beside()
+		if err != nil {
+			return refuse(err)
+		}
+		defer r.Close()
+		if err := enc.Encode(joinAnswer{Note: &snapNote{SnapshotMeta: raft.SnapshotMeta{Size: size}}}); err != nil {
+			return err
+		}
+		_, err = io.Copy(w, r)
+		return err
 	}
 	if err := c.raft.Snapshot().Error(); err != nil && err != raft.ErrNothingNewToSnapshot {
 		return refuse(err)

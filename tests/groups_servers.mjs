@@ -4,7 +4,8 @@
 //   node tests/groups_servers.mjs
 //
 // Four servers, on this machine, have the exchange in four groups, each with
-// three copies: so each server lacks one group. Requests go to all four in
+// three copies, of which the last only keeps the journal: so each server runs the
+// program of two groups. Requests go to all four in
 // turn: every symbol's reports are the same as of one whole server. Then one
 // server is stopped, and one killed, under load: the others go on, and have
 // every order that was answered. When they are back, each leads its group again.
@@ -124,6 +125,11 @@ await there("after a kill", [0, 1, 3]);
 if (!(await servers[2].start())) bad("a server that was killed doesn't start again");
 await until("the server that was killed leads its group again", () => leads(2));
 await there("when all are back", [0, 1, 2, 3]);
+for (let k = 0; k < N; k++) {
+  const journals = () => [0, 1, 2].map((i) => readFileSync(`${dir}/s${(k + i) % N + 1}.journal.group${k + 1}`, "utf8"));
+  await until(`group ${k + 1}'s copies have the same journal`, () => new Set(journals()).size === 1);
+  if (journals()[2] === "") bad(`group ${k + 1} has no events`);
+}
 
 // two are gone: the groups that had copies on both (the first and the second)
 // take nothing, and the others go on

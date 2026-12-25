@@ -3,9 +3,10 @@
 //
 // Each group has three copies (copies.go), on three of the servers: group k is
 // on the k-th and the two after it, counted around the list, and the first of
-// them leads it when it can. A server starts the copies that it has, and
-// passes a request for another group on to a server that has one, over the
-// servers' own connections (copynet.go).
+// them leads it when it can. The third only keeps the journal (keeper.go). A
+// server starts the copies that it has, and passes a request for a group whose
+// program it doesn't run on to a server that does, over the servers' own
+// connections (copynet.go).
 package main
 
 import (
@@ -36,6 +37,8 @@ import (
 
 const (
 	copiesOfGroup = 3
+	// programsOfGroup is how many of them, the first ones, run the program
+	programsOfGroup = 2
 	// theGroup says, in what one server passes on to another, which group it is for
 	theGroup = "raisin-group"
 	// askEvery is how often a server asks each other one if it is there
@@ -124,8 +127,12 @@ func (s *servers) of(k int) []string {
 	return at
 }
 
-// has says whether this server has a copy of group k.
-func (s *servers) has(k int) bool { return slices.Contains(s.of(k), s.name) }
+// has says whether this server runs the program of group k.
+func (s *servers) has(k int) bool { return slices.Contains(s.of(k)[:programsOfGroup], s.name) }
+
+// keeps says whether this server has the copy of group k that only keeps its
+// journal.
+func (s *servers) keeps(k int) bool { return slices.Contains(s.of(k)[programsOfGroup:], s.name) }
 
 // copyOptions are those that make a server a copy of group k (copies.go).
 func (s *servers) copyOptions(k int) []string {
@@ -135,7 +142,7 @@ func (s *servers) copyOptions(k int) []string {
 		at = append(at, p)
 	}
 	own, _ := portAfter(s.name, k)
-	return []string{"--copies=" + strings.Join(at, ","), "--copy=" + own, "--copies_first"}
+	return []string{"--copies=" + strings.Join(at, ","), "--copy=" + own, "--copies_first", "--copies_keeps=" + at[programsOfGroup]}
 }
 
 // heard takes in a line of the log of group k's copy, which says who leads
@@ -192,10 +199,10 @@ func (s *servers) watch(silence time.Duration, die func(error)) {
 	}
 }
 
-// dial connects to a server that has group k: the one whose copy leads, if
+// dial connects to a server that runs group k: the one whose copy leads, if
 // it is known. It asks each once.
 func (s *servers) dial(ctx context.Context, k int, kind byte) (net.Conn, error) {
-	at := s.of(k)
+	at := s.of(k)[:programsOfGroup]
 	s.mu.Lock()
 	rank := func(name string) int {
 		switch o := s.other[name]; {
@@ -245,7 +252,7 @@ func (c *known) Close() error {
 	return c.Conn.Close()
 }
 
-// elsewhere is a group that this server has no copy of.
+// elsewhere is a group whose program this server doesn't run.
 func (s *servers) elsewhere(k int) (*group, error) {
 	gr := &group{number: k, elsewhere: true}
 	var err error
