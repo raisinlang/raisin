@@ -13,6 +13,10 @@
 //                           until, or fewer lines if they are many (MANY);
 //                           null once it has ended and all is read
 //   stop()                  ends it, as the end of its input would
+//   settle()                syncs its journal, with what is noted as sent. To be
+//                           called before anything that may come of its lines
+//                           leaves this process (run.mjs's "late"); false if it
+//                           can't be, and then the program has ended
 //   how()                   how it ended, by itself ("exit status 1"), or null
 import { Values } from "./wasmhost.mjs";
 import { APART, main } from "./run.mjs";
@@ -48,7 +52,9 @@ export function start(cli, told = null, reader = null) {
     close = null;
     if (closing) status(closing);
   };
+  const late = { settle: null };
   const code = status(() => main(cli, {
+    late,
     write: (fd, data) => print(data),
     told: (module) => (told && Values.shared(module, reader) ? told : null),
     line: () => (due.length ? due.shift() : null),
@@ -85,6 +91,15 @@ export function start(cli, told = null, reader = null) {
         if (code !== 0) end(code);
       }
       return printed.length ? take(until) : null;
+    },
+    settle() {
+      if (!call || !late.settle) return true;
+      const code = status(() => {
+        late.settle();
+        return 0;
+      });
+      if (code !== 0) end(code);
+      return code === 0;
     },
     stop() {
       if (close) end(0);

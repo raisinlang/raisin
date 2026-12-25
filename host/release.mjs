@@ -453,9 +453,9 @@ export function sentLog(rel) {
   const fd = openLog(path); // (a line cut short by a crash wasn't sent)
   let size = fstatSync(fd).size;
   return {
-    add(segment, offset, text) {
-      const sent = JSON.parse(text);
-      const rec = Buffer.from(JSON.stringify({ segment, offset, sent }) + "\n");
+    // lines: [segment, offset, text] each
+    add(lines) {
+      const rec = Buffer.from(lines.map(([segment, offset, text]) => JSON.stringify({ segment, offset, sent: JSON.parse(text) }) + "\n").join(""));
       try {
         for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off);
         fsyncSync(fd);
