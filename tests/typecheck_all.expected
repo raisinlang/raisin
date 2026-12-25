@@ -33,6 +33,8 @@ template/testdata/errors/none.ray: ok
 template/testdata/errors/notlist.ray: ok
 template/testdata/errors/unclosed.ray: ok
 template/testdata/errors/undefined.ray: ok
+tests/called_reader.ray: 5 type errors
+tests/called_values.ray: 6 type errors
 tests/cast_test.ray: ok
 tests/compile/bigint.ray: ok
 tests/compile/bigint2.ray: 1 type error

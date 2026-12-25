@@ -134,6 +134,7 @@ tests/grpc_once.sh || fail=1
 tests/grpc_stop.sh || fail=1
 tests/grpc_cut.sh || fail=1
 tests/exchange.sh || fail=1
+node tests/pages.mjs || fail=1
 # Several copies of a server, killed, stopped and held under load.
 node tests/copies.mjs || fail=1
 node tests/copies.mjs ledger --shards=2 || fail=1

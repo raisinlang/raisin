@@ -535,6 +535,8 @@ func main() {
 		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
+		} else if ok && together && g != nil && len(g.served) > 0 {
+			config["lazy"] = plan["feed"] // (only that, while no page is asked for)
 		}
 		if several != nil && err == nil {
 			config["follows"] = true
