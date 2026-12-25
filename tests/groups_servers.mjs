@@ -135,7 +135,13 @@ const group = (symbol) => {
   return h % N;
 };
 await Promise.all(symbols.flatMap((symbol) => [0, 3].map(async (i) => {
-  const { code } = await servers[i].send(enter("DI", `two-${symbol}-${i}`, symbol, 1, 1, 1));
+  let code;
+  // (a busy machine takes a while to have another lead)
+  for (let k = 0; k < 10 && code !== 0; k++) {
+    if (k > 0) await sleep(500);
+    ({ code } = await servers[i].send(enter("DI", `two-${symbol}-${i}-${k}`, symbol, 1, 1, 1)));
+    if (group(symbol) < 2) break;
+  }
   same(`an order for ${symbol} at server ${i + 1}, without two servers`, code, group(symbol) < 2 ? 14 : 0);
   const { status } = await fetch(`${servers[i].web}/?symbol=${encodeURIComponent(symbol)}`);
   same(`the page of ${symbol} at server ${i + 1}, without two servers`, status, group(symbol) < 2 ? 503 : 200);

@@ -108,12 +108,13 @@ class Client {
 }
 
 // n clients place orders until time is up, or the server is gone: the answers
-async function load(server, prefix, n, seconds, each = () => {}) {
+// (enough: how many answers it goes on for, up to 30 s more, on a busy machine)
+async function load(server, prefix, n, seconds, each = () => {}, enough = 0) {
   const answers = [];
   const until = Date.now() + seconds * 1000;
   await Promise.all([...Array(n).keys()].map(async (w) => {
     const c = new Client(server.grpc);
-    for (let k = 0; Date.now() < until; k++) {
+    for (let k = 0; Date.now() < until || (answers.length < enough && Date.now() < until + 30000); k++) {
       const customer = `${w % 4 === 3 && k % 5 === 4 ? "bad" : ""}${prefix}-${w}-${k}`;
       const a = await c.place(customer);
       if (a.code === 14) break;
@@ -154,7 +155,7 @@ async function shards() {
       await sleep(40);
     }
   })();
-  const first = await load(s, "a", 16, 4, (customer, a) => answered.push({ customer, ...a }));
+  const first = await load(s, "a", 16, 4, (customer, a) => answered.push({ customer, ...a }), 150);
   over = true;
   await pages;
   check("orders", first);

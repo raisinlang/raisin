@@ -680,14 +680,14 @@ def _from_groups(server, name):
     group has the value of a lone variable: that is refused (_page)."""
     if name in server["given"]:
         return server["given"][name]
-    r = server["reactives"].get(name)
-    if r is None or not r.relation:
+    if name not in server["reactives"] or not (server["reactives"][name].relation ?? False):
         server["refusal"].append((_no_one_value(server, name), 400))
         return None
     out = []
     for text in members_of(name):
         x = _read(text)
-        out += x[0] if x and type(x[0]) == "list" else []
+        if x and type(x[0]) == "list":
+            out.extend(x[0])
     numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
     if len(numbered) == len(out):
         out = sorted(numbered, key = lambda m: m["id"])
