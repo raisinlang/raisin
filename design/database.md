@@ -272,14 +272,14 @@ reference is “Saved states” in [EXTENSIONS.md](../EXTENSIONS.md). A `.snapsh
 does replace the journal so far, apart from the events that rolling back a
 release needs.
 
-A backup (`raisinserve --journal=FILE --backup=DIR`) is made while the server
+A backup (`raisinserve --backup=DIR shop.ray`) is made while the server
 runs, and holds the journal, compressed, the saved state and the releases. The
 next one adds only what is new. `--restore=DIR` gives the journal back, up to any
 time or event, and `--backup=check:DIR` replays it apart to see that it leads to
 the saved state. The reference is “Backup and restore” in
 [EXTENSIONS.md](../EXTENSIONS.md).
 
-A new version of a program (`raisinserve --journal=FILE --upgrade shop.ray`)
+A new version of a program (`raisinserve --upgrade shop.ray`)
 goes on from the state of the old one, whose rows it converts beside the running
 server, and takes over after a pause of 1.1 seconds with 100,000 orders. If it
 doesn’t compile, can’t go on from the state or fails on the way, the old one

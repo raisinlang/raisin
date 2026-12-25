@@ -123,6 +123,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           must print <name>.out (tests/extensions.sh)
     tests/serve.sh        test of bin/raisinserve: requests and the expected
                           responses (tests/serve/order.out)
+    tests/journal_serve.sh  ... and of where it keeps the events, if nobody says
     tests/called.mjs      test of programs that their host calls for each line
     tests/settle.mjs      ... and of when their journal is on disk
     tests/grpc.sh         test of its gRPC: examples/grpc/ and

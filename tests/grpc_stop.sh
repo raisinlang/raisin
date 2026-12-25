@@ -29,7 +29,7 @@ up() { # up <url> <log>
   bad "a server did not start"; sed 's/^/    /' $2; exit 1
 }
 serve() {
-  bin/raisinserve --addr=${s#http://} $ds --grpc=$grpc --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_stop_server.log 2>&1 &
+  bin/raisinserve --journal=none --addr=${s#http://} $ds --grpc=$grpc --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_stop_server.log 2>&1 &
   server=$!
   up $s out/grpc_stop_server.log
 }

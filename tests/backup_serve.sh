@@ -39,6 +39,5 @@ cmp $d/before.txt $d/after.txt || bad "the restored server has other orders"
 add SALT
 down
 [ $(wc -l < $d/r/j) = 4 ] || bad "the restored server takes no events"
-bin/raisinserve --journal=$d/j --backup=$d/b $d/shop/order.ray > $d/out.txt 2>&1 && bad "a program is taken with --backup"
 [ $fail = 0 ] && echo "backup_serve: ok"
 exit $fail

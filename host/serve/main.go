@@ -21,7 +21,9 @@
 //	--journal=FILE     host/run.mjs's: the program's input is kept in FILE,
 //	                   and replayed when it starts again (and the admin's
 //	                   history of changes in FILE.history, and the calls
-//	                   made to other servers in FILE.calls)
+//	                   made to other servers in FILE.calls). Default: the
+//	                   program's name + ".journal"; none: nothing is kept
+//	                   (journal.go). One server at a time can use it
 //	--root=DIR         the raisin checkout (default: the parent of this
 //	                   binary's directory)
 //	--now=TEXT         the time given to every request, instead of the clock's
@@ -42,33 +44,33 @@
 //	--grpc_timeout=DURATION  how long a call, or a request's answer, may
 //	                   take (default 30s), and how long the server waits
 //	                   for those there are when it is stopped (SIGTERM)
-//	--rollback         with --journal=FILE, and no program: go back to the
+//	--rollback         with the program, or --journal=FILE: go back to the
 //	                   program's last release, and end; a server that runs
 //	                   does it itself, and goes on (rollback.go);
 //	                   --rollback=check only says what it would do, and
 //	                   --rollback=accept:LIST does it despite the problems of
 //	                   that list (EXTENSIONS.md, "Rolling back"); so do its
 //	                   other copies, and all servers that share its groups
-//	--upgrade          with --journal=FILE and a program (and --templates,
-//	                   --descriptor_set): have the server that runs on FILE go
+//	--upgrade          with a program (and --journal=FILE, --templates,
+//	                   --descriptor_set): have the server that runs on its journal go
 //	                   on with that one, and end (host/upgrade.mjs;
 //	                   EXTENSIONS.md, "Upgrading a server"), as do
 //	                   its other copies, and all servers that share its groups;
 //	                   --upgrade=check only says whether it could
 //	--mode=play|releasable|safe  what a program has to meet that isn't the
 //	                   last release (host/run.mjs's; EXTENSIONS.md, "Checking
-//	                   a release"). play: nothing, and with --journal=FILE of a
+//	                   a release"). play: nothing, and on the journal of a
 //	                   real server it runs on a copy, FILE.play, that is made
 //	                   anew with --fresh, and makes no calls to other servers,
 //	                   but with --calls
 //	--replay           have a changed program work out all events again,
 //	                   instead of going on from the state of the last release
-//	--backup=DIR       with --journal=FILE, and no program: back up the journal
+//	--backup=DIR       with the program, or --journal=FILE: back up the journal
 //	                   and what is beside it to DIR, and end; a server may run
 //	                   on it meanwhile. --backup=check:DIR: is that backup whole,
 //	                   and does the program come to its saved state again?
-//	--restore=DIR [--until=TIME|--until=NUMBER]  with --journal=FILE, and no
-//	                   program: make FILE from the backup, and end
+//	--restore=DIR [--until=TIME|--until=NUMBER]  with the program, or
+//	                   --journal=FILE: make the journal from the backup, and end
 //	                   (host/backup.mjs; EXTENSIONS.md, "Backup and restore")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
@@ -101,8 +103,7 @@
 //	                   the file raisin-cluster beside the program (or
 //	                   --cluster=FILE), with these addresses and the servers'
 //	                   secret. A server that has that file needs no --join;
-//	                   --join=none: it runs alone all the same. The journal is
-//	                   then the program's name + ".journal", if not given
+//	                   --join=none: it runs alone all the same
 //	--address=HOST:PORT  where the others reach this server (default: found out)
 //	--servers          with that file: say which servers there are, and end
 //	--remove=HOST:PORT  with that file: have the others take over what that
@@ -261,7 +262,6 @@ func main() {
 			secret = strings.TrimPrefix(a, "--secret=")
 		case strings.HasPrefix(a, "--journal="):
 			journal = strings.TrimPrefix(a, "--journal=")
-			run = append(run, a, "--savestate") // (a restart needn't replay it all)
 		case a == "--rollback", strings.HasPrefix(a, "--rollback="):
 			rollback = a
 		case strings.HasPrefix(a, "--backup="), strings.HasPrefix(a, "--restore="), strings.HasPrefix(a, "--until="):
@@ -316,6 +316,18 @@ func main() {
 		root = defaultRoot()
 	}
 	runMjs := filepath.Join(root, "host", "run.mjs")
+	journalGiven := journal
+	if ends := len(backup) > 0 || rollback != ""; len(args) == 1 {
+		journal = journalOf(journal, args[0], mode == "play")
+		if ends { // (the program only says which journal)
+			args = nil
+		}
+	} else {
+		journal = journalOf(journal, "", false)
+	}
+	if journal != "" {
+		run = append(run, "--journal="+journal, "--savestate") // (a restart needn't replay it all)
+	}
 	if upgrade != "" {
 		for _, name := range given {
 			if !slices.Contains([]string{"--upgrade", "--journal", "--root", "--templates", "--descriptor_set", "--release", "--mode", "--replay"}, name) {
@@ -324,7 +336,7 @@ func main() {
 			}
 		}
 		if journal == "" || len(args) != 1 {
-			fmt.Fprintln(os.Stderr, "raisinserve: --upgrade needs --journal=FILE, and the new program")
+			fmt.Fprintln(os.Stderr, "raisinserve: --upgrade needs the new program, and a journal")
 			os.Exit(2)
 		}
 		if templates == "" {
@@ -340,8 +352,12 @@ func main() {
 	}
 	if len(backup) > 0 {
 		argv := []string{runMjs}
-		if journal != "" {
+		checks := strings.HasPrefix(backup[0], "--backup=check:")
+		if journal != "" && !(checks && journalGiven == "") {
 			argv = append(argv, "--journal="+journal)
+		} else if !checks {
+			fmt.Fprintln(os.Stderr, "raisinserve: --backup and --restore need the program, or --journal=FILE")
+			os.Exit(2)
 		}
 		if rollback != "" {
 			argv = append(argv, rollback)
@@ -351,7 +367,7 @@ func main() {
 	}
 	if rollback != "" {
 		if journal == "" {
-			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs --journal=FILE")
+			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs the program, or --journal=FILE")
 			os.Exit(2)
 		}
 		_, err := os.Stat(journal + ".groups")
@@ -377,12 +393,12 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
-		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --mode=play [--fresh] [--calls] ... <program.ray>")
-		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
-		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
-		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
-		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE|none] [--shards=N] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --mode=play [--fresh] [--calls] ... <program.ray>")
+		fmt.Fprintln(os.Stderr, "       raisinserve --rollback[=check|=accept:LIST] <program.ray>|--journal=FILE")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--journal=FILE] --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
+		fmt.Fprintln(os.Stderr, "       raisinserve --backup=DIR <program.ray>|--journal=FILE")
+		fmt.Fprintln(os.Stderr, "       raisinserve --restore=DIR [--until=TIME|--until=NUMBER] <program.ray>|--journal=FILE")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--remove=HOST:PORT [<program.ray>]")
 		os.Exit(2)
@@ -415,8 +431,16 @@ func main() {
 		os.Exit(2)
 	}
 	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
-		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split that it was made with\n", journal)
+		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split that it was made with (--journal=none runs the program without them)\n", journal)
 		os.Exit(1)
+	}
+	if journal != "" && group == "" {
+		// (a group's is its server's)
+		sayJournal(journalGiven, journal)
+		if err := lockJournal(journal); err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+			os.Exit(1)
+		}
 	}
 	isCopy := copiesList != "" || copySocket != ""
 	asCopy := func() (*copies, error) {
@@ -464,7 +488,7 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve: --copy and --copies_... need --copies=HOST:PORT,...")
 		os.Exit(2)
 	}
-	prog := &child{}
+	prog := &child{extra: withLock()}
 	// now(): seconds since 1970 (UTC; Unix time), the program's time (see
 	// serve.ray's tick and EXTENSIONS.md, "Time")
 	var several *copies                              // the server is one of them (--copies), or nil

@@ -224,6 +224,10 @@ function stdinLines() {
   };
 }
 
+// What to give bin/raisinserve to upgrade the server on journal to program: the
+// journal too, if it isn't the program's own (host/serve/journal.go).
+const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray$/, "")}.journal` ? "" : `--journal=${journal} `}--upgrade ${program}`;
+
 // readLine (as from stdinLines) with a journal in the file at path:
 // opened (created if needed) at the first line asked for, which happens
 // only in programs with reactive variables. First come the journal's
@@ -877,7 +881,7 @@ export function main(cli, called = null) {
     if (resuming || other || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
       resume = current;
       if (other && contentsKey(current) !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
-        writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve --journal=${keys ? journal.replace(/\.group[0-9]+$/, "") : journal} --upgrade ${site?.program ?? written(file)}\`, beside one of them, has all go over to it\n`);
+        writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve ${upgradeOf(keys ? journal.replace(/\.group[0-9]+$/, "") : journal, site?.program ?? written(file))}\`, beside one of them, has all go over to it\n`);
       }
       bytes = releaseProgram(resume);
       progArgs = resume.args;

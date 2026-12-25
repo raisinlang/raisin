@@ -1,6 +1,6 @@
 # Each user's tasks (EXTENSIONS.md, "Users"):
 #
-#     bin/raisinserve --journal=examples/tasks/tasks.journal examples/tasks/tasks.ray
+#     bin/raisinserve examples/tasks/tasks.ray
 #
 # signup.html's form posts to /user, which makes this a program with
 # users: the server signs them up (it keeps only a hash of the password),

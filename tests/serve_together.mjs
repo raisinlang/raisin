@@ -20,7 +20,7 @@ process.on("exit", () => running.forEach((p) => p.kill("SIGKILL")));
 
 // starts one, and stops it once it serves: what it said, if it ended before
 const start = (i) => new Promise((done) => {
-  const p = spawn("bin/raisinserve", [`--addr=localhost:${port + i}`, `${dir}/ledger.ray`], { stdio: ["ignore", "ignore", "pipe"] });
+  const p = spawn("bin/raisinserve", [`--addr=localhost:${port + i}`, "--journal=none", `${dir}/ledger.ray`], { stdio: ["ignore", "ignore", "pipe"] });
   running.add(p);
   let text = "", serves = false;
   p.stderr.on("data", (d) => {

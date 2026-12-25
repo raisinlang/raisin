@@ -2137,8 +2137,8 @@ diagnostics.
   Code: "Releases" in host/run.mjs, host/recording.mjs, host/release.mjs,
   `sending` in serve/serve.ray; tests: tests/releases.sh,
   tests/grpc_refire.sh.
-- Rolling back: `bin/raisinserve --journal=FILE --rollback` (or node
-  host/run.mjs, the same) goes back to the release before the current one,
+- Rolling back: `bin/raisinserve --rollback shop.ray` (or node
+  host/run.mjs --journal=FILE --rollback) goes back to the release before the current one,
   and keeps the events received since. A server that runs goes on
   meanwhile, and then serves the old release, without a restart; a program
   run by host/run.mjs has to be stopped first, and started again
@@ -2215,7 +2215,7 @@ diagnostics.
     `.snapshot`, a program that follows it on the journal has to be run
     with that number too.
   - Of a server with groups ("Groups"), or several, give it once, beside any of
-    them, with the server's own `--journal=FILE`; also `--rollback=check`, so the
+    them; also `--rollback=check`, so the
     server has to run. All groups are checked first, and if one has a problem,
     none goes back. The list id is then of all groups' problems together. Then
     each group goes back at its own event, those that one server leads one after
@@ -2236,15 +2236,15 @@ diagnostics.
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh,
   tests/groups_upgrade.mjs.
-- Backup and restore: `bin/raisinserve --journal=FILE --backup=DIR` copies
+- Backup and restore: `bin/raisinserve --backup=DIR shop.ray` copies
   the journal, and what is beside it, to DIR, while the program runs or
-  not; `--restore=DIR` makes a journal from it again (or node host/run.mjs,
-  the same).
+  not; `--restore=DIR` makes a journal from it again (or node host/run.mjs
+  with `--journal=FILE` in place of the program).
 
-      bin/raisinserve --journal=shop.journal --backup=/backups/shop
+      bin/raisinserve --backup=/backups/shop shop.ray
       bin/raisinserve --backup=check:/backups/shop
-      bin/raisinserve --journal=shop.journal --restore=/backups/shop
-      bin/raisinserve --journal=shop.journal --restore=/backups/shop --until="2026-12-24 14:05"
+      bin/raisinserve --restore=/backups/shop shop.ray
+      bin/raisinserve --restore=/backups/shop --until="2026-12-24 14:05" shop.ray
 
   - The program doesn't wait, nor hear of it: a journal is only added to, so
     its whole lines at one moment are all it takes. A second backup to the
@@ -2290,11 +2290,11 @@ diagnostics.
     from a backup, restore it for each of them, before they start.
   Code: host/backup.mjs, whose header has the layout of DIR, and host/times.mjs;
   tests: tests/backup.sh, tests/backup_serve.sh.
-- Upgrading a server: `bin/raisinserve --journal=FILE --upgrade shop.ray`,
-  run beside the server on FILE, has it go on with that program, without a
+- Upgrading a server: `bin/raisinserve --upgrade shop.ray`,
+  run beside the server on the same journal, has it go on with that program, without a
   stop.
 
-      $ bin/raisinserve --journal=shop.journal --upgrade shop.ray
+      $ bin/raisinserve --upgrade shop.ray
       shop.ray:9:5: order.fee keeps its old values: it refers to order_in, which isn't derived
       order.channel: "web" in 100,002 of 100,002 rows
       Upgraded: release 5 takes the place of release 4. --rollback goes back to it.
@@ -2400,8 +2400,7 @@ diagnostics.
   - A copy that is started with another program than the copies run doesn't
     bring it in: it runs what they do, and says so, until `--upgrade`. (Only its
     pages, if they are all that differs, are its own.)
-  - Of a server with groups ("Groups"), or several, give it once, with the server's
-    own `--journal=FILE`. All groups are checked first, and if one can't go over, none
+  - Of a server with groups ("Groups"), or several, give it once. All groups are checked first, and if one can't go over, none
     does. Then each does, at its own event, those that one server leads one after
     another: a few seconds each, in which the server goes on, but for the pause. So for
     a while some groups run the new version, and others the old. If one fails
@@ -2495,7 +2494,8 @@ diagnostics.
   - On a real journal, a server's say, it plays on a copy, shop.journal.play,
     of all events that ever came. The real one isn't touched, and its server can go on
     running (at another address). The next `--mode=play` goes on with the copy; `--fresh`
-    makes a new one.
+    makes a new one. If `raisinserve` has no journal yet, it begins such a copy without
+    data, and leaves the real name free.
   - Calls to other systems (`M_call`) aren't made on such a copy: they fail
     as if the other server couldn't be reached. `--calls` makes them.
   - A journal that was ever run so is marked, by a file FILE.mode beside it, and no
@@ -4979,6 +4979,10 @@ reads no other becomes a line of the program's standard input.
   another program's templates and link it.
 - Options: `--addr=HOST:PORT` (default `localhost:8080`),
   `--templates=DIR` (default: the program's directory), `--journal=FILE`
+  (default: the program's name with `.journal`, beside it, also for `--upgrade`,
+  `--rollback`, `--backup` and `--restore`, which take the program for that; `none`:
+  nothing is kept; one server at a time can use it, by a lock on FILE.lock:
+  host/serve/journal.go; test: tests/journal_serve.sh)
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
   back"), `--shards=N`
@@ -5180,7 +5184,7 @@ reads no other becomes a line of the program's standard input.
     writing files are refused, and it reads no file but those that the program
     read when it started. It is answered by a process of its own, on a copy of the
     program's state, made from the journal's saved state and the lines after it. So
-    the server needs `--journal=FILE`. With 100,000 orders of 10,000 customers, that
+    the server needs a journal. With 100,000 orders of 10,000 customers, that
     takes 1.5 s, or 2.5 s with `--shards=3`, when the state has them all. (With
     `--shards`, the members that the shards have come in the order of their ids if
     those are ints that rose as they came, and else shard by shard.)
@@ -5440,7 +5444,7 @@ reading these relations:
   `M_failure` at the next start, with `code` `UNAVAILABLE`: nobody can tell
   whether it was made, so the program decides whether to call again (another
   member of `M_call`, with a key of its own). So is a stream that was open.
-  This takes a `--journal`; the calls are kept beside it, in `FILE.calls`
+  This takes a journal; the calls are kept beside it, in `FILE.calls`
   (delete it, and those that were cut off are taken as over). Code:
   host/serve/calls.go. Test: tests/grpc_cut.sh.
 - Streams: a method that answers with a stream (`rpc Reports(Logon) returns
@@ -5555,7 +5559,7 @@ options of bin/raisinserve change that, `--readers=N` for what only reads and
 **Pages.** With `--readers=N`, N more processes answer pages, so that a page
 holds up no event and no other page:
 
-    raisinserve --readers=3 --journal=order.journal examples/order/order.ray
+    raisinserve --readers=3 examples/order/order.ray
 
 - They answer `GET` (pages, `/api` and static files, but not `/admin`), each
   one page at a time.
@@ -5581,7 +5585,7 @@ holds up no event and no other page:
 
 **Events.** With `--shards=N`, many gRPC requests are under way at once:
 
-    raisinserve --shards=3 --journal=shop.journal --descriptor_set=shop.binpb \
+    raisinserve --shards=3 --descriptor_set=shop.binpb \
       --grpc=:50051 shop.ray
 
 - The program is given requests as they come, without waiting for the answers
@@ -5625,7 +5629,7 @@ with one for another symbol. With `--split=FIELD`, bin/raisinserve
 runs the whole program several times, each on a core of its own, and gives each
 event to the group of its FIELD:
 
-    raisinserve --split=symbol --journal=exchange.journal \
+    raisinserve --split=symbol \
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
@@ -5650,7 +5654,7 @@ event to the group of its FIELD:
 - To see what a split would have changed, run the journal of a server without
   `--split` both ways. It is only read, and nothing is served:
 
-      raisinserve --split=check:symbol --groups=3 --journal=exchange.journal \
+      raisinserve --split=check:symbol --groups=3 \
         --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
 
   It compares what each event changed, and lists each field that differs, with
@@ -5742,8 +5746,7 @@ it on to the group's. A client may use one, or all.
     `--join=none` runs the program without the others, as does `--mode=play`.
     `--cluster=FILE` is another file, as for several servers on one machine.
 - The journal is the program's name with `.journal` (exchange.journal, beside it), if
-  `--journal=FILE` doesn't say another. A server that isn't one of several
-  still keeps nothing without `--journal`.
+  `--journal=FILE` doesn't say another.
 - Each server uses one port for the others, that of `--join`, and finds out its
   own address. `--address=HOST:PORT` says it instead, if the others can't reach it
   there, or if several servers are on one machine. A server's address can't change:
@@ -5876,7 +5879,7 @@ A server that must go on when its machine fails can run as three copies,
 each on a machine of its own. Nothing here concerns a server that isn't
 given `--copies`, and a program is the same for both.
 
-    raisinserve --journal=shop.journal --grpc=:50051 \
+    raisinserve --grpc=:50051 \
       --copies=a.example:7001,b.example:7001,c.example:7001 --copy=a.example:7001 \
       --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
 
@@ -5952,7 +5955,7 @@ given `--copies`, and a program is the same for both.
   would then differ from the others'. The admin's history (FILE.history) is of
   the changes made at that copy. A program that reads the clock when it
   starts is refused: give it a source `time` ("Time").
-- `raisinserve --journal=FILE --rollback` ("Rolling back"), run beside any of
+- `raisinserve --rollback shop.ray` ("Rolling back"), run beside any of
   the copies, rolls them all back, at the same event, while they run: the one
   that leads works it out, sends the result to the others, and they switch
   once most of them have it. One that is away then follows when it is back.
@@ -5961,7 +5964,7 @@ given `--copies`, and a program is the same for both.
   at the same paths. A new version of the program is a release that begins at
   each copy when that copy was restarted; what the leader's began with counts.
   `--rollback=check` tells of the copy it is run beside.
-- `raisinserve --journal=FILE --backup=DIR` ("Backup and restore") can be run
+- `raisinserve --backup=DIR shop.ray` ("Backup and restore") can be run
   beside any of the copies. Restore it for each of them.
 - `--shards` works as with one server, and has the copies that don't lead do
   less work: "Several cores".

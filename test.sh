@@ -116,6 +116,8 @@ node tests/lists.mjs || fail=1
 template/test.sh || fail=1
 tests/serve.sh || fail=1
 tests/backup_serve.sh || fail=1
+# Where a server keeps its events if nobody says, and that no other keeps its own there.
+tests/journal_serve.sh || fail=1
 # ... and as a browser runs it (host/serve_web.mjs): tests/serve.sh's
 # requests of examples/spa/, the same answers
 node tests/serve_web.mjs || fail=1

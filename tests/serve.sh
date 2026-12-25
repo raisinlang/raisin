@@ -202,7 +202,7 @@ else
 fi
 
 # a form that changes an event which the program forgets: it doesn't start
-bin/raisinserve --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
+bin/raisinserve --journal=none --addr=localhost:$port tests/serve/keep/notes.ray > out/serve_keep.log 2>&1 && fail_keep=1 || fail_keep=0
 if [ $fail_keep = 0 ] && grep -q "tests/serve/keep/edit.html:2:1: the form changes the note_request that its .id. names, but note_request's events are gone once used: write .keep note_request.id. in tests/serve/keep/notes.ray" out/serve_keep.log; then
   echo "serve keep: ok"
 else
@@ -532,7 +532,7 @@ fi
 # tests/serve/refused/: a POST that only a lone variable refuses, with raisin's
 # `transaction` and with the program's own
 for name in limits own_transaction; do
-  bin/raisinserve --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
+  bin/raisinserve --journal=none --addr=localhost:$port --templates=tests/serve/refused tests/serve/refused/$name.ray > out/serve.log 2>&1 &
   pid=$!
   for _ in $(seq 100); do
     curl -s -o /dev/null $u/ && break

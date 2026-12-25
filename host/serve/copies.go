@@ -180,7 +180,7 @@ func newCopies(list, name, journal, cert, key, ca string, silence time.Duration,
 	}
 	c.names = strings.Split(list, ",")
 	if journal == "" {
-		return nil, fmt.Errorf("--copies needs --journal=FILE")
+		return nil, fmt.Errorf("--copies needs a journal")
 	}
 	if len(c.names) != 3 && len(c.names) != 5 {
 		return nil, fmt.Errorf("--copies: want 3 (or 5) addresses, HOST:PORT,...: with fewer, or an even number, no more can fail")
@@ -1108,7 +1108,7 @@ func (c *copies) compare(k check) error {
 // the lines that the copies agree on.
 func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, die func(error)) {
 	c.mu, c.die = mu, die
-	prog.extra = []*os.File{c.lock}
+	prog.extra = append(prog.extra, c.lock)
 	following := false // (the line comes from the log)
 	prog.line = func(line string) error {
 		if following {

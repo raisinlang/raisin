@@ -329,7 +329,7 @@ async function caller() {
   // (its answers wait for a form)
   const [http, grpc] = [base + 20, base + 21];
   const log = openSync(`${dir}/server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("caller", base + 10, () => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=20s", "tests/grpc/caller.ray"]);
   // a journal from before the copies: each begins with it
@@ -381,7 +381,7 @@ async function caller() {
 async function keeper() {
   const [http, grpc] = [base + 80, base + 81];
   const log = openSync(`${dir}/keeper-server.log`, "a");
-  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
+  const server = spawn("bin/raisinserve", [`--addr=localhost:${http}`, "--journal=none", "--descriptor_set=examples/grpc/shop.binpb", `--grpc=localhost:${grpc}`, "tests/grpc_once/once.ray"], { stdio: ["ignore", log, log] });
   running.add(server);
   const c = new Copies("keeper", base + 70, (c) => [`--grpc_target=localhost:${grpc}`, "--grpc_timeout=60s", "--copies_log=5", "--copies_first", `--copies_keeps=localhost:${c.peers[2]}`, "tests/grpc/caller.ray"]);
   c.full = [0, 1];

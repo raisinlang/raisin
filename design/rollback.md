@@ -89,7 +89,7 @@ The same saved values would protect published events when a new release recomput
 ### 5. Everything is replayed before anything changes
 
 ```
-bin/raisinserve --journal=tasks.journal --rollback=check
+bin/raisinserve --rollback=check tasks.ray
 
 Roll back to the release of Dec 20, 14:02. 1,204 events since then.
   1,197 apply
