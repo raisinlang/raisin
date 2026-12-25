@@ -79,8 +79,8 @@ Each is useful without the next.
 ### 1. A program offers functions
 
 A program with reactive variables gives its host a function to call when there
-is a line, instead of asking for one. In the prototype this was 5 lines of
-compiler/ext/reactive.ray and 6 of host/wasmhost.mjs. `serve.ray` is called this
+is a line, instead of asking for one. In the prototype this took 15 lines,
+in compiler/ext/reactive.ray and host/wasmhost.mjs. `serve.ray` is called this
 way already (`entry` in serve/host.ray).
 
 - host/run.mjs keeps its loop: read a line, journal it, call the program.
