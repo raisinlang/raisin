@@ -143,7 +143,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
 Setup: `cd host && go get go.starlark.net@latest && go mod tidy`, then
 `./test.sh`. (host/ needs google.golang.org/protobuf too, for the proto
 module, and google.golang.org/grpc, for bin/raisinserve's gRPC: `go mod tidy`
-adds their go.sum lines.) Requires Go and Node ≥ 22 (WasmGC on by default).
+adds their go.sum lines.) Requires Go, and Node 22.19+, 24.15+ or
+25+ (the first with both WasmGC and `try_table` on by default).
 
 ## Encoder conventions (lib/wasm.ray)
 

@@ -3364,9 +3364,10 @@ restart; tests/partition/timed.ray, with time, alarms and a reader of
     outermost `try`: what no inner one caught makes that whole
     evaluation None. Outside a `try`, and for other messages when
     `catch_all` isn't set, errors and their tracebacks are as ever. The
-    encoder (lib/wasm.ray) gained tags and `try`/`catch`/`throw` (the
-    legacy exception-handling opcodes, which Node 22 and current
-    browsers run).
+    encoder (lib/wasm.ray) gained tags, `throw` and `try_table`
+    (lib/dsl.ray's `try_`): the standard's instructions, not the older
+    `try`/`catch`, which Wasmtime, say, refuses. Node has them since
+    22.19 and 24.15.
   - Calls through values ask `rt_none_skip` whether the callee is a
     builtin given a None it doesn't just store. The reactive runtime's
     runtime calls the prelude's `_n_none`, `_n_skip`, `_n_tag`,

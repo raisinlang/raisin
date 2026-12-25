@@ -26,11 +26,11 @@ See the bottom of the page for links to generated documentation.
 
 **[▶ Try the REPL in your browser](https://raisinlang.github.io/raisin/)**: the
 compiler, compiled to Wasm by itself, runs in the page and compiles each
-input you type. (Needs a browser with WebAssembly GC: Chrome/Edge 119+,
-Firefox 120+, Safari 18.2+.)
+input you type. (Needs a browser with WebAssembly GC and exceptions:
+Chrome/Edge 137+, Firefox 131+, Safari 18.4+.)
 
-From a checkout, with Go ≥ 1.25 and Node ≥ 22 (and curl, for the tests),
-at the top of the checkout:
+From a checkout, with Go ≥ 1.25 and Node 22.19+, 24.15+ or 25+ (and curl, for
+the tests), at the top of the checkout:
 
     (cd host && go build -o ../bin/raisinhost .)         # build the compiler
  
