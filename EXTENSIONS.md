@@ -2214,6 +2214,16 @@ diagnostics.
     afterwards (or as one, if it did), whatever `--shards` says; as after a
     `.snapshot`, a program that follows it on the journal has to be run
     with that number too.
+  - Of a server with groups ("Groups"), or several, give it once, beside any of
+    them, with the server's own `--journal=FILE`; also `--rollback=check`, so the
+    server has to run. All groups are checked first, and if one has a problem,
+    none goes back. The list id is then of all groups' problems together. Then
+    each group goes back at its own event, those that one server leads one after
+    another, so for a while some groups run the one version and others the other.
+    If one fails then (most of its servers are away, say), the command
+    says which, and given again it brings back only those. In the same way it ends
+    an upgrade that only some groups made: those go back to what the others
+    run. Once all have gone back, another `--rollback` undoes it, as ever.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
   - After an upgrade, it is the state that the release before ended with, and
     the events since the upgrade, as ever. The values that the upgrade worked
@@ -2221,9 +2231,11 @@ diagnostics.
   Code: host/rollback.mjs, host/apart.mjs (which runs a release again),
   `wouldLose` in host/recording.mjs (the warning),
   `finishSwitch` in host/release.mjs,
-  host/serve/rollback.go (a server that runs),
+  host/serve/rollback.go (a server that runs), copyback.go (several copies),
+  grouprollback.go (groups),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
-  tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh.
+  tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh,
+  tests/groups_upgrade.mjs.
 - Backup and restore: `bin/raisinserve --journal=FILE --backup=DIR` copies
   the journal, and what is beside it, to DIR, while the program runs or
   not; `--restore=DIR` makes a journal from it again (or node host/run.mjs,
@@ -5677,8 +5689,8 @@ event to the group of its FIELD:
   the events were split, which can't be changed afterwards, nor can the journal
   of a server without `--split` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
-- A new version of the program: "Upgrading a server". Not with it yet:
-  `--shards`, `--rollback` and `--backup`.
+- A new version of the program: "Upgrading a server", and back: "Rolling back".
+  Not with it yet: `--shards` and `--backup`.
 - Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
   without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
   143 and 1086.

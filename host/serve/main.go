@@ -47,7 +47,8 @@
 //	                   does it itself, and goes on (rollback.go);
 //	                   --rollback=check only says what it would do, and
 //	                   --rollback=accept:LIST does it despite the problems of
-//	                   that list (EXTENSIONS.md, "Rolling back")
+//	                   that list (EXTENSIONS.md, "Rolling back"); so do its
+//	                   other copies, and all servers that share its groups
 //	--upgrade          with --journal=FILE and a program (and --templates,
 //	                   --descriptor_set): have the server that runs on FILE go
 //	                   on with that one, and end (host/upgrade.mjs;
@@ -353,10 +354,15 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raisinserve: --rollback needs --journal=FILE")
 			os.Exit(2)
 		}
-		if rollback != "--rollback=check" {
+		_, err := os.Stat(journal + ".groups")
+		if inGroups := err == nil; inGroups || rollback != "--rollback=check" {
 			// (a server that runs does it, without a stop)
 			if status, ok := askServer(journal, rollback); ok {
 				os.Exit(status)
+			}
+			if inGroups {
+				fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups, which are rolled back together, by their server: start it first\n", journal)
+				os.Exit(1)
 			}
 		}
 		argv := []string{runMjs, "--journal=" + journal, rollback}
@@ -606,7 +612,7 @@ func main() {
 		}
 		prog.readers.started(config)
 		if group != "" {
-			runs.Store(madeOf(journal))
+			runs.Store(releaseOf(journal).Made)
 			sayRelease(journal)
 		}
 		if g != nil {

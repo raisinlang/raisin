@@ -36,7 +36,7 @@ left out here.
 | Insert an order and its lines together | `an order_line for line in order.lines:` | Works, in one update |
 | `SELECT … WHERE x = $1`, asked by a page or a client | a component, `def orders_of(who): return:` | Works, and uses the automatic indexes. Computed when asked |
 | A query typed while the program runs | the same expressions, at `/admin/ask` | Works, for admins, on a copy of the state |
-| `ALTER TABLE` | change the program; the journal is replayed | Works while the journal is whole |
+| `ALTER TABLE` | change the program; `--upgrade` converts the stored rows | Works, without a stop and without the old events |
 
 ## Views
 

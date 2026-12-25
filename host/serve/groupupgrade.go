@@ -1,4 +1,4 @@
-// Upgrading a server that runs its program once for each group of keys
+// Upgrading, and rolling back (grouprollback.go), a server that runs its program once for each group of keys
 // (groups.go), or all servers of a cluster (cluster.go), beside which
 // `raisinserve --journal=FILE --upgrade PROGRAM` is run (EXTENSIONS.md,
 // "Upgrading a server"). The server that is asked asks each group, through
@@ -55,15 +55,27 @@ func (g *groups) answerUpgrade(conn net.Conn) {
 func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 	var up upgradeAsk
 	text, ok := strings.CutPrefix(line, "--upgrade ")
-	if !ok || json.Unmarshal([]byte(text), &up) != nil {
-		fmt.Fprintln(out, "raisinserve: the groups can't be rolled back together (yet)")
-		return 1
+	if ok {
+		ok = json.Unmarshal([]byte(text), &up) == nil
+	}
+	back := line == "--rollback=check" || rollbackOption.MatchString(line)
+	if !ok && !back {
+		fmt.Fprintln(out, "raisinserve: the server doesn't know what is asked: is it of another version?")
+		return 2
 	}
 	if !g.asked.TryLock() {
-		fmt.Fprintln(out, "raisinserve: the program is being upgraded already")
+		fmt.Fprintln(out, "raisinserve: the program is being rolled back or upgraded already")
 		return 1
 	}
 	defer g.asked.Unlock()
+	gaveUp := make(chan struct{})
+	go func() {
+		io.Copy(io.Discard, in)
+		close(gaveUp)
+	}()
+	if back {
+		return g.rollback(line, gaveUp, out)
+	}
 	refuse := func(why string) int {
 		fmt.Fprintf(out, "%s\nNot upgraded: all groups go on as before.\n", strings.TrimSpace(why))
 		return 1
@@ -77,28 +89,16 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 			return refuse("raisinserve: " + err.Error())
 		}
 	}
+	g.sayAway(out)
 	if g.cluster != nil {
-		if s, _ := g.cluster.now(); s != nil {
-			alive := g.cluster.alive()
-			for _, m := range s.Servers {
-				if !alive[m.Address] {
-					fmt.Fprintf(out, "%s is away: its copies follow when it is back.\n", m.Address)
-				}
-			}
-		}
 		var err error
 		if up, err = g.keyed(up); err != nil {
 			return refuse("raisinserve: " + err.Error())
 		}
 	}
-	gaveUp := make(chan struct{})
-	go func() {
-		io.Copy(io.Discard, in)
-		close(gaveUp)
-	}()
 	check := up
 	check.Check = true
-	said := g.askAll(check, gaveUp)
+	said := g.askAll(g.numbers(), toAll(check), gaveUp)
 	if bad := said.failed(); len(bad) > 0 {
 		return refuse(said.only(bad).together(len(g.all)))
 	}
@@ -111,7 +111,7 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 		fmt.Fprint(out, said.together(len(g.all)))
 		return 0
 	}
-	said = g.askAll(up, nil) // (from here on, all or as many as can)
+	said = g.askAll(g.numbers(), toAll(up), nil) // (from here on, all or as many as can)
 	fmt.Fprint(out, said.together(len(g.all)))
 	if bad := said.failed(); len(bad) > 0 {
 		done := slices.DeleteFunc(said.all(), func(k int) bool { return slices.Contains(bad, k) })
@@ -123,6 +123,20 @@ func (g *groups) upgrade(line string, in io.Reader, out io.Writer) int {
 		return 1
 	}
 	return 0
+}
+
+// sayAway names the servers that aren't there.
+func (g *groups) sayAway(out io.Writer) {
+	if g.cluster == nil {
+		return
+	}
+	s, _ := g.cluster.now()
+	alive := g.cluster.alive()
+	for _, m := range s.Servers {
+		if !alive[m.Address] {
+			fmt.Fprintf(out, "%s is away: its copies follow when it is back.\n", m.Address)
+		}
+	}
 }
 
 // keyed is up as a server is asked for it that may be another: with the key of
@@ -243,11 +257,11 @@ func numbered(ks []int) string {
 	return "groups " + strings.Join(texts, ", ")
 }
 
-// askAll makes the request to every group. Those that one server leads take
+// askAll makes a request to the groups ks. Those that one server leads take
 // turns, so that it has cores left for what it serves.
-func (g *groups) askAll(up upgradeAsk, gaveUp chan struct{}) reports {
+// line: what each is asked.
+func (g *groups) askAll(ks []int, line func(k int) string, gaveUp chan struct{}) reports {
 	out := reports{}
-	text, _ := json.Marshal(up)
 	var mu sync.Mutex
 	turns := map[string]*sync.Mutex{}
 	turn := func(server string) *sync.Mutex {
@@ -259,7 +273,8 @@ func (g *groups) askAll(up upgradeAsk, gaveUp chan struct{}) reports {
 		return turns[server]
 	}
 	var all sync.WaitGroup
-	for _, gr := range g.all {
+	for _, k := range ks {
+		gr := g.all[k-1]
 		all.Go(func() {
 			at := ""
 			if g.cluster != nil {
@@ -268,7 +283,7 @@ func (g *groups) askAll(up upgradeAsk, gaveUp chan struct{}) reports {
 			own := turn(at)
 			own.Lock()
 			defer own.Unlock()
-			r := gr.askUpgrade("--upgrade "+string(text), gaveUp)
+			r := gr.askBack(line(gr.number), gaveUp)
 			mu.Lock()
 			defer mu.Unlock()
 			out[gr.number] = r
@@ -278,10 +293,24 @@ func (g *groups) askAll(up upgradeAsk, gaveUp chan struct{}) reports {
 	return out
 }
 
-// askUpgrade makes the request to the group's copy that leads. It is made again
+// toAll is an upgrade, as every group is asked for it.
+func toAll(up upgradeAsk) func(int) string {
+	text, _ := json.Marshal(up)
+	return func(int) string { return "--upgrade " + string(text) }
+}
+
+func (g *groups) numbers() []int {
+	var ks []int
+	for _, gr := range g.all {
+		ks = append(ks, gr.number)
+	}
+	return ks
+}
+
+// askBack makes the request to the group's copy that leads. It is made again
 // if nothing came of it, or nobody said what did: a group that has gone
-// over already says so.
-func (gr *group) askUpgrade(line string, gaveUp chan struct{}) *report {
+// over, or back, already says so.
+func (gr *group) askBack(line string, gaveUp chan struct{}) *report {
 	last := "raisinserve: no server that has the group can be reached\n"
 	for limit := time.Now().Add(persists); ; {
 		var out bytes.Buffer
@@ -349,21 +378,23 @@ func (gr *group) dialBack() (net.Conn, error) {
 const runsRelease = "raisinserve: runs release "
 
 func sayRelease(journal string) {
-	if id := madeOf(journal); id != "" {
+	n, _ := strconv.Atoi(currentRelease(journal, &struct{}{}))
+	if id := madeOf(journal, n); id != "" {
 		fmt.Fprintln(os.Stderr, runsRelease+id)
 	}
 }
 
-// madeOf tells the journal's current release from others by what it was made
+// madeOf tells the journal's release n from others by what it was made
 // of, as host/recording.mjs's contentsKey does, since the program of each group
 // is another one (--keys). "": there is none.
-func madeOf(journal string) string {
+func madeOf(journal string, n int) string {
 	var rec struct {
 		Sources struct{ Files [][]string }
 		Files   [][]string
 		Args    []string
 	}
-	if currentRelease(journal, &rec) == "" {
+	data, err := os.ReadFile(filepath.Join(journal+".releases", strconv.Itoa(n), "release.json"))
+	if err != nil || json.Unmarshal(data, &rec) != nil {
 		return ""
 	}
 	keys := func(files [][]string) []string {
@@ -375,7 +406,7 @@ func madeOf(journal string) string {
 		return out
 	}
 	args := slices.DeleteFunc(rec.Args, func(a string) bool { return strings.HasPrefix(a, "%keys=") })
-	data, _ := json.Marshal([][]string{keys(rec.Sources.Files), keys(rec.Files), args})
+	data, _ = json.Marshal([][]string{keys(rec.Sources.Files), keys(rec.Files), args})
 	return fmt.Sprintf("%x", sha256.Sum256(data))
 }
 
@@ -509,7 +540,7 @@ func siteOf(root, journal string) (*site, error) {
 	if err := releaseServed(root, journal, conf); err != nil {
 		return nil, err
 	}
-	s := &site{Release: madeOf(journal), Files: map[string][]byte{}}
+	s := &site{Release: releaseOf(journal).Made, Files: map[string][]byte{}}
 	top := filepath.Join(journal+".releases", currentRelease(journal, &struct{}{}))
 	for key, to := range map[string]*string{"program": &s.Program, "templates": &s.Templates, "descriptor": &s.Descriptor} {
 		at, _ := conf[key].(string)

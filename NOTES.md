@@ -99,8 +99,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/serve/copies.go  several copies of the server, one of which leads
                           (EXTENSIONS.md, "Several copies")
     host/serve/groups.go  the program once for each group of keys, also on
-                          several servers (cluster.go), and groupupgrade.go
-                          another program in place of all of theirs
+                          several servers (cluster.go), groupupgrade.go
+                          another program in place of all of theirs, and
+                          grouprollback.go the one before
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages

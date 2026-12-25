@@ -144,13 +144,24 @@ var rollbackOption = regexp.MustCompile(`^--rollback(=accept:[0-9a-f]+)?$`)
 // exit status.
 func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err error) int {
 	option := strings.TrimSuffix(line, "\n")
+	if option == askRelease && err == nil {
+		json.NewEncoder(conn).Encode(releaseOf(r.journal))
+		return 0
+	}
+	var one rollbackAsk
+	if text, ok := strings.CutPrefix(option, "--rollback {"); ok && err == nil {
+		if err = json.Unmarshal([]byte("{"+text), &one); err == nil {
+			option = one.Option
+		}
+	}
+	checking := one.Of != 0 && option == "--rollback=check"
 	var up upgradeAsk
 	upgrading := false
 	if text, ok := strings.CutPrefix(option, "--upgrade "); ok && err == nil {
 		err = json.Unmarshal([]byte(text), &up)
 		upgrading = err == nil
 	}
-	if err != nil || !upgrading && !rollbackOption.MatchString(option) {
+	if err != nil || !upgrading && !checking && !rollbackOption.MatchString(option) {
 		fmt.Fprintln(conn, "raisinserve: the server doesn't know what is asked: is it of another version?")
 		return 2
 	}
@@ -164,7 +175,18 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 		fmt.Fprintln(out, "raisinserve:", err)
 		return 1
 	}
+	if now := releaseOf(r.journal); one.Of != 0 && now.Number != one.Of {
+		// (asked again, though it was done: that must not undo it)
+		if now.Number == one.Of+1 && now.RolledBack {
+			fmt.Fprintln(out, "It was rolled back already.")
+			return 0
+		}
+		return fail(fmt.Errorf("another release has begun meanwhile (%d, not %d)", now.Number, one.Of))
+	}
 	argv := []string{r.runMjs, "--journal=" + r.journal, option, "--live"}
+	if checking {
+		argv = argv[:3]
+	}
 	switched := func() {}
 	if upgrading {
 		if argv, switched, err = r.upgrade(up, out); err != nil {
@@ -178,7 +200,9 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 		return fail(err)
 	}
 	defer asks.Close()
-	if r.copies != nil {
+	if checking && r.copies != nil {
+		argv = append(argv, "--copy")
+	} else if r.copies != nil {
 		more := []string{"--copy", "--into=" + r.copies.nextJournal()}
 		if up.Key != "" {
 			expect, _ := json.Marshal(map[string]string{"key": up.Key, "asked": up.Asked, "leads": r.copies.name})
@@ -277,6 +301,33 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 		return 1
 	}
 	return 0
+}
+
+// rollbackAsk is what a server asks of a group (groupupgrade.go).
+type rollbackAsk struct {
+	Option string `json:"option"` // --rollback, =check or =accept:LIST
+	Of     int    `json:"of"`     // the number of the release that is to go
+}
+
+// askRelease asks which release runs: the answer is a releaseNote.
+const askRelease = "--release?"
+
+// releaseNote is a journal's current release.
+type releaseNote struct {
+	Number     int
+	Made       string // madeOf's
+	Before     string // ... of the one that a rollback goes to, or ""
+	Date       string // when it began
+	RolledBack bool   // a rollback began it
+}
+
+func releaseOf(journal string) releaseNote {
+	var rec struct {
+		Date       string
+		RolledBack *struct{}
+	}
+	n, _ := strconv.Atoi(currentRelease(journal, &rec))
+	return releaseNote{Number: n, Made: madeOf(journal, n), Before: madeOf(journal, n-1), Date: rec.Date, RolledBack: rec.RolledBack != nil}
 }
 
 // toPass is a request (a line) that is made to this copy of the server, as it
