@@ -60,7 +60,7 @@ type entry struct {
 	// Sent is what the journal is to record as sent to other systems from the
 	// program's values, before the line (`.sent`, a JSON object each)
 	Sent []string `json:"sent,omitempty"`
-	// Adopt has the copies go on from what a rollback made
+	// Adopt has the copies go on from what a rollback, or an upgrade, made
 	Adopt *adoption `json:"adopt,omitempty"`
 	// By tells the leader its own proposal
 	By string `json:"by,omitempty"`
@@ -83,11 +83,11 @@ type copyState struct {
 	At    int64  `json:"at"`    // its size: the log's lines are what comes after
 	Base  string `json:"base"`  // the hash of what it held
 	Begun bool   `json:"begun"` // (entry.Begin)
-	// After a rollback (copyback.go) the journal is another: Before is how many
+	// After a rollback, or an upgrade (copyback.go), the journal is another: Before is how many
 	// of the log's lines came before it, and Through the entry that said so
 	Before  int64  `json:"before,omitempty"`
 	Through uint64 `json:"through,omitempty"`
-	// Adopting is a rollback that was agreed on, until it is done
+	// Adopting is one that was agreed on, until it is done
 	Adopting *adoption `json:"adopting,omitempty"`
 }
 
@@ -1092,7 +1092,7 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, d
 			}
 		}
 		if e.Adopt != nil {
-			say("copies: the program is rolled back")
+			say("copies: %s goes over to another release, as the others do", c.name)
 			return c.adopt()
 		}
 		for _, sent := range e.Sent {

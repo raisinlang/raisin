@@ -19,6 +19,7 @@ import (
 	"os/exec"
 	"path/filepath"
 	"regexp"
+	"slices"
 	"strconv"
 	"strings"
 	"sync"
@@ -41,6 +42,9 @@ type rollbacks struct {
 	// to it, once it is checked (messages go to out); switched is called once
 	// it is the journal's release
 	upgrade func(ask upgradeAsk, out io.Writer) (argv []string, switched func(), err error)
+	// named takes the names of those files out of it that this server was
+	// started with, or upgraded to
+	named func(ask *upgradeAsk)
 }
 
 // listen takes requests, until the server ends (close).
@@ -78,6 +82,10 @@ func (r *rollbacks) answer(conn net.Conn) {
 	in := bufio.NewReader(conn)
 	line, err := in.ReadString('\n')
 	if r.copies != nil && err == nil {
+		if line, err = r.toPass(line); err != nil {
+			fmt.Fprintf(conn, "raisinserve: %v\nNot upgraded: the copies of the server go on as before.\n\x001\n", err)
+			return
+		}
 		if passed, err := r.copies.passBack(conn, line); passed {
 			if err != nil {
 				fmt.Fprintf(conn, "raisinserve: the copy of the server that leads can't be asked: %v\n\x001\n", err)
@@ -134,9 +142,6 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	argv := []string{r.runMjs, "--journal=" + r.journal, option, "--live"}
 	switched := func() {}
 	if upgrading {
-		if r.copies != nil {
-			return fail(errors.New("the server is one of several copies: restart them with the new version, one after another, and the others answer meanwhile"))
-		}
 		if argv, switched, err = r.upgrade(up, out); err != nil {
 			fail(err)
 			fmt.Fprintln(out, "Not upgraded: the server goes on as before.")
@@ -149,7 +154,12 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	}
 	defer asks.Close()
 	if r.copies != nil {
-		argv = append(argv, "--copy", "--into="+r.copies.nextJournal())
+		more := []string{"--copy", "--into=" + r.copies.nextJournal()}
+		if up.Key != "" {
+			expect, _ := json.Marshal(map[string]string{"key": up.Key, "asked": up.Asked, "leads": r.copies.name})
+			more = append(more, "--expect="+string(expect))
+		}
+		argv = slices.Insert(argv, 1, more...) // (an upgrade's end with the program)
 	}
 	cmd := exec.Command("node", argv...)
 	cmd.Stdout, cmd.Stderr = out, out
@@ -213,6 +223,7 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 			}
 		}
 		if err == nil {
+			switched()
 			fmt.Fprintln(out, "The copies of the server go on from there.")
 		}
 	} else if ended {
@@ -237,6 +248,38 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	return 0
 }
 
+// toPass is a request (a line) that is made to this copy of the server, as it
+// is passed on to the one that leads, if that is another: an upgrade says what
+// the program is that this machine has, which that one's must be, and names its
+// files only where they aren't those that this copy was started with.
+func (r *rollbacks) toPass(line string) (string, error) {
+	text, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "--upgrade ")
+	to, _ := r.copies.leader()
+	if !ok || to == "" || to == r.copies.name {
+		return line, nil
+	}
+	var up upgradeAsk
+	if err := json.Unmarshal([]byte(text), &up); err != nil || up.Key != "" { // (it is refused, or was passed on already)
+		return line, nil
+	}
+	var said bytes.Buffer
+	argv, _, err := r.upgrade(up, &said)
+	if err != nil {
+		return "", fmt.Errorf("%w\n%s", err, strings.TrimSpace(said.String()))
+	}
+	argv = append([]string{argv[0], "--upgrade=key", "--live", "--copy"}, argv[3:]...)
+	cmd := exec.Command("node", argv...)
+	cmd.Stderr = &said
+	key, err := cmd.Output()
+	if err != nil {
+		return "", errors.New(strings.TrimSpace(said.String()))
+	}
+	up.Key, up.Asked = strings.TrimSpace(string(key)), r.copies.name
+	r.named(&up)
+	data, err := json.Marshal(up)
+	return "--upgrade " + string(data) + "\n", err
+}
+
 // upgradeAsk is what `raisinserve --journal=FILE --upgrade PROGRAM` asks.
 type upgradeAsk struct {
 	Program    string `json:"program"`
@@ -247,6 +290,10 @@ type upgradeAsk struct {
 	Mode       string `json:"mode"`       // --mode's, or ""
 	Replay     bool   `json:"replay"`
 	Check      bool   `json:"check"` // only say whether it could
+	// Of several copies: the program's key (host/recording.mjs's contentsKey)
+	// at the copy that was asked, if that isn't the one that leads
+	Key   string `json:"key,omitempty"`
+	Asked string `json:"asked,omitempty"`
 }
 
 // askServer asks the server that runs the journal's program for a rollback or

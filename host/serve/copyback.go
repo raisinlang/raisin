@@ -1,9 +1,11 @@
-// Rolling back the program of several copies of the server (EXTENSIONS.md,
-// "Rolling back", "Several copies"). The one that leads works it out while it
-// is served, as a server that runs alone does (rollback.go), but makes the
-// switch in a copy of its files (FILE.copies/next). It sends what came of that
-// to the others, and once most have it on disk, proposes that all go on
-// from it: so they do at the same event, or none does.
+// Rolling back and upgrading the program of several copies of the server
+// (EXTENSIONS.md, "Rolling back", "Upgrading a server", "Several copies"). The
+// one that leads works it out while it is served, as a server that runs alone
+// does (rollback.go), but makes the switch in a copy of its files
+// (FILE.copies/next). It sends what came of that to the others, and once most
+// have it on disk, proposes that all go on from it: so they do at the same
+// event, or none does. The release that begins has the program itself, so the
+// others needn't have the new one.
 package main
 
 import (
@@ -93,7 +95,8 @@ func releaseFiles(journal string, all bool) ([]string, error) {
 }
 
 // copyNext puts a copy of the journal, and of what is beside it, in
-// FILE.copies/next. Under the program's lock.
+// FILE.copies/next. (Links will do: what makes the switch replaces files, and
+// changes none.) Under the program's lock.
 func (c *copies) copyNext() error {
 	next := c.nextJournal()
 	if err := os.RemoveAll(filepath.Dir(next)); err != nil {
@@ -114,8 +117,10 @@ func (c *copies) copyNext() error {
 		if err := os.MkdirAll(filepath.Dir(next+ext), 0o700); err != nil {
 			return err
 		}
-		if err := copyFile(c.journal+ext, next+ext); err != nil {
-			return err
+		if os.Link(c.journal+ext, next+ext) != nil {
+			if err := copyFile(c.journal+ext, next+ext); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -191,7 +196,7 @@ func (c *copies) adoptNext() error {
 		return fmt.Errorf("too few copies have it, so nothing was changed: %v", errors.Join(why...))
 	}
 	if err := c.propose(entry{Adopt: a}); err != nil {
-		return fmt.Errorf("this copy lost the lead: the next one's page says whether the program was rolled back")
+		return fmt.Errorf("this copy lost the lead: the next one's page says which version runs")
 	}
 	return c.adopt()
 }
@@ -236,10 +241,10 @@ func (c *copies) adopted() error {
 			}
 		}
 		if gone == len(c.names)-1 {
-			return fmt.Errorf("the program was rolled back while %s was away, and no copy still has what it needs to follow: remove its %s and %s, and it gets the others'", c.name, c.journal, c.dir)
+			return fmt.Errorf("the copies went over to another release while %s was away, and none still has what it needs to follow: remove its %s and %s, and it gets the others'", c.name, c.journal, c.dir)
 		}
 		if !said {
-			say("copies: %s gets what the program was rolled back to from another copy", c.name)
+			say("copies: %s gets the release that the others run from one of them", c.name)
 			said = true
 		}
 	}
@@ -391,10 +396,10 @@ func (s slow) Read(p []byte) (int, error) {
 	return s.Conn.Read(p)
 }
 
-// ---- who is asked for a rollback
+// ---- who is asked for a rollback, or an upgrade
 
-// passBack has the copy that leads answer a request for a rollback (a line, in)
-// made to this one. It says whether it did.
+// passBack has the copy that leads answer such a request (a line) made to this
+// one. It says whether it did.
 func (c *copies) passBack(conn net.Conn, line string) (bool, error) {
 	to, _ := c.leader()
 	if to == c.name && c.leading.Load() {

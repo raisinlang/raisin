@@ -222,12 +222,15 @@ class Upgrade {
     }
   }
 
-  // The switch, once nothing else uses the journal.
-  finish() {
-    const { path, run, next, old, given, recording, segment, cur } = this;
+  // The switch, once nothing else uses the journal. into: it is made there
+  // instead (upgrade()).
+  finish(into = null) {
+    const { run, next, old, given, recording, segment } = this;
+    const path = into ?? this.path;
+    const cur = into ? currentRelease(into) : this.cur;
     const { bytes, progArgs, sharded, releases } = run;
     const fields = { ...releases, reads: next.reads, clock: [] };
-    if (next instanceof Candidate && (!next.anew || snapshotThrough(path) === 0)) {
+    if (!into && next instanceof Candidate && (!next.anew || snapshotThrough(path) === 0)) {
       // (its state is that of a replay of the journal, as it is)
       Object.assign(recording.run, { given, releases: fields, endState: () => old.state });
       recording.record(segment, old.size);
@@ -239,7 +242,7 @@ class Upgrade {
     const writes = [...next.writes].filter(([p, data]) => !contentsNow(p)?.equals(data));
     const { release, why } = switchTo(path, cur, {
       date: new Date().toISOString(), id: given.id, program: given.program, args: progArgs, ...(sharded && { shards: sharded }), files: given.files, ...now, upgraded: true,
-    }, bytes, contents, { last: segment, state: next.state, shards: sharded?.n, writes });
+    }, bytes, contents, { last: segment, state: next.state, shards: sharded?.n, writes }, !into);
     recording.warn(cur, release);
     releases.began?.(release);
     if (why) this.say(`Files not written: ${why}`);
@@ -281,8 +284,9 @@ class Upgrade {
  * Upgrade what runs on run.path (as Upgrade's). server: {pause(), stop()}, as
  * rollback()'s. checking: only say how it would go. Returns the exit status;
  * if it is 0 and the program was stopped, the new release is the current one.
+ * into: the switch is made in the journal at that path instead, as rollback()'s.
  */
-export function upgrade(run, server, print, checking = false) {
+export function upgrade(run, server, print, checking = false, into = null) {
   const say = (t) => print(`${t}\n`);
   const { path } = run;
   const cur = currentRelease(path);
@@ -315,13 +319,13 @@ export function upgrade(run, server, print, checking = false) {
   up.step();
   up.check();
   server.stop();
-  nowRunning(path, "rollback"); // (as good as one: no program may start)
+  if (!into) nowRunning(path, "rollback"); // (as good as one: no program may start)
   let release;
   try {
-    if (wholeSize(path) !== up.old.size) throw new Error("the program took an event while it was paused");
-    release = up.finish();
+    if (wholeSize(into ?? path) !== up.old.size) throw new Error("the program took an event while it was paused");
+    release = up.finish(into);
   } finally {
-    notRunning(path);
+    if (!into) notRunning(path);
   }
   up.tell();
   say(`Upgraded: release ${release.number} takes the place of release ${cur.number}. --rollback goes back to it.`);
@@ -356,11 +360,6 @@ export function atStart(run, cur, print) {
     notRunning(run.path);
   }
   return true;
-}
-
-/** At the start of one of several copies, which replays the journal: with mode "safe", throws Refused if it isn't a safe release after cur. */
-export function checkCopy(run, cur) {
-  if (run.mode === "safe" && cur.sources && run.releases.sources && programKey(run.bytes, run.progArgs) !== cur.program) planned(cur, { ...run.releases, ...run });
 }
 
 // The new program, on the journal's lines so far; anew: on all that ever came
