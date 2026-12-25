@@ -1,17 +1,132 @@
-# A leader for each group of keys
+# Taking more load
 
-**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Groups" and "Groups on several
-servers"), but for what [is left](#what-is-left). It continues [sharing.md](sharing.md), and is for
-a program that needs more events a second than one server can take, on any number of
-servers. The example is the exchange (examples/exchange), split by symbol.
+**Status: built** ([EXTENSIONS.md](../EXTENSIONS.md), "Several cores", "Several copies", "Groups"
+and "Groups on several servers"), but for what [is left](#what-is-left). It continues
+[failover.md](failover.md), where one of three copies does all the work.
+
+A server does one thing at a time, on about one core. There are two ways past that.
+One keeps the program whole, and does the work around it on more cores and copies. The
+other runs the program once for each group of keys, which is the only way to
+take more events than one core can work out.
+
+| Way | Gain, measured on one machine with 4 cores | For which programs |
+| --- | --- | --- |
+| `--shards=N`: [several requests at once](#several-requests-at-once) | 3.2 times the simple requests | All, but those with a source `time` |
+| `--readers=N`: [pages on every core](#pages-on-every-core) | 2.4 times the pages, and twice the events while pages are asked for | All |
+| `--copies`: [pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
+| `--split=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
+
+With one machine of three down, the other two do its share. So plan for what
+two can do.
+
+## The program as a whole
+
+### What limits it
+
+A simple journaled request, with 12 clients asking at once, on one core for each
+copy: one server took 405 a second, and three copies 313 to 358.
+
+- **A backup's work is nearly the leader's,** as it runs the program too, and
+  has to be ready to lead. It skips only reading the request and writing the answer.
+- **One request at a time.** On four cores instead of one, a server without the options here
+  did 475 a second instead of 405.
+
+### Several requests at once
+
+With `--shards=N` the program is given requests as they come, without waiting
+for the answers to those before. N processes, which know nothing of the
+server's state, find each answer in what the program printed for its request.
+The server's state takes in what was printed later, a batch at a time.
+
+| 12 clients, 4 cores that they share | Without | `--shards=2` |
+| --- | --- | --- |
+| A simple request | 310 a second | 991 |
+| One with 6 ms of the program's own work | 119 | 328 |
+| A program that can't be split (tests/copies/ledger.ray) | 258 | 852 |
+| Three copies, the leader on two cores, the others on one | 133 | 316 |
+| CPU time of a backup, a request | 3.7 ms | 1.7 ms |
+
+- **One journal for all shards.** So the order of ids, pages at one moment, and rolling
+  back stay as they are, and programs that can't be split gain too. A journal for each part
+  is what groups are for.
+- **What isn't answered at once goes one at a time.** Pages, forms, replies,
+  refusals and streams use the server's state, which first has to have all that
+  was printed. They hold a lock that waits until no request is under way.
+- **Backups** give the events to their programs without waiting, and take in what
+  came of them a batch at a time, once there are 64 events. So one that is to lead
+  usually has little to catch up with.
+
+### Pages on every core
+
+With `--readers=N`, N more processes keep the server's state and answer what only
+reads. Without it, a page is made under the program's lock, between two events.
+
+| 12 clients for a page of 100 rows, 12 for orders, 4 cores that they share | Pages a second | Orders a second | Both at once |
+| --- | --- | --- | --- |
+| Without | 1034 | 488 | 660 pages, 167 orders |
+| `--readers=2` | 1951 | 413 | 1490, 378 |
+| `--readers=3` | 2528 | 399 | 1909, 296 |
+| `--readers=2 --shards=2` | 2039 | 702 | 1008, 713 |
+
+With three readers and the clients there were more processes than cores, so
+orders got less.
+
+- **Readers are given the changes, not a copy of the state for each page.** Each starts
+  as the server's own process does, from the same first lines of
+  the program, and is given what it printed since when it is next asked for a page.
+- **Never older than without.** A page is asked for once all that was answered
+  has been printed. The reader takes in everything up to there first.
+- **A component that a page asks** needs the program, which may have gone on since
+  the reader took in what it printed. An answer from a later moment than the rest
+  of the page would be wrong, so then the server's own process makes that page.
+
+### Pages from every copy
+
+A copy that doesn't lead has the state already. It answers `GET` itself (pages,
+`/api` and static files), and passes on what changes something. It also passes
+on `/admin`, whose history is kept by the copy that made the changes.
+
+| 12 clients, a page of 100 rows, three copies | Passed on to the leader | Each copy answers |
+| --- | --- | --- |
+| Pages a second | 510 to 670 | 1600 to 1720 |
+| Median time | 17 to 23 ms | 7 to 8 ms |
+| Pages a second, while 2 clients send requests | 340, 370 | 850, 900 |
+| Those requests a second | 29, 32 | 55, 62 |
+
+**The catch is age.** A copy hears that a line is agreed on with the next one,
+or after 50 to 100 ms if none comes. Someone who posts a form would often not see
+what they posted. So a copy makes sure first:
+
+1. It asks the leader what the last line is that it has applied. Pages that are
+   asked for meanwhile wait for the next question, and share it.
+2. The leader notes that, and then makes sure that it still leads, by hearing
+   from most of the copies. (One that was held up may not know that another has
+   led since.)
+3. If the one that asks isn't that far, and no line follows within 2 ms, the
+   leader adds an empty entry to the log, which has the others hear of
+   the last line at once.
+4. The copy waits until its program has had that line, and answers.
+5. If there is no leader, or this takes over 250 ms, it passes
+   the request on, or refuses it. A copy that is far behind then passes all
+   requests on until it has caught up.
+
+So pages are never older than with one server. In a trial, 300 of 300 pages
+asked for right after a change were old without the question, and none with it. Such
+a page takes 12 ms (median), and 3.5 ms at the leader.
+
+**During an upgrade** copies can run different versions. A page of the new
+one may have a form that the old one doesn't know, so a copy whose program or
+templates differ from the leader's passes pages on.
+
+## Groups
 
 `raisinserve --split=symbol --groups=12` runs the program once for
 each of 12 groups. Each symbol belongs to one group, and an event goes to the
-group of its symbol. A group is what a server is today: one program, with one
+group of its symbol. A group is like a server without groups: one program, with one
 journal and, on several servers, three copies of which one leads. The groups are
 spread over the servers, so each server leads some.
 
-- **The language doesn't change,** and a server without the option works as now.
+- **The language doesn't change,** and nothing changes for a server without the option.
   A program may need a small change: the exchange has [two](#the-exchange).
 - **More servers take more events.** An event still waits for only two disks,
   however many servers there are. With 9 servers the exchange would take about 4
@@ -49,7 +164,7 @@ flowchart LR
     a1 -- "event / on disk" --> a3
 ```
 
-## Why the whole program for each group
+### Why the whole program for each group
 
 `--shards` splits a program inside: it finds the relations that can run apart,
 and runs the rest once. It can't split the exchange, because `bids`, `asks`,
@@ -60,14 +175,13 @@ the orders of some symbols alone it finds the same trades. The compiler can't
 see that in general, but whoever runs the program can say so. Then the
 whole program, unchanged, runs once for each group.
 
-It also needs little that is new. A group has a journal, copies, elections,
-rollback and backup because it is a server as today. What has to be written is
-what stands in front, and the placing of groups on servers.
+A group is a server of its own, with a journal, copies and elections. In front of the
+groups is a process that passes each request on to its group.
 
 `--shards` stays: it needs no claim from anyone, and keeps one journal. A
 program that it can split, on one machine, is better off with it.
 
-## Where an event goes
+### Where an event goes
 
 | What comes | Where it goes |
 | --- | --- |
@@ -89,17 +203,17 @@ symbols of different groups, may be taken in either order. One that waits for
 the answer to the first sees no difference. The reports for one symbol
 come in order; those for two symbols may not.
 
-## What the program sees change
+### What the program sees change
 
 Each group has only its own events, so whatever counts or adds up over
 everything does it for its group:
 
 - **Numbers that raisin gives.** An `id` stays unique: with 12 groups, the first
-  gives 1, 13, 25, and so on (as `--shards` does already). But a higher id is
+  gives 1, 13, 25, and so on (as with `--shards`). But a higher id is
   no longer a later order, except within a group. In the exchange that is
   enough, since only orders for one symbol are compared.
 - **Numbers that the program counts itself.** `report.id + 1` gives each group a
-  report 1. FIX wants `exec_id` unique, so the exchange has to write it with
+  report 1. FIX wants `exec_id` unique, so the exchange writes it with
   the symbol: `"%s-%d" % (order.symbol, report.id)`.
 - **What must be unique.** `id cl_ord_id` refuses a second order with the
   same name in one group. With the same name for symbols in two groups, both
@@ -114,7 +228,7 @@ apart, as are the lone variables, which no page can show then (the exchange's
 `bids` and `asks`). It can only find what that journal has: a clash that never
 happened isn't found.
 
-## Pages
+### Pages
 
 A page is made by whichever server is asked. What it reads can come from several
 groups:
@@ -154,7 +268,7 @@ can be made from the groups' journals, up to the same time in each (`--until`,
 their events until each has been read. Each page would then stop all trading for
 a round trip between machines, which gives back what splitting gained.
 
-## How many servers
+### How many servers
 
 Each group has three copies, on three of the servers. With 9 servers and 9
 groups, each server has three groups and leads one.
@@ -180,15 +294,15 @@ This is orders a second for each core, worked out from those times. Several mach
 haven't been measured.
 
 What the third copy gives up is little. If the leader fails, the full backup
-leads, within a second as now. If that one lacks the last lines, it gets them from
+leads, within a second. If that one lacks the last lines, it gets them from
 the third copy first, which leads for a moment to give them, and then has the
 full backup lead. If both full copies fail, the group stops, but with
 two of three gone it would stop anyway. The answered orders are safe on the third
 disk, and one more copy brings the group back.
 
-**More cores count too.** A program that `--shards` can't split leads on one core,
+**More cores count too.** A group leads on about one core,
 however many the machine has. Three servers with four cores each, all running
-groups, can take about six times the orders of the one leader that the exchange has now.
+groups, can take about six times the orders of one group (worked out, not measured).
 
 - **A machine fails:** the groups that it led are led by others within a second,
   and all other symbols go on trading meanwhile. Each group can lose one of its
@@ -200,7 +314,7 @@ groups, can take about six times the orders of the one leader that the exchange 
 - **A busy symbol** can't be split. If ACME is half of all orders, its group's
   leader is the limit. A group can be moved to a bigger machine.
 
-## Servers that come and go
+### Servers that come and go
 
 **One command for every server.** The programmer says what the program is split by. A server is
 told where one other is and gets the rest from it: the number of groups, who
@@ -241,21 +355,21 @@ sequenceDiagram
 - **One port for each server.** A connection's first bytes say which group it is for, and
   the server passes it on to that group's process.
 
-## Slower servers for reading
+### Slower servers for reading
 
 Backups acknowledge an event before their program has it, but their program still
 has to keep up. One at a quarter of a core fell 2,400 events behind in 5 seconds
 of full load, and with both backups slow the leader had to wait.
 
 So a slow server should not hold one of the two full copies. It can keep the
-third, the journal, which needs a fast disk rather than a fast processor. Today
+third, the journal, which needs a fast disk rather than a fast processor. Now
 each server has first, second and third copies. Servers that say when they join that they
 only want third copies are [still to be built](#what-is-left).
 
 For pages there is another kind: *readers* of a group. They are sent its
 journal, but the leader never waits for them and they never lead (the library has this, as non-voters). They can be few or
 many, hold as many groups as they can keep up with, and answer pages and
-components. One that is over 250 ms behind passes a page on, as copies do now.
+components. One that is over 250 ms behind passes a page on, as copies do.
 
 A machine that holds all groups can also answer a page over all of them alone.
 It must run every event itself, though, so a cluster whose events are more than
@@ -266,19 +380,19 @@ off: an answered order is then lost if two machines lose power at once. With a
 fast disk on two of the three it gains nothing, as the leader waits only for the
 faster backup. So it isn't planned.
 
-## Rolling back, backup, upgrades
+### Rolling back, backup, upgrades
 
 - **Rolling back** is done for each group, at its own event. All groups are
   checked first, and if one can't be rolled back, none is. For about a second
   some groups run the old release and others the new.
 - **Backup:** one for each group. Restoring all to a time (`--until`) gives each
   group's last event before it.
-- **Upgrades** go a server at a time, as now.
+- **Upgrades** go a server at a time.
 - **From one server to groups:** the journal's lines are given to the group of
   their key, once. That is also how the number of groups can be changed, with
   the server stopped.
 
-## The exchange
+### The exchange
 
 What it has for this:
 
@@ -291,33 +405,33 @@ are the same as with the exchange run whole.
 `Cancel` has the symbol already, as FIX requires. If a client gives a wrong one,
 the cancel is refused: that group doesn't know the order.
 
-On one server with 4 cores, which the 12 clients share, each order trading with
-another:
+**One group for each core** is best on one server: on two cores, two groups took 517 orders
+a second and one 352, and more groups than cores took fewer
+(EXTENSIONS.md, "Groups"). Finding the group of an order costs about 6%.
 
-| Groups | Orders a second | Median time |
-| --- | --- | --- |
-| Whole, without `--split` | 217 | 55 ms |
-| 1 | 204 | 61 ms |
-| 2 | 391 | 30 ms |
-| 3 | 500 | 22 ms |
-| 4 | 500 | 20 ms |
-
-The clients and three groups fill the four cores, so a fourth gives nothing here.
-Finding the group of an order costs about 6%. Splitting also helped because each
-order looked through all the orders there had been (it doesn't since), and a group has fewer:
-whole, the exchange slowed from 245 to 189 orders a second within 8 seconds, and
-three groups didn't slow.
-
-Three servers with three groups, all on that one machine, took 166 orders a second,
-and 89 when each third copy ran the program too (four runs of each in turn, while
-the machine was slower than for the table above). Six programs share the four
-cores there, not nine. The gain of more machines hasn't been measured:
+Three servers with three groups, all on one machine of four cores, took 166 orders a second,
+and 89 when each third copy ran the program too. Six programs share the cores
+there, not nine. What more machines gain hasn't been measured:
 tools/groups/trial.mjs does that, on machines that it is given.
 
 ## What is left
 
-1. **Slower servers for reading.**
+1. **[Slower servers for reading](#slower-servers-for-reading).**
 2. **Rolling back and backup** of all groups with one command, and making groups
    from a journal.
+3. **gRPC methods that only read,** answered by any copy without being journaled. Each request
+   is an event now, even one that only asks. A `.proto` can mark such a method
+   (`idempotency_level = NO_SIDE_EFFECTS`), but the program would have to
+   work out an answer without taking an event.
+4. **Starting a reader again** that failed. The server goes on without it.
 
-Each is a pull request with its tests and documentation, and useful by itself.
+## How it was measured
+
+On one 4-core machine with one disk. For "What limits it" and "Pages from every copy" each copy was
+held to a core of its own, so it stands for a machine with one core. Real machines
+have more cores, disks of their own, and a network between them, which adds to each request's
+time. The program keeps one row for each request and answers with a line of text; "Groups"
+is about the exchange. Each figure is from 5 to 10 seconds of requests after a warm-up, and
+the same run can differ by 15%. Compare figures only within a table: the machine was
+faster on some days. The tables of "The program as a whole", and the times of the exchange's copies, are from before the program ran in
+the server's own process ([calls.md](calls.md)), so a request takes less now.

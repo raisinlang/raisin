@@ -1769,7 +1769,7 @@ name `math` don't contain any of it.
 
 The servers were first a fixed list (`--split` with `--copies=LIST`), with a
 certificate for each server and a port for each group. Servers that join
-(`--split` with `--join`, design/groups.md) replaced it.
+(`--split` with `--join`, design/load.md) replaced it.
 
 ## Calls instead of processes (December 2026)
 

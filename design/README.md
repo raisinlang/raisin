@@ -13,8 +13,8 @@ it was decided; what the language does now is in
 | [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups, and upgrades that go on from the stored rows and are checked when compiling built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
-| [sharing.md](sharing.md) | Several requests at once, and pages, on several cores; pages from all three copies; a share of the events for each; with measurements | Built, but for the last, which is proposed |
-| [groups.md](groups.md) | The program run once for each group of keys (the exchange by symbol), each group with a leader of its own, on any number of servers | Built, but for slower servers for reading, and rollback and backup of all groups |
+| [load.md](load.md) | More than one core and one server: several requests at once, pages on every core and from every copy, and the program run once for each group of keys, on any number of servers that join by themselves; with measurements | Built, but for slower servers for reading, and rollback and backup of all groups |
+| [balance.md](balance.md) | How groups do over the last week, measured by the servers, and a nightly job that divides or moves the busiest | Proposed |
 | [calls.md](calls.md) | How a server calls its program, in place of sending text to a process; and running it in Go | Built, but for running it in Go |
 
 How events are matched to a relation's members (`on`, `from`, `matching` and

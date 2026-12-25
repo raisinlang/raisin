@@ -5588,7 +5588,7 @@ holds up no event and no other page:
   long as without.
 - Code: host/serve/pipeline.go, serve/grpc.ray (`quick`, `take`, `settle`),
   host/serve/copies.go (`proposeThen`). Why it is so:
-  [design/sharing.md](design/sharing.md). Test: tests/many.mjs, in which many
+  [design/load.md](design/load.md). Test: tests/many.mjs, in which many
   clients place orders while pages are asked for and the server is stopped and
   killed; and `node tests/copies.mjs ledger --shards=2`.
 
@@ -5677,7 +5677,7 @@ event to the group of its FIELD:
   serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
   in which the exchange gives each symbol the same reports whole and split, and is
   then stopped and killed under load, and a shop shows the same
-  pages. Where it is going: [design/groups.md](design/groups.md).
+  pages. Where it is going: [design/load.md](design/load.md).
 
 ### Groups on several servers
 
@@ -5949,7 +5949,7 @@ given `--copies`, and a program is the same for both.
   `SERVING` again: with one still starting and another stopped, only one is
   left, and nothing is taken.
 - All the copies share the pages, but each applies all the events. What sharing
-  those would gain: [design/sharing.md](design/sharing.md).
+  those would gain: [design/load.md](design/load.md).
 - Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
   with three copies, and 3.0 ms with one and a journal; between machines, add
   the network's round trip. Three copies answer about 2.5 times the pages of
