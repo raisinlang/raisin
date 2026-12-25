@@ -32,6 +32,12 @@ flowchart LR
   found in what the program printed for that request, and the rest is done while
   the answer travels. With a journal, what is sent is recorded first (`.sent`),
   and synced: a rollback has to know of it.
+- **An event is synced while the program works on it.** Another thread does that
+  (host/syncer.mjs), and only the sync of `.sent` is waited for afterwards. So the event is applied
+  before it is on disk for sure, but nothing that comes of it leaves the process until it is:
+  no answer, page or file (`settled` in host/serve_node.mjs). If the disk fails, the event is
+  cut off the journal and the program ends. Where the program is a process of its own,
+  each event is synced before it is applied.
 - **Pages cost nothing while no one asks for one.** Until then the program tells of
   the variables that gRPC needs only.
 - **What still is text:** the input lines, as the journal has them, and the JSON

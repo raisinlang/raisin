@@ -574,7 +574,7 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       if (recording && text.startsWith(".sent ")) {
         // (about to be sent to other systems: run.mjs, "Releases")
         sent ??= sentLog(recording.release);
-        sent.add(journalFile.segment, journalFile.size, text.slice(".sent ".length));
+        sent.add([[journalFile.segment, journalFile.size, text.slice(".sent ".length)]]);
         return;
       }
       if (text.startsWith(".ask ")) {
