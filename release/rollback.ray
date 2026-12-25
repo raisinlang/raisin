@@ -1,0 +1,433 @@
+# rollback.ray — what going back to the release before the current one comes
+# to (host/rollback.mjs; EXTENSIONS.md, "Rolling back"). The host runs both
+# releases' programs again, a part of the events at a time, and tells here
+# what they said ("\0results": compiler/ext/reactive.ray, "snapshots"): what
+# became of each event and what was sent to other systems for it, by which
+# the old release's program is told what to do (took), and what it did then
+# (compared). result and report say what that comes to so far.
+#
+# Values are text, as repr writes them.
+
+_LISTED = 50  # of a kind, in the report
+
+# ---- values as text
+
+def parts(text):
+    """The parts of text between its commas that are in no bracket or string
+    (text: what is inside a list, or struct(...))."""
+    out = []
+    held = []  # the pieces of the part that has begun
+    depth = 0
+    quoted = False  # is a string open at the end of the last piece?
+    for piece in text.split(","):
+        held.append(piece)
+        if quoted or "\"" in piece:
+            # (what is between two quotes that aren't escaped is in a string,
+            # or in none, by turns)
+            bare = piece.replace("\\\\", "").replace("\\\"", "").split("\"")
+            shown = "".join([b for i, b in enumerate(bare) if (i % 2 == 0) != quoted])
+            quoted = quoted != (len(bare) % 2 == 0)
+        else:
+            shown = piece
+        depth += _count(shown, "([{") - _count(shown, ")]}")
+        if depth == 0 and not quoted:
+            out.append(",".join(held).strip())
+            held = []
+    if held:
+        out.append(",".join(held).strip())
+    if out and out[-1] == "":
+        out.pop()
+    return out
+
+def _count(text, chars):
+    return sum([text.count(c) for c in chars.elems()])
+
+def field(text, name):
+    """Field name of the struct that text writes, as text, or None."""
+    if text.startswith("struct("):
+        for p in parts(text[len("struct("):-1]):
+            if p.startswith(name + " = "):
+                return p[len(name) + 3:]
+    return None
+
+def listed(text):
+    """The members that text, a relation's value, lists; or the value, if it
+    is no list."""
+    return parts(text[1:-1]) if text.startswith("[") else [text]
+
+def _short(text, n = 100):
+    if len(text) <= n:
+        return text
+    chars = list(text.codepoints())
+    return text if len(chars) <= n else "".join(chars[:n - 3]) + "..."
+
+def _number(n):
+    """n as in 1,234,567."""
+    s = str(n)
+    return s if len(s) <= 3 else _number(n // 1000) + "," + s[-3:]
+
+def _some(n, one, many = ""):
+    return _number(n) + " " + (one if n == 1 else many if many != "" else one + "s")
+
+# ---- what programs said
+
+def _outcome(said):
+    """What became of an event: struct(applied: "1", "0" or "part"; "" if it
+    was none, keys: relation -> the key it was given, repeated: the names of
+    what was left out, or "")."""
+    applied, repeated, keys = "", "", {}
+    for l in said:
+        if l.startswith("applied "):
+            applied = l[len("applied "):]
+        elif l.startswith("repeated "):
+            repeated = l[len("repeated "):]
+        elif l.startswith("key "):
+            _, name, key = l.split(" ", 2)
+            keys[name] = key
+    return struct(applied = applied, keys = keys, repeated = repeated)
+
+def _put(l):
+    """The change that line l tells: struct(name, value), or None."""
+    if not l.startswith("%"):
+        return None
+    name, _, rest = l[1:].partition(" ")
+    if rest[:2] not in ("+ ", "= "):
+        return None
+    return struct(name = name, value = rest[2:])
+
+def _sent_line(l):
+    """What line l says of a value that was sent: struct(name, key, how:
+    "same", "missing", "refused" or "differs", own), or None."""
+    if not l.startswith("sent "):
+        return None
+    name, _, rest = l[len("sent "):].partition(" ")
+    at = rest.find(" ")
+    for _ in range(len(rest)):
+        if at < 0:
+            break
+        how = rest[at + 1:]
+        if how in ("same", "missing", "refused"):
+            return struct(name = name, key = rest[:at], how = how, own = "")
+        if how.startswith("differs "):
+            return struct(name = name, key = rest[:at], how = "differs", own = how[len("differs "):])
+        at = rest.find(" ", at + 1)
+    return None
+
+# ---- the members sent of the variables that are sent
+
+def _nothing_sent(values):
+    """values: the variables, of which those that publish() names count as
+    sent. Two members with the same key are one."""
+    return {"fields": {}, "values": values, "seen": {}}
+
+def _publish(sent, publishes):
+    """publishes: --publishes's NAME or NAME:FIELD."""
+    for p in publishes:
+        name, _, by = p.partition(":")
+        known = name in sent["fields"]
+        sent["fields"][name] = by
+        if not known and sent["values"].get(name, "None") != "None":
+            for m in listed(sent["values"][name]):
+                _add(sent, name, m)
+
+def _request(sent, name, text):
+    """What a member of name is told apart by, or None: its field that
+    --publishes names, else its id."""
+    by = sent["fields"].get(name, "")
+    return field(text, by if by != "" else "id")
+
+def _key(sent, name, text):
+    # (as serve/grpc.ray tells them apart: _seen, and an answer by its request)
+    return name + " " + (_request(sent, name, text) ?? (field(text, "id") ?? text))
+
+def _add(sent, name, text):
+    sent["seen"][_key(sent, name, text)] = True
+
+def _has(sent, name, text):
+    return _key(sent, name, text) in sent["seen"]
+
+# ---- working it out, some events at a time
+
+def rehearsal(publishes):
+    """What is known of a rollback, at first; publishes: what the two
+    releases send to other systems."""
+    return {
+        "publishes": publishes,
+        "events": [],  # all those taken in: their text
+        "dead": -1,  # the event that ended the current release's program
+        "values": {},  # the old one's variables before the first event
+        "placed": {},  # "NAME TEXT" of what was sent, once each
+        "told": {},  # ... and of what the current release's program made
+        "failures": [],  # the failures that were answered: struct(event, name, text)
+        "sent": None, "unsent": None,
+        "extras": [],  # what the old release would send besides: struct(event, name, text)
+        "problems": [],  # (event, text)
+        "notes": [],
+        "aside": [],  # the events that aren't applied
+        "inputs": {},
+        "ignored": {},  # "NAME.FIELD" -> how many events give it, and only the current release reads it
+        "counts": {"applies": 0, "refused": 0, "repeated": 0, "different": 0, "missing": 0},
+        "start": 0, "said": [], "given": [], "by": {},  # of the events taken in last
+    }
+
+def event(r, i):
+    """Event i, for a message."""
+    return "event %d%s" % (i + 1, " (%s)" % _short(r["events"][i], 80) if 0 <= i and i < len(r["events"]) else "")
+
+def _place(r, records):
+    """Which event produced each value that was sent since the last step:
+    event -> name -> [the number of the record], where the event before the
+    first of this step has those that no event of it made. (A value sent
+    again, to a request that was repeated, is one.) None if one was sent for
+    an event that was taken in before: then all are to be taken in again.
+    records: (the last event that it can be of, name, text)."""
+    start, said = r["start"], r["said"]
+    by = {}
+    for n, (last, name, text) in enumerate(records):
+        id = name + " " + text
+        if id in r["placed"]:
+            continue
+        if last < start - 1 or start > 0 and id in r["told"]:
+            return None
+        r["placed"][id] = True
+        if name.endswith("_response_error") and (field(text, "code") ?? "") != "":
+            r["failures"].append(struct(event = last, name = name, text = text))
+            continue
+        told = ("%" + name + " + " + text, "%" + name + " = " + text)
+        at = last
+        for i in range(last, start - 1, -1):
+            if told[0] in said[i - start] or told[1] in said[i - start]:
+                at = i
+                break
+        by.setdefault(at, {}).setdefault(name, []).append(n)
+    return by
+
+def took(r, rows, ended, why, records):
+    """Takes in the events that the current release's program was run on:
+    rows: (its text, did the program complain of it, what it said) each;
+    ended: which of them ended it (-1: none did), and why (or, once one did,
+    0). Returns what the old release's program is to be given: struct(event,
+    line: is it given the event?, given: "" (nothing is said of that), "taken"
+    or "refused", keys, repeated, sent: the numbers of the records) each; or
+    None (as _place)."""
+    start = len(r["events"])
+    known = len(rows) if ended < 0 else ended
+    if r["dead"] < 0 and ended >= 0:
+        r["dead"] = start + ended
+    r["events"].extend([text for text, _, _ in rows])
+    r["start"], r["said"] = start, [said for _, _, said in rows]
+    by = _place(r, records)
+    if by is None:
+        return None
+    for names in by.values():
+        for n in names:
+            if not any([p.partition(":")[0] == n for p in r["publishes"]]):
+                r["publishes"].append(n)
+    r["by"] = {i: {n: [records[k][2] for k in ks] for n, ks in names.items()} for i, names in by.items()}
+
+    counts, sent, steps = r["counts"], by, []
+
+    def step(i, line, given, keys, repeated):
+        steps.append(struct(event = i, line = line, given = given, keys = keys, repeated = repeated, sent = sent.get(i, {})))
+
+    if start - 1 in by:
+        step(start - 1, False, "", {}, "")
+    for k in range(known):
+        i = start + k
+        o = _outcome(r["said"][k])
+        is_event = o.applied != "" or o.repeated != ""
+        if not is_event and i not in by:
+            if rows[k][1]:
+                counts["refused"] += 1  # (not a line the program could read)
+            continue
+        taken = o.applied in ("1", "part")
+        if not taken:
+            counts["repeated" if o.repeated != "" else "refused"] += 1
+        # (a line that is no event to the current release isn't given: only
+        # what was sent for it is put in place)
+        if not is_event:
+            step(i, False, "", {}, "")
+        elif taken:
+            step(i, True, "taken", o.keys, o.repeated)
+        else:
+            step(i, True, "refused", {}, "")
+    r["given"] = steps
+    for k in range(known, len(rows)):
+        i = start + k
+        if i == r["dead"]:
+            text = "%s ends the current release's program, so what became of it isn't known: %s" % (event(r, i), why)
+        else:
+            text = event(r, i) + " comes after one that ends the current release's program"
+        r["problems"].append((i, text))
+        r["aside"].append(i)
+    return steps
+
+def compared(r, rows, ends):
+    """What the old release's program did with those: rows: (why it
+    complained, what it said) each; ends: the numbers of those that ended it
+    -> why (they were left out then)."""
+    if r["sent"] is None:
+        r["sent"], r["unsent"] = _nothing_sent(r["values"]), _nothing_sent({})
+    sent, unsent, seen = r["sent"], r["unsent"], r["said"]
+    _publish(sent, r["publishes"])
+    _publish(unsent, r["publishes"])
+    for said in seen:
+        for l in said:
+            if l.startswith("%"):
+                put = _put(l)
+                if put is not None and put.name in sent["fields"]:
+                    _add(unsent, put.name, put.value)
+                    r["told"][put.name + " " + put.value] = True
+            elif l.startswith("key "):
+                r["inputs"][l.split(" ")[1]] = True
+    for k, s in enumerate(r["given"]):
+        why, said = rows[k]
+        o = _outcome(said)
+        _compare(r, s, o, said, why, ends.get(k))
+        for l in said:
+            if l.startswith("key "):
+                r["inputs"][l.split(" ")[1]] = True
+            elif l.startswith("unread ") and s.given == "taken" and o.applied in ("1", "part") and l not in seen[s.event - r["start"]]:
+                f = ".".join(l.split(" ")[1:])
+                r["ignored"][f] = r["ignored"].get(f, 0) + 1
+
+def _compare(r, s, o, said, why, ended):
+    """What the old release did with an event, and with what was sent for it."""
+    sent, counts, i = r["sent"], r["counts"], s.event
+    taken = s.given == "taken"
+    at = event(r, i)
+
+    def problem(text):
+        r["problems"].append((i, text))
+
+    if taken:
+        if ended is not None:
+            problem("%s ends the program: %s" % (at, ended))
+        elif o.applied == "part":
+            problem("%s is applied in part only: %s" % (at, why))
+        elif o.applied == "" and o.repeated != "":
+            r["notes"].append(at + " repeats one that came before, and is ignored")
+        elif o.applied != "1":
+            problem("%s can't be applied: %s" % (at, why if why != "" else "it isn't an event of the program"))
+        if ended is not None or o.applied not in ("1", "part") and o.repeated == "":
+            r["aside"].append(i)
+        else:
+            counts["applies"] += 1
+    for name, texts in r["by"].get(i, {}).items():
+        for t in texts:
+            _add(sent, name, t)
+    for l in said:
+        m = _sent_line(l)
+        if m is not None:
+            what = "%s%s, sent at %s" % (m.name, "" if m.key == "None" else " " + m.key, at)
+            if m.how == "refused":
+                problem("%s, can't be kept: %s" % (what, why if m.name in r["values"] else "the release has no " + m.name))
+            elif m.how == "missing":
+                if taken:
+                    problem(what + ", would not have been sent")
+                    counts["missing"] += 1
+                else:
+                    r["notes"].append(what + ", answers an event that was refused: it is kept")
+            elif m.own != "":
+                problem("%s, would have been %s" % (what, _short(m.own)))
+                counts["different"] += 1
+            continue
+        put = _put(l)
+        if put is not None and put.name in sent["fields"] and put.value != "None" and not _has(sent, put.name, put.value):
+            _add(sent, put.name, put.value)
+            r["extras"].append(struct(event = i, name = put.name, text = put.value))
+
+# ---- what it comes to
+
+def result(r, now, old):
+    """now, old: the variables that the two end with (or those that matter:
+    they differ, or are answers). Returns struct(events, problems, notes,
+    counts, differs, ignored, aside)."""
+    sent = r["sent"]
+    problems, counts = list(r["problems"]), r["counts"] | {"extra": 0}
+    for x in r["extras"]:
+        # (what the current release would have sent, too, had it been waited
+        # for, say: that it wasn't has nothing to do with the rollback)
+        if _has(r["unsent"], x.name, x.text):
+            continue
+        id = _request(sent, x.name, x.text) ?? ""
+        if any([f.name == x.name + "_error" and (field(f.text, "request_id") ?? "") == id for f in r["failures"]]):
+            continue  # (below)
+        problems.append((x.event, "%s, not sent, would have been sent at %s: %s" % (x.name, event(r, x.event), _short(x.text))))
+        counts["extra"] += 1
+    for f in r["failures"]:
+        # (an answer that was a failure: the old release's must be one, too)
+        name = f.name[:-len("_error")]
+        id = field(f.text, "request_id") ?? ""
+        if name in old and any([(_request(sent, name, m) ?? "") == id for m in listed(old[name])]):
+            problems.append((f.event, "%s to request %s, a failure at %s, would have been an answer" % (name, id, event(r, f.event))))
+            counts["different"] += 1
+    differs = []
+    for name, text in old.items():
+        if name.endswith("_error") or name in r["inputs"] or name not in now or now[name] == text:
+            continue
+        theirs = now[name]
+        if not text.startswith("[") or not theirs.startswith("["):
+            differs.append("%s %s -> %s" % (name, _short(theirs, 40), _short(text, 40)))
+        else:
+            mine, have = {m: True for m in listed(text)}, {m: True for m in listed(theirs)}
+            keys = {field(m, "id") ?? m: True for m in [m for m in mine if m not in have] + [m for m in have if m not in mine]}
+            if keys:
+                differs.append("%d of %s" % (len(keys), name))
+    # (in an order that doesn't depend on the steps: they are named by it)
+    return struct(events = len(r["events"]), problems = [text for _, text in sorted(problems)], notes = r["notes"], counts = counts,
+                  differs = differs, ignored = ["%s (%s)" % (f, _some(n, "event")) for f, n in sorted(r["ignored"].items())], aside = r["aside"])
+
+def day(number, date):
+    """A release, for a message, by what its release.json has."""
+    return "release %d (%s UTC)" % (number, date[:16].replace("T", " "))
+
+def report(r, cur, prev, notes, writes, mode, going, id):
+    """What the rollback of release cur to prev comes to, of r, result()'s:
+    struct(passed: does it go ahead (or, for mode "check", could it), text).
+    prev["of"]: the release whose program it runs, if it was a rollback, else
+    0. notes: more of them; writes: the files that will change; mode: "",
+    "check" or "accept:ID"; going: what the program does, if it runs, or "";
+    id: what the list of problems is accepted by."""
+    out, c = [], r.counts
+    out.append("Roll back %s to %s. %s since then." % (day(cur["number"], cur["date"]), day(prev["number"], prev["date"]) + (", itself a rollback" if prev["of"] > 0 else ""), _some(r.events, "event")))
+    out.append("  " + _some(c["applies"], "applies", "apply"))
+    if c["refused"] > 0:
+        out.append("  %s refused, and %s so" % (_number(c["refused"]), "stays" if c["refused"] == 1 else "stay"))
+    if c["repeated"] > 0:
+        out.append("  %s repeated, and ignored" % _number(c["repeated"]))
+    if r.aside:
+        out.append("  %s set aside" % _number(len(r.aside)))
+    out.append("Sent to other systems: %d different, %d extra, %d missing" % (c["different"], c["extra"], c["missing"]))
+    if r.ignored:
+        out.append("Fields that release %d doesn't read, and ignores: %s" % (prev["of"] if prev["of"] > 0 else prev["number"], ", ".join(r.ignored)))
+    if r.differs:
+        out.append("State that will differ: " + ", ".join(r.differs))
+    if writes:
+        out.append("Files that will change: " + _short(", ".join(writes), 1000))
+    out.extend(_first(r.notes + notes, "Note: "))
+    failed = len(r.problems) > 0
+    if failed:
+        out.append("")
+        out.extend(_first(r.problems, "  "))
+        out.append("Check failed: %s (list %s)." % (_some(len(r.problems), "problem"), id))
+    else:
+        out.append("Check passed.")
+    # (a list accepted again, by mistake, mustn't undo the rollback)
+    accepting = mode.startswith("accept:")
+    passed = failed and mode == "accept:" + id if accepting else not failed
+    if mode == "check" or not passed:
+        if accepting and not failed:
+            out.append("There is no problem to accept: --rollback alone does it.")
+        if accepting and failed:
+            out.append("That isn't the list you accepted (%s)." % mode[len("accept:"):])
+        out.append("Nothing was changed.")
+        if going != "":
+            out.append("Checked up to event %s; %s, and later events aren't covered." % (_number(r.events), going))
+        if failed:
+            out.append("To roll back all the same: --rollback=accept:" + id)
+    return struct(passed = passed, text = "".join([l + "\n" for l in out]))
+
+def _first(texts, before):
+    more = ["%s... and %d more" % (before, len(texts) - _LISTED)] if len(texts) > _LISTED else []
+    return [before + t for t in texts[:_LISTED]] + more

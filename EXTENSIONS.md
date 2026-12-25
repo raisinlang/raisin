@@ -2228,7 +2228,8 @@ diagnostics.
   - After an upgrade, it is the state that the release before ended with, and
     the events since the upgrade, as ever. The values that the upgrade worked
     out again are the old ones then.
-  Code: host/rollback.mjs, host/apart.mjs (which runs a release again),
+  Code: host/rollback.mjs, release/rollback.ray (what it comes to, and the
+  report), host/apart.mjs (which runs a release again),
   `wouldLose` in host/recording.mjs (the warning),
   `finishSwitch` in host/release.mjs,
   host/serve/rollback.go (a server that runs), copyback.go (several copies),

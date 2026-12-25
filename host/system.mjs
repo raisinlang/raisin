@@ -55,7 +55,16 @@ export class Raisin {
 
   /** functions[fn](state, ...args)'s value. Throws an Error with its traceback if it fails. */
   call(fn, ...args) {
-    this.request = encoder.encode(JSON.stringify({ fn, args }));
+    return this.ask(fn, JSON.stringify({ fn, args }));
+  }
+
+  /** The same of two texts, which may be long: much faster to read. one has no tab. */
+  tell(fn, one, two) {
+    return this.ask(fn, `!${fn}\t${one}\t${two}`);
+  }
+
+  ask(fn, request) {
+    this.request = encoder.encode(request);
     this.response = null;
     this.err = "";
     const status = this.enter();

@@ -1,0 +1,39 @@
+# Type annotations for rollback.ray.
+type Sent = dict[fields: dict[str, str], values: dict[str, str], seen: dict[str, bool]]
+type Value = struct[event: int, name: str, text: str]
+type Step = struct[event: int, line: bool, given: str, keys: dict[str, str], repeated: str, sent: dict[str, list[int]]]
+type Counts = dict[str, int]
+type Rehearsal = dict[publishes: list[str], events: list[str], dead: int, values: dict[str, str], placed: dict[str, bool], told: dict[str, bool],
+                      failures: list[Value], sent: Sent, unsent: Sent, extras: list[Value], problems: list[tuple[int, str]], notes: list[str], aside: list[int],
+                      inputs: dict[str, bool], ignored: Counts, counts: Counts, start: int, said: list[list[str]], given: list[Step], by: dict[int, dict[str, list[str]]]]
+type Outcome = struct[applied: str, keys: dict[str, str], repeated: str]
+type Result = struct[events: int, problems: list[str], notes: list[str], counts: Counts, differs: list[str], ignored: list[str], aside: list[int]]
+type Release = dict[number: int, date: str]
+type Previous = dict[number: int, date: str, of: int]
+
+def parts(text: str) -> list[str]
+def _count(text: str, chars: str) -> int
+def field(text: str, name: str) -> str | None
+def listed(text: str) -> list[str]
+def _short(text: str, n: int = ...) -> str
+def _number(n: int) -> str
+def _some(n: int, one: str, many: str = ...) -> str
+def _outcome(said: list[str]) -> Outcome
+def _put(l: str) -> struct[name: str, value: str] | None
+def _sent_line(l: str) -> struct[name: str, key: str, how: str, own: str] | None
+def _nothing_sent(values: dict[str, str]) -> Sent
+def _publish(sent: Sent, publishes: list[str]) -> None
+def _request(sent: Sent, name: str, text: str) -> str | None
+def _key(sent: Sent, name: str, text: str) -> str
+def _add(sent: Sent, name: str, text: str) -> None
+def _has(sent: Sent, name: str, text: str) -> bool
+def rehearsal(publishes: list[str]) -> Rehearsal
+def event(r: Rehearsal, i: int) -> str
+def _place(r: Rehearsal, records: list[tuple[int, str, str]]) -> dict[int, dict[str, list[int]]] | None
+def took(r: Rehearsal, rows: list[tuple[str, bool, list[str]]], ended: int, why: str, records: list[tuple[int, str, str]]) -> list[Step] | None
+def compared(r: Rehearsal, rows: list[tuple[str, list[str]]], ends: dict[int, str]) -> None
+def _compare(r: Rehearsal, s: Step, o: Outcome, said: list[str], why: str, ended: str | None) -> None
+def result(r: Rehearsal, now: dict[str, str], old: dict[str, str]) -> Result
+def day(number: int, date: str) -> str
+def report(r: Result, cur: Release, prev: Previous, notes: list[str], writes: list[str], mode: str, going: str, id: str) -> struct[passed: bool, text: str]
+def _first(texts: list[str], before: str) -> list[str]
