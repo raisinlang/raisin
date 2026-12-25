@@ -1,0 +1,47 @@
+# help.ray — .help's text.
+
+def _wrapped(text, width):
+    """text's words in lines of at most width characters (a longer word alone)."""
+    lines = [""]
+    for word in text.split():
+        if lines[-1] == "":
+            lines[-1] = word
+        elif len(lines[-1]) + 1 + len(word) <= width:
+            lines[-1] += " " + word
+        else:
+            lines.append(word)
+    return "\n".join(lines)
+
+_ABOUT = """Starlark REPL on the raisin compiler. Each input recompiles and replays the session
+(Starlark is deterministic, so the state is exactly reproduced)."""
+
+_COMMANDS = """
+  .history        show inputs so far
+  .type expr      name or expression
+  .types          all types so far
+  .check on|off   types on each line (defs: of functions)
+  .snapshot       keep the state, not the updates, and show it
+  .reset          start over
+"""
+
+_QUIT = """  .quit           exit (or end of input)
+"""
+
+_WEB = """  .edit N         change input N (or click it)
+  .serve NAME     open examples/NAME/ (spa ...) as a site, served by this browser
+"""
+
+_REACTIVE = """  x: 5            new value for reactive x (or a struct block)
+
+"""
+
+_TYPING = """Blocks, open brackets and triple-quoted strings continue on "..." lines,
+which start indented as the block is (backspace to dedent); end a block with an empty line.
+Pasting from a REPL session (lines with the ">>> " prompt) enters the lines typed there,
+not what was printed. A failing input is not kept."""
+
+def help_text(web):
+    """In a web page (web) there is no .quit, and the prose isn't broken into
+    lines: the page wraps it to its width."""
+    width = 1000000 if web else 76
+    return _wrapped(_ABOUT, width) + "\n" + _COMMANDS + (_WEB if web else _QUIT) + _REACTIVE + _wrapped(_TYPING, width) + "\n"

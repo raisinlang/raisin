@@ -2,8 +2,8 @@
 // what it prints, then a prompt, at which its reactive variables can be
 // given values, or anything typed as in the REPL (whose worker runs it:
 // web/repl_worker.js).
-import { needsMore, pastedInput } from "../../host/repl_core.mjs";
 import { inFile, splitFile } from "../github/file.js";
+import { ready, text as typing } from "../session_text.js";
 import { Completion } from "../text_field.js";
 import { button, el } from "./dom.js";
 import { flagsOf } from "./tests.js";
@@ -33,7 +33,7 @@ export class Runner {
     this.completion = new Completion((req) => this.worker?.postMessage({ type: "complete", ...req }));
     this.input.addEventListener("keydown", (e) => this.key(e));
     this.input.addEventListener("paste", (e) => {
-      const typed = pastedInput(e.clipboardData.getData("text"));
+      const typed = typing.pastedInput(e.clipboardData.getData("text"));
       if (!typed.includes("\n")) return;
       e.preventDefault();
       const lines = (this.input.value + typed).split("\n");
@@ -55,14 +55,15 @@ export class Runner {
 
   /** Run the program from its start. */
   async run() {
+    await ready;
     const text = this.text();
     // (copied from a REPL session: typed again)
-    const typed = pastedInput(text);
+    const typed = typing.pastedInput(text);
     if (typed !== text.replace(/\r\n?/g, "\n")) {
       await this.start("");
       const lines = typed.replace(/\n$/, "").split("\n");
       for (const l of lines) this.send(l);
-      if (needsMore(typed.trimEnd())) this.send("");
+      if (typing.needsMore(typed.trimEnd())) this.send("");
     } else await this.start(text);
   }
 

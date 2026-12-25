@@ -20,7 +20,7 @@ import { readdirSync, readFileSync, statSync } from "node:fs";
 import { dirname, join, resolve } from "node:path";
 import { fileURLToPath } from "node:url";
 import { WebServer } from "../host/serve_web.mjs";
-import { compileServe, compileStar, defaultCompiler, SERVE_FLAGS, TOOL_FLAGS } from "../host/wasmcache.mjs";
+import { compileServe, compileStar, defaultCompiler, SYSTEM_FLAGS, TOOL_FLAGS } from "../host/wasmcache.mjs";
 
 const ROOT = resolve(dirname(fileURLToPath(import.meta.url)), "..");
 const verbose = process.argv.includes("-v");
@@ -40,7 +40,7 @@ const MAX = 600; // requests for one program
 const HOST = "localhost:8080";
 const U = `http://${HOST}`;
 
-const serve = new WebAssembly.Module(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SERVE_FLAGS) : compileServe());
+const serve = new WebAssembly.Module(serveArg ? compileStar(resolve(serveArg.slice("--serve=".length)), SYSTEM_FLAGS) : compileServe());
 const compiler = new WebAssembly.Module(defaultCompiler());
 const checker = new WebAssembly.Module(compileStar(join(ROOT, "typecheck/main.ray"), TOOL_FLAGS));
 

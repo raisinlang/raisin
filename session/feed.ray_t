@@ -1,0 +1,2 @@
+# a provenance entry (EXTENSIONS.md, "Contagious None"), of its repr
+def _provenance(text: str) -> tuple[str, str, str, int, int]

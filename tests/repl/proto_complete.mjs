@@ -5,12 +5,13 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
+import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
 const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
+  session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
   descriptorSet: "tests/proto/test.binpb",
   sessionPath: "session.ray",

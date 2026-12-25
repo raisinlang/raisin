@@ -284,12 +284,16 @@ function compileWith(id, compilerBytes, src, flags, readFile) {
 }
 
 /**
- * The Wasm of serve/main.ray (serve/serve.ray and serve/grpc.ray, called
- * by name: serve/host.ray's entry), which bin/raisinserve runs
- * (host/serve_node.mjs), and a browser (host/serve_web.mjs). In raisin's
- * own dialect, with --test for test_catch, which hands the host the entry.
+ * The Wasm of main.ray in directory dir, a part of raisin whose functions a
+ * host calls by name (system/host.ray's entry). In raisin's own dialect, with
+ * --test for test_catch, which hands the host the entry.
  */
-export const SERVE_FLAGS = ["--test", "--recursion"];
-export function compileServe() {
-  return compileStar(join(ROOT, "serve", "main.ray"), SERVE_FLAGS);
-}
+export const SYSTEM_FLAGS = ["--test", "--recursion"];
+const compileSystem = (dir) => compileStar(join(ROOT, dir, "main.ray"), SYSTEM_FLAGS);
+
+/** serve/serve.ray and serve/grpc.ray, which bin/raisinserve runs
+ *  (host/serve_node.mjs), and a browser (host/serve_web.mjs). */
+export const compileServe = () => compileSystem("serve");
+
+/** The REPL's session (host/repl_core.mjs). */
+export const compileSession = () => compileSystem("session");

@@ -1,0 +1,329 @@
+# program.ray — a session's inputs made a program: the code that each is
+# compiled as, its compilation, its runs and its type check.
+
+load("../system/programs.ray", "run_program", "send_lines", "start_program", "stop_program")
+load("feed.ray", "END", "WHY", "new_feed", "read_events", "why_comment")
+load("text.ray", "fields_read_of", "is_effect", "is_mutation", "last_line", "looks_like_statement", "reactive_defs", "tokens", "words")
+load("updates.ray", "map_positions", "map_values", "name_of", "update_line")
+
+# ---- the inputs
+
+def entry(kind, num, src, typed = None, code = "", offset = 0, expr = "", state = "", lines = 1, names = []):
+    """An accepted input, kind being
+      "code"      src: as the session holds it, code: as compiled, offset: the
+                  lines of code before what was typed, expr: the expression
+                  that was typed, if src isn't it (`x`, held as `print(x)`)
+      "update"    of a reactive variable: src: the line sent as standard
+                  input, typed: as typed
+      "snapshot"  which replaces the updates before it, back to the last
+                  input of code: state: the state after them, as the program
+                  printed it (compiler/ext/reactive.ray, "snapshots"), lines:
+                  how many lines of standard input it stands for, names: the
+                  reactive variables they updated"""
+    return struct(kind = kind, num = num, src = src, typed = typed if typed is not None else src, code = code, offset = offset,
+                  expr = expr, state = state, lines = lines, names = names)
+
+def saved(e):
+    """An entry as journals hold it."""
+    if e.kind == "update":
+        return {"src": e.src, "typed": e.typed, "num": e.num, "update": True}
+    if e.kind == "snapshot":
+        return {"snapshot": e.state, "lines": e.lines, "names": e.names, "num": e.num}
+    out = {"src": e.src, "num": e.num, "code": e.code, "offset": e.offset}
+    if e.expr != "":
+        out["expr"] = e.expr
+    return out
+
+def loaded(j):
+    """[the entry] that a journal holds as j, or [] if it isn't one."""
+    if type(j) != "dict":
+        return []
+    num, src, code, offset, state, lines, names = [j.get(k) for k in ("num", "src", "code", "offset", "snapshot", "lines", "names")]
+    if type(num) != "int":
+        return []
+    if type(state) == "string":
+        if type(lines) != "int" or type(names) != "list":
+            return []
+        return [entry("snapshot", num, "", state = state, lines = lines, names = [n for n in names if type(n) == "string"])]
+    if type(src) != "string":
+        return []
+    if j.get("update") is not None:
+        return [entry("update", num, src, typed = _text(j.get("typed"), src))]
+    if type(code) != "string" or type(offset) != "int":
+        return []
+    return [entry("code", num, src, code = code, offset = offset, expr = _text(j.get("expr"), ""))]
+
+def _text(x, default):
+    return x if type(x) == "string" else default
+
+def shown_source(e):
+    """An entry as it was typed."""
+    if e.kind == "snapshot":
+        return "# snapshot: the state after %d update%s (.snapshot)" % (e.lines, "" if e.lines == 1 else "s")
+    return e.typed if e.kind == "update" else e.src
+
+def reactive_names(entries):
+    """The reactive variables of a session: name -> True."""
+    names = {}
+    for e in entries:
+        if e.kind == "code":
+            for d in reactive_defs(e.code):
+                names[d.name] = True
+                if d.relation:
+                    names[d.name + "_error"] = True  # (its relation of errors)
+        elif e.kind == "update":
+            # (an implicit relation has no definition: a name that a relation
+            # reads and nothing defines; the first update of one is found by
+            # the compiler's "cannot assign to reactive variable")
+            names[name_of(e.src)] = True
+        else:
+            for n in e.names:
+                names[n] = True
+    return names
+
+def _echoed_names(entries):
+    """The reactive variables that earlier inputs echo (statement): name -> True."""
+    return {l[len("_shown"):-len(" = []")].partition("_")[2]: True
+            for e in entries if e.kind == "code"
+            for l in e.code.split("\n") if l.startswith("_shown") and l.endswith(" = []")}
+
+# ---- the code of an input
+
+def statement(src, num, before, why):
+    """The entry of an input src that is compiled as it is, number num, after
+    the inputs before. After each definition of a reactive variable computed
+    from others (b : a + 10), a marker `_shown<num>_b = []` says that the
+    session echoes "b = <value>" whenever b is recomputed (to a new value) by
+    an update (feed.ray: variables defined by literals change only when
+    assigned, and an assignment isn't echoed); for a relation (an x: ...),
+    each member it gets ("x = <member>"), and so for its errors, x_error,
+    with (why) where the member's None started: a hidden definition
+    `_why<num>_x`, whose value says it ("<key>\\t<x.field>\\t<the
+    provenance entry>")."""
+    code = src.rstrip()
+    known = reactive_names(before)
+    echoed = _echoed_names(before)
+    added = []
+    for d in reactive_defs(code):
+        # (a relation reading `other.field`, other not known: an implicit
+        # relation, or a module; echoing costs nothing if it is never updated)
+        derived = any([w != d.name and w in known for w in words(d.rest)]) or d.relation and any([n != d.name for n in fields_read_of(d.rest)])
+        shown = [d.name, d.name + "_error"] if d.relation else [d.name]
+        for n in shown:
+            known[n] = True
+        if not derived:
+            continue
+        for n in shown:
+            # (a redefinition, with --globalreassign: an earlier input's echo
+            # shows it already)
+            if n in echoed:
+                continue
+            echoed[n] = True
+            # (dir() leaves these names out: compiler/ext/dir.ray, _repl_echo)
+            added.append("_shown%s_%s = []" % (num, n))
+            if n != d.name and why:
+                added.append(("_why%s_%s : (str(%s.id) + \"\\t\" + (\"%s.\" + %s.field if %s.field else \"%s\") + " +
+                              "\"\\t\" + repr(provenance(%s.value)[0])) if provenance(%s.value) else None") % (num, d.name, n, d.name, n, n, d.name, n, n))
+    return entry("code", num, src, code = "\n".join([code] + added))
+
+def print_code(src):
+    """An expression as the session holds it, `print(expr)`. (A ")" after a
+    comment on the last line goes on a line of its own.)"""
+    text = src.rstrip()
+    toks = tokens(text)
+    return "print(%s%s)" % (text, "\n" if toks and toks[-1].kind == "comment" else "")
+
+def forms(s, src, num, before, as_update):
+    """The entries that input src (number num, after the inputs before) may
+    be, in the order to try them: `x : value` (or a struct block `x:`), x
+    reactive (as_update): if x's definition reads no other reactive
+    variable, always a new value, sent to the program as standard input. If
+    it reads others, never: with --globalreassign it is a redefinition of x,
+    else an error (standard input's, which says why). Else an expression with
+    no effect (no call in it): `print(expr)`, which is then the input as the
+    session holds it (.history shows it); another expression (printed, and
+    saved in `_`), an expression reading reactive variables (printed once),
+    or statements."""
+    why = "--starlarkcompat" not in s["flags"]
+    if as_update:
+        update = entry("update", num, update_line(src)[0].s, typed = src)
+        return [update] + ([statement(src, num, before, why)] if "--globalreassign" in s["flags"] else [])
+    if looks_like_statement(src) or reactive_defs(src) or is_effect(src):
+        return [statement(src, num, before, why)]
+    if is_mutation(src):
+        # evaluated into `_`, and its repr printed unless None (a conditional
+        # expression: no `if` at top level in the default dialect)
+        code = "_ = (\n%s\n)\nprint(repr(_)) if (type(_) ?? \"NoneType\") != \"NoneType\" else None" % src
+        return [entry("code", num, src, code = code, offset = 1), statement(src, num, before, why)]
+    # saved in `_`, then printed. (Its first line indented as far as "print("
+    # is long, so that positions in the code are those in print(expr).)
+    # Reading reactive variables, it can't be saved in `_`: then it is the
+    # statement print(expr), evaluated once, where the session is.
+    printed = print_code(src)
+    return [entry("code", num, printed, code = "_ = (\n      %s\n)\nprint(_)" % src.rstrip(), offset = 1, expr = src),
+            statement(printed, num, before, why)]
+
+# ---- positions
+
+def _chunks(entries):
+    return [struct(num = str(e.num), code = e.code, offset = e.offset) for e in entries if e.kind == "code"]
+
+def _updates(entries):
+    """For each line of standard input, the update it is ([] if a snapshot replaced it)."""
+    out = []
+    for e in entries:
+        if e.kind == "update":
+            out.append([struct(num = str(e.num), src = e.src, typed = e.typed)])
+        elif e.kind == "snapshot":
+            out += [[]] * e.lines
+    return out
+
+def _mapped(s, text, entries):
+    return map_positions(text, _chunks(entries), _updates(entries), s["path"])
+
+def _shown(s, text, entries):
+    """What the program printed, as the session shows it."""
+    text = map_values(text, _chunks(entries), _updates(entries), s["path"])
+    if WHY not in text:
+        return text
+    inputs = {str(e.num): shown_source(e) for e in entries}
+    return "\n".join([why_comment(l[len(WHY):], inputs) if l.startswith(WHY) else l for l in text.split("\n")])
+
+# ---- running
+
+def _compiled(s, entries):
+    """Compiles the session of entries: "", or why it can't be."""
+    write_file(s["path"], "\n".join([e.code for e in entries if e.kind == "code"]) + "\n")
+    # (--repl: `_` may be rebound)
+    r = run_program("compiler", ["--repl"] + s["flags"] + s["schema"] + [s["path"], s["wasm"]])
+    if r.status == 0:
+        return ""
+    # The compiler reports "Error in fail: fail: <file>:L:C: msg" after a
+    # traceback through its own source; show just the message.
+    _, found, message = r.err.partition("Error in fail: fail: ")
+    return _mapped(s, message.partition("\n")[0] if found != "" else r.err.strip(), entries) + "\n"
+
+def run(s, entries, split = False):
+    """Compiles and runs entries: struct(ok, compiled, out, error, outs,
+    live). live: [the program], if it lives on, waiting for updates (it has
+    reactive variables). split: also outs, what each entry printed: each of
+    code then ends with a print of END, so that is a different program: none
+    lives on, and if it fails (say, `print` was rebound) the session is run
+    as it is, and outs is []."""
+    if split:
+        marked = [entry("code", e.num, e.src, code = e.code + "\nprint(%s)" % repr(END[:-1]), offset = e.offset) if e.kind == "code" else e for e in entries]
+        r = _run(s, marked, True)
+        outs = r.out.split(END)
+        # (nothing is printed after the last entry's end)
+        if r.ok and len(outs) == len(entries) + 1 and outs[-1] == "":
+            close(r.live)
+            return struct(ok = True, compiled = True, out = "".join(outs), error = "", outs = outs[:-1], live = [])
+        close(r.live)
+    return _run(s, entries, False)
+
+def _run(s, entries, split):
+    error = _compiled(s, entries)
+    if error != "":
+        return struct(ok = False, compiled = False, out = "", error = error, outs = [], live = [])
+    # Standard input: each update is due at the first sync point past the
+    # code entered before it, and so is a snapshot's state, as a command to
+    # restore it; first, the change feed.
+    lines = [("\0changes", -1)]
+    at = 0  # lines of code so far
+    for e in entries:
+        if e.kind == "update":
+            lines.append((e.src, at))
+        elif e.kind == "snapshot":
+            lines.append(("\0restore " + e.state, at))
+        else:
+            at += len(e.code.split("\n"))
+    feed = new_feed(_echoed_names(entries))
+    r = start_program(s["wasm"], lines)
+    did = read_events(feed, [l for l, _ in lines], r.events, split)
+    live = [{"id": r.id, "feed": feed}] if r.id != 0 else []
+    # an update that fails is reported on stderr while the program goes on;
+    # an accepted session writes nothing there
+    ok = r.status == 0 and r.err == ""
+    if not ok:
+        close(live)
+        live = []
+    return struct(ok = ok, compiled = True, out = _shown(s, did.out, entries), error = _mapped(s, r.err, entries), outs = [], live = live)
+
+def close(live):
+    """Ends live, [a program that lives on] or []."""
+    for p in live:
+        stop_program(p["id"])
+
+def send(s, p, line, entries):
+    """Gives the program p an update, the last of entries: struct(lives, out,
+    err), err as the program wrote it."""
+    r = send_lines(p["id"], [line])
+    did = read_events(p["feed"], [line], r.events)
+    return struct(lives = r.id != 0, out = _shown(s, did.out, entries), err = r.err)
+
+def dump(p):
+    """The state of the program p: struct(lives, state, values, err), values
+    being what its variables hold, lines "x = <value>"."""
+    lines = ["\0changes", "\0dump"]
+    r = send_lines(p["id"], lines)
+    did = read_events(p["feed"], lines, r.events)
+    return struct(lives = r.id != 0, state = did.state, values = did.values, err = r.err)
+
+def mapped_error(s, err, entries):
+    return _mapped(s, err, entries)
+
+# ---- types (the type checker: typecheck/, EXTENSIONS.md "Static types")
+
+def checked(src, num):
+    """The input src, number num (a string), as the type checker sees it: an expression is `_ =
+    (expr)`, so that `_` has its type; else statements (a reactive
+    definition, `x: 5`, included)."""
+    if looks_like_statement(src) or reactive_defs(src):
+        return struct(num = num, code = src.rstrip(), offset = 0)
+    return typed_as(src, num)
+
+def typed_as(expr, num = "?"):
+    """An expression for the checker. (num "?": not an input of the session;
+    errors say "<input ?>")"""
+    return struct(num = num, code = "_ = (\n%s\n)" % expr, offset = 1)
+
+def typecheck(s, entries, args = [], extra = []):
+    """Runs the type checker on entries, then extra (more text, checked's).
+    args: more options for it. Returns struct(ok, out, error, warning): error
+    is the diagnostics (or why it can't run), with positions as "<input
+    N>:line:col"; warning, when ok, the warnings (the checker's comments after
+    the types' header). The session is what was typed, without the code
+    added to print values, and without updates."""
+    typed = [typed_as(e.expr if e.expr != "" else e.src, str(e.num)) if e.offset > 0 else struct(num = str(e.num), code = e.src.rstrip(), offset = 0)
+             for e in entries if e.kind == "code"] + extra
+    # the checker reads the session from a file that only it sees
+    path = s["path"].removesuffix(".ray") + ".types.ray"
+    # (the dialect's None: the checker types for contagious None unless
+    # --starlarkcompat, as the compiler compiles)
+    compat = [f for f in s["flags"] if f == "--starlarkcompat"]
+    r = run_program("checker", ["--repl", "--print", "--start=*"] + compat + s["schema"] + args + [path],
+                    files = {path: "\n".join([c.code for c in typed]) + "\n"}, optional = [".ray_t"])
+    if r.status == -1:
+        return struct(ok = False, out = "", error = "the type checker is not available here\n" if r.err == "" else "can't load the type checker: " + r.err + "\n", warning = "")
+    if r.status == 0:
+        warnings = []
+        for l in r.out.split("\n"):
+            if not l.startswith("#"):
+                break
+            if warnings or l.startswith("# ") and ": warning: " in l:  # (after the header's lines)
+                warnings.append(l[2:] + "\n")
+        return struct(ok = True, out = r.out, error = "", warning = map_positions("".join(warnings), typed, [], path))
+    # diagnostics on stdout, then fail("typecheck: N type errors in ...");
+    # a syntax error is a fail("file:line:col: message") alone
+    last = last_line(r.err.rstrip())
+    said = last.removeprefix("Error in fail: ").removeprefix("Error: ").removeprefix("fail: ")
+    text = r.out + r.err
+    if r.status == 1 and said != last:
+        text = r.out if said.startswith("typecheck: ") and " type error" in said else r.out + said + "\n"
+    error = map_positions(text, typed, [], path)
+    # (a position past the last input, e.g. an unclosed bracket: at its end)
+    if typed and "<repl>:" in error:
+        parts = error.split("<repl>:")
+        end = "<input %s>:%d" % (typed[-1].num, len(typed[-1].code.split("\n")) - typed[-1].offset)
+        error = parts[0] + "".join([end + p.lstrip("0123456789") for p in parts[1:]])
+    return struct(ok = False, out = "", error = error, warning = "")

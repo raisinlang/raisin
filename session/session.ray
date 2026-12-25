@@ -1,0 +1,436 @@
+# session.ray — the REPL's session (host/repl.mjs says how it works): what an
+# input typed does to it.
+#
+# s, the session, is a dict:
+#   path, wasm     the file it is compiled from (load() paths are relative to
+#                  it), and the one that the compiler writes
+#   flags          the compiler's (--globalreassign, --globalredefine,
+#                  --recursion, --starlarkcompat)
+#   schema         [--descriptor_set=FILE], or []
+#   web            is it a web page's?
+#   history        the accepted inputs (program.ray's entry)
+#   outs           what each of them printed
+#   together       how many of the first inputs ran without that being told
+#                  apart: what they printed is all with the last of them
+#   live           [its program], alive at the end of the session, waiting for
+#                  updates, or []: then the next input runs it all again
+#   input_num      the last input's number
+#   buffer         the lines of an unfinished input
+#   checking       .check: "on", "off", or "defs" (only inputs that define a
+#                  function: its body doesn't run when it is entered, so its
+#                  type errors would otherwise wait for a call)
+
+load("../system/host.ray", "ask")
+load("complete.ray", "complete", "diagnose")
+load("feed.ray", "shown_values")
+load("help.ray", "help_text")
+load("program.ray", "checked", "close", "dump", "entry", "forms", "loaded", "mapped_error", "reactive_names", "run", "saved", "send", "shown_source", "statement", "typecheck", "typed_as")
+load("text.ray", "defines_function", "is_blank", "is_command", "is_name", "needs_more", "reactive_defs")
+load("updates.ray", "name_of", "update_line")
+
+def new_session(path, wasm, flags, schema, web):
+    return {
+        "path": path, "wasm": wasm, "flags": flags, "schema": schema, "web": web,
+        "history": [], "outs": [], "together": 0, "live": [], "input_num": 0, "buffer": [], "checking": "off",
+    }
+
+def _out(text):
+    if text != "":
+        ask("out", text)
+
+def _err(text):
+    if text != "":
+        ask("err", text)
+
+def _changed():
+    """The inputs accepted are others: the host may save journal()."""
+    ask("changed")
+
+def _drop_live(s):
+    close(s["live"])
+    s["live"] = []
+
+def _checks(s, history, src):
+    """Is an input src after history type checked? With .check on; with .check
+    defs, if it defines a function; and always in a session with reactive
+    variables, or for an input that defines one: the run time relies on what
+    the checker proves (a reactive variable's value is data; definitions don't
+    mutate reactive values), as host/run.mjs's does, and there is no way
+    around it. (Updates, `x : value`, are literals: the program checks them.)"""
+    return (s["checking"] == "on" or s["checking"] == "defs" and defines_function(src) or
+            len(reactive_names(history)) > 0 or len(reactive_defs(src)) > 0)
+
+def _updated(src, history):
+    """The reactive variable that src gives a new value, or "" if it isn't
+    `x : value` for an x known to be reactive."""
+    line = update_line(src)
+    if line and name_of(line[0].s) in reactive_names(history):
+        return name_of(line[0].s)
+    return ""
+
+def _is_derived(err, name):
+    """Is err standard input's message that name's definition reads other
+    reactive variables, so that it can't be given a new value?"""
+    return name != "" and name + " is computed from other reactive variables (" in err
+
+def _attempt(s, candidates, before, after, num, src, split = False):
+    """Runs the session with the first of candidates that works between the
+    inputs before and after: (run's result, [the candidate] or [])."""
+    line = update_line(src)
+    name = name_of(line[0].s) if line else ""
+    for i, c in enumerate(candidates):
+        r = run(s, before + [c] + after, split)
+        if r.ok:
+            return r, [c]
+        last = i == len(candidates) - 1
+        # `x: 5` with x reactive but not known as such here (an implicit
+        # relation, which the compiler knows): send it to the program as
+        # standard input (only when that error is in this input: one about an
+        # earlier input means this input is wrong some other way, e.g. `a: 2`
+        # after `a = 1`)
+        if (not r.compiled and last and line and c.kind != "update" and "<input %d>:" % num in r.error and
+            "cannot assign to reactive variable " + name + " " in r.error):
+            u = entry("update", num, line[0].s, typed = src)
+            r = run(s, before + [u] + after, split)
+            return r, [u] if r.ok else []
+        # Next: a redefinition, for a new value of a variable computed from
+        # others (--globalreassign), or another form of an expression that
+        # doesn't compile as this one
+        if last or not (_is_derived(r.error, name) if c.kind == "update" and r.compiled else not r.compiled):
+            return r, []
+    fail("no form of input %d to try" % num)
+
+def submit(s, src):
+    """Runs one complete input (src: its lines joined by "\\n")."""
+    # (nothing but blank lines and comments: as an empty line, nothing to
+    # run; as an expression it would be `()`)
+    if is_blank(src):
+        return
+    s["input_num"] += 1
+    num = s["input_num"]
+    history = s["history"]
+    updated = _updated(src, history)
+    if updated != "" and s["live"]:
+        # the program is waiting for input: just send it the line
+        c = entry("update", num, update_line(src)[0].s, typed = src)
+        sent = send(s, s["live"][0], c.src, history + [c])
+        _out(sent.out)
+        if sent.lives and sent.err == "":
+            history.append(c)
+            s["outs"].append(sent.out)
+            _changed()
+            return
+        if not ("--globalreassign" in s["flags"] and sent.lives and _is_derived(sent.err, updated)):
+            _err(mapped_error(s, sent.err, history + [c]))
+            _drop_live(s)  # its state may differ from the session's now
+            return
+        updated = ""  # (the program ignored the line) a redefinition
+    candidates = forms(s, src, num, history, updated != "")
+    first = candidates[0]
+    if first.kind != "update":
+        if first.src != src:
+            ask("held", src + "\0" + first.src)
+        if _checks(s, history, src):
+            # an input with type errors is not run
+            t = typecheck(s, history, extra = [checked(src, str(num))])
+            if not t.ok:
+                _err(t.error)
+                return
+    r, accepted = _attempt(s, candidates, history, [], num, src)
+    printed = "".join(s["outs"])
+    same = r.out.startswith(printed)
+    new = r.out[len(printed):] if same else r.out
+    _out(new)
+    if not accepted:
+        _err(r.error)
+        return
+    if not same:
+        _together(s, history, "")
+    s["outs"].append(new)
+    history.append(accepted[0])
+    _drop_live(s)  # it ran the session without this input
+    s["live"] = r.live
+    _changed()
+
+# ---- changing an earlier input
+
+def _failed(error):
+    return {"ok": False, "error": error if error != "" else "the session failed\n"}
+
+def _together(s, history, out):
+    """history printed out, all of it."""
+    s["outs"] = ["" for _ in history[1:]] + [out] if history else []
+    s["together"] = len(history)
+
+def _took(s, history, r):
+    """The session is history now, whose run was r."""
+    s["history"] = history
+    s["outs"], s["together"] = r.outs, 0
+    if not r.outs:
+        _together(s, history, r.out)
+    _drop_live(s)
+    s["live"] = r.live
+
+def transcript(s):
+    """The session as it would have looked typed in from the start: for each
+    accepted input {num, src: as typed, out: what it printed}."""
+    return [{"num": e.num, "src": shown_source(e), "out": out} for e, out in zip(s["history"], s["outs"])]
+
+def edit(s, num, src):
+    """Edits an accepted input: replaces input num with src (lines joined by
+    "\\n"; nothing but blanks and comments removes the input), and replays the
+    session with it. Any input may be changed this way, a definition included,
+    since it replaces the old one rather than rebinding names. The inputs
+    after it stay as they are, so they must still run. Returns {ok: True,
+    transcript}, or {ok: False, error}: the session is left as it was."""
+    at = [i for i, e in enumerate(s["history"]) if e.num == num]
+    if not at:
+        return _failed("there is no input %d in the session (.history lists them)\n" % num)
+    if s["buffer"]:
+        return _failed("an input is being typed: finish it first\n")
+    if any([e.kind == "snapshot" for e in s["history"][at[0]:]]):
+        return _failed("input %d is in a snapshot, or before one, which holds the state it left: it can't be changed\n" % num)
+    return _replace(s, at[0], 1, num, src)
+
+def insert(s, num, src):
+    """Adds an input that the session refused (a def with type errors, say),
+    fixed: src (as edit's) as input num, the number it had when it was
+    refused, in its place among the accepted inputs (after those numbered
+    below it), and replays the session with it, as edit does: the inputs after
+    it must still run. (A number the session has, or hasn't given out, as
+    after .reset: a new one, at the end.) Returns {ok: True, num,
+    transcript}, or {ok: False, error}: the session is left as it was."""
+    if s["buffer"]:
+        return _failed("an input is being typed: finish it first\n")
+    if is_blank(src):
+        return _failed("there is nothing to run\n")
+    history = s["history"]
+    if num < 1 or num > s["input_num"] or num in [e.num for e in history]:
+        s["input_num"] += 1
+        num = s["input_num"]
+    at = len([e for e in history if e.num < num])
+    if any([e.kind == "snapshot" for e in history[at:]]):
+        return _failed("input %d would come before a snapshot, which holds the state the inputs before it left: run it as a new input\n" % num)
+    r = _replace(s, at, 0, num, src)
+    if r["ok"]:
+        r["num"] = num
+    return r
+
+def _replace(s, at, drop, num, src):
+    """Replaces the drop inputs at history[at] with src, as input num."""
+    before, after = s["history"][:at], s["history"][at + drop:]
+    src = src.rstrip()
+    accepted = []
+    if is_blank(src):
+        r = run(s, before + after, split = True)
+    else:
+        candidates = forms(s, src, num, before, _updated(src, before) != "")
+        if _checks(s, before, src) and candidates[0].kind != "update":
+            # checked as if typed after the inputs before it (as submit does)
+            t = typecheck(s, before, extra = [checked(src, str(num))])
+            if not t.ok:
+                return _failed(t.error)
+        r, accepted = _attempt(s, candidates, before, after, num, src, split = True)
+    if not r.ok:
+        return _failed(r.error)
+    _took(s, before + accepted + after, r)
+    _changed()
+    return {"ok": True, "transcript": transcript(s)}
+
+# ---- saving and opening a session
+
+def journal(s):
+    """The session as data, for restore: the inputs accepted, as compiled.
+    Replaying them reproduces its state (and the files it wrote), as run.mjs
+    --journal replays a program's input."""
+    return {"inputNum": s["input_num"], "history": [saved(e) for e in s["history"]]}
+
+def restore(s, j):
+    """Makes the empty session s that of journal j: one run of all of its
+    inputs, whose output is not shown (it was, when they were typed). Returns
+    "", or the error if it no longer runs (say, after a change of the
+    compiler), leaving s empty."""
+    if type(j) != "dict":
+        return "not a journal\n"
+    inputs, num = j.get("history"), j.get("inputNum")
+    if type(inputs) != "list" or type(num) != "int":
+        return "not a journal\n"
+    history = [e for x in inputs for e in loaded(x)]
+    if len(history) != len(inputs):
+        return "not a journal\n"
+    if not history:
+        return ""
+    r = run(s, history)
+    if not r.ok:
+        return r.error if r.error != "" else "the session failed\n"
+    s["input_num"] = num
+    _took(s, history, r)
+    return ""
+
+def start(s, inputs):
+    """Starts the empty session s with the inputs of a file, as
+    web/github/file.js splits it: {src} (code), {src, update: True} (a new
+    value for a reactive variable) or a snapshot {snapshot, lines, names},
+    numbered from 1; one run of all of them. The code runs as it is, as
+    statements of a program. Returns {ok: True, transcript}, or {ok: False,
+    error}: s stays empty."""
+    history = []
+    for i, c in enumerate(inputs):
+        num = i + 1
+        if "snapshot" in c:
+            history += loaded(dict(c, num = num))
+        elif "update" in c:
+            line = update_line(c["src"])
+            if not line:
+                return _failed("<input %d>: not a new value for a reactive variable: %s\n" % (num, c["src"]))
+            history.append(entry("update", num, line[0].s, typed = c["src"]))
+        else:
+            history.append(statement(c["src"], num, history, "--starlarkcompat" not in s["flags"]))
+    if history:
+        r = run(s, history, split = True)
+        if not r.ok:
+            return _failed(r.error)
+        s["input_num"] = len(history)
+        _took(s, history, r)
+        _changed()
+    return {"ok": True, "transcript": transcript(s)}
+
+def snapshot(s):
+    """.snapshot: replaces the updates at the end of the session (back to the
+    last input of code) with the state they leave, a snapshot, so that
+    replaying the session no longer replays them (nor what they printed), and
+    journal (the browser's localStorage) holds it instead of them. The state
+    is the program's own (compiler/ext/reactive.ray, "snapshots"). Updates
+    before an input of code stay: that input saw the state they left, which a
+    later snapshot doesn't hold. A snapshot replaces any before it at the end
+    of the session. An input before a snapshot can't be edited any more (its
+    effects are in it)."""
+    history = s["history"]
+    start = len(history)
+    for _ in range(len(history)):
+        if start == 0 or history[start - 1].kind == "code":
+            break
+        start -= 1
+    replaced = history[start:]
+    if not any([e.kind == "update" for e in replaced]):
+        _out("nothing to snapshot: no updates since the last input of code%s\n" % (" or snapshot" if replaced else ""))
+        return
+    d = state(s)
+    if d.state == "":
+        _drop_live(s)
+        _err("snapshot failed: %s\n" % mapped_error(s, d.err.strip(), history))
+        return
+    lines = sum([e.lines for e in replaced])
+    names = {n: True for e in replaced for n in (e.names if e.kind == "snapshot" else [name_of(e.src)])}
+    s["history"] = history[:start] + [entry("snapshot", replaced[-1].num, "", state = d.state, lines = lines, names = list(names))]
+    if start < s["together"]:
+        # what the inputs before it printed: what they print alone
+        r = run(s, history[:start])
+        close(r.live)
+        _together(s, history[:start], r.out)
+    s["outs"] = s["outs"][:start] + [""]
+    _changed()
+    _out("snapshot: %d update%s replaced by the state after %s:\n" % (lines, "" if lines == 1 else "s", "it" if lines == 1 else "them") +
+         "".join(["  %s\n" % l for l in shown_values(d.values)]))
+
+def state(s):
+    """The state of the session's program (dump's), which is run if it isn't alive."""
+    if not s["live"]:
+        r = run(s, s["history"])
+        s["live"] = r.live
+        if not r.live:
+            return struct(lives = False, state = "", values = [], err = r.error)
+    return dump(s["live"][0])
+
+# ---- commands
+
+def _show_type(s, expr):
+    """.type <expr>: the type of an expression (or the declaration of a name)."""
+    if expr == "":
+        _out("usage: .type <expression>\n")
+        return
+    if is_name(expr) and expr != "_":
+        r = typecheck(s, s["history"], ["--only=" + expr])
+        if not r.ok or r.out.rstrip("\n") != "":
+            _out(r.out.removesuffix("\n") + "\n") if r.ok else _err(r.error)
+            return
+        # (not defined in the session: a builtin, or undefined, says the checker)
+    r = typecheck(s, s["history"], ["--only=_"], [typed_as(expr)])
+    if r.ok:
+        _out(r.out.removesuffix("\n").removeprefix("_: ") + "\n")
+    else:
+        _err(r.error)
+
+def command(s, line):
+    """A command (".help" ...); returns "quit" for .quit."""
+    cmd = line.strip()
+    name = cmd.split()[0] if cmd != "" else ""
+    arg = cmd[len(name):].strip()
+    if cmd in (".quit", ".q"):
+        return "quit"
+    if cmd == ".reset":
+        _drop_live(s)
+        s["history"], s["outs"], s["together"], s["input_num"] = [], [], 0, 0
+        _changed()
+        _out("session cleared\n")
+    elif cmd == ".types":
+        r = typecheck(s, s["history"])
+        lines = r.out.split("\n")
+        header = 0
+        for l in lines:
+            if l != "" and not l.startswith("#"):
+                break
+            header += 1
+        _out("\n".join(lines[header:])) if r.ok else _err(r.error)
+    elif name == ".type":
+        _show_type(s, arg)
+    elif name == ".check":
+        if arg in ("on", "off", "defs"):
+            s["checking"] = arg
+        always = s["checking"] != "on" and len(reactive_names(s["history"])) > 0
+        is_now = "on" if always else {"on": "on", "defs": "on for functions (inputs with a def)", "off": "off"}[s["checking"]]
+        _out("type checking of inputs is %s%s\n" % (is_now, " (always, with reactive variables)" if always else "")
+             if arg in ("on", "off", "defs", "") else "usage: .check on|defs|off\n")
+    elif cmd == ".history":
+        for e in s["history"]:
+            if e.kind == "snapshot":
+                _out("# <input %d> %s\n" % (e.num, shown_source(e)[2:]))
+            else:
+                _out("# <input %d>%s\n%s\n" % (e.num, " (update)" if e.kind == "update" else "", e.src.rstrip()))
+    elif cmd == ".snapshot":
+        snapshot(s)
+    else:
+        _out(help_text(s["web"]))
+    return ""
+
+def feed(s, line):
+    """One line typed. Returns "more" if the input continues on the next line
+    (prompt "..."), "quit" for .quit, else "" (prompt ">>>")."""
+    if not s["buffer"] and is_command(line):
+        return command(s, line)
+    s["buffer"].append(line)
+    text = "\n".join(s["buffer"])
+    if needs_more(text):
+        return "more"
+    s["buffer"] = []
+    submit(s, text)
+    return ""
+
+def finish(s):
+    """The end of input: runs what is left of an unfinished input."""
+    if s["buffer"]:
+        text = "\n".join(s["buffer"])
+        s["buffer"] = []
+        submit(s, text)
+
+def completions(s, text, before, at):
+    """complete, for the line being typed, or in an earlier input being edited
+    (at: {num, lines}): the inputs before it are the session the line is in,
+    and lines, its lines before this one, take the place of the unfinished
+    input's."""
+    if at is None:
+        return complete(s, s["history"], s["buffer"], True, text, before)
+    return complete(s, [e for e in s["history"] if e.num < at["num"]], at["lines"], False, text, before)
+
+def marks(s, line):
+    return diagnose(s, s["history"], s["buffer"], line)

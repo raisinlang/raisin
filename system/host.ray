@@ -1,0 +1,338 @@
+# host.ray — how a raisin program that is part of raisin itself asks its
+# host for what a program can't do (NOTES.md, "Host code in raisin"), and
+# is called by it. It isn't part of the language: these functions need a
+# host that answers them, which only our own hosts do, for our own
+# programs (serve/main.ray: host/serve_node.mjs, host/serve_web.mjs;
+# session/main.ray: host/system.mjs). In a program that people write, or a
+# REPL session, a question is only a file that isn't there.
+#
+# A compiled program has one channel to its host: its files. A write to a
+# path under /%host/ asks a question (the path names it, the data is its
+# argument); a read of the same path is the answer:
+#
+#   "+" + text      the answer, text
+#   "-"             None
+#
+# And entry(functions) is how the host calls a program: what it returns,
+# given to test_catch (the program is compiled with --test), is kept by the
+# host, not called, and called by it for each call afterwards: it reads the
+# call from /%host/request (JSON: {"fn": name, "args": [...]}), calls
+# functions[name](state, *args), where state is a dict kept from call to
+# call, which returns (value, body), and writes json_encode(value) to
+# /%host/response and the text body to /%host/body. A call with two strings
+# as its arguments may be plain text instead, which is faster to read:
+# "!name", a tab, the one (it has no tab), a tab, and the other. A function
+# may leave another in state["later"]: then /%host/later is written, and the
+# host calls once more, with "!", when it has sent the answer and before the
+# next call; that calls it.
+
+HOST = "/%host/"
+
+def ask(question, arg = ""):
+    """The host's answer to question, given arg: a string, or None."""
+    write_file(HOST + question, arg)
+    answer = read_file(HOST + question)
+    if answer.startswith("+"):
+        return answer[1:]
+    return None
+
+def ask_str(question, arg = ""):
+    answer = ask(question, arg)
+    if answer is None:
+        fail("the host has no answer to " + question)
+    return answer
+
+# ---- json: starlark-go's lib/json module's encode and decode, as our programs
+# use them
+
+_ESCAPES = {"\"": "\\\"", "\\": "\\\\", "\n": "\\n", "\r": "\\r", "\t": "\\t", "<": "\\u003c", ">": "\\u003e", "&": "\\u0026"}
+_HEX = "0123456789abcdef"
+
+def _quote(s):
+    """s as a JSON string, as starlark-go writes it: printable ASCII with
+    only " and \\ escaped (strconv.Quote), anything else as Go's
+    encoding/json (which also escapes <, > and &)."""
+    plain = True
+    for c in s.elems():
+        if ord(c) < 32 or ord(c) > 126:
+            plain = False
+            break
+    if plain:
+        return "\"" + s.replace("\\", "\\\\").replace("\"", "\\\"") + "\""
+    out = []
+    for c in s.codepoints():
+        n = ord(c)
+        e = _ESCAPES.get(c)
+        if e is not None:
+            out.append(e)
+        elif n < 32 or n == 0x2028 or n == 0x2029:
+            out.append("\\u%s%s%s%s" % (_HEX[n >> 12], _HEX[(n >> 8) & 15], _HEX[(n >> 4) & 15], _HEX[n & 15]))
+        else:
+            out.append(c)
+    return "\"" + "".join(out) + "\""
+
+def _encode(x, out, depth):
+    if depth > 1000:
+        fail("json.encode: cycle in JSON structure")
+    t = type(x)
+    if x is None:
+        out.append("null")
+    elif t == "bool":
+        out.append("true" if x else "false")
+    elif t == "int":
+        out.append(str(x))
+    elif t == "float":
+        if x != x or x in (float("inf"), float("-inf")):
+            fail("json.encode: cannot encode non-finite float %s" % x)
+        out.append(str(x))
+    elif t == "string":
+        out.append(_quote(x))
+    elif t == "dict":
+        keys = []
+        for k in x:
+            if type(k) != "string":
+                fail("json.encode: dict has %s key, want string" % type(k))
+            keys.append(k)
+        out.append("{")
+        for i, k in enumerate(sorted(keys)):
+            if i > 0:
+                out.append(",")
+            out.append(_quote(k))
+            out.append(":")
+            _encode(x[k], out, depth + 1)
+        out.append("}")
+    elif t in ("list", "tuple", "set"):
+        out.append("[")
+        for i, e in enumerate(x):
+            if i > 0:
+                out.append(",")
+            _encode(e, out, depth + 1)
+        out.append("]")
+    elif t == "struct" and dir(x) == ["case", "values"]:
+        # (a case value, as reflect.ray reads one: the server's own JSON)
+        out.append("{\"\":" + _quote(str(x.case)) + ",\"values\":")
+        _encode(x.values, out, depth + 1)
+        out.append("}")
+    elif t == "struct":
+        out.append("{")
+        for i, k in enumerate(sorted(dir(x))):
+            if i > 0:
+                out.append(",")
+            out.append(_quote(k))
+            out.append(":")
+            _encode(getattr(x, k), out, depth + 1)
+        out.append("}")
+    else:
+        fail("json.encode: cannot encode %s as JSON" % t)
+
+def json_encode(x):
+    out = []
+    _encode(x, out, 0)
+    return "".join(out)
+
+_WS = " \t\r\n"
+_NUM = "0123456789+-.eE"
+_UNESCAPE = {"\"": "\"", "\\": "\\", "/": "/", "b": "\b", "f": "\f", "n": "\n", "r": "\r", "t": "\t"}
+
+# (decode reads the JSON text as the text of a Starlark literal, then
+# unrepr()s that: True for true, None for null, repr of each string)
+
+def _bad(p, what):
+    """The error what, at p["i"]; "" (no text)."""
+    if "error" not in p:
+        p["error"] = what
+    return ""
+
+def _skip(s, p):
+    i = p["i"]
+    for _ in range(len(s)):
+        if i >= len(s) or s[i] not in _WS:
+            break
+        i += 1
+    p["i"] = i
+
+def _hex4(s, i):
+    """The number the 4 hex digits at s[i:] spell, or -1."""
+    if i + 4 > len(s):
+        return -1
+    n = 0
+    for c in s[i:i + 4].elems():
+        d = _HEX.find(c.lower())
+        if d < 0:
+            return -1
+        n = n * 16 + d
+    return n
+
+def _string(s, p):
+    """The string that starts at s[p["i"]] (a quote)."""
+    i = p["i"] + 1
+    out = []
+    start = i
+    for _ in range(len(s) + 1):
+        if i >= len(s):
+            return _bad(p, "unexpected end of string")
+        c = s[i]
+        if c == "\"":
+            out.append(s[start:i])
+            p["i"] = i + 1
+            return "".join(out)
+        if c == "\\":
+            out.append(s[start:i])
+            e = s[i + 1:i + 2]
+            if e == "u":
+                n = _hex4(s, i + 2)
+                if n < 0:
+                    return _bad(p, "invalid escape")
+                i += 6
+                if n >= 0xD800 and n < 0xDC00 and s[i:i + 2] == "\\u":
+                    m = _hex4(s, i + 2)
+                    if m >= 0xDC00 and m < 0xE000:
+                        n = 0x10000 + ((n - 0xD800) << 10) + (m - 0xDC00)
+                        i += 6
+                out.append(chr(n) if n < 0xD800 or n >= 0xE000 else "\ufffd")
+            elif e in _UNESCAPE:
+                out.append(_UNESCAPE[e])
+                i += 2
+            else:
+                return _bad(p, "invalid escape")
+            start = i
+            continue
+        if ord(c) < 32:
+            return _bad(p, "control character in string")
+        i += 1
+    return _bad(p, "unexpected end of string")
+
+def _value(s, p, depth):
+    """The JSON value at s[p["i"]:], as the text of a Starlark literal."""
+    if depth > 1000:
+        return _bad(p, "nesting too deep")
+    _skip(s, p)
+    i = p["i"]
+    if i >= len(s):
+        return _bad(p, "unexpected end of file")
+    c = s[i]
+    if c == "\"":
+        return repr(_string(s, p))
+    if c == "{" or c == "[":
+        close = "}" if c == "{" else "]"
+        out = [c]
+        p["i"] = i + 1
+        _skip(s, p)
+        if s[p["i"]:p["i"] + 1] == close:
+            p["i"] += 1
+            return c + close
+        for _ in range(len(s)):
+            _skip(s, p)
+            if c == "{":
+                if s[p["i"]:p["i"] + 1] != "\"":
+                    return _bad(p, "want string for object key")
+                out.append(repr(_string(s, p)))
+                _skip(s, p)
+                if s[p["i"]:p["i"] + 1] != ":":
+                    return _bad(p, "want ':'")
+                p["i"] += 1
+                out.append(": ")
+            out.append(_value(s, p, depth + 1))
+            if "error" in p:
+                return ""
+            _skip(s, p)
+            d = s[p["i"]:p["i"] + 1]
+            p["i"] += 1
+            if d == close:
+                out.append(close)
+                return "".join(out)
+            if d != ",":
+                return _bad(p, "want ',' or '%s'" % close)
+            out.append(", ")
+        return _bad(p, "unexpected end of file")
+    for word, v in (("true", "True"), ("false", "False"), ("null", "None")):
+        if s[i:i + len(word)] == word:
+            p["i"] = i + len(word)
+            return v
+    if c in "-0123456789":
+        j = i
+        for _ in range(len(s)):
+            if j >= len(s) or s[j] not in _NUM:
+                break
+            j += 1
+        num = s[i:j]
+        p["i"] = j
+        if "." in num or "e" in num or "E" in num:
+            return repr(float(num))
+        return repr(int(num, 10))
+    return _bad(p, "unexpected character %r" % c)
+
+def json_decode(x, **default):
+    """json.decode(x, default = ...): default, if given, for text that
+    isn't JSON."""
+    p = {"i": 0}
+    text = _value(x, p, 0)
+    if "error" not in p:
+        _skip(x, p)
+        if p["i"] < len(x):
+            p["error"] = "unexpected text after value"
+    if "error" in p:
+        if "default" in default:
+            return default["default"]
+        fail("json.decode: at offset %d, %s" % (p["i"], p["error"]))
+    return unrepr(text)
+
+# ---- how the host calls the program
+
+def entry(functions):
+    """The function the host calls for each call (see the top)."""
+    state = {}
+
+    def serve():
+        text = read_file(HOST + "request")
+        if text == "!":
+            state.pop("later")()
+            return
+        if text.startswith("!"):
+            fn, _, rest = text[1:].partition("\t")
+            args = rest.split("\t", 1)
+        else:
+            req = json_decode(text)
+            fn, args = req["fn"], req["args"]
+        if type(fn) != "string":  # (the host's request names a function: a str)
+            fail("entry: the host's request names no function: %r" % (fn,))
+        value, body = functions[fn](state, *args)
+        write_file(HOST + "response", json_encode(value))
+        write_file(HOST + "body", body)
+        if state.get("later") is not None:
+            write_file(HOST + "later", "")
+
+    return serve
+
+# ---- Starlark's ==, for values that may hold None (the program's values):
+# raisin's None is contagious (None == x is None), in lists and dicts too
+
+def same(a, b):
+    """a == b as Starlark has it: None is equal to None, and to nothing
+    else, also inside lists, tuples and dicts."""
+    ta, tb = type(a), type(b)
+    if ta == "NoneType" or tb == "NoneType":
+        return ta == tb
+    if ta == "list" or ta == "tuple":
+        if ta != tb or len(a) != len(b):
+            return False
+        for i in range(len(a)):
+            if not same(a[i], b[i]):
+                return False
+        return True
+    if ta == "dict":
+        if tb != "dict" or len(a) != len(b):
+            return False
+        for k, v in a.items():
+            if k is None or type(k) == "tuple":
+                # (a key that is None, or may hold one: `in` and indexing
+                # would give None)
+                found = [w for kb, w in b.items() if same(k, kb)]
+                if not found or not same(v, found[0]):
+                    return False
+            elif k not in b or not same(v, b[k]):
+                return False
+        return True
+    if ta in ("int", "float") and tb in ("int", "float"):
+        return a == b
+    return ta == tb and a == b

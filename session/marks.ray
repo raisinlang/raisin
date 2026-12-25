@@ -1,0 +1,134 @@
+# marks.ray — the text around a position: what a diagnostic is about, and
+# what stands before the cursor, to complete it.
+
+load("text.ray", "is_close", "is_open", "match_close", "match_open", "tokens")
+
+_OPERATOR = "-+*/%<>=!&|^~"
+
+def _operand_end(s, toks, k):
+    """The end of the operand that starts at toks[k]: a name, number, string
+    or bracket, after its unary operators, with what is applied to it
+    (.name, calls, indexes)."""
+    for _ in range(len(toks)):
+        if k >= len(toks) or toks[k].kind not in ("-", "+", "~") and s[toks[k].start:toks[k].end] != "not":
+            break
+        k += 1
+    if k >= len(toks):
+        return len(s)
+    if is_open(toks[k].kind):
+        k = match_close(toks, k)
+    elif toks[k].kind not in ("name", "number", "string", "open"):
+        return toks[k].start
+    for _ in range(len(toks)):
+        if k + 1 >= len(toks):
+            break
+        if is_open(toks[k + 1].kind) and toks[k + 1].kind != "{":
+            k = match_close(toks, k + 1)
+        elif toks[k + 1].kind == "." and k + 2 < len(toks) and toks[k + 2].kind == "name":
+            k += 2
+        else:
+            break
+    return toks[k].end if k < len(toks) else len(s)
+
+def _operand_start(toks, k):
+    """The first token of the operand that ends with toks[k] (k + 1 if none
+    does; -1 if a bracket isn't opened)."""
+    for _ in range(len(toks)):
+        if k < 0:
+            return k + 1
+        t = toks[k]
+        if is_close(t.kind):
+            k = match_open(toks, k)
+            if k < 0:
+                return -1
+            if k > 0 and toks[k - 1].end == toks[k].start and (toks[k - 1].kind in ("name", "string") or is_close(toks[k - 1].kind)):
+                k -= 1
+                continue
+            return k
+        if t.kind not in ("name", "number", "string"):
+            return k + 1
+        if k > 1 and toks[k - 1].kind == "." and toks[k - 1].end == t.start and toks[k - 2].end == toks[k - 1].start:
+            k -= 2
+            continue
+        return k
+    return k
+
+def diagnostic_range(line, col):
+    """What a diagnostic at column col (from 0) of line is about, as (from,
+    to): at an operator, it and its operands (1 + "one"); at a ".", the
+    attribute (.name); else the name, number, string or bracket there."""
+    col = max(0, min(col, len(line) - 1))
+    toks = tokens(line)
+    at = [k for k, t in enumerate(toks) if t.start <= col and col < t.end]
+    if not at:
+        return col, col + 1
+    k = at[0]
+    t = toks[k]
+    if t.kind == ".":
+        named = k + 1 < len(toks) and toks[k + 1].kind == "name" and toks[k + 1].start == t.end
+        return col, toks[k + 1].end if named else t.end
+    if is_open(t.kind):
+        close = match_close(toks, k)
+        return col, toks[close].end if close < len(toks) else len(line)
+    if len(t.kind) == 1 and t.kind in _OPERATOR:
+        last = k
+        for _ in range(len(toks)):
+            if last + 1 >= len(toks) or toks[last + 1].start != toks[last].end or len(toks[last + 1].kind) != 1 or toks[last + 1].kind not in _OPERATOR:
+                break
+            last += 1
+        first = max(0, _operand_start(toks, k - 1))
+        return min(toks[first].start, col), max(_operand_end(line, toks, last + 1), toks[last].end)
+    return col, t.end
+
+def receiver_before(s):
+    """The expression that ends s (the text before a "."), to complete its
+    attributes: names, attributes, calls, indexes, brackets and string
+    literals, back to the first character that can't be part of one ("" if
+    there is none)."""
+    toks = tokens(s)
+    if not toks or toks[-1].end != len(s):
+        return ""
+    k = _operand_start(toks, len(toks) - 1)
+    if k < 0 or k >= len(toks):
+        return ""
+    found = s[toks[k].start:]
+    return "" if toks[k].kind == "number" and not found.isdigit() else found
+
+def call_at(s):
+    """If an argument of a call starts at the end of s (after the call's "("
+    or a "," of it): [struct(callee, given, positional)]: the expression
+    called, the keyword arguments given so far, and how many arguments are
+    given by position. Else []."""
+    toks = [t for t in tokens(s) if t.kind not in ("newline", "comment")]
+    depth = 0
+    open = -1
+    for k in range(len(toks) - 1, -1, -1):
+        if is_close(toks[k].kind):
+            depth += 1
+        elif is_open(toks[k].kind):
+            if depth == 0:
+                open = k
+                break
+            depth -= 1
+    if open < 0 or toks[open].kind != "(" or toks[-1].kind not in ("(", ",") or toks[-1].kind == "(" and open != len(toks) - 1:
+        return []
+    callee = receiver_before(s[:toks[open].start].rstrip(" \t"))
+    if callee == "" or callee in KEYWORDS:
+        return []
+    given = []
+    positional = 0
+    first = open + 1  # of the argument
+    for k in range(open + 1, len(toks)):
+        depth += 1 if is_open(toks[k].kind) else -1 if is_close(toks[k].kind) else 0
+        if depth != 0 or toks[k].kind != ",":
+            continue
+        a = toks[first:k]
+        first = k + 1
+        if len(a) > 1 and a[0].kind == "name" and a[1].kind == "=" and s[a[1].end:a[1].end + 1] != "=":
+            given.append(s[a[0].start:a[0].end])
+        elif not a or a[0].kind != "*":
+            positional += 1
+    return [struct(callee = callee, given = given, positional = positional)]
+
+KEYWORDS = ["and", "break", "continue", "def", "elif", "else", "for", "if", "in", "lambda", "load", "not", "or",
+            "pass", "return", "while", "None", "True", "False"]

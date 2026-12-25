@@ -116,5 +116,5 @@ that uses `_`, the last value, doesn't run when the file is opened elsewhere.
                     (test.sh runs them);
                     browser_test.mjs, the built site in Chromium
 
-Outside: `Session.start` in host/repl_core.mjs, the calls in web/repl.js and
+Outside: `start` in session/session.ray, the calls in web/repl.js and
 web/repl_worker.js, the `#github` line in web/index.html; web/pages/page.js.

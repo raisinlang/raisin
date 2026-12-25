@@ -57,7 +57,8 @@ of. In a list of a directory's tests, a file counts as one.
 
 Limits:
 
-- Changes to JavaScript and Go (`host/`, `web/`) have no effect: the page
+- Changes to JavaScript and Go (`host/`, `web/`), and to the REPL's session
+  (`session/`, `system/`), have no effect: the page
   runs those it was published with. Neither do other kinds of tests
   (`serve`, `grpc`, `rollback`, ... of test.sh) run here.
 - `tests/errors/stack_overflow.ray` says "can't tell": starlark-go needs a

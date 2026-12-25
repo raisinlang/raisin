@@ -1,0 +1,123 @@
+# complete.ray — what the type checker says about an input being typed:
+# completions, and the type errors to mark.
+
+load("marks.ray", "KEYWORDS", "call_at", "diagnostic_range", "receiver_before")
+load("program.ray", "checked", "typecheck", "typed_as")
+load("text.ray", "indent_of", "is_command", "starts_name", "is_word", "words")
+load("updates.ray", "byte_of", "utf16_len")
+
+# Builtins left out of completion (they can still be typed).
+_HIDDEN = ("read_file", "write_file")
+_COMMANDS = [".help", ".history", ".type", ".types", ".check", ".snapshot", ".reset", ".quit"]
+
+def _picked(items, word):
+    """Those of items that may replace word, each once."""
+    seen = {}
+    out = []
+    for it in items:
+        if it["name"].startswith(word) and it["name"] != word and it["name"] not in seen:
+            seen[it["name"]] = True
+            out.append(it)
+    return out
+
+def complete(s, history, buffer, commands, text, before):
+    """Completions for the input line text at the cursor, which before ends
+    at, after the inputs history and the lines buffer of the same input:
+    (word, items), where each item {name, detail} may replace word, the end
+    of before. After a "." they are the fields or methods of the type of the
+    expression before it (from the type checker, without evaluating anything;
+    detail: their types); else the names in scope, keywords, the names in the
+    lines of the input being typed, and (commands) at the start of a line the
+    commands; where an argument of a call starts, first the parameters the
+    call can name, as "name = " (label: how to list it, "name =", before its
+    type)."""
+    dotted = before.lstrip()
+    if commands and not buffer and dotted[:1] == "." and (dotted == "." or dotted[1:].isalpha()):
+        return dotted, _picked([{"name": c, "detail": ""} for c in _COMMANDS], dotted)
+    start = len(before)
+    for _ in range(len(before)):
+        if start == 0 or not is_word(before[start - 1]):
+            break
+        start -= 1
+    word = before[start:]
+    if not starts_name(word[:1]):
+        word = ""
+    head = before[:len(before) - len(word)]
+
+    def ask(what, expr):
+        """The checker on the type of expression expr where the line stands
+        (what: "attrs" or "params"): (name, detail, flag)s."""
+        # in a block being typed: its lines so far, then in place of this
+        # line a call that tells the checker to note the expression's
+        # type there (so loop variables and locals have their types)
+        probe = "\n".join(buffer + ["%s_complete_probe_(%s)" % (indent_of(text), expr)])
+        tries = [("--%s-probe" % what, struct(num = "?", code = probe, offset = 0))] if buffer else []
+        # (else, or if those lines don't parse yet, e.g. an open bracket)
+        for arg, code in tries + [("--%s=_" % what, typed_as(expr))]:
+            r = typecheck(s, history, [arg], [code])
+            if r.ok:
+                return [(l.split("\t") + ["", ""])[:3] for l in r.out.split("\n") if l != ""]
+        return []
+
+    if head.endswith("."):
+        receiver = receiver_before(head[:-1])
+        if receiver == "":
+            return "", []
+        return word, _picked([{"name": n, "detail": d} for n, d, _ in ask("attrs", receiver)], word)
+    # at the start of an argument of a call: the parameters it can name (the
+    # lines before count: a call may go on over several)
+    items = []
+    for call in call_at("".join([l + "\n" for l in buffer]) + head):
+        left = call.positional  # (not those given already, by name or by position)
+        for n, d, flag in ask("params", call.callee):
+            if flag != "kw" and left > 0:
+                left -= 1
+            elif n not in call.given:
+                items.append({"name": n + " = ", "label": n + " =", "detail": d})
+    if word != "":
+        r = typecheck(s, history, ["--names"])
+        names = [n for n in r.out.split("\n") if n != "" and n not in _HIDDEN and (not n.startswith("_") or word.startswith("_"))]
+        items += [{"name": n, "detail": ""} for n in sorted(names + words("\n".join(buffer + [text])) + KEYWORDS)]
+    return word, _picked(items, word)
+
+def diagnose(s, history, buffer, line):
+    """The type errors in the input that line would continue (the lines
+    buffer, then it), found by the type checker without running anything:
+    [{line, from, to, message, warning}], the characters [from, to) of that
+    line of the input (from 0, as JavaScript counts them) and the checker's
+    message, with its notes (warning: True for a warning, which isn't an
+    error): none ([]) if it has no type errors or warnings; None if that
+    can't be told (an input that doesn't parse yet), so that marks made
+    before are kept rather than cleared."""
+    if not buffer and is_command(line):
+        return []
+    lines = buffer + [line]
+    src = "\n".join(lines)
+    if src.strip() == "":
+        return []
+    r = typecheck(s, history, extra = [checked(src, "?")])
+    found = []
+    here = False  # is the diagnostic that notes belong to in this input?
+    parsed = r.ok  # (else the checker said only that)
+    for l in (r.warning if r.ok else r.error).split("\n"):
+        # <input N>:line:col: kind: message
+        num, _, rest = l.removeprefix("<input ").partition(">:")
+        n, _, rest = rest.partition(":")
+        col, _, rest = rest.partition(": ")
+        kind, _, message = rest.partition(": ")
+        if not l.startswith("<input ") or kind not in ("error", "warning", "note"):
+            continue
+        parsed = True
+        if kind == "note":
+            if here:
+                found[-1]["message"] += "\nnote: " + message + ("" if num == "?" else " (input %s, line %s)" % (num, n))
+            continue
+        here = num == "?" and int(n) <= len(lines)
+        if here:
+            text = lines[int(n) - 1]
+            start, end = diagnostic_range(text, byte_of(text, int(col) - 1))
+            mark = {"line": int(n) - 1, "from": utf16_len(text[:start]), "to": utf16_len(text[:start]) + max(1, utf16_len(text[start:end])), "message": message}
+            if kind == "warning":
+                mark["warning"] = True
+            found.append(mark)
+    return found if parsed else None

@@ -1,8 +1,12 @@
-// The indentation that the REPL starts a "..." line with (nextIndent in
-// host/repl_core.mjs, which both REPLs use through Session.indent()).
+// The indentation that the REPL starts a "..." line with (next_indent in
+// session/text.ray, which both REPLs use).
 //   node tests/repl/indent.mjs
 import assert from "node:assert/strict";
-import { needsMore, nextIndent } from "../../host/repl_core.mjs";
+import { loadModule } from "../../host/wasmhost.mjs";
+import { compileSession } from "../../host/wasmcache.mjs";
+import { sessionText } from "../../host/repl_core.mjs";
+
+const { needsMore, nextIndent } = sessionText(loadModule(compileSession()));
 
 // Type lines as a user would: each is what the REPL offered, edited by
 // `keys`: "<" is a backspace, anything else is typed. Returns the lines.

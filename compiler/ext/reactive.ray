@@ -1240,7 +1240,7 @@ def transform(cg, mc):
                 # In a REPL session, `request : value` typed after a
                 # relation that made request implicit gives it a new value,
                 # as `request = value` does: the REPL sends it as standard
-                # input when the compiler says so (host/repl_core.mjs).
+                # input when the compiler says so (session/session.ray).
                 _err(main, r["pos"], "cannot assign to reactive variable " + n + " (only standard input changes it: " + n + " : value)")
             if type(r) != "NoneType" or n.startswith("%") or called.get(n, False) or not dotted.get(n, False) or n == TRANSACTION:
                 continue  # (transaction, not defined, is the runtime's: below)
@@ -1611,7 +1611,7 @@ def transform(cg, mc):
         elif k == "expr" and cx["repl"]:
             # (a REPL session's input, as `h` or `print(h)`: evaluated once,
             # where the session is; what changes later, the session echoes
-            # from the change feed: host/repl_core.mjs)
+            # from the change feed: session/feed.ray)
             if cx["dir"]:
                 _dir_of_relations(cx, s["x"])
             _top_uses(cx, defined, s["x"], listed = True)

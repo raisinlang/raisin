@@ -222,7 +222,7 @@ func source1(fd protoreflect.FieldDescriptor, v protoreflect.Value) string {
 // a dict) as a message of type desc: the struct's fields named like the
 // message's; others (its key, references) are left out, and so are None.
 //
-// Values are as JSON gives them (serve/host.ray's json_encode): a dict is
+// Values are as JSON gives them (system/host.ray's json_encode): a dict is
 // a map, a list or tuple a slice, a number a json.Number (an int's
 // without "." or exponent), a case a map of "" (its name) and "values".
 func toMessage(desc protoreflect.MessageDescriptor, v any) (*dynamicpb.Message, error) {

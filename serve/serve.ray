@@ -39,7 +39,8 @@
 # prints up to `%serve sync <n>` is that update's output. (<n> names this
 # run of the server too: a journal replays the lines of earlier runs.)
 
-load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "members_of", "now", "same", "sign", "spawn", "unsign")
+load("../system/host.ray", "json_decode", "json_encode", "same")
+load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "list_dir", "members_of", "now", "sign", "spawn", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")

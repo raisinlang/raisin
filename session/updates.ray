@@ -1,0 +1,257 @@
+# updates.ray — a new value for a reactive variable, as typed into the REPL,
+# made one line of its program's standard input; and a position in that
+# line, or in any text that the session made, back where it was typed.
+
+load("text.ray", "depth_of", "digits_end", "indent_of", "is_close", "is_name", "is_open", "starts_name", "strip_comment", "tokens", "word_end")
+
+# ---- text that knows where each of its bytes comes from
+
+def _mapped(s):
+    """s, and for each of its bytes the (line, column) that it is at, from 1:
+    struct(s, at). Columns count characters."""
+    at = []
+    line, col = 1, 0
+    for b in bytes(s).elems():
+        if b < 0x80 or b >= 0xC0:
+            col += 1
+        at.append((line, col))
+        if b == 10:
+            line, col = line + 1, 0
+    return struct(s = s, at = at)
+
+def _slice(m, a, b):
+    return struct(s = m.s[a:b], at = m.at[a:b])
+
+def _strip(m):
+    a = len(m.s) - len(m.s.lstrip())
+    return _slice(m, a, max(a, len(m.s.rstrip())))
+
+def _joined(parts):
+    """parts (mapped text) in one."""
+    return struct(s = "".join([p.s for p in parts]), at = [x for p in parts for x in p.at])
+
+def _added(s, near):
+    """s, which wasn't typed, as if it were at near."""
+    return struct(s = s, at = [near] * len(s))
+
+def _lines(m):
+    out = []
+    i = 0
+    for l in m.s.split("\n"):
+        out.append(_slice(m, i, i + len(l)))
+        i += len(l) + 1
+    return out
+
+# ---- the line
+
+def name_of(line):
+    """The variable that an update's line begins with."""
+    return line[:word_end(line, 0)]
+
+def update_line(src):
+    """The line that gives a reactive variable x a new value, for `x :
+    expression` on one line, or a struct block (`x:` and indented `field:
+    value` lines, a nested block for a nested struct), which becomes `x :
+    struct(field = value, ...)`: [struct(s, at)], at being where each of its
+    bytes was typed; or [] if src is neither. (Whether x is reactive is the
+    caller's to say.)"""
+    m = _strip(_mapped(src))
+    if any([t.kind == "open" or t.kind == "string" and m.s[t.start:t.start + 3] in ("\"\"\"", "'''") for t in tokens(m.s)]):
+        return []  # (a triple-quoted string: one line can't hold it)
+    name = name_of(m.s)
+    if not is_name(name):
+        return []
+    colon = len(m.s) - len(m.s[len(name):].lstrip(" \t"))
+    if m.s[colon:colon + 1] != ":":
+        return []
+    if "\n" not in m.s:
+        return [m] if m.s[colon + 1:colon + 2] != "=" and strip_comment(m.s[colon + 1:]) != "" else []
+    lines = []
+    for l in _lines(m):
+        code = strip_comment(l.s)
+        if code != "":
+            lines.append(_slice(l, 0, len(code)))
+    if len(lines[0].s) != colon + 1:
+        return []
+    body = _block(lines[1:])
+    return [_joined([_slice(lines[0], 0, len(name)), _added(" : ", (1, len(name) + 1)), body[0]])] if body else []
+
+def _block(lines):
+    """[`struct(field = value, ...)`] for the lines (without comments, none
+    blank) of a struct block's body, or [] if they aren't one."""
+    if not lines or indent_of(lines[0].s) == "":
+        return []
+    indent = len(indent_of(lines[0].s))
+    parts = [_added("struct(", lines[0].at[indent])]
+    i = 0
+    for n in range(len(lines)):
+        if i >= len(lines):
+            break
+        l = lines[i]
+        i += 1
+        if len(indent_of(l.s)) != indent:
+            return []
+        at = indent
+        if name_of(l.s[at:]) == "id" and starts_name(l.s[at + 2:].lstrip(" \t")[:1]):
+            at = len(l.s) - len(l.s[at + 2:].lstrip(" \t"))  # (`id f: value`, an id field, gives f)
+        end = word_end(l.s, at)
+        colon = len(l.s) - len(l.s[end:].lstrip(" \t"))
+        if not is_name(l.s[at:end]) or l.s[colon:colon + 1] != ":":
+            return []
+        value = _strip(_slice(l, colon + 1, len(l.s)))
+        if value.s == "":
+            inner = []
+            for _ in range(len(lines)):
+                if i >= len(lines) or len(indent_of(lines[i].s)) <= indent:
+                    break
+                inner.append(lines[i])
+                i += 1
+            made = _block(inner)
+            if not made:
+                return []
+            value = made[0]
+        for _ in range(len(lines)):
+            if i >= len(lines) or depth_of(tokens(value.s)) <= 0:
+                break
+            next = _strip(lines[i])
+            value = _joined([value, _added(" ", next.at[0]), next])
+            i += 1
+        if n > 0:
+            parts.append(_added(", ", l.at[at]))
+        parts += [_slice(l, at, end), _added(" = ", value.at[0]), value]
+    last = parts[-1].at[-1]
+    return [_joined(parts + [_added(")", (last[0], last[1] + 1))])]
+
+# ---- positions
+
+def _number(s, i):
+    """The number that s has at i, and where it ends; -1 if it has none."""
+    end = digits_end(s, i)
+    return (int(s[i:end], 10) if end > i else -1), end
+
+def _replaced(text, mark, f):
+    """text with what follows each mark, and the mark, replaced: f(the text
+    after it) is what to put there and how much of that text it stands for;
+    a negative one leaves it."""
+    parts = text.split(mark)
+    out = [parts[0]]
+    for p in parts[1:]:
+        put, used = f(p)
+        out += [mark, p] if used < 0 else [put, p[used:]]
+    return "".join(out)
+
+def _place(num, line, col):
+    return "<input %s>:%d" % (num, line) + (":%d" % col if col > 0 else "")
+
+def map_positions(text, chunks, updates, path):
+    """text (diagnostics) with its positions where they were typed, "<input
+    N>:line:col", for those in the session's file path, or in its standard
+    input. chunks: the code in the file, struct(num, code, offset), offset
+    being the lines of code before what was typed. updates: for each line of
+    standard input [struct(num, src, typed)], or [] if no input has it."""
+
+    def stdin(p):
+        n, end = _number(p, 0)
+        if n < 1 or n > len(updates) or not updates[n - 1]:
+            return "", -1
+        u = updates[n - 1][0]
+        col = -1
+        if p[end:end + 1] == ":":
+            col, to = _number(p, end + 1)
+            end = to if col >= 0 else end
+        # (the column is in the line sent, a block's joined; a message
+        # about a whole line has none)
+        sent = update_line(u.typed)
+        if not sent or sent[0].s != u.src:
+            return _place(u.num, 1, col), end
+        at = sent[0].at
+        if col < 0:
+            return _place(u.num, at[0][0], -1), end
+        line, c = at[col - 1] if col >= 1 and col <= len(at) else (at[-1][0], at[-1][1] + 1)
+        rest = p[end:].partition("\n")[0]
+        if _wants_literal(rest):
+            return _place(u.num, line, c) + ": " + _literals_only(u, line, c), end + len(rest)
+        return _place(u.num, line, c), end
+
+    def file(p):
+        n, end = _number(p, 0)
+        if n < 0:
+            return "", -1
+        col = -1
+        if p[end:end + 1] == ":":
+            col, to = _number(p, end + 1)
+            end = to if col >= 0 else end
+        line = n
+        for c in chunks:
+            count = len(c.code.split("\n"))
+            if line <= count:
+                return _place(c.num, max(1, line - c.offset), col), end
+            line -= count
+        return "<repl>:%d" % n + (":%d" % col if col >= 0 else ""), end
+
+    return _replaced(_replaced(text, "<stdin>:", stdin), path + ":", file)
+
+def map_values(text, chunks, updates, path):
+    """map_positions for what the session prints: also the positions that
+    values hold, as their repr shows them (provenance(x)'s `"file", line,
+    col`), as `"<input N>", line, col` (col 0: not known)."""
+    for file in ("<stdin>", path):
+
+        def place(p):
+            n, end = _number(p, 0)
+            if n < 0 or p[end:end + 2] != ", ":
+                return "", -1
+            col, end = _number(p, end + 2)
+            if col < 0:
+                return "", -1
+            mapped = map_positions("%s:%d" % (file, n) + (":%d" % col if col > 0 else ""), chunks, updates, path)
+            name, _, at = mapped.partition(">:")
+            if not name.startswith("<input "):
+                return "", -1
+            line, _, c = at.partition(":")
+            return "\"%s>\", %s, %s" % (name, line, c if col > 0 else "0"), end
+
+        text = _replaced(text, "\"" + file + "\", ", place)
+    return map_positions(text, chunks, updates, path)
+
+def _wants_literal(rest):
+    """Does standard input's message about an update (after its position) say
+    that it found something that isn't a literal where a value goes, e.g.
+    `want ,, got "if"` for `acked: True if ...`? The REPL sent what was
+    typed as a new value, which can't hold an expression."""
+    if rest.startswith(": unexpected character "):
+        return True
+    return rest.startswith(": want ") and ", got " in rest and rest != ": want a value here" and not rest.startswith(": want : after ")
+
+def _literals_only(u, line, col):
+    """The message for that, with what was typed at line, col of update u:
+    up to the end of that value (an unmatched closing bracket, or a "," or
+    ";" outside brackets), its first two words and "etc" if it has more than
+    three."""
+    typed = u.typed.split("\n")[line - 1]
+    text = strip_comment(typed[byte_of(typed, col - 1):])
+    depth = 0
+    end = len(text)
+    for t in tokens(text):
+        depth += 1 if is_open(t.kind) else -1 if is_close(t.kind) else 0
+        if depth < 0 or depth == 0 and t.kind in (",", ";"):
+            end = t.start
+            break
+    found = text[:end].split()
+    shown = " ".join(found[:2]) + "` etc" if len(found) > 3 else " ".join(found) + "`"
+    return "sending as a reactive update to `%s`, so only literals allowed, not `%s" % (name_of(u.src), shown)
+
+# ---- columns (the checker counts characters, a web page UTF-16's units)
+
+def byte_of(line, col):
+    """The byte that the character col (from 0) of line starts at."""
+    n = -1
+    for i, b in enumerate(bytes(line).elems()):
+        if b < 0x80 or b >= 0xC0:
+            n += 1
+        if n == col:
+            return i
+    return len(line)
+
+def utf16_len(s):
+    return sum([0 if b >= 0x80 and b < 0xC0 else 2 if b >= 0xF0 else 1 for b in bytes(s).elems()])

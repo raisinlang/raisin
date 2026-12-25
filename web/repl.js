@@ -1,7 +1,7 @@
 // repl.js — the browser REPL's page: a terminal over web/repl_worker.js.
 //
 // The session is saved in localStorage as a journal of the inputs accepted
-// (host/repl_core.mjs's Session.journal()), with the dialect, the screen
+// (session/session.ray's journal), with the dialect, the screen
 // and the ↑/↓ history: reloading the page (or Stop) restores it, by
 // replaying the journal. .reset clears it (not the screen, nor the ↑/↓
 // history), as does a change of dialect.
@@ -11,7 +11,7 @@
 // session with it.
 // An earlier input can be edited: clicking it (or .edit N) opens it in a
 // text box in its place; running that replaces the input and replays the
-// session (Session.edit in host/repl_core.mjs), and the screen is redrawn
+// session (edit in session/session.ray), and the screen is redrawn
 // as the session would look typed in from the start: each input, then what
 // it prints now. An input the session refused (a def with type errors,
 // say) opens the same way; fixed, it is added in its place, and the session
@@ -22,8 +22,8 @@
 // with the site's data kept in the browser (IndexedDB).
 // Signed in to GitHub (web/github/), the session is a file's, in a pull
 // request: it is saved there as it changes, and may start by running it.
-import { needsMore, pastedInput } from "./host/repl_core.mjs";
 import * as github from "./github/github.js";
+import { text as typing } from "./session_text.js";
 import { codeBox, Completion, typeText } from "./text_field.js";
 
 const $ = (id) => document.getElementById(id);
@@ -125,7 +125,7 @@ function write(text, cls = "", keep = true, marks = null, num = null) {
   return { span, entry };
 }
 
-// ---- type errors (Session.diagnose in host/repl_core.mjs, by the type
+// ---- type errors (diagnose in session/complete.ray, by the type
 // checker): marked in the lines of the input being typed, those entered
 // (echoed) and the one in the input field, which is checked when typing
 // pauses. The message shows when the pointer is on a mark.
@@ -374,7 +374,7 @@ function start(note) {
       }
       if (pending === 0) {
         promptEl.textContent = m.more ? "... " : ">>> ";
-        // a "..." line starts at the block's indent (Session.indent()),
+        // a "..." line starts at the block's indent (next_indent),
         // unless something was typed meanwhile; backspace removes it
         if (m.indent && input.value === "") input.value = m.indent;
         edited(); // (what was typed meanwhile is checked now)
@@ -432,7 +432,7 @@ function send(line) {
 }
 
 // ---- Tab completion: the worker asks the session (Session.complete in
-// host/repl_core.mjs: after a "." the fields and methods that the type
+// session/complete.ray: after a "." the fields and methods that the type
 // checker finds for the expression before it, else the names in scope).
 // One candidate is inserted; of several, what they have in common, and if
 // that adds nothing they are listed (with their types, if few).
@@ -505,11 +505,11 @@ input.addEventListener("keydown", (e) => {
 
 // Pasting several lines types each of them. Of text copied from a REPL
 // session (lines with the ">>> " prompt) those are the lines typed there,
-// without their prompts, and not what the REPL printed (pastedInput in
-// host/repl_core.mjs).
+// without their prompts, and not what the REPL printed (pasted_input in
+// session/text.ray).
 input.addEventListener("paste", (e) => {
   const text = e.clipboardData.getData("text");
-  const typed = pastedInput(text);
+  const typed = typing.pastedInput(text);
   if (typed === text && !text.includes("\n")) return;
   e.preventDefault();
   if (!typed.includes("\n")) {
@@ -777,7 +777,7 @@ function runEdit() {
     closeEditor();
     if (src.trim() === "") return;
     for (const line of src.split("\n")) send(line);
-    if (needsMore(src)) send(""); // (the empty line that ends a block)
+    if (typing.needsMore(src)) send(""); // (the empty line that ends a block)
     if (!matchMedia("(pointer: coarse)").matches) input.focus();
     return;
   }

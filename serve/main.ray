@@ -7,7 +7,7 @@
 # arguments, as JSON gave them, and returns (its value, as JSON will give
 # it, and the text of an answer's body).
 
-load("host.ray", "entry")
+load("../system/host.ray", "entry")
 load("serve.ray", "answered", "follow", "handle", "held_text", "lead", "release_args", "sent", "start", "taken", "tick")
 load("grpc.ray", "after", "forget", "now", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 

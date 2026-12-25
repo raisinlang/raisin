@@ -1,0 +1,383 @@
+# text.ray — the text typed into the REPL, before (or without) the compiler:
+# is an input complete, what kind is it, which reactive variables does it
+# define? It must do with text that doesn't parse (yet), so it reads
+# tokens of its own, which compiler/lexer.ray would refuse.
+
+_QUOTES = "\"'"
+_SPACE = " \t\r"
+_DIGITS = "0123456789"
+_FIRST = "abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ_"
+_WORD = _FIRST + _DIGITS
+
+def is_word(c):
+    """Can the byte c be in a name (or a number)? ("" can't.)"""
+    return c != "" and (c in _WORD or c > "\x7f")
+
+def starts_name(c):
+    return c != "" and (c in _FIRST or c > "\x7f")
+
+def word_end(s, i):
+    """Where the name that s has at i ends (i, if it has none)."""
+    for j in range(i, len(s)):
+        if not is_word(s[j]):
+            return j
+    return max(i, len(s))
+
+def digits_end(s, i):
+    for j in range(i, len(s)):
+        if s[j] not in _DIGITS:
+            return j
+    return max(i, len(s))
+
+def is_name(s):
+    return s != "" and starts_name(s[0]) and word_end(s, 0) == len(s)
+
+def indent_of(line):
+    return line[:len(line) - len(line.lstrip(" \t"))]
+
+def last_line(text):
+    return text[text.rfind("\n") + 1:]
+
+def _string_end(s, i):
+    """The end of the string that starts at s[i], and if it has one: one in
+    single quotes ends with its line at the latest."""
+    q = s[i]
+    triple = s[i:i + 3] == q * 3
+    if triple:
+        q = q * 3
+    j = i + len(q)
+    for _ in range(len(s)):
+        if j >= len(s):
+            break
+        if s[j] == "\\":
+            j += 2
+        elif s[j:j + len(q)] == q:
+            return j + len(q), True
+        elif s[j] == "\n" and not triple:
+            return j, True
+        else:
+            j += 1
+    return len(s), not triple
+
+def tokens(s):
+    """The tokens of s, each struct(kind, start, end): kind is "name" (also a
+    keyword), "number", "string", "open" (a triple-quoted string without its
+    end), "comment", "newline" (in brackets too), or the character that it
+    is ("=", "("; of an operator of two, each)."""
+    out = []
+    i = 0
+    for _ in range(len(s)):
+        if i >= len(s):
+            break
+        c = s[i]
+        j = i + 1
+        kind = c
+        if c in _SPACE:
+            i = j
+            continue
+        if c == "\\" and s[j:j + 1] == "\n":
+            i = j + 1
+            continue
+        if c == "\n":
+            kind = "newline"
+        elif c == "#":
+            kind = "comment"
+            j = s.find("\n", i)
+            if j < 0:
+                j = len(s)
+        elif c in _QUOTES:
+            j, closed = _string_end(s, i)
+            kind = "string" if closed else "open"
+        elif starts_name(c):
+            kind = "name"
+            j = word_end(s, i)
+        elif c in _DIGITS:
+            kind = "number"
+            for _ in range(len(s)):
+                j = word_end(s, j)
+                if s[j:j + 1] != ".":
+                    break
+                j += 1
+        out.append(struct(kind = kind, start = i, end = j))
+        i = j
+    return out
+
+def is_open(kind):
+    return kind in ("(", "[", "{")
+
+def is_close(kind):
+    return kind in (")", "]", "}")
+
+def depth_of(toks):
+    """How many brackets toks leave open."""
+    depth = 0
+    for t in toks:
+        if is_open(t.kind):
+            depth += 1
+        elif is_close(t.kind):
+            depth -= 1
+    return depth
+
+def comment_at(line):
+    """Where line's comment starts, or its length."""
+    toks = tokens(line)
+    if toks and toks[-1].kind == "comment":
+        return toks[-1].start
+    return len(line)
+
+def strip_comment(line):
+    return line[:comment_at(line)].rstrip()
+
+def is_blank(src):
+    """Is there nothing in src but blank lines and comments?"""
+    return all([t.kind in ("newline", "comment") for t in tokens(src)])
+
+# ---- is an input complete?
+
+def _code(toks):
+    return [t for t in toks if t.kind not in ("newline", "comment")]
+
+def opens_block(s, toks):
+    """Does s's first statement begin with a block's header: a line, or
+    lines that a bracket joins, that ends with ":"?"""
+    depth = 0
+    last = ""
+    for t in toks:
+        if t.kind == "newline":
+            if depth <= 0:
+                break
+        elif t.kind != "comment":
+            last = t.kind
+            depth += depth_of([t])
+    return last == ":"
+
+def needs_more(text):
+    """Does text (the lines typed so far) need more lines?"""
+    toks = tokens(text)
+    if depth_of(toks) > 0 or (toks and toks[-1].kind == "open") or text.rstrip().endswith("\\"):
+        return True
+    return opens_block(text, toks) and last_line(text).strip() != ""  # (a block ends with an empty line)
+
+def next_indent(text):
+    """The indentation that the line after text (the lines typed so far of an
+    unfinished input) starts with: that of its last line, and one more tab
+    if that line opens a block (ends with ":"). None inside a triple-quoted
+    string, where it would be part of the string."""
+    toks = tokens(text)
+    if toks and toks[-1].kind == "open":
+        return ""
+    line = last_line(text)
+    code = _code(toks)
+    opens = depth_of(toks) == 0 and code and code[-1].kind == ":" and code[-1].start >= len(text) - len(line)
+    return indent_of(line) + ("\t" if opens else "")
+
+def _prompted(line):
+    """What was typed after the prompt that line starts with, as [text]; [] if it has none."""
+    line = line.lstrip(" \t")
+    if line[:3] not in (">>>", "...") or line[3:4] not in ("", " "):
+        return []
+    return [line[4:]]
+
+def pasted_input(text):
+    """Text pasted into the REPL, as the lines to type. If it was copied from
+    a REPL session (a line starts with the ">>> " prompt), that is the lines
+    typed there, without their ">>> " and "... " prompts, and not the lines
+    the REPL printed; else the text as it is. Lines end with "\\n"; if a
+    session ends with what the REPL printed, so does the result (the last
+    line typed there was entered)."""
+    text = text.replace("\r\n", "\n").replace("\r", "\n")
+    lines = text.split("\n")
+    if not any([l.lstrip(" \t").startswith(">>>") and _prompted(l) for l in lines]):
+        return text
+    # (the text after the last "\n" is a line not entered yet, unless printed)
+    open = _prompted(lines[-1])
+    return "".join([t + "\n" for l in lines[:-1] for t in _prompted(l)]) + "".join(open)
+
+# ---- what kind of input is it?
+
+_STATEMENT = ("def", "if", "for", "while", "load", "return", "pass", "break", "continue", "elif", "else")
+_NOT_NAMES = _STATEMENT + ("lambda", "not")
+_EFFECTS = ("print", "write_file", "fail")
+_MUTATORS = ("append", "extend", "insert", "pop", "remove", "clear", "update", "setdefault", "discard", "add", "popitem")
+
+def _word(s, toks, k):
+    """The name that toks[k] is, or ""."""
+    if k >= 0 and k < len(toks) and toks[k].kind == "name":
+        return s[toks[k].start:toks[k].end]
+    return ""
+
+def _kind(toks, k):
+    return toks[k].kind if k >= 0 and k < len(toks) else ""
+
+def _assigns(s, toks):
+    """Is there an "=" (or "+=", ...) outside brackets?"""
+    depth = 0
+    for t in toks:
+        depth += depth_of([t])
+        if t.kind == "=" and depth == 0 and s[t.end:t.end + 1] != "=" and (t.start == 0 or s[t.start - 1] not in "=!<>"):
+            return True
+    return False
+
+def defines_function(s):
+    """Is there a def statement in s (outside brackets)?"""
+    toks = tokens(s)
+    depth = 0
+    for k, t in enumerate(toks):
+        depth += depth_of([t])
+        if depth == 0 and _word(s, toks, k) == "def" and _kind(toks, k - 1) in ("", "newline"):
+            return True
+    return False
+
+def looks_like_statement(s):
+    toks = _code(tokens(s))
+    first = _word(s, toks, 0)
+    if first in _STATEMENT:
+        return True
+    if first in ("once", "keep") and _word(s, toks, 1) not in ("", "in", "not", "is", "and", "or", "if"):
+        return True  # `once fill.id`, `keep fill.id`
+    return opens_block(s, tokens(s)) or _assigns(s, toks)
+
+def is_effect(s):
+    """Is s an expression that is a statement as typed: a call of print,
+    write_file or fail (or one in a conditional, `print(x) if x else None`,
+    or after `or`/`and`, `ok or fail("...")`), which is all an expression
+    statement at the top level may be (compiler/codegen.ray, check_effects)?
+    A rough look, as the compiler checks."""
+    toks = _code(tokens(s))
+    for k in range(len(toks)):
+        if _word(s, toks, k) in _EFFECTS and _kind(toks, k + 1) == "(" and (k == 0 or _word(s, toks, k - 1) in ("or", "and")):
+            return True
+    return False
+
+def match_close(toks, k):
+    """Of the bracket that toks[k] opens, the token that closes it, or len(toks)."""
+    depth = 0
+    for j in range(k, len(toks)):
+        depth += depth_of([toks[j]])
+        if depth == 0:
+            return j
+    return len(toks)
+
+def match_open(toks, k):
+    """Of the bracket that toks[k] closes, the token that opens it, or -1."""
+    depth = 0
+    for j in range(k, -1, -1):
+        depth += depth_of([toks[j]])
+        if depth == 0:
+            return j
+    return -1
+
+def is_mutation(s):
+    """Is s a call of a method that changes a collection (`x.append(3)`,
+    `d["k"].pop()`)? Those aren't printed (append's None), but evaluated as
+    `_ = (...)`, and echoed if not None."""
+    toks = _code(tokens(s))
+    if _word(s, toks, 0) == "":
+        return False
+    k = 1
+    for _ in range(len(toks)):
+        if _kind(toks, k) == "." and _word(s, toks, k + 1) != "":
+            if _kind(toks, k + 2) == "(":
+                return _word(s, toks, k + 1) in _MUTATORS
+            k += 2
+        elif _kind(toks, k) == "[":
+            k = match_close(toks, k) + 1
+        else:
+            break
+    return False
+
+# ---- reactive definitions
+
+def _on_header(s, toks, k):
+    """Has the definition of the name toks[k] an expression in its header:
+    `name on expr: ...`, `name for v in list: ...`, or without the `on` where
+    expr begins with `from(` (compiler/parser.ray, `_at_on`)? A ":" must
+    come after it, on its line or lines, that isn't a lambda's."""
+    after = _word(s, toks, k + 1)
+    if after not in ("on", "for") and not (after == "from" and _kind(toks, k + 2) == "("):
+        return False
+    depth = 0
+    lambdas = 0
+    for j in range(k + 2, len(toks)):
+        t = toks[j]
+        depth += depth_of([t])
+        if depth != 0:
+            continue
+        if t.kind in ("newline", ";"):
+            return False
+        if _word(s, toks, j) == "lambda":
+            lambdas += 1
+        elif t.kind == ":":
+            if lambdas == 0:
+                return True
+            lambdas -= 1
+    return False
+
+def _definition(s, toks):
+    """The token of the name that a statement defines, a reactive variable, or -1."""
+    # (`a order:`, but also `a: 1`, and `a on from(click): a + 1`)
+    article = _word(s, toks, 0) in ("a", "an")
+    names = ([1] if article and _word(s, toks, 1) != "" else []) + ([0] if _word(s, toks, 0) != "" else [])
+    for k in names:
+        if _kind(toks, k + 1) == ":":
+            return k
+    for k in names:
+        if k == 1 and _word(s, toks, 1) == "on" and _word(s, toks, 2) == "from":
+            continue
+        if _on_header(s, toks, k):
+            return k
+    return -1
+
+def reactive_defs(s):
+    """The reactive definitions in s, `name : ...` (or `a name :` / `an name
+    :` / `a name on expr :`, a relation; or `name on expr :`) starting a
+    statement at the top level (at column 0, outside brackets and strings):
+    struct(name, rest, relation), rest being the definition's text after its
+    name."""
+    starts = []
+    toks = tokens(s)
+    depth = 0
+    for k, t in enumerate(toks):
+        if depth == 0 and t.kind not in ("newline", "comment") and (t.start == 0 or s[t.start - 1] == "\n") and _kind(toks, k - 1) in ("", "newline"):
+            starts.append(k)
+        depth += depth_of([t])
+    out = []
+    for n, k in enumerate(starts):
+        end = starts[n + 1] if n + 1 < len(starts) else len(toks)
+        stmt = toks[k:end]
+        d = _definition(s, stmt)
+        if d < 0 or _word(s, stmt, d) in _NOT_NAMES:
+            continue
+        stop = toks[end].start if end < len(toks) else len(s)
+        out.append(struct(name = _word(s, stmt, d), rest = s[stmt[d].end:stop], relation = d == 1))
+    return out
+
+def words(s):
+    """The names in s, also those in strings and comments."""
+    out = []
+    i = 0
+    for _ in range(len(s)):
+        if i >= len(s):
+            break
+        j = word_end(s, i)
+        if j > i and starts_name(s[i]):
+            out.append(s[i:j])
+        i = max(j, i + 1)
+    return out
+
+def fields_read_of(s):
+    """The names of which s reads a field (`order` in `order.quantity`)."""
+    toks = tokens(s)
+    return [_word(s, toks, k) for k in range(len(toks))
+            if _word(s, toks, k) != "" and _kind(toks, k + 1) == "." and _kind(toks, k - 1) != "."]
+
+# ---- commands
+
+def is_command(line):
+    """Is line a command (".help" ...)? A "." then a letter starts no
+    statement (".5" is a float: not one), but `.name(x)` is an expression:
+    a case value."""
+    line = line.lstrip()
+    if line[:1] != "." or not starts_name(line[1:2]):
+        return False
+    return line[word_end(line, 1):][:1] != "("
