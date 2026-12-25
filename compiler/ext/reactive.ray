@@ -37,7 +37,9 @@
 #     the "%" variables (the runtime's state) stay mutable;
 #   - a last statement calls the prelude's _reactive_input(..., 0) (as
 #     "%prelude._reactive_input"), which
-#     applies input lines until the end of standard input;
+#     applies input lines until the end of standard input, or gives its
+#     host a function that does that with the lines there are, to call
+#     whenever there are some (_keep below);
 #   - sync points: every top-level statement after the first reactive
 #     definition is preceded by _reactive_input(..., L), L being its line,
 #     which applies the input lines the host says are due before line L.
@@ -73,6 +75,9 @@ STR = ref("Str")
 #   _read_line(before)   the next line of standard input (without the line
 #                  end), or None: at its end if before is 0, else if the
 #                  host has no line due before source line `before`
+#   _keep(f)       offer the host f, to call later, any number of times:
+#                  True if it takes it (then the program is done but for
+#                  those calls), False if it would rather be asked for lines
 #   _eprint(s)     write str(s) and a newline to standard error
 #   _hprint(s)     write str(s) and a newline to the host (its channel,
 #                  fd 4: what changed, answers to its commands; never
@@ -93,6 +98,7 @@ STR = ref("Str")
 #   _exit(code)    end the program with that exit status
 INTRINSICS = {
     "_read_line": ("rt_read_line", 1, 1),
+    "_keep": ("rt_keep", 1, 1),
     "_eprint": ("rt_eprint", 1, 1),
     "_hprint": ("rt_hprint", 1, 1),
     "_try": ("rt_try", 1, 1),
@@ -2738,7 +2744,11 @@ def imports(mc, m):
     #     before is 0, else if no line is due before source line `before`
     # try_call(f) -> 0 if f() (called via the reactive_call0 export)
     #     succeeded, else 1 after printing its error with a traceback
+    # keep(f) -> 1 if the host will call f (via the reactive_call0 export)
+    #     whenever it has lines, which f reads with read_line; else 0. That
+    #     a module imports it tells its host that it can be called
     import_func(m, "host", "read_line", [I32], [I32], as_name = "host_read_line")
+    import_func(m, "host", "keep", [V], [I32], as_name = "host_keep")
     import_func(m, "host", "try_call", [V], [I32], as_name = "host_try_call")
     # report_error(ptr, len) -> 1 after printing the kept traceback of the
     #     error with that key, else 0; len -1 forgets them
@@ -2755,6 +2765,10 @@ def runtime(mc, m):
         set("size", call("host_read_line", op("i31.get_s", as_("i31", get("before"))))),
         if_(op("i32.lt_s", get("size"), i32(0)), ret(gget("None"))),
         call("rt_loaded", get("size")),
+    ))
+    add_func(m, "rt_keep", [("f", V)], [V], body = seq(
+        if_(call("host_keep", get("f")), ret(gget("True"))),
+        gget("False"),
     ))
     add_func(m, "rt_eprint", [("v", V)], [V], locals = [("b", U8A)], body = seq(
         set("b", field("Str", "b", call("rt_str", get("v")))),
@@ -2833,8 +2847,15 @@ def _reactive_input(values, nodes, state, before):
     sync point; see the top of the file). A bad line is reported on stderr
     and ignored. If recomputing fails, the error is reported and every
     reactive variable gets its value back."""
-    if before == 0 and not state["started"]:
-        _r_startup(nodes, state)   # (startup is over: it fails, or is done)
+    if before == 0:
+        if not state["started"]:
+            _r_startup(nodes, state)   # (startup is over: it fails, or is done)
+        if _keep(lambda: _r_lines(values, nodes, state, 0)):
+            return
+    _r_lines(values, nodes, state, before)
+
+def _r_lines(values, nodes, state, before):
+    """_reactive_input's lines, until the host has no more."""
     while True:
         line = _read_line(before)
         if line == None:

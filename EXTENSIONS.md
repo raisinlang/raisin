@@ -2521,13 +2521,21 @@ diagnostics.
     to constructors (`_r_construct`, recorded by `_r_ctor` at each
     definition in `%rstate["ctors"]`) and propagates changes over
     `%nodes`.
-  - Wasm and host: three primitives only the prelude sees:
+  - Wasm and host: primitives that only the prelude sees, among them:
     `_read_line(before)` (host import read_line, from the host's
     `readLine(before)`: host/run.mjs reads stdin synchronously in its
     worker, the REPL serves the session's updates), `_eprint(s)` (stderr),
     and `_try(f)` (host import try_call, which calls f through the
     `reactive_call0` export inside a JS try/catch and prints the Starlark
     error's traceback, cut to the frames inside f).
+  - A host can call the program instead of being asked for lines, which
+    needs a thread that can wait: the last `_reactive_input` offers it a
+    function (`_keep(f)`, host import keep, the `keep` option of
+    host/wasmhost.mjs's runModule). A host that takes it finds the program
+    done with its top level, and still there: each call applies the lines
+    that `readLine` then gives, until it gives null. host/serve_web.mjs runs
+    programs so in a browser (NOTES.md, "Serving in a browser");
+    tests/called.mjs checks that they do the same both ways.
   - Programs without reactive variables pay nothing: the imports,
     primitives and runtime are only added when the main file has one.
 - Dialect: reactive variables work the same in starlark-go's default

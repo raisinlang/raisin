@@ -14,16 +14,12 @@
 //   are kept in the store.
 // - The program: host/run.mjs reads its standard input from a pipe,
 //   waiting for each line; here a program can't wait (no thread to block
-//   in, without SharedArrayBuffer), so each time serve.ray reads what the
-//   lines it sent did (recv), the program is run again, from its state
-//   as it was after the lines before (a snapshot, compiler/ext/reactive.ray's
-//   "\0dump"), on those lines alone: "\0restore <state>", "\0changes",
-//   the lines, then "\0dump", which gives the state after them. What it
-//   printed before the lines (its top level, run again, and every
-//   variable's value) is dropped, but on the first run, which serve.ray
-//   reads as startup's. `.echo TEXT` and `.ask` lines are run.mjs's.
-//   The state is kept in the store, so the data outlasts the page: it is
-//   the journal, as one snapshot.
+//   in, without SharedArrayBuffer), so it is called when there are lines
+//   (wasmhost.mjs's opts.keep), and lives on in between. `.echo TEXT` and
+//   `.ask` lines are run.mjs's. After each time its state ("\0dump",
+//   compiler/ext/reactive.ray) is kept in the store, so the data outlasts
+//   the page: it is the journal, as one snapshot, which a program that
+//   starts is given ("\0restore <state>").
 // - The program is compiled (and type checked, as run.mjs does, with the
 //   templates' forms) when it is started, and the Wasm kept in the store
 //   for as long as the files it was compiled from are the same.
@@ -35,6 +31,7 @@
 //   and HMAC with SHA-256, here in JavaScript, since the browser's
 //   (crypto.subtle) answer only asynchronously, and serve.ray asks in the
 //   middle of a request. The secret key is in the store.
+import { changes, hostLines } from "./changes.mjs";
 import { loadModule, runModule } from "./wasmhost.mjs";
 
 const utf8 = new TextEncoder();
@@ -204,7 +201,7 @@ export class WebServer {
     this.body = null;
     this.call = null; // serve.ray's entry (host.ray's entry())
     this.dataDir = null;
-    this.program = null; // the program being run: {module, pending, output, first}
+    this.program = null; // the program being run (spawn, begin)
     let secret = store.get("secret");
     if (!secret) store.set("secret", (secret = hex(random(32))));
     this.key = Uint8Array.from(secret.match(/../g), (h) => parseInt(h, 16));
@@ -402,7 +399,7 @@ export class WebServer {
     const flags = argv.filter((a) => a === "--globalreassign" || a === "--recursion" || a === "--starlarkcompat");
     const forms = argv.find((a) => a.startsWith("--forms="))?.slice("--forms=".length) ?? null;
     const module = loadModule(this.compile(file, flags, forms));
-    this.program = { module, pending: [], output: [], first: true, stopped: false };
+    this.program = { module, pending: [], output: [], stopped: false, call: null, give: null, out: "", dump: null };
   }
 
   /** The program's Wasm: the store's, if compiled from these files, else compiled (and checked) now. */
@@ -459,86 +456,75 @@ export class WebServer {
     return out;
   }
 
-  /** The program's next line of output (run on the lines sent, if it has none), or null at its end. */
+  /** The program's next line of output (given the lines sent, if it has none), or null at its end. */
   recv() {
     const p = this.program;
     if (!p) throw new Error("recv: no program is running");
-    if (p.output.length === 0 && !p.stopped && (p.pending.length > 0 || p.first)) this.run();
+    if (p.output.length === 0 && !p.stopped && (p.pending.length > 0 || !p.call)) this.run();
     return p.output.length ? p.output.shift() : null;
   }
 
-  /** Run the program on the lines sent since the last run (see the top). */
+  /** Start the program, if it hasn't, and give it the lines sent since the last time (see the top). */
   run() {
     const p = this.program;
-    const state = this.store.get("snapshot") ?? null;
-    const lines = p.pending;
+    p.out = "";
+    let status = p.call ? 0 : this.begin();
+    if (status === 0) status = p.give(p.pending);
     p.pending = [];
-    const inputs = [...(state ? ["\0restore " + state] : []), "\0changes"];
-    const from = inputs.length; // the first of the lines sent
-    inputs.push(...lines, "\0dump");
-    let at = 0;
-    let live = p.first; // keeping what it prints
-    let dumping = false;
-    let dump = "";
-    let out = ""; // what it printed, as host/run.mjs --changes writes it
-    let lineStart = true;
-    const stdout = (t) => {
-      if (!live) return;
-      // (its own lines that start with "%" get another: changes.mjs)
-      for (const ch of t) {
-        if (lineStart && ch === "%") out += "%";
-        out += ch;
-        lineStart = ch === "\n";
-      }
-    };
-    let pendingHost = "";
-    const status = runModule(p.module, {
-      stdout: (b) => stdout(text(b)),
-      stderr: (t) => live && (out += t),
+    const out = p.out;
+    for (const line of out.split("\n").slice(0, -1)) p.output.push(line);
+    if (out && !out.endsWith("\n")) p.output.push(out.slice(out.lastIndexOf("\n") + 1));
+    if (status === 0) {
+      p.dump = "";
+      status = p.give(["\0dump"]);
+      if (p.dump.startsWith("snapshot ")) this.store.set("snapshot", p.dump.slice("snapshot ".length).replace(/\n$/, ""));
+      else this.log(`the program's state couldn't be kept: ${p.dump}\n`);
+      p.dump = null;
+    }
+    if (status !== 0) p.stopped = true; // (recv() says so, once it has read what it printed)
+  }
+
+  /** Run the program's top level, and give it its state, if one is kept; its exit status. */
+  begin() {
+    const p = this.program;
+    let lines = []; // to give the program
+    // (what it prints is kept as host/run.mjs --changes writes it)
+    const printed = changes((b) => (p.out += text(b)));
+    const told = hostLines((line) => printed.line(line.startsWith("answer ") ? `%${line.slice("answer ".length)}` : line));
+    let status = runModule(p.module, {
+      stdout: printed.stdout,
+      stderr: (t) => (p.out += t),
       host: (t) => {
-        if (dumping) {
-          dump += t;
-          return;
-        }
-        pendingHost += t;
-        for (let nl = pendingHost.indexOf("\n"); nl >= 0; nl = pendingHost.indexOf("\n")) {
-          const line = pendingHost.slice(0, nl);
-          pendingHost = pendingHost.slice(nl + 1);
-          if (live && line.startsWith("%")) out += line + "\n";
-          else if (live && line.startsWith("answer ")) out += `%${line.slice("answer ".length)}\n`;
-        }
+        if (p.dump === null) told(t);
+        else p.dump += t;
       },
       readFile: (path) => this.readFile(path),
       writeFile: (path, data) => this.writeFile(path, data),
       readLine: (before) => {
-        if (before !== 0) return null;
-        for (;;) {
-          if (at >= inputs.length) return null;
-          if (at >= from) live = true;
-          const line = inputs[at++];
-          if (line === ".echo" || line.startsWith(".echo ")) {
-            out += line.slice(6) + "\n"; // (as it is: not the program's own)
-            lineStart = true;
-            continue;
-          }
-          if (line.startsWith(".ask ")) return utf8.encode(`\0ask ${line.slice(".ask ".length)}`);
-          if (line === "\0dump") dumping = true;
-          return utf8.encode(line);
+        while (before === 0 && lines.length > 0) {
+          const line = lines.shift();
+          if (line !== ".echo" && !line.startsWith(".echo ")) return utf8.encode(line.startsWith(".ask ") ? `\0ask ${line.slice(".ask ".length)}` : line);
+          p.out += line.slice(6) + "\n"; // (as it is: not the program's own)
         }
+        return null;
       },
+      keep: (call) => (p.call = call),
     });
-    if (status !== 0 && state && at <= 1) {
+    if (status === 0 && !p.call) status = 1; // (it has no reactive variables: it has ended)
+    if (status !== 0) return status;
+    p.give = (given) => {
+      lines = [...given];
+      return p.call();
+    };
+    const state = this.store.get("snapshot") ?? null;
+    if (state && p.give(["\0restore " + state]) !== 0) {
       // the state no longer fits the program (it has changed): start over
-      this.log(`${out}the program's data was left behind: it no longer fits the program\n`);
+      this.log(`${p.out}the program's data was left behind: it no longer fits the program\n`);
       this.store.set("snapshot", null);
-      p.pending = lines;
-      return this.run();
+      p.out = "";
+      p.call = null;
+      return this.begin();
     }
-    p.first = false;
-    for (const line of out.split("\n").slice(0, -1)) p.output.push(line);
-    if (out && !out.endsWith("\n")) p.output.push(out.slice(out.lastIndexOf("\n") + 1));
-    if (dump.startsWith("snapshot ")) this.store.set("snapshot", dump.slice("snapshot ".length).replace(/\n$/, ""));
-    else if (status === 0) this.log(`the program's state couldn't be kept: ${dump}\n`);
-    if (status !== 0) p.stopped = true; // (recv() says so, once it has read what it printed)
+    return p.give(["\0changes"]);
   }
 }
