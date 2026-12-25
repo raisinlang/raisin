@@ -5453,10 +5453,45 @@ others go on. Each server is started with the same options but its own `--copy`:
   third's a tenth of it (the exchange: 7.7, 7.3 and 0.8 ms of a core's time an
   order). So three servers take about one and a half times the events that one with
   groups takes alone, and more servers add to that. This is worked out, not
-  measured on several machines.
+  measured on several machines: "Trying groups on several machines" says how to.
 - Code: host/serve/servers.go and, for the third copy, host/serve/keeper.go.
   Tests: tests/groups_servers.mjs, with four servers on one machine, and the part
   `keeper` of tests/copies.mjs. It hasn't been run on several machines.
+
+### Trying groups on several machines
+
+tools/groups/trial.mjs measures the exchange on three or more Linux machines
+(x86_64 or aarch64) of yours: how many orders a second they take together, and
+what clients notice when a server is killed. Run it from a checkout, on a
+machine with Go, Node, openssl and ssh:
+
+    node tools/groups/trial.mjs setup me@a.example me@b.example me@c.example
+    node tools/groups/trial.mjs run        # a few minutes
+    node tools/groups/trial.mjs remove     # stops them, and deletes what setup made
+
+- `ssh`, addresses (`me@203.0.113.5=10.0.0.5`) and what the machines need are
+  as in "Trying copies on three machines". All is in `~/raisin-groups-trial`
+  (`--dir=NAME`), and in `out/groups-trial` here.
+- They must reach each other at ports 7001 to 7062 (`--port=N`: N to N + 61).
+  Let nobody else in: the first is for clients, and open to all who reach it.
+- `run` tries these, one after another, each from an empty journal, and
+  prints a table at the end. `run three kill` does only those.
+  - `one`: the exchange not split, with a leader and two backups ("Several copies").
+  - `alone`: the first machine alone, split into a group for each core, without
+    backups.
+  - `three`: split over the first three machines.
+  - `all`: split over all the machines, if there are more than three.
+  - `kill`: the same, and the second machine's server is killed. It says for how
+    long the groups that it led took no orders, and starts it again.
+- After each it checks that the copies' journals are the same, and have every order
+  that was answered, once.
+- Each server leads one group for every two cores, as it runs a second group's
+  program as a backup, or fewer if it lacks the memory (`--groups=N`). Each group
+  has 8 clients (`--clients=N`), and each speed is that of 10 s (`--seconds=N`).
+- The clients run on the machines themselves, and take a little of their time.
+  Use machines that do nothing else, all of one kind: the slowest limits the
+  groups that it leads. "Processors busy" says whether they were at work: if
+  it is low, try more clients or groups.
 
 ## Several copies
 
