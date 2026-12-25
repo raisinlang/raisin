@@ -45,6 +45,17 @@ export function capturing() {
   };
 }
 
+// Is the program with that key, partitioned so, the one that release rel runs?
+export const isProgram = (rel, key, shards) => rel.program === key && JSON.stringify(rel.shards ?? null) === JSON.stringify(shards ?? null);
+
+// Tells whether two programs were made of the same files, wherever those
+// are: of a release's record, or {sources: readSources()'s, files:
+// readFiles()'s, args}; also those of two groups of keys (--keys).
+export function contentsKey({ sources, files, args }) {
+  const of = (list) => list.map(([, key]) => key).sort();
+  return sha256(JSON.stringify([sources && of(sources.files), of(files), args.filter((a) => !a.startsWith("%keys="))]));
+}
+
 // What events release cur takes that release prev, which it could be rolled
 // back to, wouldn't take whole: [text], or [] if either can't say.
 export function wouldLose(prev, cur) {

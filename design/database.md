@@ -324,24 +324,23 @@ three modes:
 facts. The reference is “Upgrading a server”, “Checking a release” and “Trying
 things out” in [EXTENSIONS.md](../EXTENSIONS.md).
 
-Several copies of a server don’t change this way yet. They restart one after
-another with the new program, and each works out all events again.
+Several copies of a server change version at the same event: the one that leads
+converts the rows, and the others get the result. Groups on several servers are
+all checked first, and then change one after another.
 
 ## Order of work
 
 Each step is useful without the ones after it.
 
-1. **Upgrades of several copies from the state**, at the same event in all of
-   them, agreed on as a line of the journal.
-2. **Dropping old events** (`--keep_events=90d`), once the state after them is
+1. **Dropping old events** (`--keep_events=90d`), once the state after them is
    saved and checked. An upgrade doesn’t need them, but going back to a time
    before it, `--replay` and playing do. Those since the current release began
    have to stay for a rollback ([rollback.md](rollback.md)).
-3. **Rows on disk**, if needed.
+2. **Rows on disk**, if needed.
 
 A program whose data fits in memory has no reason to use a relational database
 on its own host. Two reasons remain: other programs that must read the data
-through SQL, and data larger than memory until step 3.
+through SQL, and data larger than memory until step 2.
 
 ## Open questions
 

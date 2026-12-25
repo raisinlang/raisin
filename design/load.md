@@ -114,9 +114,9 @@ So pages are never older than with one server. In a trial, 300 of 300 pages
 asked for right after a change were old without the question, and none with it. Such
 a page takes 12 ms (median), and 3.5 ms at the leader.
 
-**During an upgrade** copies can run different versions. A page of the new
-one may have a form that the old one doesn't know, so a copy whose program or
-templates differ from the leader's passes pages on.
+**Copies with different pages:** a page of one may have a form that the
+other's program doesn't know, so a copy whose program or templates differ from the
+leader's passes pages on.
 
 ## Groups
 
@@ -387,7 +387,9 @@ faster backup. So it isn't planned.
   some groups run the old release and others the new.
 - **Backup:** one for each group. Restoring all to a time (`--until`) gives each
   group's last event before it.
-- **Upgrades** go a server at a time.
+- **Upgrades** are built: one command, beside any server. As for rolling back,
+  all groups are checked first, and then each goes over at its own event, through the
+  server that leads it.
 - **From one server to groups:** the journal's lines are given to the group of
   their key, once. That is also how the number of groups can be changed, with
   the server stopped.

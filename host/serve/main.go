@@ -51,7 +51,8 @@
 //	--upgrade          with --journal=FILE and a program (and --templates,
 //	                   --descriptor_set): have the server that runs on FILE go
 //	                   on with that one, and end (host/upgrade.mjs;
-//	                   EXTENSIONS.md, "Upgrading a server");
+//	                   EXTENSIONS.md, "Upgrading a server"), as do
+//	                   its other copies, and all servers that share its groups;
 //	                   --upgrade=check only says whether it could
 //	--mode=play|releasable|safe  what a program has to meet that isn't the
 //	                   last release (host/run.mjs's; EXTENSIONS.md, "Checking
@@ -115,6 +116,7 @@ package main
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/hex"
 	"encoding/json"
 	"fmt"
@@ -327,10 +329,10 @@ func main() {
 		if templates == "" {
 			templates = filepath.Dir(args[0])
 		}
-		ask, _ := json.Marshal(upgradeAsk{args[0], templates, descriptorSet, release, absolute("."), mode, replay, upgrade == "--upgrade=check"})
+		ask, _ := json.Marshal(upgradeAsk{Program: args[0], Templates: templates, Descriptor: descriptorSet, Release: release, Dir: absolute("."), Mode: mode, Replay: replay, Check: upgrade == "--upgrade=check"})
 		status, ok := askServer(journal, "--upgrade "+string(ask))
 		if !ok {
-			fmt.Fprintf(os.Stderr, "raisinserve: no server runs on %s: start it with the new program\n", journal)
+			fmt.Fprintf(os.Stderr, "raisinserve: no server runs on %s: start it with the new program (of several copies, or servers: start it, and then ask for this)\n", journal)
 			os.Exit(1)
 		}
 		os.Exit(status)
@@ -576,7 +578,7 @@ func main() {
 	var config map[string]any
 	var grpcPlan any
 	prepare := func(recorded bool) error {
-		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release, recorded)
+		config, grpcPlan, err = prepared(sv, g, runMjs, program, templates, descriptorSet, journal, run, recording, release && several == nil, recorded)
 		if plan, ok := grpcPlan.(map[string]any); ok && addr == "none" {
 			config["feed"] = plan["feed"] // (no pages: only what gRPC needs is followed)
 		} else if ok && together && g != nil && len(g.served) > 0 {
@@ -594,6 +596,8 @@ func main() {
 		program, templates, descriptorSet = p, t, d
 		run = optionsOf(run, t, d)
 	}
+	var runs atomic.Value // (string) of a group: madeOf's, for the server that has it
+	runs.Store("")
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
 		prog.readers.starting()
@@ -601,6 +605,10 @@ func main() {
 			return err
 		}
 		prog.readers.started(config)
+		if group != "" {
+			runs.Store(madeOf(journal))
+			sayRelease(journal)
+		}
 		if g != nil {
 			if err := g.setup(grpcPlan, first); err != nil {
 				return err
@@ -633,8 +641,8 @@ func main() {
 					return err
 				}
 			}
-			if rollback || rolledBack(journal) {
-				if err := prepare(rollback); err != nil {
+			if currentRelease(journal, &struct{}{}) != "" { // (what the copies run)
+				if err := prepare(true); err != nil {
 					return err
 				}
 			}
@@ -707,6 +715,17 @@ func main() {
 			argv, err := upgradeArgs(root, runMjs, program, templates, descriptorSet, journal, run, g, addr == "none", ask, answers(&child{}, nowFn, sig), out)
 			return argv, func() { setGiven(program, templates, descriptorSet) }, err
 		}
+		back.named = func(ask *upgradeAsk) {
+			for asked, own := range map[*string]string{&ask.Program: program, &ask.Templates: templates, &ask.Descriptor: descriptorSet} {
+				at := *asked
+				if at != "" && !filepath.IsAbs(at) {
+					at = filepath.Join(ask.Dir, at)
+				}
+				if at != "" && absolute(at) == absolute(own) {
+					*asked = ""
+				}
+			}
+		}
 		if err := back.listen(); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
 		}
@@ -717,7 +736,7 @@ func main() {
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
-			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, config)
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, root, journal, runs.Load().(string), config)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		req, err := pageRequest(r, now, proxy)
@@ -778,7 +797,7 @@ func main() {
 	}
 	if outside := handler; group != "" {
 		handler = func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == inGroups+"config" { // (this copy's own)
+			if r.URL.Path == inGroups+"config" || r.URL.Path == inGroups+"site" { // (this copy's own)
 				answer(w, r, true)
 				return
 			}
@@ -905,6 +924,34 @@ func main() {
 	ended(srv.Serve(listener))
 }
 
+// madeOfThese says whether the journal's current release, if there is one, was
+// made of the files given, which are as they were: so it is the program
+// given, and host/run.mjs, which finds that out by compiling it, needn't be asked.
+func madeOfThese(journal, program, templates, descriptorSet string) bool {
+	var rec struct {
+		Files, Reads [][]string
+		Sources      struct{ Files [][]string }
+		Site         struct{ Program, Templates, Descriptor string }
+		Cwd          string
+	}
+	if currentRelease(journal, &rec) == "" {
+		return true
+	}
+	if rec.Cwd != absolute(".") || rec.Site.Program != program || rec.Site.Templates != templates || rec.Site.Descriptor != descriptorSet {
+		return false
+	}
+	for _, f := range slices.Concat(rec.Files, rec.Sources.Files) {
+		if strings.HasSuffix(f[0], ".serve.ray") {
+			continue // (made of the others)
+		}
+		data, err := os.ReadFile(f[0])
+		if err != nil || fmt.Sprintf("%x", sha256.Sum256(data)) != f[1] {
+			return false
+		}
+	}
+	return true
+}
+
 // maxBody: the most that a request for a page may hold.
 const maxBody = 1 << 20
 
@@ -915,7 +962,7 @@ const maxBody = 1 << 20
 // the program (host/run.mjs's --releases), if there is one (recording).
 // After one, this program may be the release that was rolled back: the one
 // that was gone back to is served then, from the files recorded, unless
-// release says to serve this one. recorded: so is the current release,
+// release says to serve this one; and so is what several copies run. recorded: so is the current release,
 // whatever the program is.
 func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorSet, journal string, run []any,
 	recording, release, recorded bool) (map[string]any, any, error) {
@@ -938,11 +985,12 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		}
 		config["releases"] = files
 	}
-	if recorded || (recording && !release && rolledBack(journal)) {
+	copied := slices.Contains(run, any("--copy")) // (then it runs what the copies agreed on)
+	if recorded || recording && !release && (rolledBack(journal) || copied && !madeOfThese(journal, program, templates, descriptorSet)) {
 		argv := []string{runMjs, "--which"}
 		if recorded {
 			argv = append(argv, "--journal="+journal, "--releases", "--resume")
-			if slices.Contains(run, any("--copy")) {
+			if copied {
 				argv = append(argv, "--copy")
 			}
 		} else {
@@ -974,7 +1022,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			}
 			config["resume"] = true
 			argv := []any{"node", runMjs, "--journal=" + journal, "--savestate"}
-			if slices.Contains(run, any("--copy")) {
+			if copied {
 				argv = append(argv, "--copy")
 			}
 			config["run"] = argv
@@ -982,7 +1030,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			return nil, nil, fmt.Errorf("the current release was recorded without what it is served from")
 		}
 	}
-	config["program"], config["templates"] = program, templates
+	config["program"], config["templates"], config["descriptor"] = program, templates, descriptorSet
 	config["extra"] = []any{}
 
 	// gRPC: the methods of the descriptor set's services that the program

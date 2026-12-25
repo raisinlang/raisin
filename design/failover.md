@@ -69,7 +69,7 @@ The work is in `raisinserve`; the language and programs stay as they are.
 | Calls to other servers | Only the leader makes them |
 | Files (`write_file`) and printed output | Every copy writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |
-| New version of the program | Upgrade the two others one at a time, then hand over and upgrade the old leader. Each replays the journal with the new program, as a restart does |
+| New version of the program | The leader works out the new state and sends it to the others, with the program; an entry in the log then has all copies switch at the same event. A copy that is started with another program runs the one that the others do, until then |
 | Rollback | The leader works it out and sends the result to the others; an entry in the log then has all copies switch at the same event |
 
 Copies on the same version compare a checksum of their state's changes now and

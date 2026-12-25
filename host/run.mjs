@@ -174,7 +174,7 @@ import { replaceFile, syncDir, syncFd } from "./files.mjs";
 import {
   journalLines, readFrom, readSnapshot, readState, restoreLine, segments, snapshotHeader, snapshotThrough, stateAfter, validLines,
 } from "./journal.mjs";
-import { Recording, Replacing, capturing, programKey, readSources } from "./recording.mjs";
+import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
 import {
   currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, sameJournal, sentLog,
 } from "./release.mjs";
@@ -184,9 +184,9 @@ import { Syncer } from "./syncer.mjs";
 import { Times } from "./times.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
-import { Refused, atStart, checkCopy, upgrade } from "./upgrade.mjs";
+import { Refused, atStart, upgrade } from "./upgrade.mjs";
 import { playOn, played, refusePlayed } from "./play.mjs";
-import { checkRelease, writeReleaseFile } from "./releasefile.mjs";
+import { checkRelease, writeReleaseFile, written } from "./releasefile.mjs";
 
 // A reader of standard input's lines (without "\n" or "\r\n"); null at the
 // end. Input applies after the program's top level: none at sync points
@@ -321,6 +321,11 @@ function stdinLines() {
 // instead, as recorded: its program, and the files its top level read (the
 // program given would be the bad one, back again). Another program is a new
 // release, as ever, and so is that one with --release.
+//
+// One of several copies of a server (--copy) runs the journal's current
+// release, as recorded, whenever the program given is another one (or is
+// partitioned otherwise): the copies go over to a program together (--upgrade,
+// host/serve/copyback.go), and so none does by itself.
 //
 // snap: {bytes, progArgs, stderr, save, releases}, the program (and
 // --savestate's SECONDS, or null without it, and with --releases {files: those
@@ -670,6 +675,8 @@ function writeAll(fd, data) {
   }
 }
 
+const shardedBy = (plan, n) => (plan.partitions.length > 0 ? shardsOf(plan, n) : null);
+
 const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...]] <file.wasm> [export [args...]] [-- program args...]
        node host/run.mjs [--journal=FILE [--savestate] [--releases [--release_with=FILE]...] [--replay]] [--mode=play|releasable|safe [--fresh]] [--shards=N] [--globalreassign] [--globalredefine] [--recursion] [--test] [--descriptor_set=FILE]
                          [--starlarkcompat] [--compiler=FILE.wasm] [--compile] [--forms=DIR] <file.ray> [export [args...]] [-- program args...]
@@ -722,6 +729,8 @@ export function main(cli, called = null) {
   let keys = null;
   let upgrading = false;
   let checking = false; // (whether it could be upgraded)
+  let keyOnly = false; // (say what the program is)
+  let expected = null; // (its key is to be that)
   let mode = "releasable";
   let replay = false;
   let fresh = false;
@@ -757,6 +766,8 @@ export function main(cli, called = null) {
     else if (a === "--which") which = true;
     else if (a === "--upgrade") upgrading = true;
     else if (a === "--upgrade=check") upgrading = checking = true;
+    else if (a === "--upgrade=key") upgrading = keyOnly = true;
+    else if (a.startsWith("--expect=")) expected = JSON.parse(a.slice("--expect=".length));
     else if (/^--mode=(play|releasable|safe)$/.test(a)) mode = a.slice("--mode=".length);
     else if (a === "--replay") replay = true;
     else if (a === "--fresh") fresh = true;
@@ -855,14 +866,19 @@ export function main(cli, called = null) {
       const options = checkOptions(flags, forms);
       if (recording) sources = readSources(file, options, readHeader(bytes)?.deps.map(([p]) => p) ?? []);
       // (a journal's last release says more than the file)
-      const why = mode === "play" || replay || current?.sources || (copy && mode !== "safe") ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
+      const why = mode === "play" || replay || current?.sources ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
       if (why) {
         write(2, why);
         return 1;
       }
     }
-    if (resuming || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
+    // (several copies go over to another program together: --upgrade)
+    const other = copy && current && !resuming && !upgrading && !isProgram(current, programKey(bytes, progArgs), shards ? shardedBy(partitionPlan(file), shards) : null);
+    if (resuming || other || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
       resume = current;
+      if (other && contentsKey(current) !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
+        writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve --journal=${keys ? journal.replace(/\.group[0-9]+$/, "") : journal} --upgrade ${site?.program ?? written(file)}\`, beside one of them, has all go over to it\n`);
+      }
       bytes = releaseProgram(resume);
       progArgs = resume.args;
     }
@@ -890,19 +906,24 @@ export function main(cli, called = null) {
       stderr(`run.mjs: --shards: ${e.message}\n`);
       return 1;
     }
-    if (plan.partitions.length > 0) sharded = shardsOf(plan, shards);
-    else stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
+    sharded = shardedBy(plan, shards);
+    if (!sharded) stderr(`run.mjs: --shards: ${plan.off ?? "nothing to partition"}: run as one\n`);
   }
   const began = mode === "play" ? null : (rel) => writeReleaseFile(rel, (text) => stderr(`run.mjs: ${text}`));
   const recorded = recording ? { files: releaseWith, publishes, site, sources, began } : null;
-  // (a copy of several replays, as the others do: they are to agree)
+  if (keyOnly) {
+    writeAll(1, contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs }) + "\n");
+    return 0;
+  }
   if (upgrading || (current && !resume)) {
     const run = { path: journal, bytes, progArgs, sharded, releases: recorded, anew, replay: replay || mode === "play", mode, recursion: flags.includes("--recursion"),
       endState: (rel, segment, size) => endState(journal, rel, segment, size) };
     try {
-      if (upgrading) return upgrade(run, caller(), (text) => write(1, text), checking);
-      if (copy) checkCopy(run, current);
-      else atStart(run, current, (text) => stderr(text.startsWith("run.mjs: ") ? text : `run.mjs: ${text}`));
+      if (upgrading && expected && expected.key !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
+        throw new Refused(`${site?.program ?? file} (or what it loads, or its pages) isn't the same on ${expected.leads}, which leads, as on ${expected.asked}: put the new version there too`);
+      }
+      if (upgrading) return upgrade(run, caller(), (text) => write(1, text), checking, into);
+      if (!copy) atStart(run, current, (text) => stderr(text.startsWith("run.mjs: ") ? text : `run.mjs: ${text}`));
     } catch (e) {
       stderr(e instanceof Refused ? `${e.message}\n` : `run.mjs: not upgraded: ${e.message}\n`);
       return 1;

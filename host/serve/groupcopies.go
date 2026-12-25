@@ -87,7 +87,7 @@ func newGroupCopies(name, socket, group, journal string, founds, keeps bool, con
 	defer c.smu.Unlock()
 	c.net, err = newGroupNet(name, socket, number, conf, c.hello, c.joined)
 	if err == nil {
-		c.net.reading = c.reads.answer
+		c.net.staging, c.net.reading = c.staging, c.reads.answer
 	}
 	return c, err
 }

@@ -1,9 +1,11 @@
-// Rolling back the program of several copies of the server (EXTENSIONS.md,
-// "Rolling back", "Several copies"). The one that leads works it out while it
-// is served, as a server that runs alone does (rollback.go), but makes the
-// switch in a copy of its files (FILE.copies/next). It sends what came of that
-// to the others, and once most have it on disk, proposes that all go on
-// from it: so they do at the same event, or none does.
+// Rolling back and upgrading the program of several copies of the server
+// (EXTENSIONS.md, "Rolling back", "Upgrading a server", "Several copies"). The
+// one that leads works it out while it is served, as a server that runs alone
+// does (rollback.go), but makes the switch in a copy of its files
+// (FILE.copies/next). It sends what came of that to the others, and once most
+// have it on disk, proposes that all go on from it: so they do at the same
+// event, or none does. The release that begins has the program itself, so the
+// others needn't have the new one.
 package main
 
 import (
@@ -22,6 +24,8 @@ import (
 	"slices"
 	"strings"
 	"time"
+
+	"github.com/hashicorp/raft"
 )
 
 // adoption is an entry of the log that puts other files in the journal's
@@ -93,7 +97,8 @@ func releaseFiles(journal string, all bool) ([]string, error) {
 }
 
 // copyNext puts a copy of the journal, and of what is beside it, in
-// FILE.copies/next. Under the program's lock.
+// FILE.copies/next. (Links will do: what makes the switch replaces files, and
+// changes none.) Under the program's lock.
 func (c *copies) copyNext() error {
 	next := c.nextJournal()
 	if err := os.RemoveAll(filepath.Dir(next)); err != nil {
@@ -114,8 +119,10 @@ func (c *copies) copyNext() error {
 		if err := os.MkdirAll(filepath.Dir(next+ext), 0o700); err != nil {
 			return err
 		}
-		if err := copyFile(c.journal+ext, next+ext); err != nil {
-			return err
+		if os.Link(c.journal+ext, next+ext) != nil {
+			if err := copyFile(c.journal+ext, next+ext); err != nil {
+				return err
+			}
 		}
 	}
 	return nil
@@ -165,33 +172,49 @@ func (c *copies) adoptNext() error {
 		return err
 	}
 	os.RemoveAll(filepath.Dir(next))
-	have := make(chan error, len(c.names))
-	for _, n := range c.names {
-		if n != c.name {
-			go func() {
-				err := c.stageAt(n, a.ID, size)
-				if err != nil {
-					err = fmt.Errorf("%s: %v", n, err)
-				}
-				have <- err
-			}()
-		}
+	f := c.raft.GetConfiguration()
+	if err := f.Error(); err != nil {
+		return err
 	}
-	// (most of them, this one among them)
-	need := len(c.names) / 2
+	// (most of those with a vote, this one among them; one that has none yet
+	// gets it too)
+	type answer struct {
+		votes bool
+		err   error
+	}
+	others := slices.DeleteFunc(slices.Clone(f.Configuration().Servers), func(s raft.Server) bool { return string(s.Address) == c.name })
+	have := make(chan answer, len(others))
+	voters := 1
+	for _, s := range others {
+		votes := s.Suffrage == raft.Voter
+		if votes {
+			voters++
+		}
+		go func() {
+			err := c.stageAt(string(s.Address), a.ID, size)
+			if err != nil {
+				err = fmt.Errorf("%s: %v", s.Address, err)
+			}
+			have <- answer{votes, err}
+		}()
+	}
+	need := voters / 2
 	var why []error
-	for range len(c.names) - 1 {
-		if err := <-have; err != nil {
-			why = append(why, err)
-		} else if need--; need == 0 {
+	for range others {
+		if need == 0 {
 			break
+		}
+		if one := <-have; one.err != nil {
+			why = append(why, one.err)
+		} else if one.votes {
+			need--
 		}
 	}
 	if need > 0 {
 		return fmt.Errorf("too few copies have it, so nothing was changed: %v", errors.Join(why...))
 	}
 	if err := c.propose(entry{Adopt: a}); err != nil {
-		return fmt.Errorf("this copy lost the lead: the next one's page says whether the program was rolled back")
+		return fmt.Errorf("this copy lost the lead: the next one's page says which version runs")
 	}
 	return c.adopt()
 }
@@ -222,11 +245,8 @@ func (c *copies) adopted() error {
 		if _, err := os.Stat(c.stagedPath(a.ID)); err == nil {
 			break
 		}
-		gone := 0
-		for _, n := range c.names {
-			if n == c.name {
-				continue
-			}
+		gone, others := 0, c.others()
+		for _, n := range others {
 			err := c.unstage(n, a.ID)
 			if err == nil {
 				break
@@ -235,11 +255,11 @@ func (c *copies) adopted() error {
 				gone++
 			}
 		}
-		if gone == len(c.names)-1 {
-			return fmt.Errorf("the program was rolled back while %s was away, and no copy still has what it needs to follow: remove its %s and %s, and it gets the others'", c.name, c.journal, c.dir)
+		if gone == len(others) {
+			return fmt.Errorf("the copies went over to another release while %s was away, and none still has what it needs to follow: remove its %s and %s, and it gets the others'", c.name, c.journal, c.dir)
 		}
 		if !said {
-			say("copies: %s gets what the program was rolled back to from another copy", c.name)
+			say("copies: %s gets the release that the others run from one of them", c.name)
 			said = true
 		}
 	}
@@ -391,12 +411,12 @@ func (s slow) Read(p []byte) (int, error) {
 	return s.Conn.Read(p)
 }
 
-// ---- who is asked for a rollback
+// ---- who is asked for a rollback, or an upgrade
 
-// passBack has the copy that leads answer a request for a rollback (a line, in)
-// made to this one. It says whether it did.
+// passBack has the copy that leads answer such a request (a line) made to this
+// one. It says whether it did.
 func (c *copies) passBack(conn net.Conn, line string) (bool, error) {
-	if c.moves != nil {
+	if c.moves != nil && !strings.HasPrefix(line, "--upgrade ") {
 		return true, errors.New("one group can't be rolled back by itself (yet)")
 	}
 	to, _ := c.leader()

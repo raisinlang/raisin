@@ -2,7 +2,8 @@
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
-// (PART: ledger, caller, keeper, checks, pages, rollback or shards; OPTION:
+// (PART: ledger, caller, keeper, checks, pages, rollback, upgrade or
+// shards; OPTION:
 // raisinserve's, for ledger and pages: --shards=2 has it take many orders at once)
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
@@ -21,7 +22,7 @@
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
 // program that is rolled back while clients place orders, as one and with
-// --shards.
+// --shards; and one that is upgraded, also while a copy is away or killed.
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";
@@ -121,6 +122,16 @@ class Copies {
     bad(`${this.name}: no copy leads`);
     [0, 1, 2].forEach((i) => console.log(this.log(i).split("\n").slice(-8).map((l) => `    ${i}: ${l}`).join("\n")));
     process.exit(1);
+  }
+  // runs raisinserve beside copy i, for a rollback or an upgrade
+  ask(i, ...options) {
+    return new Promise((done) => {
+      const p = spawn("bin/raisinserve", [`--journal=${this.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
+      let text = "";
+      p.stdout.on("data", (d) => (text += d));
+      p.stderr.on("data", (d) => (text += d));
+      p.on("exit", (status) => done({ status, text }));
+    });
   }
   // waits until the copies, which were all started, take part
   async up() {
@@ -611,13 +622,7 @@ a Place_response:
   writeFileSync(`${src}/p.ray`, program);
   page("old");
   const c = new Copies(name, at, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=100", ...args, `${src}/p.ray`]);
-  const back = (i, ...options) => new Promise((done) => {
-    const p = spawn("bin/raisinserve", [`--journal=${c.journal(i)}`, ...options], { stdio: ["ignore", "pipe", "pipe"] });
-    let text = "";
-    p.stdout.on("data", (d) => (text += d));
-    p.stderr.on("data", (d) => (text += d));
-    p.on("exit", (status) => done({ status, text }));
-  });
+  const back = (i, ...options) => c.ask(i, ...options);
   const pages = async (what, version, answers) => {
     // (each is asked while it leads, as the others pass it on)
     const { status, text } = await c.page(await c.leader());
@@ -629,19 +634,20 @@ a Place_response:
   await c.up();
   if (args.length && c.log(0).includes("run as one")) bad(`${name}: the program isn't partitioned`);
   let answers = (await client(c, "a", 2, 0.5)).answers;
-  // a new version, one copy after another
+  // a new version, which one copy is started with: it runs the old one, as
+  // the others do, until all are upgraded
   writeFileSync(`${src}/p.ray`, program.replace("Place_request.customer\n", "Place_request.customer\n    version: 2\n"));
+  await c.stop(0, "SIGTERM");
+  c.start(0);
+  await c.up();
+  if (!c.log(0).includes("the copies run release 1, not the program given")) bad(`${name}: a copy started with another program: ${c.log(0)}`);
+  await pages("before the upgrade", "old", answers);
   page("new");
-  for (const i of [0, 1, 2]) {
-    await c.stop(i, "SIGTERM");
-    c.start(i);
-    await c.up();
-  }
+  const upgraded = await back(0, "--upgrade", `${src}/p.ray`);
+  if (upgraded.status !== 0 || !upgraded.text.includes("Upgraded: release 2 takes the place of release 1")) bad(`${name}: the upgrade: ${upgraded.status} ${upgraded.text}`);
   await pages("the new release", "new", answers);
   answers = answers.concat((await client(c, "b", 2, 0.5)).answers);
   await sleep(300);
-  const upgraded = await back(0, "--upgrade", `${src}/p.ray`);
-  if (upgraded.status !== 1 || !upgraded.text.includes("restart them with the new version, one after another")) bad(`${name}: an upgrade of one copy: ${upgraded.status} ${upgraded.text}`);
   // asked of one that doesn't lead, while another is away
   const lead = await c.leader();
   const [asked, away] = [0, 1, 2].filter((i) => i !== lead);
@@ -688,7 +694,132 @@ a Place_response:
   same(`${name}: the exit statuses`, await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
-const parts = { ledger, caller, keeper, checks, pages, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+// The program is upgraded (EXTENSIONS.md, "Upgrading a server") while clients
+// place orders. Each copy has the program in a directory of its own. What an
+// order was answered is a fact, its fee, which stays; what follows from it is
+// as the new version says, at each copy.
+async function upgrade() {
+  const at = (i) => `${dir}/upgrade${i}`;
+  const write = (i, v, more = "") => {
+    mkdirSync(at(i), { recursive: true });
+    writeFileSync(`${at(i)}/p.ray`, `an order:
+    id Place_request_id: Place_request.id
+    customer: Place_request.customer
+    fee: Place_request.id * ${v}
+    after: order.fee * 10 + ${v}
+${more}
+a Place_response:
+    id Place_request_id: Place_request.id
+    status: "%s is %d" % (Place_request.customer, Place_request.id * ${v})
+    total_qty: 1
+    skus: []
+`);
+    writeFileSync(`${at(i)}/index.html`, `<h1>${v}</h1><p $for="order">$order.customer $order.fee $order.after</p>`);
+  };
+  const c = new Copies("upgrade", base + 90, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_log=200", "--copies_check=50", `${at(i)}/p.ray`]);
+  const up = (i, ...options) => c.ask(i, "--upgrade", ...options, `${at(i)}/p.ray`);
+  const all = [0, 1, 2];
+  let answers = [];
+  // is each copy at version v, with every order as it was answered?
+  const like = async (what, v, fee = (n) => n) => {
+    for (const i of all) {
+      const { status, text } = await c.page(i);
+      if (status !== 200 || !text.includes(`<h1>${v}</h1>`)) return bad(`upgrade: ${what}: copy ${i}: ${status} ${text.slice(0, 100)}`);
+      const rows = new Map([...text.matchAll(/<p>(\S+) (\d+) (\d+)/g)].map((m) => [m[1], [Number(m[2]), Number(m[3])]]));
+      for (const [k, [f, after]] of rows) if (after !== f * 10 + v) return bad(`upgrade: ${what}: copy ${i}: ${k}, whose fee is ${f}: ${after}`);
+      for (const l of answers) {
+        const got = rows.get(l.split(":")[0])?.[0];
+        if (got !== fee(numbers([l])[0])) return bad(`upgrade: ${what}: copy ${i}: ${l}: ${got}`);
+      }
+    }
+    // (the same release, and what it sent)
+    same(`upgrade: ${what}: the copies' releases`, new Set(all.map((i) => {
+      const n = readFileSync(`${c.journal(i)}.releases/current`, "utf8").trim();
+      return `${n} ${JSON.parse(readFileSync(`${c.journal(i)}.releases/${n}/release.json`, "utf8")).id}`;
+    })).size, 1);
+  };
+  all.forEach((i) => write(i, 1));
+  all.forEach((i) => c.start(i));
+  let lead = await c.up();
+  answers = (await client(c, "a", 2, 0.5)).answers;
+
+  // only the machine of one that doesn't lead has the new version
+  const asked = all.find((i) => i !== lead);
+  write(asked, 2);
+  const other = await up(asked);
+  if (other.status !== 1 || !other.text.includes(`isn't the same on localhost:${c.peers[lead]}, which leads, as on localhost:${c.peers[asked]}`)) bad(`upgrade: with another program where it leads: ${other.status} ${other.text}`);
+  // one that can't go on from the state
+  all.forEach((i) => write(i, 2, "    note: Place_request.customer\n"));
+  for (const i of [asked, lead]) {
+    const no = await up(i);
+    if (no.status !== 1 || !no.text.includes("order.note")) bad(`upgrade: one that isn't releasable: ${no.status} ${no.text}`);
+  }
+  // under load, while the third is away
+  all.forEach((i) => write(i, 2));
+  const check = await up(asked, "--upgrade=check");
+  if (check.status !== 0 || !check.text.includes("Nothing was changed")) bad(`upgrade: the check: ${check.status} ${check.text}`);
+  const away = all.find((i) => i !== lead && i !== asked);
+  await c.stop(away);
+  const load = client(c, "b", 3, 6, [asked, lead], 60);
+  await sleep(1000);
+  const done = await up(asked);
+  if (done.status !== 0 || !done.text.includes("order.fee keeps its old values") || !done.text.includes("The copies of the server go on from there")) bad(`upgrade: ${done.status} ${done.text}`);
+  c.start(away);
+  const during = await load;
+  answers = answers.concat(during.answers);
+  if (!during.said.includes(" 0 sent again")) bad(`upgrade: clients meanwhile: ${during.said}`);
+  await c.settled();
+  await like("the new version", 2);
+
+  // one that starts with yet another version runs what the others do
+  write(away, 9);
+  await c.stop(away, "SIGTERM");
+  c.start(away);
+  await c.settled();
+  await like("one with another program", 2);
+  write(away, 2);
+
+  // the one that leads, or another, is killed in the middle: all go over, or none
+  let v = 2, went = 0;
+  for (const [k, ms] of [100, 1500, 2000, 2300, 2600, 3000].entries()) {
+    all.forEach((i) => write(i, v + 1));
+    lead = await c.up();
+    const next = all.find((i) => i !== lead);
+    const victim = k % 3 === 2 ? next : lead;
+    const load = client(c, `k${k}x`, 2, 5, all, 60);
+    const ended = up(lead);
+    await sleep(ms);
+    await c.stop(victim);
+    await ended;
+    await sleep(300);
+    c.start(victim);
+    answers = answers.concat((await load).answers);
+    await c.settled();
+    const now = Number((await c.page(lead)).text.match(/<h1>(\d+)/)?.[1]);
+    if (now === v + 1) went++;
+    else if (now !== v) bad(`upgrade: after a kill: version ${now}, of ${v} and ${v + 1}`);
+    if (now === v) {
+      const again = await up(await c.leader()); // (nothing is in its way)
+      if (again.status !== 0) bad(`upgrade: again, after a kill: ${again.status} ${again.text}`);
+    }
+    v++;
+    await like(`after a kill (${ms} ms)`, v);
+  }
+
+  // one that lost its files, and --replay, which works the fees out again
+  const lost = all.find((i) => i !== lead);
+  await c.stop(lost);
+  for (const f of readdirSync(dir)) if (f.startsWith(`upgrade${lost}.journal`)) rmSync(join(dir, f), { recursive: true });
+  c.start(lost);
+  await until(() => all.some((i) => i !== lost && c.log(i).includes(`localhost:${c.peers[lost]} joins`)), "upgrade: joining");
+  await c.settled();
+  await like("one that lost its files", v);
+  for (const i of all) if (c.log(i).includes("isn't that of the copy that leads")) bad(`upgrade: the copies differ: ${c.log(i).slice(-1000)}`);
+  same("upgrade: the exit statuses", await Promise.all(all.map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+  return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
+}
+
+const parts = { ledger, caller, keeper, checks, pages, upgrade, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);
