@@ -2611,7 +2611,6 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rows", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rowsof", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
-        (_str("rowat", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rowlast", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("last", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rowlog", posn), {"kind": "list", "elems": [], "pos": posn}),
@@ -2627,6 +2626,9 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("kept", posn), _name("False", posn)),
         (_str("split", posn), {"kind": "list", "elems": [], "pos": posn}),
         (_str("loops", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("relfn", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("loopfn", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("up", posn), _none(posn)),
         (_str("lapsed", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("trim", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("line", posn), _name("False", posn)),
@@ -3015,6 +3017,8 @@ def _r_command(values, nodes, state, cmd):
         _hprint("snapshot " + _r_dump(values, state))
     elif cmd.startswith("restore "):
         _r_restore(values, state, cmd[len("restore "):])
+    elif cmd.startswith("upgrade "):
+        _r_upgrade(values, nodes, state, cmd[len("upgrade "):])
     elif cmd.startswith("members "):
         names = cmd[len("members "):].split(" ")[0]
         _r_add_members(values, state, names.split(","), cmd[len("members ") + len(names) + 1:])
@@ -3346,6 +3350,8 @@ def _r_add_members(values, state, names, text):
             if type(a) != "list":
                 a = []
             values[name + "[]"] = _r_by_id(a, b) if _r_ascending(a) and _r_ascending(b) else a + b
+        if type(vs.get(name + "~came[]")) == "dict":
+            values[name + "~came[]"].update(vs[name + "~came[]"])
     _r_reindex(state)
 
 def _r_ascending(ms):
@@ -3372,7 +3378,6 @@ def _r_reindex(state):
     state["index"] = {}
     state["undo"] = {}
     state["rowsof"] = {}
-    state["rowat"] = {}
     state["rowlast"] = {}
 
 def _r_restore(values, state, text):
@@ -3395,13 +3400,546 @@ def _r_restore(values, state, text):
         _exit(1)
     _r_lists(values, state)  # (it may lack some)
     for k, v in vs.items():
-        if not k.endswith("{}") and (k in values or "~" not in k):
+        if not k.endswith("{}") and (k in values or "~" not in k or k == _R_PLACE or k.endswith("~since[]") or k.endswith("~top[]")):
             values[k] = v
     _r_reindex(state)
     state["lineno"] = d["lineno"]
     _r_adopt(values, state, vs)
+    if _R_PLACE not in vs and _R_PLACE in values:
+        _r_came_old(values, state, vs)
     if state.get("feed", False):
         _r_baseline(values, state)
+
+# ---- an upgrade: a changed program goes on from the state of the one before
+# (EXTENSIONS.md, "Upgrading a server")
+#
+# "\x00upgrade <plan>\x00<state>", right after startup and in place of a
+# restore: the state is the old program's, and the plan, which
+# host/compare.mjs makes from both programs' definitions, says what of it to
+# take as it is and what to do then, in the order of the definitions:
+#   {"take": [the variables whose values, rows and notes are taken],
+#    "mixed": {relation: [the fields that its members have new values for]},
+#    "since": [relations that start empty, and stay without what came
+#              before],
+#    "defaults": [[relation, field, value]: what new fields have where there
+#                 is nothing to make them from, to be counted],
+#    "types": [[variable, field or "", type (definitions.ray's)]: what values
+#              that are kept have to be],
+#    "ops": [[what, a variable, ...]]}
+# where an op is
+#   ["calc", x]           lone x is worked out from the values there are
+#   ["start", x]          the same, but if that gives a None that it may not
+#                         have, x stays as it is at a start
+#   ["part", x]           the fields that lone x's old value lacks are
+#   ["more", x]           the fields that input x's value lacks are as at a
+#                         start
+#   ["loop", x~for]       the elements of all lists
+#   ["elements", x~for]   what the old elements lack
+#   ["tidy", x]           relation x's steps, by what is a row now
+#   ["fields", x, pins]   its members' fields but pins, from their steps
+#   ["again", x, pins]    its members, from all the rows that its `on` names,
+#                         in the order in which those first came; where there
+#                         was a member before, it keeps its key and its pins
+#   ["fresh", input]      its events so far aren't kept
+# All of it or, if something fails, nothing: then the program says why, and
+# ends (exit status 1). What it did is said on the host's channel, a line
+# each: `count x.f <how many have the default> <of how many>`, `unmatched x
+# <rows that no member takes>`; then `upgraded`.
+
+def _r_upgrade(values, nodes, state, text):
+    plan, _, old = text.partition("\x00")
+    plan = unrepr(plan)
+    vs = _r_unpack(old)
+    state["lineno"] = vs["lineno"]
+    vs = vs["values"]
+    take = {n: True for n in plan["take"]}
+    _r_lists(values, state)
+    starts = {op[1]: values[op[1]] for op in plan["ops"] if op[0] == "more"}
+    for k, v in vs.items():
+        if k == _R_PLACE or _r_entry_of(k) in take and (k in values or k.endswith("~since[]") or k.endswith("~top[]")):
+            values[k] = v
+    _r_reindex(state)
+    if _R_PLACE not in vs:
+        _r_came_old(values, state, vs)
+    state["up"] = {"mixed": {t: {f: True for f in fs} for t, fs in plan["mixed"].items()}, "vs": vs, "at": None, "keys": {}, "olds": {}, "old": None, "pins": {}, "top": 0, "unmatched": {}}
+    for name, start in starts.items():
+        if type(start) == "struct" and type(values[name]) == "struct":
+            values[name] = struct(**dict({f: getattr(start, f) for f in dir(start)}, **{f: getattr(values[name], f) for f in dir(values[name])}))
+    state["before"] = values
+    state["abort"] = []
+    state["printed"] = {}
+    state["reported"] = {}
+    state["effect_nones"] = []
+    state["changed"] = {}
+    state["touched"] = {}
+    state["removed"] = {}
+    state["undo"] = {}
+    state["rowlog"] = []
+    _txn(0)
+    caught = _catch_all(1)
+    ok = _try(lambda: _r_up_all(values, nodes, state, plan, vs))
+    _catch_all(caught)
+    if ok and state["effect_nones"]:
+        for name, trigger, x in state["effect_nones"]:
+            _eprint("not upgraded: " + str(name) + ": write_file got None" + _r_trail(x, str(name)))
+        ok = False
+    if state["abort"]:
+        ok = False
+        for name, mid, _, f, x in state["abort"][:20]:
+            what = _r_shown(name) + ("." + f if f else "") + (" of the member with id " + repr(mid) if mid != None else "")
+            o = _n_origin(x) if _n_none(x) else ()
+            _eprint("not upgraded: " + what + " can't be worked out: " + (o[1] if o and o[0] == "error" else "it would be None" + (": " + _r_place(o) if o else "")))
+    if not ok:
+        _txn(2)
+        _exit(1)
+    unwritten = _txn(1)
+    if unwritten != None:
+        _eprint("not upgraded: files not written: " + unwritten.split("\x00")[0])
+        _exit(1)
+    _report_error(None)
+    for name, n in state["up"]["unmatched"].items():
+        _hprint("unmatched " + name + " " + str(n))
+    for name, f, v in plan["defaults"]:
+        ms = _r_all(values, state, name)
+        n = len([m for m in ms if hasattr(m, f) and _r_text(getattr(m, f)) == v])
+        _hprint("count " + name + "." + f + " " + str(n) + " " + str(len(ms)))
+    state["up"] = None
+    state["abort"] = []
+    for x in ("changed", "touched", "removed", "undo", "over", "known", "looked", "notes", "last", "hit"):
+        state[x] = {}
+    state["rowlog"] = []
+    state["tid"] = None
+    state["wself"] = None
+    state["was"] = None
+    state["trigger"] = None
+    state["making"] = False
+    _r_lists(values, state)
+    _r_reindex(state)
+    _hprint("upgraded")
+    if state.get("feed", False):
+        _r_baseline(values, state)
+
+def _r_entry_of(k):
+    """The variable that entry k of the values is of: x, for x[], x~rows[]."""
+    if not k.endswith("[]"):
+        return k
+    k = k[:-2]
+    i = k.rfind("~")
+    return k if i < 0 or k.endswith("~for") else k[:i]
+
+def _r_up_all(values, nodes, state, plan, vs):
+    fns = {n[0]: (n[1], n[2]) for n in nodes if n[0] != None}
+    for op in plan["ops"]:
+        if op[0] == "fresh":
+            _r_up_fresh(values, state, op[1])
+    _r_adopt(values, state, vs)
+    for name, f, t in plan["types"]:
+        if name not in values:
+            continue
+        for m in _r_all(values, state, name) if name + "[]" in values else [values[name]]:
+            v = getattr(m, f, None) if f else m
+            if not (f and not hasattr(m, f)) and not _is_unset(v) and not _r_unfired_none(v) and not _r_up_fits(v, t):
+                why = "it is " + (_r_text(v) if len(_r_text(v)) <= 40 else _r_text(v)[:37] + "...") + ", which isn't of the type that the program takes it for now"
+                state["abort"].append((name, getattr(m, "id", None) if f else None, name, f, _n_tag(None, "error", why, "", 0)))
+                break
+    if state["abort"]:
+        return
+    for name in plan["since"]:
+        values[name + "~since[]"] = values[_R_PLACE]
+    # (the last event of an input that isn't kept is still its value, but none
+    # of the rows that are worked out now came with it)
+    past = {}
+    for t in state["relations"]:
+        if not _r_stored(state, t) and not t.endswith("_error"):
+            past[t] = (values[t], _r_all(values, state, t))
+            values[t] = _unset
+            values[t + "[]"] = []
+            state["index"].pop(t, None)
+    _r_up_ops(values, state, plan, fns)
+    for t, (v, ms) in past.items():
+        values[t] = v
+        values[t + "[]"] = ms
+        state["index"].pop(t, None)
+
+def _r_up_ops(values, state, plan, fns):
+    for op in plan["ops"]:
+        what = op[0]
+        name = op[1]
+        state["trigger"] = name
+        state["changed"] = {}
+        state["undo"] = {}
+        state["rowlog"] = []
+        if what == "calc" or what == "start":
+            _r_up_lone(values, state, name, fns[name][0], {d: True for d in fns[name][1]}, what == "start")
+        elif what == "part":
+            _r_up_lone(values, state, name, fns[name][0], {}, False)
+        elif what == "loop":
+            _r_up_loop(values, state, name, fns[name][0])
+        elif what == "elements":
+            _r_up_elements(values, state, name)
+        elif what == "tidy":
+            _r_up_tidy(values, state, name)
+        elif what == "fields":
+            _r_up_tidy(values, state, name)
+            _r_up_fields(values, state, name, {f: True for f in op[2]})
+        elif what == "again":
+            _r_up_again(values, state, name, {f: True for f in op[2]}, fns[name][0])
+        if state["abort"]:
+            return
+
+def _r_up_fits(v, t):
+    """Is v of type t, as the checker knows types (an upgrade's plan)?"""
+    if t == "Any":
+        return True
+    kind = type(v)
+    if "con" in t:
+        con = t["con"]
+        args = t["args"]
+        if con == "opt":
+            return _n_none(v) or _r_up_fits(v, args[0])
+        if con == "str":
+            return kind == "string"
+        if con == "float":
+            return kind == "float" or kind == "int"
+        if con == "list" or con == "set":
+            return kind == con and not [x for x in v if args and not _r_up_fits(x, args[0])]
+        if con == "tuple":
+            return kind == con and len(v) == len(args) and not [i for i in range(len(args)) if not _r_up_fits(v[i], args[i])]
+        if con == "dict":
+            return kind == con and not [k for k, x in v.items() if len(args) == 2 and not (_r_up_fits(k, args[0]) and _r_up_fits(x, args[1]))]
+        if con in ("int", "bool", "bytes"):
+            return kind == con
+        return True
+    if "rec" in t:
+        return kind == "struct" and not [f for f, x in t["rec"].items() if not (_r_up_fits(getattr(v, f), x) if hasattr(v, f) else type(x) == "dict" and x.get("con") == "opt")]
+    if kind != "case":
+        return False
+    x = t["cases"].get(_case_name(v))
+    return bool(t["open"]) if x == None else _r_up_fits(tuple(_case_values(v)), x)
+
+def _r_up_fresh(values, state, name):
+    top = max(_r_top(_r_ix(values, state, name)), values.get(name + "~top[]", 0))
+    values[name + "[]"] = []
+    values[name] = _unset
+    values[name + "~came[]"] = {}
+    values[name + "~top[]"] = top  # (so that no key is given twice)
+    state["index"].pop(name, None)
+
+def _r_up_lone(values, state, name, fn, changed, soft):
+    was = values[name]
+    state["changed"] = changed
+    state["computing"] = name
+    v = _n_try(fn)
+    bad = _r_bad(values, state, name, v)
+    if bad and soft:
+        state["abort"] = []
+    elif not bad:
+        values[name] = v
+
+def _r_up_loop(values, state, name, fn):
+    src = state["loopfn"][name][1]
+    keys = list(_r_ix(values, state, src)["have"])
+    state["changed"] = {src: True}
+    state["touched"] = {src: keys}
+    before = values[_R_PLACE]
+    v = _n_try(fn)
+    if _n_none(v) and not state["abort"]:
+        state["abort"].append((name, None, None, "", v))
+    if state["abort"]:
+        return
+    # (an element came with the row whose list it is in)
+    of = _r_ix(values, state, name)["have"]
+    came = values[name + "~came[]"]
+    from_ = values[src + "~came[]"]
+    for k in state["touched"].get(name, []):
+        if k in of and came[k] > before:
+            came[k] = from_[of[k].of]
+    _r_all(values, state, name)
+
+def _r_up_elements(values, state, name):
+    _, src, _, fn, ids, _ = state["loopfn"][name]
+    have = _r_ix(values, state, src)["have"]
+    new = {}
+    for k, v in have.items():
+        n = {}
+        for m in fn(v) or []:
+            key = tuple([_r_loop_key(getattr(m, f)) for f in ids])
+            n[key] = n.get(key, -1) + 1
+            new[(k, key, n[key])] = m
+    out = []
+    for m in _r_all(values, state, name):
+        fields = {f: getattr(m, f) for f in dir(m)}
+        if m.id in new:
+            for f in dir(new[m.id]):
+                fields.setdefault(f, getattr(new[m.id], f))
+        out.append(struct(**fields))
+    _r_up_put(values, state, name, out, values[name].id if not _is_unset(values[name]) else None)
+
+def _r_up_put(values, state, name, ms, current):
+    """Relation name's members are now ms, the current one that with key
+    current, if it is there."""
+    values[name + "[]"] = ms
+    for x in ("index", "rowsof", "rowlast", "undo"):
+        state[x].pop(name, None)
+    have = _r_ix(values, state, name)["have"]
+    values[name] = have[current] if current in have else ms[-1] if ms else _unset
+    came = values[name + "~came[]"]
+    for k in [k for k in came if k not in have]:
+        came.pop(k)
+    for k in have:
+        if k not in came:
+            came[k] = _r_rows_place(values, state)
+
+def _r_up_member(values, state, t, m):
+    """m, a member of relation t as something read it before the upgrade:
+    with the fields that t has now."""
+    new = state["up"]["mixed"].get(t)
+    if new == None or type(m) != "struct":
+        return m
+    now = _r_ix(values, state, t)["have"].get(getattr(m, "id", None)) if t in state["relations"] else values[t]
+    fields = {f: getattr(m, f) for f in dir(m)}
+    if type(now) == "struct":
+        for f in list(fields):
+            if not hasattr(now, f):
+                fields.pop(f)
+        for f in new:
+            if hasattr(now, f):
+                fields[f] = getattr(now, f)
+    return struct(**fields)
+
+def _r_up_reads(values, state, name, reads):
+    """What a step read (_r_rows_read), as the fields read it now."""
+    meta = state["rows"][name]
+    out = {}
+    for f, with_ in (reads or {}).items():
+        names = {n: True for n, _ in meta["other"].get(f, ())}
+        got = {}
+        for n, v in with_.items():
+            if n == _R_LOOKED:
+                if f in meta["looks"]:
+                    got[n] = {(t, k): _r_up_member(values, state, t, m) for (t, k), m in v.items() if t in state["relations"]}
+            elif n in names:
+                got[n] = _r_up_member(values, state, n, v)
+        if got:
+            out[f] = got
+    return out
+
+def _r_up_tidy(values, state, name):
+    """Relation name's steps, as the program has it now: what isn't a row any
+    more was an event; and what they read, with the fields it has now."""
+    log = values.get(name + "~rows[]")
+    if log == None:
+        return
+    on = state["on"].get(name, ())
+    for k, steps in list(log.items()):
+        out = []
+        for at, rows, ev, reads, ok, times in steps:
+            stay = {t: rk for t, rk in rows.items() if t in on and _r_stored(state, t)}
+            gone = [t for t in rows if t not in stay]
+            if k == None and not stay:
+                continue
+            out.append((at, stay, tuple(sorted(set(ev) | set(gone))) if gone else ev, _r_up_reads(values, state, name, reads), ok, times))
+        log[k] = out
+    if log.get(None) == []:
+        log.pop(None)
+    state["rowsof"].pop(name, None)
+    state["rowlast"].pop(name, None)
+
+def _r_up_fields(values, state, name, pins):
+    """Relation name's fields but pins, for each member: what they are if the
+    block, as it is now, is run over its steps. What events did isn't known
+    any more: such a field is either in pins, or new, and then the events
+    aren't there."""
+    events, maybe, mode, _, _, _, fields = state["relfn"][name]
+    bare = name not in state["rows"]
+    if bare:
+        state["rows"][name] = {"quick": False, "adds": {}, "own": {}, "was": {}, "other": {}, "used": {}, "asks": (), "reads": (), "looks": ()}
+    log = values.get(name + "~rows[]", {})
+    loose = {t: True for t in events if t in maybe and not _is_unset(values[t]) and not _n_none(values[t]) and not _r_has_shared(state, name, t, values[t])}
+    stored = [t for t in events if _r_stored(state, t)]
+    named = [] if bare else _r_rows_named(state, name, stored, loose)
+    todo = [e for e in fields if e[0] not in pins]
+    current = _r_k(name, values[name]) if not _is_unset(values[name]) else None
+    ms = []
+    free = log.get(None) or []
+    for old in _r_all(values, state, name):
+        k = _r_k(name, old)
+        cur, steps = _r_up_run(values, state, name, fields, todo, pins, k, old, log.get(k) or [], named)
+        if cur != None:
+            r = _r_rel_kept(state, name, k, cur)
+            if r == None:
+                if len(state["abort"]) >= 20:
+                    return
+                continue
+            if r[1]:
+                ms.append(r[0])
+                if k in log:
+                    log[k] = steps
+                continue
+        log.pop(k, None)
+        free = free + [s for s in steps if s[1]]
+    if state["abort"]:
+        return
+    if free:
+        log[None] = sorted(free, key = lambda s: s[0])
+    _r_up_put(values, state, name, ms, current)
+    _r_unique(values, state, name, [_r_k(name, m) for m in ms])
+    if bare:
+        state["rows"].pop(name)
+
+def _r_up_run(values, state, name, fields, todo, pins, k, old, steps, named):
+    """The fields of member old (its key k) of relation name, worked out
+    again: those of todo, from its steps. Returns them (None: it is no more)
+    and the steps."""
+    meta = state["rows"][name]
+    counts = len([e for e in todo if e[0] in meta["own"] and (type(e[3]) == "NoneType" or not e[2] and not e[3])]) > 0
+    start = {f: getattr(old, f) for f, _, _, _ in fields if f in pins and hasattr(old, f)}
+    none = {t: None for t in named}
+    last = dict(none)
+    cur = None
+    out = []
+    gone = False
+    did = False
+    for at, rows, ev, reads, ok, times in steps:
+        env = {}
+        for t, rk in rows.items():
+            v = _r_ix(values, state, t)["have"].get(rk)
+            if v != None:
+                env[t] = v
+        stay = {t: rows[t] for t in env}
+        if not stay and not ev:
+            continue
+        if not ok:
+            out.append((at, stay, ev, reads, False, 1))
+            continue
+        did = True
+        making = cur == None
+        if making:
+            cur = dict(start)
+            hit = {t: _r_has_shared(state, name, t, v) for t, v in env.items()}
+        else:
+            m = _r_member_of(name, k, cur)
+            hit = {t: _r_is_of(state, name, m, t, v) for t, v in env.items()}
+        reads = _r_up_missing(values, state, name, reads, old)
+        last.update({t: v for t, v in env.items() if t in none})
+        _r_rows_step(values, state, name, todo, k, cur, env, hit, last, reads, {}, {t: True for t in env}, making)
+        reads = _r_rows_noted(reads, state["notes"])
+        out.append((at, stay, ev, reads, True, times))
+        for _ in range(times - 1 if counts else 0):
+            _r_rows_step(values, state, name, todo, k, cur, {}, {}, last, reads, {}, {}, False)
+        if "del" in cur and type(cur["del"]) == "bool" and cur["del"]:
+            cur = None
+            last = dict(none)
+    if not did and not [s for s in steps if s[4]]:
+        # (nothing says what it was made from)
+        cur = dict(start)
+        _r_rows_step(values, state, name, todo, k, cur, {}, {}, last, _r_up_missing(values, state, name, {}, old), {}, {}, True)
+    if cur == None:
+        return None, out
+    return {f: cur[f] for f, _, _, _ in fields if f in cur}, out
+
+def _r_up_missing(values, state, name, reads, m):
+    """reads, with what the fields read that isn't noted there, as it is now."""
+    other = state["rows"][name]["other"]
+    out = dict(reads or {})
+    now = None
+    for f in other:
+        have = out.get(f, {})
+        if [n for n, _ in other[f] if n not in have]:
+            if now == None:
+                now = _r_rows_read(values, state, name, list(other), m)
+            out[f] = dict(now[f], **have)
+    return out
+
+def _r_up_again(values, state, name, pins, fn):
+    """Relation name's members, made again from all the stored rows that its
+    `on` names. up["keys"]: (relation, key) of a row -> the key of the member
+    that it was in; up["olds"]: the members before, by key (_r_rel_do,
+    _r_rel_member)."""
+    up = state["up"]
+    _r_up_tidy(values, state, name)
+    olds = _r_all(values, state, name)
+    log = values[name + "~rows[]"]
+    reads = {}  # (member's key, relation, row's key) -> what was read then
+    keys = {}
+    for k, steps in log.items():
+        for s in steps:
+            for x in s[1].items():
+                reads[x] = s[3]
+                if k != None and x not in keys:
+                    keys[x] = k
+    up["keys"] = keys
+    up["olds"] = {_r_k(name, m): m for m in olds}
+    up["pins"] = pins
+    up["top"] = _r_top(_r_ix(values, state, name))
+    current = _r_k(name, values[name]) if not _is_unset(values[name]) else None
+    values[name + "[]"] = []
+    values[name] = _unset
+    values[name + "~rows[]"] = {}
+    values[name + "~came[]"] = {}
+    for x in ("index", "rowsof", "rowlast"):
+        state[x].pop(name, None)
+    todo = []
+    for i, t in enumerate(state["on"][name]):
+        if _r_stored(state, t):
+            _r_ix(values, state, t)
+            came = values[t + "~came[]"]
+            todo += [(came[_r_k(t, m)], i, j, t, _r_k(t, m)) for j, m in enumerate(_r_all(values, state, t))]
+    for at, _, _, t, k in sorted([x[:3] + (x[3], x[4]) for x in todo], key = lambda x: x[:3]):
+        up["at"] = at
+        state["changed"] = {t: True}
+        state["touched"] = {t: [k]}
+        state["removed"] = {}
+        state["undo"] = {t: {"had": {k: (None, 0)}}}
+        state["rowlog"] = []
+        state["trigger"] = t
+        v = _n_try(fn)
+        if v == None and not state["abort"]:
+            state["abort"].append((name, None, t, "", v))
+        if state["abort"]:
+            break
+        state["trim"] = {name: True}
+        _r_ix_trim(state)
+    up["at"] = None
+    state["undo"] = {}
+    state["changed"] = {}
+    if state["abort"]:
+        return
+    log = values[name + "~rows[]"]
+    if log.get(None):
+        n = len([s for s in log[None] if s[4]])
+        if n:
+            up["unmatched"][name] = n
+    # those that were there keep their places in the list
+    have = _r_ix(values, state, name)["have"]
+    ms = [have[_r_k(name, m)] for m in olds if _r_k(name, m) in have]
+    ms += [m for m in _r_all(values, state, name) if _r_k(name, m) not in up["olds"]]
+    _r_up_put(values, state, name, ms, current if current in have else _r_k(name, values[name]) if ms else None)
+    up["keys"] = {}
+    up["olds"] = {}
+    up["pins"] = {}
+    up["top"] = 0
+    meta = state["rows"][name]
+    if reads and (meta["other"] or meta["looks"]):
+        # (what was read when a row came stands)
+        for k, steps in log.items():
+            log[k] = [s[:3] + (_r_up_kept(s[3], [reads[x] for x in s[1].items() if x in reads]),) + s[4:] for s in steps]
+        _r_up_fields(values, state, name, pins)
+
+def _r_up_both(a, b):
+    out = dict(a)
+    out.update(b)
+    return out
+
+def _r_up_kept(now, was):
+    out = dict(now or {})
+    for reads in was:
+        for f, with_ in (reads or {}).items():
+            have = dict(out.get(f, {}))
+            for n, v in with_.items():
+                have[n] = _r_up_both(have.get(n, {}), v) if n == _R_LOOKED else v
+            out[f] = have
+    return out
 
 def _r_get(vs, path):
     """The value at path in vs."""
@@ -3796,6 +4334,7 @@ def _r_loop_def(state, name, src):
     state["loops"].setdefault(src, []).append(name)
 
 def _r_loop_fn(values, state, name, of, src, others, fn, ids, adds):
+    state["loopfn"][name] = (of, src, others, fn, ids, adds)
     return lambda: _r_loop(values, state, name, of, src, others, fn, ids, adds)
 
 def _r_loop(values, state, name, of, src, others, fn, ids, adds):
@@ -3838,12 +4377,15 @@ def _r_loop(values, state, name, of, src, others, fn, ids, adds):
             if rk not in rows:
                 removed.append(ix["have"][rk])
                 _r_ix_drop(state, name, ix, rk)
+                _r_row_went(values, state, name, rk)
         for rk, m in rows.items():
             m = struct(id = rk, of = k, **{f: getattr(m, f) for f in dir(m)})
             if rk in ix["have"]:
                 if ix["have"][rk] == m and not [f for f in dir(m) if _n_changed(getattr(ix["have"][rk], f), getattr(m, f))]:
                     continue
                 _r_ix_drop(state, name, ix, rk)
+            else:
+                _r_row_came(values, state, name, rk)
             _r_ix_note(state, name, ix, rk)
             _r_ix_put(ix, rk, m)
             touched.append(rk)
@@ -3869,6 +4411,7 @@ def _r_lapse(values, state, src, k):
             values[name + "[]"] = None
         for rk in ks:
             _r_ix_drop(state, name, ix, rk)
+            _r_row_went(values, state, name, rk)
             state["lapsed"].setdefault(name, {})[rk] = True
 
 def _r_report(nodes, state, aborted):
@@ -4260,6 +4803,7 @@ def _r_drop(values, state, name, keys, say):
         if k != last:
             if k in ix["have"]:  # (else _r_upsert has dropped it)
                 _r_ix_drop(state, name, ix, k)
+                _r_row_went(values, state, name, k)
                 _r_lapse(values, state, name, k)
             if at != None:
                 at.pop(k, None)
@@ -5285,6 +5829,7 @@ def _r_rel_fn(values, state, name, events, maybe, mode, asked, deps, on, ways, f
     """Relation name's node function: _r_rel, or, if nothing that its block
     reads shares an id field with it, _r_rel_each (mode "each"; "either":
     as the values of events say)."""
+    state["relfn"][name] = (events, maybe, mode, asked, on, ways, fields)
     if mode == "each":
         return lambda: _r_rel_each(values, state, name, deps, fields)
     if mode == "either":
@@ -5304,8 +5849,11 @@ def _r_rel_each(values, state, name, deps, fields):
     in the update, one for each.)"""
     came = {}
     n = 0
+    since = values.get(name + "~since[]", 0)
     for d in deps:
         vs = _r_came(values, state, d)
+        if since and _r_stored(state, d):
+            vs = [v for v in vs if values[d + "~came[]"].get(_r_k(d, v), since + 1) > since]
         if vs:
             came[d] = vs
             n = max(n, len(vs))
@@ -5517,6 +6065,7 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                 taken[ti] = True
             new.append((env, hit))
     filtered = []
+    refused = []  # (in an upgrade: a row that came long ago can't be refused any more)
     lost = False
     for t, vs in came.items():
         for i, v in enumerate(vs):
@@ -5525,6 +6074,9 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                 k = owner[t][i]
                 if t in stored and _r_rows_ours(state, name, None if k == None else have[k], {t: True}, {t: True}):
                     filtered.append((k, t, v))
+                    continue
+                if state["up"] != None:
+                    refused.append((t, v))
                     continue
                 lost = True
                 _r_failed(state, name, k, "on", "no member of " + name + " takes " + _r_says(state, name, t, v) + ": " +
@@ -5539,7 +6091,9 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
     # the steps
     if stored:
         for k, t, v in filtered:
-            _r_rows_add(values, state, name, k, (_r_rows_place(values, state, name), {t: _r_k(t, v)}, (), {}, False, 1))
+            _r_rows_add(values, state, name, k, (_r_rows_place(values, state), {t: _r_k(t, v)}, (), {}, False, 1))
+        for t, v in refused:
+            _r_rows_add(values, state, name, None, (_r_rows_place(values, state), {t: _r_k(t, v)}, (), {}, True, 1))
         for (env, hit), (k, m, keep, note) in zip(list(work.values()) + new, state["did"] if work or new else []):
             rows = {t: _r_k(t, v) for t, v in env.items() if t in stored}
             evs = [t for t in env if t not in stored]
@@ -5562,7 +6116,7 @@ def _r_rel_pass(values, state, name, events, came, loose, stored, asked, on, way
                     # (a field that wasn't computed is as in the step before)
                     if f not in note and steps and _R_LOOKED in steps[-1][3].get(f, {}):
                         note[f] = steps[-1][3][f][_R_LOOKED]
-                _r_rows_add(values, state, name, mk if keep else None, (_r_rows_place(values, state, name), rows, tuple(evs), _r_rows_noted(reads, note), True, 1))
+                _r_rows_add(values, state, name, mk if keep else None, (_r_rows_place(values, state), rows, tuple(evs), _r_rows_noted(reads, note), True, 1))
     return done
 
 def _r_needless(state, on, m, env, hit, loose, t):
@@ -5581,11 +6135,15 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
     last one. Two members with the same value of an id field fail the
     update. Returns as _r_rel does."""
     ix = _r_ix(values, state, name)
+    up = state["up"]
+    rels = state["relations"]
     bad = False  # (the others are computed all the same, for their errors)
     made = []  # (the member's key as it was or None, the member as it was or None, the member, whether it is kept)
     notes = []  # (what each looked up by key: _r_lookup)
     for k, (came, hit) in work.items():
         prev = ix["have"][k]
+        if up != None:
+            up["old"] = up["olds"].get(k)
         state["last"] = _r_rows_last(values, state, name, k, rows)
         r = _r_rel_member(values, state, name, fields, k, prev, came, hit, events)
         state["last"] = {}
@@ -5595,6 +6153,8 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
         made.append((k, prev, r[0], r[1]))
         notes.append(state["notes"])
     top = _r_top(ix) if new else 0
+    if up != None:
+        top = max(top or 0, up["top"])
     for came, hit in new:
         # (its key, unless the block gives it: the one an event names it
         # by, else the next free one)
@@ -5602,6 +6162,13 @@ def _r_rel_do(values, state, name, events, work, new, fields, rows = ()):
         for t, v in came.items():
             if mid == None and hit.get(t, False):
                 mid = _r_idval(name, "id", v, t)
+        if up != None:
+            # (the member that the row was in before the upgrade, if that isn't made yet)
+            ks = [up["keys"][(t, _r_k(t, v))] for t, v in came.items() if t in rels and (t, _r_k(t, v)) in up["keys"]]
+            k = ks[0] if ks and ks[0] not in ix["have"] else mid
+            up["old"] = up["olds"].get(k)
+            if mid == None and k != None and up["old"] != None:
+                mid = k
         if mid == None:
             top = _r_free(state, top)
             mid = top
@@ -5637,6 +6204,7 @@ def _r_rel_commit(values, state, name, made):
         if not keep:
             if prev != None:
                 removed.append(prev)
+                _r_row_went(values, state, name, k)
             continue
         mk = _r_k(name, m)
         if mk in ix["have"]:
@@ -5644,6 +6212,10 @@ def _r_rel_commit(values, state, name, made):
             return None
         _r_ix_note(state, name, ix, mk)
         _r_ix_put(ix, mk, m)
+        if k == None or k != mk:
+            if k != None:
+                _r_row_went(values, state, name, k)
+            _r_row_came(values, state, name, mk)
         touched.append(mk)
         last = m
     if not touched and not removed:
@@ -5672,6 +6244,16 @@ def _r_rel_commit(values, state, name, made):
 # state["rowsof"][name]: relation -> key of a row -> member's key -> the
 # place of its step (made from the steps when it is missing). state["rowlog"] is how to take back what an update did.
 # state["rows"][name]: what _r_rows_def says of its fields.
+
+#
+# values["~place[]"] is the last place given. values[name + "~came[]"], of a
+# relation whose members stay: member's key -> the place at which it came
+# first (it was corrected since, or went by the same key all along): an
+# upgrade gives a relation that it works out from the stored rows those in
+# this order (_r_upgrade). values[name + "~since[]"]: a relation that an
+# upgrade added, and that has no members for the rows that came until that
+# place, even if they are corrected later.
+_R_PLACE = "~place[]"
 
 def _r_rows_def(values, state, name, own, was, other, used, asks, reads, looks, quick, adds):
     """Of relation name: own, the fields that read their own earlier value;
@@ -5757,16 +6339,50 @@ def _r_rows_last(values, state, name, k, ts):
         lasts[k] = ks
     return {t: _r_ix(values, state, t)["have"].get(ks[t]) if t in ks else None for t in ts}
 
-def _r_rows_place(values, state, name):
-    """The place of the next step: after every other."""
-    n = state["rowat"].get(name)
-    if n == None:
-        n = 0
-        for steps in values[name + "~rows[]"].values():
-            if steps and steps[-1][0] > n:
-                n = steps[-1][0]
-    _r_rows_set(state, state["rowat"], name, n + 1)
-    return n + 1
+def _r_rows_place(values, state):
+    """The place of what comes next, a step or a row: after every other, of
+    any relation. (In an upgrade, that of the row it is made from.)"""
+    up = state["up"]
+    if up != None and up["at"] != None:
+        return up["at"]
+    values[_R_PLACE] = values.get(_R_PLACE, 0) + 1
+    return values[_R_PLACE]
+
+def _r_row_came(values, state, name, k):
+    """The member of relation name with key k is there, and wasn't before."""
+    came = values.get(name + "~came[]")
+    if came != None and not _r_only_new(state, name):
+        _r_rows_set(state, came, k, None)
+        _r_rows_set(state, came, k, _r_rows_place(values, state))
+
+def _r_row_went(values, state, name, k):
+    came = values.get(name + "~came[]")
+    if came != None and k in came:
+        _r_rows_set(state, came, k, None)
+
+def _r_came_old(values, state, vs):
+    """After a restore of vs, a state that was saved without the order in
+    which the members came: as far as their steps, or the list, tell."""
+    top = 0
+    for n, v in values.items():
+        if n.endswith("~rows[]"):
+            for steps in v.values():
+                if steps:
+                    top = max(top, steps[-1][0])
+    for name in state["relations"]:
+        if name + "~came[]" not in values or name + "~came[]" in vs or _r_only_new(state, name):
+            continue
+        log = values.get(name + "~rows[]", {})
+        came = values[name + "~came[]"]
+        at = []
+        for i, m in enumerate(_r_all(values, state, name)):
+            k = _r_k(name, m)
+            steps = [s for s in log.get(k) or [] if s[4]]
+            at.append((steps[0][0] if steps else i + 1, i, k))
+        for n, _, k in sorted(at):
+            came[k] = n
+            top = max(top, n)
+    values[_R_PLACE] = max(top, values.get(_R_PLACE, 0))
 
 def _r_rows_put(values, state, name, k, steps):
     """Member k's steps are now these (none: it has gone)."""
@@ -5849,11 +6465,12 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
     state["hit"] = hit
     state["making"] = making
     state["tid"] = mid
-    state["wself"] = _identity if making else _r_member_of(name, mid, cur)
+    blank = making and not cur  # (what isn't worked out again from the rows may be there already)
     state["redone"][name] = redone
     for f, fn, deps, sdeps in fields:
         if f not in cur:
             cur[f] = _identity
+    state["wself"] = _identity if blank else _r_member_of(name, mid, cur)
     for f, fn, deps, sdeps in fields:
         if not (making or _r_again(deps, sdeps, view, redone)):
             continue
@@ -6307,6 +6924,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
     of = _r_rowsof(values, state, name)
     ix = _r_ix(values, state, name)
     todo = {}    # member's key -> the steps it gets from others
+    since = values.get(name + "~since[]", 0)
     homeless = []  # rows for a new member, if none that there is takes them: (place, relation, key, row)
     corrected = {}
     for t in fixed:
@@ -6320,6 +6938,8 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                 continue
             v = have[rk]
             if t in loose or not _r_has_shared(state, name, t, v) and not before:
+                continue
+            if since and not before and values[t + "~came[]"].get(rk, since + 1) <= since:
                 continue
             state["trigger"] = t
             corrected[(t, rk)] = True
@@ -6348,7 +6968,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
                 if place == None or at < place:
                     place = at
             if place == None:
-                place = _r_rows_place(values, state, name)
+                place = _r_rows_place(values, state)
             for k in ask:
                 if k not in before:
                     todo.setdefault(k, []).append((place, {t: rk}, (), None, True, 1))
@@ -6577,7 +7197,13 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
         if prev != None and not _r_again(deps, sdeps, view, redone):
             continue
         state["looked"] = {}
-        v = _n_try(fn)
+        up = state["up"]
+        if up != None and f in up["pins"] and hasattr(up["old"], f):
+            v = getattr(up["old"], f)  # (an upgrade: _r_up_again)
+        elif up != None and f == "del" and f in up["pins"]:
+            v = False  # (it reads an event)
+        else:
+            v = _n_try(fn)
         if f in looks:
             notes[f] = state["looked"]
         redone[f] = True
@@ -6864,6 +7490,8 @@ def _r_dir(members):
 def _r_relation(values, name):
     """Relation name, empty."""
     values[name + "[]"] = []
+    values[name + "~came[]"] = {}
+    values.setdefault(_R_PLACE, 0)
     values[name] = _unset
 
 def _r_nones(v, shape, path, nullable, out, ok = None):
@@ -6945,7 +7573,8 @@ def _r_upsert(values, state, name, v):
     ix = _r_ix(values, state, name)
     k = _r_k(name, v)
     values[name + "[]"] = None  # (_r_all)
-    if k in ix["have"]:
+    known = k in ix["have"]
+    if known:
         _r_ix_drop(state, name, ix, k)
     if name in state["forget"]:
         if type(k) == "int" and k > values[name + "~top[]"]:
@@ -6966,10 +7595,13 @@ def _r_upsert(values, state, name, v):
                     break
                 if x in ix["have"]:
                     _r_ix_drop(state, name, ix, x)
+                    _r_row_went(values, state, name, x)
                     _r_lapse(values, state, name, x)
     values[name] = v
     _r_ix_note(state, name, ix, k)
     _r_ix_put(ix, k, v)
+    if not known:
+        _r_row_came(values, state, name, k)
 
 def _r_tid(values, state, name, deps, relation):
     """The id of the change that triggers evaluating lone struct name's

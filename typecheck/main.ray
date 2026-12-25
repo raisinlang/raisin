@@ -34,6 +34,9 @@
 # --types-too: with type errors, the types inferred are printed too
 # (after the errors), as --print prints them.
 #
+# --definitions: with --print: without errors, what a reactive program
+# defines is printed instead of the types, as JSON (definitions.ray).
+#
 # --descriptor_set=FILE: the binary FileDescriptorSet the program is
 # compiled and run with (as bin/raisinhost's and the compiler's): the
 # proto module's values are then typed from its schema (proto.ray).
@@ -49,7 +52,8 @@
 # typecheck/main.ray -- ...).
 
 load("builtins.ray", "load_builtins")
-load("infer.ray", "builtin_binding", "check_casts", "check_module", "new_module", "new_scope", "var_binding")
+load("definitions.ray", "definitions")
+load("infer.ray", "builtin_binding", "check_casts", "check_module", "maybe_none", "new_module", "new_scope", "path_join", "var_binding")
 load("proto.ray", "REPEATED", "TYPE", "schema", pb_all_fields = "all_fields", pb_field_type = "field_type", pb_kind = "kind", pb_members = "members")
 load("unify.ray", "method_type", "new_state")
 # (after infer.ray: a template's tokens and the syntax tree both have kinds
@@ -355,10 +359,13 @@ def main():
     files = []
     reactive_only = False
     types_too = False
+    defining = False
     host = ""
     for a in argv:
         if a == "--print":
             printing = True
+        elif a == "--definitions":
+            defining = True
         elif a == "--types-too":
             types_too = True
         elif a == "--start=*":
@@ -413,6 +420,9 @@ def main():
             print(render_types(mod)[:-1])
         n = len(st["errors"])
         fail("typecheck: " + str(n) + " type error" + ("" if n == 1 else "s") + " in " + path)
+    if defining:
+        print(definitions(st, mod, maybe_none, path_join))
+        return
     if type(only) != "NoneType":
         print(render_one(mod, only))
         return

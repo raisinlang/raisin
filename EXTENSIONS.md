@@ -2017,10 +2017,14 @@ diagnostics.
     of an update did). A value with no literal form (a function in a
     program the checker didn't see: a .wasm file run as it is; a `time`
     value, a proto message) fails the snapshot ("... holds a function"),
-    as does one nested more than 1000 deep. A
+    as does one nested more than 1000 deep. Without `--releases`, a
     snapshot with a reactive variable the program doesn't have (the
-    program has changed) fails the restart; a variable the snapshot
-    doesn't have keeps its value from startup.
+    program has changed) fails the restart, and a variable the snapshot
+    doesn't have keeps its value from startup; with it, a changed program
+    goes on from the state as after an upgrade ("Upgrading a server").
+  - The state also notes, for each row, how many steps had been taken when
+    it first came, so that a changed program can take the rows in that order
+    (`~came[]` in compiler/ext/reactive.ray).
   - Without `--journal`, `.snapshot` is refused (a message on stderr).
   Code: `journaled`, `snapshotter` and `takeSnapshot` in host/run.mjs;
   test: tests/snapshot.sh.
@@ -2032,8 +2036,9 @@ diagnostics.
   - It is used only where replaying the lines it holds would give the same
     state: the same program (as compiled), arguments and files read by the
     top level (by their contents), the journal still starting with those
-    lines, and no `.snapshot` since. Else, as after the program is changed,
-    a restart replays the whole journal. A program whose top level reads
+    lines, and no `.snapshot` since. Else a restart replays the whole
+    journal, but for a changed program with `--releases`, which goes on from
+    the state in another way ("Upgrading a server"). A program whose top level reads
     the clock has no saved states.
   - What the lines it holds printed isn't printed again, nor the files they
     wrote written again. Nor are those that reactive variables' values at
@@ -2066,16 +2071,23 @@ diagnostics.
     descriptor set. The other files the top level reads are kept too, as
     of the last start, but a change of one is no release: the program may
     have written it.
-  - It begins when the new program has replayed the journal, before it
-    takes a new event; one that fails before that leaves no trace. Then
+  - A changed program goes on from the state that the release before it
+    ended with, as an upgrade does, by the same rules ("Upgrading a server"),
+    and one that they refuse isn't run. With `--replay` it works out all
+    events again instead, as if it had always run.
+  - It begins before the new program takes a new event; one that fails
+    before that leaves no trace. Then
     the state that the release before it ended with is saved, by running
     that release's own program, with the files and the clock its top level
     read, on the journal (or from FILE.state). If that can't be done
     (say, a variable holds a `time` value, which has no literal form), the
     new program isn't run, as it couldn't be rolled back; without
     FILE.releases it runs, and begins the record again.
-  - What starts from the journal is as without `--releases`: a changed
-    program still replays it all, or what came after the last `.snapshot`.
+  - A release that went on from the state begins the journal again, empty,
+    with the state in FILE.snapshot. The events from before are in
+    FILE.releases/events-<n>-<date>, and stay there: `--replay`, play mode and
+    a backup use them. A release recorded by a version of raisin that didn't
+    keep its source can't be compared, and is replayed.
   - A `.snapshot` keeps the segments with the current release's events,
     so the journal's files grow until the next release.
   - The events aren't marked as accepted or refused, nor with the keys
@@ -2174,9 +2186,12 @@ diagnostics.
     `.snapshot`, a program that follows it on the journal has to be run
     with that number too.
   - Exit status: 0 if there is no problem, or the list was accepted; else 1.
+  - After an upgrade, it is the state that the release before ended with, and
+    the events since the upgrade, as ever. The values that the upgrade worked
+    out again are the old ones then.
   Code: host/rollback.mjs, host/apart.mjs (which runs a release again),
   `wouldLose` in host/recording.mjs (the warning),
-  `finishRollback` in host/release.mjs,
+  `finishSwitch` in host/release.mjs,
   host/serve/rollback.go (a server that runs),
   `\0results`, `\0inputs`, `\0given`, `\0sent` and `\0settle` in compiler/ext/reactive.ray;
   tests: tests/rollback.sh, tests/rollback_shards.sh, tests/rollback_grpc.sh.
@@ -2221,8 +2236,9 @@ diagnostics.
   - After going back with `--until`, make the next backups in another
     directory: DIR has events that the journal no longer has, and is refused
     for it, as for any other journal.
-  - When a rollback or a `.snapshot` has begun the journal again, DIR keeps
-    the events from before, and `--until=TIME` can still go back to them.
+  - When a rollback, an upgrade or a `.snapshot` has begun the journal again, DIR keeps
+    the events from before, and `--until=TIME` can still go back to them
+    (`--until=N` counts from where the journal last began).
   - `--backup=check:DIR` reads all of it, restores it apart, in the temporary
     directory, runs its release on the journal from the start, and compares
     what comes out with the saved state. It exits with status 1 if a file is
@@ -2238,27 +2254,92 @@ diagnostics.
   stop.
 
       $ bin/raisinserve --journal=shop.journal --upgrade shop.ray
-      The new version is through 100,002 events, after 41.4 s.
+      shop.ray:9:5: order.fee keeps its old values: it refers to order_in, which isn't derived
+      order.channel: "web" in 100,002 of 100,002 rows
       Upgraded: release 5 takes the place of release 4. --rollback goes back to it.
-      The server goes on; it was paused for 2.3 s.
+      The server goes on; it was paused for 1.1 s.
 
-  - A changed program has to replay the journal. Here a process apart does
-    that, while the old version goes on answering, then takes in the events
-    that came meanwhile. For the last few the server is paused: requests wait,
+  - The new version goes on from the state of the old one, i.e. from its
+    rows and variables. The events aren't worked out again. A start of the
+    server (or of host/run.mjs with `--releases`) with a changed program does
+    the same.
+  - **The rule:** fields are recalculated if all their direct references, in
+    the new release, are to derived values. In contrast, fields are
+    initialized with their value from the previous release if they directly
+    refer to any non-derived value.
+
+        an order on new(order_in) or matching(fill):
+            id order_id: order.order_id ?? order_in.order_id
+            qty: order.qty ?? order_in.qty
+            fee: order.fee ?? order_in.qty * 6         # was * 5: old orders keep the fee they had
+            cum: (order.cum ?? 0) + (fill.qty ?? 0)
+            leaves: max(0, order.qty - order.cum)      # had no max(): recalculated for all orders
+            channel: order_in.channel ?? "web"         # new: "web" for old orders
+
+        a total from(order) and order.leaves > 0:      # new: worked out from all orders
+            id sku: order.sku
+            n: (total.n ?? 0) + 1
+
+    So what happened stays: the fee that was charged, the trades that were
+    made. What only follows from it is as the new version says. In doubt a
+    value is kept, and every field whose definition changed and that keeps its
+    old values is listed.
+  - *Derived* is what is calculated and stored in a relation (`order.qty`),
+    and what is calculated from such values only (`bids: sorted([o for o in
+    order ...])`). Not derived is an input, with `keep` or without; what is
+    calculated from one and not stored (`cancel: struct(id = Cancel_request.id)`);
+    `previous(x)`; the earlier value of a variable outside a relation (a
+    counter); and, in a relation's field, a variable outside one (`time`, a
+    limit that an admin sets), as well as a whole relation that is gone
+    through (`len(order)`), since the row was made with what they were then.
+  - A field that adds up over its rows (`total.qty + order.qty`) is worked
+    out by taking them again, in the order in which they first came. If what
+    it adds up is partly kept, it is kept too.
+  - A new field that refers to an event gets what it is without one, i.e.
+    what comes after its `??`, and the upgrade says how many rows got that.
+    One that refers to an input with `keep` is read from its stored row. One that looks something up
+    (`product[order.sku].price`) gets today's value; an old one keeps what it
+    had looked up.
+  - A new relation, or one whose `on` has changed, is worked out from the rows
+    if its `on` names only stored ones. If it names an event, a new one starts
+    empty, and an old one keeps its members: the new `on` holds from the next
+    event on.
+  - What was sent to other systems (`M_call` and `M_response` of gRPC, and
+    `--publishes`) keeps its values, whatever they refer to, and no row of it
+    is taken out. Nothing is sent again. A new
+    relation of that kind starts empty, and rows from before the upgrade never
+    make a member in it, also when they are corrected later.
+  - A field or variable that the new version doesn't have goes, with its
+    values, which is said. A renamed one is a removed one and a new one.
+  - A variable that standard input sets (`limit: 5`) keeps the value it has,
+    also if the program says another now.
+  - It is one step between two events, for all variables at once: `previous()` doesn't step, no
+    alarm goes off, nothing is printed.
+  - The implicit `id` of rows that are worked out again can be another than a
+    replay would give them.
+  - A process apart works out the state, while the old version goes on
+    answering, and what comes in meanwhile. For the last events the server is paused: requests wait,
     and none is refused. Then the new version takes over, with its state, its
     pages and what it writes with `write_file`.
   - The pause grows with the size of the state, not with the number of
-    events: with 100,000 orders of 10,000 customers it is 2.3 s. Memory use
+    events: with 100,000 orders of 10,000 customers it is 1.1 s. Memory use
     doubles until then, and one more core is busy.
-  - If the program has type errors, fails on the way, or can't be served (a
+  - If the program has type errors, can't go on from the state ("Checking a
+    release", below), fails on the way, or can't be served (a
     form of its pages that doesn't fit it, say), the old version stays, and
     nothing has changed. The command says why, and exits with status 1.
+  - `--upgrade=check` works it all out, says what it would do, and changes nothing.
+  - `--replay` has the new version work out all events that ever came
+    instead, as if it had always run. That gives old rows new facts: other fees, and,
+    where a matching rule has changed, other trades than were reported.
   - The new version is a release as any other, so `--rollback` goes back
     ("Rolling back", above). The one that was rolled back is taken again only
     with `--release`.
   - `--templates=DIR` is where its pages are (default: next to the program),
     and `--descriptor_set=FILE` its descriptor set, if it has another one.
-    The server's other options can't change: restart it for those.
+    The server's other options can't change: restart it for those. With
+    `--shards`, the rows aren't divided anew, so another number of shards, or
+    another field to divide by, takes a start with `--replay`.
   - gRPC: calls and answers that were sent stay as they were sent, and none is
     made again, also where the new version would have sent others. A request
     that waits for its answer gets the new version's.
@@ -2268,13 +2349,108 @@ diagnostics.
     server doesn't read the program again until then; it does read its pages,
     so put new pages there last, or in a directory of their own.
   - A program whose top level reads the clock, or a file that it writes
-    itself, would come to another state at each start: it is refused, and
-    takes a restart.
+    itself, would come to another state at each start: it is refused.
   - Of several copies ("Several copies"), restart one after another with the
-    new program instead: the others answer meanwhile.
-  Code: host/upgrade.mjs, host/serve/rollback.go (the server's part), and
-  `upgradeArgs` in host/serve/main.go (the checks); tests: tests/upgrade.sh,
+    new program instead: the others answer meanwhile. Each works out all
+    events again, so that they agree, and old rows get the values that the
+    new version gives them. `--mode=safe` ("Checking a release") refuses
+    a program for which that makes a difference.
+  Code: host/compare.mjs (the rule, as a plan), `_r_upgrade` in
+  compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
+  host/upgrade.mjs, `switchTo` in host/release.mjs, host/serve/rollback.go
+  (the server's part), and `upgradeArgs` in host/serve/main.go (the checks);
+  tests: tests/upgrade_state.mjs (against replays), tests/upgrade.sh,
   tests/upgrade_grpc.sh.
+- Checking a release: whether a changed program can take the place of the
+  last release is found by comparing the two definitions by definition, before
+  it runs, so an upgrade doesn't fail halfway. `--mode` says what it has to
+  meet:
+
+      play         nothing ("Trying things out", below)
+      releasable   it can go on from the state of the last release, whatever
+                   is in it (the default)
+      safe         and: what the last release could be given has the same
+                   effect as before
+
+  - It says no wherever it can't be sure:
+    - a new field that has no value for old rows (`note: order_in.note`),
+      or a kept one that may be None now: say what it is then,
+      `(...) ?? value`;
+    - a value that is worked out for the rows that are there and may fail
+      (`fail()`, `x[i]`, a division by what may be 0, `int()` of text, `max()` of
+      a list that may be empty): the same;
+    - a kept field that has another type now (one more case is
+      fine, one less isn't): give it another name, or keep the old one for a
+      release and work the new one out from it;
+    - another key of a relation that has kept fields, or another field after
+      `keep`: a new relation, worked out from the old one;
+    - an `on` that has to be asked again about the old rows, and reads a kept
+      field of its own relation, or takes two rows that came in the same event;
+    - a new field that adds up what events set;
+    - a kept total of something in events and of something that is worked out
+      again (`(account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)`,
+      with other fees now): add up each in a field of its own, and a third from the two;
+    - a relation that is a single value now, or the other way round;
+    - a program that reads the clock when it starts, and `--recursion`.
+  - Where the type of a value isn't known when compiling, as for the fields of an
+    input that only the program's use of them describes, the values that are
+    there are looked at in the upgrade itself, which is refused if one doesn't fit.
+  - The last release is in a small file beside the program, `shop.release`
+    for shop.ray: its definitions, their types, its inputs and what it sends.
+    It is written when a release begins. Commit it with the program: then
+    each start, and `node host/typecheck.mjs --mode=releasable shop.ray`, on
+    a laptop or in CI, says at once what the next upgrade would refuse, with its place.
+    `--write_release` of typecheck.mjs writes it for the program as it is.
+    A program without one passes. The journal's own last release counts for more
+    than the file, which may be from another server. If a changed example or
+    trial isn't meant to follow on what was released, remove the file.
+  - `safe` promises that a client who changes nothing sees no change, and that what is
+    new is set off by a field, an enum value or an input that the last release
+    couldn't be given. It is told by simplifying both programs as if nothing new ever
+    came: `order_in.channel ?? "web"` is `"web"`, and with a new kind of order,
+
+        shown: 0 if order.kind == .ICEBERG and cancel is not None else order.leaves
+
+    is `order.leaves`, as no order's `kind` can be `.ICEBERG`. That is followed
+    through functions, stored rows and `for`. What is left has to be the same, but
+    for names of local variables. If so, it is safe for certain. If not, it says for which
+    definition it can't tell: one that is written in another way may do the same.
+  - What is new, for `safe`:
+    - a field that the last release's .proto file didn't have. Whether
+      someone sent it doesn't count: the last release never got to see it;
+    - an enum value that it didn't have, if the last release refused every
+      event with a value there that it didn't know (which it gets as
+      `.UNRECOGNIZED(number)`). If it took such events, it is a change to treat
+      them otherwise now, and not safe;
+    - without a .proto file, a field that the last release neither read nor
+      stored, as it does with all of an event that it keeps (`keep`) or puts in a field.
+      It has to be read with a `??`: an event without it would be refused;
+    - an input that the last release didn't have.
+  - New definitions may work on old events, if they can't fail, refuse an event or send
+    something, and write no file. New fields may be seen where all of a row is
+    shown: in `/api`, the change feed and `.print`ed rows. They may not be in what is
+    sent by gRPC. The pages themselves (.html) aren't compared.
+  - One of several copies checks a changed program only with `--mode=safe`.
+  Code: host/compare.mjs, host/safe.mjs, typecheck/definitions.ray (what a
+  program defines, as data), host/releasefile.mjs; tests: tests/safe.mjs (which
+  changes are safe, and that those are, on random events),
+  tests/upgrade_state.mjs, tests/play.sh.
+- Trying things out: with `--mode=play` any program runs on any journal, also
+  one that can't be released. It is given all events again.
+
+      bin/raisinserve --addr=localhost:8081 --journal=shop.journal --mode=play new/shop.ray
+
+  - On a real journal, a server's say, it plays on a copy, shop.journal.play,
+    of all events that ever came. The real one isn't touched, and its server can go on
+    running (at another address). The next `--mode=play` goes on with the copy; `--fresh`
+    makes a new one.
+  - Calls to other systems (`M_call`) aren't made on such a copy: they fail
+    as if the other server couldn't be reached. `--calls` makes them.
+  - A journal that was ever run so is marked, by a file FILE.mode beside it, and no
+    release can be made from it. The same is true of one that began in
+    play mode: begin the first release with a new journal.
+  - It writes no `shop.release`, and isn't for several copies.
+  Code: host/play.mjs, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program
@@ -4990,11 +5166,13 @@ reads no other becomes a line of the program's standard input.
   - `--journal` keeps the data (and, beside it, `<journal>.secret`, the
     key of the session cookies: keep it private, and with the journal);
     a restart replays it, from the last state saved in `<journal>.state`
-    if the program is the same ("Saved states"). The
+    ("Saved states"), and a changed program goes on from that state if it
+    can ("Checking a release"). The
     journal itself keeps every line, so it grows. `--backup=DIR` copies it
     all elsewhere, while the server runs ("Backup and restore"), and
-    `--upgrade` brings in a new version of the program, which replays the
-    journal while the old one answers ("Upgrading a server"). SIGTERM stops the
+    `--upgrade` brings in a new version of the program while the old one
+    answers ("Upgrading a server"). `--mode=play` tries one out on a copy
+    ("Trying things out"). SIGTERM stops the
     program between updates, once the requests there are have been
     answered ("gRPC", "Stopping").
   - The server reads a request's headers within 10 s and its body within

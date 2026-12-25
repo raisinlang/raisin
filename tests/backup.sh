@@ -23,11 +23,11 @@ a Pay_call:
 total : (total ?? 0) + order.qty
 P
 sed 's/^    qty: ask.qty$/    qty: ask.qty + 1/' p1.ray > p2.ray
-start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --savestate=0 --publishes=Pay_call "$@" p.ray; }
+start() { p=$1; shift; cp $p.ray p.ray; node "$run" --journal=j --releases --replay --savestate=0 --publishes=Pay_call "$@" p.ray; }
 # ... until its state is saved
 saving() { rm -f j.state; (cat; for _ in $(seq 600); do [ -s j.state ] && break; sleep 0.1; done) | start "$@"; }
 ask() { echo "ask : struct(id = $1, qty = $2)"; }
-total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
+total() { (cp $2.ray p.ray; node "$run" --journal=$1 --releases --replay --changes p.ray < /dev/null 2> /dev/null | sed -n 's/^%total = //p' | tail -1); }
 backup() { node "$run" --journal=j --backup=b > out.txt 2>&1; }
 restore() { rm -rf r; mkdir r; node "$run" --journal=r/j --restore=b "$@" > out.txt 2>&1; }
 check() { node "$run" --backup=check:b > out.txt 2>&1; }
@@ -170,6 +170,35 @@ has "two at once" "another backup to it is being made"
 echo "$(hostname) 999999999 1" > b/lock
 backup || bad "after one that was killed: $(cat out.txt)"
 [ -e b/lock ] && bad "the lock stays"
+
+# ---- a release that goes on from the state of the one before it: the events
+# before it are elsewhere, and still in the backup
+rm -rf b j j.*
+{ ask 1 1; ask 2 2; } | start p1 > /dev/null
+backup || bad "before an upgrade: $(cat out.txt)"
+T1=$(second)
+sleep 1.1
+ask 3 3 | start p1 > /dev/null # (not in a backup of its own)
+sleep 1.1
+T2=$(second)
+sleep 1.1
+sed 's/^    qty: ask.qty$/&\n    twice: order.qty * 2/' p1.ray > p4.ray
+upgraded() { cp p4.ray p.ray; node "$run" --journal=j --releases --publishes=Pay_call "$@" p.ray; }
+ask 4 4 | upgraded > out.txt 2>&1; has "an upgrade" "release 1"
+ls -d j.releases/events-1-* > /dev/null || bad "the events before the upgrade are gone"
+is "the journal goes on empty" "$(lines j)" 1
+backup || bad "after an upgrade: $(cat out.txt)"
+has "after an upgrade" "1 in all"
+grep -q "not all events" out.txt && bad "the events before the upgrade weren't found"
+restore; is "after an upgrade" "$(total r/j p4) $(cat r/j.releases/current)" "10 2"
+check || bad "after an upgrade: $(cat out.txt)"
+restore --until=3; has "until an event before the upgrade" "for one before that, give a time"
+restore --until="$T2"; is "before the upgrade" "$(total r/j p1) $(cat r/j.releases/current)" "6 1"
+restore --until="$T1"; is "long before the upgrade" "$(total r/j p1)" 3
+node "$run" --journal=j --rollback=check > out.txt 2>&1
+node "$run" --journal=j --rollback > out.txt 2>&1 || bad "rolling back an upgrade: $(cat out.txt)"
+backup || bad "after rolling back an upgrade: $(cat out.txt)"
+restore; is "after rolling back an upgrade" "$(total r/j p1)" 10
 
 # ---- a journal with snapshots, and one of a program in shards
 rm -rf b j j.*

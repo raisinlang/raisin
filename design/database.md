@@ -1,6 +1,6 @@
 # Raisin as a query language and database
 
-**Status:** the rules for `on`, lookup by key, automatic indexes, `for` (several rows from one), fast saved states, backups and upgrades are built. Everything under
+**Status:** the rules for `on`, lookup by key, automatic indexes, `for` (several rows from one), fast saved states, backups, and upgrades with their checks are built. Everything under
 “What is missing” is a proposal.
 
 A Raisin program can keep its own data on one host, without a relational
@@ -280,10 +280,10 @@ the saved state. The reference is “Backup and restore” in
 [EXTENSIONS.md](../EXTENSIONS.md).
 
 A new version of a program (`raisinserve --journal=FILE --upgrade shop.ray`)
-replays the journal beside the running server, which goes on answering, and
-takes over after a pause of 2.3 seconds with 100,000 orders. If it doesn’t
-compile or fails on the way, the old one stays. The reference is “Upgrading a
-server” in [EXTENSIONS.md](../EXTENSIONS.md).
+goes on from the state of the old one, whose rows it converts beside the running
+server, and takes over after a pause of 1.1 seconds with 100,000 orders. If it
+doesn’t compile, can’t go on from the state or fails on the way, the old one
+stays.
 
 Still missing:
 
@@ -295,35 +295,57 @@ Still missing:
 - **Rows on disk**, with the busy ones in memory. This is by far the largest
   item, and only needed when data outgrows memory.
 
-### Changing the program after a snapshot
+### Changing the program
 
-With the whole journal, a changed program replays it, so a new view or field is
-filled in from the start, which is better than `ALTER TABLE`. After a
-`.snapshot` it starts from the state instead: a new field is missing from the rows
-that were there, a new definition keeps its startup value until something it
-reads changes, and a variable that was removed stops the restart.
+This takes the place of `ALTER TABLE` and migration scripts. The rows that are
+there are converted by the new program’s own definitions:
 
-A changed relation would have to start from its stored rows: new fields get a
-default or an expression, and a changed type needs a conversion or the release is
-refused. Views would be worked out again from the rows. Rolling back a release
-needs every event since that release began, so those have to stay
-([rollback.md](rollback.md)).
+> Fields are recalculated if all their direct references, in the new release,
+> are to derived values. In contrast, fields are initialized with their value
+> from the previous release if they directly refer to any non-derived value.
+
+An input isn’t derived, also one with `keep`. So facts, such as the fee that was
+charged or a trade that was made, stay as they were, and views follow the new
+definitions. No events are needed for it. What was sent to other systems is
+never changed.
+
+The compiler compares the program with the last release, which a small file
+beside it describes (`shop.release`), and refuses a change for which it can’t
+prove that every old row gets a value. The way out is mostly a `??`. There are
+three modes:
+
+| Mode | What a change has to meet |
+| --- | --- |
+| `play` | Nothing. It works out all events again, on a copy of the journal, from which nothing can be released |
+| `releasable`, the default | It can be applied to any state that the last release can have left |
+| `safe` | Also: whatever the last release could be given has the same effect as before. New behavior needs a new field, enum value or input |
+
+`--replay` works out all events again instead, which also gives old rows new
+facts. The reference is “Upgrading a server”, “Checking a release” and “Trying
+things out” in [EXTENSIONS.md](../EXTENSIONS.md).
+
+Several copies of a server don’t change this way yet. They restart one after
+another with the new program, and each works out all events again.
 
 ## Order of work
 
 Each step is useful without the ones after it.
 
-1. **Rules for changed relations**, for when the events are gone.
-2. **Rows on disk**, if needed.
+1. **Upgrades of several copies from the state**, at the same event in all of
+   them, agreed on as a line of the journal.
+2. **Dropping old events** (`--keep_events=90d`), once the state after them is
+   saved and checked. An upgrade doesn’t need them, but going back to a time
+   before it, `--replay` and playing do. Those since the current release began
+   have to stay for a rollback ([rollback.md](rollback.md)).
+3. **Rows on disk**, if needed.
 
-After step 1, a program whose data fits in memory has no reason to use a
-relational database on its own host. Two reasons remain: other programs that must
-read the data through SQL, and data larger than memory until step 2.
+A program whose data fits in memory has no reason to use a relational database
+on its own host. Two reasons remain: other programs that must read the data
+through SQL, and data larger than memory until step 3.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 2 exists, and it
+- **Must data larger than memory work?** It decides whether step 3 exists, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
-  everything by default and let a program opt in, since the whole journal is
-  what fills in new views.
+  everything by default and let a program opt in.

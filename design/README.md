@@ -10,7 +10,7 @@ it was decided; what the language does now is in
 | [previous.md](previous.md) | `previous(x)`: reading a value from before the update | Built |
 | [events.md](events.md) | Forgetting events once they are used, and `keep` | Built |
 | [rollback.md](rollback.md) | Going back to a program's last release | Built, but for running the old release alongside |
-| [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups and upgrades without a stop built, the rest proposed |
+| [database.md](database.md) | Raisin in place of a relational database: views, the rules for `on`, what it costs, what is missing | Rules for `on`, `customer[key]`, automatic indexes, `for`, asking components, the admins’ prompt, fast saved states, backups, and upgrades that go on from the stored rows and are checked when compiling built, the rest proposed |
 | [enums.md](enums.md) | Case values (`.name(x)`) and `match`, with protobuf | Built |
 | [failover.md](failover.md) | Three copies of a server, so that one can fail | Built |
 | [sharing.md](sharing.md) | Several requests at once, and pages, on several cores; pages from all three copies; a share of the events for each; with measurements | Built, but for the last, which is proposed |

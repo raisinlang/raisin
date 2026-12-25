@@ -120,6 +120,7 @@ def new_state(contagious = False, host = "", reactive_only = False, pool = None,
         "unbound": {},
         "receivers": {},
         "committed": [],
+        "values": [],  # [(reactive variable, field ("a.b"; "": the whole), its type)] (definitions.ray)
         "optional_fields": [],
         "needed_fields": [],
         "reactive_program": False,

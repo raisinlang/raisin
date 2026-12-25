@@ -68,6 +68,17 @@ export function runChecker(file, options, readFile = readFileSync, more = {}) {
 }
 
 /**
+ * What program file defines (typecheck/definitions.ray), for compare.mjs.
+ * options, readFile: as runChecker's. Throws what is wrong with the program,
+ * if anything is.
+ */
+export function definitionsOf(file, options = [], readFile = readFileSync) {
+  const res = runChecker(file, ["--print", "--definitions", ...options], readFile);
+  if (res.status !== 0) throw new Error(res.text.trimEnd());
+  return JSON.parse(res.out);
+}
+
+/**
  * The checker's options for --forms=DIR (bin/raisinserve's templates):
  * --form=FILE for each .html file of DIR, sorted. Throws if DIR can't be
  * read.
@@ -78,6 +89,9 @@ export function formOptions(dir) {
     .sort()
     .map((n) => `--form=${join(dir, n)}`);
 }
+
+/** The checker's options for a program compiled with flags, and served with the templates in directory forms (or null). */
+export const checkOptions = (flags, forms) => [...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"), ...(forms == null ? [] : formOptions(forms))];
 
 function stamp(path) {
   try {
@@ -98,8 +112,7 @@ function stamp(path) {
  * some (each time: they are kept with the cached result).
  */
 export function checkProgram(file, bytes, flags, forms = null, warn = () => {}) {
-  const options = ["--print", "--reactive_only", ...flags.filter((f) => f.startsWith("--descriptor_set=") || f === "--starlarkcompat"),
-    ...(forms == null ? [] : formOptions(forms))];
+  const options = ["--print", "--reactive_only", ...checkOptions(flags, forms)];
   const header = readHeader(Buffer.from(bytes));
   const path = cachePath(file, flags).replace(/\.wasm$/, ".check.json");
   const want = () => {
