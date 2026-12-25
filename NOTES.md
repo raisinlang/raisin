@@ -1860,7 +1860,9 @@ after the other, took 0.8: a file system writes its own log for each file.
 
 Of an order of examples/exchange/ with 500 in the book, the program alone took
 0.9 ms (rest) and 1.58 (trade): 0.35 and 0.61 now, called in one thread, without
-a host's pipes or files. A profile had no single cause. What it was:
+a host's pipes or files. Over gRPC an order went from 2.05 / 2.95 ms to 1.5 / 2.0,
+and with a journal from 2.35 / 3.25 to 1.8 / 2.25. A profile had no single
+cause. What it was:
 
 - A relation's row was built again after each of its fields, so that the next
   could read it (`order.qty` in `left: order.qty - ...`): for 20 fields, 20
