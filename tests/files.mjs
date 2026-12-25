@@ -8,13 +8,17 @@ import { mkdtempSync, rmSync } from "node:fs";
 import { tmpdir } from "node:os";
 import { join } from "node:path";
 import { DiskFiles } from "../host/diskfiles.mjs";
-import { Raisin, Reactive } from "../host/system.mjs";
+import { Programs, Raisin } from "../host/system.mjs";
 import { SYSTEM_FLAGS, compileStar } from "../host/wasmcache.mjs";
 import { loadModule } from "../host/wasmhost.mjs";
 import { Disk } from "./disk.mjs";
 
 const module = loadModule(compileStar(new URL("files/main.ray", import.meta.url).pathname, SYSTEM_FLAGS));
-const on = (files) => new Raisin(module, { files });
+const rotate = loadModule(compileStar(new URL("files/rotate.ray", import.meta.url).pathname, []));
+const on = (files) => {
+  const programs = new Programs({ named: (name) => (name === "rotate" ? rotate : null) });
+  return new Raisin(module, { files, answer: (q, arg) => programs.answer(q, arg) ?? null });
+};
 let seed = 7;
 const random = (n) => {
   seed = (seed * 1103515245 + 12345) % 2147483648;
@@ -78,15 +82,14 @@ console.log(`files: ${CHANGES.length} changes, whole or not at all after ${cuts}
 
 // ---- the same said by reactive variables (system/wanted.ray): the files of
 // tests/files/rotate.ray, an event at a time
-const rotate = loadModule(compileStar(new URL("files/rotate.ray", import.meta.url).pathname, []));
 const EVENTS = [
   'found : struct(part = 1, name = ".1")', 'found : struct(part = 2, name = "")', "rotated : struct(part = 3)", 'snapshot : struct(through = 2, state = "s2")',
   'released : struct(number = 1, record = "{}")', "rotated : struct(part = 4)", 'released : struct(number = 2, record = "[]")', 'snapshot : struct(through = 3, state = "s3")',
 ];
 const START = { "d/j": "c\n", "d/j.1": "a\nb\n" };
 const reactive = (disk) => {
-  const files = on(disk);
-  return new Reactive(rotate, { make: (lines) => files.call("make", "d/j", lines) });
+  const program = on(disk);
+  return { event: (e) => program.call("tell", "d/j", e) };
 };
 const trees = []; // after each event
 const ends = []; // and how many questions that took so far
