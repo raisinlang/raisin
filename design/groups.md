@@ -163,8 +163,9 @@ program too, which is most of it. So with three full copies the servers spend
 three times the work on each order, and three servers together take no more
 orders than one.
 
-**So the third copy should only keep the journal.** It acknowledges lines, and
-writes them to disk, but doesn't run the program. That is about 0.5 ms an event.
+**So the third copy only keeps the journal** (built). It acknowledges lines, and
+writes them to disk, but doesn't run the program. Measured again with one such
+copy, the leader takes 7.7 ms an order, the full backup 7.3, and this one 0.8.
 
 | Servers | Three full copies | Two, and one that keeps the journal |
 | --- | --- | --- |
@@ -173,11 +174,13 @@ writes them to disk, but doesn't run the program. That is about 0.5 ms an event.
 | 9 | 3.1 | 4.4 |
 | 15 | 5.1 | 7.4 |
 
-This is orders a second for each core, worked out from those times, not measured.
+This is orders a second for each core, worked out from those times. Several machines
+haven't been measured.
 
 What the third copy gives up is little. If the leader fails, the full backup
 leads, within a second as now. If that one lacks the last lines, it gets them from
-the third copy first. If both full copies fail, the group stops, but with
+the third copy first, which leads for a moment to give them, and then has the
+full backup lead. If both full copies fail, the group stops, but with
 two of three gone it would stop anyway. The answered orders are safe on the third
 disk, and one more copy brings the group back.
 
@@ -206,7 +209,9 @@ has to keep up. One at a quarter of a core fell 2,400 events behind in 5 seconds
 of full load, and with both backups slow the leader had to wait.
 
 So a slow server should not hold one of the two full copies. It can keep the
-third, the journal, which needs a fast disk rather than a fast processor.
+third, the journal, which needs a fast disk rather than a fast processor. Today
+each server has first, second and third copies, by its place in the list. A list
+of servers that only have third copies is part of step 5.
 
 For pages there is another kind: *readers* of a group. They are sent its
 journal, but the leader never waits for them and they never lead (the library has this, as non-voters). They can be few or
@@ -264,9 +269,10 @@ order looks through all the orders there have been, and a group has fewer:
 whole, the exchange slowed from 245 to 189 orders a second within 8 seconds, and
 three groups didn't slow.
 
-Three servers with three groups, all on that one machine, took 143 orders a second,
-and one leader with two backups 156. That is as expected, since nine programs share
-the four cores there. The gain of more machines hasn't been measured.
+Three servers with three groups, all on that one machine, took 166 orders a second,
+and 89 when each third copy ran the program too (four runs of each in turn, while
+the machine was slower than for the table above). Six programs share the four
+cores there, not nine. The gain of more machines hasn't been measured.
 
 ## Steps
 
@@ -276,7 +282,7 @@ the four cores there. The gain of more machines hasn't been measured.
 2. Built: **pages** over all groups, and `--split=check`.
 3. Built: **several servers,** with three copies of each group, placed over the list
    of servers.
-4. **A third copy that only keeps the journal.**
+4. Built: **a third copy that only keeps the journal.**
 5. **Adding and removing servers,** and slower servers for reading.
 6. **Rolling back and backup** of all groups with one command, and making groups
    from a journal.

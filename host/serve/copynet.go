@@ -33,10 +33,14 @@ const (
 
 // hello is what a copy says of its log to one that has none.
 type hello struct {
-	Base  string `json:"base"`            // the hash of the journal that it began with
-	Ready bool   `json:"ready"`           // it has a log
-	Begun bool   `json:"begun"`           // the copies have begun: events may have been taken
-	Has   uint64 `json:"has,omitempty"`   // the last of the log's entries that its program has had
+	Base  string `json:"base"`          // the hash of the journal that it began with
+	Ready bool   `json:"ready"`         // it has a log
+	Begun bool   `json:"begun"`         // the copies have begun: events may have been taken
+	Has   uint64 `json:"has,omitempty"` // the last of the log's entries that its program has had
+	// Last and Term are the last of the entries in its log, agreed on or not (of
+	// copies of which one only keeps the journal: keeper.go)
+	Last  uint64 `json:"last,omitempty"`
+	Term  uint64 `json:"term,omitempty"`
 	Leads []int  `json:"leads,omitempty"` // (of a server in front of groups: groups.go) those whose leader it has
 }
 

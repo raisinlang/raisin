@@ -78,7 +78,7 @@ type group struct {
 	web       *httputil.ReverseProxy // for a request from outside
 	asIs      *httputil.ReverseProxy // ... for one that another server passes on
 	http      *http.Client           // to its web address, whatever the URL's host
-	elsewhere bool                   // this server has no copy of it (servers.go): it has no cmd, alive and ended
+	elsewhere bool                   // this server doesn't run its program (servers.go): it has no cmd, alive and ended, unless it keeps its journal
 	proxied   bool                   // --proxy
 }
 
@@ -254,6 +254,20 @@ func runGroups(args []string) {
 		fail(err)
 	}
 	start := func(k int) error {
+		gone := func() {
+			if !stopping.Load() {
+				fail(fmt.Errorf("group %d has ended", k))
+			}
+		}
+		if g.servers != nil && g.servers.keeps(k) {
+			argv := append(g.servers.copyOptions(k), fmt.Sprintf("--group=%d/%d", k, n), "--journal="+groupJournal(journal, k))
+			for _, a := range pass {
+				if strings.HasPrefix(a, "--copies_") {
+					argv = append(argv, a)
+				}
+			}
+			return g.keep(k, exe, append(argv, args[0]), gone)
+		}
 		argv := append([]string{fmt.Sprintf("--group=%d/%d", k, n), "--secret=" + secret, "--proxy"}, pass...)
 		web, rpc := filepath.Join(dir, fmt.Sprintf("%d.web", k)), filepath.Join(dir, fmt.Sprintf("%d.grpc", k))
 		if listener != nil {
@@ -270,11 +284,7 @@ func runGroups(args []string) {
 		if g.servers != nil {
 			argv = append(argv, g.servers.copyOptions(k)...)
 		}
-		return g.start(k, exe, append(argv, args[0]), web, rpc, func() {
-			if !stopping.Load() {
-				fail(fmt.Errorf("group %d has ended", k))
-			}
-		})
+		return g.start(k, exe, append(argv, args[0]), web, rpc, gone)
 	}
 	started := make(chan error, 1)
 	leave := func() {} // the other servers pass nothing on to this one any more
@@ -298,7 +308,7 @@ func runGroups(args []string) {
 			mine := 0
 			came := make(chan error, n)
 			for k := 1; k <= n; k++ {
-				if g.servers.has(k) {
+				if g.servers.has(k) || g.servers.keeps(k) {
 					mine++
 					go func() { came <- start(k) }()
 				}
@@ -539,7 +549,7 @@ func (g *groups) of(key string) *group {
 	return g.all[h.Sum32()%uint32(len(g.all))]
 }
 
-var groupsMu sync.Mutex // of groups.all, while they start
+var groupsMu sync.Mutex // of groups.all, and of their cmd, while they start
 
 // add puts gr among the groups, in order.
 func (g *groups) add(gr *group) {
@@ -554,18 +564,9 @@ func (g *groups) add(gr *group) {
 // start runs group k, and returns once it answers. gone is called when its
 // process ends.
 func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone func()) error {
-	gr := &group{number: k, cmd: exec.Command(exe, argv...), ended: make(chan struct{}), proxied: g.proxy}
-	gr.cmd.Stdout = os.Stdout
-	// (a Ctrl-C is for this process, which says when they are to stop)
-	gr.cmd.SysProcAttr = ownGroup()
-	stderr, err := gr.cmd.StderrPipe()
+	gr := &group{number: k, proxied: g.proxy}
+	stderr, err := gr.run(exe, argv)
 	if err != nil {
-		return err
-	}
-	if gr.alive, err = gr.cmd.StdinPipe(); err != nil {
-		return err
-	}
-	if err := gr.cmd.Start(); err != nil {
 		return err
 	}
 	g.add(gr)
@@ -577,28 +578,18 @@ func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone f
 		}
 	}
 	waits := want // (this function's reads want too)
-	go func() {
-		lines := bufio.NewReader(stderr)
-		for {
-			line, err := lines.ReadString('\n')
-			if strings.HasPrefix(line, "raisinserve: grpc://") || strings.HasPrefix(line, "raisinserve: http://") {
-				if waits--; waits == 0 {
-					close(up)
-				}
-			} else if line != "" {
-				fmt.Fprintf(os.Stderr, "group %d: %s\n", k, strings.TrimRight(line, "\n"))
-				if g.servers != nil {
-					g.servers.heard(k, line)
-				}
+	go gr.listen(stderr, func(line string) bool {
+		if strings.HasPrefix(line, "raisinserve: grpc://") || strings.HasPrefix(line, "raisinserve: http://") {
+			if waits--; waits == 0 {
+				close(up)
 			}
-			if err != nil {
-				break
-			}
+			return false
 		}
-		gr.cmd.Wait()
-		close(gr.ended)
-		gone()
-	}()
+		if g.servers != nil {
+			g.servers.heard(k, line)
+		}
+		return true
+	}, gone)
 	gr.conn, err = grpc.NewClient("unix:"+rpc, grpc.WithTransportCredentials(insecure.NewCredentials()),
 		grpc.WithDefaultCallOptions(grpc.ForceCodec(rawCodec{})))
 	if err != nil {
@@ -618,6 +609,56 @@ func (g *groups) start(k int, exe string, argv []string, web, rpc string, gone f
 	}
 }
 
+// run starts the group's process, and returns what it says.
+func (gr *group) run(exe string, argv []string) (io.Reader, error) {
+	gr.ended = make(chan struct{})
+	gr.cmd = exec.Command(exe, argv...)
+	gr.cmd.Stdout = os.Stdout
+	// (a Ctrl-C is for this process, which says when they are to stop)
+	gr.cmd.SysProcAttr = ownGroup()
+	stderr, err := gr.cmd.StderrPipe()
+	if err != nil {
+		return nil, err
+	}
+	if gr.alive, err = gr.cmd.StdinPipe(); err != nil {
+		return nil, err
+	}
+	return stderr, gr.cmd.Start()
+}
+
+// listen passes on what the group's process says, but for the lines that keep
+// says no to, until it ends. gone is called then.
+func (gr *group) listen(said io.Reader, keep func(line string) bool, gone func()) {
+	lines := bufio.NewReader(said)
+	for {
+		line, err := lines.ReadString('\n')
+		if line != "" && keep(line) {
+			fmt.Fprintf(os.Stderr, "group %d: %s\n", gr.number, strings.TrimRight(line, "\n"))
+		}
+		if err != nil {
+			break
+		}
+	}
+	gr.cmd.Wait()
+	close(gr.ended)
+	gone()
+}
+
+// keep runs the copy of group k that only keeps its journal (keeper.go). The
+// group, for requests, is elsewhere.
+func (g *groups) keep(k int, exe string, argv []string, gone func()) error {
+	groupsMu.Lock() // (of gr.cmd too, which stop reads)
+	defer groupsMu.Unlock()
+	gr := g.all[slices.IndexFunc(g.all, func(gr *group) bool { return gr.number == k })]
+	stderr, err := gr.run(exe, argv)
+	if err != nil {
+		gr.cmd = nil
+		return err
+	}
+	go gr.listen(stderr, func(string) bool { return true }, gone)
+	return nil
+}
+
 // stop sends every group s, and waits until they have ended.
 func (g *groups) stop(s os.Signal) {
 	select {
@@ -626,7 +667,7 @@ func (g *groups) stop(s os.Signal) {
 		close(g.closing)
 	}
 	groupsMu.Lock()
-	all := slices.DeleteFunc(slices.Clone(g.all), func(gr *group) bool { return gr.elsewhere })
+	all := slices.DeleteFunc(slices.Clone(g.all), func(gr *group) bool { return gr.cmd == nil })
 	groupsMu.Unlock()
 	for _, gr := range all {
 		gr.cmd.Process.Signal(s)
