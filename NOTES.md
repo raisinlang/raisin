@@ -1840,6 +1840,11 @@ a host's pipes or files. A profile had no single cause. What it was:
   a None, an escape or a mistake still goes to `_r_line`, which has the
   messages, and works out where on the line something is only if asked.
 
+- An error that becomes a None (`previous(order).version ?? 0` of a new order)
+  took a stack trace each time, 0.1 ms. Only its innermost frames are written
+  out now, and the rest if the error is shown (`caught`, host/wasmhost.mjs). An
+  order of examples/order/ went from 0.37 to 0.15 ms with all of this.
+
 What is left is spread thin: no function has more than a tenth of the time.
 Knowing at compile time which definitions an event reaches, which was the plan,
 would now gain little: finding them takes about 4%.

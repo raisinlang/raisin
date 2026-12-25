@@ -896,7 +896,7 @@ export function runModule(module, opts = {}) {
   let tries = 0; // the try_calls being run
   let caughtFile = new Uint8Array(0);
   let caughtCol = 0;
-  const keptErrors = new Map(); // "file:line:col: message" -> traceback (caught, report_error)
+  const keptErrors = new Map(); // "file:line:col: message" -> its traceback, when called (caught, report_error)
   let held = null; // files written during a transaction (txn), [path, bytes]
   const commit = (files) => {
     if (opts.beforeWrite?.(files.map(([path]) => path), true) === false) return null;
@@ -935,23 +935,34 @@ export function runModule(module, opts = {}) {
         // an error that the program is about to catch (contagious None):
         // where it happened, for the program; the traceback, if asked
         const message = utf8.decode(mem(ptr, len));
-        let stack = new Error().stack;
-        if (tries) {
+        // (writing a stack out is slow, 0.1 ms in an update, and most of
+        // these errors are never shown: only the innermost frames are
+        // written here, enough for where it happened, nearly always)
+        const names = callNames();
+        const debug = readDebugInfo(module);
+        const all = new Error();
+        const whole = (inside = tries > 0) => {
+          const stack = all.stack;
+          if (!inside) return stack;
           // inside try_call: the traceback starts in the function called
-          // (try_call's own frame, the innermost, is looked for here: a
-          // stack is slow to take, and most calls need none)
+          // (try_call's own frame, the innermost)
           const lines = stack.split("\n");
           const at = lines.findIndex((l) => /\btry_call\b/.test(l) && !/wasm:|wasm-function/.test(l));
-          if (at >= 0) stack = lines.slice(0, at + 1).join("\n");
-        }
-        const debug = readDebugInfo(module);
-        const frames = debug ? starlarkFrames(debug, stack, plain, callNames()) : [];
+          return at >= 0 ? lines.slice(0, at + 1).join("\n") : stack;
+        };
+        const limit = Error.stackTraceLimit;
+        Error.stackTraceLimit = 8;
+        const near = new Error().stack;
+        Error.stackTraceLimit = limit;
+        let frames = debug ? starlarkFrames(debug, near, plain, names) : [];
+        if (debug && !frames.length) frames = starlarkFrames(debug, whole(), plain, names);
         const m = frames.length ? /^(.*):(\d+):(\d+)$/.exec(frames[frames.length - 1].where) : null;
         if (report) {
           const key = m ? `${m[1]}:${m[2]}:${m[3]}: ${message}` : `:0:0: ${message}`;
           // (the first: the same error at the same place, made again
           // through other calls, shows where it first happened)
-          if (!keptErrors.has(key)) keptErrors.set(key, formatError(module, message, stack, plain, callNames()));
+          const inside = tries > 0;
+          if (!keptErrors.has(key)) keptErrors.set(key, () => formatError(module, message, whole(inside), plain, names));
         }
         caughtFile = encode(m ? m[1] : "");
         caughtCol = m ? Number(m[3]) : 0;
@@ -964,7 +975,7 @@ export function runModule(module, opts = {}) {
         }
         const text = keptErrors.get(utf8.decode(mem(ptr, len)));
         if (text === undefined) return 0;
-        stderr(text);
+        stderr(text());
         return 1;
       },
       txn(op) {
