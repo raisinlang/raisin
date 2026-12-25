@@ -1,6 +1,6 @@
 # Calls instead of processes
 
-**Status: steps 1 and 2 are built, the rest proposed.** A server was three
+**Status: steps 1 to 3 are built, step 4 is proposed.** A server was three
 processes that write text to each other. This proposes to make the reactive program something its host calls, so that it
 can run where `serve.ray` runs, and later in another host. What a server does
 now is in [EXTENSIONS.md](../EXTENSIONS.md).
@@ -111,18 +111,31 @@ host/wasmhost.mjs). A host that doesn't take it is asked for lines, as before.
   given, or read what it prints. So is a release compiled before step 1, after a
   rollback to it.
 
-### 3. Values instead of text
+### 3. Values instead of text (built)
 
-`serve.ray` would get the changed rows themselves. WebAssembly lets two modules
-share a value if their types are declared alike, and today they aren't: the type
-sections of `serve.ray`, the exchange and the order example all differ. The
-compiler would have to declare the types of values first, in a group that is the
-same in every program.
+`serve.ray` gets the changed rows themselves. WebAssembly lets two modules
+share a value if their types are declared alike, so the compiler declares the
+types of values first, in a group that is the same in every program
+(`add_value_types` in lib/runtime.ray).
 
-This saves at most the 1.0 ms above, less what Go still needs as JSON. It should
-gain more for pages with long lists, which are printed whole on each change: 11
-to 12 ms an order with 500 in the book. Sending only what changed in a list
-would fix that too, and sooner.
+- **`serve.ray` copies what it is given,** as it did from text (a struct becomes a
+  dict), but only when it needs it. A long list that no page asks for costs
+  nothing.
+- **Whether something changed** was found by comparing texts. Now the values are
+  compared, and rows that are the same object are not looked into.
+- **What still is text:** the input lines, as the journal has them, and the
+  JSON that Go needs. So is the feed where the program is a process of its own.
+
+This matters where the server also has pages. With 500 orders in the book, whose
+lists were written whole on each change:
+
+| One client, medians in ms | Before step 1 | Step 2 | Step 3 |
+| --- | --- | --- | --- |
+| An order that rests, 500 in the book | 10.5 | 9.9 | 5.3 |
+| An order that trades, 500 in the book | 23.9 | 23.8 | 10.9 |
+
+With an empty book and no pages it gains 0.1 to 0.3 ms at most, no more than the
+runs differ.
 
 ### 4. Go as the only host
 
@@ -150,5 +163,4 @@ that before anything else here.
    runtime. It decides again for each event what a definition reads and which
    members it belongs to, which the compiler mostly knows. How much can be saved there isn't
    measured yet.
-2. Step 3.
-3. Step 4 if a trial of Wasmtime is about as fast as Node.
+2. Step 4 if a trial of Wasmtime is about as fast as Node.
