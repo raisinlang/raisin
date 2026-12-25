@@ -734,6 +734,8 @@ export function compare(old, next, sent = new Set(), { recursion = false, safe =
       if (had.has(f.name) && (!derived.get(f.name) || (did === "keep" && !again))) {
         pins.push(f.name);
         typed(def, f.name, f.at, before.type?.rec?.[f.name] ?? "Any", def.type?.rec?.[f.name] ?? "Any");
+        const over = !isSent && !derived.get(f.name) && adds(f.name) && refsOf.get(f.name).find((r) => r.name !== name && !r.before && !r.iter && r.field !== null && next.defs.get(r.name)?.relation && changed.get(r.name)?.fields?.has(r.field));
+        if (over) bad(f.at, `${name}.${f.name} keeps its old values, as it refers to ${because(refsOf.get(f.name), name)}, but adds up ${over.name}.${over.field}, which is worked out again: they would no longer agree (add up each in a field of its own, and a third of the two)`);
         if (differs(f.name)) note(f.at, `${name}.${f.name} keeps its old values: ${isSent ? "they were sent to other systems" : `it refers to ${because(refsOf.get(f.name), name)}`}`);
         if (again && without(f, has) !== "ok") bad(f.at, `${name}.${f.name} has no value for a member that \`on\` makes now of a row that is there: it refers to ${because(refsOf.get(f.name), name)} (say what it is then: \`(...) ?? value\`)`);
         continue;

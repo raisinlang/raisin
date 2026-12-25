@@ -2386,7 +2386,10 @@ diagnostics.
       `keep`: a new relation, worked out from the old one;
     - an `on` that has to be asked again about the old rows, and reads a kept
       field of its own relation, or takes two rows that came in the same event;
-    - a field that adds up what events set, where it is new;
+    - a new field that adds up what events set;
+    - a kept total of something in events and of something that is worked out
+      again (`(account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)`,
+      with other fees now): add up each in a field of its own, and a third from the two;
     - a relation that is a single value now, or the other way round;
     - a program that reads the clock when it starts, and `--recursion`.
   - Where the type of a value isn't known when compiling, as for the fields of an

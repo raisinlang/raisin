@@ -165,6 +165,55 @@ a week from(sold):
 
 const CASES = [
   {
+    what: "a total of an event's and of what is worked out again",
+    old: `an order from(order_in):
+    id order_id: order_in.order_id
+    who: order_in.who
+    qty: order_in.qty
+    fee: order.qty * 1
+an account on from(order) or from(payment):
+    id who: order.who ?? payment.who ?? account.who
+    balance: (account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)
+`,
+    next: `an order from(order_in):
+    id order_id: order_in.order_id
+    who: order_in.who
+    qty: order_in.qty
+    fee: order.qty * 2
+an account on from(order) or from(payment):
+    id who: order.who ?? payment.who ?? account.who
+    balance: (account.balance ?? 0) + (order.fee ?? 0) - (payment.amount ?? 0)
+`,
+    errors: [/^account.balance keeps its old values.* adds up order.fee, which is worked out again/],
+  },
+  {
+    what: "... each in a field of its own",
+    old: `an order from(order_in):
+    id order_id: order_in.order_id
+    who: order_in.who
+    qty: order_in.qty
+    fee: order.qty * 1
+an account on from(order) or from(payment):
+    id who: order.who ?? payment.who ?? account.who
+    charged: (account.charged ?? 0) + (order.fee ?? 0)
+    paid: (account.paid ?? 0) + (payment.amount ?? 0)
+    balance: account.charged - account.paid
+`,
+    next: `an order from(order_in):
+    id order_id: order_in.order_id
+    who: order_in.who
+    qty: order_in.qty
+    fee: order.qty * 2
+an account on from(order) or from(payment):
+    id who: order.who ?? payment.who ?? account.who
+    charged: (account.charged ?? 0) + (order.fee ?? 0)
+    paid: (account.paid ?? 0) + (payment.amount ?? 0)
+    balance: account.charged - account.paid
+`,
+    before: ['order_in : struct(order_id = 1, who = "a", qty = 5)', 'payment : struct(who = "a", amount = 3)'],
+    want: { account: '[struct(balance = 7, charged = 10, id = 1, paid = 3, who = "a")]' },
+  },
+  {
     what: "a changed rate counts from the next event on; a new field is filled in",
     old: `rate: 5
 an order from(order_in):
