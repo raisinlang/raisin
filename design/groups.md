@@ -16,9 +16,11 @@ spread over the servers, so each server leads some.
 - **More servers take more events.** An event still waits for only two disks,
   however many servers there are. With 9 servers the exchange would take about 4
   times the orders for each core, and more on machines with several cores.
-- **It is right only for a program whose keys don't meet.** The exchange is
-  one: an order never trades with an order for another symbol. `--split=check:symbol`
-  tests that on a journal before you rely on it.
+- **It fits only a program that can handle each symbol on its own,** without looking at
+  any other. The exchange can: an order for ACME only ever trades with other orders
+  for ACME. A program that moves money between two accounts couldn't be split by account, as
+  the two may be in different groups. `--split=check:symbol` tests a
+  program on an existing journal before you rely on it.
 - **A page over several groups** shows each at its own moment. When that can be
   seen, and when it can't, is [below](#pages).
 

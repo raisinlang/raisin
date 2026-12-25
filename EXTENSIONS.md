@@ -5569,7 +5569,8 @@ event to the group of its FIELD:
   | 3 | | 596 | 660 | 622 | 526 |
 
   A journal keeps the number that it began with, also on a machine with more cores.
-- **It is for you to know that the keys don't meet.** The server doesn't check it. Each
+- **You have to know that the program can handle each symbol on its own,** without looking
+  at any other. The server doesn't check it. Each
   group has only its own events, so what the program counts, adds up, or keeps
   unique over everything (`report.id + 1`, a `sum` over all orders,
   `id cl_ord_id`) it does for its group.
@@ -5729,7 +5730,7 @@ The program only says where raisin-cluster is; without one, it is in the current
   the one that leads, and runs the events since. While it catches up, that one takes each event
   4 ms later: a copy hardly runs them faster than a busy leader takes them. For the exchange, with
   every core busy and three servers on one machine of four, two servers had their share after
-  about 50 s.
+  about 40 s.
 - A stream (`Reports`) that comes from a group ends with `UNAVAILABLE` when another
   server leads that group, also when that is because a server has joined. The
   client asks again.
