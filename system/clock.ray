@@ -1,0 +1,27 @@
+# clock.ray — the time, as the host's system has it (host/diskfiles.mjs
+# answers), for raisin's own programs.
+load("host.ray", "HOST", "json_encode")
+
+def _ask(question, about):
+    write_file(HOST + "file/" + question, json_encode(about) + "\n")
+    answer = read_file(HOST + "file/" + question)
+    if answer.startswith("!"):
+        fail(answer[1:])
+    return answer[1:] if answer != "-" else None
+
+def now():
+    """Unix time, in whole seconds."""
+    return int(_ask("now", {}) ?? "0")
+
+def wait(ms):
+    _ask("wait", {"ms": ms})
+
+def local_time(second):
+    """"2026-12-24 14:05:00", by this machine's clock."""
+    return _ask("local_time", {"second": second}) ?? ""
+
+def second_of(text):
+    """The Unix time that text is, "2026-12-24T14:05:00" (by this machine's
+    clock), or with "Z" or "+HH:MM" after it; None if there is no such time."""
+    said = _ask("second_of", {"text": text})
+    return None if said is None else int(said)

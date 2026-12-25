@@ -2262,7 +2262,9 @@ diagnostics.
     it as safe as the journal. A DIR that it makes is for its owner only.
   - `--restore` never overwrites anything: if FILE, or a file beside it that
     it would write, is there, it says so and does nothing. Then start the
-    program on FILE as usual.
+    program on FILE as usual. If it is cut short, by a power cut say, all of
+    the files are there or none: starting the program puts the last of them in
+    place, or says that the restore has to be done again.
   - `--until=TIME` takes only the events that came before that time, a
     whole second: `"2026-12-24 14:05"` or `"2026-12-24 14:05:30"`, as this
     machine's clock says, or with a `Z` or `+02:00` after it. `--until=N`
@@ -2289,8 +2291,9 @@ diagnostics.
     else.
   - Of several copies ("Several copies"), any one can be backed up. To go on
     from a backup, restore it for each of them, before they start.
-  Code: host/backup.mjs, whose header has the layout of DIR, and host/times.mjs;
-  tests: tests/backup.sh, tests/backup_serve.sh.
+  Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
+  (the check) and host/times.mjs;
+  tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
 - Upgrading a server: `bin/raisinserve --upgrade shop.ray`,
   run beside the server on the same journal, has it go on with that program, without a
   stop.
@@ -2505,7 +2508,7 @@ diagnostics.
     release can be made from it. The same is true of one that began in
     play mode: begin the first release with a new journal.
   - It writes no `shop.release`, and isn't for several copies.
-  Code: host/play.mjs, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
+  Code: host/play.mjs, journal/copy.ray, and `uncalled` in host/serve/grpc.go; test: tests/play.sh.
 - In the REPL (host/repl.mjs), an input giving reactive variables new
   values (`x : 5`, `x : f(2)`, or a struct block `x:` + `field: value`
   lines, sent as `x : struct(field = value, ...)`) is sent to the program

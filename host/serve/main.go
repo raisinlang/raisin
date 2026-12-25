@@ -71,7 +71,7 @@
 //	                   and does the program come to its saved state again?
 //	--restore=DIR [--until=TIME|--until=NUMBER]  with the program, or
 //	                   --journal=FILE: make the journal from the backup, and end
-//	                   (host/backup.mjs; EXTENSIONS.md, "Backup and restore")
+//	                   (journal/backup.ray; EXTENSIONS.md, "Backup and restore")
 //	--release          serve the program though it is the release that was
 //	                   rolled back
 //	--copies=HOST:PORT,...  the server is one of several copies, three or
@@ -441,6 +441,11 @@ func main() {
 			fmt.Fprintln(os.Stderr, "raisinserve:", err)
 			os.Exit(1)
 		}
+	}
+	if _, err := os.Stat(journal + ".change"); journal != "" && err == nil {
+		// a change of the journal's files was cut short: it is finished before
+		// anything reads them (system/files.ray)
+		runNode([]string{runMjs, "--journal=" + journal, "--copy", "--finish"})
 	}
 	isCopy := copiesList != "" || copySocket != ""
 	asCopy := func() (*copies, error) {

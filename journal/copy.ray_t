@@ -1,0 +1,3 @@
+# Type annotations for copy.ray.
+def all_parts(path: str) -> list[str] | None
+def copy_journal(path: str, to: str) -> None

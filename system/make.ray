@@ -1,7 +1,7 @@
 # make.ray — has the files be as a program says that they should be
 # (wanted.ray), from its change feed.
 
-load("files.ray", "change", "drop", "move", "put", "put_copy")
+load("files.ray", "change", "drop", "move", "put", "put_copy", "put_joined", "put_stored")
 load("wanted.ray", "gone")
 
 def make_wanted(rows, path, lines):
@@ -34,10 +34,20 @@ def make_wanted(rows, path, lines):
     steps = []
     for key, row in news.items():
         steps += _steps(rows.get(key), row)
-    if steps:
-        change(path, steps)
+    if steps and not change(path, steps):
+        fail("%s: a file that is to be copied isn't there" % path)
     rows.clear()
     rows.update({key: row for key, row in now.items() if row is not None})
+
+def make_files(path, files):
+    """Has the files of path be as files say, [(name, holds)], all together.
+    Those that they don't name stay as they are. For what is done once, and
+    needs no variables. Returns False, and changes nothing, if a file that is
+    to be copied isn't there."""
+    steps = []
+    for name, holds in files:
+        steps += [drop(name)] if holds == gone() else _put(name, holds)
+    return change(path, steps)
 
 def _row(name, value):
     """The id and the row that value, its source text, is; a None if there is
@@ -64,5 +74,9 @@ def _put(name, holds):
             return [put(name, s)]
         case .copy_of(path):
             return [put_copy(name, path)]
+        case .joined(parts):
+            return [put_joined(name, parts)]
+        case .kept(dir, keys, size):
+            return [put_stored(name, dir, keys, size)]
         case _:
             return []

@@ -7,7 +7,8 @@
 #
 #   name   what comes after the path that the program is about ("" is the file
 #          at that path itself)
-#   holds  text(s), copy_of(path), there() or gone()
+#   holds  text(s), copy_of(path), joined(parts), kept(dir, keys, size),
+#          there() or gone()
 #
 # What an event changes in them is made so on disk all together, or not at
 # all (files.ray's change), before the program's answer to the event is given
@@ -22,6 +23,16 @@ def text(s):
 def copy_of(path):
     """... is what the one at path is when the event comes."""
     return .copy_of(path)
+
+def joined(parts):
+    """... is the first bytes of the files at some paths, one after the other:
+    [(path, how many)]."""
+    return .joined(parts)
+
+def kept(dir, keys, size):
+    """... is the first size bytes of what dir keeps by the hashes keys
+    (files.ray's store)."""
+    return .kept(dir, keys, size)
 
 def there():
     """... is what it is: it was there before the program began."""

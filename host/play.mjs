@@ -3,12 +3,9 @@
 // so is marked, by a file FILE.mode that says so, and no release can be made
 // from it. A real one isn't touched: the program runs on a copy beside it,
 // FILE.play, which is marked.
-import { copyFileSync, existsSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
-import { basename, dirname, join } from "node:path";
-import { phase } from "./backup.mjs";
-import { replaceFile } from "./files.mjs";
-import { readFrom, segments, snapshotThrough, wholeSize } from "./journal.mjs";
-import { currentRelease, history, runningNow } from "./release.mjs";
+import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { askJournal } from "./askjournal.mjs";
+import { runningNow } from "./release.mjs";
 
 const markOf = (path) => `${path}.mode`;
 const there = (path) => existsSync(path) || existsSync(`${path}.snapshot`);
@@ -39,35 +36,9 @@ export function playOn(path, fresh, say) {
     return { path: to, copy };
   }
   if (existsSync(to) && runningNow(to)) throw new Error(`a program plays on ${to} (process ${runningNow(to).pid}): stop it first`);
-  copyJournal(path, to);
-  mark(to, basename(path));
+  askJournal("copy_journal", path, to);
   say(`Playing on ${to}, a copy of ${path}, which stays as it is\n`);
   return { path: to, copy: true };
-}
-
-// Copy the journal at path, whose program may be running: all the events
-// that ever came if they are there, else what it goes on from, and those since.
-function copyJournal(path, to) {
-  for (const f of readdirSync(dirname(to))) if (f === basename(to) || f.startsWith(`${basename(to)}.`)) rmSync(join(dirname(to), f), { recursive: true });
-  const pause = new Int32Array(new SharedArrayBuffer(4));
-  for (let tries = 0; ; tries++) {
-    if (tries > 50) throw new Error(`${path} is being rolled back or upgraded, or that was cut short`);
-    if (tries > 0) Atomics.wait(pause, 0, 0, 200);
-    const before = phase(path);
-    if (!before.settled) continue;
-    try {
-      const files = history(path);
-      const parts = files ?? [...segments(path).filter((n) => n > snapshotThrough(path)).map((n) => `${path}.${n}`), path];
-      if (!files) copyFileSync(`${path}.snapshot`, `${to}.snapshot`);
-      const data = Buffer.concat(parts.map((f) => readFrom(f, 0, wholeSize(f))));
-      if (existsSync(`${path}.history`)) copyFileSync(`${path}.history`, `${to}.history`);
-      if (phase(path).is !== before.is) continue;
-      replaceFile(to, data);
-      return;
-    } catch (e) {
-      if (e.code !== "ENOENT") throw e; // (a file that was moved meanwhile)
-    }
-  }
 }
 
 /** Refuses a journal that was run in play mode. */
