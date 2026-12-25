@@ -281,7 +281,7 @@ the saved state. The reference is “Backup and restore” in
 
 A new version of a program (`raisinserve --journal=FILE --upgrade shop.ray`)
 goes on from the state of the old one, whose rows it converts beside the running
-server, and takes over after a pause of PAUSE with 100,000 orders. If it
+server, and takes over after a pause of 1.1 seconds with 100,000 orders. If it
 doesn’t compile, can’t go on from the state or fails on the way, the old one
 stays.
 

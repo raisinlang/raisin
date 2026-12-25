@@ -83,6 +83,7 @@ check("no hashes, of the state", ask("[u.password for u in user]"), '["(hidden)"
 // in shards: a member's place is that of its id, whichever shard has it
 for (const f of ["", ".state"]) rmSync(journal + f);
 rmSync(`${journal}.releases`, { recursive: true });
+rmSync(program.replace(/ray$/, "release"), { force: true }); // (another program, not a release after it)
 const orders = (n) => Array.from({ length: n }, (_, i) => `order_in : struct(qty = ${i % 7})`).join("\n") + "\n";
 const split = src.replace("an order:\n", "an order:\n    id id: order_in.id\n    id order_in_id: order_in.id\n").replace(/^total.*\n/m, "");
 writeFileSync(program, split);
@@ -106,6 +107,7 @@ check("in shards, a snapshot", ask("", shards), all);
 writeFileSync(program, src);
 for (const f of ["", ".snapshot"]) rmSync(journal + f, { force: true });
 rmSync(`${journal}.releases`, { recursive: true });
+rmSync(program.replace(/ray$/, "release"), { force: true });
 run(lines.join("\n") + "\n");
 
 check("too long", ask("[0 for i in range(1000000000) if i < 0]", { seconds: 0.5 }), "stopped: the question took over 0.5 seconds");

@@ -2257,7 +2257,7 @@ diagnostics.
       shop.ray:9:5: order.fee keeps its old values: it refers to order_in, which isn't derived
       order.channel: "web" in 100,002 of 100,002 rows
       Upgraded: release 5 takes the place of release 4. --rollback goes back to it.
-      The server goes on; it was paused for PAUSE.
+      The server goes on; it was paused for 1.1 s.
 
   - The new version goes on from the state of the old one, i.e. from its
     rows and variables. The events aren't worked out again. A start of the
@@ -2322,7 +2322,7 @@ diagnostics.
     and none is refused. Then the new version takes over, with its state, its
     pages and what it writes with `write_file`.
   - The pause grows with the size of the state, not with the number of
-    events: with 100,000 orders of 10,000 customers it is PAUSE. Memory use
+    events: with 100,000 orders of 10,000 customers it is 1.1 s. Memory use
     doubles until then, and one more core is busy.
   - If the program has type errors, can't go on from the state ("Checking a
     release", below), fails on the way, or can't be served (a
