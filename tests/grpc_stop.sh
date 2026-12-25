@@ -91,9 +91,9 @@ order ed; lines $s 2
 kill $server; sleep 0.5; kill $server
 ended $server; is "the exit status after two" $? 0
 
-# the program ends by itself
+# the program ends by itself (with the process that it runs in)
 serve
-kill -9 $(pgrep -P $server -f run.mjs)
+kill -9 $(pgrep -P $server -f serve_node.mjs)
 for _ in $(seq 50); do [ "$(health)" = NOT_SERVING ] && break; sleep 0.1; done
 is "without its program" "$(health)" NOT_SERVING
 [ $fail = 0 ] && echo "grpc stop: ok"

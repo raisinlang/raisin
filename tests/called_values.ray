@@ -1,0 +1,26 @@
+# called_values.ray — values of every kind, for tests/called.mjs: each is set
+# by its number, one after another, and the change feed says when the text of
+# x, of the list `both` and of the relation row's member is another's.
+
+def paid(n): return .paid(n)
+
+def due(): return .due
+
+VALUES = [
+    1, 1.0, True, "1", 1, 1, 0.0, -0.0, -0.0, 0, False,
+    1 << 70, 1 << 70, (1 << 70) + 1, -(1 << 62), 1.5, 1e300, float("inf"), float("inf"), float("nan"), float("nan"),
+    "", "a", "a\n\"b\" \\ é\x00", "a\n\"b\" \\ é\x00", b"a", b"a", range(3), range(3), len,
+    [], (), {}, struct(), [1], (1,), [1.0], [[1], (2, 3)], [[1], (2, 3)], [[1], (2, 4)], [[1], [2, 4]],
+    {"a": 1, "b": 2}, {"b": 2, "a": 1}, {"b": 2, "a": 1}, {1: "x", (2, "y"): [3]}, {1.0: "x"}, {"a": 1},
+    struct(a = 1), struct(a = 1), struct(b = 2, a = 1), struct(a = 1, b = 2), struct(a = 1.0, b = 2), struct(a = struct(b = [struct(c = "d")])),
+    due(), due(), paid(1), paid(1), paid(1.0), paid(paid(2)), [due(), paid((1, "a"))], struct(state = due()), struct(state = paid(due())),
+    set([1, 2]), set([1, 2]), set([2, 1]),
+]
+
+print(len(VALUES), "values")
+
+n : 0
+x : VALUES[n]
+both : [x, struct(n = 1, x = x)]
+a row from(pick):
+    x: VALUES[pick.n]

@@ -16,6 +16,7 @@ import (
 	"bytes"
 	"cmp"
 	"context"
+	"encoding/hex"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -29,6 +30,7 @@ import (
 	"os/exec"
 	"os/signal"
 	"path/filepath"
+	"runtime"
 	"slices"
 	"strconv"
 	"strings"
@@ -51,9 +53,52 @@ import (
 	"google.golang.org/protobuf/types/dynamicpb"
 )
 
-// defaultGroups is --groups', if it isn't given: up to that many servers can
-// each lead one, and two or three servers get about as much to do.
+// defaultGroups is how many groups a cluster has at least, if --groups isn't given:
+// up to that many servers can each lead one, and two or three servers get about
+// as much to do.
 const defaultGroups = 8
+
+// memoryOfGroup is about what a group's processes take under load: the
+// exchange's (examples/exchange), in MB.
+const memoryOfGroup = 700
+
+// bestGroups is how many groups take the most events together on this machine.
+// One takes its events one after another, so it keeps about one core
+// busy: with fewer groups some cores have nothing to do, and with more they
+// only take turns (measured with the exchange, on 1 to 3 cores). Go's own count of
+// the cores heeds what a container is allowed.
+func bestGroups() int {
+	n := runtime.GOMAXPROCS(0)
+	if free := freeMemory(); free > 0 {
+		n = min(n, free/memoryOfGroup)
+	}
+	return max(1, min(n, maxGroups))
+}
+
+// freeMemory is how much memory there is for groups, in MB, or 0: unknown.
+func freeMemory() int {
+	free := 0
+	if data, err := os.ReadFile("/proc/meminfo"); err == nil {
+		for _, line := range strings.Split(string(data), "\n") {
+			if f := strings.Fields(line); len(f) > 1 && f[0] == "MemAvailable:" {
+				kb, _ := strconv.Atoi(f[1])
+				free = kb / 1024
+			}
+		}
+	}
+	number := func(path string) int {
+		data, _ := os.ReadFile(path)
+		n, _ := strconv.Atoi(strings.TrimSpace(string(data))) // ("max": 0)
+		return n >> 20
+	}
+	const cg = "/sys/fs/cgroup/memory."
+	if most := number(cg + "max"); most > 0 {
+		if left := max(1, most-number(cg+"current")); free == 0 || left < free {
+			free = left
+		}
+	}
+	return free
+}
 
 // maxGroups: more than one machine can run, and few enough to name in a list.
 const maxGroups = 1000
@@ -141,8 +186,8 @@ type groupsOf struct {
 
 // runGroups is main() for a server with --split. It doesn't return.
 func runGroups(args []string) {
-	addr, grpcAddr, split, journal, descriptorSet, secret := "localhost:8080", "", "", "", "", ""
-	seeds, address, remove, list, silence := []string{}, "", "", false, 300*time.Millisecond
+	addr, grpcAddr, split, journal, descriptorSet, secret, clusterPath := "localhost:8080", "", "", "", "", "", ""
+	seeds, alone, address, remove, list, silence := []string{}, false, "", "", false, 300*time.Millisecond
 	n, fronts, root := 0, 1, ""
 	pass := []string{} // what each group is given
 	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
@@ -157,8 +202,10 @@ func runGroups(args []string) {
 			split = v
 		case "--groups":
 			var err error
-			if n, err = strconv.Atoi(v); err != nil || n < 1 || n > maxGroups {
-				die(fmt.Errorf("--groups=N: want a number, 1 to %d", maxGroups))
+			if v == "auto" {
+				n = 0
+			} else if n, err = strconv.Atoi(v); err != nil || n < 1 || n > maxGroups {
+				die(fmt.Errorf("--groups=N: want a number, 1 to %d, or auto", maxGroups))
 			}
 		case "--addr":
 			addr = v
@@ -169,12 +216,16 @@ func runGroups(args []string) {
 		case "--secret":
 			secret = v
 		case "--join":
-			seeds = strings.Split(v, ",")
-			for _, a := range seeds {
-				if _, _, err := net.SplitHostPort(a); err != nil {
-					die(fmt.Errorf("--join: want HOST:PORT,...: %v", err))
-				}
+			if alone = v == "none"; alone {
+				seeds = nil
+				break
 			}
+			var err error
+			if seeds, err = addressList(v); err != nil {
+				die(fmt.Errorf("--join: %v", err))
+			}
+		case "--cluster":
+			clusterPath = v
 		case "--address":
 			if _, _, err := net.SplitHostPort(v); err != nil {
 				die(fmt.Errorf("--address: want HOST:PORT: %v", err))
@@ -185,7 +236,7 @@ func runGroups(args []string) {
 		case "--remove":
 			remove = v
 		case "--copies", "--copy", "--copies_cert", "--copies_key", "--copies_ca":
-			die(fmt.Errorf("%s isn't for --split: --join=HOST:PORT --secret=FILE has several servers share the groups", name))
+			die(fmt.Errorf("%s isn't for --split: --join=HOST:PORT has several servers share the groups", name))
 		case "--shards", "--rollback", "--upgrade", "--backup", "--restore", "--until":
 			die(fmt.Errorf("%s can't be used with --split (yet)", name))
 		default:
@@ -211,13 +262,29 @@ func runGroups(args []string) {
 			pass = append(pass, args[0])
 		}
 	}
-	if len(seeds) == 0 && (address != "" || list || remove != "") {
-		die(errors.New("--address, --servers and --remove need --join=HOST:PORT"))
+	split, check := strings.CutPrefix(split, "check:")
+	var file *clusterFile // nil: this server isn't one of a cluster
+	if !alone && !check && !slices.Contains(pass, "--mode=play") {
+		f, err := readClusterFile(cmp.Or(clusterPath, clusterFileOf(args)))
+		if err != nil {
+			die(err)
+		}
+		if len(seeds) == 0 {
+			seeds = f.join
+		}
+		if len(seeds) > 0 {
+			file = f
+		} else if f.key != nil || clusterPath != "" {
+			die(fmt.Errorf("%s doesn't say where the servers are: it needs a line join = HOST:PORT", f.path))
+		}
+	}
+	if file == nil && (address != "" || list || remove != "") {
+		die(fmt.Errorf("--address, --servers and --remove need --join=HOST:PORT, or a file %s beside the program", clusterFileName))
 	}
 	if list || remove != "" {
-		os.Exit(aboutServers(seeds, secret, remove))
+		os.Exit(aboutServers(seeds, file, remove))
 	}
-	if split == "" && len(seeds) == 0 {
+	if split == "" && file == nil {
 		die(errors.New("--groups=N needs --split=FIELD"))
 	}
 	if len(args) != 1 {
@@ -227,7 +294,6 @@ func runGroups(args []string) {
 		root = defaultRoot()
 	}
 	g.root, g.journal = root, journal
-	split, check := strings.CutPrefix(split, "check:")
 	var err error
 	if split != "" {
 		if err = g.splitBy(split, descriptorSet); err != nil {
@@ -240,28 +306,44 @@ func runGroups(args []string) {
 		}
 		os.Exit(checkSplit(root, args[0], split, cmp.Or(n, defaultGroups), journal, pass))
 	}
+	if file != nil && journal == "" {
+		journal = strings.TrimSuffix(args[0], ".ray") + ".journal"
+		g.journal = journal
+	}
 	if journal != "" {
 		if n, err = splitJournal(journal, split, n); err != nil {
 			die(err)
 		}
 	}
-	if len(seeds) > 0 {
-		if journal == "" || secret == "" {
-			die(errors.New("--join needs --journal=FILE, and --secret=FILE with the same key for each server"))
+	if file != nil {
+		if secret != "" {
+			die(fmt.Errorf("--secret isn't for servers that share the groups: the secret is in %s", file.path))
 		}
 		if address == "" {
 			if address, err = ownAddress(seeds); err != nil {
 				die(err)
 			}
 		}
-		if _, err := os.Stat(secret); os.IsNotExist(err) && address != seeds[0] {
-			die(fmt.Errorf("%s isn't there: copy it from the first server (%s), which made it", secret, seeds[0]))
+		if file.key == nil {
+			if address != seeds[0] {
+				die(fmt.Errorf("%s has no secret, or isn't there: copy it from the first server (%s), which made it", file.path, seeds[0]))
+			}
+			file.join = seeds
+			if err := file.found(); err != nil {
+				die(err)
+			}
+			fmt.Fprintf(os.Stderr, "raisinserve: made %s: copy it to each other server, beside the program\n", file.path)
 		}
 	}
 	if g.dir, err = os.MkdirTemp("", "raisin"); err != nil { // (short, as the paths of sockets must be)
 		die(err)
 	}
-	if secret == "" && journal != "" {
+	if file != nil { // (the groups' processes read it there)
+		secret = filepath.Join(g.dir, "secret")
+		if err := writeSynced(secret, []byte(hex.EncodeToString(file.key)+"\n")); err != nil {
+			die(err)
+		}
+	} else if secret == "" && journal != "" {
 		secret = journal + ".secret"
 	} else if secret == "" {
 		secret = filepath.Join(g.dir, "secret") // (this run's)
@@ -295,7 +377,7 @@ func runGroups(args []string) {
 			fail(err)
 		}
 	}
-	if len(seeds) > 0 {
+	if file != nil {
 		conf, err := secretTLS(sig.key)
 		if err != nil {
 			fail(err)
@@ -315,7 +397,7 @@ func runGroups(args []string) {
 			}
 		}
 	}
-	n = cmp.Or(n, defaultGroups)
+	n = cmp.Or(n, bestGroups())
 	if journal != "" {
 		if err := noteSplit(journal, groupsOf{split, n}); err != nil {
 			fail(err)
@@ -1175,7 +1257,7 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 		go func() {
 			f := &front{g: g}
 			rest := answers(&child{}, nowFn, sig)
-			sv, err := startServeRay(root, func(q, arg string) (*string, error) {
+			sv, err := startServeRay(root, false, func(q, arg string) (*string, error) {
 				if a, err, ok := f.answer(q, arg); ok {
 					return a, err
 				}
