@@ -197,6 +197,11 @@ func (s *snapStore) contents(lines int64) (io.ReadCloser, int64, error) {
 	if times := timesTo(c.journal, end); times != nil {
 		beside = append(beside, besideFile{".times", times})
 	}
+	// (a saved state spares the other a replay. It says of which lines it is:
+	// if it isn't of those that are sent, it isn't used)
+	if _, err := os.Stat(c.journal + ".state"); err == nil {
+		more = append(more, ".state")
+	}
 	return pack(c.journal, append(exts, more...), end, beside,
 		sentHeader{Lines: lines, At: st.At, Base: st.Base, Before: st.Before, Through: st.Through, Secret: c.secret()})
 }
@@ -490,7 +495,7 @@ func (s *snapStore) unpack(head *sentHeader, r io.Reader, mine []string, skip fu
 		}
 		rel, release := strings.CutPrefix(one.Ext, ".releases/")
 		if _, err := strconv.Atoi(strings.TrimPrefix(one.Ext, ".")); err != nil &&
-			!slices.Contains([]string{"", ".snapshot", ".calls", ".times"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
+			!slices.Contains([]string{"", ".snapshot", ".calls", ".times", ".state"}, one.Ext) && !(release && filepath.IsLocal(rel)) {
 			return fmt.Errorf("another copy sent a file %q", one.Ext)
 		}
 		theirs[one.Ext] = true
@@ -552,7 +557,7 @@ func (c *copies) join() error {
 	}
 	for _, f := range append(names, c.journal) {
 		ext := strings.TrimPrefix(f, c.journal)
-		if ext == ".copies" || ext == ".secret" || strings.HasPrefix(ext, ".aside-") {
+		if ext == ".copies" || ext == ".secret" || ext == ".left" || strings.HasPrefix(ext, ".aside-") {
 			continue
 		}
 		if _, err := os.Lstat(f); err != nil {
@@ -565,32 +570,38 @@ func (c *copies) join() error {
 			return err
 		}
 	}
-	id := make([]byte, 4)
-	if _, err := rand.Read(id); err != nil {
+	id, err := randomID(4)
+	if err != nil {
 		return err
 	}
-	c.id = c.name + "#" + hex.EncodeToString(id)
+	c.id = c.name + "#" + id
 	if err := writeSynced(filepath.Join(c.dir, "id"), []byte(c.id+"\n")); err != nil {
 		return err
 	}
-	say("copies: %s has no log of the copies', which have begun: it joins as a new one, with the others' journal", c.name)
+	if c.moves == nil {
+		say("copies: %s has no log of the copies', which have begun: it joins as a new one, with the others' journal", c.name)
+	}
 	if _, err := os.Stat(aside); err == nil {
 		say("copies: what was in %s is now in %s", c.journal, aside)
 	}
-	said := ""
+	said, began := "", time.Now()
 	for {
-		var why []string
-		for _, n := range c.names {
-			if n == c.name {
-				continue
+		if c.moves != nil {
+			select {
+			case <-c.moves.orphan:
+				os.Exit(1)
+			default:
 			}
+		}
+		var why []string
+		for _, n := range c.others() {
 			err := c.fetch(n)
 			if err == nil {
 				return nil
 			}
 			why = append(why, fmt.Sprintf("%s: %v", n, err))
 		}
-		if text := strings.Join(why, "; "); text != said {
+		if text := strings.Join(why, "; "); text != said && time.Since(began) > time.Second {
 			say("copies: %s can't join yet: %s", c.name, text)
 			said = text
 		}
@@ -659,20 +670,22 @@ func (c *copies) download(from string, ask joinAsk, to func(*snapNote) io.Writer
 
 // joining asks the one that leads to have this copy take part, until it does.
 func (c *copies) joining() {
-	for !c.stopping.Load() {
+	for ; !c.stopping.Load(); time.Sleep(500 * time.Millisecond) {
+		in := false
 		if f := c.raft.GetConfiguration(); f.Error() == nil {
-			for _, s := range f.Configuration().Servers {
-				if string(s.ID) == c.id {
-					return
-				}
-			}
+			in = slices.ContainsFunc(f.Configuration().Servers, func(s raft.Server) bool { return string(s.ID) == c.id })
 		}
-		for _, n := range c.names {
-			if n != c.name {
-				c.askJoin(n)
-			}
+		if in && c.moves == nil {
+			return
 		}
-		time.Sleep(500 * time.Millisecond)
+		if to, _ := c.leader(); in && to != "" || c.moves != nil && !c.moves.wants(c.name) {
+			continue
+		}
+		// (one of a cluster's group may have been taken out, and then be wanted
+		// after all: it isn't told of the first)
+		for _, n := range c.others() {
+			c.askJoin(n)
+		}
 	}
 }
 
@@ -703,7 +716,7 @@ func (c *copies) joined(ask joinAsk, w io.Writer) error {
 	if !c.leading.Load() { // (nor is there a c.raft, at first)
 		return refuse(errNotLeading)
 	}
-	if !slices.Contains(c.names, ask.Name) || ask.Name == c.name {
+	if !slices.Contains(c.others(), ask.Name) {
 		return refuse(fmt.Errorf("%s isn't one of the other copies", ask.Name))
 	}
 	if ask.ID != "" {
@@ -723,6 +736,11 @@ func (c *copies) joined(ask joinAsk, w io.Writer) error {
 		}
 		_, err = io.Copy(w, r)
 		return err
+	}
+	// (Raft takes no snapshot until there is an entry after the last change of
+	// the copies: this one does nothing)
+	if err := c.propose(entry{}); err != nil {
+		return refuse(err)
 	}
 	if err := c.raft.Snapshot().Error(); err != nil && err != raft.ErrNothingNewToSnapshot {
 		return refuse(err)
@@ -758,9 +776,19 @@ func (c *copies) replace(ask joinAsk) error {
 		if string(s.ID) == ask.ID {
 			return nil
 		}
+		if c.moves != nil && !c.moves.wants(ask.Name) {
+			return fmt.Errorf("%s isn't to have a copy", ask.Name)
+		}
 		if err := c.raft.RemoveServer(s.ID, 0, 5*time.Second).Error(); err != nil {
 			return err
 		}
+	}
+	if c.moves != nil {
+		// (it has a vote once it has what the others have: arrange)
+		if !c.moves.wants(ask.Name) {
+			return fmt.Errorf("%s isn't to have a copy", ask.Name)
+		}
+		return c.raft.AddNonvoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error()
 	}
 	if err := c.raft.AddVoter(raft.ServerID(ask.ID), raft.ServerAddress(ask.Name), 0, 5*time.Second).Error(); err != nil {
 		return err

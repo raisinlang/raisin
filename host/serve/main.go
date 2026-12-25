@@ -88,12 +88,21 @@
 //	                   "Several cores")
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
-//	--split=FIELD --groups=N  run the program once for each of N groups of
-//	                   the values of FIELD, on a core each (groups.go;
-//	                   EXTENSIONS.md, "Groups")
+//	--split=FIELD      run the program once for each of --groups=N groups
+//	                   (default 8) of the values of FIELD, on a core each
+//	                   (groups.go; EXTENSIONS.md, "Groups")
+//	--join=HOST:PORT,...  share the groups with the servers that are there
+//	                   already (cluster.go; EXTENSIONS.md, "Groups on several
+//	                   servers"). The first server names itself. --secret=FILE
+//	                   must hold the same key for all
+//	--address=HOST:PORT  where the others reach this server (default: found out)
+//	--join=... --secret=FILE --servers  say which servers there are, and end
+//	--join=... --secret=FILE --remove=HOST:PORT  have the others take over what
+//	                   that server has, and end
 //	--split=check:FIELD  serve nothing: say what of the journal would have
 //	                   been different, split
-//	--group=K/N        (the server that has --split gives each group's)
+//	--group=K/N, --copies_socket=PATH, --copies_founds, --copies_keep
+//	                   (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -158,9 +167,10 @@ func main() {
 	readers := 0
 	group := ""
 	copiesFirst, copiesKeeps := false, ""
+	copySocket, copyFounds, copyKeeps := "", false, false // of a cluster's group
 	args := os.Args[1:]
 	for _, a := range args {
-		if strings.HasPrefix(a, "--split=") || strings.HasPrefix(a, "--groups=") {
+		if name, _, _ := strings.Cut(a, "="); slices.Contains([]string{"--split", "--groups", "--join", "--address", "--servers", "--remove"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
@@ -265,10 +275,16 @@ func main() {
 				os.Exit(2)
 			}
 			readers = n
-		case a == "--copies_first": // (of a group: groups.go)
+		case a == "--copies_first": // (the first copy leads when it can: for tests)
 			copiesFirst = true
-		case strings.HasPrefix(a, "--copies_keeps="): // (also: keeper.go)
+		case strings.HasPrefix(a, "--copies_keeps="): // (that one only keeps the journal: also)
 			copiesKeeps = strings.TrimPrefix(a, "--copies_keeps=")
+		case strings.HasPrefix(a, "--copies_socket="):
+			copySocket = strings.TrimPrefix(a, "--copies_socket=")
+		case a == "--copies_founds":
+			copyFounds = true
+		case a == "--copies_keep":
+			copyKeeps = true
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
 			run = append(run, "--keys="+group)
@@ -340,13 +356,14 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD --groups=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD [--groups=N] [--join=HOST:PORT,... --secret=FILE [--address=HOST:PORT]]] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --mode=play [--fresh] [--calls] ... <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
+		fmt.Fprintln(os.Stderr, "       raisinserve --join=HOST:PORT,... --secret=FILE --servers|--remove=HOST:PORT")
 		os.Exit(2)
 	}
 	quiet := false // are calls to other systems off
@@ -377,17 +394,32 @@ func main() {
 		os.Exit(2)
 	}
 	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
-		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split and --groups that it was made with\n", journal)
+		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split that it was made with\n", journal)
 		os.Exit(1)
 	}
-	if copiesKeeps != "" && copiesKeeps == copyName {
-		c, err := newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck)
+	isCopy := copiesList != "" || copySocket != ""
+	asCopy := func() (*copies, error) {
+		if copySocket == "" {
+			return newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck)
+		}
+		sig, err := newSigner(secret)
+		if err != nil {
+			return nil, err
+		}
+		conf, err := secretTLS(sig.key)
+		if err != nil {
+			return nil, err
+		}
+		return newGroupCopies(copyName, copySocket, group, journal, copyFounds, copyKeeps, conf, copiesTimeout, copiesLog, copiesCheck)
+	}
+	if copyKeeps || copiesKeeps != "" && copiesKeeps == copyName {
+		c, err := asCopy()
 		if err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve:", err)
 			os.Exit(1)
 		}
 		c.keeps = copiesKeeps
-		runKeeper(c, group != "")
+		runKeeper(c)
 	}
 	program := args[0]
 	if templates == "" {
@@ -405,7 +437,7 @@ func main() {
 		os.Exit(1)
 	}
 
-	if copiesList != "" {
+	if isCopy {
 		run = append(run, "--copy")
 	} else if copyName+copiesCert+copiesKey+copiesCA != "" {
 		fmt.Fprintln(os.Stderr, "raisinserve: --copy and --copies_... need --copies=HOST:PORT,...")
@@ -481,8 +513,8 @@ func main() {
 			die(err)
 		}
 	}
-	if copiesList != "" {
-		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck); err != nil {
+	if isCopy {
+		if several, err = asCopy(); err != nil {
 			die(err)
 		}
 		if several.quiet = func() bool { return true }; g != nil {
@@ -787,7 +819,11 @@ func main() {
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
 	if group != "" {
 		go func() {
-			io.Copy(io.Discard, os.Stdin)
+			if several != nil {
+				several.moves.orphaned()
+			} else {
+				io.Copy(io.Discard, os.Stdin)
+			}
 			signals <- syscall.SIGTERM // (the server that has this group is gone)
 		}()
 	}

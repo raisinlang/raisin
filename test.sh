@@ -143,6 +143,7 @@ node tests/many.mjs || fail=1
 node tests/many.mjs --readers=2 || fail=1
 # The program run once for each group of keys (--split).
 node tests/groups.mjs || fail=1
+(cd host && go test ./serve) || fail=1
 node tests/groups_servers.mjs || fail=1
 # Servers of one program started together from one directory.
 node tests/serve_together.mjs || fail=1
