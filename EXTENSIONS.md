@@ -4710,7 +4710,8 @@ reads no other becomes a line of the program's standard input.
   (host/run.mjs's: the data is back after a restart; what a rollback
   needs is kept in FILE.releases: "Releases"), `--rollback` ("Rolling
   back"), `--shards=N`
-  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), and the compiler's
+  (host/run.mjs's: "Partitions"), `--readers=N` ("Several cores"), `--split=FIELD --groups=N`
+  ("Groups"), and the compiler's
   `--starlarkcompat`, `--globalreassign`,
   `--recursion`. `--now=TEXT` fixes the time, for tests.
 - Users: a form that posts to `/user` (signing up) makes the program
@@ -5332,6 +5333,118 @@ holds up no event and no other page:
   [design/sharing.md](design/sharing.md). Test: tests/many.mjs, in which many
   clients place orders while pages are asked for and the server is stopped and
   killed; and `node tests/copies.mjs ledger --shards=2`.
+
+### Groups
+
+A program that `--shards` can't split can often still be run once for each
+group of keys. An exchange is one: its book reads all orders, but no order trades
+with one for another symbol. With `--split=FIELD --groups=N`, bin/raisinserve
+runs the whole program N times, each on a core of its own, and gives each
+event to the group of its FIELD:
+
+    raisinserve --split=symbol --groups=3 --journal=exchange.journal \
+      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
+      examples/exchange/exchange.ray
+
+- **It is for you to know that the keys don't meet.** The server doesn't check it. Each
+  group has only its own events, so what the program counts, adds up, or keeps
+  unique over everything (`report.id + 1`, a `sum` over all orders,
+  `id cl_ord_id`) it does for its group.
+- To see what a split would have changed, run the journal of a server without
+  `--split` both ways. It is only read, and nothing is served:
+
+      raisinserve --split=check:symbol --groups=3 --journal=exchange.journal \
+        --descriptor_set=examples/exchange/fix.binpb examples/exchange/exchange.ray
+
+  It compares what each event changed, and lists each field that differs, with
+  the first event at which it did. Ids, and what is made of them (`"ACME-12"`),
+  are listed apart, as are the variables that no page could show. The exit status
+  is 1 if anything else differs. It finds only what those events show, and two
+  keys in one group aren't told apart, so more groups find more.
+- A gRPC request goes to the group that its field's value hashes to. Where the
+  field has another name in a method's request, say so:
+  `--split=symbol,Cancel.instrument`.
+- A request for a stream without the field goes to every group, and the client
+  gets what they all send, as one stream. The messages for one key come in
+  order, those for keys of different groups in any order.
+- Any other request without the field is refused, with `UNIMPLEMENTED`.
+- A page shows what it would without `--split`, or is refused (400, with the
+  reason). `/api` is the same:
+  - A relation has the rows of all groups, in the order of their ids (without
+    `--split`, a row that changes moves to the end).
+  - A component is asked of the group of the parameter named as the field:
+    `book(query.symbol)`. Without that parameter, or if it is empty, the page is
+    refused.
+  - A lone variable (`$count`) has another value in each group, so a page that
+    reads one is refused.
+- A page has everything that was answered before it was asked for, and shows each
+  group at one moment. Two groups may be shown at moments a little apart: of two
+  events in different groups that come while the page is made, it may show the
+  second and not the first.
+- A form, or a `POST` to `/api`, names the key with a field, or in its address,
+  and goes to its group. Without it the answer is 400. If the form is
+  refused, the page that says why has the rows of that group only. `/admin`
+  is one group's too: `/admin?symbol=ACME`. A server with users can't be split
+  yet.
+- `--readers=N` starts N processes for the pages, and N more for each group.
+- Ids that raisin gives are no other group's: of three groups, the first gives
+  1, 4, 7..., the second 2, 5, 8... A higher one is later only within a group.
+- Each group is a server as any: its journal is FILE.group1, FILE.group2, and
+  so on, and its lines in the log begin with `group 1: `. FILE.groups says how
+  the events were split, which can't be changed afterwards, nor can the journal
+  of a server without `--split` be used.
+- If one group ends, all do, so that whatever watches the server starts it again.
+- Not with it yet: `--shards`, `--upgrade`, `--rollback` and `--backup`.
+- Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
+  without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
+  143 and 1086.
+- Speed, on 4 cores that the clients share, with 12 of them trading: 500 orders a
+  second with 3 groups, and 217 without. Each group takes the memory of a
+  server, about 550 MB for the exchange under full load.
+- Code: host/serve/groups.go; the check, host/splitcheck.mjs; the keys, host/wasmhost.mjs (`%keys=`) and
+  serve/grpc.ray (`_next_id`); pages, serve/serve.ray (`_from_groups`). Test: tests/groups.mjs,
+  in which the exchange gives each symbol the same reports whole and split, and is
+  then stopped and killed under load, and a shop shows the same
+  pages. Where it is going: [design/groups.md](design/groups.md).
+
+### Groups on several servers
+
+With `--copies` too, the groups are shared out over three or more servers, and
+each leads some of them. So more servers take more events, and when one fails the
+others go on. Each server is started with the same options but its own `--copy`:
+
+    raisinserve --split=symbol --groups=8 --journal=exchange.journal \
+      --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 --secret=exchange.secret \
+      --copies=a.example:7000,b.example:7000,c.example:7000,d.example:7000 \
+      --copy=a.example:7000 \
+      --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem examples/exchange/exchange.ray
+
+- Each group has three copies, as in "Several copies", which says how they
+  work: group 1 is on the first, second and third server, group 2 on the second,
+  third and fourth, and so on around the list. The first of the three leads it.
+  When that one is gone another leads, within a second, and when it is back, and
+  has what it missed, it leads again after about five seconds.
+- Any server takes any request, and passes it on to the group's. A client may use
+  one, or all.
+- A group goes on while two of its three servers are there. When two servers
+  fail, the groups that have copies on both take no events, and their
+  requests are refused (`UNAVAILABLE`, 503). So are pages that show all groups.
+- There must be at least as many groups as servers, and their number can't be
+  changed later, nor can the list of servers: choose two or three for each
+  server.
+- Each server uses the port that `--copies` gives, and one after it for each
+  group: 7000 to 7008 here.
+- `--secret=FILE` must hold the same key on every server. A server that finds
+  that another was given another key, `--split`, `--groups` or `--copies` stops.
+- A server that is stopped (SIGTERM) hands over the groups that it leads, and
+  the clients of the others notice nothing. Streams that it leads end with
+  `UNAVAILABLE`, also when a group's first server leads it again.
+- Every copy runs the program, so a server needs the memory of all the groups that
+  it has a copy of, and the backups' work costs nearly as much as the leader's:
+  three servers take about as many events as one with groups alone, and more only
+  add to that.
+- Code: host/serve/servers.go. Test: tests/groups_servers.mjs, with four servers
+  on one machine. It hasn't been run on several machines.
 
 ## Several copies
 

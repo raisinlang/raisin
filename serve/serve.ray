@@ -36,7 +36,7 @@
 # prints up to `%serve sync <n>` is that update's output. (<n> names this
 # run of the server too: a journal replays the lines of earlier runs.)
 
-load("host.ray", "append_file", "check_password", "converse", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "now", "same", "sign", "spawn", "unsign")
+load("host.ray", "append_file", "ask_group", "check_password", "converse", "hash_password", "is_dir", "is_file", "json_decode", "json_encode", "list_dir", "members_of", "now", "same", "sign", "spawn", "unsign")
 load("../compiler/reflect.ray", "parse_value", "program", "template_lists")
 load("../template/template.ray", "USERS", "form_types", "input_widgets", "refill", "render", "server_fields")
 load("admin.ray", "case_parts", "csv", "day", "cell", "esc", "humanize", "is_time", "layout", "literal", "noun", "numeric", "pages", "qs", "quote", "short_time", "sidebar")
@@ -295,6 +295,11 @@ def start(config):
     observe as well (serve/grpc.ray's), each with its relation of errors.
     config["follows"] (optional): the server is one of several copies
     (host/serve/copies.go), and gives the program no line until lead().
+    config["keys"] (optional): "k/n" if the server is group k of n, which
+    gives the keys k, k + n, k + 2n...;
+    config["split"] (optional): the server is in front of groups, split by
+    this field (host/serve/groups.go): it runs no program, and its pages
+    show what the groups have (_from_groups);
     config["options"] (optional): the options that the program is run with,
     of which a question at the prompt (_prompt) takes the compiler's.
     config["feed"] (optional): the variables to observe, if not all (there
@@ -308,7 +313,11 @@ def start(config):
             print("raisinserve: %s/%s:%d:%d: warning: the form posts to /%s, which the program neither defines nor reads fields of" % (
                 config["templates"], file, pos[0], pos[1], name))
     releases = config.get("releases")
-    spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
+    split = config.get("split", "") ?? ""
+    if split != "" and USERS in forms:
+        fail("a server with users can't be split (yet): each would be in one group, which the others don't know")
+    if split == "":
+        spawn(config["run"] + (["--releases", "--resume"] + _feed_args(config) if config.get("resume", False) else _written(config, src)))
     server = {
         "reactives": reactives,
         "values": {name: [] if r.relation else None for name, r in reactives.items()},
@@ -338,6 +347,9 @@ def start(config):
         "history_file": (config["journal"] + ".history") if config.get("journal", "") else "",
         "history": _read_history(config["journal"] + ".history") if config.get("journal", "") else [],
         "run": config["id"],
+        "keys": [int(k) for k in (config.get("keys", "") or "0/1").split("/")],  # (k, n): new keys are k, k + n...
+        "split": split,
+        "given": {},  # relation -> its members, of all groups, for the page being made
         "seq": 0,
         "changed": {},  # what changed since grpc.ray last looked (_exchange)
         # what grpc.ray sends is recorded (sending()): the values as the
@@ -368,6 +380,8 @@ def start(config):
         "forgotten": _forgotten(src, path, reactives, config.get("extra", [])),
     }
     _check_edits(server, forms)
+    if split != "":
+        return server
     # startup's output (and a journal's replay), and the time now (not of a
     # copy that only follows another: lead())
     _exchange(server, ["time : %r" % now()] if server["timed"] and not config.get("follows", False) else [])
@@ -513,6 +527,11 @@ def _ask(server, me, name, given):
     for k, default in params.items():
         if not default and type(given.get(k)) == "NoneType":
             return None, "%s is required" % k, 400
+    if server["split"] != "":
+        key = _text(given.get(server["split"]))
+        if key == "":
+            return None, "%s can be asked for one %s only, since this server is split by it: its %s is empty" % (name, server["split"], server["split"]), 400
+        ask_group(key)
     # (with users, only the members that are this one's: as _members_seen)
     whose = ""
     if server["users"] and not _admin_allowed(server, me):
@@ -645,6 +664,8 @@ def _read(text):
 def _value(server, name):
     """The value of a reactive variable (a relation's: the list of its
     members), or None."""
+    if server["split"] != "":
+        return _from_groups(server, name)
     text = server["unread"].pop(name, None)
     if text is not None:
         x = _read(text)
@@ -652,6 +673,34 @@ def _value(server, name):
     if server["stale"].pop(name, False):
         server["values"][name] = [m for ms in server["members"][name].values() for m in ms]
     return server["values"].get(name)
+
+def _from_groups(server, name):
+    """_value, in front of groups: a relation's members in all of them, in the
+    order of their ids (group by group, if those aren't all ints). No one
+    group has the value of a lone variable: that is refused (_page)."""
+    if name in server["given"]:
+        return server["given"][name]
+    if name not in server["reactives"] or not (server["reactives"][name].relation ?? False):
+        server["refusal"].append((_no_one_value(server, name), 400))
+        return None
+    out = []
+    for text in members_of(name):
+        x = _read(text)
+        if x and type(x[0]) == "list":
+            out.extend(x[0])
+    numbered = [m for m in out if type(m) == "dict" and type(m.get("id")) == "int"]
+    if len(numbered) == len(out):
+        out = sorted(numbered, key = lambda m: m["id"])
+    server["given"][name] = out
+    return out
+
+def _no_one_value(server, name):
+    return "%s has no one value, since this server is split by %s: a page can show relations, and ask components for one %s" % (name, server["split"], server["split"])
+
+def held_text(server, name):
+    """The members of relation name, as source: what this server, a group,
+    has of it (_from_groups)."""
+    return _source(_value(server, name) ?? [])
 
 def _held(server, name):
     """Relation name's members: {_key(id): [member]} (several, if they have
@@ -1006,7 +1055,7 @@ def _vars(server, query, me = None):
     for k, v in query.items():
         name, dot, f = k.partition(".")
         r = server["reactives"].get(name)
-        if r is None or name in vars or name not in server["values"] or type(_value(server, name)) != "list" or (dot != "" and not _is_name(f)):
+        if r is None or name in vars or name not in server["values"] or (server["split"] != "" and not r.relation) or type(_value(server, name)) != "list" or (dot != "" and not _is_name(f)):
             continue
         wanted.setdefault(name, {})[f if dot != "" else "id"] = v
     for name, fields in wanted.items():
@@ -2636,6 +2685,8 @@ def _api(server, req, me):
         return _post(server, dict(req, form = form, api = True), name, me)
     if req["method"] != "GET":
         return _json(405, {"error": "method not allowed"})
+    if not r.relation and server["split"] != "":
+        return _json(400, {"error": _no_one_value(server, name)})
     if not r.relation:
         return _json(200, _jsonable(_mine(server, me, _value(server, name))))
     members = _members_seen(server, me, _members(server, name))  # (users without their passwords' hashes)
@@ -2693,6 +2744,9 @@ def handle(server, raw):
     says, with --proxy) marked Secure: a browser then never sends them
     over plain HTTP."""
     req = _request(raw)
+    if server["split"] != "":
+        for part in ("given", "members", "by"):
+            server[part] = {}  # (each page has the groups' newest)
     status, headers, body = _handle(server, req)
     cookies = headers.get("Set-Cookie") if req["scheme"] == "https" else None
     if type(cookies) == "string":

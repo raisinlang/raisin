@@ -33,9 +33,11 @@ const (
 
 // hello is what a copy says of its log to one that has none.
 type hello struct {
-	Base  string `json:"base"`  // the hash of the journal that it began with
-	Ready bool   `json:"ready"` // it has a log
-	Begun bool   `json:"begun"` // the copies have begun: events may have been taken
+	Base  string `json:"base"`            // the hash of the journal that it began with
+	Ready bool   `json:"ready"`           // it has a log
+	Begun bool   `json:"begun"`           // the copies have begun: events may have been taken
+	Has   uint64 `json:"has,omitempty"`   // the last of the log's entries that its program has had
+	Leads []int  `json:"leads,omitempty"` // (of a server in front of groups: groups.go) those whose leader it has
 }
 
 type copyNet struct {
@@ -55,6 +57,7 @@ type copyNet struct {
 	back    func(conn net.Conn) // answers a request for a rollback, and closes conn
 }
 
+// newCopyNet listens at name. What isn't given (nil) isn't answered.
 func newCopyNet(names []string, name, cert, key, ca string, answers func(base string) hello, joined func(joinAsk, io.Writer) error) (*copyNet, error) {
 	n := &copyNet{name: name, names: names, conns: map[byte]chan net.Conn{forRaft: make(chan net.Conn), forGRPC: make(chan net.Conn), forWeb: make(chan net.Conn)}, closed: make(chan struct{}), answers: answers, joined: joined}
 	if cert != "" || key != "" || ca != "" {
@@ -153,6 +156,11 @@ func (n *copyNet) serve(conn net.Conn) {
 	conn.SetDeadline(time.Now().Add(10 * time.Second))
 	kind := make([]byte, 1)
 	if _, err := io.ReadFull(conn, kind); err != nil { // (after the handshake)
+		conn.Close()
+		return
+	}
+	switch {
+	case kind[0] == forStage && n.staging == nil, kind[0] == forRead && n.reading == nil, kind[0] == forBack && n.back == nil, kind[0] == forJoin && n.joined == nil:
 		conn.Close()
 		return
 	}

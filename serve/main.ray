@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("host.ray", "entry")
-load("serve.ray", "answered", "follow", "handle", "lead", "release_args", "sent", "start", "taken", "tick")
+load("serve.ray", "answered", "follow", "handle", "held_text", "lead", "release_args", "sent", "start", "taken", "tick")
 load("grpc.ray", "after", "forget", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
@@ -52,6 +52,11 @@ def _hear(state, texts):
         taken(server, [l for l in text.split("\n") if not l.startswith("%serve sync ")])
     server["changed"] = {}  # (grpc.ray's, which looks at it, isn't used here)
     return None, ""
+
+def _members(state, names):
+    """What a group of a split server has of the relations named: the body has
+    a line for each, its text."""
+    return None, "\n".join([held_text(state["server"], n) for n in names])
 
 def _lead(state):
     lead(state["server"])
@@ -108,6 +113,7 @@ FUNCTIONS = {
     "tick": _tick,
     "follow": _follow,
     "hear": _hear,
+    "members": _members,
     "sent": _sent,
     "lead": _lead,
     "grpc.plan": _plan,

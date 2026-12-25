@@ -4,7 +4,8 @@
 #   bin/raisinserve --descriptor_set=examples/exchange/fix.binpb \
 #       --grpc=localhost:50071 examples/exchange/exchange.ray
 #
-# http://localhost:8080/ shows the book (index.html). A client asks for its
+# http://localhost:8080/ shows the book (index.html), and /?symbol=ACME that
+# of a symbol. A client asks for its
 # reports, which come for as long as it stays, here with grpcurl
 # (https://github.com/fullstorydev/grpcurl):
 #
@@ -22,6 +23,11 @@
 # ExecutionReport: that it is in the book, each of its trades, whoever's
 # order made them, and that it is canceled. What the exchange refuses is a
 # gRPC error, INVALID_ARGUMENT.
+#
+# An order never meets one for another symbol, so the exchange can run in
+# several groups of symbols at once, on a core each (EXTENSIONS.md, "Groups"):
+# add `--split=symbol --groups=3`. The number in a report's exec_id is then
+# its group's, which is why it has the symbol too.
 #
 # Kept simple: a client is who it says it is, what happens while it isn't
 # connected it isn't told later, and each request goes through all the
@@ -94,6 +100,12 @@ an order on new(Enter_request) or matching(fill) or matching(cancel):
 bids : sorted([o for o in order if o.side == .SIDE_BUY and o.leaves_qty > 0], key = lambda o: (-o.price, o.id))
 asks : sorted([o for o in order if o.side == .SIDE_SELL and o.leaves_qty > 0], key = lambda o: (o.price, o.id))
 
+# The part of the book that the page shows: a symbol's, or all of it.
+def book(symbol = ""):
+    return:
+        buying: [o for o in bids if symbol in ("", o.symbol)]
+        selling: [o for o in asks if symbol in ("", o.symbol)]
+
 # ------------------------------------------------------------- the answers
 
 a Enter_response:
@@ -131,5 +143,5 @@ report from(Enter_request) or from(fill) or from(cancel):
 a Reports_response:
     Reports_request_id: report.stream    # the stream it is sent on
     order_id: str(order.id)
-    exec_id: str(report.id)
+    exec_id: "%s-%d" % (report.symbol, report.id)
     *f: report.f

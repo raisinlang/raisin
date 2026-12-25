@@ -79,6 +79,12 @@
 //	                   "Several cores")
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
+//	--split=FIELD --groups=N  run the program once for each of N groups of
+//	                   the values of FIELD, on a core each (groups.go;
+//	                   EXTENSIONS.md, "Groups")
+//	--split=check:FIELD  serve nothing: say what of the journal would have
+//	                   been different, split
+//	--group=K/N        (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
 package main
@@ -139,7 +145,16 @@ func main() {
 	run := []any{}
 	shards := 0
 	readers := 0
+	group := ""
+	copiesFirst := false
 	args := os.Args[1:]
+	for _, a := range args {
+		if strings.HasPrefix(a, "--split=") || strings.HasPrefix(a, "--groups=") {
+			runGroups(args)
+		} else if !strings.HasPrefix(a, "--") {
+			break
+		}
+	}
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
 		name, _, _ := strings.Cut(a, "=")
@@ -229,6 +244,11 @@ func main() {
 				os.Exit(2)
 			}
 			readers = n
+		case a == "--copies_first": // (of a group: groups.go)
+			copiesFirst = true
+		case strings.HasPrefix(a, "--group="):
+			group = strings.TrimPrefix(a, "--group=")
+			run = append(run, "--keys="+group)
 		case strings.HasPrefix(a, "--shards="):
 			run = append(run, a)
 			shards, _ = strconv.Atoi(strings.TrimPrefix(a, "--shards="))
@@ -238,12 +258,7 @@ func main() {
 		}
 	}
 	if root == "" {
-		exe, err := os.Executable()
-		if err != nil {
-			fmt.Fprintln(os.Stderr, "raisinserve:", err)
-			os.Exit(2)
-		}
-		root = filepath.Dir(filepath.Dir(exe))
+		root = defaultRoot()
 	}
 	runMjs := filepath.Join(root, "host", "run.mjs")
 	if upgrade {
@@ -302,13 +317,17 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD --groups=N] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade [--templates=DIR] [--descriptor_set=FILE] [--release] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
 		os.Exit(2)
+	}
+	if _, err := os.Stat(journal + ".groups"); journal != "" && err == nil {
+		fmt.Fprintf(os.Stderr, "raisinserve: the events of %s are in groups: it needs the --split and --groups that it was made with\n", journal)
+		os.Exit(1)
 	}
 	program := args[0]
 	if templates == "" {
@@ -406,8 +425,11 @@ func main() {
 		if several, err = newCopies(copiesList, copyName, journal, copiesCert, copiesKey, copiesCA, copiesTimeout, copiesLog, copiesCheck); err != nil {
 			die(err)
 		}
-		if g != nil {
-			g.copies = several
+		if several.quiet = func() bool { return true }; g != nil {
+			g.copies, several.quiet = several, g.quiet
+		}
+		if copiesFirst {
+			several.first = several.names[0]
 		}
 		several.serve(&mu, sv, g, prog, die)
 		several.secret = func() string {
@@ -507,19 +529,13 @@ func main() {
 	// Listen before starting the program: an address in use is found at once.
 	var listener, grpcListener net.Listener
 	if addr != "none" {
-		if path, ok := strings.CutPrefix(addr, "unix:"); ok {
-			// a Unix socket, for a reverse proxy on the same machine
-			os.Remove(path)
-			if listener, err = net.Listen("unix", path); err != nil {
-				die(err)
-			}
-			os.Chmod(path, 0660)
-		} else if listener, err = net.Listen("tcp", addr); err != nil {
+		// (or a Unix socket, for a reverse proxy on the same machine)
+		if listener, err = listen(addr); err != nil {
 			die(err)
 		}
 	}
 	if grpcAddr != "" {
-		if grpcListener, err = net.Listen("tcp", grpcAddr); err != nil {
+		if grpcListener, err = listen(grpcAddr); err != nil {
 			die(err)
 		}
 	}
@@ -580,71 +596,20 @@ func main() {
 	// nothing, if another copy of the server is to; read: this one may, as it
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
+		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, config)
+		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
-		if err := r.ParseForm(); err != nil {
+		req, err := pageRequest(r, now, proxy)
+		if err != nil {
 			http.Error(w, err.Error(), http.StatusBadRequest)
 			return true
 		}
-		form := map[string]any{}
-		formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
-		for k, v := range r.PostForm {
-			form[k] = v[0]
-			formAll[k] = v
-		}
-		at := now
-		if at == "" {
-			at = time.Now().UTC().Format(time.RFC3339)
-		}
-		query := map[string]any{}
-		for k, v := range r.URL.Query() {
-			query[k] = v[0]
-		}
-		host, scheme := r.Host, "http"
-		if r.TLS != nil {
-			scheme = "https"
-		}
-		if proxy {
-			if h := r.Header.Get("X-Forwarded-Host"); h != "" {
-				host = strings.TrimSpace(strings.Split(h, ",")[0])
-			}
-			if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
-				scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
-			}
-		}
-		jsonBody := ""
-		if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
-			data, err := io.ReadAll(r.Body)
-			if err != nil {
-				http.Error(w, err.Error(), http.StatusBadRequest)
-				return true
-			}
-			jsonBody = string(data)
-		}
-		cookies := map[string]any{}
-		for _, c := range r.Cookies() {
-			cookies[c.Name] = c.Value
-		}
-		req := map[string]any{
-			"method":   r.Method,
-			"path":     r.URL.Path,
-			"query":    query,
-			"referer":  r.Referer(),
-			"host":     host,
-			"scheme":   scheme,
-			"form":     form,
-			"form_all": formAll,
-			"time":     at,
-			"origin":   r.Header.Get("Origin"),
-			"json":     jsonBody,
-			"accept":   r.Header.Get("Accept"),
-			"cookies":  cookies,
-		}
-
 		var res any
 		var body []byte
-		err, done := error(nil), false
+		done := false
 		if readable(r) && (several == nil || read || several.takes()) {
-			res, body, done = prog.readers.page(req)
+			res, body, done = prog.readers.call("handle", req)
 		}
 		if !done {
 			mu.Lock()
@@ -684,26 +649,21 @@ func main() {
 			}
 			rd, _ = res.(map[string]any)
 		}
-		status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
-		headers, ok := rd["headers"].(map[string]any)
-		if err != nil || !ok {
-			http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
-			return true
-		}
-		for k, v := range headers {
-			s, _ := v.(string)
-			for _, line := range strings.Split(s, "\n") { // (several headers: a line each)
-				w.Header().Add(k, line)
-			}
-		}
-		w.Header().Set("Content-Length", strconv.Itoa(len(body)))
-		w.WriteHeader(status)
-		w.Write(body)
+		writePage(w, rd, body)
 		return true
 	}
 	handler := func(w http.ResponseWriter, r *http.Request) { answer(w, r, false) }
 	if several != nil {
 		handler = several.webHandler(false, answer)
+	}
+	if outside := handler; group != "" {
+		handler = func(w http.ResponseWriter, r *http.Request) {
+			if r.URL.Path == inGroups+"config" { // (this copy's own)
+				answer(w, r, true)
+				return
+			}
+			outside(w, r)
+		}
 	}
 
 	// time: a program with a source `time` and a variable `alarm` is sent
@@ -753,6 +713,12 @@ func main() {
 	var stopping atomic.Bool
 	signals := make(chan os.Signal, 2)
 	signal.Notify(signals, os.Interrupt, syscall.SIGTERM)
+	if group != "" {
+		go func() {
+			io.Copy(io.Discard, os.Stdin)
+			signals <- syscall.SIGTERM // (the server that has this group is gone)
+		}()
+	}
 	go func() {
 		if <-signals == syscall.SIGTERM {
 			stopping.Store(true)
@@ -760,12 +726,10 @@ func main() {
 			go func() {
 				limit := time.Now().Add(timeout)
 				if several != nil {
-					quiet := func() bool { return true }
 					if g != nil {
 						g.health.Shutdown() // (NOT_SERVING, from now on)
-						quiet = g.quiet
 					}
-					several.handOver(quiet, limit)
+					several.handOver(several.quiet, limit)
 				}
 				if g != nil {
 					g.drain(gs, limit)
@@ -837,6 +801,11 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 		"journal": journal,
 		"run":     append([]any{"node", runMjs}, run...),
 		"options": slices.Clone(run),
+	}
+	for _, a := range run {
+		if s, ok := a.(string); ok && strings.HasPrefix(s, "--keys=") {
+			config["keys"] = strings.TrimPrefix(s, "--keys=")
+		}
 	}
 	if recording {
 		files := []any{}
@@ -1046,4 +1015,95 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 func rolledBack(journal string) bool {
 	var rec struct{ RolledBack *struct{ ID string } }
 	return currentRelease(journal, &rec) != "" && rec.RolledBack != nil
+}
+
+// defaultRoot is where raisin is: the directory of bin/, which this program is in.
+func defaultRoot() string {
+	exe, err := os.Executable()
+	if err != nil {
+		fmt.Fprintln(os.Stderr, "raisinserve:", err)
+		os.Exit(2)
+	}
+	return filepath.Dir(filepath.Dir(exe))
+}
+
+// pageRequest is r, as serve.ray's handle takes it. now: the time, if it is
+// given (--now); proxy: r's X-Forwarded-* headers are to be trusted.
+func pageRequest(r *http.Request, now string, proxy bool) (map[string]any, error) {
+	if err := r.ParseForm(); err != nil {
+		return nil, err
+	}
+	form := map[string]any{}
+	formAll := map[string]any{} // (every value of a field sent more than once: the admin's checkboxes)
+	for k, v := range r.PostForm {
+		form[k] = v[0]
+		formAll[k] = v
+	}
+	at := now
+	if at == "" {
+		at = time.Now().UTC().Format(time.RFC3339)
+	}
+	query := map[string]any{}
+	for k, v := range r.URL.Query() {
+		query[k] = v[0]
+	}
+	host, scheme := r.Host, "http"
+	if r.TLS != nil {
+		scheme = "https"
+	}
+	if proxy {
+		if h := r.Header.Get("X-Forwarded-Host"); h != "" {
+			host = strings.TrimSpace(strings.Split(h, ",")[0])
+		}
+		if p := r.Header.Get("X-Forwarded-Proto"); p != "" {
+			scheme = strings.ToLower(strings.TrimSpace(strings.Split(p, ",")[0]))
+		}
+	}
+	jsonBody := ""
+	if strings.HasPrefix(r.Header.Get("Content-Type"), "application/json") {
+		data, err := io.ReadAll(r.Body)
+		if err != nil {
+			return nil, err
+		}
+		jsonBody = string(data)
+	}
+	cookies := map[string]any{}
+	for _, c := range r.Cookies() {
+		cookies[c.Name] = c.Value
+	}
+	return map[string]any{
+		"method":   r.Method,
+		"path":     r.URL.Path,
+		"query":    query,
+		"referer":  r.Referer(),
+		"host":     host,
+		"scheme":   scheme,
+		"form":     form,
+		"form_all": formAll,
+		"time":     at,
+		"origin":   r.Header.Get("Origin"),
+		"json":     jsonBody,
+		"accept":   r.Header.Get("Accept"),
+		"cookies":  cookies,
+	}, nil
+}
+
+// writePage answers with what serve.ray's handle returned: rd, its status and
+// headers, and body.
+func writePage(w http.ResponseWriter, rd map[string]any, body []byte) {
+	status, err := strconv.Atoi(fmt.Sprint(rd["status"]))
+	headers, ok := rd["headers"].(map[string]any)
+	if err != nil || !ok {
+		http.Error(w, "handle's result: want (status, headers, body)", http.StatusInternalServerError)
+		return
+	}
+	for k, v := range headers {
+		s, _ := v.(string)
+		for _, line := range strings.Split(s, "\n") { // (several headers: a line each)
+			w.Header().Add(k, line)
+		}
+	}
+	w.Header().Set("Content-Length", strconv.Itoa(len(body)))
+	w.WriteHeader(status)
+	w.Write(body)
 }

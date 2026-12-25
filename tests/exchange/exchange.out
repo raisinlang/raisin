@@ -1,19 +1,19 @@
-<p>ANN: report 1: S1 (was ) is order 1: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.5, traded 0, left 5</p>
-<p>ANN: report 2: S2 (was ) is order 2: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.0, traded 0, left 5</p>
-<p>ANN: report 4: S4 (was ) is order 4: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 9007199254740993 OTHER at 9.0, traded 0, left 9007199254740993</p>
-<p>ANN: report 7: S2 (was ) is order 2: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.0, traded 5, left 0</p>
-<p>ANN: report 14: S1 (was ) is order 1: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.5, traded 5, left 0</p>
-<p>ANN: report 17: S5 (was ) is order 8: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 1 ACME at 9.0, traded 0, left 1</p>
-<p>ANN: report 19: S5 (was ) is order 8: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_FILLED, .SIDE_SELL 1 ACME at 9.0, traded 1, left 0</p>
-<p>BOB: report 5: B1 (was ) is order 5: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 4 ACME at 9.5, traded 0, left 4</p>
-<p>BOB: report 6: B2 (was ) is order 6: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 8 ACME at 10.0, traded 0, left 8</p>
-<p>BOB: report 8: B2 (was ) is order 6: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 5, left 3</p>
-<p>BOB: report 10: B2 (was ) is order 6: .EXEC_TYPE_TRADE 3 at 10.0, .ORD_STATUS_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 8, left 0</p>
-<p>BOB: report 11: B3 (was ) is order 7: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 20 ACME at 10.5, traded 0, left 20</p>
-<p>BOB: report 13: B3 (was ) is order 7: .EXEC_TYPE_TRADE 2 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 2, left 18</p>
-<p>BOB: report 15: B3 (was ) is order 7: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 13</p>
-<p>BOB: report 16: C2 (was B3) is order 7: .EXEC_TYPE_CANCELED 0 at 0.0, .ORD_STATUS_CANCELED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 0</p>
-<p>BOB: report 18: B1 (was ) is order 5: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 4 ACME at 9.5, traded 1, left 3</p>
+<p>ANN: report ACME-1: S1 (was ) is order 1: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.5, traded 0, left 5</p>
+<p>ANN: report ACME-2: S2 (was ) is order 2: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 5 ACME at 10.0, traded 0, left 5</p>
+<p>ANN: report OTHER-4: S4 (was ) is order 4: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 9007199254740993 OTHER at 9.0, traded 0, left 9007199254740993</p>
+<p>ANN: report ACME-7: S2 (was ) is order 2: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.0, traded 5, left 0</p>
+<p>ANN: report ACME-14: S1 (was ) is order 1: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_FILLED, .SIDE_SELL 5 ACME at 10.5, traded 5, left 0</p>
+<p>ANN: report ACME-17: S5 (was ) is order 8: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_SELL 1 ACME at 9.0, traded 0, left 1</p>
+<p>ANN: report ACME-19: S5 (was ) is order 8: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_FILLED, .SIDE_SELL 1 ACME at 9.0, traded 1, left 0</p>
+<p>BOB: report ACME-5: B1 (was ) is order 5: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 4 ACME at 9.5, traded 0, left 4</p>
+<p>BOB: report ACME-6: B2 (was ) is order 6: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 8 ACME at 10.0, traded 0, left 8</p>
+<p>BOB: report ACME-8: B2 (was ) is order 6: .EXEC_TYPE_TRADE 5 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 5, left 3</p>
+<p>BOB: report ACME-10: B2 (was ) is order 6: .EXEC_TYPE_TRADE 3 at 10.0, .ORD_STATUS_FILLED, .SIDE_BUY 8 ACME at 10.0, traded 8, left 0</p>
+<p>BOB: report ACME-11: B3 (was ) is order 7: .EXEC_TYPE_NEW 0 at 0.0, .ORD_STATUS_NEW, .SIDE_BUY 20 ACME at 10.5, traded 0, left 20</p>
+<p>BOB: report ACME-13: B3 (was ) is order 7: .EXEC_TYPE_TRADE 2 at 10.0, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 2, left 18</p>
+<p>BOB: report ACME-15: B3 (was ) is order 7: .EXEC_TYPE_TRADE 5 at 10.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 13</p>
+<p>BOB: report ACME-16: C2 (was B3) is order 7: .EXEC_TYPE_CANCELED 0 at 0.0, .ORD_STATUS_CANCELED, .SIDE_BUY 20 ACME at 10.5, traded 7, left 0</p>
+<p>BOB: report ACME-18: B1 (was ) is order 5: .EXEC_TYPE_TRADE 1 at 9.5, .ORD_STATUS_PARTIALLY_FILLED, .SIDE_BUY 4 ACME at 9.5, traded 1, left 3</p>
 <p>S1 of ANN taken</p>
 <p>S2 of ANN taken</p>
 <p>S3 of CY taken</p>

@@ -627,6 +627,7 @@ function main() {
   let anew = false;
   let resuming = false;
   let which = false;
+  let keys = null;
   let upgrading = false;
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
@@ -653,6 +654,7 @@ function main() {
     else if (a.startsWith("--until=")) until = a.slice("--until=".length);
     else if (a === "--live") live = true;
     else if (a.startsWith("--into=")) into = a.slice("--into=".length);
+    else if (/^--keys=[0-9]+\/[1-9][0-9]*$/.test(a)) keys = a;
     else if (a === "--release") anew = true;
     else if (a === "--resume") resuming = true;
     else if (a === "--which") which = true;
@@ -694,6 +696,7 @@ function main() {
       return 1;
     }
   }
+  if (keys) progArgs.push(`%${keys.slice(2)}`); // (part of the program from here on: wasmhost.mjs)
   const recording = journal && releases;
   if (upgrading && (!recording || !live || resuming)) {
     writeSync(2, "run.mjs: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");

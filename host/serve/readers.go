@@ -119,20 +119,8 @@ func (r *reader) converse(arg string) (*string, error) {
 	if !same || !asks(lines) {
 		return nil, errMoved
 	}
-	var all strings.Builder
-	for {
-		s, err := r.rs.prog.converse(until, lines)
-		if err != nil || s == nil {
-			return s, err
-		}
-		all.WriteString(*s)
-		if *s == until || strings.HasSuffix(*s, "\n"+until) {
-			said := all.String()
-			return &said, nil
-		}
-		all.WriteByte('\n')
-		lines = "" // (there is more: it must all be read)
-	}
+	said, err := r.rs.prog.asked(until, lines)
+	return &said, err
 }
 
 // asks says whether lines only ask a component.
@@ -284,11 +272,18 @@ func (r *reader) failed(err error) {
 	r.sv.stop()
 }
 
-// page has a reader answer req, which only reads. false: the server itself
-// has to.
-func (rs *readers) page(req map[string]any) (res any, body []byte, ok bool) {
+// call has a reader answer a call of serve.ray's fn, which only reads. false:
+// the server itself has to.
+func (rs *readers) call(fn string, arg any) (res any, body []byte, ok bool) {
+	res, body, _, ok = rs.callAt(fn, arg)
+	return res, body, ok
+}
+
+// callAt is call, and also returns at which moment the reader's state was
+// (readers.at).
+func (rs *readers) callAt(fn string, arg any) (res any, body []byte, at int64, ok bool) {
 	if rs == nil {
-		return nil, nil, false
+		return nil, nil, 0, false
 	}
 	rs.mu.Lock()
 	run, able := rs.run, false
@@ -297,7 +292,7 @@ func (rs *readers) page(req map[string]any) (res any, body []byte, ok bool) {
 	}
 	rs.mu.Unlock()
 	if !able {
-		return nil, nil, false // (none has started yet)
+		return nil, nil, 0, false // (none has started yet)
 	}
 	if p := rs.lock.p; p != nil {
 		p.printed()
@@ -305,17 +300,17 @@ func (rs *readers) page(req map[string]any) (res any, body []byte, ok bool) {
 	r := <-rs.free
 	defer func() { rs.free <- r }()
 	if r.run != run || r.stopped {
-		return nil, nil, false
+		return nil, nil, 0, false
 	}
 	if err := r.hear(); err != nil {
 		r.failed(err)
-		return nil, nil, false
+		return nil, nil, 0, false
 	}
-	res, body, err := r.sv.call("handle", req)
+	res, body, err := r.sv.call(fn, arg)
 	if err != nil {
-		return nil, nil, false // (the server itself says why)
+		return nil, nil, 0, false // (the server itself says why)
 	}
-	return res, body, true
+	return res, body, r.at, true
 }
 
 func (rs *readers) stop() {

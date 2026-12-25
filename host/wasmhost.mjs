@@ -801,11 +801,23 @@ export function loadModule(bytes) {
  * error (a Wasm trap), 2 no such export.
  */
 export function runModule(module, opts = {}) {
-  const { exportName = "main", rawArgs = [], progArgs = [] } = opts;
+  const { exportName = "main", rawArgs = [] } = opts;
+  // (an argument `%keys=K/N` isn't the program's: it is to give only the keys
+  // K, K + N, K + 2N... to new members, as one of N servers that share them.
+  // An argument, since a journal's program is run with those it had wherever
+  // it is run again)
+  const progArgs = (opts.progArgs ?? []).filter((a) => !a.startsWith("%keys="));
+  let keys = opts.progArgs?.find((a) => a.startsWith("%keys="));
   const stdout = opts.stdout ?? (() => {});
   const stderr = opts.stderr ?? (() => {});
   const host = opts.host ?? (() => {});
-  const readLine = opts.readLine ?? (() => null);
+  const lines = opts.readLine ?? (() => null);
+  const readLine = (before) => {
+    if (!keys) return lines(before);
+    const [k, n] = keys.slice("%keys=".length).split("/");
+    keys = null;
+    return new TextEncoder().encode(`\0keys ${k} ${n}`);
+  };
   const readFile = opts.readFile ?? nodeFs?.readFileSync ?? noFs;
   const writeFile = opts.writeFile ?? nodeFs?.writeFileSync ?? noFs;
   const utf8 = new TextDecoder();
