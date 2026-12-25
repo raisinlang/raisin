@@ -50,10 +50,10 @@ export const isProgram = (rel, key, shards) => rel.program === key && JSON.strin
 
 // Tells whether two programs were made of the same files, wherever those
 // are: of a release's record, or {sources: readSources()'s, files:
-// readFiles()'s, args}.
+// readFiles()'s, args}; also those of two groups of keys (--keys).
 export function contentsKey({ sources, files, args }) {
   const of = (list) => list.map(([, key]) => key).sort();
-  return sha256(JSON.stringify([sources && of(sources.files), of(files), args]));
+  return sha256(JSON.stringify([sources && of(sources.files), of(files), args.filter((a) => !a.startsWith("%keys="))]));
 }
 
 // What events release cur takes that release prev, which it could be rolled

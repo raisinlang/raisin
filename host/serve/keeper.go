@@ -125,6 +125,9 @@ func (k *keeper) reload(_ bool, change func() error) error {
 	if err := change(); err != nil {
 		return err
 	}
+	if k.c.moves != nil {
+		sayRelease(k.c.journal)
+	}
 	return k.open()
 }
 

@@ -50,7 +50,8 @@
 //	--upgrade          with --journal=FILE and a program (and --templates,
 //	                   --descriptor_set): have the server that runs on FILE go
 //	                   on with that one, and end (host/upgrade.mjs;
-//	                   EXTENSIONS.md, "Upgrading a server");
+//	                   EXTENSIONS.md, "Upgrading a server"), as do
+//	                   its other copies, and all servers that share its groups;
 //	                   --upgrade=check only says whether it could
 //	--mode=play|releasable|safe  what a program has to meet that isn't the
 //	                   last release (host/run.mjs's; EXTENSIONS.md, "Checking
@@ -317,7 +318,7 @@ func main() {
 		ask, _ := json.Marshal(upgradeAsk{Program: args[0], Templates: templates, Descriptor: descriptorSet, Release: release, Dir: absolute("."), Mode: mode, Replay: replay, Check: upgrade == "--upgrade=check"})
 		status, ok := askServer(journal, "--upgrade "+string(ask))
 		if !ok {
-			fmt.Fprintf(os.Stderr, "raisinserve: no server runs on %s: start it with the new program\n", journal)
+			fmt.Fprintf(os.Stderr, "raisinserve: no server runs on %s: start it with the new program (of several copies, or servers: start it, and then ask for this)\n", journal)
 			os.Exit(1)
 		}
 		os.Exit(status)
@@ -567,6 +568,8 @@ func main() {
 		program, templates, descriptorSet = p, t, d
 		run = optionsOf(run, t, d)
 	}
+	var runs atomic.Value // (string) of a group: madeOf's, for the server that has it
+	runs.Store("")
 	// launch runs it (under the lock); first: not after a rollback
 	launch := func(first bool) error {
 		prog.readers.starting()
@@ -574,6 +577,10 @@ func main() {
 			return err
 		}
 		prog.readers.started(config)
+		if group != "" {
+			runs.Store(madeOf(journal))
+			sayRelease(journal)
+		}
 		if g != nil {
 			if err := g.setup(grpcPlan, first); err != nil {
 				return err
@@ -701,7 +708,7 @@ func main() {
 	// is asked for a page only
 	answer := func(w http.ResponseWriter, r *http.Request, read bool) bool {
 		if group != "" && strings.HasPrefix(r.URL.Path, inGroups) {
-			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, config)
+			return answerFront(w, r, func() bool { return several == nil || read || several.takes() }, &mu, sv, prog, root, journal, runs.Load().(string), config)
 		}
 		r.Body = http.MaxBytesReader(w, r.Body, maxBody)
 		req, err := pageRequest(r, now, proxy)
@@ -762,7 +769,7 @@ func main() {
 	}
 	if outside := handler; group != "" {
 		handler = func(w http.ResponseWriter, r *http.Request) {
-			if r.URL.Path == inGroups+"config" { // (this copy's own)
+			if r.URL.Path == inGroups+"config" || r.URL.Path == inGroups+"site" { // (this copy's own)
 				answer(w, r, true)
 				return
 			}
@@ -967,7 +974,7 @@ func prepared(sv *serveRay, g *grpcHost, runMjs, program, templates, descriptorS
 			return nil, nil, fmt.Errorf("the current release was recorded without what it is served from")
 		}
 	}
-	config["program"], config["templates"] = program, templates
+	config["program"], config["templates"], config["descriptor"] = program, templates, descriptorSet
 	config["extra"] = []any{}
 
 	// gRPC: the methods of the descriptor set's services that the program

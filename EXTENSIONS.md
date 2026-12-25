@@ -2339,7 +2339,7 @@ diagnostics.
     and `--descriptor_set=FILE` its descriptor set, if it has another one.
     The server's other options can't change: restart it for those. With
     `--shards`, the rows aren't divided anew, so another number of shards, or
-    another field to divide by, takes a start with `--replay`.
+    another field to divide by, takes a start with `--replay` (not of several copies).
   - gRPC: calls and answers that were sent stay as they were sent, and none is
     made again, also where the new version would have sent others. A request
     that waits for its answer gets the new version's.
@@ -2350,17 +2350,29 @@ diagnostics.
     so put new pages there last, or in a directory of their own.
   - A program whose top level reads the clock, or a file that it writes
     itself, would come to another state at each start: it is refused.
-  - Of several copies ("Several copies"), restart one after another with the
-    new program instead: the others answer meanwhile. Each works out all
-    events again, so that they agree, and old rows get the values that the
-    new version gives them. `--mode=safe` ("Checking a release") refuses
-    a program for which that makes a difference.
+  - Of several copies ("Several copies"), give the command beside any one. The one
+    that leads works it out, sends the others the new release with its state, and
+    once most have that on disk, all go over at the same event, or none does. One
+    that is away follows when it is back. The others get the program itself
+    from the one that leads, but put the files there too, for its next upgrade: the command
+    refuses a program that isn't the same where it is given and where the leader is.
+  - A copy that is started with another program than the copies run doesn't
+    bring it in: it runs what they do, and says so, until `--upgrade`. (Only its
+    pages, if they are all that differs, are its own.)
+  - Of a server with groups ("Groups"), or several, give it once, with the server's
+    own `--journal=FILE`. All groups are checked first, and if one can't go over, none
+    does. Then each does, at its own event, those that one server leads one after
+    another: a few seconds each, in which the server goes on, but for the pause. So for
+    a while some groups run the new version, and others the old. If one fails
+    then (most of its servers are away, say), the command says which, and can be given
+    again. A server shows the new version's pages once its groups have all gone over.
   Code: host/compare.mjs (the rule, as a plan), `_r_upgrade` in
   compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
   host/upgrade.mjs, `switchTo` in host/release.mjs, host/serve/rollback.go
-  (the server's part), and `upgradeArgs` in host/serve/main.go (the checks);
+  (the server's part), copyback.go (several copies), groupupgrade.go (groups),
+  and `upgradeArgs` in main.go (the checks);
   tests: tests/upgrade_state.mjs (against replays), tests/upgrade.sh,
-  tests/upgrade_grpc.sh.
+  tests/upgrade_grpc.sh, tests/copies.mjs, tests/groups_upgrade.mjs.
 - Checking a release: whether a changed program can take the place of the
   last release is found by comparing the two definitions by definition, before
   it runs, so an upgrade doesn't fail halfway. `--mode` says what it has to
@@ -2430,7 +2442,6 @@ diagnostics.
     something, and write no file. New fields may be seen where all of a row is
     shown: in `/api`, the change feed and `.print`ed rows. They may not be in what is
     sent by gRPC. The pages themselves (.html) aren't compared.
-  - One of several copies checks a changed program only with `--mode=safe`.
   Code: host/compare.mjs, host/safe.mjs, typecheck/definitions.ray (what a
   program defines, as data), host/releasefile.mjs; tests: tests/safe.mjs (which
   changes are safe, and that those are, on random events),
@@ -5582,7 +5593,8 @@ each core is best for a server that stays alone):
   the events were split, which can't be changed afterwards, nor can the journal
   of a server without `--split` be used.
 - If one group ends, all do, so that whatever watches the server starts it again.
-- Not with it yet: `--shards`, `--upgrade`, `--rollback` and `--backup`.
+- A new version of the program: "Upgrading a server". Not with it yet:
+  `--shards`, `--rollback` and `--backup`.
 - Pages, with 200 rows in 3 groups: 104 a second that list all of them, and 155
   without `--split`; 677 that ask a component, and 910 without. With `--readers=2`:
   143 and 1086.
@@ -5649,7 +5661,7 @@ it on to the group's. A client may use one, or all.
 
 - Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
   clients of the others notice nothing, but it keeps its place, as for a new version of
-  the program or of the machine. A server that is away for good has to be removed:
+  raisin or of the machine. A server that is away for good has to be removed:
   the others don't do that by themselves, and until then its groups have
   one copy less.
 - One that is away can be removed too, unless nobody else has the events of one of
@@ -5682,8 +5694,8 @@ it on to the group's. A client may use one, or all.
 - A server that ran alone with `--split` can be the first of several: start it with
   `--join` and `--secret`, and it goes on from its journal.
 - A server that finds that it was given another `--split`, `--groups` or `--secret`
-  than the others stops, and says so. Whether the program is the same it can't tell at once:
-  the copies compare what came of the events ("Several copies").
+  than the others stops, and says so. One that was given another program runs
+  what the others do, with their pages, until `--upgrade` ("Upgrading a server").
 - If both servers that run a group's program lose their disks, the third still has every
   event that was answered, but can't go on alone. Its files for the group
   (FILE.groupK and what begins with that name, but for FILE.groupK.copies) are
@@ -5783,8 +5795,9 @@ given `--copies`, and a program is the same for both.
   answered and its calls replied to. For that it holds new requests back, for
   a second at a time, which the next one then answers: clients of the other
   copies see a pause (0.1 s in tests/copies.mjs), and no error. So a new version
-  of the program is brought in by restarting one copy after another
-  (`--upgrade` is for a server alone, and refused).
+  of raisin, or of the machine's system, is brought in by restarting one copy
+  after another. One of the program is brought in by `--upgrade`, while they run
+  ("Upgrading a server").
 - Options: `--copies=HOST:PORT,...`, the same for each copy: the addresses
   they reach each other at, three (or five: then two can fail), which can't
   change later; `--copy=HOST:PORT`, which of them this one is; and a
@@ -5811,9 +5824,7 @@ given `--copies`, and a program is the same for both.
 - After every 1000 events (`--copies_check=N`, the same for each) a copy
   compares a checksum of what its program's variables became with the one that
   leads. If they differ, it says so and stops with status 1, rather than lead
-  one day with another state. It is to be replaced in the same way. Copies
-  that run different versions of the program, as during an upgrade, aren't
-  compared. What was wrong before a copy started is noticed only once it
+  one day with another state. It is to be replaced in the same way. What was wrong before a copy started is noticed only once it
   shows in a change.
 - Every copy writes the files of `write_file`, each on its own machine, and
   one that can't be written isn't told to the program (`write_failed`), which

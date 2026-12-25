@@ -26,8 +26,18 @@ import (
 	"time"
 )
 
-// serverFile names the socket of the server that runs the journal's program.
-func serverFile(journal string) string { return filepath.Join(journal+".releases", "server") }
+// serverFile names the socket of the server that runs the journal's program;
+// or its groups' programs (groupupgrade.go).
+func serverFile(journal string) string {
+	if _, err := os.Stat(journal + ".groups"); err == nil {
+		return journal + ".groups.server"
+	}
+	return filepath.Join(journal+".releases", "server")
+}
+
+// notNow is the status of a request that nothing came of, but that may be made
+// again: the copy that leads couldn't be asked, or lost the lead.
+const notNow = 3
 
 type rollbacks struct {
 	runMjs, journal string
@@ -56,12 +66,18 @@ func (r *rollbacks) listen() error {
 		return err
 	}
 	r.dir = dir
+	return takeRequests(dir, r.journal, r.answer)
+}
+
+// takeRequests has answer answer askServer's requests for the journal, at a
+// socket in dir.
+func takeRequests(dir, journal string, answer func(net.Conn)) error {
 	path := filepath.Join(dir, "rollback")
 	l, err := net.Listen("unix", path)
 	if err != nil {
 		return err
 	}
-	if err := os.WriteFile(serverFile(r.journal), []byte(path+"\n"), 0600); err != nil {
+	if err := os.WriteFile(serverFile(journal), []byte(path+"\n"), 0600); err != nil {
 		return err
 	}
 	go func() {
@@ -70,7 +86,7 @@ func (r *rollbacks) listen() error {
 			if err != nil {
 				return
 			}
-			go r.answer(conn)
+			go answer(conn)
 		}
 	}()
 	return nil
@@ -81,6 +97,15 @@ func (r *rollbacks) answer(conn net.Conn) {
 	defer conn.Close()
 	in := bufio.NewReader(conn)
 	line, err := in.ReadString('\n')
+	if text, ok := strings.CutPrefix(line, "--key "); ok && err == nil && r.copies != nil {
+		// (the server that has this group is to pass on that upgrade)
+		if line, err = r.keyed("--upgrade " + text); err != nil {
+			fmt.Fprintf(conn, "raisinserve: %v\n\x001\n", err)
+			return
+		}
+		fmt.Fprintf(conn, "%s\x000\n", line)
+		return
+	}
 	if r.copies != nil && err == nil {
 		if line, err = r.toPass(line); err != nil {
 			fmt.Fprintf(conn, "raisinserve: %v\nNot upgraded: the copies of the server go on as before.\n\x001\n", err)
@@ -88,7 +113,7 @@ func (r *rollbacks) answer(conn net.Conn) {
 		}
 		if passed, err := r.copies.passBack(conn, line); passed {
 			if err != nil {
-				fmt.Fprintf(conn, "raisinserve: the copy of the server that leads can't be asked: %v\n\x001\n", err)
+				fmt.Fprintf(conn, "raisinserve: the copy of the server that leads can't be asked: %v\n\x00%d\n", err, notNow)
 			}
 			return
 		}
@@ -216,11 +241,13 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	ended := stopped
 	stopped = true // (the process is gone: nothing to kill)
 	phase.Unlock()
+	again := false
 	if ended && r.copies != nil {
 		if err == nil {
 			if err = r.copies.adoptNext(); err != nil && r.copies.state.Adopting != nil {
 				r.die(err) // (agreed on, but not done here)
 			}
+			again = err != nil
 		}
 		if err == nil {
 			switched()
@@ -241,9 +268,13 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 	}
 	if err != nil {
 		if e, ok := err.(*exec.ExitError); ok && e.ExitCode() > 0 {
-			return e.ExitCode()
+			return min(e.ExitCode(), 2)
 		}
-		return fail(err)
+		fail(err)
+		if again {
+			return notNow
+		}
+		return 1
 	}
 	return 0
 }
@@ -253,11 +284,16 @@ func (r *rollbacks) serve(conn net.Conn, in *bufio.Reader, line string, err erro
 // the program is that this machine has, which that one's must be, and names its
 // files only where they aren't those that this copy was started with.
 func (r *rollbacks) toPass(line string) (string, error) {
-	text, ok := strings.CutPrefix(strings.TrimSuffix(line, "\n"), "--upgrade ")
 	to, _ := r.copies.leader()
-	if !ok || to == "" || to == r.copies.name {
+	if !strings.HasPrefix(line, "--upgrade ") || to == "" || to == r.copies.name {
 		return line, nil
 	}
+	return r.keyed(line)
+}
+
+// keyed is a request for an upgrade, as another copy is to be asked for it.
+func (r *rollbacks) keyed(line string) (string, error) {
+	text := strings.TrimPrefix(strings.TrimSuffix(line, "\n"), "--upgrade ")
 	var up upgradeAsk
 	if err := json.Unmarshal([]byte(text), &up); err != nil || up.Key != "" { // (it is refused, or was passed on already)
 		return line, nil
@@ -309,6 +345,19 @@ func askServer(journal, option string) (int, bool) {
 		return 0, false // (it was killed)
 	}
 	defer conn.Close()
+	status, ok := askOn(conn, option, os.Stdout)
+	if !ok {
+		fmt.Fprintln(os.Stderr, "raisinserve: the server ended before it said how it went (its log says why)")
+	}
+	if status == notNow {
+		status = 1
+	}
+	return status, true
+}
+
+// askOn makes the request on conn, and writes the report to `to`. It returns
+// its status; false: the report has no end.
+func askOn(conn net.Conn, option string, to io.Writer) (int, bool) {
 	fmt.Fprintln(conn, option)
 	buf := make([]byte, 1<<16)
 	var end []byte // the status, after a NUL
@@ -319,10 +368,10 @@ func askServer(journal, option string) (int, bool) {
 		if !ending {
 			if k := bytes.IndexByte(data, 0); k >= 0 {
 				ending = true
-				os.Stdout.Write(data[:k])
+				to.Write(data[:k])
 				data = data[k+1:]
 			} else {
-				os.Stdout.Write(data)
+				to.Write(data)
 			}
 		}
 		if ending {
@@ -334,8 +383,7 @@ func askServer(journal, option string) (int, bool) {
 	}
 	status, err := strconv.Atoi(strings.TrimSpace(string(end)))
 	if err != nil {
-		fmt.Fprintln(os.Stderr, "raisinserve: the server ended before it said how it went (its log says why)")
-		return 1, true
+		return 1, false
 	}
 	return status, true
 }

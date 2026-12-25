@@ -271,7 +271,9 @@ faster backup. So it isn't in the steps below.
   some groups run the old release and others the new.
 - **Backup:** one for each group. Restoring all to a time (`--until`) gives each
   group's last event before it.
-- **Upgrades** go a server at a time, as now.
+- **Upgrades** are built: one command, beside any server. As for rolling back,
+  all groups are checked first, and then each goes over at its own event, through the
+  server that leads it.
 - **From one server to groups:** the journal's lines are given to the group of
   their key, once. That is also how the number of groups can be changed, with
   the server stopped.

@@ -806,7 +806,7 @@ function main() {
     if (resuming || other || (!upgrading && !anew && current?.rolledBack && releaseId(programKey(bytes, progArgs), readFiles(releaseWith).files) === current.rolledBack.id)) {
       resume = current;
       if (other && contentsKey(current) !== contentsKey({ sources, files: readFiles(releaseWith).files, args: progArgs })) {
-        writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve --journal=${journal} --upgrade ${site?.program ?? written(file)}\`, beside one of them, has all go over to it\n`);
+        writeSync(2, `run.mjs: the copies run release ${current.number}, not the program given: \`raisinserve --journal=${keys ? journal.replace(/\.group[0-9]+$/, "") : journal} --upgrade ${site?.program ?? written(file)}\`, beside one of them, has all go over to it\n`);
       }
       bytes = releaseProgram(resume);
       progArgs = resume.args;

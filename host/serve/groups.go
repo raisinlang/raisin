@@ -63,10 +63,10 @@ const leaving = 200 * time.Millisecond
 
 // groups is the server in front of the groups.
 type groups struct {
-	field   string            // the field whose value says which group
-	fields  map[string]string // ... in the messages of a method, by its name, where it is another
+	field   string // the field whose value says which group
+	split   string // --split's value
+	routes  atomic.Pointer[routes]
 	all     []*group
-	methods map[string]*method // by path
 	health  *health.Server
 	closing chan struct{} // closed: the server is stopping
 	fronts  chan *front   // those that make no page now
@@ -80,6 +80,16 @@ type groups struct {
 	first   chan struct{} // closed once a group runs, which may have had to compile the program
 	up      sync.Once     // (closes it)
 	begun   atomic.Bool   // a group is being started
+	shown   shown         // which release the pages are of (groupupgrade.go)
+	asked   sync.Mutex    // held while the groups are upgraded
+}
+
+// routes says which group a gRPC request is for. Another release may have
+// others.
+type routes struct {
+	field   string
+	fields  map[string]string  // the field in the messages of a method, by its name, where it is another
+	methods map[string]*method // by path
 }
 
 type group struct {
@@ -92,6 +102,7 @@ type group struct {
 	mu    sync.Mutex
 	here  *process                    // its copy here, or nil
 	conns map[string]*grpc.ClientConn // to its copies, by server ("": the one here)
+	runs  string                      // the id of the release that its copy here runs, or keeps
 }
 
 // process is a group's server, or a copy of it that only keeps the journal.
@@ -118,6 +129,7 @@ type front struct {
 type state struct {
 	At      string            `json:"at"`      // which moment: which process says so, and how many events it had taken
 	Members map[string]string `json:"members"` // of relations, by name, as source
+	Release string            `json:"release"` // which one it runs: madeOf's
 	Said    map[string]string `json:"said"`    // the program's lines for a component that was asked (`.ask of("x")`)
 }
 
@@ -133,7 +145,7 @@ func runGroups(args []string) {
 	seeds, address, remove, list, silence := []string{}, "", "", false, 300*time.Millisecond
 	n, fronts, root := 0, 1, ""
 	pass := []string{} // what each group is given
-	g := &groups{fields: map[string]string{}, methods: map[string]*method{}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
+	g := &groups{shown: shown{changed: make(chan struct{}, 1)}, health: health.NewServer(), closing: make(chan struct{}), first: make(chan struct{})}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(2)
@@ -413,6 +425,14 @@ func runGroups(args []string) {
 		os.Exit(1)
 	}
 
+	if journal != "" {
+		if err := takeRequests(g.dir, journal, g.answerUpgrade); err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve: warning: --upgrade will need the server stopped:", err)
+		}
+	}
+	g.show()
+	go g.shows()
+
 	var gs *grpc.Server
 	srv := &http.Server{
 		Handler:           http.HandlerFunc(g.page),
@@ -485,6 +505,9 @@ func runGroups(args []string) {
 	case <-done:
 	case <-signals:
 		g.stop(os.Interrupt)
+	}
+	if journal != "" {
+		os.Remove(serverFile(journal))
 	}
 	os.RemoveAll(g.dir)
 	os.Exit(0)
@@ -577,46 +600,57 @@ func noteSplit(journal string, is groupsOf) error {
 // splitBy reads --split's value: FIELD, then METHOD.FIELD for each method in
 // whose request it has another name.
 func (g *groups) splitBy(split, descriptorSet string) error {
+	rt, err := routesOf(split, descriptorSet)
+	if err != nil {
+		return err
+	}
+	g.split, g.field = split, rt.field
+	g.routes.Store(rt)
+	return nil
+}
+
+func routesOf(split, descriptorSet string) (*routes, error) {
+	rt := &routes{fields: map[string]string{}, methods: map[string]*method{}}
 	names := map[string][]*method{}
 	if descriptorSet != "" {
 		files, err := readPool(descriptorSet)
 		if err != nil {
-			return err
+			return nil, err
 		}
 		for _, m := range methods(files) {
-			g.methods[m.path] = m
+			rt.methods[m.path] = m
 			names[m.name] = append(names[m.name], m)
 		}
 	}
 	for i, part := range strings.Split(split, ",") {
 		name, field, of := strings.Cut(part, ".")
 		if i == 0 && !of && name != "" {
-			g.field = name
+			rt.field = name
 			continue
 		}
 		if i == 0 || !of || field == "" {
-			return fmt.Errorf("--split=%s: want FIELD, or FIELD,METHOD.FIELD,...", split)
+			return nil, fmt.Errorf("--split=%s: want FIELD, or FIELD,METHOD.FIELD,...", split)
 		}
 		if names[name] == nil {
-			return fmt.Errorf("--split: %s: the descriptor set has no method %s", part, name)
+			return nil, fmt.Errorf("--split: %s: the descriptor set has no method %s", part, name)
 		}
 		for _, m := range names[name] {
 			if m.input.Fields().ByName(protoreflect.Name(field)) == nil {
-				return fmt.Errorf("--split: %s: %s has no field %s", part, m.input.Name(), field)
+				return nil, fmt.Errorf("--split: %s: %s has no field %s", part, m.input.Name(), field)
 			}
 		}
-		g.fields[name] = field
+		rt.fields[name] = field
 	}
-	for _, m := range g.methods {
-		if fd := g.keyField(m); fd != nil && (fd.IsList() || fd.IsMap() || fd.Message() != nil) {
-			return fmt.Errorf("--split: %s.%s isn't one value", m.input.Name(), fd.Name())
+	for _, m := range rt.methods {
+		if fd := rt.keyField(m); fd != nil && (fd.IsList() || fd.IsMap() || fd.Message() != nil) {
+			return nil, fmt.Errorf("--split: %s.%s isn't one value", m.input.Name(), fd.Name())
 		}
 	}
-	return nil
+	return rt, nil
 }
 
 // keyField is the field of m's requests that says which group, or nil.
-func (g *groups) keyField(m *method) protoreflect.FieldDescriptor {
+func (g *routes) keyField(m *method) protoreflect.FieldDescriptor {
 	name := g.field
 	if other, ok := g.fields[m.name]; ok {
 		name = other
@@ -688,6 +722,8 @@ func (gr *group) start(argv []string, gone func()) (p *process, up chan struct{}
 				if waits--; waits == 0 {
 					close(up)
 				}
+			case strings.HasPrefix(line, runsRelease):
+				gr.g.runs(gr, strings.TrimSpace(strings.TrimPrefix(line, runsRelease)))
 			case line != "" && (gr.g.cluster == nil || gr.g.cluster.heard(gr.number, line)):
 				fmt.Fprintf(os.Stderr, "group %d: %s\n", gr.number, strings.TrimRight(line, "\n"))
 			}
@@ -696,6 +732,7 @@ func (gr *group) start(argv []string, gone func()) (p *process, up chan struct{}
 			}
 		}
 		p.cmd.Wait()
+		gr.g.runs(gr, "")
 		close(p.ended)
 		if !p.stops.Load() {
 			gone()
@@ -734,7 +771,8 @@ func (g *groups) stop(s os.Signal) {
 // and doesn't say which: then the answer is all of their messages.
 func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 	path, _ := grpc.MethodFromServerStream(stream)
-	m := g.methods[path]
+	rt := g.routes.Load()
+	m := rt.methods[path]
 	if m == nil {
 		return status.Errorf(codes.Unimplemented, "%s: there is no such method", path)
 	}
@@ -743,7 +781,7 @@ func (g *groups) handle(_ any, stream grpc.ServerStream) error {
 		return err
 	}
 	to := g.all
-	if fd := g.keyField(m); fd != nil {
+	if fd := rt.keyField(m); fd != nil {
 		req := dynamicpb.NewMessage(m.input)
 		if err := proto.Unmarshal(in, req); err != nil {
 			return status.Error(codes.InvalidArgument, err.Error())
@@ -1050,7 +1088,7 @@ func (g *groups) front(w http.ResponseWriter, r *http.Request) {
 }
 
 // config is what a group's server was started with: one's that is here, or
-// else another server's, and then with the files that this one was given.
+// else another server's, and then with the files of the release that it runs.
 func (g *groups) config(program string, given []string) (map[string]any, error) {
 	of := g.all[0]
 	here := g.cluster == nil
@@ -1073,16 +1111,43 @@ func (g *groups) config(program string, given []string) (map[string]any, error) 
 			templates = v
 		}
 	}
-	conf["program"], conf["templates"], conf["data"] = program, templates, templates
-	return conf, nil
+	conf["data"] = templates
+	return conf, g.siteFrom(of, conf)
 }
 
-// startFronts starts n processes that make pages.
+// startFronts starts n processes that make pages, of the release that the
+// groups run; and others once they run another.
 func (g *groups) startFronts(root string, n int, sig *signer, program string, given []string) error {
 	conf, err := g.config(program, given)
 	if err != nil {
 		return err
 	}
+	if g.fronts, err = g.newFronts(root, n, sig, conf); err != nil {
+		return err
+	}
+	g.shown.pages, _ = conf["release"].(string)
+	g.shown.again = func() error {
+		conf, err := g.config(program, given)
+		if err != nil {
+			return err
+		}
+		news, err := g.newFronts(root, n, sig, conf)
+		if err != nil {
+			return err
+		}
+		for range n {
+			old := <-g.fronts // (once it has made its page)
+			g.fronts <- <-news
+			old.sv.stop()
+		}
+		g.shown.pages, _ = conf["release"].(string)
+		return nil
+	}
+	return nil
+}
+
+// newFronts are n such processes, started with a group's conf.
+func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any) (chan *front, error) {
 	// (as a group's, but that it runs nothing)
 	for _, k := range []string{"keys", "releases", "resume", "feed"} {
 		delete(conf, k)
@@ -1096,7 +1161,7 @@ func (g *groups) startFronts(root string, n int, sig *signer, program string, gi
 		}
 		return float64(time.Now().UnixNano()) / 1e9
 	}
-	g.fronts = make(chan *front, n)
+	fronts := make(chan *front, n)
 	came := make(chan error, n)
 	for i := range n {
 		go func() {
@@ -1113,19 +1178,20 @@ func (g *groups) startFronts(root string, n int, sig *signer, program string, gi
 				_, _, err = sv.call("start", conf)
 			}
 			if err == nil {
-				g.fronts <- f
+				fronts <- f
 			} else {
 				err = fmt.Errorf("pages, %d: %v", i+1, err)
 			}
 			came <- err
 		}()
 	}
+	var err error
 	for range n {
 		if e := <-came; e != nil {
 			err = e
 		}
 	}
-	return err
+	return fronts, err
 }
 
 // answer answers what a page needs of the groups. false: it is something else.
@@ -1246,7 +1312,11 @@ func (gr *group) state(names, asked []string) (*state, error) {
 		return nil, err
 	}
 	s := &state{}
-	return s, json.Unmarshal([]byte(text), s)
+	if err := json.Unmarshal([]byte(text), s); err != nil {
+		return nil, err
+	}
+	gr.g.ran(s.Release)
+	return s, nil
 }
 
 // asked asks the group something that answerFront answers. If it can't be
@@ -1289,13 +1359,20 @@ var errNotThere = errors.New("it can't be reached")
 // answerFront answers what the server in front of the groups asks this one, a
 // group. config is what it was started with (serve.ray's start()). It returns
 // false, having done nothing, if another copy of the group is to.
-func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *programLock, sv *serveRay, prog *child, config map[string]any) bool {
+func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *programLock, sv *serveRay, prog *child, root, journal, release string, config map[string]any) bool {
 	var body []byte
 	arg, err := io.ReadAll(r.Body)
 	if err == nil {
 		switch strings.TrimPrefix(r.URL.Path, inGroups) {
 		case "config":
-			body, err = json.Marshal(config)
+			its := maps.Clone(config)
+			its["release"] = release
+			body, err = json.Marshal(its)
+		case "site":
+			var s *site
+			if s, err = siteOf(root, journal); err == nil {
+				body, err = json.Marshal(s)
+			}
 		case "state":
 			var want [2][]string
 			var s *state
@@ -1307,6 +1384,7 @@ func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *
 			}
 			if err == nil {
 				s.At = fmt.Sprint(config["id"], " ", s.At)
+				s.Release = release
 				body, err = json.Marshal(s)
 			}
 		default:

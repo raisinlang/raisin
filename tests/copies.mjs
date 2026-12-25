@@ -2,7 +2,8 @@
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
-// (PART: ledger, caller, keeper, checks, pages, rollback or shards; OPTION:
+// (PART: ledger, caller, keeper, checks, pages, rollback, upgrade or
+// shards; OPTION:
 // raisinserve's, for ledger and pages: --shards=2 has it take many orders at once)
 //
 // Three copies of tests/copies/ledger.ray, which numbers orders, get them
@@ -21,7 +22,7 @@
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
 // program that is rolled back while clients place orders, as one and with
-// --shards.
+// --shards; and one that is upgraded, also while a copy is away or killed.
 import { execFileSync, spawn } from "node:child_process";
 import { cpSync, mkdirSync, openSync, readFileSync, readdirSync, rmSync, writeFileSync } from "node:fs";
 import { dirname, join } from "node:path";

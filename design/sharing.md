@@ -133,9 +133,9 @@ who posts a form would often not see what they posted. So a copy makes sure firs
 So pages are never older than with one server: with this, 0 of 300 were old. Such
 a page takes 12 ms (median), and 3.5 ms at the leader.
 
-**During an upgrade** copies can run different versions. A page of the new
-one may have a form that the old one doesn't know, so a copy whose program or
-templates differ from the leader's passes pages on.
+**Copies with different pages:** a page of one may have a form that the
+other's program doesn't know, so a copy whose program or templates differ from the
+leader's passes pages on.
 
 **Left out:** an option to skip the question, for pages that may be a moment old.
 And this does nothing for gRPC, where each request is an event, even one that only

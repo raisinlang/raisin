@@ -97,6 +97,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           host/serve/calls.go the calls kept in FILE.calls
     host/serve/copies.go  several copies of the server, one of which leads
                           (EXTENSIONS.md, "Several copies")
+    host/serve/groups.go  the program once for each group of keys, also on
+                          several servers (cluster.go), and groupupgrade.go
+                          another program in place of all of theirs
     examples/order/       its example: an order book, its pages and style.css
     examples/grpc/        gRPC examples: shop.proto, a server, a server that
                           calls another, a client with web pages
@@ -125,6 +128,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc_stop.sh    test of its health checks, and of stopping it
     tests/grpc_cut.sh     test of the calls that are cut off when it is killed
     tests/copies.mjs      test of several copies of a server, killed and held
+    tests/groups_upgrade.mjs  test of upgrading groups, on one server and four
     tests/exchange.sh     test of examples/exchange/, and of gRPC's streams
     tests/types/          tests of the type checker: programs with their
                           expected inferred types (.ray_it.expected) or diagnostics
