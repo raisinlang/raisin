@@ -45,8 +45,8 @@ it is three now, and three groups are six and not nine, besides those in front o
 **Go keeps the network and the agreement between copies.** An update that takes long blocks Node's thread. If
 Raft ran there, the others would think that the leader had died.
 
-**Go as the only host** ([calls.md](calls.md)) stays possible, and gets simpler: the three questions become three
-function calls.
+**Go as the only host** isn't needed for this. If it is taken up one day ([calls.md](calls.md) says why not now), the three
+questions become three function calls.
 
 ## Groups
 
@@ -56,7 +56,7 @@ three groups took about a quarter more orders.
 
 Each group stays a pair of processes, with the server in front passing requests on. That takes about 0.3 ms of an
 order (one client: 3.1 ms, and 2.8 with one server that isn't split). One Go process for all groups would save most of
-that, but then one group's failure is everyone's. I would leave it until Go is the only host.
+that, but then one group's failure is everyone's. I would leave it.
 
 ## Copies
 
