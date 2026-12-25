@@ -1,5 +1,5 @@
-// Editing an earlier input of a REPL session (Session.edit in
-// host/repl_core.mjs, what the browser REPL does when an input is clicked
+// Editing an earlier input of a REPL session (edit in
+// session/session.ray, what the browser REPL does when an input is clicked
 // or .edit N is typed): the input is replaced, the session replayed, and
 // the transcript says what each input prints now. An edit that makes the
 // session fail is refused, leaving it as it was.
@@ -7,13 +7,14 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { defaultCompiler } from "../../host/wasmcache.mjs";
+import { compileSession, defaultCompiler } from "../../host/wasmcache.mjs";
 import { checker } from "../../host/check.mjs";
 import { Session } from "../../host/repl_core.mjs";
 
 const files = new Map();
 let shown = "";
-const session = new Session({
+const options = {
+  session: loadModule(compileSession()),
   compiler: loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler()),
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
@@ -22,7 +23,8 @@ const session = new Session({
   writeFile: (p, data) => files.set(p, data),
   out: (t) => (shown += t),
   err: (t) => (shown += t),
-});
+};
+const session = new Session(options);
 const feed = async (...lines) => {
   for (const l of lines) await session.feed(l);
 };
@@ -41,7 +43,7 @@ assert.ok(r.ok, r.error);
 assert.deepEqual(r.transcript.map((t) => [t.num, t.src]),
   [[1, "def f(x):\n    return x * 3"], [2, "print(f(3))"], [3, "y = f(10)"], [4, "print(y)"]]);
 assert.deepEqual(outs(r.transcript), ["", "9\n", "", "30\n"]);
-assert.equal(session.printed, "9\n30\n");
+assert.equal(session.status.printed, "9\n30\n");
 assert.equal(session.source(1), "def f(x):\n    return x * 3");
 
 // an expression
@@ -57,7 +59,7 @@ r = await session.edit(2, "f(1, 2)");
 assert.ok(!r.ok);
 assert.match(r.error, /<input 2>:1:/);
 assert.equal(session.source(1), "def f(x):\n    return x * 3");
-assert.equal(session.printed, "13\n30\n");
+assert.equal(session.status.printed, "13\n30\n");
 
 // an edit that an input after it no longer runs with: refused, and the
 // error is that input's
@@ -94,10 +96,9 @@ assert.equal(shown, "31\n");
 assert.deepEqual(session.history.map((c) => c.num), [1, 3, 4, 5]);
 
 // and is restored as it is now
-const restored = new Session({ ...session, out: () => {}, err: () => {} });
-Object.assign(restored, { history: [], printed: "", live: null, inputNum: 0, buffer: [] });
+const restored = new Session({ ...options, out: () => {}, err: () => {} });
 assert.equal(await restored.restore(JSON.parse(JSON.stringify(session.journal()))), null);
-assert.equal(restored.printed, session.printed);
+assert.equal(restored.status.printed, session.status.printed);
 
 // reactive variables: an update is an input too, and prints what it
 // recomputes; changing a definition changes what the updates print

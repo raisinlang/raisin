@@ -248,8 +248,8 @@ error, "this expression has no effect: use its value, or print it
   where the session is (what changes later, the REPL echoes from the
   change feed). A call of a method that changes a collection
   (`x.append(3)`, `d.pop(k)`) is not printed but echoed as in Python (its
-  repr, unless None, saved in `_`), and held as typed. host/repl_core.mjs
-  tells these apart by its own look at the text (isEffect, isMutation).
+  repr, unless None, saved in `_`), and held as typed. session/text.ray
+  tells these apart by its own look at the text (is_effect, is_mutation).
 - Code: check_effects and _top_effect in compiler/codegen.ray, on each
   module as it is parsed (discover), before any extension rewrites it.
 - Tests: tests/extensions/noeffect_*.ray, tests/repl/session.in.
@@ -839,7 +839,7 @@ diagnostics.
     `--globalreassign`.
     Code: reactive.ray (`transform`, with `free_names` of resolve.ray
     and codegen's `is_builtin`), typecheck/infer.ray
-    (`_implicit_relations`), host/repl_core.mjs (`reactiveNames`). Tests:
+    (`_implicit_relations`), session/program.ray (`reactive_names`). Tests:
     tests/extensions/reactive_relation_implicit.ray,
     reactive_relation_err_implicit*.ray, the end of tests/types/reactive.ray
     and of tests/repl/session.in.
@@ -869,7 +869,7 @@ diagnostics.
     where the part that doesn't fit starts, or the value around it that
     the line gives, say a value a constructor takes by position: `_r_col`;
     in the REPL, where it is in what was typed, a struct block's line
-    and column too: `Session.mapPositions`). So the
+    and column too: `map_positions`). So the
     types the checker gives reactive variables hold for what standard
     input gives them. Code: reactive.ray (`_r_input_bad`,
     `_r_inner_nones`, `_r_mismatch`, `_needed`, `_none_inside`); test:
@@ -909,8 +909,8 @@ diagnostics.
     was None: replace.acked was None (replace has no matching member),
     at <input 4>:2:32` (the source text at the provenance's first entry,
     for a relation read; else what it was: an error and its message, a
-    None written, a function that returned None...; `whyComment` in
-    host/repl_core.mjs).
+    None written, a function that returned None...; `why_comment` in
+    session/feed.ray).
     When nothing in the program reads x_error (no definition), the
     rejected update is also reported on stderr, one line
     per None, so that a line that changed nothing doesn't pass
@@ -1000,7 +1000,7 @@ diagnostics.
     `from(`, the word `on` may be left out: `a line from(order):` is `a line
     on from(order):`. (Only for the reserved word `from`, not for new or
     matching; a lone variable's too, and one named `on` needs it. Code:
-    `_at_on` in compiler/parser.ray, `onDef` in host/repl_core.mjs,
+    `_at_on` in compiler/parser.ray, `_on_header` in session/text.ray,
     web/github/definitions.js. Test: tests/extensions/reactive_from.ray.)
 
     (unless it binds the name itself), and may define more: a def whose
@@ -1331,7 +1331,7 @@ diagnostics.
   - Code: reactive.ray (`transform`, `_cycle`; at run time `_r_add_node`,
     which replaces the node and reorders `%nodes`, `_r_redefine`,
     `_r_meta`), typecheck/infer.ray (`collect_bound`, `_infer_reactive`),
-    host/repl_core.mjs (`isUpdate`, `echoedNames`). Tests:
+    session/program.ray (`forms`, `_echoed_names`). Tests:
     tests/extensions/reactive_redefine.ray, reactive_err_redefine_*.ray,
     tests/types/redefine.ray, tests/repl/redefine.in (run with
     `--globalreassign`).
@@ -1644,7 +1644,7 @@ diagnostics.
     what asks it besides its triggers; `_top_uses` wraps the triggers' reads in `_r_fired`; at
     run time `_r_on_def`, `_r_unfired`, `_r_fired`, `_r_on`, the
     triggers in `_reactive_update`), typecheck/infer.ray
-    (`_infer_reactive`), host/repl_core.mjs (`reactiveDefs`, `onDef`),
+    (`_infer_reactive`), session/text.ray (`reactive_defs`),
     serve/serve.ray (`analyze`). Tests: tests/extensions/reactive_on.ray,
     reactive_on_lone.ray, reactive_on_err_*.ray, reactive_guard*.ray,
     tests/types/reactive_guard.ray, err_reactive_guard.ray, err_lone_on.ray.
@@ -2510,8 +2510,8 @@ diagnostics.
   reactive variable x".) Its values must be literals: one that isn't
   (`acked: True if ...`) is reported as such, with its place in what
   was typed ("sending as a reactive update to `x`, so only literals
-  allowed, not `if execution_report.clordid` etc": `notLiteral`,
-  `literalsOnly` in host/repl_core.mjs).
+  allowed, not `if execution_report.clordid` etc": `_wants_literal`,
+  `_literals_only` in session/updates.ray).
   Replay keeps it in the session as an update and delivers it right after
   the inputs it followed (see sync points below), so later inputs see the
   new value. A failing update is not kept (with
@@ -2526,7 +2526,7 @@ diagnostics.
   computed from others is recomputed to a new value, the REPL prints it
   as `name = value` (e.g. `b = 12` after `a : 2`, with `b : a + 10`), from
   the program's change feed (a hidden marker after the definition says
-  which: `replHost` in host/repl_core.mjs); variables defined by literals
+  which: session/feed.ray); variables defined by literals
   change only when assigned, which isn't echoed. An expression typed at
   the prompt that reads reactive variables is `print(expr)`, evaluated
   once, where the session is (and not saved in `_`); any other statement
@@ -2538,18 +2538,16 @@ diagnostics.
   instead of them. The updates before an input of code stay: that input
   saw the state they left (`c : b * 2` read b then), which a later
   snapshot doesn't hold; a replay restores each snapshot at the sync point
-  where those updates were. The snapshot is taken apart, in another
-  thread (host/repl_apart.mjs; in the browser, web/snapshot_worker.js),
-  by a replay of the session up to there, while what is typed meanwhile
-  runs; it then takes the place of the updates (unless an input before it
-  was edited meanwhile, or .reset), each replacing any snapshot before it
+  where those updates were. It is the state of the
+  session's program as it is (which is run first, if none is alive); it
+  takes the place of the updates, and of any snapshot before it
   there, and the REPL says so ("snapshot: 3 updates replaced by the state
   after them"). Its place in the session is shown by .history
   (`# <input 4> snapshot: the state after 3 updates`), and an input
-  before it can no longer be edited. Code: `Session.snapshot` in
-  host/repl_core.mjs; test: tests/repl/snapshot.mjs (the state, and what
+  before it can no longer be edited. Code: `snapshot` in
+  session/session.ray; test: tests/repl/snapshot.mjs (the state, and what
   later inputs print, the same with or without snapshots, before and
-  after a restore from the journal; with a live program and replayed).
+  after a restore from the journal).
 - Code: compiler/ext/reactive.ray (hooks transform, imports, runtime,
   prelude; parser.ray parses `name : expr` as a "reactive" statement). Nearly all of it is Starlark:
   - At compile time, on the AST: the checks above, then a rewrite of the
@@ -4598,14 +4596,14 @@ of different types from one input to the next.
   (`for b in boxes:` then `b.`), and a parameter of the def being typed
   has only the fields it was used with above (its callers don't exist
   yet). Variables bound on the line being completed itself (an unfinished
-  comprehension's) are not known. Code: `Session.complete`
-  (host/repl_core.mjs; in a block, the line is replaced by a call
+  comprehension's) are not known. Code: `complete`
+  (session/complete.ray; in a block, the line is replaced by a call
   `_complete_probe_(expr)`, whose argument's type the checker notes), the
   checker's `--attrs`, `--params` (and `--attrs-probe`, `--params-probe`)
   and `--names`, and web/repl.js;
   test: tests/repl/complete.mjs. (The terminal REPL has no
   Tab completion.)
-- Code: `Session.typecheck` in host/repl_core.mjs runs the compiled
+- Code: `typecheck` in session/program.ray runs the compiled
   checker with `--repl` on the inputs as typed (expressions as `_ =
   (...)`), and maps positions back to `<input N>:line:col`. The checker
   is compiled when first needed (the terminal REPL; cached), or fetched
@@ -4899,13 +4897,13 @@ reads no other becomes a line of the program's standard input.
   (host/serve/main.go) is Go's net/http server, which calls its
   `handle(server, request)` for every request, one at a time. serve.ray
   is written in raisin's own dialect (contagious None: `x is None`, `x ??
-  default`, and serve/host.ray's `same(a, b)` for an == of values that
+  default`, and system/host.ray's `same(a, b)` for an == of values that
   may hold None), compiled to Wasm by raisin (serve/main.ray, the
   functions a host calls by name, with `--test --recursion`:
   host/wasmcache.mjs's compileServe), and run by Node
   (host/serve_node.mjs, a child process of raisinserve's), which main.go
   calls through two pipes, a JSON value a line (host/serve/ray.go). What
-  serve.ray has of its host is serve/host.ray's: JSON in raisin, files
+  serve.ray has of its host is system/host.ray's and serve/host.ray's: JSON in raisin, files
   from Node, the program's input and output, and the questions Node passes
   on to raisinserve (the time, the keys that hash passwords and sign
   cookies). A browser runs the same Wasm (NOTES.md, "Serving in a
@@ -5529,7 +5527,7 @@ reading these relations:
   says the answer plainly (serve/grpc.ray's `now`): raisinserve sends its
   fields as the text they have in the line, not as JSON, and serve.ray takes in
   what the update did once the answer is on its way, before the next call
-  (state["later"] in serve/host.ray). What else the update asks for, a call or
+  (state["later"] in system/host.ray). What else the update asks for, a call or
   a message of another client's stream, is sent right after the answer. So a
   request's time is the program's own and one trip between two processes. A
   method whose answer can come later or in a stream, a request with an `id`, one that is

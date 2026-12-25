@@ -1,13 +1,14 @@
 // The type errors that the browser REPL marks in what is typed
-// (Session.diagnose and diagnosticRange in host/repl_core.mjs).
+// (session/complete.ray, diagnose, and session/marks.ray, diagnostic_range).
 //   node tests/repl/diagnose.mjs [compiler.wasm]
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { loadModule } from "../../host/wasmhost.mjs";
-import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
-import { diagnosticRange, Session } from "../../host/repl_core.mjs";
+import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../host/wasmcache.mjs";
+import { Session, sessionText } from "../../host/repl_core.mjs";
 
+const { diagnosticRange } = sessionText(loadModule(compileSession()));
 // what a diagnostic at the "^" is about
 const range = (line, caret) => line.slice(...diagnosticRange(line, caret.indexOf("^")));
 assert.equal(range('total = 1 + "one"',
@@ -32,6 +33,7 @@ assert.deepEqual(diagnosticRange("", 0), [0, 1]);
 const files = new Map();
 const compilerBytes = process.argv[2] ? readFileSync(process.argv[2]) : null;
 const session = new Session({
+  session: loadModule(compileSession()),
   compiler: loadModule(compilerBytes ?? defaultCompiler()),
   sessionPath: "session.ray",
   wasmPath: "session.wasm",
@@ -44,7 +46,7 @@ const session = new Session({
 // the marks of a line typed now: [line of the input, text marked, message]
 // (null: it can't tell, the input doesn't parse yet)
 const marks = async (line) => (await session.diagnose(line))?.map((m) =>
-  [m.line, [...session.buffer, line][m.line].slice(m.from, m.to), m.message]) ?? null;
+  [m.line, [...session.status.buffer, line][m.line].slice(m.from, m.to), m.message]) ?? null;
 for (const l of ["def area(shape):", "\treturn shape.width * shape.height", "", 'box = struct(width = 2, height = 3, name = "box")']) await session.feed(l);
 
 assert.deepEqual(await marks("area(box) + 1"), []);

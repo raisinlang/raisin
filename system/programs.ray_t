@@ -1,0 +1,9 @@
+# Type annotations for programs.ray: what its host answers.
+type Ran = struct[id: int, status: int, err: str, events: list[tuple[str, str]]]
+
+def run_program(program: str, args: list[str], files: dict[str, str] = ..., optional: list[str] = ...) -> struct[status: int, out: str, err: str]
+def start_program(program: str, lines: list[tuple[str, int]]) -> Ran
+def send_lines(id: int, lines: list[str]) -> Ran
+def _ran(text: str) -> Ran
+def _int(x: Any | None) -> int
+def _str(x: Any | None) -> str

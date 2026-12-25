@@ -1,0 +1,154 @@
+# feed.ray — what a session shows of its program: what it prints, and, in
+# order with that, the new values that its change feed tells its host
+# (compiler/ext/reactive.ray, "\0changes").
+
+load("../system/host.ray", "json_decode")
+load("text.ray", "digits_end", "is_name", "starts_name", "word_end")
+
+# The start of the line that says where the None of an error started, which
+# why_comment makes a comment of, once its position is mapped.
+WHY = "#why\t"
+
+# What ends the output of an input, where the session needs to know (split).
+END = "\u241e raisin: end of input \u241e\n"
+
+def new_feed(echo):
+    """What read_events keeps between calls, for a program whose session
+    echoes the variables echo (name -> True)."""
+    return {
+        "echo": echo,
+        "why": {},  # relation -> the comment on its error just made
+        "shown": {},  # the relations whose error was echoed since the last line
+        "pending": "",  # of the feed: a line begun
+        "begun": False,  # has the feed started?
+        "baseline": False,  # is it saying the values as they are, not changes?
+        "asked": False,  # ... because it was asked for them again (a snapshot)?
+    }
+
+def read_events(feed, lines, events, split = False):
+    """struct(out, values, state) of what a program did (start_program's
+    events) with lines, the text of those that it was given. out: what the
+    session shows: what the program printed, and "x = <value>" for each new
+    value of a variable that it echoes; for a relation, each member it gets,
+    and so for its errors, x_error, with where the member's None started. The
+    values the feed starts with aren't echoed. Asked for again ("\\0changes"),
+    they are values, lines "x = <value>". state: the program's answer to
+    "\\0dump". split: END comes after what each line made (but
+    "\\0changes")."""
+    out = []
+    values = []
+    states = []
+    taken = 0
+    updating = False
+    for kind, text in events:
+        if kind == "out":
+            out.append(text)
+        elif kind == "host":
+            told = (feed["pending"] + text).split("\n")
+            feed["pending"] = told.pop()
+            for l in told:
+                if l.startswith("snapshot "):
+                    states.append(l[len("snapshot "):])
+                else:
+                    _told(feed, l, out, values)
+        else:
+            line = ""
+            if kind == "line":
+                line = lines[taken]
+                taken += 1
+            if updating:
+                out.append(END)
+            starting = line.startswith("\0changes")
+            updating = split and kind == "line" and not starting
+            feed["baseline"] = starting or line.startswith("\0restore ")
+            feed["asked"] = starting and feed["begun"]
+            feed["begun"] = feed["begun"] or starting
+            feed["shown"].clear()
+    return struct(out = "".join(out), values = values, state = "".join(states[-1:]))
+
+def _told(feed, l, out, values):
+    """A line of the feed: "%name = value" (or "+": a new member, "-": one
+    deleted, "~": an event that `once` ignores)."""
+    end = word_end(l, 1)
+    if l[:1] != "%" or not is_name(l[1:end]) or l[end:end + 1] != " " or l[end + 2:end + 3] != " " or l[end + 1] not in "=+~-":
+        return
+    name, op, value = l[1:end], l[end + 1], l[end + 3:]
+    if feed["asked"]:
+        values.append(l[1:])
+    if feed["baseline"]:
+        return
+    if op == "~":
+        out.append("# %s %s has come before: ignored\n" % (name, value))
+        return
+    of = _why_of(name)
+    if of != "":
+        said = json_decode(value, default = None)
+        if type(said) == "string":
+            comment = WHY + said.partition("\t")[2] + "\n"
+            if of in feed["shown"]:
+                out.append(comment)
+            else:
+                feed["why"][of] = comment
+        return
+    if name not in feed["echo"] or op == "-":
+        return
+    out.append("%s = %s\n" % (name, value))
+    if name.endswith("_error"):
+        base = name[:-len("_error")]
+        if base in feed["why"]:
+            out.append(feed["why"].pop(base))
+        else:
+            feed["shown"][base] = True
+
+def _why_of(name):
+    """The relation x of a session's own variable _why<N>_x, or ""."""
+    end = digits_end(name, len("_why"))
+    return name[end + 1:] if name.startswith("_why") and end > len("_why") and name[end:end + 1] == "_" else ""
+
+def shown_values(lines):
+    """The values that a snapshot holds, as they are shown: a relation's
+    errors (x_error) only if it has some."""
+    return [l for l in lines if _why_of(l[:word_end(l, 0)]) == "" and not l.endswith("_error = []")]
+
+def why_comment(rest, inputs):
+    """"# x.field was None: <why>, <where>" for a WHY line's rest ("x.field\\t"
+    + the provenance entry, its position mapped): the origin in words, with
+    the source text there for a relation read (`replace.acked`). inputs: the
+    number of an input (a string) -> its text."""
+    what, _, entry = rest.partition("\t")
+    kind, id, file, line, col = _provenance(entry)
+    if file == "":
+        return "# %s failed: %s" % (what, id)  # (what the runtime refused, not a None from the program)
+    # the dotted name at that place, if it is in an input of the session
+    text = id
+    typed = inputs.get(file[len("<input "):-1], "").split("\n") if file.startswith("<input ") else []
+    if col > 0 and line <= len(typed):
+        found = _dotted(typed[line - 1], col - 1)
+        text = found if found != "" else id
+    why = {
+        "relation": "there is no " + id if id.endswith("]") else "%s was None (%s has no matching member)" % (text, id),
+        "literal": "None written",
+        "error": "an error, " + repr(id),
+        "builtin": id + "() returned None",
+        "function": id + "() returned None",
+        "reactive": id + " was None",
+        "self": id + " reads its own previous value, and has none yet",
+        "unfired": id + " hasn't fired yet",
+        "absent": id + " didn't fire in this update",
+    }.get(kind, kind + " " + id)
+    return "# %s was None: %s, at %s:%d" % (what, why, file, line) + (":%d" % col if col > 0 else "")
+
+def _provenance(text):
+    return unrepr(text) ?? ("", "", "", 0, 0)
+
+def _dotted(s, i):
+    """The name that s has at i, with the names after it that dots join."""
+    end = i
+    for _ in range(len(s)):
+        if not starts_name(s[end:end + 1]) and end == i:
+            break
+        end = word_end(s, end)
+        if s[end:end + 1] != ".":
+            break
+        end += 1
+    return s[i:end]

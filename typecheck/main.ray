@@ -1,7 +1,7 @@
 # main.ray — the type checker's command line.
 #
 #   bin/raisinhost --recursion typecheck/main.ray [--print] [--start=FILE]... [--descriptor_set=FILE] prog.ray
-#   ... --repl [--only=NAME]: for the REPL (host/repl_core.mjs): `_` may be
+#   ... --repl [--only=NAME]: for the REPL (session/program.ray): `_` may be
 #       assigned values of different types at top level, source lines are
 #       shown without their numbers, and --only prints just NAME's type;
 #       --attrs=NAME prints what can follow "." after a value of NAME's
@@ -27,7 +27,7 @@
 # compiles it, without contagious None (EXTENSIONS.md, "Fallible
 # operations"), which is otherwise on.
 #
-# --host=serve: the program is serve/main.ray (bin/raisinserve's, compiled
+# --host=serve: the program is one of raisin's own, that a host calls: serve/main.ray (bin/raisinserve's, compiled
 # with --test), which hands its host its entry with test_catch
 # (builtins.ray, HOSTS).
 #

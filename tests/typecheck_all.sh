@@ -13,7 +13,7 @@
 # and any d.get("key_"), still check). A change that adds or moves a cast
 # (grep -n 'cast(' in the module), or that touches the bucket, needs
 # tests of that path. The bucket: lib/prelude.ray's cast and unrepr,
-# host/main.go's cast, and serve/host.ray's json decoding and how it
+# host/main.go's cast, and system/host.ray's json decoding and how it
 # calls serve.ray (what makes data of unknown shape).
 #
 # The type checker (node host/typecheck.mjs --print) on every Starlark and
@@ -34,7 +34,7 @@
 #                     examples/grpc/shop.binpb; the exchange and its
 #                     test: examples/exchange/fix.binpb), or the file's own
 #                     ("# descriptor_set: FILE" on its first line)
-#   --host=serve      for the server (serve/*: serve/main.ray's test_catch)
+#   --host=serve      for the programs that a host calls (serve/*, session/*, system/*: test_catch)
 #   --forms=DIR       "# forms: DIR" in its first lines; else, for a file
 #                     next to HTML templates, its directory (as
 #                     bin/raisinserve's default --templates)
@@ -58,7 +58,7 @@
 cd "$(dirname "$0")/.."
 update=0
 [ "${1:-}" = "--update" ] && update=1
-DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/ext/case.ray compiler/descriptors.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/loop.ray compiler/ext/matching.ray compiler/ext/method.ray compiler/ext/none.ray compiler/ext/pack.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/literal.ray lib/builtins.ray compiler/ext/reads.ray compiler/ext/ask.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/stalls.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray typecheck/names.ray typecheck/definitions.ray typecheck/infer.ray typecheck/main.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/prompt.ray serve/serve.ray serve/grpc.ray serve/main.ray"
+DIALECT="template/template.ray compiler/lexer.ray compiler/parser.ray compiler/resolve.ray compiler/ext/field_template.ray compiler/ext/case.ray compiler/descriptors.ray compiler/reflect.ray compiler/recursion.ray compiler/ext/component.ray compiler/ext/dir.ray compiler/ext/loop.ray compiler/ext/matching.ray compiler/ext/method.ray compiler/ext/none.ray compiler/ext/pack.ray lib/wasm.ray lib/dsl.ray lib/runtime.ray lib/literal.ray lib/builtins.ray compiler/ext/reads.ray compiler/ext/ask.ray compiler/ext/reactive.ray compiler/extensions.ray compiler/codegen.ray typecheck/terms.ray typecheck/preds.ray typecheck/facts.ray typecheck/precedence.ray typecheck/types.ray typecheck/nones.ray typecheck/frames.ray typecheck/mutation.ray typecheck/stalls.ray typecheck/proto.ray typecheck/unify.ray typecheck/annots.ray typecheck/stubs.ray typecheck/decls.ray typecheck/scopes.ray typecheck/builtins.ray typecheck/bindings.ray typecheck/contexts.ray typecheck/envs.ray typecheck/implicits.ray typecheck/names.ray typecheck/definitions.ray typecheck/infer.ray typecheck/main.ray compiler/scopes.ray compiler/spell.ray lib/math.ray lib/prelude.ray lib/proto.ray lib/time.ray lib/unicode_tables.ray compiler/main.ray partition/partition.ray serve/admin.ray serve/host.ray serve/prompt.ray serve/serve.ray serve/grpc.ray serve/main.ray system/host.ray system/programs.ray session/text.ray session/marks.ray session/updates.ray session/feed.ray session/help.ray session/program.ray session/complete.ray session/session.ray session/main.ray"
 
 # implementation <file>: is it raisin's code, not a test program?
 implementation() {
@@ -90,7 +90,7 @@ one() {
   elif ls "$dir"/*.html > /dev/null 2>&1; then forms=--forms=$dir
   fi
   host=""
-  case "$src" in serve/*) host=--host=serve ;; esac
+  case "$src" in serve/*|session/*|system/*) host=--host=serve ;; esac
   key=$(printf '%s' "$src" | tr / %)
   result "$src" "$key" $sc $host $ds $forms > "out/typecheck_all/$key.line"
   case " $DIALECT " in

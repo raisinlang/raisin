@@ -115,7 +115,7 @@ export function inFile(message, inputs, gaps) {
 }
 
 // Whether a session's entry changes a collection (`xs.append(3)`), which
-// the session evaluates as `_ = (...)` (repl_core.mjs's echoCode) and a
+// the session evaluates as `_ = (...)` (session/program.ray, forms) and a
 // program may not have as a statement: there it is `_1 = xs.append(3) ?? 0`
 // (a name of its own, since `_` can't be bound twice, and not None, which a
 // global can't be).

@@ -1,6 +1,6 @@
 // text_field.js — typing in the text fields that hold code: the REPL's
 // (web/repl.js) and those of the pages that show files (web/pages/).
-import { nextIndent } from "./host/repl_core.mjs";
+import { text } from "./session_text.js";
 
 // Replace a text field's text from..to with text, the cursor after it, as
 // typing it would: undo (Ctrl-Z) then takes it back, and what was typed
@@ -38,7 +38,7 @@ export function codeBox(ta, { run, complete, escape = null }) {
       // a new line, indented as the block is there (with spaces, if the text is)
       e.preventDefault();
       const at = ta.selectionStart;
-      const indent = nextIndent(ta.value.slice(0, at));
+      const indent = text.nextIndent(ta.value.slice(0, at));
       typeText(ta, "\n" + (/^ {2,}\S/m.test(ta.value) ? indent.replace(/\t/g, "    ") : indent), at, ta.selectionEnd);
       fit();
     } else if (e.key === "Tab" && !e.ctrlKey && !e.altKey && !e.metaKey) {

@@ -1,0 +1,48 @@
+# programs.ray — running compiled programs (system/host.ray's channel, and
+# as separate from the language: host/system.mjs's Programs answers).
+#
+# A program is named by what its host calls it ("compiler", "checker"), or is
+# the path of its Wasm.
+
+load("host.ray", "ask", "ask_str", "json_decode", "json_encode")
+
+def run_program(program, args, files = {}, optional = []):
+    """Runs program to its end with the arguments args: struct(status, out,
+    err), the exit status and what it printed; or, if the host has none of
+    that name, struct(status = -1, ...), err saying why ("": it just hasn't).
+    files: path -> text, files that only it sees. optional: endings of the
+    names of files that read as empty ones if they aren't there."""
+    answer = json_decode(ask_str("run", json_encode({"program": program, "args": args, "files": files, "optional": optional})))
+    return struct(status = _int(answer["status"]), out = _str(answer["out"]), err = _str(answer["err"]))
+
+def start_program(program, lines):
+    """Starts program, and gives it lines as its standard input: (text,
+    after), each due at the first point where it takes input that comes after
+    its line number after (compiler/ext/reactive.ray, "sync points"), or
+    at its end. Returns struct(id, status, err, events): a program with
+    reactive variables lives on after its last line, by the number id, for
+    send_lines and stop_program; else id is 0. events: what it did, in
+    order, as (kind, text):
+      "out"    it printed text
+      "host"   it told its host text (its change feed)
+      "line"   it took the next of lines
+      "none"   it asked for a line when none was due"""
+    return _ran(ask_str("start", json_encode({"program": program, "lines": lines})))
+
+def send_lines(id, lines):
+    """Gives the program id more lines: as start_program's result."""
+    return _ran(ask_str("send", json_encode({"id": id, "lines": [(l, 0) for l in lines]})))
+
+def stop_program(id):
+    ask("stop", str(id))
+
+def _ran(text):
+    answer = json_decode(text)
+    return struct(id = _int(answer["id"]), status = _int(answer["status"]), err = _str(answer["err"]),
+                  events = [(_str(e[0]), _str(e[1])) for e in cast(answer["events"], list) ?? []])
+
+def _int(x):
+    return cast(x, int) ?? 0
+
+def _str(x):
+    return cast(x, str) ?? ""

@@ -3,17 +3,18 @@
 import assert from "node:assert/strict";
 import { readdirSync, readFileSync } from "node:fs";
 import { Session } from "../../../host/repl_core.mjs";
-import { compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
+import { compileSession, compileStar, defaultCompiler, TOOL_FLAGS } from "../../../host/wasmcache.mjs";
 import { loadModule } from "../../../host/wasmhost.mjs";
 import { joinFile, nameOfUrl, newName, splitFile, urlOfName, urlOfPage, pathOfPage } from "../file.js";
 
 const compiler = loadModule(process.argv[2] ? readFileSync(process.argv[2]) : defaultCompiler());
+const sessionModule = loadModule(compileSession());
 const checker = loadModule(compileStar(new URL("../../../typecheck/main.ray", import.meta.url).pathname, TOOL_FLAGS, process.argv[2] ? readFileSync(process.argv[2]) : null));
 function session(dialectFlags = []) {
   const files = new Map();
   let printed = "";
   const s = new Session({
-    compiler, dialectFlags, checking: true, checker: () => checker, sessionPath: "session.ray", wasmPath: "session.wasm",
+    session: sessionModule, compiler, dialectFlags, checking: true, checker: () => checker, sessionPath: "session.ray", wasmPath: "session.wasm",
     readFile: (p) => files.get(p) ?? readFileSync(p),
     writeFile: (p, data) => files.set(p, data.slice()),
     out: (t) => (printed += t), err: (t) => (printed += t),
@@ -120,7 +121,7 @@ print(xs, total_)
   // and goes on as one
   await type(again, "qty: 6\ntotal_");
   assert.match(joinFile(again.history), /#>>> qty: 6\nprint\(total_\)\n$/);
-  assert.match(again.printed, /42\n$/);
+  assert.match(again.status.printed, /42\n$/);
   // an edit in the middle keeps the rest
   assert.ok((await again.edit(5, "def total(p, q):\n    return p * q + 1")).ok);
   assert.equal(joinFile(again.history).split("\n").filter((l) => l.includes("+ 1")).length, 1);
@@ -147,7 +148,7 @@ print(xs, total_)
   const again = session().s;
   assert.ok((await again.start(splitFile(text).inputs)).ok);
   await type(again, "print(m)");
-  assert.match(again.printed, /4\n$/);
+  assert.match(again.status.printed, /4\n$/);
 }
 
 // ---- a file that doesn't run leaves the session empty

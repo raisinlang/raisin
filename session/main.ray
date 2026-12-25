@@ -1,0 +1,81 @@
+# main.ray — the program that host/repl_core.mjs runs (compiled with --test
+# --recursion: host/wasmcache.mjs's compileSystem): the REPL's session, and
+# the functions of the text typed that a page or a terminal needs, called by
+# name through system/host.ray's entry(). Each takes the state kept from call
+# to call (state["session"]) and the call's arguments, and returns (its
+# value, "").
+
+load("../system/host.ray", "entry")
+load("marks.ray", "diagnostic_range")
+load("session.ray", "command", "completions", "edit", "feed", "finish", "insert", "journal", "marks", "new_session", "restore", "snapshot", "start", "state", "transcript")
+load("text.ray", "needs_more", "next_indent", "pasted_input")
+load("updates.ray", "utf16_len")
+
+def _open(state, path, wasm, flags, schema, web, checking):
+    s = new_session(path, wasm, flags, schema, web)
+    s["checking"] = checking
+    state["session"] = s
+    return None, ""
+
+def _status(state):
+    """What the host shows or tests, but the inputs."""
+    s = state["session"]
+    return {
+        "inputNum": s["input_num"], "buffer": s["buffer"], "checking": s["checking"], "printed": "".join(s["outs"]),
+        "last": s["history"][-1].num if s["history"] else 0,
+        "indent": next_indent("\n".join(s["buffer"])) if s["buffer"] else "",
+    }, ""
+
+def _source(state, num):
+    found = [t["src"] for t in transcript(state["session"]) if t["num"] == num]
+    return found[0] if found else None, ""
+
+def _check(state, checking):
+    state["session"]["checking"] = checking
+    return None, ""
+
+def _complete(state, text, before, at):
+    word, items = completions(state["session"], text, before, at)
+    return {"typed": utf16_len(word), "items": items}, ""
+
+def _finish(state):
+    finish(state["session"])
+    return None, ""
+
+def _snapshot(state):
+    snapshot(state["session"])
+    return None, ""
+
+def _state(st):
+    d = state(st["session"])
+    return d.state, ""
+
+def _range(state, line, col):
+    start, end = diagnostic_range(line, col)
+    return [start, end], ""
+
+FUNCTIONS = {
+    "open": _open,
+    "status": _status,
+    "source": _source,
+    "check": _check,
+    "complete": _complete,
+    "diagnose": lambda state, line: (marks(state["session"], line), ""),
+    "feed": lambda state, line: (feed(state["session"], line), ""),
+    "command": lambda state, line: (command(state["session"], line), ""),
+    "finish": _finish,
+    "edit": lambda state, num, src: (edit(state["session"], num, src), ""),
+    "insert": lambda state, num, src: (insert(state["session"], num, src), ""),
+    "journal": lambda state: (journal(state["session"]), ""),
+    "restore": lambda state, j: (restore(state["session"], j), ""),
+    "start": lambda state, inputs: (start(state["session"], inputs), ""),
+    "snapshot": _snapshot,
+    "state": _state,
+    "needs_more": lambda state, text: (needs_more(text), ""),
+    "next_indent": lambda state, text: (next_indent(text), ""),
+    "pasted_input": lambda state, text: (pasted_input(text), ""),
+    "diagnostic_range": _range,
+}
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry(FUNCTIONS))

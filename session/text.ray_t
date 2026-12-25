@@ -1,0 +1,1 @@
+def _string_end(s: str, i: int) -> tuple[int, bool]

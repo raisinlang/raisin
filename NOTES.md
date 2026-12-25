@@ -15,7 +15,15 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     host/wasmcache.mjs    .ray -> __wasmcache__/*.wasm, recompiled when the
                           source, a loaded module or the compiler changes (.pyc-style)
     host/repl.mjs         interactive REPL on the self-compiled compiler
-                          (a terminal over host/repl_core.mjs, the session)
+                          (a terminal over the session, which
+                          host/repl_worker.mjs runs in a thread)
+    session/              the REPL's session, in raisin's own dialect: what an
+                          input is, its code, runs, types, completions
+                          ("REPL"); host/repl_core.mjs runs it, in a terminal
+                          and a browser
+    system/               what raisin's own programs (session/, serve/) ask of
+                          their host, apart from the language ("Host code in
+                          raisin"); host/system.mjs answers
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
@@ -375,10 +383,10 @@ has warmed up the compiler.
 - A failing input (compile or runtime error) is dropped, so state stays as
   before it; errors and tracebacks are mapped to `<input N>:line:col`,
   and the positions printed values hold (`provenance(x)`'s `"file",
-  line, col`) to `"<input N>", line, col` (Session.mapValues).
+  line, col`) to `"<input N>", line, col` (session/updates.ray).
 - Blocks (first line ends with ":") end with an empty line; open brackets,
   triple-quoted strings and trailing backslashes continue on "..." lines.
-  A "..." line starts indented (Session.indent() in host/repl_core.mjs):
+  A "..." line starts indented (next_indent in session/text.ray):
   as the line before it, and one more tab after a line ending in ":"; not
   inside a triple-quoted string. The indentation is typed into the line
   (readline's write() in the terminal, the input's value in the browser),
@@ -386,8 +394,8 @@ has warmed up the compiler.
   with only the indentation ends the block. tests/repl/indent.mjs.
 - Pasting text copied from a REPL session (a line starts with ">>> ")
   enters the lines typed there, without their ">>> " and "... " prompts,
-  and drops the lines the REPL printed (pastedInput in
-  host/repl_core.mjs). The browser gets the text from the paste event; the
+  and drops the lines the REPL printed (pasted_input in
+  session/text.ray). The browser gets the text from the paste event; the
   terminal turns on bracketed paste, holds back the lines entered between
   readline's paste-start and paste-end keys, and enters the filtered ones
   (the text pasted stays on the screen as it was). Piped input, and a
@@ -401,24 +409,33 @@ has warmed up the compiler.
 - Commands: .help .history .snapshot .reset .quit (.edit N in the
   browser). .snapshot replaces the updates of reactive variables at the
   end of the session with the state they leave (EXTENSIONS.md, "Reactive
-  variables"), taken in a worker thread: replays get cheaper.
+  variables"), as its program gives it: replays get cheaper.
+- The program of a session with reactive variables stays alive after its
+  last input (wasmhost.mjs's `opts.keep`), and an update is given to it as a
+  line; any other input makes a new program, which takes its place.
+- The session is session/, a raisin program that is compiled when needed, as
+  the type checker is: session.ray, what each input and command does;
+  text.ray, what kind of input a text is, from tokens of its own (it must do
+  with text that doesn't parse); program.ray, the inputs as one program, and
+  its runs; feed.ray, what of its change feed is shown; updates.ray, an
+  update as a line, and positions; complete.ray and marks.ray, for the
+  browser. host/repl_core.mjs only calls it, and loads the Wasm.
 
 ### In a browser
 
 https://raisinlang.github.io/raisin/ (README.md links it): web/index.html is a
 terminal over web/repl_worker.js, a module worker running the same session
-code as host/repl.mjs (host/repl_core.mjs; host/wasmhost.mjs uses no
-Node-only API, node:fs being only the default file access) with the
-compiler as compiler.wasm. The same site shows each file of the repository at
+as host/repl.mjs (host/repl_core.mjs, system.mjs and wasmhost.mjs use no
+Node-only API, node:fs being only the default file access), as session.wasm,
+with the compiler as compiler.wasm. The page has a session.wasm of its own for
+what it needs at once: indentation, and pasted text (web/session_text.js). The same site shows each file of the repository at
 its path, sharing the REPL's worker, text field and GitHub code
 (web/pages/README.md). Differences from the terminal REPL:
 
 - Files are in memory: write_file, then read_file or load() of the file.
-- No live program for reactive variables (keeping one blocked waiting for
-  input would need SharedArrayBuffer, i.e. cross-origin isolation, which
-  GitHub Pages can't turn on): each update replays the session. The output
-  is the same: tests/repl/browser_mode.mjs runs tests/repl/session.in this
-  way (test.sh, and the Pages workflow before deploying).
+  The output is the same: tests/repl/browser_mode.mjs runs
+  tests/repl/session.in this way (test.sh, and the Pages workflow before
+  deploying).
 - The session is saved in localStorage (web/repl.js): a journal of the
   inputs accepted (Session.journal(): as compiled, so restoring needs no
   re-classifying), the files in memory (load() is compiled before the
@@ -430,14 +447,13 @@ its path, sharing the REPL's worker, text field and GitHub code
   their numbers again); tabs share it (the last save wins).
   tests/repl/browser_mode.mjs checks that a restored session.in is the same.
   After .snapshot, the journal holds the snapshot in place of the updates
-  it replaced (a nested worker, web/snapshot_worker.js, takes it, so the
-  page's worker goes on meanwhile).
+  it replaced.
 - Type errors are marked in red in what is typed, with the type
   checker's message (and its notes) shown when the pointer is on a mark.
-  Session.diagnose(line) in host/repl_core.mjs runs the checker on the
+  diagnose in session/complete.ray runs the checker on the
   session plus the input being typed, as .check does, and returns
   [{line, from, to, message}]. The checker reports a position only, so
-  diagnosticRange picks what to mark from the text: at an operator, it
+  diagnostic_range (session/marks.ray) picks what to mark from the text: at an operator, it
   and its operands; at a ".", the attribute; else the name, number,
   string or bracket there. For an input that doesn't parse (yet) it
   returns null, "can't tell": the lines entered keep their marks; [] (no
@@ -460,17 +476,17 @@ its path, sharing the REPL's worker, text field and GitHub code
   Tab completes as in the input field, Shift-Tab dedents, Ctrl/Shift-Enter
   runs, Esc cancels). Its completions come from the session before that
   input, with the box's lines above the cursor's as the block it is in
-  (Session.complete's `at`: {num, lines}). Session.edit(num, src) in
-  host/repl_core.mjs replaces input num with src (an empty src removes
-  it), trying the same forms as a new input (Session.candidates/attempt,
+  (Session.complete's `at`: {num, lines}). edit in
+  session/session.ray replaces input num with src (an empty src removes
+  it), trying the same forms as a new input (forms and _attempt,
   shared with submit), and replays the session with the inputs after it
   unchanged; if it fails (the input, or a later one that used the old
   version) nothing changes and the box shows the error. The inputs keep
-  their numbers. The page then redraws the screen from Session.transcript:
-  each input as typed and what it prints now. For that, run(chunks, true)
-  splits the output per input: each code chunk ends with a print of a
-  marker, and the host writes one when the program asks for the line after
-  an update; if that run fails or the pieces don't add up, the plain run
+  their numbers. The page then redraws the screen from its transcript:
+  each input as typed and what it prints now. For that, run(split = True)
+  (session/program.ray) splits the output per input: the code of each ends
+  with a print of a marker, and feed.ray puts one where the program asks for
+  the line after an update; if that run fails or the pieces don't add up, the plain run
   is used and the output goes with the last input. The page keeps each
   echoed line's input number (data-num, and in the screen saved); the
   worker reports it with the prompt (`accepted`). tests/repl/edit.mjs.
@@ -480,7 +496,7 @@ its path, sharing the REPL's worker, text field and GitHub code
   screen saved; not a command's). The key holds the number the input had
   (the worker reports it with the prompt, `refused`), so running the box
   adds it in its place, after the inputs numbered below it, and replays
-  the session as an edit does (Session.insert: a number taken or not given
+  the session as an edit does (insert: a number taken or not given
   out, as after .reset, gets a new one, at the end); the screen is redrawn
   the same way. A key saved without a number enters the text as a new
   input, line by line. (Completions come from the whole session.)
@@ -503,6 +519,25 @@ its path, sharing the REPL's worker, text field and GitHub code
 Locally: `node web/build.mjs` (into out/site; builds the compiler if
 needed), then `python3 -m http.server -d out/site`.
 
+### Host code in raisin
+
+What a host does around programs is written in raisin where it can be, so
+that each host (Node, a browser) only does what a program can't. So far:
+serve/ and session/.
+
+- Such a program has functions that its host calls by name
+  (system/host.ray's `entry`; `test_catch`, which hands them over, is only
+  there with the compiler's `--test`), and asks its host questions through
+  its files, under /%host/. These are no part of the language: they are
+  modules in system/, which only raisin's own programs load, and nothing
+  answers them in a program that people write or a REPL session (reading
+  /%host/... there is reading a file that doesn't exist). So a new
+  low-level capability goes in system/ (or in serve/host.ray, if only the
+  server's hosts have it), not in the builtins.
+- system/programs.ray: running a compiled program with given input, and
+  one that lives on to be given more. host/system.mjs answers it
+  (Programs), and runs a raisin program for its host (Raisin).
+
 ### Serving in a browser
 
 The REPL page's `.serve NAME` (or the "a web site" button, not
@@ -514,7 +549,7 @@ all, in a service worker, and keeps the site's data.
 - serve.wasm is the same Wasm bin/raisinserve runs (EXTENSIONS.md,
   "Serving reactive programs", "How it is made"): serve/main.ray, compiled
   by raisin itself with `--test --recursion` (host/wasmcache.mjs's
-  compileServe). serve/host.ray has what serve.ray needs of its host:
+  compileServe). system/host.ray and serve/host.ray have what serve.ray needs of its host:
   `json_encode` and `json_decode` in raisin (tests/serve/host_json.ray
   prints what they make of JSON as starlark-go's lib/json did; decode
   reads the JSON as the text of a Starlark literal, then unrepr()s it,
@@ -1102,7 +1137,7 @@ third run.
   record, and every `d.get("k")`: a typo reads None). A change that adds
   or moves a cast (`grep -n 'cast(' compiler typecheck template lib
   serve`), or touches the bucket (lib/prelude.ray's cast and unrepr,
-  host/main.go's cast, serve/host.ray's json and how it calls serve.ray),
+  host/main.go's cast, system/host.ray's json and how it calls serve.ray),
   needs tests of that path.
 - The run: `node tests/mutate_serve.mjs --n=8`, with the `field` kind
   (a typo in a struct field, `r.f_`) brought in from claude/reflect-4:

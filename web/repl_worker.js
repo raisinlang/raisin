@@ -1,9 +1,10 @@
-// repl_worker.js — the browser REPL's session (host/repl_core.mjs), in a
+// repl_worker.js — the browser REPL's session (session/, run by
+// host/repl_core.mjs), in a
 // module worker so that a long computation doesn't freeze the page (and
 // can be stopped by terminating the worker).
 //
 // Messages from the page: {type: "init", flags: [...], journal, schema, file, tools},
-// journal being a saved session (host/repl_core.mjs's Session.journal()) or
+// journal being a saved session (Session.journal()) or
 // null, schema the bytes of a FileDescriptorSet the page was given (the
 // .proto files proto.file() opens; for the compiler and the type checker,
 // as --descriptor_set) or null, file null or the GitHub file whose session
@@ -48,18 +49,9 @@
 // in its place (Session.insert), answered the same way, with key (the
 // page's) and num (the number it got).
 //
-// .snapshot (Session.snapshot) runs the session's program in a worker of
-// this worker's (snapshot_worker.js), with a copy of the files; the
-// session's journal, with the snapshot in place of the updates it holds,
-// is then sent to be saved ({type: "journal"}), and what it says
-// ({type: "out" | "err"}) comes whenever it is done.
-//
 // Files live in memory: read_file/write_file and load() see the files
 // written in this session (the session file itself is session.ray).
-// A session with reactive variables is replayed on each update (no
-// program is kept alive waiting for input, which would need
-// SharedArrayBuffer and so cross-origin isolation).
-import { helpText, runApart, Session } from "./host/repl_core.mjs";
+import { Session } from "./host/repl_core.mjs";
 import { repoReader } from "./github/repo_reader.js";
 
 let session = null;
@@ -78,20 +70,29 @@ let inRepo = null; // reads the repository's files (repo_reader.js), if a file i
 let busy = Promise.resolve();
 const post = (m) => postMessage(m);
 
+async function compiled(name, response) {
+  const res = await response;
+  if (!res.ok) throw new Error(`${name}: HTTP ${res.status}`);
+  return WebAssembly.compile(await res.arrayBuffer());
+}
+
 async function init(flags, journal, schema, file, tools) {
   // (at its own path, which load()'s paths are relative to)
   const sessionPath = file?.path ?? "session.ray";
   SESSION_FILES.add(sessionPath);
   if (file) inRepo = repoReader(file.from);
   if (schema) files.set(SCHEMA, schema);
-  let compiler;
+  // (the type checker, typecheck/main.ray compiled: awaited last, as what
+  // is typed first needs it, but no session opened does)
+  let checker = null, checkerError = null;
+  const checkerThere = (tools ? Promise.resolve(tools.checker) : compiled("typecheck.wasm", fetch("typecheck.wasm")))
+    .then((m) => (checker = m), (e) => (checkerError = e));
+  let compiler, sessionModule;
   try {
-    if (tools) ({ compiler } = tools);
-    else {
-      const res = await fetch("compiler.wasm");
-      if (!res.ok) throw new Error(`compiler.wasm: HTTP ${res.status}`);
-      compiler = await WebAssembly.compile(await res.arrayBuffer());
-    }
+    [compiler, sessionModule] = await Promise.all([
+      tools ? tools.compiler : compiled("compiler.wasm", fetch("compiler.wasm")),
+      compiled("session.wasm", fetch("session.wasm")),
+    ]);
   } catch (e) {
     post({
       type: "fatal",
@@ -101,6 +102,7 @@ async function init(flags, journal, schema, file, tools) {
     return;
   }
   session = new Session({
+    session: sessionModule,
     compiler,
     dialectFlags: flags,
     // every input is type checked before it runs (.check on), as in the
@@ -108,7 +110,7 @@ async function init(flags, journal, schema, file, tools) {
     // .check off none
     checking: true,
     descriptorSet: schema ? SCHEMA : undefined,
-    help: helpText({ web: true }),
+    web: true,
     sessionPath,
     wasmPath: "session.wasm",
     readFile(p) {
@@ -117,36 +119,11 @@ async function init(flags, journal, schema, file, tools) {
       return f;
     },
     writeFile: (p, data) => files.set(p.replace(/^\.\//, ""), data.slice()),
-    // .snapshot: the session's program runs in a worker of its own
-    // (snapshot_worker.js), so that the lines typed meanwhile run
-    // meanwhile; where a worker can't start one, here (runApart)
-    runDetached(bytes, queue) {
-      let worker;
-      try {
-        worker = new Worker(new URL("snapshot_worker.js", import.meta.url), { type: "module" });
-      } catch {
-        return runApart(bytes, queue, (p) => session.readFile(p));
-      }
-      return new Promise((resolve) => {
-        worker.onmessage = ({ data }) => {
-          worker.terminate();
-          resolve(data);
-        };
-        worker.onerror = (e) => {
-          worker.terminate();
-          resolve({ status: 3, stdout: "", err: `${e.message || "the snapshot's worker failed"}\n` });
-        };
-        worker.postMessage({ bytes, queue, files: new Map(files) });
-      });
-    },
     out: (text) => text && post({ type: "out", text }),
     err: (text) => text && post({ type: "err", text }),
-    // the type checker (typecheck/main.ray compiled), when first needed
-    async checker() {
-      if (tools) return tools.checker;
-      const res = await fetch("typecheck.wasm");
-      if (!res.ok) throw new Error(`typecheck.wasm: HTTP ${res.status}`);
-      return WebAssembly.compile(await res.arrayBuffer());
+    checker() {
+      if (checkerError) throw checkerError;
+      return checker;
     },
     onChange() {
       const saved = {};
@@ -158,7 +135,7 @@ async function init(flags, journal, schema, file, tools) {
     let error;
     try {
       for (const [p, data] of Object.entries(journal.files ?? {})) files.set(p, fromBase64(data));
-      error = await session.restore(journal);
+      error = session.restore(journal);
     } catch (e) {
       error = `${e.message}\n`;
     }
@@ -166,13 +143,14 @@ async function init(flags, journal, schema, file, tools) {
   } else if (file) {
     let r;
     try {
-      r = await session.start(file.inputs);
+      r = session.start(file.inputs);
     } catch (e) {
       r = { ok: false, error: `${e.message}\n` };
     }
     post({ type: "started", error: r.ok ? null : r.error, transcript: r.transcript ?? [] });
   }
   post({ type: "ready" });
+  await checkerThere;
 }
 
 onmessage = ({ data: m }) => {
@@ -182,7 +160,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let r = { from: m.cursor, to: m.cursor, items: [] };
       try {
-        if (session) r = await session.complete(m.text, m.cursor, m.at ?? null);
+        if (session) r = session.complete(m.text, m.cursor, m.at ?? null);
       } catch {}
       post({ type: "completions", id: m.id, ...r });
     });
@@ -192,7 +170,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let marks = null;
       try {
-        if (session) marks = await session.diagnose(m.text);
+        if (session) marks = session.diagnose(m.text);
       } catch {}
       post({ type: "checked", id: m.id, marks });
     });
@@ -205,7 +183,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let r = { ok: false, error: "the session isn't loaded\n" };
       try {
-        if (session) r = await session.edit(m.num, m.src);
+        if (session) r = session.edit(m.num, m.src);
       } catch (e) {
         r = { ok: false, error: `internal error: ${e.stack || e}\n` };
       }
@@ -216,7 +194,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let r = { ok: false, error: "the session isn't loaded\n" };
       try {
-        if (session) r = await session.insert(m.num, m.src);
+        if (session) r = session.insert(m.num, m.src);
       } catch (e) {
         r = { ok: false, error: `internal error: ${e.stack || e}\n` };
       }
@@ -227,7 +205,7 @@ onmessage = ({ data: m }) => {
     busy = busy.then(async () => {
       let r = null;
       const edit = /^\s*\.edit(?:\s+(\S*))?\s*$/.exec(m.line);
-      if (session && session.buffer.length === 0 && edit) {
+      if (edit && session && session.status.buffer.length === 0) {
         // (opened in the page: nothing is echoed or run)
         const num = Number(edit[1]);
         const src = Number.isInteger(num) ? session.source(num) : null;
@@ -238,31 +216,31 @@ onmessage = ({ data: m }) => {
         post({ type: "prompt", more: false, indent: "", accepted: null, src: null });
         return;
       }
-      const lastNum = session?.inputNum ?? 0;
+      const lastNum = session?.status.inputNum ?? 0;
       // echoed here, in order with the output of the lines before it
       // with the type errors of the input so far (Session.diagnose),
       // for the page to mark in the lines echoed
       let marks = null;
       try {
-        if (session) marks = await session.diagnose(m.line);
+        if (session) marks = session.diagnose(m.line);
       } catch {}
-      post({ type: "echo", text: (session?.buffer.length ? "... " : ">>> ") + m.line + "\n", marks });
-      if (session && session.buffer.length === 0 && m.line.trim() === ".reset") post({ type: "reset" });
+      post({ type: "echo", text: (session?.status.buffer.length ? "... " : ">>> ") + m.line + "\n", marks });
+      if (m.line.trim() === ".reset" && session?.status.buffer.length === 0) post({ type: "reset" });
       try {
-        r = session ? await session.feed(m.line) : null;
+        r = session ? session.feed(m.line) : null;
       } catch (e) {
         // (Safari's stack has no message)
         const stack = e.stack && !e.stack.includes(e.message) ? `${e}\n${e.stack}` : e.stack || e;
         post({ type: "err", text: `internal error: ${stack}\n` });
       }
       if (r === "quit") post({ type: "out", text: "(nothing to quit in a web page: .reset starts over)\n" });
-      const last = session?.history.at(-1);
-      const accepted = r !== "more" && last && last.num > lastNum ? last.num : null;
+      const now = session?.status;
+      const accepted = r !== "more" && now && now.last > lastNum ? now.last : null;
       // (and the input as the session holds it, which may differ from what
       // was typed: `x` is held as `print(x)`; the page shows that)
       // (an input refused: its number, for insert)
-      const refused = r !== "more" && !accepted && session && session.inputNum > lastNum ? session.inputNum : null;
-      post({ type: "prompt", more: r === "more", indent: r === "more" ? session.indent() : "", accepted, src: accepted ? session.source(accepted) : null, refused });
+      const refused = r !== "more" && !accepted && now && now.inputNum > lastNum ? now.inputNum : null;
+      post({ type: "prompt", more: r === "more", indent: now?.indent ?? "", accepted, src: accepted ? session.source(accepted) : null, refused });
     });
   }
 };

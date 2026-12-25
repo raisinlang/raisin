@@ -63,7 +63,7 @@ def dynamic_call(cg, mc, fc, callee, e):
 
 def _repl_echo(name):
     """Whether name is one of the variables a REPL session adds to echo a
-    reactive variable's new values (host/repl_core.mjs, statementCode):
+    reactive variable's new values (session/program.ray, statement):
     _shown<n>_<x> and _why<n>_<x>, n an input's number."""
     if name.startswith("_shown"):
         i = len("_shown")

@@ -1,8 +1,12 @@
-// Text pasted into the REPL (pastedInput in host/repl_core.mjs, which both
+// Text pasted into the REPL (pasted_input in session/text.ray, which both
 // REPLs use): of text copied from a REPL session, the lines typed there.
 //   node tests/repl/paste.mjs
 import assert from "node:assert/strict";
-import { pastedInput } from "../../host/repl_core.mjs";
+import { loadModule } from "../../host/wasmhost.mjs";
+import { compileSession } from "../../host/wasmcache.mjs";
+import { sessionText } from "../../host/repl_core.mjs";
+
+const { pastedInput } = sessionText(loadModule(compileSession()));
 
 // a session: the lines typed, without prompts; not the lines printed
 assert.equal(pastedInput('>>> def f(x):\n... \tfor i in range(2):\n... \t\tprint("wee")\n... \n>>> f(1)\nwee\nwee\n>>> 1 + 1\n2\n'),

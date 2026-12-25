@@ -243,8 +243,7 @@ if node host/repl.mjs out/stage2.wasm --globalredefine < tests/repl/cases.in > o
 else
   echo "repl cases: MISMATCH"; fail=1
 fi
-# The same session as the browser REPL (web/) runs it: files in memory, and
-# no live programs (each update of reactive variables replays the session).
+# The same session as the browser REPL (web/) runs it: files in memory.
 if node tests/repl/browser_mode.mjs out/stage2.wasm < tests/repl/session.in > out/repl_browser.out 2>&1 &&
    diff -u tests/repl/session.out out/repl_browser.out; then
   echo "repl (browser mode): ok"
@@ -277,13 +276,13 @@ if node host/repl.mjs out/stage2.wasm --descriptor_set=tests/proto/test.binpb < 
 else
   echo "repl proto: MISMATCH"; fail=1
 fi
-# The indentation that "..." lines start with (Session.indent).
+# The indentation that "..." lines start with (next_indent).
 if node tests/repl/indent.mjs > /dev/null; then
   echo "repl indent: ok"
 else
   echo "repl indent: FAILED"; fail=1
 fi
-# Pasting from a REPL session (pastedInput).
+# Pasting from a REPL session (pasted_input).
 if node tests/repl/paste.mjs > /dev/null; then
   echo "repl paste: ok"
 else
@@ -308,7 +307,7 @@ if node web/build.mjs out/site > out/site.txt 2>&1 && node web/pages/test/tests_
 else
   echo "pages' tests: MISMATCH"; cat out/site.txt out/pages.txt; fail=1
 fi
-# .snapshot in the REPL (Session.snapshot), with a live program and replayed.
+# .snapshot in the REPL.
 if node tests/repl/snapshot.mjs out/stage2.wasm > out/repl_snapshot.out 2>&1; then
   echo "repl snapshot: ok"
 else

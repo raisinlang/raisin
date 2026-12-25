@@ -1,6 +1,6 @@
-# serve/host.ray's json: must print tests/serve/host_json.out, which is what
+# system/host.ray's json: must print tests/serve/host_json.out, which is what
 # starlark-go's lib/json prints (tests/serve_web.mjs runs it)
-load("../../serve/host.ray", "json_decode", "json_encode")
+load("../../system/host.ray", "json_decode", "json_encode")
 
 def main():
     print(json_encode(None))

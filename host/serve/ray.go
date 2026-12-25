@@ -181,7 +181,7 @@ func (s *serveRay) result() (any, []byte, error) {
 }
 
 // callText is call, of a function with two arguments, strings, that are
-// given as they are (serve/host.ray): the first has no tab, and neither a
+// given as they are (system/host.ray): the first has no tab, and neither a
 // newline.
 func (s *serveRay) callText(fn, a, b string) (any, []byte, error) {
 	s.mu.Lock()

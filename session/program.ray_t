@@ -1,0 +1,9 @@
+# Type annotations for program.ray.
+type Entry = struct[kind: str, num: int, src: str, typed: str, code: str, offset: int, expr: str, state: str, lines: int, names: list[str]]
+
+def entry(kind: str, num: int, src: str, typed: str | None = ..., code: str = ..., offset: int = ..., expr: str = ..., state: str = ...,
+          lines: int = ..., names: list[str] = ...) -> Entry
+# an entry of a journal, as JSON gave it
+def loaded(j: Any | None) -> list[Entry]
+def _text(x: Any | None, default: str) -> str
+def saved(e: Entry) -> dict[str, Any]
