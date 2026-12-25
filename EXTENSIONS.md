@@ -717,6 +717,32 @@ diagnostics.
       `_r_ask_where`), matching.ray (`_ways`). Tests:
       tests/extensions/index*.ray, tests/index.mjs (random changes, with
       an index and without).
+  - Lists that are kept: a list made from a relation's members in a lone
+    variable's definition, in the order of the members or sorted, isn't made
+    anew by each update. The last one is kept, and the members that changed
+    are taken from their places in it and put where they belong now:
+
+        bids : sorted([o for o in order if o.queue == "buy"], key = lambda o: (-o.price, o.id))
+        waiting : len([o.id for o in order if o.open and o.qty > least])
+
+    So an update costs what it changes, and copying the list, where it was a
+    test for each member and sorting them. It is the same result; nothing is
+    declared.
+
+    - Where: a comprehension with one `for`, over a relation, alone or as the
+      first argument of `sorted` (`key`: a lambda; `reverse`: True or False), in any part of
+      the definition but a function or another comprehension. Its tests, its value and the key may read
+      the member's fields, literals and the values of variables and constants (numbers,
+      strings, bools), and combine them by operators, `x if c else y`,
+      tuples, `struct`, `len`, `str`, `int`, `float`, `abs`, `min` and
+      `max`. A call of the program's own `def` isn't looked into: that list is made anew.
+    - When another value that it reads changes (`least`), when a None or an
+      error is among what it reads, when keys have different types, and for fewer than 16
+      members, it is made as it is written.
+    - Not in a relation's fields, nor in a definition that reads itself.
+    - Code: reactive.ray (`_lists`, `_own`; at run time `_r_made`, `_r_differs`,
+      `_r_ix_log`). Test: tests/lists.mjs (random changes, with lists that are kept and
+      without).
   - Keyed reads: in the definition of a relation x, when the member
     computed has a key (above), a relation y that it reads is instead y's
     member *for* that member: the last one whose fields named as x's id
@@ -1961,7 +1987,10 @@ diagnostics.
   value after it and then each update's changes (with `--shards`, it is
   `--changes`); and `--changes_of=order,total,*_error` tells of those
   variables only (`*_error`: every relation of errors), by the command
-  `\0changes order,total,*_error`. Tests: tests/extensions/*.ray with `# option:changes`,
+  `\0changes order,total,*_error`. A line `.changes order,total` of
+  standard input, which isn't an event nor journaled either, has the feed go
+  on with those variables, after their values now, and `.changes` with all
+  (bin/raisinserve does both: "Pages beside gRPC"). Tests: tests/extensions/*.ray with `# option:changes`,
   tests/frp/ (run with --changes), tests/journal.sh, tests/snapshot.sh.
 - Snapshots: a line `.snapshot` on standard input (not an update: it isn't
   journaled, nor counted in `<stdin>` line numbers) records the
@@ -4905,6 +4934,16 @@ reads no other becomes a line of the program's standard input.
   prints: with `--copies`, `--readers`, `--groups` and `--shards`; and if it
   is a release from before programs could be called.
 
+  Pages beside gRPC: a server that serves gRPC methods and pages follows only
+  the variables that gRPC needs (serve/grpc.ray's `plan`, its `feed`) while no
+  page is asked for, so that a request's update doesn't have to tell, and
+  serve.ray to take in, what no one looks at. The first page (or form, or
+  `/api`) has it follow all of them, which costs their values once, and after
+  1,000 lines given to the program with no page between it stops again
+  (serve/serve.ray's `_follow`, `rest` and `IDLE`). Pages show the same as if
+  it always did. Not where the program is a process of its own (above): there
+  all are followed. Test: tests/pages.mjs.
+
   In that one thread the feed gives serve.ray the values themselves, in
   place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
   and serve.ray asks for the value of that number (`test_value`, and
@@ -5463,9 +5502,8 @@ reading these relations:
   order to examples/exchange/ in 5.5 ms with 500 in the book (one client
   after another's answer, on 4 cores). It doesn't grow with the requests
   there have been, unless the program's own work does. With
-  `--addr=none` the server follows only the variables that gRPC needs. With
-  pages it follows them all, so a long list that each update changes (the
-  exchange's `bids`) costs its printing each time: 11 ms an order there.
+  `--addr=none` the server follows only the variables that gRPC needs, and with
+  pages too while none is asked for ("Pages beside gRPC", above).
 - One update at a time, as for HTTP (a form posted, a request, a reply
   are each an update), unless "Several cores" (below) says otherwise; a program may serve HTTP and gRPC at once
   (`--addr=none`: gRPC only), and serve and call.
@@ -5481,6 +5519,16 @@ reading these relations:
   server are plaintext); metadata and deadlines set by the program; a
   program choosing a status code for its answer; several services with a
   method of the same name.
+- A request is answered from what the program printed for its line, if that
+  says the answer plainly (serve/grpc.ray's `now`): raisinserve sends its
+  fields as the text they have in the line, not as JSON, and serve.ray takes in
+  what the update did once the answer is on its way, before the next call
+  (state["later"] in serve/host.ray). What else the update asks for, a call or
+  a message of another client's stream, is sent right after the answer. So a
+  request's time is the program's own and one trip between two processes. A
+  method whose answer can come later or in a stream, a request with an `id`, one that is
+  refused and a program with `time` go the longer way: serve.ray takes in the
+  update, then finds the answer in its own state.
 - Code: serve/grpc.ray (which methods, the requests, the answers, the
   calls), host/serve/grpc.go (grpc-go, with dynamic messages from the
   descriptor set; the conversion of messages), typecheck/infer.ray

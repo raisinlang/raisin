@@ -133,6 +133,11 @@ func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
 	if err := s.write(map[string]any{"fn": fn, "args": args}); err != nil {
 		return nil, nil, err
 	}
+	return s.result()
+}
+
+// result is what the function called gives, after what it asks. Under s.mu.
+func (s *serveRay) result() (any, []byte, error) {
 	for {
 		m, err := s.next()
 		if err != nil {
@@ -170,6 +175,18 @@ func (s *serveRay) call(fn string, args ...any) (any, []byte, error) {
 			return nil, nil, fmt.Errorf("host/serve_node.mjs: an unexpected message")
 		}
 	}
+}
+
+// callText is call, of a function with two arguments, strings, that are
+// given as they are (serve/host.ray): the first has no tab, and neither a
+// newline.
+func (s *serveRay) callText(fn, a, b string) (any, []byte, error) {
+	s.mu.Lock()
+	defer s.mu.Unlock()
+	if _, err := io.WriteString(s.in, "!"+fn+"\t"+a+"\t"+b+"\n"); err != nil {
+		return nil, nil, err
+	}
+	return s.result()
 }
 
 // decode is JSON's value, its numbers as json.Number (an int's text has

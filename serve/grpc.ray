@@ -40,6 +40,8 @@
 #   plan(path, methods, targets)   which methods the program serves and calls
 #   setup(server, plan)            after serve.ray's start(); the calls there are
 #   request(server, m, fields)     a request for served method m
+#   now(server, m, fields)         the same, answered from what the program
+#                                  printed for it, before the state has that
 #   reply(server, m, id, fields, failure)   the answer to a call
 #   after(server)                  what the updates since the last look did:
 #                                  answers to requests, and new calls
@@ -48,7 +50,7 @@
 # fields: the message as [(name, source)] (host/serve/main.go writes them).
 
 load("../compiler/reflect.ray", "parse_value", "program")
-load("serve.ray", "came_before", "came_other", "exchange", "sending", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
+load("serve.ray", "came_before", "came_other", "exchange", "given", "printed_for", "read", "rest", "sending", "sending_text", "source", "taken", "top_of", "touched", "value", "watch", "with_field", "with_id")
 
 def plan(path, methods, targets):
     """Which of methods (each {name, path, service, streaming: is the answer
@@ -158,6 +160,7 @@ def setup(server, plan, waiting = {}):
         "again": {},  # those of "waiting" whose answer was there before they came (their key was another's)
         "ready": [],  # answers found: (method, id, value, error)
         "next": {},  # method -> the last request key given (_next_id)
+        "due": False,  # is after() to be called, for what now() left?
     }
     server["changed"] = {}
     server["why"] = {m["name"] + "_response_error": {} for m in plan["served"]}
@@ -252,6 +255,34 @@ def request(server, m, fields):
     id, refused = _requested(server, m, rid, came is not None, changed, log)
     return refused if refused is not None else id
 
+def now(server, m, fields):
+    """Sends a request for served method m, one of the plan's quick, whose
+    message has no id; fields: its fields, as source (`a = 1, b = 2`).
+    Returns (its key, (code, message) if it is refused, what after() does,
+    due, later): the answer is found in what the program printed, if that says it plainly.
+    Then the server's state takes it in only when later() is called, which is
+    to be before anything else is asked of the server (else later is None);
+    due: is after() to be called then, as there may be more to send?"""
+    g = server["grpc"]
+    rid = _next_id(server, m)
+    lines = printed_for(server, ["%s_request : struct(%s%sid = %r)" % (m, fields, ", " if fields != "" else "", rid)])
+    found = quick(m, g["keys"][m], rid, lines)
+    if found is None:
+        changed, log = taken(server, lines)
+        id, refused = _requested(server, m, rid, False, changed, log)
+        return id, refused, after(server), False, None
+    sending_text(server, m + "_response", found["text"])
+    if found["more"] and (g["called"] or g["waiting"]):
+        g["due"] = True
+    due = g["due"]
+
+    def later():
+        taken(server, lines)
+        if not due:
+            after(server)  # (it finds nothing to send)
+
+    return rid, None, {"ready": [_ready(m, rid, found["value"])], "calls": []}, due, later
+
 def _requested(server, m, rid, again, changed, log):
     """What came of a request for method m: (its key, None), or (None, (code,
     message)) if the program refuses it. rid: the key it was given; again: is
@@ -297,15 +328,16 @@ def _requested(server, m, rid, again, changed, log):
             g["waiting"].pop(repr((m, id)))
     return id, None
 
-# ---- requests under way at once (host/serve/pipeline.go): Go gives the
+# ---- the answer in what the program printed (quick): for now(), and for
+# requests under way at once (host/serve/pipeline.go): there Go gives the
 # program the line of a request, and quick() finds its answer in what the
 # program printed for it, in a process that knows nothing else. The server's
 # own state takes that in later (taken, settle).
 
 def quick(m, key, rid, lines):
     """The answer to request rid of method m, if what the program printed for
-    it says it plainly: {value: M_response's member, text: as the program
-    wrote it, more: does it say what the server must see to at once: a call,
+    it says it plainly: {value: M_response's member, text: as the program's
+    line has it (serve.ray's given), more: does it say what the server must see to at once: a call,
     another's answer}. None if not: settle() then finds what to say. key:
     M_response's field that names its request."""
     rel, resp = m + "_request", m + "_response"
@@ -322,7 +354,8 @@ def quick(m, key, rid, lines):
         if name == rel and op == "+":
             came = True
         elif name == resp:
-            x = parse_value(text) if op == "+" else []
+            text = given(text)
+            x = read(text) if op == "+" else []
             v = x[0] if x else None
             if type(v) != "dict":
                 return None
@@ -459,6 +492,7 @@ def after(server):
     response's struct, as serve.ray reads values; error: (code, message)
     or None), "calls": [(method, call id, value)] the requests to make}."""
     g = server["grpc"]
+    g["due"] = False
     changed = server["changed"]
     server["changed"] = {}
     for m in g["served"]:
@@ -498,4 +532,5 @@ def after(server):
         for m, rid, v, error in ready
     ] + [(m + "_call", v) for m, _, v in calls])
     server["texts"] = {name: [] for name in server["texts"]}
+    rest(server)
     return {"ready": ready, "calls": calls}
