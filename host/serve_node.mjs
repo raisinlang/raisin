@@ -10,6 +10,7 @@
 //                                           keys':
 //                                           hash_password, check_password,
 //                                           sign, unsign)
+//   Go:   !name TAB one TAB other          the same with two strings (host.ray)
 //   Go:   {"answer": text or null}         its answer
 //   node: {"print": text}                  print()'s output, for Go's stdout
 //   node: {"value": v, "body": base64}     the call's result (the body's
@@ -87,6 +88,7 @@ function serve() {
   let response = null;
   let body = null;
   let err = "";
+  let later = false; // is there more to do, once Go has the answer?
   const answers = new Map(); // question -> answer (bytes), until read
   const values = new Values(); // that the program gives serve.ray
   let program = null; // called, if it runs here
@@ -169,6 +171,7 @@ function serve() {
     writeFile: (p, data) => {
       if (p === HOST + "response") response = data;
       else if (p === HOST + "body") body = data;
+      else if (p === HOST + "later") later = true;
       else if (p.startsWith(HOST)) {
         const q = p.slice(HOST.length);
         const a = answer(q, text(data));
@@ -193,24 +196,30 @@ function serve() {
   send({ ready: true });
   // (a call and its result go through as text: parsed here, 10.0 would
   // become 10, and an int over 2^53 another)
+  const run = (c) => {
+    request = utf8.encode(c);
+    err = "";
+    try {
+      return call();
+    } catch (e) {
+      err += `${e.stack || e}\n`;
+      return 3;
+    }
+  };
   for (let c; (c = receive()) !== null; ) {
     if (c === '{"stop":true}') {
       stop();
       send({ stopped: true });
       continue;
     }
-    request = utf8.encode(c);
     response = body = null;
-    err = "";
-    let st;
-    try {
-      st = call();
-    } catch (e) {
-      err += `${e.stack || e}\n`;
-      st = 3;
-    }
+    const st = run(c);
     if (st !== 0 || response === null) send({ error: err.trim() || `serve.ray failed (exit status ${st})` });
     else sendLine(`{"value":${text(response)},"body":"${Buffer.from(body ?? []).toString("base64")}"}`);
+    if (later) {
+      later = false;
+      if (run("!") !== 0) writeSync(2, `raisinserve: ${err.trim()}\n`);
+    }
   }
   stop();
 }

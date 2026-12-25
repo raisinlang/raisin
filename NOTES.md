@@ -526,8 +526,10 @@ all, in a service worker, and keeps the site's data.
   test_catch instead of calling it, and calls it (the test_call0 export)
   for each call afterwards; the instance, and serve.ray's state in the
   closure, live on. The call comes as JSON in /%host/request (`{"fn":
-  "handle", "args": [request]}`), its value goes to /%host/response and
-  the body to /%host/body.
+  "handle", "args": [request]}`; or, for two strings, as plain text: "!name",
+  a tab, the one, a tab, the other), its value goes to /%host/response and
+  the body to /%host/body. A function that leaves something to do for after
+  its answer writes /%host/later (only gRPC's does, not here).
 - The program (host/serve_web.mjs, the WebServer): compiled by
   compiler.wasm and type checked by typecheck.wasm with the templates'
   forms, as run.mjs does, when the site starts (the Wasm is kept, with the
@@ -1772,6 +1774,40 @@ name `math` don't contain any of it.
 The servers were first a fixed list (`--split` with `--copies=LIST`), with a
 certificate for each server and a port for each group. Servers that join
 (`--split` with `--join`, design/groups.md) replaced it.
+
+## Calls instead of processes (December 2026)
+
+How a server runs its program now is in design/calls.md. Before, it was three
+processes: Go (raisinserve), Node for serve.ray, and Node for the program, which
+was sent lines of text through Go. An order over gRPC crossed between them 6 times, with a
+journal 10 (the `.sent` line went there and back too). A prototype with
+two processes gained 0.1 to 0.8 ms of 3.5 to 7.7, less than hoped: a profile of an
+order's 4.4 ms had 2.2 in the reactive runtime, 1.0 in text and JSON, 0.7
+waiting for Go and the client, and 0.5 in the rest. So the steps were for
+simplicity as much as for speed. An order of examples/exchange/, one client,
+medians in ms (rests / trades), on 4 cores:
+
+| | no journal | journal | 500 in the book, pages |
+| --- | --- | --- | --- |
+| three processes | 4.4 / 7.5 | 5.6 / 8.8 | 10.5 / 23.9 |
+| the program called in serve.ray's thread | 3.7 / 6.7 | 4.5 / 7.4 | 9.9 / 23.8 |
+| values in place of text in the feed | 3.7 / 6.6 | 4.5 / 7.2 | 5.3 / 10.9 |
+
+Answering a request before serve.ray takes in its update gained about 0.3 ms more
+(measured with 5 ms between orders, on a busy machine: 3.0 / 4.4 to 2.7 / 4.0, once the
+exchange had stopped reading finished orders), and following only what gRPC
+needs until there is a page makes a server with pages as fast as one without.
+Keeping lists from update to update (EXTENSIONS.md, "Lists that are kept") took
+an order with 500 in the book from 3.9 / 7.1 to 2.9 / 4.6, with 3,000 from 8.8 / 20
+to 5.4 / 7.1.
+
+- `try_call` took a stack trace of each update, 0.2 ms, which only a failed one
+  needs.
+- `.echo` stayed: it costs nothing in a call, and serve.ray says the same to every
+  host. The sync of `.sent` stays: if an answer went out and a crash
+  lost the record, a rollback wouldn't know of it.
+- Whether something changed was found by comparing texts; now values are
+  compared, and rows that are the same object aren't looked into.
 
 ## Known deviations / not yet done
 

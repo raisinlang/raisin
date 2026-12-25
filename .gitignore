@@ -10,3 +10,4 @@ __wasmcache__/
 raisin-cluster
 # what the examples were last run as, with a journal (EXTENSIONS.md, "Checking a release")
 examples/**/*.release
+tests/**/*.release

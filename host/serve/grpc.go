@@ -494,6 +494,7 @@ type grpcHost struct {
 	timeout   time.Duration
 	calls     *callLog        // the calls made, for the next start (nil: no journal)
 	tells     map[string]bool // the inputs that the program reads
+	quick     map[string]bool // the methods whose requests request gives as text (serve/grpc.ray's now)
 	busy      int             // requests (but streams) not answered yet, and calls
 	health    *health.Server  // what load balancers ask (stop.go)
 	told      map[string]bool // the services that it knows
@@ -516,6 +517,24 @@ func (g *grpcHost) notLeading() error {
 // is given the server's state first.
 func (g *grpcHost) call(fn string, args ...any) (any, error) {
 	v, _, err := g.sv.call("grpc."+fn, args...)
+	return v, err
+}
+
+// request gives the program a request for m: what serve/grpc.ray's request
+// gives, what after does, and maybe if after is to be called again. Under the
+// lock.
+func (g *grpcHost) request(m *method, fields [][2]string) (any, error) {
+	parts := make([]string, len(fields))
+	quick := g.quick[m.name]
+	for i, f := range fields {
+		parts[i] = f[0] + " = " + f[1]
+		quick = quick && f[0] != "id"
+	}
+	text := strings.Join(parts, ", ")
+	if !quick || strings.Contains(text, "\n") {
+		return g.call("request", m.name, fields)
+	}
+	v, _, err := g.sv.callText("grpc.now", m.name, text)
 	return v, err
 }
 
@@ -741,6 +760,10 @@ func (g *grpcHost) setup(plan any, first bool) error {
 	pd, _ := plan.(map[string]any)
 	if g.many != nil {
 		g.many.serves(pd)
+	}
+	g.quick = map[string]bool{}
+	for _, x := range listOf(pd["quick"]) {
+		g.quick[fmt.Sprint(x)] = true
 	}
 	g.tells = map[string]bool{}
 	for _, x := range listOf(pd["reads"]) {
@@ -969,9 +992,9 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			return internal(err)
 		}
 	}
-	res, err := g.call("request", m.name, fields(req, true))
+	res, err := g.request(m, fields(req, true))
 	var id any
-	if both := listOf(res); err == nil && len(both) == 2 { // (what request gave, what after did)
+	if both := listOf(res); err == nil && len(both) >= 2 { // (what request gave, what after did)
 		if e := listOf(both[0]); e != nil { // (code, message): refused
 			c, _ := e[0].(string)
 			msg, _ := e[1].(string)
@@ -981,6 +1004,15 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 			g.waiting[waitKey(m.name, id)] = append(g.waiting[waitKey(m.name, id)], ch)
 		}
 		g.deliver(both[1])
+		if len(both) == 3 && both[2] == true { // (once this is answered)
+			g.busy++
+			go func() {
+				g.mu.Lock()
+				g.after()
+				g.mu.Unlock()
+				g.done()
+			}()
+		}
 	} else if err != nil && !g.leads() {
 		err = g.notLeading()
 	} else if err != nil {

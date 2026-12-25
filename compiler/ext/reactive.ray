@@ -592,6 +592,132 @@ def _plain(e, later):
         return _name_of(e["x"]) == VALUES
     return k == "int" or k == "float" or k == "string" or k == "bytes"
 
+# A list made from a relation's members, kept from one update to the next
+# (EXTENSIONS.md, "Lists that are kept"): in a lone variable's definition,
+# `[<value> for o in order if <tests>]`, and that sorted by a key, become a
+# call of _r_made, which works them out for the members that changed only.
+# That is where all that they read is o's fields, and values that are plain.
+
+def _lists(cx, x, builtin, whose = ""):
+    """Rewrite so the lists in x, a definition whose reads of reactive
+    variables are rewritten already (_wheres too). builtin(n): is n a
+    builtin's name, bound by nothing in the program? whose: the variable whose
+    value x is, all of it, or ""."""
+    t = type(x)
+    if t == "list" or t == "tuple":
+        for v in x:
+            _lists(cx, v, builtin)
+        return
+    if t != "dict":
+        return
+    k = _kind(x)
+    if k == "lambda" or k == "comp" and not _listed(x):
+        return
+    comp = x
+    by = None
+    param = ""  # (by's)
+    down = False
+    if k == "call":
+        if _name_of(x["fn"]) != "sorted" or not builtin("sorted") or type(x["args"]) != "list" or not x["args"] or not _listed(x["args"][0]["value"]):
+            for v in x.values():
+                _lists(cx, v, builtin)
+            return
+        for i, a in enumerate(x["args"]):
+            v = _sub(a["value"])
+            if not _is(a["star"], "") or (type(a["name"]) == "NoneType") != (i == 0):
+                return
+            if _is(a["name"], "key"):
+                param = _one_param(v)
+                if param == "":
+                    return
+                by = v
+            elif _is(a["name"], "reverse"):
+                if _name_of(v) not in ("True", "False"):
+                    return
+                down = _name_of(v) == "True"
+        comp = _sub(x["args"][0]["value"])
+    elif k != "comp":
+        for f, v in x.items():
+            if not _is(f, "pos"):
+                _lists(cx, v, builtin)
+        return
+    clauses = _parts(comp["clauses"])
+    m = _name_of(clauses[0]["target"])
+    if k == "comp" and len(clauses) == 1 and _name_of(comp["body"]) == m:
+        return  # (the relation's own list: _r_all)
+    given = []
+    ok = _own(_sub(comp["body"]), {m: True}, builtin, given) and not [c for c in clauses[1:] if not _own(_sub(c["test"]), {m: True}, builtin, given)]
+    if ok and type(by) != "NoneType":
+        ok = _own(_sub(by["body"]), {param: True}, builtin, given)
+    if not ok:
+        return
+    posn = _pos(comp if k == "comp" else x["fn"])
+    it = _sub(clauses[0]["iter"])
+    fn = lambda params, body: {"kind": "lambda", "params": params, "body": body, "pos": posn}
+    one = _copied(comp)
+    one["clauses"][0]["iter"] = {"kind": "list", "elems": [_name("%m", posn)], "pos": posn}
+    whole = _copied(x)
+    new = _prelude_call("_r_made", [
+        _name(VALUES, posn), _name(STATE, posn), _copied(it["args"][2]["value"]), _str("%s:%d:%d" % (cx["mod"]["path"], posn[0], posn[1]), posn),
+        {"kind": "tuple", "elems": [_copied(g) for g in given], "pos": posn},
+        fn([], _copied(it)),
+        fn([{"name": "%m", "default": None, "star": "", "pos": posn}], one),
+        _copied(by) if type(by) != "NoneType" else _none(posn),
+        {"kind": "name", "id": "None" if k == "comp" else "True" if down else "False", "pos": posn, "gen": True},
+        fn([], whole), _str(whose, posn)], posn)
+    x.clear()
+    x.update(new)
+
+def _parts(xs):
+    """xs, an entry of a node that holds a list."""
+    return xs if type(xs) == "list" else []
+
+def _one_param(f):
+    """The parameter of node f, if it is a lambda with one, and no default;
+    else ""."""
+    params = _parts(f["params"]) if f["kind"] == "lambda" else []
+    if len(params) != 1 or not _is(params[0]["star"], "") or type(params[0]["default"]) != "NoneType":
+        return ""
+    return _text(params[0]["name"])
+
+def _listed(x):
+    """Is x, any value, `[... for o in <a relation's members> if ...]`, with no
+    other `for`?"""
+    if _kind(x) != "comp" or not _is(x["comp"], "list"):
+        return False
+    first = x["clauses"][0]
+    return (_name_of(first["target"]) != "" and _kind(first["iter"]) == "call" and _name_of(first["iter"]["fn"]) in (_ALL, "%prelude._r_where") and
+            not [c for c in x["clauses"][1:] if not _is(c["kind"], "if")])
+
+_PURE = {"struct": True, "len": True, "str": True, "int": True, "float": True, "abs": True, "min": True, "max": True}
+
+def _own(e, own, builtin, given):
+    """Is e worked out from nothing but the names in own (their fields), and
+    values that are plain (_plain; appended to given)?"""
+    k = e["kind"]
+    if k == "name" and _id_of(e) in ("True", "False", "None") or k == "int" or k == "float" or k == "string" or k == "bytes":
+        return True
+    if _plain(e, own):
+        given.append(e)
+        return True
+    if k == "name":
+        return own.get(_id_of(e), False)
+    if k == "dot":
+        return _own(_sub(e["x"]), own, builtin, given)
+    if k == "binop":
+        return _own(_sub(e["x"]), own, builtin, given) and _own(_sub(e["y"]), own, builtin, given)
+    if k == "unop":
+        return _own(_sub(e["x"]), own, builtin, given)
+    if k == "cond":
+        return _own(_sub(e["test"]), own, builtin, given) and _own(_sub(e["then"]), own, builtin, given) and _own(_sub(e["else_"]), own, builtin, given)
+    if k == "tuple":
+        return not [v for v in e["elems"] if not _own(_sub(v), own, builtin, given)]
+    if k == "call" and not _flag(e, "gen"):
+        fn = _name_of(e["fn"])
+        return _PURE.get(fn, False) and not own.get(fn, False) and builtin(fn) and not [
+            a for a in e["args"] if a["star"] != "" or not _own(_sub(a["value"]), own, builtin, given)]
+    return False
+
 def _early(cx, u, n, may):
     """Fail on u, a read of reactive variable n before its definition; may:
     could it be `previous(n)` instead (check_previous)?"""
@@ -1345,6 +1471,8 @@ def transform(cg, mc):
                 s["value"] = _prelude_call("_r_merge", [_name(VALUES, p), _name(STATE, p), _str(name, p), names], p)
             if has_self:
                 _in_context(s["value"])
+            else:
+                _lists(cx, s["value"], lambda n: type(bound.get(n)) == "NoneType" and cg["is_builtin"](mc, n), name)
             if type(spread) != "NoneType":
                 # each element an event of name, in an update of its own
                 # after this one (_r_spread); name itself doesn't change in
@@ -2619,6 +2747,7 @@ def _state_dict(reactive, relations, whens, need, reads, posn, path, schema):
         (_str("was", posn), _none(posn)),
         (_str("touched", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("undo", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
+        (_str("moved", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("index", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rows", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
         (_str("rowsof", posn), {"kind": "dict", "entries": [], "colons": [], "pos": posn}),
@@ -4722,7 +4851,7 @@ def _reactive_update(values, nodes, state, assigns):
         if _r_bad(values, state, name, v):
             failed[name] = True
             continue
-        if v != values[name] or _n_changed(values[name], v):
+        if _r_differs(state, name, values[name], v):
             changed[name] = True
         elif name in state["on"] and not state["kept"]:
             changed[name] = True  # it fired: an event, even with the same value
@@ -5497,7 +5626,9 @@ def _r_has_shared(state, name, t, x):
 # -> value -> the keys of the members with that value, the last one last}.
 # "by" has the fields looked up so far, so that an update looks up the
 # members it is for. "eq": the same for fields that aren't id fields, which
-# many members may have the same value of (_r_eq). "base": the list of the members as of number
+# many members may have the same value of (_r_eq). "kept", "log" and
+# "logged": the lists made from the members, and whose members have changed
+# since (_r_made). "base": the list of the members as of number
 # "base_n", if none has gone since, else None.
 #
 # values[name + "[]"] is the list of the members, or None if it has to be
@@ -5514,7 +5645,8 @@ def _r_ix(values, state, name):
     ix = state["index"].get(name)
     members = values[name + "[]"]
     if ix == None or (members != None and len(members) != len(ix["have"])):  # (or made anew: _r_relation)
-        ix = {"have": {}, "at": {}, "n": 0, "seq": [], "lo": 0, "top": 0, "top_was": None, "by": {}, "eq": {}, "base": None, "base_n": 0}
+        ix = {"have": {}, "at": {}, "n": 0, "seq": [], "lo": 0, "top": 0, "top_was": None, "by": {}, "eq": {}, "base": None, "base_n": 0,
+              "log": None, "logged": 0, "kept": {}}
         for m in members:
             _r_ix_put(ix, _r_k(name, m), m)
         ix["base"] = members
@@ -5619,7 +5751,10 @@ def _r_ix_undo(state):
         for k in u["had"]:
             if k in ix["have"]:
                 _r_ix_take(ix, k)
+        for c in ix["kept"].values():
+            c["last"] = False
         for k, (m, n) in u["had"].items():
+            _r_ix_log(ix, k)
             if n > 0:
                 ix["have"][k] = m
                 ix["at"][k] = n
@@ -5650,7 +5785,17 @@ def _r_hk(v):
         return v
     return ("%repr", repr(v))
 
+def _r_ix_log(ix, k):
+    """The member with key k changes: noted for the lists kept (_r_made)."""
+    log = ix["log"]
+    if log != None:
+        log.append(k)
+        if len(log) > 1000 + len(ix["have"]):  # (those that are behind are made anew)
+            ix["logged"] += len(log)
+            ix["log"] = []
+
 def _r_ix_put(ix, k, m):
+    _r_ix_log(ix, k)
     ix["n"] += 1
     ix["have"][k] = m
     ix["at"][k] = ix["n"]
@@ -5687,6 +5832,7 @@ def _r_ix_drop(state, name, ix, k):
     _r_ix_take(ix, k)
 
 def _r_ix_take(ix, k):
+    _r_ix_log(ix, k)
     m = ix["have"].pop(k)
     ix["at"].pop(k)
     if type(k) == "int" and k == ix["top"]:
@@ -5780,6 +5926,148 @@ def _r_where(values, state, name, eqs, fields, others):
         return _r_all(values, state, name)
     have = ix["have"]
     return [have[k] for k in best]
+
+_R_FEW = 16  # (of fewer members, a list is made as it is written)
+
+def _r_made(values, state, name, site, given, among, one, by, down, whole, whose):
+    """The list that whole() makes from relation name's members, which among()
+    lists: one(m) has what m gives it, one value or none; by: the key that it
+    is sorted by (None: the values themselves), down: is it reversed (None: it
+    isn't sorted, and in the order of the members). given: the other values
+    that these read.
+
+    The last one made is kept in the relation's index, ix["kept"][site], and
+    ix["log"] has the keys of the members put there or taken away since number
+    ix["logged"] (_r_ix_log; also by an update that failed, as it is undone).
+    So only those have to be looked at: each goes from its place in the list,
+    and into the one it has now. The list is what sorted gives (which leaves
+    those with equal keys in the order of the members, "at"), and copied, as
+    the program may change it. It is whole()'s where that could differ: a None or an
+    error, keys that aren't of one type, given values that aren't scalars.
+
+    whose: the variable whose value the list is, or "": then state["moved"]
+    says where it first differs from that value now (_r_differs)."""
+    ix = _r_ix(values, state, name)
+    if whose != "":
+        state["moved"].pop(whose, None)
+    c = ix["kept"].get(site)
+    if len(ix["have"]) < _R_FEW or [1 for v in given if _n_none(v) or type(v) not in _R_SCALAR]:
+        if c != None:
+            c["last"] = False
+        return whole()
+    said = repr(given)
+    if ix["log"] == None:
+        ix["log"] = []
+    end = ix["logged"] + len(ix["log"])
+    if c == None or c["given"] != said:
+        # (if it is asked again with the same values, it is worth keeping)
+        ix["kept"][site] = {"given": said, "rows": None, "seen": -1, "off": False, "last": False}
+        return whole()
+    if c["off"]:
+        return whole()
+    fresh = c["rows"] == None or c["seen"] < ix["logged"]
+    last = c["last"]  # (is c["list"] what the last call gave?)
+    c["last"] = False
+    keys = {}
+    if not fresh:
+        for i in range(c["seen"] - ix["logged"], len(ix["log"])):
+            keys[ix["log"][i]] = True
+        fresh = len(keys) > 8 and len(keys) * 4 > len(c["rows"])
+    at = ix["at"]
+    have = ix["have"]
+    if fresh:
+        ks = [_r_k(name, m) for m in among()]
+    elif len(keys) == 1:
+        ks = [k for k in keys if k in have]
+    else:
+        ks = sorted([k for k in keys if k in have], key = lambda k: at[k])
+    first = len(c["list"]) if not fresh else 0
+    moved = False
+    new = []  # ((what it is sorted by, its place among the members), its key, what it gives)
+    kind = c["kind"] if not fresh else ""
+    for k in ks:
+        got = one(have[k])
+        if _n_none(got) or got and _n_none(got[0]):
+            return whole()
+        if got:
+            new.append((k, got[0]))
+    for i, (k, v) in enumerate(new):
+        key = 0 if down == None else v if by == None else by(v)
+        what = "n" if down == None else _r_key_kind(key)
+        if kind == "":
+            kind = what
+        if what != kind or what == "" or k not in at:
+            c["off"] = True
+            return whole()
+        new[i] = ((key, at[k]), k, v)
+    if fresh:
+        if down != None:
+            new = sorted(new, key = lambda r: r[0][0], reverse = down)
+        c["rows"] = [r[0] for r in new]
+        c["list"] = [r[2] for r in new]
+        c["of"] = {r[1]: r[0] for r in new}
+    else:
+        rows = c["rows"]
+        out = c["list"]
+        of = c["of"]
+        for k in keys:
+            if k in of:
+                i = _r_made_at(rows, of.pop(k), down)
+                rows.pop(i)
+                out.pop(i)
+                first = min(first, i)
+                moved = True
+        for row, k, v in new:
+            i = _r_made_at(rows, row, down)
+            rows.insert(i, row)
+            out.insert(i, v)
+            of[k] = row
+            first = min(first, i)
+            moved = True
+        if last and whose != "":
+            state["moved"][whose] = first if moved else -1
+    c["kind"] = kind
+    c["seen"] = end
+    c["last"] = True
+    return c["list"][:]
+
+def _r_differs(state, name, old, new):
+    """Is new, just worked out for lone variable name, another value than old,
+    its value until now? Of a list kept (_r_made), no more is compared than
+    it takes."""
+    at = state["moved"].pop(name, None)
+    if at == -1:
+        return False
+    if at != None and at < len(old) and at < len(new) and new[at] != old[at]:
+        return True
+    return new != old or _n_changed(old, new)
+
+def _r_key_kind(v):
+    """What v, a key, can be compared with: values of the same kind; "" if
+    it may fail, or order nothing (a None, NaN)."""
+    if _n_none(v):
+        return ""
+    ty = type(v)
+    if ty == "int" or ty == "float":
+        return "n" if v == v else ""
+    if ty == "tuple":
+        parts = [_r_key_kind(x) for x in v]
+        return "" if "" in parts else "(" + ",".join(parts) + ")"
+    return ty if ty in _R_SCALAR else ""
+
+def _r_made_at(rows, row, down):
+    """The place of row in rows, which are in order."""
+    lo = 0
+    hi = len(rows)
+    key, n = row
+    while lo < hi:
+        mid = (lo + hi) // 2
+        k, at = rows[mid]
+        if at < n if k == key else (k > key if down == True else k < key):
+            lo = mid + 1
+        else:
+            hi = mid
+    return lo
 
 def _r_ask_where(ix, how, f, v):
     """The keys of the members that a relation's `on` may be True for (or a
