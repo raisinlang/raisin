@@ -541,9 +541,8 @@ serve/, session/ and release/.
 - system/programs.ray: running a compiled program with given input, and
   one that lives on to be given more. host/system.mjs answers it
   (Programs), and runs a raisin program for its host (Raisin).
-- What moves is code that decides something. Code that is mostly files,
-  hashes and processes (host/backup.mjs, host/release.mjs) stays: in raisin
-  it would be longer, and need a question for each.
+- What keeps a journal's files (host/journal.mjs, release.mjs, backup.mjs
+  and others) is still JavaScript: design/journal.md has how it is to move.
 - A call's arguments are JSON, which the program reads at about 3 MB a
   second; as text (Raisin's tell) it splits them at 25. So release/ is given
   a rollback's events as text: 30,000 of them take about 1.5 s more than
