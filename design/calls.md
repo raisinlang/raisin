@@ -48,6 +48,7 @@ flowchart LR
 With `--copies`, `--readers`, `--groups` and `--shards`, Go or other processes take
 part in what the program is given, or read what it prints. So it is also for a
 release compiled before programs could be called, after a rollback to it.
+[calls_copies.md](calls_copies.md) proposes to call the program there too.
 
 ## What it costs
 
