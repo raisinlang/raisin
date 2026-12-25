@@ -522,8 +522,10 @@ all, in a service worker, and keeps the site's data.
   test_catch instead of calling it, and calls it (the test_call0 export)
   for each call afterwards; the instance, and serve.ray's state in the
   closure, live on. The call comes as JSON in /%host/request (`{"fn":
-  "handle", "args": [request]}`), its value goes to /%host/response and
-  the body to /%host/body.
+  "handle", "args": [request]}`; or, for two strings, as plain text: "!name",
+  a tab, the one, a tab, the other), its value goes to /%host/response and
+  the body to /%host/body. A function that leaves something to do for after
+  its answer writes /%host/later (only gRPC's does, not here).
 - The program (host/serve_web.mjs, the WebServer): compiled by
   compiler.wasm and type checked by typecheck.wasm with the templates'
   forms, as run.mjs does, when the site starts (the Wasm is kept, with the

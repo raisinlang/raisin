@@ -19,7 +19,12 @@
 # name, "args": [...]}), calls functions[name](state, *args), where state
 # is a dict kept from call to call (serve.ray's server, once started),
 # which returns (value, body), and writes json_encode(value) to
-# /%host/response and the text body to /%host/body.
+# /%host/response and the text body to /%host/body. A call with two strings
+# as its arguments may be plain text instead, which is faster to read:
+# "!name", a tab, the one (it has no tab), a tab, and the other. A function
+# may leave another in state["later"]: then /%host/later is written, and the
+# host calls once more, with "!", when it has sent the answer and before the
+# next call; that calls it.
 
 HOST = "/%host/"
 
@@ -333,13 +338,23 @@ def entry(functions):
     state = {}
 
     def serve():
-        req = json_decode(read_file(HOST + "request"))
-        fn = req["fn"]
+        text = read_file(HOST + "request")
+        if text == "!":
+            state.pop("later")()
+            return
+        if text.startswith("!"):
+            fn, _, rest = text[1:].partition("\t")
+            args = rest.split("\t", 1)
+        else:
+            req = json_decode(text)
+            fn, args = req["fn"], req["args"]
         if type(fn) != "string":  # (the host's request names a function: a str)
             fail("serve: the host's request names no function: %r" % (fn,))
-        value, body = functions[fn](state, *req["args"])
+        value, body = functions[fn](state, *args)
         write_file(HOST + "response", json_encode(value))
         write_file(HOST + "body", body)
+        if state.get("later") is not None:
+            write_file(HOST + "later", "")
 
     return serve
 
