@@ -5,8 +5,8 @@ server or several.
 
 Each server notes how its groups do, minute by minute, for the last seven days. Once a night,
 in the quietest hour of the week, one server looks at the busiest minutes and changes one thing if it
-helps. If a server's disk or memory runs low, it doesn't wait for the night. There is nothing to
-configure and nothing else to run.
+helps. If a server's disk or memory runs low, or a server is lost, it doesn't wait for the night. There is
+nothing to configure and nothing else to run.
 
     $ raisinserve --load exchange.ray
     last 7 days, busiest hour Tuesday 9:00   3 servers, 8 groups
@@ -160,7 +160,7 @@ bigger disk, is the only help, and it says so.
 - **The disk of a server alone:** it refuses events with "the disk is nearly full" (503, or `RESOURCE_EXHAUSTED` with gRPC)
   before it gives them to the program. Pages go on. It takes events again by itself when there is room.
 - **Memory:** a backup there becomes a keeper at once, even if no other server has room for a full backup. That group then has
-  none for a while, and if its leader fails, it stops for seconds or more. That is better than all
+  none until a server has room again, and if its leader fails, it stops for seconds or more. That is better than all
   groups of the server ending. A server that has no backups hands over a lead first.
 
 For all of these:
@@ -174,6 +174,38 @@ For all of these:
 - **It says so,** in the log and in `--load`, with what was done, and when only you can help: "b.example's disk is full
   in 5 days, and no server has room". The journal is kept whole, so disks fill for good. Only shortening the
   journal would end that, and it is not part of this design.
+
+## When a server is lost
+
+Today a server that is away keeps its place until someone gives `--remove`. Until then each group that had
+a copy there has two, and stops if another of its servers fails. Even a server that joins gets none of
+the missing copies. So the copies are replaced without being asked, when there is a fourth server:
+
+1. **After five minutes away** a server's copies count as lost. A restart, or a new version of the machine's system,
+   mostly takes less. `--replace-after=1h` or `off`, for the first server, changes that.
+2. **If the group lost its leader or its backup, the keeper becomes the backup.** It has the journal, so only a program has to
+   start and catch up. Then the group is quick to go on after a failure again, as far as its two copies allow.
+3. **A new keeper starts on another server,** which copies the journal. From then on another server may fail.
+   If the group lost its keeper, this is the only step.
+
+- **Safety goes before speed.** Replacing waits for no night and isn't the night's one change. It goes to the server that is least
+  busy in bursts, even if that makes it busier than the job would like. But it has to have disk and memory for it, as above.
+  If no server has memory for a program and one has the disk, the group gets two keepers.
+- **Two groups at a time,** as when a server joins, those with the busiest leaders first.
+- **It can't go wrong if the server isn't dead but only cut off.** A group changes its copies only when two of its three agree, and one
+  that is cut off can't answer anything alone.
+- **The lost server stays in the list.** When it is back it is empty at first, as one that joins, and gets its share again, one group after
+  another. Its old files are deleted like those that a move leaves. If it comes back while a copy is still being
+  made for it, its own is taken again, since it has only the last minutes to catch up on.
+- **The list of servers** is itself kept by three or five of them. If one of these is lost, another server takes its place.
+
+**With three servers there is nowhere to put a third copy.** The groups go on with two, and `--load`, `--servers` and
+the log say that the next failure stops them. A server that joins then gets the missing copies at once, without
+`--remove` first. So a fourth server is what lets a cluster heal by itself. **With one or two servers** each group has one
+copy, and there is nothing to replace it from: its server has to come back.
+
+If a group loses two copies within those minutes, it stops until one of the two is back. The one that is
+left can't know if it has every answered event, so nothing replaces them by itself.
 
 ## Rearranging
 
@@ -191,7 +223,7 @@ minutes have room anyway.
      one joins; only the choice becomes one by load instead of by number.
 3. Otherwise nothing.
 
-- **One change a night.** Then the next day shows what that one did. Only low disk or memory adds more.
+- **One change a night.** Then the next day shows what that one did. Only low disk or memory and lost copies add more.
 - **It checks itself.** After a day it compares the bursts of that day with those of the same day a week before.
   If 99% of clients waited over 20% longer, with no more than 10% more events, it takes a move back
   and doesn't try it again for four weeks. A move that was for disk or memory isn't taken
@@ -225,7 +257,7 @@ its busiest group too, up to one for each core.
 
 - **Which server** has the full backup and which only the keeper's copy is chosen by load, as above. The rule stays that
   a group's three copies are on three servers, so any one can fail.
-- **After a failure** the backup leads, so its work stays the same. But its server then also takes
+- **After a failure** the backup leads (and the lost copy is replaced, as above), so its work stays the same. But its server then also takes
   the clients' requests of that group. That is a burst of its own, so `--load` says
   how busy each server would be if another failed. The job doesn't move anything for it.
 - **Fewer full backups would be the biggest gain,** and the job doesn't do it by itself. With one program and two keepers for each
@@ -287,17 +319,21 @@ group for each core, and get more when it needs them.
 7. Low disk or memory is acted on at once, also by day, though the copying costs some speed then.
 8. Files that a group leaves behind are deleted when its three copies elsewhere are complete. Today they stay.
 9. The levels for "low" and "critical" are guesses, and are the same for all.
+10. A lost server's copies are replaced after five minutes, without asking. Sooner would copy whole journals because of a restart,
+    and later leaves the groups longer without a spare.
 
 ## Steps
 
 1. **Refusing in time:** the critical level for the disk, for a server alone and in a cluster. It needs no measurements but
    the free space, and helps programs that aren't split too.
 2. **Measuring,** and `--load`, which also says what the job would do and what is low.
-3. **Shares by cores:** a server that joins gets as many programs as fit its cores, from the start, and `--cores=N`.
+3. **Replacing lost copies,** and giving them to a server that joins. It needs no measurements: until there are any, copies go
+   to the server with the fewest.
+4. **Shares by cores:** a server that joins gets as many programs as fit its cores, from the start, and `--cores=N`.
    It needs no measurements either. A server gets no copy that it has no disk or memory for.
-4. **The job,** first for low disk and memory, then with backups and moves by load, and the processes for pages.
-5. **`--divide=K`** by hand, with the tests that a joining server has: under load, and with
+5. **The job,** first for low disk and memory, then with backups and moves by load, and the processes for pages.
+6. **`--divide=K`** by hand, with the tests that a joining server has: under load, and with
    servers killed at each point. Then the job does it too.
-6. **`--backups=journal`.**
+7. **`--backups=journal`.**
 
-The first two are useful by themselves, and the second shows on a real load whether the others are worth it.
+The first three are useful by themselves, and the second shows on a real load whether the others are worth it.
