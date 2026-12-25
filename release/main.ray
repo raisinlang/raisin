@@ -1,0 +1,22 @@
+# main.ray — what a host asks about the releases of a program
+# (host/compare.mjs; EXTENSIONS.md, "Upgrading a server" and "Checking a
+# release"). Two programs are given as the lines that typecheck/main.ray
+# --definitions prints of them, as JSON.
+
+load("../system/host.ray", "entry")
+load("compare.ray", "compare")
+load("program.ray", "program")
+load("safe.ray", "unsafe")
+
+def _said(messages):
+    return [[m.at, m.text] for m in messages]
+
+def _compare(state, old, next, sent, recursion, safe):
+    c = compare(program(old), program(next), {n: True for n in sent}, recursion, safe)
+    return {"plan": c.plan, "errors": _said(c.errors), "notes": _said(c.notes)}, ""
+
+def _unsafe(state, old, next, sent):
+    return _said(unsafe(program(old), program(next), {n: True for n in sent})), ""
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry({"compare": _compare, "unsafe": _unsafe}))

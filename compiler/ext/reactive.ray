@@ -3674,7 +3674,7 @@ def _r_restore(values, state, text):
 #
 # "\x00upgrade <plan>\x00<state>", right after startup and in place of a
 # restore: the state is the old program's, and the plan, which
-# host/compare.mjs makes from both programs' definitions, says what of it to
+# release/compare.ray makes from both programs' definitions, says what of it to
 # take as it is and what to do then, in the order of the definitions:
 #   {"take": [the variables whose values, rows and notes are taken],
 #    "mixed": {relation: [the fields that its members have new values for]},

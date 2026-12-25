@@ -1,0 +1,43 @@
+# Type annotations for values.ray.
+type Node = dict[str, Any]
+type Value = struct[c: dict[str, Node], kind: str, parts: dict[str, Any], open: bool, extra: str, elem: Any | None, fresh: bool]
+type Type = Any | None
+
+def value(c: dict[str, Node], kind: str = ..., parts: dict[str, Any] = ..., open: bool = ..., extra: str = ..., elem: Any | None = ..., fresh: bool = ...) -> Value
+def constant(key: str, node: Node) -> Value
+def record(parts: dict[str, Any], open: bool = ..., extra: str = ...) -> Value
+def list_of(elem: Value, fresh: bool = ...) -> Value
+def cases(parts: dict[str, Any], open: bool = ...) -> Value
+def is_(b: bool) -> Value
+def number(n: int) -> Value
+def literal(e: Node) -> Value | None
+def part(v: Value, name: str) -> Value
+def held(v: Value, name: str) -> list[Value]
+def elem_of(v: Value) -> Value
+def failed(v: Value) -> bool
+def maybe_none(v: Value) -> bool
+def is_none(v: Value) -> bool
+def is_empty(v: Value) -> bool
+def but_none(v: Value) -> Value
+def single(v: Value) -> Node | None
+def join(a: Value, b: Value, depth: int = ...) -> Value
+def _meet(a: Value, b: Value, depth: int) -> Value
+def same(a: Value, b: Value) -> bool
+def extra(v: Value, depth: int = ...) -> str
+def truth(v: Value) -> bool | None
+def holds(v: Value) -> bool
+def never(v: Value) -> bool
+def equal(a: Value, b: Value) -> bool | None
+def is_any(t: Type) -> bool
+def con(t: Type) -> str
+def args(t: Type) -> list[Type]
+def arg(t: Type) -> Type
+def fields(t: Type) -> dict[str, Any] | None
+def cases_of(t: Type) -> dict[str, Any] | None
+def parts_of(t: Type) -> dict[str, Any]
+def is_open(t: Type) -> bool
+def _unset(t: Type) -> Value
+def _no_case(path: list[str], case: str) -> bool
+def received(had: Type, has: Type, name: str = ..., added: (list[str], str) -> bool = ..., path: list[str] = ...) -> Value
+def changed_type(had: Type, has: Type, path: str) -> str | None
+def same_type(a: Type, b: Type) -> bool

@@ -21,9 +21,12 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           input is, its code, runs, types, completions
                           ("REPL"); host/repl_core.mjs runs it, in a terminal
                           and a browser
-    system/               what raisin's own programs (session/, serve/) ask of
-                          their host, apart from the language ("Host code in
-                          raisin"); host/system.mjs answers
+    system/               what raisin's own programs (session/, serve/,
+                          release/) ask of their host, apart from the language
+                          ("Host code in raisin"); host/system.mjs answers
+    release/              what changed between two releases of a program, and
+                          whether the new one can go on from the old one's
+                          state, or is safe; host/compare.mjs runs it
     web/                  the REPL in a browser (web/build.mjs assembles
                           the site; .github/workflows/pages.yml publishes it),
                           and bin/raisinserve's sites run by the browser
@@ -523,7 +526,7 @@ needed), then `python3 -m http.server -d out/site`.
 
 What a host does around programs is written in raisin where it can be, so
 that each host (Node, a browser) only does what a program can't. So far:
-serve/ and session/.
+serve/, session/ and release/.
 
 - Such a program has functions that its host calls by name
   (system/host.ray's `entry`; `test_catch`, which hands them over, is only

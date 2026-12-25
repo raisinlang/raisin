@@ -1,0 +1,160 @@
+# nodes.ray — the syntax tree's nodes, as typecheck/definitions.ray writes
+# them: dicts with a "kind" (compiler/parser.ray), read from JSON.
+
+def is_node(x):
+    return type(x) == "dict"
+
+def as_node(x):
+    """x, if it is a node; else an empty one."""
+    is_dict = type(x) == "dict"
+    return cast(x, dict) ?? {} if is_dict else {}
+
+def kind(x):
+    """The kind of node x; "" if it is none."""
+    return said(as_node(x), "kind")
+
+def sub(x, name):
+    """The node that x has as name; an empty one if it has none."""
+    return as_node(x.get(name))
+
+def subs(x, name):
+    """The nodes in the list that x has as name."""
+    v = x.get(name)
+    is_list = type(v) == "list"
+    return [as_node(e) for e in cast(v, list) ?? []] if is_list else []
+
+def said(x, name):
+    """The text that x has as name; "" if it has none."""
+    v = x.get(name)
+    is_str = type(v) == "string"
+    return cast(v, str) ?? "" if is_str else ""
+
+def flag(x, name):
+    """Does node x have the flag name?"""
+    v = x.get(name)
+    return type(v) == "bool" and v
+
+def is_name(x, id):
+    return kind(x) == "name" and said(as_node(x), "id") == id
+
+def float_of(e):
+    """The value of a float literal, whose text the parser keeps, in quotes
+    here, or of an int's."""
+    return float(said(e, "val").strip("\""))
+
+def name_node(id):
+    return {"kind": "name", "id": id}
+
+def plain(id):
+    """The variable that a name node reads, and whether as it was before."""
+    if id.startswith("%module."):
+        id = id[len("%module."):]
+    if id.startswith("previous("):
+        return struct(name = id[len("previous("):-1], before = True)
+    return struct(name = id, before = False)
+
+def children(x):
+    """What node x consists of, but its position: (key, value)s."""
+    return [(k, v) for k, v in x.items() if k != "at"]
+
+def each_node(x, f):
+    """Calls f with x and every node in it, or in the list x."""
+    if type(x) == "list":
+        for v in x:
+            each_node(v, f)
+    elif type(x) == "dict":
+        f(as_node(x))
+        for k, v in children(as_node(x)):
+            each_node(v, f)
+
+def targets(t):
+    """The names that assignment target t sets."""
+    if kind(t) == "name":
+        return [said(t, "id")]
+    return [n for e in subs(t, "elems") for n in targets(e)]
+
+def assigned(stmts):
+    """The names that statements assign, or those nested in them."""
+    out = []
+    for s in stmts:
+        k = said(s, "kind")
+        if k == "assign":
+            out.extend(targets(sub(s, "lhs")))
+        elif k == "for":
+            out.extend(targets(sub(s, "target")))
+        elif k == "def":
+            out.append(said(s, "name"))
+        out.extend(assigned(subs(s, "body")))
+        out.extend(assigned(subs(s, "else_")))
+    return out
+
+def names(x):
+    """All names in x, as often as they are there."""
+    out = []
+    _names(x, out)
+    return out
+
+def _names(x, out):
+    if type(x) == "list":
+        for v in x:
+            _names(v, out)
+    elif type(x) == "dict":
+        if kind(x) == "name":
+            out.append(said(as_node(x), "id"))
+        for k, v in children(as_node(x)):
+            if k != "case":
+                _names(v, out)
+
+def called(x):
+    """The names of the functions that x calls, as often as it does."""
+    out = []
+
+    def look(e):
+        if kind(e) == "call" and kind(sub(e, "fn")) == "name":
+            out.append(said(sub(e, "fn"), "id"))
+
+    each_node(x, look)
+    return out
+
+_MUTATES = {n: True for n in ["append", "extend", "insert", "pop", "remove", "clear", "sort", "reverse", "update", "setdefault", "popitem", "add", "discard"]}
+
+def written(x):
+    """The names that statements set, or whose value they may change."""
+    out = []
+
+    def look(e):
+        k = kind(e)
+        if k == "assign":
+            out.extend(targets(sub(e, "lhs")))
+            if kind(sub(e, "lhs")) != "name":
+                out.extend(names(sub(e, "lhs")))
+        elif k == "for" and "target" in e:
+            out.extend(targets(sub(e, "target")))
+        elif k == "def":
+            out.append(said(e, "name"))
+        elif k == "call" and kind(sub(e, "fn")) == "dot" and said(sub(e, "fn"), "name") in _MUTATES:
+            out.extend(names(sub(sub(e, "fn"), "x")))
+
+    each_node(x, look)
+    return out
+
+def params(fn):
+    """The names of the parameters of a def or a lambda."""
+    return [said(p, "name") for p in subs(fn, "params")]
+
+def count(xs, x):
+    """How often x is in the list xs."""
+    return len([y for y in xs if y == x])
+
+def doc(s):
+    """Is statement s a string alone?"""
+    return kind(s) == "expr" and kind(s.get("x") ?? s.get("value")) == "string"
+
+def body(fn):
+    """The statements of def fn, without its documentation."""
+    stmts = subs(fn, "body")
+    return stmts[1:] if stmts and doc(stmts[0]) else stmts
+
+def is_struct_call(e):
+    """Is e a struct(...), written with a name for each field?"""
+    return kind(e) == "call" and is_name(sub(as_node(e), "fn"), "struct")

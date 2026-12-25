@@ -10,7 +10,7 @@
 import { existsSync, readFileSync, renameSync, writeFileSync } from "node:fs";
 import { dirname, relative, resolve } from "node:path";
 import { definitionsOf } from "./check.mjs";
-import { Program, compare, located } from "./compare.mjs";
+import { compare, located } from "./compare.mjs";
 import { sourceReader } from "./recording.mjs";
 
 /** The program as it was written, of the one that serve/serve.ray made of it to run. */
@@ -98,9 +98,9 @@ export function checkRelease(file, options, mode, publishes = [], recursion = fa
   const last = readReleaseFile(file);
   if (!last) return null;
   const program = written(file);
-  const next = new Program(definitionsOf(program, options));
-  const sent = new Set([...last.sent, ...names(publishes), ...methods(options, [...next.defs.keys()])]);
-  const { errors } = compare(new Program(last.data), next, sent, { recursion, safe: mode === "safe" });
+  const next = definitionsOf(program, options);
+  const sent = new Set([...last.sent, ...names(publishes), ...methods(options, next.defs.map((d) => d.node.name))]);
+  const { errors } = compare(last.data, next, sent, { recursion, safe: mode === "safe" });
   if (errors.length === 0) return null;
   return `${errors.map((e) => located(program, e)).join("\n")}\n${program} ${mode === "safe" ? "isn't a safe release" : "can't be released"} after the one that ${releaseFile(file)} holds (--mode=play runs it all the same)\n`;
 }

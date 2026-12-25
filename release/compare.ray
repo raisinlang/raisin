@@ -1,0 +1,628 @@
+# compare.ray — what changed between two releases of a program, and how the
+# new one goes on from the state of the old (EXTENSIONS.md, "Upgrading a
+# server"): their definitions (typecheck/definitions.ray) are compared, one by
+# one.
+#
+# A field is worked out again if all that its new definition refers to is
+# derived (stored in a relation, or worked out only from such values); else it
+# keeps the value that the old release gave it. In doubt it is kept.
+
+load("nodes.ray", "as_node", "children", "flag", "float_of", "is_name", "kind", "plain", "said", "sub", "subs", "targets")
+load("program.ray", "clause", "comp_targets", "derived", "fields_of", "is_block", "is_relation", "is_rows", "is_source", "may_fail", "on_of", "print_of", "reactive", "refs", "stored", "whole")
+load("safe.ray", "unsafe")
+load("values.ray", "arg", "args", "cases_of", "con", "fields", "is_any", "is_open", "parts_of")
+
+# ---- types (definitions.ray's)
+
+def _strip(t):
+    return arg(t) if con(t) == "opt" else t
+
+def _field_type(t, f):
+    """The type of field f of (what may be) a struct, or None."""
+    return (fields(_strip(t)) ?? {}).get(f)
+
+def _all(xs):
+    return "no" if "no" in xs else "maybe" if "maybe" in xs else "yes"
+
+def _yes(b):
+    return "yes" if b else "no"
+
+def fits(have, want):
+    """May every value of type have be held as one of type want? "yes", "no"
+    or "maybe": have isn't known."""
+    if is_any(want):
+        return "yes"
+    if is_any(have):
+        return "maybe"
+    if con(have) == "opt":
+        return fits(arg(have), arg(want)) if con(want) == "opt" else "no"
+    if con(have) == "None":
+        return _yes(con(want) in ("opt", "None"))
+    want = _strip(want)
+    if is_any(want):
+        return "yes"
+    if con(have) != "" and con(want) != "":
+        if con(have) != con(want):
+            return _yes(con(have) == "int" and con(want) == "float")
+        of, to = args(have), args(want)
+        if con(have) == "tuple" and len(of) != len(to):
+            return "no"
+        return _all([fits(t, to[i]) for i, t in enumerate(of) if i < len(to)])
+    a, b = fields(have), fields(want)
+    if a is not None and b is not None:
+        return _all([fits(a[f], t) if f in a else "yes" if con(t) == "opt" else "maybe" if is_open(have) else "no" for f, t in b.items()])
+    a, b = cases_of(have), cases_of(want)
+    if a is not None and b is not None:
+        return _all([fits(t, b[c]) if c in b else _yes(is_open(want)) for c, t in a.items()] + (["maybe"] if is_open(have) and not is_open(want) else []))
+    return "no"
+
+def type_text(t):
+    if is_any(t):
+        return "a function" if type(t) == "dict" else "a value of any kind"
+    of, may = fields(t), cases_of(t)
+    if of is not None:
+        return "struct(%s)" % ", ".join(list(of))
+    if may is not None:
+        return " | ".join(["." + c for c in may]) if may else "a case"
+    if con(t) == "opt":
+        return type_text(arg(t)) + " or None"
+    return con(t) + (" of " + ", ".join([type_text(a) for a in args(t)]) if args(t) else "")
+
+def _literal(t):
+    """t for the plan, which the program reads as a literal of its own."""
+    if is_any(t):
+        return "Any"
+    if con(t) != "":
+        return {"con": con(t), "args": [_literal(a) for a in args(t)]}
+    of = "rec" if fields(t) is not None else "cases"
+    return {of: {f: _literal(x) for f, x in parts_of(t).items()}, "open": int(is_open(t))}
+
+# ---- what a new field is where the events that it reads aren't there
+
+def _worst(xs):
+    return "none" if "none" in xs else "maybe" if "maybe" in xs else "ok"
+
+def _held(xs):
+    return "ok" if all([x == "ok" for x in xs]) else "maybe"
+
+def _nothing(p, x, absent):
+    """What x is there: "ok", "none" or "maybe"; absent(ref): the same, of
+    what a ref reads."""
+
+    def go(e, b):
+        k = kind(e)
+        if k == "" or k == "lambda":
+            return "ok"
+        if k == "name":
+            if said(e, "id") == "None":
+                return "none"
+            if said(e, "id") in b or not reactive(p, plain(said(e, "id")).name):
+                return "ok"
+            return _worst([absent(r) for r in refs(p, e)])
+        if k == "dot":
+            of = sub(e, "x")
+            if kind(of) == "name" and said(of, "id") not in b:
+                for r in refs(p, e):
+                    return absent(r)
+            if kind(of) == "index" and kind(sub(of, "x")) == "name" and flag(sub(of, "x"), "keyed"):
+                return _worst([go(sub(of, "i"), b), "maybe"])
+            return go(of, b)
+        if k == "binop":
+            if said(e, "op") == "??":
+                had = go(sub(e, "x"), b)
+                if had == "ok" and may_fail(p, sub(e, "x")) is None:
+                    return "ok"
+                y = go(sub(e, "y"), b)
+                return "ok" if y == "ok" else y if had == "none" else "maybe"
+            if said(e, "op") in ("is", "is not"):
+                return "ok"
+            return _worst([go(sub(e, "x"), b), go(sub(e, "y"), b)])
+        if k == "cond":
+            t = truth(sub(e, "test"), b)
+            if t is not None:
+                return go(sub(e, "then") if t else sub(e, "else_"), b)
+            test = go(sub(e, "test"), b)
+            if test != "ok":
+                return test
+            y, n = go(sub(e, "then"), b), go(sub(e, "else_"), b)
+            return y if y == n else "maybe"
+        if k == "call":
+            on = [go(sub(sub(e, "fn"), "x"), b)] if kind(sub(e, "fn")) == "dot" else []
+            return _held(on + [go(sub(a, "value"), b) for a in subs(e, "args")])
+        if k == "list" or k == "tuple":
+            return _held([go(v, b) for v in subs(e, "elems")])
+        if k == "dict":
+            return _held([go(as_node(v), b) for entry in cast(e.get("entries"), list) ?? [] for v in cast(entry, list) ?? []])
+        if k == "comp":
+            inner = b | {n: True for n in comp_targets(e)}
+            first = go(sub(subs(e, "clauses")[0], "iter"), b)
+            if first != "ok":
+                return first
+            bodies = subs(e, "body") if type(e.get("body")) == "list" else [sub(e, "body")]
+            return _held([go(clause(c), inner) for c in subs(e, "clauses")[1:]] + [go(v, inner) for v in bodies])
+        return _worst([go(as_node(v), b) for _, v in children(e)])
+
+    def truth(e, b):
+        """Is condition e true there (`x is None` of what isn't there)? None
+        where that isn't known."""
+        k = kind(e)
+        if k == "binop" and said(e, "op") in ("is", "is not") and is_name(sub(e, "y"), "None"):
+            v = go(sub(e, "x"), b)
+            return None if v == "maybe" else (v == "none") == (said(e, "op") == "is")
+        if k == "unop" and said(e, "op") == "not":
+            t = truth(sub(e, "x"), b)
+            return None if t is None else not t
+        if k == "binop" and said(e, "op") in ("and", "or"):
+            t = truth(sub(e, "x"), b)
+            if t is None:
+                return None
+            return t if t == (said(e, "op") == "or") else truth(sub(e, "y"), b)
+        if k == "call" and is_name(sub(e, "fn"), "from") and len(subs(e, "args")) > 1 and go(sub(subs(e, "args")[1], "value"), b) == "none":
+            return False
+        return None
+
+    return go(x, {})
+
+def _default_of(e):
+    """What follows its last `??`, if that is written out; or None."""
+    if kind(e) != "binop" or said(e, "op") != "??":
+        return None
+    y = sub(e, "y")
+    if kind(y) == "binop" and said(y, "op") == "??":
+        return _default_of(y)
+    if kind(y) == "float":
+        return str(float_of(y))
+    if kind(y) in ("int", "string"):
+        return said(y, "val")
+    return said(y, "id") if is_name(y, "True") or is_name(y, "False") else None
+
+def _clocks(p):
+    """Where the program reads the clock when it starts: `time.now()` in a
+    constant."""
+    out = []
+
+    def walk(x):
+        if type(x) == "list":
+            for v in x:
+                walk(v)
+        elif kind(x) not in ("def", "lambda"):
+            e = as_node(x)
+            if kind(e) == "dot" and said(e, "name") == "now" and is_name(sub(e, "x"), "time"):
+                out.append(e.get("at"))
+            for _, v in children(e):
+                walk(v)
+
+    for m in p["modules"].values():
+        for ss in m["values"].values():
+            walk(ss)
+    return out
+
+# ---- the plan
+
+def _kind_of(p, n):
+    if n in p["inputs"] or is_source(p, n):
+        return "input"
+    if n not in p["defs"]:
+        return ""
+    d = p["defs"][n]
+    if d["loop"]:
+        return "rows" if d["relation"] else "events"
+    return "relation" if d["relation"] else "value"
+
+def compare(old, next, sent, recursion = False, safe = False):
+    """How next (a program) goes on from the state of old: struct(plan,
+    errors, notes): the plan for "\\0upgrade" (compiler/ext/reactive.ray,
+    _r_upgrade), why there can't be one that is sure to work, and what to
+    know, as struct(at, text)s. sent: the names of the relations and variables
+    that are sent to other systems (a dict). safe: must it do just what old
+    did (safe.ray)?"""
+    c = struct(old = old, next = next, sent = sent, errors = [], notes = [],
+               changed = {},  # variable -> {"fields": its names, or None (all), "members": did any come or go}
+               plan = {"take": [], "mixed": {}, "since": [], "defaults": [], "types": [], "ops": []})
+    if recursion:
+        _bad(c, None, "it is compiled with --recursion, and a function that calls itself may never end")
+    for at in _clocks(next):
+        _bad(c, at, "the program reads the clock when it starts, and so comes to other values at each start: give it a source `time`")
+    for name, i in next["inputs"].items():
+        _input(c, name, i)
+    for name, d in next["defs"].items():
+        _definition(c, name, d)
+    for name in old["defs"]:
+        if name not in next["defs"] and name not in next["inputs"] and not name.endswith("~for"):
+            _note(c, None, name + " is gone, with what it held")
+    for name, i in old["inputs"].items():
+        if name not in next["inputs"] and name not in next["defs"] and not i["gone"]:
+            _note(c, None, name + " is gone, with the events that it kept")
+    return struct(plan = c.plan, errors = c.errors + (unsafe(old, next, sent) if safe else []), notes = c.notes)
+
+def _bad(c, at, text):
+    c.errors.append(struct(at = at, text = text))
+
+def _note(c, at, text):
+    c.notes.append(struct(at = at, text = text))
+
+def _op(c, what, name, *more):
+    c.plan["ops"].append([what, name] + list(more))
+
+def _change(c, name, fields = None, members = False):
+    c.changed[name] = {"fields": fields, "members": members}
+
+def _take(c, n):
+    c.plan["take"].append(n)
+    if not n.endswith("~for"):
+        c.plan["take"].append(n + "_error")
+
+def _hits(c, r):
+    """Does r read what has changed?"""
+    if r.name not in c.changed:
+        return False
+    fields = c.changed[r.name]["fields"]
+    return fields is None or r.field is None or (r.field ?? "") in fields
+
+def _moved(c, name):
+    """Did any of its members come or go?"""
+    return name in c.changed and c.changed[name]["members"]
+
+def _typed(c, name, field, at, have, want, copied = "keeps its old values"):
+    """Its old values, of type have, are kept: can they be of type want?"""
+    ok = fits(have, want)
+    if ok == "no":
+        _bad(c, at, "%s %s, which are %s, but it is %s now: give it another name" % (name if field is None else name + "." + field, copied, type_text(have), type_text(want)))
+    elif ok == "maybe":
+        c.plan["types"].append([name, field ?? "", _literal(want)])
+
+def _surely(c, d, field, e, why):
+    """Can e, of d (its field), which is worked out for why, fail?"""
+    what = d["name"] if field is None else d["name"] + "." + field
+    at = (d["fields"][field].at if field is not None and field in d["fields"] else None) ?? d["at"]
+    fails = may_fail(c.next, e)
+    if fails is not None:
+        _bad(c, at, "%s is worked out for %s, which may fail: %s (say what it is then: `(...) ?? value`)" % (what, why, fails))
+        return
+    for v in d["values"]:
+        if v.path == (field ?? "") or field is not None and v.path.startswith(field + "."):
+            if v.none and d["fields"]:
+                _bad(c, at, "%s is worked out for %s, and may be None: say what it is then, `(...) ?? value`" % (what, why))
+            return
+
+def _mark(p, name):
+    """The `keep` of input name: struct(field, at)."""
+    m = p["marks"].get("keep " + name) ?? {}
+    return struct(field = said(m, "field"), at = m.get("at"))
+
+def _kept(name, m):
+    return name if m.field == "" else name + "." + m.field
+
+def _input(c, name, i):
+    old, next = c.old, c.next
+    if name not in old["inputs"]:
+        if is_source(old, name):
+            _bad(c, None, name + " was a single value, and is a relation now: give one of them another name")
+        return
+    was = old["inputs"][name]
+    _take(c, name)
+    a, b = _mark(old, name), _mark(next, name)
+    if i["gone"]:
+        return
+    if was["gone"]:
+        _op(c, "fresh", name)
+        _note(c, b.at, "keep %s: from the next event on (those before are gone)" % name)
+        return
+    if a.field != b.field:
+        _bad(c, b.at, "keep %s: the events that are there are told apart by %s: keep that" % (_kept(name, b), _kept(name, a)))
+    had = parts_of(was["type"])
+    for f, t in parts_of(i["type"]).items():
+        if f in had:
+            _typed(c, name, f, b.at, had[f], t)
+
+def _definition(c, name, d):
+    kind_, was = _kind_of(c.next, name), _kind_of(c.old, name)
+    before = c.old["defs"].get(name)
+    single = ("value", "input")
+    if was != "" and was != kind_ and not (was in single and kind_ in single and before is not None):
+        if was == "input" and before is None:
+            _bad(c, d["at"], name + " was an input, and is defined now: give it another name")
+        else:
+            _bad(c, d["at"], "%s was %s: give it another name" % (name, "a single value, and is a relation now" if kind_ == "relation" else "a relation, and is a single value now"))
+    elif kind_ == "input":
+        if before is not None:
+            _source(c, name, d, before, was)
+    elif kind_ == "events":
+        if before is not None:
+            _take(c, name)
+    elif kind_ == "value":
+        _lone(c, name, d, before)
+    elif kind_ == "rows":
+        _rows(c, name, d, before)
+    else:
+        _relation(c, name, d, before)
+
+def _source(c, name, d, before, was):
+    _take(c, name)
+    had, has = fields(_strip(before["type"])), fields(_strip(d["type"]))
+    more = {f: t for f, t in has.items() if f not in had} if had is not None and has is not None else {}
+    if more:
+        _op(c, "more", name)
+        _typed(c, name, None, d["at"], {"rec": (had ?? {}) | more, "open": is_open(_strip(before["type"]))}, d["type"])
+    else:
+        _typed(c, name, None, d["at"], before["type"], d["type"])
+    if was == "input" and print_of(c.old, before) != print_of(c.next, d):
+        _note(c, d["at"], name + " keeps its value: standard input sets it, so what it starts with only counts in a new program")
+
+def _block_of(d):
+    """The fields of a variable that is a block, name -> argument; or None."""
+    e = sub(d["node"], "value")
+    return fields_of(e) if is_block(e) else None
+
+def _lone(c, name, d, before):
+    next = c.next
+    node = d["node"]
+    all_ = refs(next, whole(d))
+    is_derived = derived(next, name)
+    if before is None:
+        if any([node.get(k) is not None for k in ("on", "on_expr", "cond")]) or any([r.name == name or r.before for r in all_]):
+            return  # (as it starts)
+        if is_derived:
+            _surely(c, d, None, sub(node, "value"), "its first value")
+        _op(c, "calc" if is_derived else "start", name)
+        _change(c, name)
+        return
+    _take(c, name)
+    same = print_of(c.old, before) == print_of(next, d)
+    if is_derived and name not in c.sent:
+        if same and not any([_hits(c, r) or _moved(c, r.name) for r in all_]):
+            return
+        _surely(c, d, None, sub(node, "value"), "the values that are there")
+        _op(c, "calc", name)
+        _change(c, name)
+        return
+    a, b = _block_of(before), _block_of(d)
+    if (a is None) != (b is None):
+        _bad(c, d["at"], "%s keeps its old value, which has %s: give it another name" % (name, "no fields" if a is None else "fields"))
+        return
+    if a is None or b is None:
+        _typed(c, name, None, d["at"], before["type"], d["type"], "keeps its old value")
+    else:
+        had = a
+
+        def absent(r):
+            if r.name == name:
+                return "ok" if r.field is not None and (r.field ?? "") in had else "none"
+            return "none" if r.before or not derived(next, r.name) else "ok"
+
+        fresh = {f: True for f in b if f not in a}
+        for f, x in b.items():
+            if f in fresh:
+                if _nothing(next, x.value, absent) != "ok" or may_fail(next, x.value) is not None:
+                    _bad(c, x.at, "%s.%s is new, and has no value until the next event: say what it is until then, `(...) ?? value`" % (name, f))
+        for f, x in b.items():
+            have, want = _field_type(before["type"], f), _field_type(d["type"], f)
+            if f not in fresh and have is not None and want is not None:
+                _typed(c, name, f, x.at, have, want, "keeps its old value")
+        if fresh or len(a) != len(b):
+            _op(c, "part", name)
+            _change(c, name, fresh)
+    if not same:
+        _note(c, d["at"], "%s keeps its value until the next event: it refers to %s" % (name, _because(next, all_, name)))
+
+def _because(p, all_, name):
+    """What isn't derived among refs, for a message."""
+    for r in all_:
+        if r.before:
+            return "previous(%s)" % r.name
+    for r in all_:
+        if r.name != name and not (is_relation(p, r.name) and not r.iter):
+            return "%s, %s" % (r.name, "which isn't derived" if r.name in p["inputs"] or is_source(p, r.name) else "a single value")
+    return "its own earlier value" if any([r.name == name for r in all_]) else "what isn't stored"
+
+def _rows(c, name, d, before):
+    next = c.next
+    node = d["node"]
+    all_ = refs(next, {"kind": "tuple", "elems": [sub(node, "value")]})
+    if before is not None:
+        _take(c, name)
+        same = print_of(c.old, before) == print_of(next, d)
+        if same and not any([_hits(c, r) or _moved(c, r.name) for r in all_]):
+            return
+        if said(node, "src") not in next["defs"] or any([r.before or not derived(next, r.name) for r in all_]):  # (made from events)
+            if not same:
+                if _ids(before["node"]) != _ids(node):
+                    _bad(c, d["at"], "%s: its id fields have changed, but its rows, which were made from events, stay: give it another name" % said(node, "of"))
+                _surely(c, d, None, sub(node, "value"), "the rows that are there")
+                _op(c, "elements", name)
+                _note(c, d["at"], "%s keeps the elements that it has: their list is an event's" % said(node, "of"))
+                _change(c, name)
+            return
+    _surely(c, d, None, sub(node, "value"), "the rows that are there")
+    _op(c, "loop", name)
+    _change(c, name, None, True)
+
+def _ids(node):
+    return repr(node.get("ids") ?? [])
+
+def _relation(c, name, d, before):
+    old, next = c.old, c.next
+    on = on_of(d)
+    events, mode = on.events, on.mode
+    fields = d["fields"]
+    reads = refs(next, on.expr)
+    others = [r for r in reads if r.name != name]
+    own = [r for r in reads if r.name == name and r.field is not None]
+    is_sent = name in c.sent
+    from_rows = mode not in ("each", "either") and len(events) > 0 and all([is_relation(next, r.name) or r.name in events and stored(next, r.name) or not r.before and derived(next, r.name) for r in others])
+    together = [needs for needs in on.needs if len(needs) > 1]
+    refs_of = {f: refs(next, a.value) for f, a in fields.items()}
+
+    def is_derived(r):
+        if r.before:
+            return False
+        if r.name == name:
+            return not r.iter and r.field is not None
+        return mode != "each" and is_relation(next, r.name) and not r.iter
+
+    # which of its fields are worked out from what is derived
+    of_rows = {f: all([is_derived(r) for r in refs_of[f]]) for f in fields}
+
+    def without(f, has):
+        """(for a value that isn't an event's: is it there without one?)"""
+        def absent(r):
+            if r.before:
+                return "none"
+            if r.name == name:
+                return "ok" if r.field is not None and (r.field ?? "") not in ("", f) and has(r.field ?? "") else "none"
+            if r.name in next["defs"]:
+                return "ok" if stored(next, r.name) or is_source(next, r.name) or derived(next, r.name) else "maybe"
+            if stored(next, r.name) and r.name in events:
+                if not stored(old, r.name):
+                    return "ok" if before is None else "none"
+                return "ok" if (r.field ?? "id") == "id" or _field_type(old["inputs"][r.name]["type"], r.field ?? "") is not None else "none"
+            return "none"
+        return _nothing(next, fields[f].value, absent)
+
+    def why(f):
+        return _because(next, refs_of[f], name)
+
+    if before is None:
+        if is_sent or not from_rows:
+            c.plan["since"].append(name)
+            if is_sent or any([stored(next, t) for t in events]):
+                by = [r.name for r in others if not stored(next, r.name)] + ["events"]
+                _note(c, d["at"], "%s is new and starts empty: %s" % (name, "it is sent to other systems" if is_sent else "it is also made by " + by[0]))
+            return
+        if together:
+            _bad(c, d["at"], "%s is new, and its `on` takes rows of %s that came together, which isn't known of those that are there" % (name, " and ".join(together[0])))
+        for f, a in fields.items():
+            if f == "del" and not of_rows["del"]:
+                continue
+            if not of_rows[f] and without(f, lambda g: True) != "ok":
+                _bad(c, a.at, "%s.%s has no value for the rows that are there: it refers to %s (say what it is then: `(...) ?? value`)" % (name, f, why(f)))
+            else:
+                _surely(c, d, f, a.value, "the rows that are there")
+        _op(c, "again", name, ["del"] if "del" in fields and not of_rows["del"] else [])
+        _change(c, name, None, True)
+        return
+
+    _take(c, name)
+    had, prior = before["fields"], before
+
+    def has(f):
+        return f == "id" or f in had
+
+    def differs(f):
+        return f not in had or print_of(old, prior, f) != print_of(next, d, f)
+
+    # (what a field reads of the rows that `on` names is worked out again when they are, as after a correction)
+    does = {f: "keep" for f in fields}  # field -> "keep" | "calc" | "fill"
+    mine = {}
+
+    def goes(f):
+        if is_sent and f in had:
+            return "keep"
+        if of_rows[f]:
+            return "calc" if differs(f) or any([r.field in mine if r.name == name else r.name in events and not r.keyed and _hits(c, r) for r in refs_of[f]]) else "keep"
+        return "fill" if f not in had and f != "del" else "keep"
+
+    for _ in range(3 * len(fields) + 2):
+        more = False
+        for f in fields:
+            to = goes(f)
+            if to != does[f]:
+                does[f] = to
+                if to != "keep":
+                    mine[f] = True
+                more = True
+        if not more:
+            break
+
+    # the ones that add up, over the steps, what isn't known step by step
+    def adds(f):
+        return any([r.name == name and r.field is not None and r.field == f for r in refs_of[f]])
+
+    unknown = {f: True for f in fields if not of_rows[f]}
+
+    def over(f):
+        return [r.field for r in refs_of[f] if r.name == name and (r.field ?? "") in unknown and (r.field ?? "") != f]
+
+    for _ in fields:
+        for f in fields:
+            if over(f):
+                unknown[f] = True
+    for f, a in fields.items():
+        if does[f] != "calc" or not adds(f) or not over(f):
+            continue
+        if f not in had and f != "del":
+            _bad(c, a.at, "%s.%s is new, and adds up %s.%s, which events set: what that was, step by step, isn't known any more" % (name, f, name, over(f)[0]))
+        else:
+            does[f] = "keep"
+            mine.pop(f, None)
+            of_rows[f] = False
+
+    copied = [f for f in fields if f in had and not of_rows[f] and f != "del"]
+    ids = [f for f in on.ids if f != "id"]
+    ids_moved = sorted(ids) != sorted([f for f in on_of(before).ids if f != "id"]) or ("id" in fields) != ("id" in had) or any([(does.get(f) ?? "") == "calc" for f in ids + ["id"]])
+    on_moved = print_of(old, before) != print_of(next, d)
+    came = any([_moved(c, t) for t in events])
+    deletes = (does.get("del") ?? "") == "calc"
+    moved = any([(r.field is not None or r.iter or r.name not in events) and (_hits(c, r) or r.iter and _moved(c, r.name)) for r in others]) or any([r.field in mine for r in own])
+    again = False
+    if not is_sent and (ids_moved or on_moved or came or moved or deletes and (differs("del") or "del" in mine) or "del" in had and "del" not in fields):
+        if ids_moved and copied:
+            _bad(c, d["at"], "%s has another key, but %s %s the old values, whose members are gone: give it another name" % (name, ", ".join([name + "." + f for f in copied]), "keep" if len(copied) > 1 else "keeps"))
+            return
+        again = from_rows
+        if again and together:
+            _bad(c, d["at"], name + ": its `on` takes rows that came together, which isn't known of those that are there, so its members can't be found again")
+            return
+        asks = [r.field for r in own if (r.field ?? "") in copied]
+        if again and asks:
+            _bad(c, d["at"], "%s: its `on` reads %s.%s, which keeps its old values, so its members can't be found again" % (name, name, asks[0]))
+            return
+        if not again and ids_moved:
+            _bad(c, d["at"], name + " has another key, and its members, which events made, can't be found again: give it another name")
+            return
+        if not again and on_moved:
+            _note(c, d["at"], "%s keeps the members that it has: its `on` names %s, so it holds from the next event on" % (name, _because(next, others, name)))
+    elif is_sent and on_moved:
+        _note(c, d["at"], name + " keeps the members that it has: they were sent to other systems")
+
+    pins = []
+    for f, a in fields.items():
+        if f == "del":
+            if not of_rows["del"] or is_sent:
+                pins.append("del")
+            elif deletes or again:
+                _surely(c, d, "del", a.value, "the members that are there")
+        elif f in had and (not of_rows[f] or does[f] == "keep" and not again):
+            pins.append(f)
+            _typed(c, name, f, a.at, _field_type(before["type"], f) ?? "Any", _field_type(d["type"], f) ?? "Any")
+            if not is_sent and not of_rows[f] and adds(f):
+                for r in refs_of[f]:
+                    if r.name != name and not r.before and not r.iter and r.field is not None and is_relation(next, r.name) and r.name in c.changed and (r.field ?? "") in (c.changed[r.name]["fields"] ?? {}):
+                        _bad(c, a.at, "%s.%s keeps its old values, as it refers to %s, but adds up %s.%s, which is worked out again: they would no longer agree (add up each in a field of its own, and a third of the two)" % (name, f, why(f), r.name, r.field))
+                        break
+            if differs(f):
+                _note(c, a.at, "%s.%s keeps its old values: %s" % (name, f, "they were sent to other systems" if is_sent else "it refers to " + why(f)))
+            if again and without(f, lambda g: has(g)) != "ok":
+                _bad(c, a.at, "%s.%s has no value for a member that `on` makes now of a row that is there: it refers to %s (say what it is then: `(...) ?? value`)" % (name, f, why(f)))
+        elif of_rows[f]:
+            _surely(c, d, f, a.value, "the members that are there")
+        elif without(f, lambda g: has(g) or g in fields) != "ok" or may_fail(next, a.value) is not None:
+            _bad(c, a.at, "%s.%s is new, and has no value for the members that are there: it refers to %s (say what it is for them: `(...) ?? value`)" % (name, f, why(f)))
+        else:
+            v = _default_of(a.value)
+            if v is not None:
+                c.plan["defaults"].append([name, f, v])
+
+    now = [f for f in fields if f != "del" and f not in pins]
+    gone = [f for f in had if f != "del" and f not in fields]
+    mixed = c.plan["mixed"]
+    if again:
+        _op(c, "again", name, pins)
+        _change(c, name, None, True)
+        mixed[name] = now
+    elif now or gone or deletes and not is_sent:
+        _op(c, "fields", name, pins)
+        _change(c, name, {f: True for f in now}, deletes and not is_sent)
+        mixed[name] = now
+    elif events != on_of(before).events or any([stored(next, t) != stored(old, t) for t in events]) or any([r.name in mixed for rs in refs_of.values() for r in rs]) or any([r.name in mixed for r in others]):
+        _op(c, "tidy", name)

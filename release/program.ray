@@ -1,0 +1,356 @@
+# program.ray — a program as its definitions say it is
+# (typecheck/definitions.ray): what each reads, whether it is derived,
+# whether it can fail, and text that is the same for what means the same.
+#
+# A program is a dict: "path", "modules", "defs" (name -> definition),
+# "inputs", "marks", and what was worked out of it ("prints"). A definition is
+# a dict: "name", "node", "on", "type", "at", "values", "loop" (the rows, or
+# elements, that a `for` makes), "relation", "source" (a value that standard
+# input gives) and "fields", of a relation (name -> struct(name, value, at,
+# id)).
+
+load("nodes.ray", "as_node", "assigned", "body", "children", "flag", "float_of", "kind", "params", "plain", "said", "sub", "subs", "targets")
+
+def program(data):
+    """The program that data, --definitions's line as JSON, is of."""
+    p = {
+        "path": said(data, "path"),
+        "modules": {path: _module(as_node(m)) for path, m in sub(data, "modules").items()},
+        "defs": {},
+        "inputs": {said(i, "name"): {"type": i.get("type"), "gone": flag(i, "gone"), "reads": _texts(i, "reads")} for i in subs(data, "inputs")},
+        "marks": {kind(m) + " " + said(m, "name"): m for m in subs(data, "marks")},
+        "prints": {},
+    }
+    for d in subs(data, "defs"):
+        node = sub(d, "node")
+        loop = node.get("of") is not None
+        relation = flag(node, "relation") or loop and _is_set(node, "rows")
+        p["defs"][said(node, "name")] = {
+            "name": said(node, "name"), "node": node, "on": _on(sub(d, "on")) if d.get("on") is not None else None, "type": d.get("type"), "at": node.get("at"),
+            "values": [_typed(v) for v in cast(d.get("values"), list) ?? []], "loop": loop, "relation": relation, "source": False,
+            "fields": fields_of(sub(node, "value")) if relation and not loop and is_block(sub(node, "value")) else {}, "cycles": {},
+        }
+    for d in p["defs"].values():
+        d["source"] = not d["relation"] and not d["loop"] and not refs(p, whole(d))
+    return p
+
+def _texts(x, name):
+    return [cast(t, str) ?? "" for t in cast(x.get(name), list) ?? []]
+
+def _is_set(x, name):
+    """Is there something as x's name, and not False, 0 or empty?"""
+    return bool(x.get(name) ?? False)
+
+def _module(m):
+    loads = {}
+    for name, from_ in sub(m, "loads").items():
+        path, orig = cast(from_, list) ?? ["", ""]
+        loads[name] = (cast(path, str) ?? "", cast(orig, str) ?? "")
+    return {
+        "defs": {n: as_node(d) for n, d in sub(m, "defs").items()},
+        "values": {n: subs(sub(m, "values"), n) for n in sub(m, "values")},
+        "loads": loads,
+    }
+
+def _on(on):
+    return struct(
+        expr = sub(on, "expr"), mode = said(on, "mode"), events = _texts(on, "events"), maybe = _texts(on, "maybe"), ids = _texts(on, "ids"),
+        shared = {n: cast(how, str) ?? "" for n, how in sub(on, "shared").items()}, needs = [_texts(w, "needs") for w in subs(on, "ways")])
+
+def _typed(v):
+    parts = cast(v, list) ?? []
+    return struct(path = cast(parts[0], str) ?? "", type = parts[1], none = cast(parts[2], bool) ?? False)
+
+def fields_of(e):
+    """The fields of e, a struct: name -> struct(name, value, at, id: is it an
+    id field)."""
+    return {said(a, "name"): struct(name = said(a, "name"), value = sub(a, "value"), at = a.get("at"), id = flag(a, "idfield")) for a in subs(e, "args")}
+
+def is_block(e):
+    return kind(e) == "call" and _is_set(e, "block")
+
+def is_rows(d):
+    """Is d a relation that is written as one (not the elements of a `for`)?"""
+    return d["relation"] and not d["loop"]
+
+def on_of(d):
+    """What the `on` of relation d says: struct(expr: it, {} if there is none,
+    mode, events, maybe, ids, shared, needs: of each way to take events, the
+    ones it needs) (compiler/ext/matching.ray's on_info)."""
+    return d["on"] ?? _on({})
+
+def triggers(d):
+    """The names after a lone variable's `on`."""
+    return subs(d["node"], "on")
+
+def whole(d):
+    """All that lone d's value depends on, as one node."""
+    node = d["node"]
+    on = [t if "kind" in t else {"kind": "name"} | t for t in triggers(d)]
+    return {"kind": "tuple", "elems": [sub(node, k) for k in ("value", "on_expr", "cond") if node.get(k) is not None] + on}
+
+def reactive(p, name):
+    if name in p["defs"] or name in p["inputs"] or name == "transaction":
+        return True
+    return name.endswith("_error") and (name[:-6] in p["defs"] or name[:-6] in p["inputs"])
+
+def stored(p, name):
+    """Are its members rows, there till they are deleted?"""
+    return is_relation(p, name) or name not in p["defs"] and name in p["inputs"] and not p["inputs"][name]["gone"]
+
+def is_relation(p, name):
+    return name in p["defs"] and p["defs"][name]["relation"]
+
+def is_source(p, name):
+    return name in p["defs"] and p["defs"][name]["source"]
+
+def refs(p, e):
+    """The reactive variables that expression e reads: struct(name, before,
+    iter, keyed, field: the one that is read, or None: all of it, at)s."""
+    out = []
+
+    def read(n, field, bound):
+        if said(n, "id") in bound:
+            return
+        v = plain(said(n, "id"))
+        if not reactive(p, v.name):
+            return
+        # (given whole to a function: only what that reads of it counts)
+        fields = [field] if field is not None else _texts(n, "reads")
+        keyed = flag(n, "keyed")
+
+        def add(f):
+            out.append(struct(name = v.name, before = v.before, iter = flag(n, "iter") and not keyed, keyed = keyed, field = f, at = n.get("at")))
+
+        for f in fields:
+            add(f)
+        if not fields:
+            add(None)
+
+    def walk(e, bound):
+        if type(e) == "list":
+            for v in e:
+                walk(v, bound)
+            return
+        x = as_node(e)
+        k = kind(x)
+        if k == "name":
+            read(x, None, bound)
+        elif k == "dot":
+            of = sub(x, "x")
+            if kind(of) == "index" and kind(sub(of, "x")) == "name" and flag(sub(of, "x"), "keyed"):
+                walk(sub(of, "i"), bound)
+                read(sub(of, "x"), said(x, "name"), bound)
+            elif kind(of) == "name":
+                read(of, said(x, "name"), bound)
+            else:
+                walk(of, bound)
+        elif k == "lambda":
+            for a in subs(x, "params"):
+                walk(a.get("default"), bound)
+            walk(x.get("body"), bound | {n: True for n in params(x)})
+        elif k == "comp":
+            inner = bound | {n: True for n in comp_targets(x)}
+            for i, c in enumerate(subs(x, "clauses")):
+                walk(clause(c), bound if i == 0 else inner)
+            walk(x.get("body"), inner)
+        elif k != "special":
+            for _, v in children(x):
+                walk(v, bound)
+
+    walk(e, {})
+    return out
+
+def comp_targets(e):
+    return [n for c in subs(e, "clauses") if kind(c) == "for" for n in targets(sub(c, "target"))]
+
+def clause(c):
+    """What clause c of a comprehension goes through, or tests."""
+    return sub(c, "iter" if kind(c) == "for" else "test")
+
+def meaning(p, name, path):
+    """The function, or the statements that make the constant, that a name
+    means in module path: struct(fn, values, path, name), or None."""
+    for _ in range(100):
+        if path not in p["modules"]:
+            return None
+        m = p["modules"][path]
+        if name in m["defs"]:
+            return struct(fn = m["defs"][name], values = [], path = path, name = name)
+        if name in m["loads"]:
+            path, name = m["loads"][name]
+            continue
+        if name in m["values"]:
+            return struct(fn = None, values = [s for s in m["values"][name] if kind(s) not in ("keep", "once")], path = path, name = name)
+        return None
+    return None
+
+_LEFT_OUT = {k: True for k in ["at", "paren", "oppos", "callee", "reads", "iter", "keyed", "again", "lookup", "block"]}
+
+def text_of(p, x, path = None):
+    """Text that is the same for expressions (and statements) that mean the
+    same as they are written: without positions, comments and local names,
+    and with the functions and constants that they use."""
+    parts = []  # the text of those
+    top = _text(p, {}, parts, x, path ?? p["path"], {})
+    return "\n".join([top] + parts)
+
+def _numbered(bound, names):
+    inner = dict(bound)
+    for n in names:
+        inner[n] = str(len(inner))
+    return inner
+
+def _text(p, used, parts, x, at, bound):
+    """The text of x, in module at. used: "path name" of a function or
+    constant -> its number in parts. bound: a local name -> what it is called."""
+    if type(x) == "list":
+        return "[" + ",".join([_text(p, used, parts, v, at, bound) for v in x]) + "]"
+    if type(x) != "dict":
+        return "null" if x is None else repr(x)
+    e = as_node(x)
+    k = kind(e)
+    if k == "name":
+        id = said(e, "id")
+        return "$" + bound[id] if id in bound else _name_text(p, used, parts, plain(id), at)
+    if k == "special":  # (facts.ray's: a function, for some values of its parameters)
+        return _text(p, used, parts, sub(e, "def"), said(e, "path"), {})
+    if k == "lambda" or k == "def":
+        own = params(e)
+        # (a call may name a def's)
+        inner = _numbered(bound, own) if k == "lambda" else _numbered(bound | {n: n for n in own}, [n for n in assigned(subs(e, "body")) if n not in own])
+        given = [said(a, "star") + (said(a, "name") + "=" if k == "def" else "") + _text(p, used, parts, a.get("default"), at, bound) for a in subs(e, "params")]
+        return "%s(%s:%s)" % (k, ",".join(given), _text(p, used, parts, e.get("body") if k == "lambda" else body(e), at, inner))
+    if k == "comp":
+        inner = _numbered(bound, comp_targets(e))
+        clauses = ["%s %s %s" % (kind(c), _text(p, used, parts, c.get("target"), at, inner), _text(p, used, parts, clause(c), at, bound if i == 0 else inner)) for i, c in enumerate(subs(e, "clauses"))]
+        return "%s(%s:%s)" % (said(e, "comp"), ";".join(clauses), _text(p, used, parts, e.get("body"), at, inner))
+    kept = sorted([f for f, v in e.items() if f not in _LEFT_OUT and not (k == "assign" and f == "case") and v is not None and not _is_empty(v)])
+    return "{" + ",".join([f + ":" + _text(p, used, parts, e.get(f), at, bound) for f in kept]) + "}"
+
+def _name_text(p, used, parts, v, at):
+    if at == p["path"] and reactive(p, v.name):
+        return ("previous " if v.before else "@") + v.name
+    m = meaning(p, v.name, at)
+    if m is None:
+        return "%" + v.name
+    key = m.path + " " + m.name
+    if key not in used:
+        i = len(used)
+        used[key] = i
+        parts.append("")
+        if m.fn is not None:
+            parts[i] = _text(p, used, parts, m.fn, m.path, {})
+        else:
+            parts[i] = ";".join([_text(p, used, parts, sub(s, "rhs") if kind(s) == "assign" and kind(sub(s, "lhs")) == "name" else s, m.path, {}) for s in m.values])
+    return "#%d" % used[key]
+
+def _is_empty(x):
+    return type(x) == "string" and x == ""
+
+def print_of(p, d, field = None):
+    """text_of what decides d's value, or its members, or their field."""
+    key = d["name"] if field is None else d["name"] + "." + field
+    if key not in p["prints"]:
+        if field is not None:
+            x = d["fields"][field].value
+        elif d["on"] is not None:
+            x = {"on": d["on"].expr, "mode": d["on"].mode}
+        else:
+            x = {k: v for k, v in d["node"].items() if k not in ("name", "implicit_id")}
+        p["prints"][key] = text_of(p, x)
+    return p["prints"][key]
+
+def derived(p, name, seen = None):
+    """Is variable name, not a relation, worked out only from what is derived?"""
+    if name not in p["defs"]:
+        return False  # (an input, or a relation of errors)
+    d = p["defs"][name]
+    if is_rows(d):
+        return True
+    seen = seen ?? {}
+    if name in seen:
+        return True
+    seen[name] = True
+    node = d["node"]
+    if d["source"] or node.get("on") is not None or node.get("on_expr") is not None or node.get("cond") is not None or d["loop"] and not d["relation"]:
+        return False
+    return all([not r.before and r.name != name and derived(p, r.name, seen) for r in refs(p, whole(d))])
+
+# ---- failing
+
+_MAY_FAIL = {n: True for n in ["int", "float", "unrepr", "cast", "chr", "ord", "bytes", "read_file", "getattr"]}
+
+def may_fail(p, x, path = None, calls = {}, bound = {}):
+    """Why an expression (or statements) may fail, whatever its operands'
+    types say; None if it can't, or only where a `??` catches it."""
+    at = path ?? p["path"]
+
+    def first(xs):
+        for v in xs:
+            why = go(v)
+            if why is not None:
+                return why
+        return None
+
+    def go(x):
+        if type(x) == "list":
+            return first(x)
+        e = as_node(x)
+        k = kind(e)
+        if k == "binop" and said(e, "op") == "??":
+            return go(sub(e, "y"))
+        if k == "binop" and said(e, "op") in ("/", "//", "%"):
+            y = sub(e, "y")
+            if not (kind(y) in ("int", "float") and float_of(y) != 0.0) and not (said(e, "op") == "%" and kind(sub(e, "x")) == "string"):
+                return "it divides by what may be 0"
+        if k == "index" and not (kind(sub(e, "x")) == "name" and flag(sub(e, "x"), "keyed")):
+            return first([sub(e, "x"), sub(e, "i")]) ?? "it reads an element, `x[i]`, that may not be there"
+        if k == "while":
+            return "it may not end"
+        if k == "call":
+            why = _call_fails(p, e, at, calls, bound)
+            if why is not None:
+                return why
+        if k == "def":
+            return None
+        if k == "special":  # (facts.ray's)
+            return may_fail(p, sub(e, "def").get("body"), said(e, "path"), calls, locals_of(sub(e, "def")))
+        if k == "lambda":
+            return go(e.get("body"))
+        return first([v for _, v in children(e)])
+
+    return go(x)
+
+def locals_of(fn):
+    return {n: True for n in params(fn) + assigned(subs(fn, "body"))}
+
+def _filled(e):
+    """Is e a list that has something in it, whatever there is?"""
+    if kind(e) in ("list", "tuple"):
+        return len(subs(e, "elems")) > 0
+    return kind(e) == "binop" and said(e, "op") == "+" and (_filled(sub(e, "x")) or _filled(sub(e, "y")))
+
+def _call_fails(p, e, path, calls, bound):
+    fn, args = sub(e, "fn"), subs(e, "args")
+    if kind(fn) == "dot":
+        return ".%s() may fail" % said(fn, "name") if said(fn, "name") in ("index", "rindex", "pop", "remove", "popitem") else None
+    if kind(fn) != "name" or said(fn, "id") in bound:
+        return None
+    name = plain(said(fn, "id")).name
+    m = meaning(p, name, path)
+    called = m.fn if m is not None else None
+    if m is not None and called is not None:
+        key = m.path + " " + m.name
+        if key in calls:
+            return None
+        why = may_fail(p, called.get("body"), m.path, calls | {key: True}, locals_of(called))
+        return None if why is None else m.name + ": " + why
+    if name in ("fail", "%prelude._case_fail"):
+        return "it calls fail()"
+    if name in _MAY_FAIL and not (name == "getattr" and len(args) > 2):
+        literal = len(args) == 1 and kind(sub(args[0], "value")) in ("int", "float")
+        return None if literal else name + "() may fail"
+    if name in ("max", "min") and len([a for a in args if said(a, "name") == ""]) < 2 and not (args and _filled(sub(args[0], "value"))):
+        return name + "() of a list fails if it is empty"
+    return None

@@ -1,0 +1,54 @@
+# Type annotations for compare.ray.
+type Node = dict[str, Any]
+type At = Any | None
+type Module = dict[defs: dict[str, Node], values: dict[str, list[Node]], loads: dict[str, tuple[str, str]]]
+type Field = struct[name: str, value: Node, at: At, id: bool]
+type On = struct[expr: Node, mode: str, events: list[str], maybe: list[str], ids: list[str], shared: dict[str, str], needs: list[list[str]]]
+type Known = struct[path: str, type: Any | None, none: bool]
+type Def = dict[name: str, node: Node, on: On | None, type: Any | None, at: At, values: list[Known], loop: bool,
+                relation: bool, source: bool, fields: dict[str, Field], cycles: dict[str, dict[str, bool]]]
+type Input = dict[type: Any | None, gone: bool, reads: list[str]]
+type Program = dict[path: str, modules: dict[str, Module], defs: dict[str, Def], inputs: dict[str, Input], marks: dict[str, Node], prints: dict[str, str]]
+type Meaning = struct[fn: Node | None, values: list[Node], path: str, name: str]
+type Value = struct[c: dict[str, Node], kind: str, parts: dict[str, Any], open: bool, extra: str, elem: Any | None, fresh: bool]
+type Ref = struct[name: str, before: bool, iter: bool, keyed: bool, field: str | None, at: At]
+type Message = struct[at: At, text: str]
+type Type = Any | None
+type Plan = dict[take: list[str], mixed: dict[str, list[str]], since: list[str], defaults: list[list[str]], types: list[list[Any]], ops: list[list[Any]]]
+type Change = dict[fields: dict[str, bool] | None, members: bool]
+type Both = struct[old: Program, next: Program, sent: dict[str, bool], errors: list[Message], notes: list[Message], changed: dict[str, Change], plan: Plan]
+
+def _strip(t: Type) -> Type
+def _field_type(t: Type, f: str) -> Type
+def _all(xs: list[str]) -> str
+def _yes(b: bool) -> str
+def fits(have: Type, want: Type) -> str
+def type_text(t: Type) -> str
+def _literal(t: Type) -> Any
+def _worst(xs: list[str]) -> str
+def _held(xs: list[str]) -> str
+def _nothing(p: Program, x: Node, absent: (Ref) -> str) -> str
+def _default_of(e: Node) -> str | None
+def _clocks(p: Program) -> list[At]
+def _kind_of(p: Program, n: str) -> str
+def compare(old: Program, next: Program, sent: dict[str, bool], recursion: bool = ..., safe: bool = ...) -> struct[plan: Plan, errors: list[Message], notes: list[Message]]
+def _bad(c: Both, at: At, text: str) -> None
+def _note(c: Both, at: At, text: str) -> None
+def _op(c: Both, what: str, name: str, *more: Any) -> None
+def _change(c: Both, name: str, fields: dict[str, bool] | None = ..., members: bool = ...) -> None
+def _take(c: Both, n: str) -> None
+def _hits(c: Both, r: Ref) -> bool
+def _moved(c: Both, name: str) -> bool
+def _typed(c: Both, name: str, field: str | None, at: At, have: Type, want: Type, copied: str = ...) -> None
+def _surely(c: Both, d: Def, field: str | None, e: Node, why: str) -> None
+def _mark(p: Program, name: str) -> struct[field: str, at: At]
+def _kept(name: str, m: struct[field: str, at: At]) -> str
+def _input(c: Both, name: str, i: Input) -> None
+def _definition(c: Both, name: str, d: Def) -> None
+def _source(c: Both, name: str, d: Def, before: Def, was: str) -> None
+def _block_of(d: Def) -> dict[str, Field] | None
+def _lone(c: Both, name: str, d: Def, before: Def | None) -> None
+def _because(p: Program, all_: list[Ref], name: str) -> str
+def _rows(c: Both, name: str, d: Def, before: Def | None) -> None
+def _ids(node: Node) -> str
+def _relation(c: Both, name: str, d: Def, before: Def | None) -> None

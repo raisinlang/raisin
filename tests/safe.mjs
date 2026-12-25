@@ -1,4 +1,4 @@
-// safe.mjs — `--mode=safe` (host/safe.mjs): which changes to a program are
+// safe.mjs — `--mode=safe` (release/safe.ray): which changes to a program are
 // safe and which can't be told, and that the ones called safe are: both
 // programs run on the same random events, with nothing new in them, and
 // every variable of the old one has the same value after each event in the
@@ -6,8 +6,7 @@
 import { mkdirSync, readFileSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { definitionsOf } from "../host/check.mjs";
-import { Program } from "../host/compare.mjs";
-import { unsafe } from "../host/safe.mjs";
+import { unsafe } from "../host/compare.mjs";
 import { compileStar } from "../host/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 
@@ -289,7 +288,7 @@ const GROUPS = {
 function program(name, source, flags) {
   const file = `${dir}${name}.ray`;
   writeFileSync(file, source);
-  return { file, flags, defs: new Program(definitionsOf(file, flags)) };
+  return { file, flags, defs: definitionsOf(file, flags) };
 }
 
 // The values of all variables after each event, as text.
@@ -336,7 +335,7 @@ for (const [group, sets] of Object.entries(GROUPS)) {
         console.log(`safe: ${group}: ${name} is ${why.length ? why.map((w) => w.text).join("\n  ") : "called safe"}`);
       } else told++;
       if (why.length) continue;
-      const fields = (p) => new Set([...p.defs.defs.values()].flatMap((d) => [...d.fields.keys(), ...(d.node.value?.args ?? []).map((a) => a.name)]).concat([...p.defs.inputs.values()].flatMap((i) => Object.keys(i.type?.rec ?? {}))));
+      const fields = (p) => new Set(p.defs.defs.flatMap((d) => (d.node.value?.args ?? []).map((a) => a.name)).concat(p.defs.inputs.flatMap((i) => Object.keys(i.type?.rec ?? {}))));
       const had = fields(old);
       const fresh = [...fields(next)].filter((f) => f && !had.has(f)).join("|") || "-";
       const strip = (t) => t.replace(new RegExp(`(?:, )?\\b(?:${fresh}) = (?:"[^"]*"|\\[[^\\]]*\\]|[^,()\\[\\]]*)`, "g"), "").replaceAll("(, ", "(");

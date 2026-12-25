@@ -1,0 +1,27 @@
+# Type annotations for nodes.ray.
+type Node = dict[str, Any]
+
+def is_node(x: Any | None) -> bool
+def as_node(x: Any | None) -> Node
+def kind(x: Any | None) -> str
+def sub(x: Node, name: str) -> Node
+def subs(x: Node, name: str) -> list[Node]
+def said(x: Node, name: str) -> str
+def flag(x: Node, name: str) -> bool
+def is_name(x: Any | None, id: str) -> bool
+def float_of(e: Node) -> float
+def name_node(id: str) -> Node
+def plain(id: str) -> struct[name: str, before: bool]
+def children(x: Node) -> list[tuple[str, Any]]
+def each_node(x: Any | None, f: (Node) -> None) -> None
+def targets(t: Node) -> list[str]
+def assigned(stmts: list[Node]) -> list[str]
+def names(x: Any | None) -> list[str]
+def _names(x: Any | None, out: list[str]) -> None
+def called(x: Any | None) -> list[str]
+def written(x: Any | None) -> list[str]
+def params(fn: Node) -> list[str]
+def count(xs: list[str], x: str) -> int
+def doc(s: Node) -> bool
+def body(fn: Node) -> list[Node]
+def is_struct_call(e: Any | None) -> bool
