@@ -547,9 +547,9 @@ serve/, session/, release/ and journal/.
   (Programs), and runs a raisin program for its host (Raisin).
 - Files that a crash can't leave half changed (design/journal.md):
   - A reactive program says which files should be there, in variables whose
-    names end with _file (system/wanted.ray). system/make.ray has what one
-    event changed be made on disk all together, before host/system.mjs's
-    Reactive gives on what else it changed.
+    names end with _file (system/wanted.ray). system/make.ray runs it, and has
+    what one event changed be made on disk all together, before it returns
+    what else changed.
   - system/files.ray does that (change), and has the files that lines are
     added to (open_log). host/diskfiles.mjs answers it: each question is one
     thing to the system.

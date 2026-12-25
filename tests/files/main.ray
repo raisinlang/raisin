@@ -3,7 +3,7 @@
 load("../../system/files.ray", "add", "begin_sync", "change", "close_log", "drop", "finish", "hash", "info", "is_changing", "move", "names", "open_log",
      "put", "put_copy", "read", "read_part", "sync", "whole_size")
 load("../../system/host.ray", "entry")
-load("../../system/make.ray", "make_wanted")
+load("../../system/make.ray", "run_files", "stop_files", "tell_files")
 
 def _step(what, *names):
     if what == "put":
@@ -40,13 +40,14 @@ def _look(state, path):
     return {"info": None if i is None else (i.kind, i.size if i.kind == "file" else 0), "read": read(path) if i is not None and i.kind == "file" else None,
             "names": names(path) if i is None or i.kind == "dir" else None, "whole": whole_size(path) if i is None or i.kind == "file" else 0}, ""
 
-def _make(state, path, lines):
-    if "rows" not in state:
-        state["rows"] = {}
-    return make_wanted(state["rows"], path, lines), ""
+def _tell(state, path, event):
+    """Tells rotate.ray an event."""
+    if "files" not in state:
+        state["files"] = run_files("rotate", path)
+    return tell_files(state["files"], event), ""
 
 _kept = test_catch(entry({
     "change": _change, "finish": lambda state, path: (finish(path), ""), "changing": lambda state, path: (is_changing(path), ""),
-    "make": _make, "open": _open, "add": _add, "sync": _sync, "close": _close, "look": _look,
+    "tell": _tell, "open": _open, "add": _add, "sync": _sync, "close": _close, "look": _look,
     "part": lambda state, path, start, end: (read_part(path, start, end), ""), "hash": lambda state, path, size: (hash(path, size), ""),
 }))
