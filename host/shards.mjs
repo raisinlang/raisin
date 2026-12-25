@@ -328,7 +328,6 @@ export function runSharded({ bytes, sharded, progArgs, exportName, rawArgs, jour
       if (status !== null) return;
       status = failed ? 3 : (copies[0].status ?? 0);
       for (const c of copies) if (!c.exited) c.worker.terminate();
-      sent?.close();
       saved?.close();
       journalFile?.close();
       recording?.close();

@@ -6,7 +6,7 @@
 # (system/files.ray). What changes other files is states.ray's.
 
 load("../system/files.ray", "add", "close_log", "note", "open_log", "read", "read_part", "sync", "this_process", "unnote", "is_running", "whole_size")
-load("../system/host.ray", "json_decode")
+load("../system/host.ray", "json_decode", "json_encode")
 load("../system/make.ray", "make_files")
 load("../system/wanted.ray", "text")
 load("journal.ray", "first_line", "segments", "snapshot_through")
@@ -43,8 +43,8 @@ def note_sent(run, dir, said):
     """Notes that what said says, a JSON object {variable: [value]}, is about
     to be sent to other systems for the events so far: in the file `sent` of the
     release whose directory dir is. It may be sent once settle returns."""
-    json_decode(said)  # (it fails if that is none)
-    run["unsent"].append((dir + "/sent", '{"segment":%d,"offset":%d,"sent":%s}' % (run["segment"], run["log"]["size"], said)))
+    line = '{"segment":%d,"offset":%d,"sent":%s}' % (run["segment"], run["log"]["size"], json_encode(json_decode(said)))
+    run["unsent"].append((dir + "/sent", line))
 
 def settle(run):
     """Returns once the events are on disk, and then what was noted as
