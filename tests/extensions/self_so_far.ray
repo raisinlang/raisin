@@ -1,0 +1,30 @@
+# A member's fields are computed in order, and each sees the member as it is
+# so far: one that takes the whole member has the fields
+# before it, new, and those after it as they were before the update.
+# option:changes
+
+click:
+    key: 0
+    n: 0
+
+def text(x):
+    return repr(x)[:28]
+
+def add(x, n):
+    return x.a + n
+
+an item from(click):
+    id key: click.key
+    a: click.n
+    early: text(item)
+    b: add(item, 1)
+    c: item.b + item.a
+    late: text(item)
+    d: c + 1
+
+lone on from(click):
+    a: click.n
+    b: lone.a + 1
+    early: text(lone)
+    c: lone.b + lone.a
+    late: text(lone)

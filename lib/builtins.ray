@@ -17,6 +17,7 @@ load(
     "arr_get",
     "arr_get_u",
     "arr_len",
+    "arr_new",
     "arr_new_default",
     "arr_set",
     "as_",
@@ -80,6 +81,7 @@ LIST = ref("List")
 DICT = ref("Dict")
 BUF = ref("Buf")
 VALS = ref("Vals")
+I32A = ref("I32A")
 U8A = ref("U8")
 
 def iter_obj(v):
@@ -1411,15 +1413,78 @@ def _intrinsics(m):
         new("Bytes", i32(0), get("a")),
     ))
 
-    # _struct_new(d): a struct with the entries of dict d (fields sorted)
-    add_func(m, "rt_struct_new", [("d", V)], [V], locals = [("keys", LIST), ("nd", DICT), ("i", I32), ("k", V)], body = seq(
-        set("keys", as_("List", call("rt_sorted", get("d"), null("eq"), i32(0), i32(0)))),
-        set("nd", call("rt_dict_new")),
-        for_i32("i", i32(0), field("List", "len", get("keys")), seq(
-            set("k", arr_get("Vals", field("List", "items", get("keys")), get("i"))),
-            call("rt_dict_set", get("nd"), get("k"), call("rt_dict_get", as_("Dict", get("d")), get("k"))),
+    # _struct_new(d): a struct with the entries of dict d (fields sorted;
+    # by insertion: they are few, and often sorted already)
+    add_func(m, "rt_struct_new", [("d", V)], [V], locals = [
+        ("s", DICT),  # d
+        ("n", I32),
+        ("size", I32),
+        ("mask", I32),
+        ("order", I32A),  # the entries of s, by key
+        ("i", I32),
+        ("j", I32),
+        ("e", I32),
+        ("p", I32),
+        ("k", V),
+        ("nk", VALS),
+        ("nv", VALS),
+        ("nh", I32A),
+        ("idx", I32A),
+    ], body = seq(
+        set("s", as_("Dict", get("d"))),
+        set("n", i32(0)),
+        set("order", arr_new_default("I32A", field("Dict", "len", get("s")))),
+        for_i32("i", i32(0), field("Dict", "used", get("s")), seq(
+            set("k", arr_get("Vals", field("Dict", "keys", get("s")), get("i"))),
+            if_(eqz(is_null(get("k"))), seq(
+                set("j", get("n")),
+                while_(and_(
+                    op("i32.gt_s", get("j"), i32(0)),
+                    call("rt_lt", get("k"), arr_get("Vals", field("Dict", "keys", get("s")), arr_get("I32A", get("order"), op("i32.sub", get("j"), i32(1))))),
+                ), seq(
+                    arr_set("I32A", get("order"), get("j"), arr_get("I32A", get("order"), op("i32.sub", get("j"), i32(1)))),
+                    set("j", op("i32.sub", get("j"), i32(1))),
+                ), label = "shift"),
+                arr_set("I32A", get("order"), get("j"), get("i")),
+                inc("n"),
+            )),
         )),
-        new("Struct", get("nd")),
+        # (as rt_dict_set makes it: at most half of the index is used)
+        set("size", i32(8)),
+        while_(op("i32.lt_s", get("size"), op("i32.shl", get("n"), i32(1))), set("size", op("i32.shl", get("size"), i32(1))), label = "size"),
+        set("mask", op("i32.sub", get("size"), i32(1))),
+        set("nk", arr_new_default("Vals", op("i32.shr_u", get("size"), i32(1)))),
+        set("nv", arr_new_default("Vals", op("i32.shr_u", get("size"), i32(1)))),
+        set("nh", arr_new_default("I32A", op("i32.shr_u", get("size"), i32(1)))),
+        set("idx", arr_new("I32A", i32(-1), get("size"))),
+        for_i32("i", i32(0), get("n"), seq(
+            set("e", arr_get("I32A", get("order"), get("i"))),
+            arr_set("Vals", get("nk"), get("i"), arr_get("Vals", field("Dict", "keys", get("s")), get("e"))),
+            arr_set("Vals", get("nv"), get("i"), arr_get("Vals", field("Dict", "vals", get("s")), get("e"))),
+            arr_set("I32A", get("nh"), get("i"), arr_get("I32A", field("Dict", "hashes", get("s")), get("e"))),
+            set("p", op("i32.and", arr_get("I32A", get("nh"), get("i")), get("mask"))),
+            while_(op("i32.ne", arr_get("I32A", get("idx"), get("p")), i32(-1)),
+                   set("p", op("i32.and", op("i32.add", get("p"), i32(1)), get("mask"))), label = "slot"),
+            arr_set("I32A", get("idx"), get("p"), get("i")),
+        )),
+        new("Struct", new("Dict", get("n"), get("n"), get("nk"), get("nv"), get("nh"), get("idx"), i32(0), i32(0))),
+    ))
+
+    # _struct_put(x, name, v): gives struct x, which nothing else holds,
+    # another value for its field name, in place. Returns x.
+    add_func(m, "rt_struct_put", [("x", V), ("name", V), ("v", V)], [V], seq(
+        call("rt_dict_set", field("Struct", "d", as_("Struct", get("x"))), get("name"), get("v")),
+        get("x"),
+    ))
+
+    # _dict_copy(d): dict(d), for a dict
+    add_func(m, "rt_dict_copy_v", [("d", V)], [V], call("rt_dict_copy", as_("Dict", get("d"))))
+
+    # Field name of x, if x is a struct that has it, else null: what x.name
+    # is most often. For anything else see _attr in lib/prelude.ray.
+    add_func(m, "rt_field", [("x", V), ("name", V)], [V], seq(
+        if_(eqz(is_("Struct", get("x"))), ret(null("eq"))),
+        call("rt_dict_get", field("Struct", "d", as_("Struct", get("x"))), get("name")),
     ))
 
     # _struct_dict(s): the dict holding struct s's fields (never mutated)
