@@ -1,0 +1,15 @@
+%click_error = []
+%click = struct(id = 1, key = 0, n = 0)
+%item = []
+%item_error = []
+%lone_error = []
+%lone = None
+%click = struct(id = 2, key = 1, n = 5)
+%item + struct(a = 5, b = 6, c = 11, d = 12, early = "struct(a = 5, b = <built-in ", id = 1, key = 1, late = "struct(a = 5, b = 6, c = 11,")
+%lone = struct(a = 5, b = 6, c = 11, early = "struct(a = 5, b = 6, c = <bu", id = 1, late = "struct(a = 5, b = 6, c = 11,")
+%click = struct(id = 3, key = 2, n = 6)
+%item + struct(a = 6, b = 7, c = 13, d = 14, early = "struct(a = 6, b = <built-in ", id = 2, key = 2, late = "struct(a = 6, b = 7, c = 13,")
+%lone = struct(a = 6, b = 7, c = 13, early = "struct(a = 6, b = 7, c = 11,", id = 2, late = "struct(a = 6, b = 7, c = 13,")
+%click = struct(id = 4, key = 1, n = 7)
+%item + struct(a = 7, b = 8, c = 15, d = 16, early = "struct(a = 7, b = 6, c = 11,", id = 1, key = 1, late = "struct(a = 7, b = 8, c = 15,")
+%lone = struct(a = 7, b = 8, c = 15, early = "struct(a = 7, b = 8, c = 13,", id = 3, late = "struct(a = 7, b = 8, c = 15,")

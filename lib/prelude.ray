@@ -17,7 +17,9 @@ PRELUDE = r'''# lib/prelude.ray - builtins and methods written in Starlark.
 #   _iterating whether a loop is going over the value,
 #   _set_new/_set_dict make a set and expose its element dict, _unhashable
 #   names what makes a value unhashable (or None), _to_bytes makes bytes,
-#   _struct_new/_struct_dict make a struct and expose its fields, and
+#   _struct_new/_struct_dict make a struct and expose its fields,
+#   _struct_put gives one that nothing else holds another field, in place,
+#   _dict_copy copies a dict, _literal and _line read values from text, and
 #   _bound(x, name) makes the bound method x.name.
 # - The compiler compiles an attribute expression x.name (not called) as
 #   _attr(x, "name").
@@ -252,8 +254,7 @@ def dict(*args, **kwargs):
     if args:
         a = args[0]
         if type(a) == "dict":
-            for k in a:
-                d[k] = a[k]
+            d = _dict_copy(a)
         elif _obj_kind(a) & _OBJ_MAPPING:
             for k, v in _obj_op(_OBJ_ITEMS, a, None, None):
                 d[k] = v
@@ -316,14 +317,14 @@ def _setattr(x, name, v):
 
 def _attr(x, name):
     """x.name, for an attribute expression that is not a method call."""
-    if _is_obj(x):
-        return _obj_op(_OBJ_ATTR, x, name, None)
     t = type(x)
     if t == "struct":
         d = _struct_dict(x)
         if name in d:
             return d[name]
         _error_plain("struct has no ." + name + " attribute" + _attr_hint(d.keys(), name))
+    if _is_obj(x):
+        return _obj_op(_OBJ_ATTR, x, name, None)
     if name in _ATTRS.get(t, []):
         return _bound(x, name)
     _error_plain(t + " has no ." + name + " field or method" + _attr_hint(_ATTRS.get(t, []), name))
@@ -333,6 +334,10 @@ def getattr(x, name, *default):
         _error("getattr: got " + str(2 + len(default)) + " arguments, want at most 3")
     if type(name) != "string":
         _error("getattr: for parameter 2: got " + type(name) + ", want string")
+    if type(x) == "struct":
+        d = _struct_dict(x)
+        if name in d:
+            return d[name]
     if _is_obj(x):
         found, v = _obj_op(_OBJ_ATTR, x, name, True)
         if found:
@@ -422,6 +427,11 @@ def _case_problem(name, n):
         want = _CASES[name][0]
         return "." + name + " holds " + (str(want) if want else "no") + " value" + ("" if want == 1 else "s") + ", not " + str(n)
     return None
+
+def _line_values(s):
+    """The (name, where its value starts, value) of a line of standard input
+    (lib/literal.ray's rt_line), or None if it has to be read the long way."""
+    return _line(s, _CASES)
 
 def _case_dispatch(op, x, a, b):
     """Every operation on a case value (see _objects in lib/builtins.ray)."""

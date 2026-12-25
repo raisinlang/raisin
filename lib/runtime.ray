@@ -2003,11 +2003,16 @@ def _compare(m):
         if_(is_("NoneType", b), seq(b, I("throw", "caught"))),
     ))
     add_func(m, "rt_eq_d", [("a", V), ("b", V), ("d", I32)], [I32], seq(
+        # (most often: two strings, or two small ints)
+        if_(op("i32.ge_s", D, i32(1)), seq(
+            if_(both("Str", a, b), ret(call("rt_str_eq", as_("Str", a), as_("Str", b)))),
+            if_(both("i31", a, b), ret(ref_eq(a, b))),
+        )),
         strict,
         too_deep,
         if_(eqz(or_(or_(is_("List", a), is_("Tuple", a)), or_(is_("Dict", a), is_("Struct", a)))),
             if_(ref_eq(a, b), ret(i32(1)))),  # containers: no identity shortcut (as starlark-go)
-        if_(both("NoneType", a, b), ret(i32(1))),
+        if_(or_(is_("NoneType", a), is_("NoneType", b)), ret(and_(is_("NoneType", a), is_("NoneType", b)))),
         if_(mixed_num(a, b), ret(eqz(call("rt_num_cmp", a, b)))),
         if_(both("Int", a, b), ret(op("i64.eq", field("Int", "v", as_("Int", a)), field("Int", "v", as_("Int", b))))),
         if_(both("Big", a, b), ret(eqz(call("rt_big_cmp", a, b)))),
@@ -2042,6 +2047,8 @@ def _compare(m):
     ))
 
     add_func(m, "rt_lt_d", [("a", V), ("b", V), ("d", I32)], [I32], seq(
+        if_(op("i32.ge_s", D, i32(1)),
+            if_(both("Str", a, b), ret(call("rt_str_lt", as_("Str", a), as_("Str", b))))),
         strict,
         too_deep,
         if_(mixed_num(a, b), ret(op("i32.lt_s", call("rt_num_cmp", a, b), i32(0)))),
@@ -2157,6 +2164,28 @@ def _dicts(m):
         set("n", F("len")),
         call("rt_dict_set", d, get("k"), get("v")),
         if_(op("i32.eq", F("len"), get("n")), call("rt_fail", call("rt_str_concat", S(m, "duplicate key: "), call("rt_repr", get("k"))))),
+    ))
+
+    # A fresh dict with d's entries, in order (dict(d)).
+    add_func(m, "rt_dict_copy", [("d", DICT)], [DICT], locals = [
+        ("size", I32),
+        ("cap", I32),
+        ("nk", VALS),
+        ("nv", VALS),
+        ("nh", I32A),
+        ("nidx", I32A),
+    ], body = seq(
+        set("size", arr_len(F("index"))),
+        set("cap", arr_len(F("keys"))),
+        set("nk", arr_new_default("Vals", get("cap"))),
+        set("nv", arr_new_default("Vals", get("cap"))),
+        set("nh", arr_new_default("I32A", get("cap"))),
+        set("nidx", arr_new_default("I32A", get("size"))),
+        arr_copy("Vals", get("nk"), i32(0), F("keys"), i32(0), F("used")),
+        arr_copy("Vals", get("nv"), i32(0), F("vals"), i32(0), F("used")),
+        arr_copy("I32A", get("nh"), i32(0), F("hashes"), i32(0), F("used")),
+        arr_copy("I32A", get("nidx"), i32(0), F("index"), i32(0), get("size")),
+        new("Dict", F("len"), F("used"), get("nk"), get("nv"), get("nh"), get("nidx"), i32(0), i32(0)),
     ))
 
     # a | b for dicts: a fresh dict with a's entries, then b's (as
@@ -2726,6 +2755,10 @@ def _generic(m):
     ))
 
     add_func(m, "rt_index", [("x", V), ("i", V)], [V], locals = [("v", V), ("b", BUF), ("k", I32), ("c", I32)], body = seq(
+        if_(is_("Dict", x), seq(
+            set("v", call("rt_dict_get", as_("Dict", x), get("i"))),
+            if_(eqz(is_null(get("v"))), ret(get("v"))),
+        )),
         if_(is_("List", x), ret(arr_get("Vals", L("items", x), call("rt_norm_index", get("i"), L("len", x), S(m, ""), S(m, "list"))))),
         if_(is_("Tuple", x), ret(arr_get("Vals", T(x), call("rt_norm_index", get("i"), arr_len(T(x)), S(m, ""), S(m, "tuple"))))),
         if_(is_("Str", x), ret(new("Str", i32(0), arr_fixed(
@@ -2743,16 +2776,12 @@ def _generic(m):
             "U8",
             arr_get_u("U8", BB(x), call("rt_norm_index", get("i"), arr_len(BB(x)), S(m, ""), S(m, "bytes"))),
         )))),
-        if_(is_("Dict", x), seq(
-            set("v", call("rt_dict_get", as_("Dict", x), get("i"))),
-            if_(is_null(get("v")), seq(
-                set("b", call("rt_buf_new")),
-                call("rt_buf_str", get("b"), S(m, "key ")),
-                call("rt_buf_value", get("b"), get("i"), i32(1)),
-                call("rt_buf_str", get("b"), S(m, " not in dict")),
-                call("rt_fail", call("rt_buf_to_str", get("b"))),
-            )),
-            ret(get("v")),
+        if_(is_("Dict", x), seq(  # (not found: see above)
+            set("b", call("rt_buf_new")),
+            call("rt_buf_str", get("b"), S(m, "key ")),
+            call("rt_buf_value", get("b"), get("i"), i32(1)),
+            call("rt_buf_str", get("b"), S(m, " not in dict")),
+            call("rt_fail", call("rt_buf_to_str", get("b"))),
         )),
         if_(is_("Obj", x), ret(obj_op(OBJ_INDEX, x, get("i")))),
         type_err2(m, "unhandled index operation ", x, "[", get("i"), "]"),
@@ -2774,6 +2803,8 @@ def _generic(m):
 
     # x in c
     add_func(m, "rt_in", [("x", V), ("c", V)], [I32], locals = [("f", F64)], body = seq(
+        if_(and_(is_("Dict", get("c")), is_("Str", x)),
+            ret(op("i32.ge_s", call("rt_dict_find", as_("Dict", get("c")), x, call("rt_hash", x)), i32(0)))),
         if_(is_("List", get("c")), ret(call("rt_vals_contains", L("items", get("c")), L("len", get("c")), x))),
         if_(is_("Tuple", get("c")), ret(call("rt_vals_contains", T(get("c")), arr_len(T(get("c"))), x))),
         if_(is_("Set", get("c")), ret(op(

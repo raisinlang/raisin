@@ -4025,7 +4025,7 @@ def _r_up_fields(values, state, name, pins):
         k = _r_k(name, old)
         cur, steps = _r_up_run(values, state, name, fields, todo, pins, k, old, log.get(k) or [], named)
         if cur != None:
-            r = _r_rel_kept(state, name, k, cur)
+            r = _r_rel_kept(state, name, k, cur, _r_member_of(name, k, cur))
             if r == None:
                 if len(state["abort"]) >= 20:
                     return
@@ -5204,6 +5204,8 @@ def _r_colnum(state, path):
     at = state.get("inat")
     if not at:
         return 0
+    if path and "%line" in at:
+        at = _r_line_ats(at)
     for _ in range(len(path) + 1):
         if path in at:
             break
@@ -6925,7 +6927,7 @@ def _r_rows_step(values, state, name, fields, mid, cur, came, hit, last, reads, 
         cur[f] = v
         if f == "id" and not (v == None or _n_none(v) or _is_id(v)):
             state["tid"] = v
-        state["wself"] = _r_member_of(name, mid, cur)
+        _r_so_far(state, name, mid, cur, f, sdeps)
     mid = state["tid"]
     state["notes"] = notes
     state["last"] = {}
@@ -7497,7 +7499,7 @@ def _r_rework(values, state, name, on, ways, fields, stored, loose, asked):
             if old != None:
                 made.append((k, old, old, False))
             continue
-        r = _r_rel_kept(state, name, mid, cur)
+        r = _r_rel_kept(state, name, mid, cur, _r_member_of(name, mid, cur))
         if r == None:
             bad = True
             continue
@@ -7640,8 +7642,8 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
         cur[f] = v
         if f == "id" and not (v == None or _n_none(v) or _is_id(v)):
             state["tid"] = v
-        state["wself"] = _r_member_of(name, mid, cur)
-    m = _r_member_of(name, mid, cur)
+        _r_so_far(state, name, mid, cur, f, sdeps)
+    m = state["wself"] if type(state["wself"]) == "struct" else _r_member_of(name, mid, cur)
     if prev == None:
         mid = state["tid"]  # (what its errors call it: the key the block gives, if it does)
     state["notes"] = notes
@@ -7652,12 +7654,22 @@ def _r_rel_member(values, state, name, fields, mid, prev, came, hit, events):
     state["was"] = None
     state["wself"] = None
     state["tid"] = None
-    return _r_rel_kept(state, name, mid, cur)
+    return _r_rel_kept(state, name, mid, cur, m)
 
-def _r_rel_kept(state, name, mid, cur):
-    """The member with key mid from its fields, computed (cur): as
+def _r_so_far(state, name, mid, cur, f, sdeps):
+    """Field f of the member being computed (cur: its fields so far, f
+    too) is known: the self-reference says so. It is changed in place, as
+    no field holds it, but for one that uses the whole of it (sdeps: the
+    fields that f reads, None for any)."""
+    w = state["wself"]
+    if sdeps == None or f == "id" or type(w) != "struct":
+        state["wself"] = _r_member_of(name, mid, cur)
+    elif f != "del":
+        _struct_put(w, f, cur[f])
+
+def _r_rel_kept(state, name, mid, cur, m):
+    """The member with key mid, m, from its fields, computed (cur): as
     _r_rel_member returns it."""
-    m = _r_member_of(name, mid, cur)
     if "del" in cur:
         # `del: cond`: True deletes the member (not computed: False)
         d = cur["del"]
@@ -7942,7 +7954,10 @@ def _r_nones(v, shape, path, nullable, out, ok = None):
         return
     for f, sub in shape:
         if hasattr(v, f):
-            _r_nones(getattr(v, f), sub, path + "." + f if path else f, nullable, out, ok)
+            x = getattr(v, f)
+            if not sub and not _n_none(x) and not _is_id(x):
+                continue
+            _r_nones(x, sub, path + "." + f if path else f, nullable, out, ok)
 
 def _r_reject(values, state, name, members):
     """Should members, the new members of relation name, not be applied,
@@ -8344,6 +8359,38 @@ def _r_derived(nodes, name):
             return [d for d in deps if d != name]
     return []
 
+def _r_line_fast(p, values, nodes, state):
+    """Reads an ordinary line (_line_values: lib/prelude.ray), and says
+    whether it did: one that is wrong, or has something rare in it, is left
+    to _r_line. The line's text stands for where its values' parts are
+    (p["ats"]: _r_colnum finds them, if a message needs one)."""
+    got = _line_values(p["s"])
+    if got == None:
+        return False
+    out = []
+    ats = []
+    for name, start, v in got:
+        if name not in values or (name == "transaction" and state["txn"]) or _r_derived(nodes, name) or name in [n for n, _ in out]:
+            return False
+        ctor = state["ctors"].get(name)
+        if ctor != None:
+            v = _r_construct(p, name, ctor[0], ctor[1], v, start, True)
+            if p["err"] != None:
+                return True
+        out.append((name, v))
+        ats.append({"": start, "%line": p["s"]})
+    p["out"] = out
+    p["ats"] = ats
+    return True
+
+def _r_line_ats(at):
+    """Where each part of a value starts that _r_line_fast read: {path:
+    offset}."""
+    p = {"s": at["%line"], "i": at[""], "err": None, "depth": 0, "lineno": 0, "at": {}, "t": 0}
+    p["toks"] = _r_tokens(p)
+    _r_value(p, "")
+    return p["at"]
+
 def _r_line(p, values, nodes, state):
     """The (name, value) pairs of a line, in order: each value a literal
     (_r_value), given to the name's constructor if it has one
@@ -8351,6 +8398,8 @@ def _r_line(p, values, nodes, state):
     (_r_derived) gets a new value: one computed from others is never
     updated. A variable is given at most one value (a relation, one
     member)."""
+    if _r_line_fast(p, values, nodes, state):
+        return p.get("out")
     toks = _r_tokens(p)
     if p["err"] != None:
         return None
