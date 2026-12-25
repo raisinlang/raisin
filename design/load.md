@@ -349,9 +349,8 @@ sequenceDiagram
   would cost work and only guard against a lost disk. Each server gets as many programs, leaders and
   keepers as the others, give or take one, with the fewest moves; at most two groups
   move at a time.
-- **A server that is away** keeps its place until someone removes it. Moving its groups by
-  itself would be possible, after some minutes, but a restart must not
-  cause it, and with three servers there is nowhere to move them.
+- **A server that is away** keeps its place until someone removes it. [balance.md](balance.md)
+  proposes to replace its copies after some minutes, when there is a fourth server.
 - **One port for each server.** A connection's first bytes say which group it is for, and
   the server passes it on to that group's process.
 
