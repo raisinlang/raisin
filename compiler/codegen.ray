@@ -81,7 +81,7 @@ load(
     "setfield",
     "tee",
 )
-load("../lib/runtime.ray", "S", "add_runtime", "add_unicode_tables", "vi")
+load("../lib/runtime.ray", "S", "add_runtime", "add_unicode_tables", "add_value_types", "vi")
 load("../lib/builtins.ray", "METHODS", "add_builtins", "add_test_builtins")
 load("ext/method.ray", "method_calls")
 load("parser.ray", "parse_file")
@@ -301,12 +301,15 @@ BUILTINS = {
     "test_freeze": (1, 1),
     "test_floateq": (2, 2),
     "test_literal": (1, 1),
+    "test_value": (1, 1),
+    "test_data": (1, 1),
+    "test_text": (1, 1),
 }
 
 # Builtins visible only when compiling with --test (tests/upstream/ runs
 # starlark-go's own test files with them; add_test_builtins in
 # lib/builtins.ray documents them). Other programs get "undefined".
-TEST_BUILTINS = {"test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True, "test_literal": True}
+TEST_BUILTINS = {"test_catch": True, "test_error": True, "test_matches": True, "test_freeze": True, "test_floateq": True, "test_literal": True, "test_value": True, "test_data": True, "test_text": True}
 
 SIMPLE_BUILTINS = {
     "len": "rt_len",
@@ -380,6 +383,9 @@ SIMPLE_BUILTINS = {
     "test_freeze": "rt_test_freeze",
     "test_floateq": "rt_test_floateq",
     "test_literal": "rt_test_literal",
+    "test_value": "rt_test_value",
+    "test_data": "rt_test_data",
+    "test_text": "rt_test_text",
 }
 
 # Primitives that extensions add for the prelude (EXT_INTRINSICS in
@@ -2450,6 +2456,7 @@ def compile_program(src, filename, test = False, descriptor_set = None, globalre
     discover(mc, filename, src)
     ext_transform(CG, mc)  # may rewrite the parsed modules
     m = mc["m"]
+    add_value_types(m)  # (before any other)
     ext_imports(mc, m)  # host imports come first
     add_runtime(m, test)
     add_builtins(m)

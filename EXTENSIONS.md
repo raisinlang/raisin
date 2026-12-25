@@ -2536,6 +2536,11 @@ diagnostics.
     that `readLine` then gives, until it gives null. host/serve_web.mjs runs
     programs so in a browser (NOTES.md, "Serving in a browser");
     tests/called.mjs checks that they do the same both ways.
+  - Such a host may want the feed's values and not their text ("The change
+    feed"): `_told(v)` (host import told) gives it one, or says that text is
+    wanted. Whether an update changed a value is asked without making its
+    text either (`_same(a, b)`: is repr(a) == repr(b)?), so a long list costs
+    what changed in it, if the rest are the same members as before.
   - Programs without reactive variables pay nothing: the imports,
     primitives and runtime are only added when the main file has one.
 - Dialect: reactive variables work the same in starlark-go's default
@@ -4876,6 +4881,15 @@ reads no other becomes a line of the program's standard input.
   pipes, where more than serve.ray takes part in what it is given or
   prints: with `--copies`, `--readers`, `--groups` and `--shards`; and if it
   is a release from before programs could be called.
+
+  In that one thread the feed gives serve.ray the values themselves, in
+  place of their text: a line has a NUL and a number (`%order + \0` and 0, say),
+  and serve.ray asks for the value of that number (`test_value`, and
+  `test_data` for a copy of its own, structs as dicts). This works as the types
+  that values are made of are declared first in every program, in the same
+  way (lib/runtime.ray's add_value_types), so WebAssembly takes a value of
+  one for a value of another. A program compiled by another version, whose
+  types are others, writes text (host/wasmhost.mjs's Values).
 
   After each request's line serve.ray sends `.echo %serve sync <n>`, which
   host/run.mjs doesn't pass on to the program (nor journal) but prints

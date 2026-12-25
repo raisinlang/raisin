@@ -36,7 +36,7 @@
 import { appendFileSync, readdirSync, readFileSync, readSync, realpathSync, renameSync, statSync, writeFileSync, writeSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { Worker, isMainThread, workerData } from "node:worker_threads";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { Values, loadModule, runModule } from "./wasmhost.mjs";
 import { compileServe } from "./wasmcache.mjs";
 
 const RUN = fileURLToPath(new URL("./run.mjs", import.meta.url));
@@ -88,6 +88,7 @@ function serve() {
   let body = null;
   let err = "";
   const answers = new Map(); // question -> answer (bytes), until read
+  const values = new Values(); // that the program gives serve.ray
   let program = null; // called, if it runs here
   let gone = false; // has Go been told that it has ended?
   const stop = () => {
@@ -119,7 +120,7 @@ function serve() {
         if (!workerData.together) return ask(q, arg);
         if (program) throw new Error("spawn: the program is already running");
         const [node, run, ...cli] = arg.split("\n");
-        program = node === "node" && realpathSync(run) === RUN ? start(cli) : null;
+        program = node === "node" && realpathSync(run) === RUN ? start(cli, values, module) : null;
         return program ? "" : ask(q, arg);
       }
       case "converse": {
@@ -183,6 +184,7 @@ function serve() {
     stdout: (b) => send({ print: text(b) }),
     stderr: (t) => (err += t),
     entry: (c) => (call = c),
+    values,
   });
   if (status !== 0 || !call) {
     send({ error: err || `serve.ray's top level failed (exit status ${status})` });
