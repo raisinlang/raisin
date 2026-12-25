@@ -227,8 +227,8 @@ So three things still cost time in proportion to the data:
 A total of ints is corrected by the difference. One of floats isn’t: adding and
 taking off would drift, and the result depends on the order of the terms, so the
 block runs again over all of the member’s rows. Counting in the smallest unit
-(cents) avoids it. A decimal type, or a sum that is kept exactly and rounded
-once, would fix it for good.
+(cents) avoids it. A decimal type ([issue 209](https://github.com/raisinlang/raisin/issues/209)), or a sum that is kept
+exactly and rounded once, would fix it for good.
 
 ### Queries that aren’t in the program
 
@@ -240,21 +240,23 @@ component”): `/api/orders_of?who=3`, or a page’s
 answered by a process of its own on a copy of the state, with limits on time and
 memory, so that a bad question can’t hold up the program.
 
-- A gRPC call can’t be answered by a component yet.
+- A gRPC call can’t be answered by a component yet ([issue 218](https://github.com/raisinlang/raisin/issues/218)).
 - The copy is made for each question, from the saved state and the journal after
   it: 1.5 seconds in all with 100,000 orders if the state has them all, 2.5 with
   `--shards=3`, and up to about 10 seconds more for the lines after it (for each
-  shard). A copy kept up to date between questions would end that.
+  shard). A copy kept up to date between questions would end that
+  ([issue 219](https://github.com/raisinlang/raisin/issues/219)).
 
 ### Seeing what is slow
 
 The type checker could say which definitions are recomputed in full, and which
-`on` asks every member, as `EXPLAIN` does.
+`on` asks every member, as `EXPLAIN` does ([issue 220](https://github.com/raisinlang/raisin/issues/220)).
 
 ### Refusing to delete what others refer to
 
 Deleting a customer that has orders succeeds, and the orders keep what they
-looked up. There is no way to have it refused, short of a check written by hand.
+looked up. There is no way to have it refused, short of a check written by hand
+([issue 221](https://github.com/raisinlang/raisin/issues/221)).
 
 ### Storage
 
@@ -336,7 +338,8 @@ Each step is useful without the ones after it.
    saved and checked. An upgrade doesn’t need them, but going back to a time
    before it, `--replay` and playing do. Those since the current release began
    have to stay for a rollback ([rollback.md](rollback.md)).
-2. **Rows on disk**, if needed.
+   It is [issue 215](https://github.com/raisinlang/raisin/issues/215).
+2. **Rows on disk**, if needed: [issue 217](https://github.com/raisinlang/raisin/issues/217).
 
 A program whose data fits in memory has no reason to use a relational database
 on its own host. Two reasons remain: other programs that must read the data
@@ -344,7 +347,7 @@ through SQL, and data larger than memory until step 2.
 
 ## Open questions
 
-- **Must data larger than memory work?** It decides whether step 3 exists, and it
+- **Must data larger than memory work?** It decides whether step 2 is built, and it
   is the most expensive choice here. The suggestion is not at first.
 - **May old events be dropped without being asked?** The suggestion is to keep
   everything by default and let a program opt in.
