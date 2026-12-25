@@ -1783,6 +1783,11 @@ medians in ms (rests / trades), on 4 cores:
 | the program called in serve.ray's thread | 3.7 / 6.7 | 4.5 / 7.4 | 9.9 / 23.8 |
 | values in place of text in the feed | 3.7 / 6.6 | 4.5 / 7.2 | 5.3 / 10.9 |
 
+Answering a request before serve.ray takes in its update gained about 0.3 ms more
+(measured with 5 ms between orders, on a busy machine: 3.0 / 4.4 to 2.7 / 4.0, once the
+exchange had stopped reading finished orders), and following only what gRPC
+needs until there is a page makes a server with pages as fast as one without.
+
 - `try_call` took a stack trace of each update, 0.2 ms, which only a failed one
   needs.
 - `.echo` stayed: it costs nothing in a call, and serve.ray says the same to every
