@@ -69,6 +69,9 @@ func startServeRay(root string, together bool, ask func(q, arg string) (*string,
 		cmd.Args = append(cmd.Args, "--together")
 	}
 	cmd.ExtraFiles = []*os.File{toNode, fromNode} // fds 3 and 4
+	if together {                                 // (the program is there)
+		cmd.ExtraFiles = withLock(cmd.ExtraFiles...)
+	}
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
 	if err := cmd.Start(); err != nil {
 		return nil, err

@@ -34,8 +34,9 @@ export function playOn(path, fresh, say) {
   }
   const to = copyOf(path);
   if (played(to) && !fresh) {
-    say(`Playing on ${to}, the copy of ${path} that was made before (--fresh makes a new one)\n`);
-    return { path: to, copy: true };
+    const copy = readFileSync(markOf(to), "utf8").trim() !== "play"; // (or else made before there was one to copy)
+    say(`Playing on ${to}, ${copy ? `the copy of ${path} that was made before (--fresh makes a new one)` : `as before (--fresh makes a copy of ${path})`}\n`);
+    return { path: to, copy };
   }
   if (existsSync(to) && runningNow(to)) throw new Error(`a program plays on ${to} (process ${runningNow(to).pid}): stop it first`);
   copyJournal(path, to);

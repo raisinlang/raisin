@@ -1,6 +1,6 @@
 # Appointments for a spa: a port of a # Django app to raisinserve.
 #
-#     bin/raisinserve --journal=spa.journal examples/spa/spa.ray
+#     bin/raisinserve examples/spa/spa.ray
 #
 # Booking takes three pages, and no account: pick a day and how you'll
 # prepare (index.html), a time (pick_time.html), how you'll pay

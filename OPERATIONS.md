@@ -50,12 +50,12 @@ Add the `export` lines to `~/.profile` to keep them.
 
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
-    raisinserve --journal=order.journal order.ray
+    raisinserve order.ray
 
 Open <http://localhost:8080/>. The first start takes about half a minute, later
 ones a few seconds.
 
-Don't leave out `--journal`: without it, everything is lost when the server stops.
+Its data is kept in `order.journal`, beside the program, and is there again after a restart.
 
 [Details: starting one server](OPERATIONS_DETAILS.md#starting-one-server)
 
@@ -88,7 +88,6 @@ started with `raisinserve order.ray` too.
   they share the work, but there is no second copy.
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
 - Let the servers reach each other at port 7000, and nobody else.
-- A cluster needs no `--journal`: it uses `order.journal`.
 - In this example, the Cancel button is refused in a cluster, since its form
   doesn't send `symbol`.
 
@@ -109,6 +108,28 @@ nginx in front of a public site.
 Start it with the same command as the first time, and stop it with Ctrl-C.
 Nothing that was answered is lost, even if the machine loses power.
 
+If you change the program in between, the next start is an [upgrade](#3-upgrade): it goes on with the data
+that is there, or says why it can't.
+
+### During development
+
+`--mode` says how much a changed program has to respect the data that is there.
+
+| | Use it | What happens to your data |
+| --- | --- | --- |
+| `raisinserve --mode=play order.ray` | while you try things out, and any change should run | It isn't touched. The program runs on a copy, and works out all events again after each change |
+| `raisinserve order.ray` | while you make changes that you mean to release | The changed program goes on from it. A change that can't is refused, with the reason and the line |
+| `raisinserve --mode=safe order.ray` | for a release that nobody should notice until they use what is new | As above, but a change that treats an old event in another way is refused too |
+
+- With `--mode=play`, what you enter goes to the copy, `order.journal.play`. For a new copy of the
+  real data, add `--fresh`.
+- To check a change without starting anything: `node ~/raisin/host/typecheck.mjs --forms=. --mode=safe order.ray`,
+  or `--mode=releasable`.
+- To keep nothing at all, use `--journal=none`. To begin again without data, stop the server and delete
+  `order.journal*` and `order.release`.
+
+[Details: modes](OPERATIONS_DETAILS.md#modes)
+
 ### As a service
 
 On Linux, this has it start with the machine, and again if it fails. Run it once,
@@ -123,7 +144,7 @@ in the program's directory:
     User=$USER
     WorkingDirectory=$PWD
     Environment="PATH=$PATH"
-    ExecStart=$HOME/raisin/bin/raisinserve --journal=order.journal order.ray
+    ExecStart=$HOME/raisin/bin/raisinserve order.ray
     Restart=on-failure
     KillMode=mixed
 
@@ -132,8 +153,7 @@ in the program's directory:
     END
     sudo systemctl enable --now order
 
-For a cluster, leave out `--journal=order.journal`, and start each server by hand
-once first, as above. Then:
+In a cluster, start each server by hand once first, as above. Then:
 
     sudo systemctl start order
     sudo systemctl stop order
@@ -159,7 +179,7 @@ A stopped server keeps its place. To take one out for good, run this on any serv
 **Your program.** Put the new version in place of the old one, on every server if there
 are several. Then, in that directory on any one of them, while they run:
 
-    raisinserve --journal=order.journal --upgrade order.ray
+    raisinserve --upgrade order.ray
 
 The server goes on with the new version and its data, after a pause of about a
 second. If the new version can't take over, the command says why, and the old one stays.
@@ -180,7 +200,7 @@ To only find out, use `--upgrade=check`.
 To go back to the version before the last upgrade, while the server runs, on any one
 server:
 
-    raisinserve --journal=order.journal --rollback
+    raisinserve --rollback order.ray
 
 The old version takes over, and is given the events that came since the upgrade. If it can't
 take one of them, the command says so and changes nothing. To only find out, use
@@ -194,21 +214,21 @@ Then put the old files back, on every server, so that the next upgrade starts fr
 
 ### One server
 
-    raisinserve --journal=order.journal --backup=/backups/order
+    raisinserve --backup=/backups/order order.ray
 
 Run it as often as you like, while the server runs: each run adds only what is new. For
 every ten minutes, run `crontab -e` and add a line:
 
-    */10 * * * * cd ~/order && PATH=/usr/local/bin:$PATH ~/raisin/bin/raisinserve --journal=order.journal --backup=/backups/order
+    */10 * * * * cd ~/order && PATH=/usr/local/bin:$PATH ~/raisin/bin/raisinserve --backup=/backups/order order.ray
 
 `/backups` should be on another disk or machine.
 
 To restore, in a directory with the program but no journal:
 
-    raisinserve --journal=order.journal --restore=/backups/order
+    raisinserve --restore=/backups/order order.ray
 
 Then start the server as usual. To go back to a moment before something went wrong,
-add `--until="2026-12-24 14:05"`.
+add `--until="2026-12-24 14:05"` before the program.
 
 [Details: backing up and restoring one server](OPERATIONS_DETAILS.md#backing-up-and-restoring-one-server)
 
@@ -233,7 +253,9 @@ Restoring takes a few more steps:
 
 | What you see | What to do |
 | --- | --- |
-| `address already in use` | Another server runs there. Stop it, or use `--addr=:8081`. Never run two servers on the same journal: a single server doesn't check for that |
+| `address already in use` | Another server runs there. Stop it, or use `--addr=:8081` for another program |
+| `another server runs with this journal` | This program is running already, maybe as a service. Stop that one first, or try things out beside it with `--mode=play --addr=localhost:8081` |
+| `The program can't take the place of release 2` | Your change can't go on from the data. The lines above say why. Change it, or [use another mode](#during-development) |
 | `not serving: the program has type errors` | The program doesn't fit itself, or its pages. The lines above say where. Nothing was changed |
 | `Not upgraded: the server goes on as before` | The reason is just above it. [What an upgrade refuses](OPERATIONS_DETAILS.md#upgrading-the-program) |
 | `isn't the same on 10.0.0.2:7000` | Copy the new version, pages included, to that server, and upgrade again |

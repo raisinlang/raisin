@@ -17,12 +17,12 @@ base=${GRPC_PORT:-18560}
 p1=$((base + 1)); p2=$((base + 2)); http=$((base + 3))
 u=http://localhost:$http
 ds=--descriptor_set=examples/grpc/shop.binpb
-bin/raisinserve --addr=none $ds --grpc=localhost:$p1 examples/grpc/prices.ray > out/grpc_prices.log 2>&1 &
+bin/raisinserve --journal=none --addr=none $ds --grpc=localhost:$p1 examples/grpc/prices.ray > out/grpc_prices.log 2>&1 &
 prices=$!
-bin/raisinserve --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
+bin/raisinserve --journal=none --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 --grpc_timeout=3s \
   examples/grpc/shop.ray > out/grpc_shop.log 2>&1 &
 shop=$!
-bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 \
+bin/raisinserve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p1 \
   --grpc_timeout=3s tests/grpc/caller.ray > out/grpc_caller.log 2>&1 &
 caller=$!
 # (and wait for them to end: the next run listens on the same ports)
@@ -55,7 +55,7 @@ kill $shop; wait $shop 2> /dev/null
 post order 'customer=fay' 8            # no shop
 # a price server whose answer to a request that fails is made from
 # `transaction` (tests/grpc/quotes.ray), where prices.ray was
-bin/raisinserve --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.ray > out/grpc_quotes.log 2>&1 &
+bin/raisinserve --journal=none --addr=none $ds --grpc=localhost:$p1 tests/grpc/quotes.ray > out/grpc_quotes.log 2>&1 &
 quotes=$!
 trap 'kill $prices $shop $caller $quotes 2> /dev/null; wait $prices $shop $caller $quotes 2> /dev/null' EXIT
 for _ in $(seq 150); do
@@ -68,7 +68,7 @@ post ask 'sku=pear' 10
 # with a caller of its own (the first one's connection waits before it is
 # tried again)
 curl -s $u/ > out/grpc_caller.raw
-bin/raisinserve --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 --grpc_timeout=3s \
+bin/raisinserve --journal=none --addr=none $ds --grpc=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 --grpc_timeout=3s \
   tests/grpc/refused.ray > out/grpc_refused.log 2>&1 &
 refused=$!
 trap 'kill $prices $shop $caller $quotes $refused 2> /dev/null; wait $prices $shop $caller $quotes $refused 2> /dev/null' EXIT
@@ -77,7 +77,7 @@ for _ in $(seq 150); do
   sleep 0.2
 done
 kill $caller; wait $caller 2> /dev/null
-bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 \
+bin/raisinserve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p2 --grpc_target=shop.Prices=localhost:$p2 \
   --grpc_timeout=3s tests/grpc/caller.ray > out/grpc_caller2.log 2>&1 &
 caller=$!
 for _ in $(seq 150); do

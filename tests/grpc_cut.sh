@@ -50,7 +50,7 @@ release() { curl -s -o /dev/null -d "Place_request_id=$1" $s/release; }
 # what the caller shows: "1 bob" for a reply, "1 UNAVAILABLE" for a failure
 shown() { curl -s $u/ | grep '^<p>' | sed 's/.*Place \([0-9]*\)[^:]*: \([^:,]*\).*/\1 \2/' | sort -n | tr '\n' ' '; }
 
-bin/raisinserve --addr=${s#http://} $ds --grpc=$grpc tests/grpc_once/once.ray > out/grpc_cut_server.log 2>&1 &
+bin/raisinserve --journal=none --addr=${s#http://} $ds --grpc=$grpc tests/grpc_once/once.ray > out/grpc_cut_server.log 2>&1 &
 server=$!
 trap 'kill -9 $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT
 up $s out/grpc_cut_server.log

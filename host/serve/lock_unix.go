@@ -24,7 +24,10 @@ func lockFile(path string) (*os.File, error) {
 	if err != nil {
 		return nil, err
 	}
-	for range 100 {
+	for i := range 100 {
+		if i == 10 {
+			say("%s: waiting for the server that has it to end", path)
+		}
 		if err = syscall.Flock(int(f.Fd()), syscall.LOCK_EX|syscall.LOCK_NB); err == nil {
 			return f, nil
 		}

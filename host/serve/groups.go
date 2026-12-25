@@ -300,20 +300,32 @@ func runGroups(args []string) {
 			die(err)
 		}
 	}
+	plays, journalGiven := slices.Contains(pass, "--mode=play"), journal
+	journal = journalOf(journal, args[0], plays)
+	g.journal = journal
 	if check {
 		if journal == "" {
-			die(errors.New("--split=check:FIELD needs --journal=FILE, of a server without --split"))
+			die(errors.New("--split=check:FIELD needs the journal of a server without --split"))
 		}
 		os.Exit(checkSplit(root, args[0], split, cmp.Or(n, defaultGroups), journal, pass))
 	}
 	if file != nil && journal == "" {
-		journal = strings.TrimSuffix(args[0], ".ray") + ".journal"
-		g.journal = journal
+		die(errors.New("--journal=none isn't for servers that share the groups (--join=none: it runs alone)"))
 	}
 	if journal != "" {
 		if n, err = splitJournal(journal, split, n); err != nil {
 			die(err)
 		}
+		if plays { // (each group plays on a copy of its own, beside a server that runs)
+			err = lockJournal(strings.TrimSuffix(journal, ".play") + ".play")
+		} else {
+			err = lockJournal(journal)
+		}
+		if err != nil {
+			fmt.Fprintln(os.Stderr, "raisinserve:", err)
+			os.Exit(1)
+		}
+		sayJournal(journalGiven, journal)
 	}
 	if file != nil {
 		if secret != "" {
@@ -427,6 +439,8 @@ func runGroups(args []string) {
 		}
 		if journal != "" {
 			argv = append(argv, "--journal="+groupJournal(journal, k))
+		} else {
+			argv = append(argv, "--journal=none")
 		}
 		return argv
 	}
@@ -510,7 +524,7 @@ func runGroups(args []string) {
 		os.Exit(1)
 	}
 
-	if journal != "" {
+	if journal != "" && !plays {
 		if err := takeRequests(g.dir, journal, g.answerUpgrade); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --upgrade will need the server stopped:", err)
 		}
@@ -591,7 +605,7 @@ func runGroups(args []string) {
 	case <-signals:
 		g.stop(os.Interrupt)
 	}
-	if journal != "" {
+	if journal != "" && !plays {
 		os.Remove(serverFile(journal))
 	}
 	os.RemoveAll(g.dir)
@@ -647,7 +661,8 @@ func splitJournal(journal, split string, n int) (int, error) {
 	path := journal + ".groups"
 	data, err := os.ReadFile(path)
 	if errors.Is(err, os.ErrNotExist) {
-		if st, err := os.Stat(journal); err == nil && st.Size() > 0 {
+		_, noSnapshot := os.Stat(journal + ".snapshot") // (after an upgrade, what came before is there)
+		if st, err := os.Stat(journal); err == nil && st.Size() > 0 || noSnapshot == nil {
 			return 0, fmt.Errorf("%s was made by a server without --split, and its events can't be split (yet)", journal)
 		}
 		return n, nil
@@ -770,6 +785,7 @@ func (gr *group) start(argv []string, gone func()) (p *process, up chan struct{}
 	p.cmd.Stdout = os.Stdout
 	// (a Ctrl-C is for this process, which says when they are to stop)
 	p.cmd.SysProcAttr = ownGroup()
+	p.cmd.ExtraFiles = withLock()
 	stderr, err := p.cmd.StderrPipe()
 	if err != nil {
 		return nil, nil, err

@@ -15,9 +15,9 @@ p1=$((base + 1)); http=$((base + 2)); shttp=$((base + 3))
 u=http://localhost:$http
 s=http://localhost:$shttp
 ds=--descriptor_set=examples/grpc/shop.binpb
-bin/raisinserve --addr=localhost:$shttp $ds --grpc=localhost:$p1 --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_once_server.log 2>&1 &
+bin/raisinserve --journal=none --addr=localhost:$shttp $ds --grpc=localhost:$p1 --grpc_timeout=20s tests/grpc_once/once.ray > out/grpc_once_server.log 2>&1 &
 server=$!
-bin/raisinserve --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p1 --grpc_target=shop.Prices=localhost:$p1 \
+bin/raisinserve --journal=none --addr=localhost:$http $ds --grpc_target=shop.Shop=localhost:$p1 --grpc_target=shop.Prices=localhost:$p1 \
   --grpc_timeout=20s tests/grpc/caller.ray > out/grpc_once_caller.log 2>&1 &
 caller=$!
 trap 'kill $server $caller 2> /dev/null; wait $server $caller 2> /dev/null' EXIT

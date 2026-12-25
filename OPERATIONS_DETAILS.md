@@ -9,6 +9,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Starting a cluster](#starting-a-cluster)
   - [Choosing the field to split by](#choosing-the-field-to-split-by)
   - [Three full copies](#three-full-copies)
+- [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
 - [Using more cores](#using-more-cores)
 - [Starting, stopping and restarting](#starting-stopping-and-restarting)
@@ -21,8 +22,10 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [The files beside a program](#the-files-beside-a-program)
 
 Options come before the program: `raisinserve --addr=:8080 order.ray`.
-`--upgrade`, `--rollback`, `--backup` and `--restore` always need `--journal=FILE`, in a
-cluster too.
+
+**The journal** is the file with a server's events. For `order.ray` it is `order.journal`, beside the program,
+for a start as for `--upgrade`, `--rollback`, `--backup` and `--restore`, and in a cluster too. If a server is started with
+`--journal=FILE`, give the same to those.
 
 ## Installing
 
@@ -59,7 +62,7 @@ leave it in `bin/`. `--root=DIR` names another checkout.
 
 ## Starting one server
 
-    raisinserve --journal=order.journal order.ray
+    raisinserve order.ray
 
 **What happens**
 
@@ -82,19 +85,20 @@ answered. The state is saved in the background after each ten seconds of the pro
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--journal=FILE` | none: nothing is kept | where the events are kept. Files that begin with that name are the server's too: [the files](#the-files-beside-a-program) |
+| `--journal=FILE` | `order.journal` for `order.ray` | where the events are kept. Files that begin with that name are the server's too: [the files](#the-files-beside-a-program). `--journal=none` keeps nothing |
 | `--addr=HOST:PORT` | `localhost:8080` | where pages are served: [addresses](#addresses-https-and-grpc) |
 | `--templates=DIR` | the program's directory | where its pages (`.html`) are |
 | `--secret=FILE` | `order.journal.secret`, made if it isn't there | the key that signs logins |
-| `--mode=safe` | `releasable` | refuses a changed program that would treat old events in another way: [upgrading](#upgrading-the-program) |
-| `--mode=play` | | tries a program on a copy of the journal: [upgrading](#upgrading-the-program) |
+| `--mode=play`, `--mode=safe` | `releasable` | how much a changed program has to respect the data: [modes](#modes) |
 | `--replay` | | has a changed program work out all events again |
 | `--release` | | runs a program that was rolled back: [rolling back](#rolling-back) |
 | `--now=TEXT` | the clock | a fixed time, for tests |
 | `--globalreassign`, `--recursion`, `--starlarkcompat` | | the compiler's. Programs with `--recursion` can't be upgraded |
 
-**Never run two servers on one journal.** A single server doesn't notice that another one
-uses the file, and both would write to it.
+**One server at a time** can use a journal. A second one waits for ten seconds, in case the first is just
+ending, and then stops: `another server runs with this journal`. The lock is on `order.journal.lock`, and goes
+when the server ends, however it does. (Windows has no such lock.) `--upgrade`, `--rollback`, `--backup` and
+`--mode=play` are made to be run beside a server.
 
 More: [Serving reactive programs](EXTENSIONS.md#serving-reactive-programs).
 
@@ -157,7 +161,7 @@ may stop, with `it can't be reached`. Start it again then, or let the
 | `--groups=N` | the first server's cores, at least 8 | only on the first server, the first time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be |
 | `--address=HOST:PORT` | found out | where the others reach this server, if it finds the wrong one, or for several on one machine |
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
-| `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files |
+| `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--copies_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
 
 Those of [one server](#starting-one-server) work too, but for `--secret`, as
@@ -169,8 +173,7 @@ alone: about 500 MB for a busy one like
 for each that it leads.
 
 **`--split` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server can
-become the first of a cluster later: start it again with `--join` added, and the same
-`--journal`. The events of a server without `--split` can't be split later.
+become the first of a cluster later: start it again with `--join` added. The events of a server without `--split` can't be split later.
 
 More: [Groups](EXTENSIONS.md#groups), [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
 
@@ -188,7 +191,7 @@ the program must be able to handle each of its values without looking at any oth
 If you have a journal of the program from a single server, this says what splitting would have changed. It
 changes nothing, and serves nothing:
 
-    raisinserve --split=check:symbol --journal=order.journal order.ray
+    raisinserve --split=check:symbol order.ray
 
 ### Three full copies
 
@@ -210,14 +213,13 @@ needs a certificate. Make them once, on one machine, with your servers' addresse
 (With host names, write `DNS:$h` in place of `IP:$h`. `-CA` needs OpenSSL 3.) Copy `ca.pem` and its own two files to
 each server, and keep `ca.key` somewhere safe. Then start each, with its own address in place of `10.0.0.1`:
 
-    raisinserve --journal=order.journal \
-      --copies=10.0.0.1:7000,10.0.0.2:7000,10.0.0.3:7000 --copy=10.0.0.1:7000 \
+    raisinserve --copies=10.0.0.1:7000,10.0.0.2:7000,10.0.0.3:7000 --copy=10.0.0.1:7000 \
       --copies_cert=10.0.0.1.pem --copies_key=10.0.0.1.key --copies_ca=ca.pem order.ray
 
 - The first time, they wait until all three are there. Later, two are enough.
 - The addresses can't change later. Five in place of three survive two failures.
 - Restarting, upgrading, rolling back and backing up are as for a cluster, but there is one journal, so
-  one backup is enough: `--journal=order.journal --backup=DIR`, beside any of them.
+  one backup is enough, beside any of them.
 - To begin with the data of a single server, stop it, and give each copy its
   journal and all files that begin with the journal's name.
 
@@ -228,6 +230,54 @@ each server, and keep `ca.key` somewhere safe. Then start each, with its own add
 | `--copies_check=N` | `1000` | after how many events the copies compare their state. The same for each |
 
 More: [Several copies](EXTENSIONS.md#several-copies).
+
+## Modes
+
+    raisinserve --mode=play order.ray
+    raisinserve order.ray                 # --mode=releasable
+    raisinserve --mode=safe order.ray
+
+A mode matters when the program isn't the one that the journal was last used with: at a start after you
+changed it, and for `--upgrade`.
+
+| | `play` | `releasable` (the default) | `safe` |
+| --- | --- | --- | --- |
+| Which changes run | any without type errors | those that can go on from the data that is there | of those, the ones that treat all that could come before as before |
+| Old data | worked out again from all events | goes on: what was recorded stays | the same |
+| Where new events go | the copy | the journal | the journal |
+| Makes a release, for `--rollback` | no | yes | yes |
+
+**`play`**
+
+- It runs on `order.journal.play`, a copy of all events that ever came. The real journal isn't touched, and
+  its server can go on running, at another address.
+- The next time, it goes on with the same copy, and what you entered there. `--fresh` makes a new one
+  from the real journal.
+- If there is no real journal yet, `order.journal.play` begins without data, and `order.journal` stays free
+  for the first real start.
+- On a copy, calls to other systems aren't made: they fail as if the other couldn't be reached.
+  `--calls` makes them.
+- No release can ever be made from a journal that was run this way.
+- It is for one server, not a cluster.
+
+**`releasable`** refuses, for example, a new field without a value for old rows, or a field that has
+another type now. "Checking a release" in [EXTENSIONS.md](EXTENSIONS.md) lists what is refused, and what to write
+instead. `--replay` works out all events again, as `play` does, but on the real journal.
+
+**`safe`** accepts a change only if everything new is set off by something new: a field, a kind of value or an
+input that the last release didn't know. It says no wherever it can't be sure, so some harmless changes are
+refused too.
+
+**Without starting anything,** the type checker says what a mode would refuse, on your machine or in CI:
+
+    node ~/raisin/host/typecheck.mjs --forms=. --mode=releasable order.ray
+
+It compares with `order.release`, the description of the last release, which a start leaves beside the
+program. Commit that file, so that it is there. The journal's own last release counts for more, so an upgrade can still
+refuse what this passes.
+
+**To begin again without data,** stop the server, and delete `order.journal*` and `order.release`. If the second
+stays, a changed program is still compared with it.
 
 ## Addresses, HTTPS and gRPC
 
@@ -244,7 +294,7 @@ More: [Several copies](EXTENSIONS.md#several-copies).
 
 Give them at every start: they aren't remembered. For example, the stock exchange:
 
-    raisinserve --journal=exchange.journal --descriptor_set=fix.binpb --grpc=:50071 exchange.ray
+    raisinserve --descriptor_set=fix.binpb --grpc=:50071 exchange.ray
 
 **Ports**
 
@@ -347,7 +397,7 @@ program, its pages and `raisin-cluster`.
 
 ## Upgrading the program
 
-    raisinserve --journal=order.journal --upgrade order.ray
+    raisinserve --upgrade order.ray
 
 **What happens**
 
@@ -382,7 +432,7 @@ have the full rules, and what is refused.
 | Option | What it does |
 | --- | --- |
 | `--upgrade=check` | works all of it out, says what it would do, and changes nothing |
-| `--mode=safe` | also refuses a version that would treat any old event differently |
+| `--mode=safe` | also refuses a version that would treat any old event differently: [modes](#modes) |
 | `--replay` | works out all events again from the start, by the new rules. This can change what happened in the past, such as who traded with whom |
 | `--release` | takes a version that was rolled back before |
 | `--templates=DIR`, `--descriptor_set=FILE` | if the new version has others |
@@ -407,8 +457,7 @@ and says so, until `--upgrade`.
 
     raisinserve --addr=localhost:8081 --journal=order.journal --mode=play new/order.ray
 
-The copy is `order.journal.play`. The next time it goes on from there, or from a new copy with `--fresh`. Calls to
-other systems fail there, unless you give `--calls`. This is for one server.
+Here `--journal` is needed, as the new version is in another directory. More: [modes](#modes).
 
 ## Upgrading Raisin
 
@@ -432,7 +481,7 @@ To choose the version, in place of `git pull`: `git fetch && git checkout COMMIT
 
 ## Rolling back
 
-    raisinserve --journal=order.journal --rollback
+    raisinserve --rollback order.ray
 
 **What happens**
 
@@ -467,7 +516,7 @@ More: "Rolling back" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring one server
 
-    raisinserve --journal=order.journal --backup=/backups/order
+    raisinserve --backup=/backups/order order.ray
 
 **What happens**
 
@@ -491,7 +540,7 @@ backup is being made. The command ends with status 0 if it worked, so have cron 
 
 **Restore**
 
-    raisinserve --journal=order.journal --restore=/backups/order
+    raisinserve --restore=/backups/order order.ray
 
 - It never overwrites anything: if there is a journal, move it away, with all files that begin with its name.
 - Then start the server as usual.
@@ -505,12 +554,14 @@ Both show the last event that was taken, and the first that was left out. To fin
 moment, restore to other names (`--journal=try1.journal`). After going back this way, make the next
 backups in another directory.
 
+In place of the program, `--backup`, `--restore` and `--rollback` also take `--journal=FILE`. `--backup=check:DIR` needs neither.
+
 More: "Backup and restore" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring a cluster
 
 `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
-`--journal=order.journal` finds none there. So each group is backed up on its own, as in
+`--backup=DIR order.ray` finds none. So each group is backed up on its own, as in
 [one server's](#backing-up-and-restoring-one-server).
 
 **Back up**
@@ -565,7 +616,8 @@ For `order.ray` with the journal `order.journal`. In a cluster, each group has i
 | `order.journal.history` | the admin's history |
 | `order.journal.calls` | calls to other servers |
 | `order.journal.secret` | the key that signs logins |
-| `order.journal.play...` | the copy that `--mode=play` uses |
+| `order.journal.play...` | the copy that `--mode=play` uses. It can be deleted |
+| `order.journal.lock` | keeps a second server away. It is empty |
 | `order.journal.copies/` | what several copies agreed on |
 | `order.journal.groups`, `order.journal.cluster/` | how a cluster's events are split, and which servers it has |
 | `raisin-cluster` | where the servers are, and their secret |
