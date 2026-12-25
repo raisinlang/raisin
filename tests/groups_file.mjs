@@ -6,7 +6,7 @@
 // The first of two servers makes the file raisin-cluster beside its program. With a copy
 // of it, the second joins without an option about that, and `--servers` finds them.
 // A server alone has a group for each core.
-import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { copyFileSync, existsSync, mkdirSync, readFileSync, readdirSync, rmSync, statSync, writeFileSync } from "node:fs";
 import { spawnSync } from "node:child_process";
 import { availableParallelism } from "node:os";
 import { dirname } from "node:path";
@@ -79,6 +79,25 @@ for (const [i, symbol] of symbols.entries()) {
   if (r.status !== 303) bad(`an order: ${r.status} ${await r.text()}`);
 }
 for (const s of [a, b]) same("the orders", ((await s.get("/"))[1].match(/<i>\w+/g) ?? []).map((t) => t.slice(3)).sort(), symbols);
+
+// a group's process of the second dies: that server ends, and when it is started again it is
+// still the one that has the group's only copy
+const children = (pid) => readdirSync("/proc").filter((p) => /^\d+$/.test(p) && existsSync(`/proc/${p}/stat`)).filter((p) => {
+  try {
+    return readFileSync(`/proc/${p}/stat`, "utf8").split(") ").at(-1).split(" ")[1] === String(pid) && readFileSync(`/proc/${p}/cmdline`, "utf8").includes("--group=");
+  } catch {
+    return false; // (it has ended)
+  }
+});
+const groups2 = children(b.proc.pid);
+same("the second's groups", groups2.length, 1);
+process.kill(Number(groups2[0]), "SIGKILL");
+same("the exit status when a group has died", await b.ended, 1);
+if (log(b).includes("was removed")) bad(`a server whose group died says that it was removed: ${log(b)}`);
+same("what it knows of the cluster", existsSync(`${b.dir}/shop.journal.cluster`), true);
+if (!(await b.start())) bad(`the second doesn't start again: ${log(b)}`);
+for (let i = 0; i < 100 && (await b.get("/"))[0] !== 200; i++) await new Promise((r) => setTimeout(r, 200));
+same("the orders after that", ((await b.get("/"))[1].match(/<i>\w+/g) ?? []).map((t) => t.slice(3)).sort(), symbols);
 
 // the file isn't used by one that is to be alone, or that only plays
 const alone = ["c", "d"].map((name, i) => new Shop(name, base + 2 + i, ...[["--join=none"], ["--mode=play"]][i]));
