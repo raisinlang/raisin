@@ -1787,6 +1787,9 @@ Answering a request before serve.ray takes in its update gained about 0.3 ms mor
 (measured with 5 ms between orders, on a busy machine: 3.0 / 4.4 to 2.7 / 4.0, once the
 exchange had stopped reading finished orders), and following only what gRPC
 needs until there is a page makes a server with pages as fast as one without.
+Keeping lists from update to update (EXTENSIONS.md, "Lists that are kept") took
+an order with 500 in the book from 3.9 / 7.1 to 2.9 / 4.6, with 3,000 from 8.8 / 20
+to 5.4 / 7.1.
 
 - `try_call` took a stack trace of each update, 0.2 ms, which only a failed one
   needs.

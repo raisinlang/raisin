@@ -717,6 +717,32 @@ diagnostics.
       `_r_ask_where`), matching.ray (`_ways`). Tests:
       tests/extensions/index*.ray, tests/index.mjs (random changes, with
       an index and without).
+  - Lists that are kept: a list made from a relation's members in a lone
+    variable's definition, in the order of the members or sorted, isn't made
+    anew by each update. The last one is kept, and the members that changed
+    are taken from their places in it and put where they belong now:
+
+        bids : sorted([o for o in order if o.queue == "buy"], key = lambda o: (-o.price, o.id))
+        waiting : len([o.id for o in order if o.open and o.qty > least])
+
+    So an update costs what it changes, and copying the list, where it was a
+    test for each member and sorting them. It is the same result; nothing is
+    declared.
+
+    - Where: a comprehension with one `for`, over a relation, alone or as the
+      first argument of `sorted` (`key`: a lambda; `reverse`: True or False), in any part of
+      the definition but a function or another comprehension. Its tests, its value and the key may read
+      the member's fields, literals and the values of variables and constants (numbers,
+      strings, bools), and combine them by operators, `x if c else y`,
+      tuples, `struct`, `len`, `str`, `int`, `float`, `abs`, `min` and
+      `max`. A call of the program's own `def` isn't looked into: that list is made anew.
+    - When another value that it reads changes (`least`), when a None or an
+      error is among what it reads, when keys have different types, and for fewer than 16
+      members, it is made as it is written.
+    - Not in a relation's fields, nor in a definition that reads itself.
+    - Code: reactive.ray (`_lists`, `_own`; at run time `_r_made`, `_r_differs`,
+      `_r_ix_log`). Test: tests/lists.mjs (random changes, with lists that are kept and
+      without).
   - Keyed reads: in the definition of a relation x, when the member
     computed has a key (above), a relation y that it reads is instead y's
     member *for* that member: the last one whose fields named as x's id
