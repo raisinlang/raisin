@@ -33,6 +33,8 @@
 //                              reactive_call0 export, whenever it has lines
 //                              for read_line (opts.keep); else 0, and the
 //                              program asks for lines until there are none
+//   told(v)                    v's number in opts.told, or -1 without it
+//   value(i), value_text(v)    of opts.values: a value, and its text
 //   caught(ptr, len, plain, report) / caught_file() / caught_col()
 //                              an error the program catches (contagious
 //                              None): its line, file and column; if
@@ -778,6 +780,23 @@ export function loadModule(bytes) {
   }
 }
 
+/**
+ * The values that a program gives its host, in place of their text, for
+ * another module that runs in this thread and has the same types of values:
+ * the program's opts.told, the other's opts.values (both below).
+ */
+export class Values {
+  list = []; // by number
+  text = null; // (value) -> its repr, a string of theirs: the program's
+  /** For two modules: do they have the same types (lib/wasm.ray's group_types)? */
+  static shared(a, b) {
+    const types = [a, b].map((m) => WebAssembly.Module.customSections(m, "raisin.values")[0]);
+    if (!types[0] || !types[1] || types[0].byteLength !== types[1].byteLength) return false;
+    const [x, y] = types.map((t) => new Uint8Array(t));
+    return x.every((c, i) => c === y[i]);
+  }
+}
+
 /** Does this module, of a program with reactive variables, give its host a function to call (opts.keep below)? */
 export function callable(module) {
   try {
@@ -808,6 +827,12 @@ export function callable(module) {
  *                    the program is over. Default: it asks for its lines
  *                    itself, until there are none (as do programs compiled
  *                    before there was this: callable() below)
+ *   opts.told        Values, for a program with reactive variables: it adds
+ *                    each value that a line of its change feed is about, and
+ *                    writes "\0" and its number in place of its text.
+ *                    Default: the text
+ *   opts.values      Values, for a program compiled with --test: what its
+ *                    test_value and test_text read
  *   opts.entry(call)  for a program compiled with --test: its first
  *                    test_catch(f) doesn't call f, but returns None and hands the host
  *                    call, which calls f (any number of times, after the
@@ -1048,6 +1073,9 @@ export function runModule(module, opts = {}) {
         given(() => guarded(() => instance.exports.reactive_call0(f)));
         return 1;
       },
+      told: (v) => (opts.told ? opts.told.list.push(v) - 1 : -1),
+      value: (i) => opts.values.list[i],
+      value_text: (v) => opts.values.text(v),
       try_call(f) {
         tries++;
         try {
@@ -1093,6 +1121,7 @@ export function runModule(module, opts = {}) {
     wanted = imports;
   }
   instance = new WebAssembly.Instance(module, wanted);
+  if (opts.told) opts.told.text = instance.exports.reactive_text;
 
   const fn = instance.exports[exportName];
   if (typeof fn !== "function") {

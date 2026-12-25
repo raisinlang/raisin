@@ -1977,10 +1977,34 @@ def add_test_builtins(m):
       test_matches(pat, s)   s matches regular expression pat (host syntax)
       test_freeze(x)         deep-freeze x; returns it
       test_floateq(x, y)     x == y within 1 ULP
-    and one for serve/serve.ray:
+    and some for serve/serve.ray:
       test_literal(s)        [the value] that repr wrote as s, with structs as
-                             dicts, or None (rt_literal, lib/literal.ray)"""
+                             dicts, or None (rt_literal, lib/literal.ray)
+      test_value(i)          a value of the program that the host runs, as it
+                             is there: a list of it, only to be given to
+      test_data(l)           [the value], as test_literal gives it, or None
+                             (rt_data, lib/literal.ray)
+      test_text(l)           what the program's repr writes for it"""
     add_func(m, "rt_test_literal", [("s", V)], [V], call("rt_literal", get("s"), gget("True")))
+
+    def list_of(x):
+        return seq(
+            set("a", arr_new_default("Vals", i32(1))),
+            arr_set("Vals", get("a"), i32(0), get(x)),
+            new("List", i32(1), get("a"), i32(0), i32(0)),
+        )
+
+    held = arr_get("Vals", field("List", "items", as_("List", get("l"))), i32(0))
+    add_func(m, "rt_test_value", [("i", V)], [V], locals = [("v", V), ("a", ref("Vals"))], body = seq(
+        set("v", call("host_value", op("i32.wrap_i64", call("rt_i64", get("i"))))),
+        list_of("v"),
+    ))
+    add_func(m, "rt_test_data", [("l", V)], [V], locals = [("v", V), ("a", ref("Vals"))], body = seq(
+        set("v", call("rt_data", held, i32(0))),
+        if_(is_null(get("v")), ret(gget("None"))),
+        list_of("v"),
+    ))
+    add_func(m, "rt_test_text", [("l", V)], [V], call("host_value_text", held))
     # The host calls f() through this export, inside its own try/catch: a
     # Starlark error unwinds the Wasm frames in between. (Loops cut short
     # this way stay counted as iterating over their sequence.)

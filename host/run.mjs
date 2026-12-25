@@ -625,6 +625,8 @@ const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--release
 // (host/called.mjs, bin/raisinserve's server; not the options that only do
 // something to a journal). called is
 //   write(fd, data)      takes what goes to standard output (1) and error (2)
+//   told(module)         where its change feed's values go, or null: as text
+//                        (runModule's told)
 //   line()               the next line of input, or null if there is none now
 //   keep(call, close)    is given what applies the lines there are, and
 //                        what ends the program (once; then 0 is returned)
@@ -882,6 +884,7 @@ export function main(cli, called = null) {
     stderr,
     readLine,
     keep: called && ((c) => (call = c)),
+    told: called?.told(module),
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) {
         if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.replace(" ", " : ")));

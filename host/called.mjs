@@ -3,7 +3,7 @@
 // pipe: host/run.mjs with all that it does for a journal (its main()), for
 // host/serve_node.mjs, in whose thread bin/raisinserve's serve.ray runs.
 //
-// start(cli) is `node host/run.mjs <cli>`, run as far as it goes without a
+// start(cli, told, reader) is `node host/run.mjs <cli>`, run as far as it goes without a
 // line of input: null if it can't be run so (it needs threads that wait:
 // --shards; or it was compiled before programs could be called: a release
 // gone back to), having done nothing. Else {converse, stop, how}:
@@ -14,11 +14,16 @@
 //                           null once it has ended and all is read
 //   stop()                  ends it, as the end of its input would
 //   how()                   how it ended, by itself ("exit status 1"), or null
+import { Values } from "./wasmhost.mjs";
 import { APART, main } from "./run.mjs";
 
 const MANY = 1 << 20; // about the most bytes that one answer holds
 
-export function start(cli) {
+//
+// told (Values of wasmhost.mjs, or null) is given the values that the change
+// feed's lines are about, if the program has the types of the module that
+// reads them; they are there until it is given lines again.
+export function start(cli, told = null, reader = null) {
   let printed = []; // Buffers, not returned yet
   let due = []; // lines it hasn't been given
   let call = null; // applies the lines due
@@ -45,6 +50,7 @@ export function start(cli) {
   };
   const code = status(() => main(cli, {
     write: (fd, data) => print(data),
+    told: (module) => (told && Values.shared(module, reader) ? told : null),
     line: () => (due.length ? due.shift() : null),
     keep: (c, end) => ([call, close] = [c, end]),
   }));
@@ -73,6 +79,7 @@ export function start(cli) {
   return {
     converse(until, lines) {
       if (lines !== "" && call) {
+        if (told && !printed.length) told.list = [];
         for (const line of lines.split("\n")) due.push(Buffer.from(line));
         const code = status(call);
         if (code !== 0) end(code);
