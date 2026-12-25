@@ -1,6 +1,7 @@
 # Calls with several cores and copies
 
-**Status: proposed.** It extends [calls.md](calls.md) to the servers that it leaves out: those with
+**Status: proposed. Nothing of it is built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)), and the
+[decisions at the end](#decisions-i-guessed) are guesses that nobody has confirmed. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
 A server that runs alone calls its program in the thread of `serve.ray`. With any of those four
