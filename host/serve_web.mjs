@@ -32,7 +32,7 @@
 //   (crypto.subtle) answer only asynchronously, and serve.ray asks in the
 //   middle of a request. The secret key is in the store.
 import { changes, hostLines } from "./changes.mjs";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { Values, loadModule, runModule } from "./wasmhost.mjs";
 
 const utf8 = new TextEncoder();
 const text = (bytes) => new TextDecoder().decode(bytes);
@@ -195,6 +195,7 @@ export class WebServer {
   constructor({ serve, compiler, checker = null, files, store, log = () => {}, now = () => Date.now() }) {
     Object.assign(this, { compiler, checker, files, store, log, now });
     this.serveModule = serve;
+    this.values = new Values(); // that the program gives serve.ray
     this.answers = new Map(); // question -> answer (bytes), until read
     this.request = null; // the JSON of the request being answered
     this.response = null;
@@ -228,6 +229,7 @@ export class WebServer {
         this.log(t); // (enter() collects it, for its error)
       },
       entry: (call) => (this.call = call),
+      values: this.values,
     });
     if (status !== 0 || !this.call) throw new Error(out || `serve.ray's top level failed (exit status ${status})`);
     const config = {
@@ -468,6 +470,7 @@ export class WebServer {
   run() {
     const p = this.program;
     p.out = "";
+    if (p.output.length === 0) this.values.list = []; // (serve.ray has taken them)
     let status = p.call ? 0 : this.begin();
     if (status === 0) status = p.give(p.pending);
     p.pending = [];
@@ -509,6 +512,7 @@ export class WebServer {
         return null;
       },
       keep: (call) => (p.call = call),
+      told: Values.shared(p.module, this.serveModule) ? this.values : null,
     });
     if (status === 0 && !p.call) status = 1; // (it has no reactive variables: it has ended)
     if (status !== 0) return status;

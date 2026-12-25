@@ -52,7 +52,7 @@
 # order is a topological order of the dependencies, and an update is one
 # pass over %nodes.
 
-load("../../lib/dsl.ray", "In", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "field", "get", "gget", "gset", "i32", "if_", "is_", "new", "null", "op", "ret", "seq", "seq_of", "set", "while_")
+load("../../lib/dsl.ray", "In", "and_", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "eqz", "field", "for_i32", "get", "gget", "gset", "i32", "if_", "inc", "is_", "is_null", "new", "null", "op", "or_", "ref_eq", "ret", "seq", "seq_of", "set", "while_")
 load("../../lib/runtime.ray", "S")
 load("../../lib/wasm.ray", "EQREF", "I32", "add_func", "import_func", "ref")
 load("../parser.ray", "parse_file")
@@ -82,6 +82,9 @@ STR = ref("Str")
 #   _hprint(s)     write str(s) and a newline to the host (its channel,
 #                  fd 4: what changed, answers to its commands; never
 #                  standard output)
+#   _told(v)       give the host v itself, for a line of the change feed:
+#                  its number there, or -1 if it wants repr(v) (its text)
+#   _same(a, b)    is repr(a) == repr(b)? 1 or 0, or -1: compare those
 #   _try(f)        call f(); if it fails, print the traceback to standard
 #                  error and return False (else True)
 #   _report_error(key)
@@ -101,6 +104,8 @@ INTRINSICS = {
     "_keep": ("rt_keep", 1, 1),
     "_eprint": ("rt_eprint", 1, 1),
     "_hprint": ("rt_hprint", 1, 1),
+    "_told": ("rt_told", 1, 1),
+    "_same": ("rt_same", 2, 2),
     "_try": ("rt_try", 1, 1),
     "_report_error": ("rt_report_error", 1, 1),
     "_txn": ("rt_txn", 1, 1),
@@ -2879,6 +2884,9 @@ def imports(mc, m):
     import_func(m, "host", "read_line", [I32], [I32], as_name = "host_read_line")
     import_func(m, "host", "keep", [V], [I32], as_name = "host_keep")
     import_func(m, "host", "try_call", [V], [I32], as_name = "host_try_call")
+    # told(v) -> v's number at the host, or -1 (_told above). The host has v's
+    #     text from the reactive_text export
+    import_func(m, "host", "told", [V], [I32], as_name = "host_told")
     # report_error(ptr, len) -> 1 after printing the kept traceback of the
     #     error with that key, else 0; len -1 forgets them
     # txn(op): effects held (0), done (1) or dropped (2) -> -1, or, if they
@@ -2913,6 +2921,9 @@ def runtime(mc, m):
         call("rt_write_bytes", get("b"), i32(1), i32(4)),
         gget("None"),
     ))
+    add_func(m, "rt_told", [("v", V)], [V], call("rt_int", op("i64.extend_i32_s", call("host_told", get("v")))))
+    add_func(m, "rt_reactive_text", [("v", V)], [V], call("rt_repr", get("v")), export = "reactive_text")
+    _add_same(m)
     add_func(m, "rt_try", [("f", V)], [V], locals = [("depth", I32), ("n", I32)], body = seq(
         # an error skips the uncounting of the calls it unwinds
         set("depth", gget("call_depth")),
@@ -2954,6 +2965,104 @@ def runtime(mc, m):
     add_func(m, "rt_reactive_call0", [("f", V)], [], seq(
         drop(call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq"))),
     ), export = "reactive_call0")
+
+def _add_same(m):
+    """rt_same: whether two values have the same repr, found without making
+    it. -1 for what only repr can tell (a library's objects, sets, huge
+    ints, ...)."""
+    a, b = get("a"), get("b")
+
+    def both(t):
+        return and_(is_(t, a), is_(t, b))
+
+    def either(t):
+        return or_(is_(t, a), is_(t, b))
+
+    def sub(x, y):
+        """Return, unless x and y are the same."""
+        return seq(
+            set("n", call("rt_same_d", x, y, op("i32.add", get("depth"), i32(1)))),
+            if_(op("i32.ne", get("n"), i32(1)), ret(get("n"))),
+        )
+
+    def items(xs, ys, n):
+        return seq(
+            for_i32("i", i32(0), n, sub(arr_get("Vals", xs, get("i")), arr_get("Vals", ys, get("i")))),
+            ret(i32(1)),
+        )
+
+    def of(t, f, x):
+        return field(t, f, as_(t, x))
+
+    x, y = as_("Dict", get("x")), as_("Dict", get("y"))
+
+    def next_entry(d, i):
+        """Step i on to d's next entry (not a deleted one)."""
+        return while_(and_(op("i32.lt_s", get(i), field("Dict", "used", d)), is_null(arr_get("Vals", field("Dict", "keys", d), get(i)))), inc(i))
+
+    add_func(m, "rt_same_d", [("a", V), ("b", V), ("depth", I32)], [I32], locals = [
+        ("n", I32),
+        ("i", I32),
+        ("j", I32),
+        ("x", ref("Dict", True)),
+        ("y", ref("Dict", True)),
+    ], body = seq(
+        if_(ref_eq(a, b), ret(i32(1))),
+        if_(op("i32.gt_s", get("depth"), i32(100)), ret(i32(-1))),
+        if_(either("Obj"), seq(
+            # (a case value: its name, and the tuple of what it holds)
+            if_(both("Obj"), if_(and_(op("i32.eq", of("Obj", "kind", a), i32(CASE)), op("i32.eq", of("Obj", "kind", b), i32(CASE))),
+                ret(call("rt_same_d", of("Obj", "data", a), of("Obj", "data", b), op("i32.add", get("depth"), i32(1)))))),
+            ret(i32(-1)),
+        )),
+        if_(either("NoneType"), ret(both("NoneType"))),
+        if_(either("Bool"), seq(
+            if_(both("Bool"), ret(op("i32.eq", of("Bool", "v", a), of("Bool", "v", b)))),
+            ret(i32(0)),
+        )),
+        if_(either("Big"), ret(i32(-1))),
+        if_(or_(call("rt_is_int", a), call("rt_is_int", b)), seq(
+            if_(and_(call("rt_is_int", a), call("rt_is_int", b)), ret(op("i64.eq", call("rt_i64", a), call("rt_i64", b)))),
+            ret(i32(0)),
+        )),
+        if_(either("Float"), seq(
+            # (0.0 isn't -0.0, and any nan is as another)
+            if_(eqz(both("Float")), ret(i32(0))),
+            if_(op("i64.eq", op("i64.reinterpret_f64", of("Float", "v", a)), op("i64.reinterpret_f64", of("Float", "v", b))), ret(i32(1))),
+            if_(or_(op("f64.ne", of("Float", "v", a), of("Float", "v", a)), op("f64.ne", of("Float", "v", b), of("Float", "v", b))), ret(i32(-1))),
+            ret(i32(0)),
+        )),
+        if_(either("Str"), seq(
+            if_(both("Str"), ret(call("rt_str_eq", as_("Str", a), as_("Str", b)))),
+            ret(i32(0)),
+        )),
+        if_(both("List"), seq(
+            if_(op("i32.ne", of("List", "len", a), of("List", "len", b)), ret(i32(0))),
+            items(of("List", "items", a), of("List", "items", b), of("List", "len", a)),
+        )),
+        if_(both("Tuple"), seq(
+            if_(op("i32.ne", arr_len(of("Tuple", "items", a)), arr_len(of("Tuple", "items", b))), ret(i32(0))),
+            items(of("Tuple", "items", a), of("Tuple", "items", b), arr_len(of("Tuple", "items", a))),
+        )),
+        if_(both("Struct"), seq(set("x", of("Struct", "d", a)), set("y", of("Struct", "d", b))),
+            if_(both("Dict"), seq(set("x", as_("Dict", a)), set("y", as_("Dict", b))), ret(i32(-1)))),
+        if_(op("i32.ne", field("Dict", "len", x), field("Dict", "len", y)), ret(i32(0))),
+        # (in order: repr writes them so)
+        while_(i32(1), seq(
+            next_entry(x, "i"),
+            next_entry(y, "j"),
+            if_(op("i32.ge_s", get("i"), field("Dict", "used", x)), ret(i32(1))),
+            if_(op("i32.ge_s", get("j"), field("Dict", "used", y)), ret(i32(0))),
+            sub(arr_get("Vals", field("Dict", "keys", x), get("i")), arr_get("Vals", field("Dict", "keys", y), get("j"))),
+            sub(arr_get("Vals", field("Dict", "vals", x), get("i")), arr_get("Vals", field("Dict", "vals", y), get("j"))),
+            inc("i"),
+            inc("j"),
+        )),
+        i32(-1),
+    ))
+    add_func(m, "rt_same", [("a", V), ("b", V)], [V], call("rt_int", op("i64.extend_i32_s", call("rt_same_d", get("a"), get("b"), i32(0)))))
+
+CASE = 97  # a case value's kind (_CASE in lib/prelude.ray)
 
 def prelude(mc):
     if not mc["ext"].get("reactive", False):
@@ -3281,7 +3390,7 @@ def _r_answer(state, name, q, v, out):
     holds, or that is written out, is an answer.)"""
     x = _r_ask_none(state, q, v, 0)
     if x == _unset:
-        out.append(_r_text(v))
+        out.append(_r_given(v))
         return
     origin = _n_origin(x)
     if origin[0] == "error" and _r_print_none(state, x, ""):
@@ -4311,6 +4420,18 @@ def _r_text(v):
         return "None"
     return repr(v)
 
+def _r_given(v):
+    """What a line of the feed has for v: its text; or, for a host that runs
+    in this thread and wants the value itself (_told), "\x00" and its number
+    there."""
+    n = _told(v)
+    return _r_text(v) if n < 0 else "\x00" + str(n)
+
+def _r_same(a, b):
+    """_r_text(a) == _r_text(b)"""
+    same = _same(a, b)
+    return _r_text(a) == _r_text(b) if same < 0 else same == 1
+
 def _r_names(values):
     """The reactive variables (not the runtime's entries: x[], x~for), in the
     order they were defined in."""
@@ -4326,9 +4447,9 @@ def _r_baseline(values, state):
         if not _r_feeds(state, k):
             continue
         if k + "[]" in values:
-            _hprint("%" + k + " = [" + ", ".join([_r_text(m) for m in _r_all(values, state, k)]) + "]")
+            _hprint("%" + k + " = " + _r_given([m for m in _r_all(values, state, k)]))
         else:
-            _hprint("%" + k + " = " + _r_text(values[k]))
+            _hprint("%" + k + " = " + _r_given(values[k]))
 
 def _r_feed(state, saved, values, changed):
     """What an update that stood changed (saved: the values before it; for
@@ -4340,8 +4461,8 @@ def _r_feed(state, saved, values, changed):
         if not changed.get(k, False) or not _r_feeds(state, k):
             continue
         if k + "[]" not in values:
-            if k not in saved or _r_text(saved[k]) != _r_text(values[k]):  # (not one recomputed as it was)
-                out.append("%" + k + " = " + _r_text(values[k]))
+            if k not in saved or not _r_same(saved[k], values[k]):  # (not one recomputed as it was)
+                out.append("%" + k + " = " + _r_given(values[k]))
             continue
         old = state["undo"][k]["had"] if k in state["undo"] else {}  # (only what changed is looked at, not every member)
         cur = _r_ix(values, state, k)["have"]
@@ -4350,8 +4471,8 @@ def _r_feed(state, saved, values, changed):
             if key in said or key not in cur:
                 continue
             said[key] = True
-            if key not in old or old[key][1] == 0 or _r_text(old[key][0]) != _r_text(cur[key]):
-                out.append("%" + k + " + " + _r_text(cur[key]))
+            if key not in old or old[key][1] == 0 or not _r_same(old[key][0], cur[key]):
+                out.append("%" + k + " + " + _r_given(cur[key]))
         for m in state["removed"].get(k, []):
             key = getattr(m, "id", None)
             if key not in cur and key not in said:

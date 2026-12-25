@@ -160,7 +160,7 @@ import {
   writeSync,
 } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
-import { loadModule, runModule } from "./wasmhost.mjs";
+import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
 import { checkOptions, checkProgram } from "./check.mjs";
 import { partitionPlan } from "./partition.mjs";
@@ -620,8 +620,20 @@ const USAGE = `usage: node host/run.mjs [--journal=FILE [--savestate] [--release
        node host/run.mjs --backup=check:DIR
 `;
 
-function main() {
-  const cli = process.argv.slice(2);
+// What the command line cli asks for; the exit status. With called, the
+// program isn't run to its end, but started, and kept to be called
+// (host/called.mjs, bin/raisinserve's server; not the options that only do
+// something to a journal). called is
+//   write(fd, data)      takes what goes to standard output (1) and error (2)
+//   told(module)         where its change feed's values go, or null: as text
+//                        (runModule's told)
+//   line()               the next line of input, or null if there is none now
+//   keep(call, close)    is given what applies the lines there are, and
+//                        what ends the program (once; then 0 is returned)
+// APART, before anything of the program is run: it can't be called.
+export const APART = "apart";
+export function main(cli, called = null) {
+  const write = called?.write ?? writeAll;
   const dash = cli.indexOf("--");
   let progArgs = dash >= 0 ? cli.slice(dash + 1) : [];
   const before = dash >= 0 ? cli.slice(0, dash) : cli;
@@ -693,67 +705,67 @@ function main() {
     else if (a === "--savestate") save = SAVE_SECONDS;
     else if (/^--savestate=[0-9]+$/.test(a)) save = Number(a.slice("--savestate=".length));
     else {
-      writeSync(2, `run.mjs: unknown option ${a}\n${USAGE}`);
+      write(2, `run.mjs: unknown option ${a}\n${USAGE}`);
       return 2;
     }
   }
   if (backup !== null || restoring !== null || until !== null) {
     const checking = backup?.startsWith("check:") ? backup.slice("check:".length) : null;
     if ((backup === null) === (restoring === null) || i < before.length || back !== null || (until !== null && restoring === null) || (journal === null) !== (checking !== null)) {
-      writeSync(2, `run.mjs: --backup=DIR and --restore=DIR [--until=...] need a journal (--journal=FILE), --backup=check:DIR none, and each no program\n${USAGE}`);
+      write(2, `run.mjs: --backup=DIR and --restore=DIR [--until=...] need a journal (--journal=FILE), --backup=check:DIR none, and each no program\n${USAGE}`);
       return 2;
     }
-    const print = (text) => writeAll(1, text);
+    const print = (text) => write(1, text);
     try {
       return checking !== null ? check(checking, print) : backup !== null ? backUp(journal, backup, print) : restore(journal, restoring, until, print);
     } catch (e) {
-      writeSync(2, `run.mjs: ${checking !== null ? `can't check ${checking}` : backup !== null ? `can't back up ${journal}` : `can't restore ${journal}`}: ${e.message}\n`);
+      write(2, `run.mjs: ${checking !== null ? `can't check ${checking}` : backup !== null ? `can't back up ${journal}` : `can't restore ${journal}`}: ${e.message}\n`);
       return 1;
     }
   }
   if (journal && !copy && existsSync(`${journal}.copies`)) {
-    writeSync(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --copies): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies\n`);
+    write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --copies): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies\n`);
     return 1;
   }
   if (back !== null) {
     if (!journal || i < before.length) {
-      writeSync(2, `run.mjs: --rollback needs a journal (--journal=FILE), and no program\n${USAGE}`);
+      write(2, `run.mjs: --rollback needs a journal (--journal=FILE), and no program\n${USAGE}`);
       return 2;
     }
     try {
-      const status = rollback(journal, back, (text) => writeAll(1, text), live ? caller() : null, into);
-      if (status === 0 && back !== "check" && !into && !played(journal)) writeReleaseFile(currentRelease(journal), (text) => writeAll(2, `run.mjs: ${text}`));
+      const status = rollback(journal, back, (text) => write(1, text), live ? caller() : null, into);
+      if (status === 0 && back !== "check" && !into && !played(journal)) writeReleaseFile(currentRelease(journal), (text) => write(2, `run.mjs: ${text}`));
       return status;
     } catch (e) {
-      writeSync(2, `run.mjs: can't roll back ${journal}: ${e.message}\n`);
+      write(2, `run.mjs: can't roll back ${journal}: ${e.message}\n`);
       return 1;
     }
   }
   if ((fresh || playing) && !(journal && mode === "play")) {
-    writeSync(2, `run.mjs: --fresh is for --mode=play on a journal (--journal=FILE)\n${USAGE}`);
+    write(2, `run.mjs: --fresh is for --mode=play on a journal (--journal=FILE)\n${USAGE}`);
     return 2;
   }
   if (journal && mode === "play" && !upgrading) {
     try {
-      const on = playOn(journal, fresh, (text) => writeSync(2, text));
+      const on = playOn(journal, fresh, (text) => write(2, text));
       if (playing) {
-        writeAll(1, JSON.stringify(on) + "\n");
+        write(1, JSON.stringify(on) + "\n");
         return 0;
       }
       journal = on.path;
     } catch (e) {
-      writeSync(2, `run.mjs: can't play on ${journal}: ${e.message}\n`);
+      write(2, `run.mjs: can't play on ${journal}: ${e.message}\n`);
       return 1;
     }
   }
   if (keys) progArgs.push(`%${keys.slice(2)}`); // (part of the program from here on: wasmhost.mjs)
   const recording = journal && releases;
   if (upgrading && (!recording || !live || resuming)) {
-    writeSync(2, "run.mjs: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
+    write(2, "run.mjs: --upgrade is for bin/raisinserve --upgrade, whose server it asks\n");
     return 2;
   }
   if (resuming && (!recording || i < before.length)) {
-    writeSync(2, `run.mjs: --resume needs --journal=FILE and --releases, and no program\n${USAGE}`);
+    write(2, `run.mjs: --resume needs --journal=FILE and --releases, and no program\n${USAGE}`);
     return 2;
   }
   const [file, exportName = "main", ...rawArgs] = before.slice(i);
@@ -761,7 +773,7 @@ function main() {
   // starlark-go's own test files in tests/upstream)
   const star = file?.endsWith(".ray") || file?.endsWith(".star");
   if ((!file && !resuming) || (file && !star && (flags.length || compiler || compileOnly || forms != null || shards))) {
-    writeSync(2, file ? `run.mjs: options are for .ray (or .star) files\n${USAGE}` : USAGE);
+    write(2, file ? `run.mjs: options are for .ray (or .star) files\n${USAGE}` : USAGE);
     return 2;
   }
   let module, bytes;
@@ -775,10 +787,10 @@ function main() {
     bytes = resuming ? null : star ? compileStar(file, flags, compiler && readFileSync(compiler)) : readFileSync(file);
     if (compileOnly) return 0;
     if (star) {
-      const res = checkProgram(file, bytes, flags, forms, (text) => writeSync(2, text));
+      const res = checkProgram(file, bytes, flags, forms, (text) => write(2, text));
       if (res) {
-        writeSync(2, res.text);
-        writeSync(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
+        write(2, res.text);
+        write(2, res.status === 1 ? "run.mjs: not run: it has type errors\n" : "run.mjs: the type checker failed\n");
         return res.status;
       }
       const options = checkOptions(flags, forms);
@@ -786,7 +798,7 @@ function main() {
       // (a journal's last release says more than the file)
       const why = mode === "play" || replay || current?.sources || (copy && mode !== "safe") ? null : checkRelease(file, options, mode, publishes, flags.includes("--recursion"));
       if (why) {
-        writeSync(2, why);
+        write(2, why);
         return 1;
       }
     }
@@ -796,19 +808,20 @@ function main() {
       progArgs = resume.args;
     }
     if (which) {
-      if (resume) writeAll(1, JSON.stringify(resume.site ? materialize(resume) : {}) + "\n");
+      if (resume) write(1, JSON.stringify(resume.site ? materialize(resume) : {}) + "\n");
       return 0;
     }
+    module = loadModule(bytes);
+    if (called && (shards || resume?.shards || !callable(module))) return APART;
     if (resume?.rolledBack) {
       const { number, rolledBack, date } = resume;
-      writeSync(2, `run.mjs: running release ${number}${resuming ? "" : ", not the program given"}: release ${rolledBack.number} was rolled back on ${date.slice(0, 16).replace("T", " ")} UTC (change the program, or give --release, to go on from there)\n`);
+      write(2, `run.mjs: running release ${number}${resuming ? "" : ", not the program given"}: release ${rolledBack.number} was rolled back on ${date.slice(0, 16).replace("T", " ")} UTC (change the program, or give --release, to go on from there)\n`);
     }
-    module = loadModule(bytes);
   } catch (e) {
-    writeSync(2, (e instanceof CompileError ? e.message : `run.mjs: ${e.message}`) + "\n");
+    write(2, (e instanceof CompileError ? e.message : `run.mjs: ${e.message}`) + "\n");
     return 1;
   }
-  const stderr = (text) => writeAll(2, text);
+  const stderr = (text) => write(2, text);
   let sharded = resume?.shards ?? null;
   if (shards && !resume) {
     let plan;
@@ -828,7 +841,7 @@ function main() {
     const run = { path: journal, bytes, progArgs, sharded, releases: recorded, anew, replay: replay || mode === "play", mode, recursion: flags.includes("--recursion"),
       endState: (rel, segment, size) => endState(journal, rel, segment, size) };
     try {
-      if (upgrading) return upgrade(run, caller(), (text) => writeAll(1, text), checking);
+      if (upgrading) return upgrade(run, caller(), (text) => write(1, text), checking);
       if (copy) checkCopy(run, current);
       else atStart(run, current, (text) => stderr(text.startsWith("run.mjs: ") ? text : `run.mjs: ${text}`));
     } catch (e) {
@@ -837,7 +850,7 @@ function main() {
     }
   }
   if (sharded) {
-    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write: writeAll, releases: recorded, resume, copy, save,
+    return runSharded({ bytes, sharded, progArgs, exportName, rawArgs, journal, feed: feed && changesCommand(feedOf), write, releases: recorded, resume, copy, save,
       endState: (rel, segment, size) => endState(journal, rel, segment, size) });
   }
   // Files of an update that couldn't be written: a program that wants to
@@ -847,11 +860,11 @@ function main() {
   // replayed, which has the line already; but the journal's last line may
   // have been cut off from it by a crash, so that one counts.
   const told = [];
-  const stdin = echoing(stdinLines(), (bytes) => writeAll(1, bytes));
+  const stdin = echoing(called ? (before) => (before === 0 ? called.line() : null) : stdinLines(), (bytes) => write(1, bytes));
   const input = (before) => (before === 0 && told.length > 0 ? told.shift() : stdin(before));
   const capture = recorded && { ...recorded, ...capturing() };
   const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save, releases: capture, resume }) : unjournaled(input, stderr);
-  const out = feed ? changes((bytes) => writeAll(1, bytes)) : null;
+  const out = feed ? changes((bytes) => write(1, bytes)) : null;
   let asked = !feed;
   const readLine = (before) => {
     if (!asked && before === 0 && !(feed === "changes=live" && reader.toReplay?.())) {
@@ -860,23 +873,28 @@ function main() {
     }
     return reader(before);
   };
+  let call = null; // (for called)
   const status = runModule(module, {
     ...(resume ? recordedInputs(resume) : capture?.opts),
     beforeWrite: reader.beforeWrite,
     exportName,
     rawArgs,
     progArgs,
-    stdout: out ? out.stdout : (bytes) => writeAll(1, bytes),
+    stdout: out ? out.stdout : (bytes) => write(1, bytes),
     stderr,
     readLine,
+    keep: called && ((c) => (call = c)),
+    told: called?.told(module),
     host: hostLines((line) => {
       if (line.startsWith("write_failed ")) {
         if (!reader.replaying?.() && !copy) told.push(Buffer.from(line.replace(" ", " : ")));
-      } else if (line.startsWith("answer ")) (out?.line ?? ((l) => writeAll(1, Buffer.from(l + "\n"))))(`%${line.slice("answer ".length)}`);
+      } else if (line.startsWith("answer ")) (out?.line ?? ((l) => write(1, Buffer.from(l + "\n"))))(`%${line.slice("answer ".length)}`);
       else out?.line(line);
     }),
   });
-  reader.close?.();
+  const close = () => reader.close?.();
+  if (call && status === 0) called.keep(call, close);
+  else close();
   return status;
 }
 
@@ -889,6 +907,6 @@ if (workerData?.role === "snapshot") {
     writeSync(2, `${e.stack || e}\n`);
     process.exitCode = 3;
   });
-} else if (workerData?.role !== "shard") {
-  Promise.resolve(main()).then((code) => parentPort.postMessage(code));
+} else if (!workerData?.role) { // (else it is only loaded there: shards.mjs, called.mjs)
+  Promise.resolve(main(process.argv.slice(2))).then((code) => parentPort.postMessage(code));
 }

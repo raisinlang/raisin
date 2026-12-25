@@ -89,7 +89,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           has of its host)
     host/serve/main.go    runs it: bin/raisinserve prog.ray, Go's net/http;
                           the Wasm runs in Node (host/serve_node.mjs,
-                          host/serve/ray.go)
+                          host/serve/ray.go), and so does the program,
+                          called from there (host/called.mjs)
     serve/grpc.ray       ... and over gRPC, served and called (EXTENSIONS.md,
                           "gRPC"); host/serve/grpc.go is grpc-go and the
                           messages' conversion, host/serve/stop.go its health
@@ -158,7 +159,10 @@ adds their go.sum lines.) Requires Go, and Node 22.19+, 24.15+ or
   `ref(T, null=False)` where T is a type name or abstract heap type
   (`"any" "eq" "i31" "struct" "array" "none" "func" "extern"`...).
   `EQREF = ref("eq", True)`.
-- All named types go in ONE rec group (so they can be mutually recursive);
+- The types that values are made of are first, a rec group that is the same
+  in every program, so that one can be given another's values
+  (lib/runtime.ray's add_value_types).
+- All other named types go in ONE rec group (so they can be mutually recursive);
   each is `sub final` unless `final=False`.
 - `ref.test`/`ref.cast` take a reftype; nullability picks the opcode.
 - Encoder checks: unknown op/name, immediate counts, int ranges, branch

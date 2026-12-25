@@ -74,6 +74,7 @@ load(
     "add_type",
     "array_type",
     "func_sig",
+    "group_types",
     "import_func",
     "ref",
     "struct_type",
@@ -269,7 +270,13 @@ def _i64lt0(x):
 
 # ---------------------------------------------------------------- declarations
 
-def _declare(m, test = False):
+def add_value_types(m):
+    """Declare the types that values are made of: before any other, since
+    they are the same in every program (group_types, at the end). add_runtime
+    does, unless a program has done it (whose extensions' imports have types
+    of their own)."""
+    if "Vals" in m["type_index"]:
+        return
     add_type(m, "U8", array_type(I8, True))
     add_type(m, "I32A", array_type(I32, True))
     add_type(m, "Vals", array_type(V, True))
@@ -330,7 +337,12 @@ def _declare(m, test = False):
     # Dynamic entry: (function, positional args, kwargs dict or null) -> result
     add_type(m, "Code", func_sig([ref("Func"), VALS, V], [V]))
     add_type(m, "Bound", struct_type([("recv", V, False), ("fn", ref("Func"), False), ("name", STR, False)]))
+    # (all that a value is made of: the same types in every program, so that
+    # one can be given another's: rt_same, rt_data below)
+    group_types(m, "raisin.values")
 
+def _declare(m, test = False):
+    add_value_types(m)
     import_func(m, "host", "write", [I32, I32, I32], [], as_name = "host_write")
     import_func(m, "host", "exit", [I32], [], as_name = "host_exit")
     # fail(ptr, len, plain): a Starlark error with this message; the host
@@ -385,6 +397,10 @@ def _declare(m, test = False):
         #   floateq(x, y) -> 0/1: equal within 1 ULP (both NaN counts)
         import_func(m, "host", "catch", [EQREF], [I32], as_name = "host_catch")
         import_func(m, "host", "test_error", [I32, I32], [], as_name = "host_test_error")
+        #   value(i)               a value of the program that the host runs
+        #   value_text(v)          that program's repr of it
+        import_func(m, "host", "value", [I32], [V], as_name = "host_value")
+        import_func(m, "host", "value_text", [V], [V], as_name = "host_value_text")
         import_func(m, "host", "matches", [I32, I32], [I32], as_name = "host_matches")
         import_func(m, "host", "floateq", [F64, F64], [I32], as_name = "host_floateq")
     add_memory(m, 1, export = "memory")  # I/O staging buffer for host_write

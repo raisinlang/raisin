@@ -128,7 +128,7 @@ func newPipeline(g *grpcHost, prog *child, lock *programLock, root string, n int
 	all := make(chan started, n)
 	for range n {
 		go func() {
-			sv, err := startServeRay(root, func(q, _ string) (*string, error) {
+			sv, err := startServeRay(root, false, func(q, _ string) (*string, error) {
 				return nil, fmt.Errorf("a finder of answers asked %s", q)
 			})
 			all <- started{sv, err}
