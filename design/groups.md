@@ -272,7 +272,8 @@ three groups didn't slow.
 Three servers with three groups, all on that one machine, took 166 orders a second,
 and 89 when each third copy ran the program too (four runs of each in turn, while
 the machine was slower than for the table above). Six programs share the four
-cores there, not nine. The gain of more machines hasn't been measured.
+cores there, not nine. The gain of more machines hasn't been measured:
+tools/groups/trial.mjs does that, on machines that it is given.
 
 ## Steps
 

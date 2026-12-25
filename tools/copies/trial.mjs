@@ -14,162 +14,13 @@
 // makes here is in out/trial; there, everything is in DIR, in the home
 // directory. It needs no root, but for `cut`, which uses iptables with sudo.
 // The program is tests/copies/ledger.ray, which numbers orders.
-import { execFileSync, spawn } from "node:child_process";
-import { createHash } from "node:crypto";
-import { mkdirSync, openSync, closeSync, readFileSync, rmSync, writeFileSync } from "node:fs";
-import { isIP } from "node:net";
-import { dirname, join } from "node:path";
-import { fileURLToPath } from "node:url";
+import { ending, delay, fail, inDir, all, kindIs, load, must, quote, remote, remove, running, setup, sleep, trial } from "../machines.mjs";
 
-const root = dirname(dirname(dirname(fileURLToPath(import.meta.url))));
-process.chdir(root);
-const out = "out/trial";
-const nodeMajor = 22; // (the least that Raisin takes)
-const marker = ".raisin-trial"; // (in DIR: `remove` deletes no other directory)
-const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
-const fail = (text) => {
-  console.error(`trial: ${text}`);
-  process.exit(1);
-};
-const quote = (s) => `'${String(s).replaceAll("'", "'\\''")}'`;
-
-// ---- the machines
-
-let trial; // out/trial/trial.json: { dir, port, machines: [{ ssh, address }] }
-
-// remote runs a shell script on a machine, and returns its status and output.
-// Its input is a file's, if one is named.
-function remote(m, script, { input, seconds = 60 } = {}) {
-  const fd = input ? openSync(input) : null;
-  return new Promise((done) => {
-    const p = spawn("ssh", ["-o", "BatchMode=yes", "-o", "ConnectTimeout=10", "-o", "ServerAliveInterval=5", "-o", "ServerAliveCountMax=3", m.ssh, script], { stdio: [fd ?? "ignore", "pipe", "pipe"] });
-    let stdout = "", stderr = "";
-    p.stdout.setEncoding("utf8").on("data", (d) => (stdout += d));
-    p.stderr.setEncoding("utf8").on("data", (d) => (stderr += d));
-    const timer = setTimeout(() => p.kill(), seconds * 1000);
-    p.on("error", (e) => (stderr += e.message));
-    p.on("close", (status) => {
-      clearTimeout(timer);
-      if (fd !== null) closeSync(fd);
-      done({ status: status ?? -1, stdout, stderr });
-    });
-  });
-}
-// must is remote for what has to work.
-async function must(m, what, script, options) {
-  const r = await remote(m, script, options);
-  if (r.status !== 0) fail(`${m.ssh}: ${what}: ${(r.stderr || r.stdout).trim() || `status ${r.status}`}`);
-  return r.stdout;
-}
-const all = (f) => Promise.all(trial.machines.map(f));
-// inDir begins a script that runs in DIR, with the node that setup brought, if any
-const inDir = () => `cd ${quote(trial.dir)} && PATH="$PWD/node/bin:$PATH" && `;
+kindIs({ out: "out/trial", script: "tools/copies/trial.mjs", dir: "raisin-trial", most: 3, ports: 3, clients: [["copiesclient", "./serve/copiesclient"]], files: ["examples/grpc", "tests/copies"] });
 const peer = (m) => `${m.address}:${trial.port}`;
 const grpc = (m) => `${m.address}:${trial.port + 1}`;
 
-function load() {
-  try {
-    trial = JSON.parse(readFileSync(`${out}/trial.json`, "utf8"));
-  } catch {
-    fail("no machines yet: node tools/copies/trial.mjs setup SSH SSH SSH");
-  }
-}
-
-// ---- setup
-
-async function setup(args) {
-  trial = { dir: "raisin-trial", port: 7001, machines: [] };
-  for (const a of args) {
-    if (a.startsWith("--port=")) trial.port = Number(a.slice(7));
-    else if (a.startsWith("--dir=")) trial.dir = a.slice(6);
-    else if (a.startsWith("-")) fail(`unknown option ${a}`);
-    else {
-      const [ssh, address] = a.split("=");
-      trial.machines.push({ ssh, address: address ?? ssh.slice(ssh.lastIndexOf("@") + 1) });
-    }
-  }
-  if (trial.machines.length !== 3) fail("setup takes three machines: SSH[=ADDRESS]");
-  if (!(trial.port > 0 && trial.port < 65534)) fail("--port=N: the first of three ports");
-  if (!/^[\w.-]+$/.test(trial.dir) || /^\.+$/.test(trial.dir)) fail("--dir=NAME: a name, in the home directory");
-  if (new Set(trial.machines.map((m) => m.address)).size !== 3) fail("each machine needs an address of its own");
-  for (const m of trial.machines) if (!/^[A-Za-z0-9.-]+$/.test(m.address)) fail(`${m.address}: want a host name or an IPv4 address`);
-
-  await all(async (m) => {
-    const said = await must(m, "ssh", `uname -sm; node --version 2>/dev/null || echo none; if [ -e ${quote(trial.dir)} ] && [ ! -e ${quote(`${trial.dir}/${marker}`)} ]; then echo taken; fi`);
-    const [system, node, taken] = said.trim().split("\n");
-    if (taken) fail(`${m.ssh}: ~/${trial.dir} is there already, and isn't a trial's: give another --dir=NAME`);
-    m.arch = { "Linux x86_64": "amd64", "Linux aarch64": "arm64" }[system];
-    if (!m.arch) fail(`${m.ssh}: it runs ${system}; want Linux on x86_64 or aarch64`);
-    m.node = Number(node.match(/^v(\d+)/)?.[1] ?? 0) >= nodeMajor;
-  });
-  // (one that runs would keep its files)
-  await all((m) => remote(m, `cd ${quote(trial.dir)} 2>/dev/null && ${ending("KILL")}`));
-  mkdirSync(out, { recursive: true });
-
-  console.log("building the server");
-  for (const arch of new Set(trial.machines.map((m) => m.arch))) {
-    for (const [name, from] of [["raisinhost", "."], ["raisinserve", "./serve"], ["copiesclient", "./serve/copiesclient"], ["healthclient", "./serve/healthclient"]]) {
-      execFileSync("go", ["build", "-o", join(root, out, arch, "bin", name), from], { cwd: "host", stdio: "inherit", env: { ...process.env, CGO_ENABLED: "0", GOOS: "linux", GOARCH: arch } });
-    }
-  }
-  const tar = (...args) => execFileSync("tar", args, { stdio: "inherit", env: { ...process.env, COPYFILE_DISABLE: "1" } });
-  const files = execFileSync("git", ["ls-files", "compiler", "host", "lib", "partition", "serve", "template", "typecheck", "examples/grpc", "tests/copies"], { encoding: "utf8" });
-  writeFileSync(`${out}/files`, files);
-  tar("-czf", `${out}/raisin.tgz`, "-T", `${out}/files`);
-  for (const arch of new Set(trial.machines.filter((m) => !m.node).map((m) => m.arch))) await fetchNode(arch);
-  certificates();
-
-  console.log("copying it to the machines");
-  await all(async (m, i) => {
-    const dir = quote(trial.dir);
-    await must(m, "making its directory", `rm -rf ${dir} && mkdir -m 700 ${dir} && touch ${dir}/${marker}`);
-    await must(m, "copying Raisin", `tar -xzf - -C ${dir}`, { input: `${out}/raisin.tgz`, seconds: 600 });
-    tar("-czf", `${out}/${i}.tgz`, "-C", `${out}/${m.arch}`, "bin", "-C", join(root, out, `keys${i}`), "copy.pem", "copy.key", "ca.pem");
-    await must(m, "copying the server", `tar -xzf - -C ${dir}`, { input: `${out}/${i}.tgz`, seconds: 600 });
-    if (!m.node) await must(m, "copying Node", `mkdir ${dir}/node && tar -xzf - -C ${dir}/node --strip-components=1`, { input: `${out}/node-${m.arch}.tgz`, seconds: 600 });
-  });
-  writeFileSync(`${out}/trial.json`, JSON.stringify(trial, null, 2) + "\n");
-  console.log(`ready. The machines must reach each other at ports ${trial.port} and ${trial.port + 1}. Next: node tools/copies/trial.mjs start`);
-}
-
-// fetchNode gets Node for machines that have none, or an old one.
-async function fetchNode(arch) {
-  const from = `https://nodejs.org/dist/latest-v${nodeMajor}.x`;
-  const get = async (name) => {
-    const r = await fetch(`${from}/${name}`).catch((e) => fail(`${from}/${name}: ${e.cause?.message ?? e.message}`));
-    if (!r.ok) fail(`${from}/${name}: ${r.status}`);
-    return Buffer.from(await r.arrayBuffer());
-  };
-  const sums = (await get("SHASUMS256.txt")).toString();
-  const [, sum, name] = sums.match(new RegExp(`^(\\w+)  (node-\\S+-linux-${arch === "amd64" ? "x64" : arch}\\.tar\\.gz)$`, "m")) ?? fail(`${from}: no Node for ${arch}`);
-  console.log(`getting ${name}`);
-  const data = await get(name);
-  if (createHash("sha256").update(data).digest("hex") !== sum) fail(`${name} isn't what its checksum says`);
-  writeFileSync(`${out}/node-${arch}.tgz`, data);
-}
-
-// certificates makes an authority for this trial, and a certificate for each
-// machine.
-function certificates() {
-  const ssl = (...args) => execFileSync("openssl", args, { cwd: out, stdio: ["ignore", "ignore", "pipe"] });
-  const key = ["-newkey", "ec", "-pkeyopt", "ec_paramgen_curve:prime256v1", "-nodes", "-sha256"];
-  ssl("req", "-x509", ...key, "-days", "30", "-keyout", "ca.key", "-out", "ca.pem", "-subj", "/CN=raisin trial");
-  trial.machines.forEach((m, i) => {
-    mkdirSync(`${out}/keys${i}`, { recursive: true });
-    ssl("req", "-new", ...key, "-keyout", `keys${i}/copy.key`, "-out", `keys${i}/copy.csr`, "-subj", "/CN=copy");
-    writeFileSync(`${out}/keys${i}/ext`, `subjectAltName=${isIP(m.address) ? "IP" : "DNS"}:${m.address}\nbasicConstraints=critical,CA:FALSE\n`);
-    ssl("x509", "-req", "-days", "30", "-in", `keys${i}/copy.csr`, "-CA", "ca.pem", "-CAkey", "ca.key", "-set_serial", `${Date.now()}${i}`, "-extfile", `keys${i}/ext`, "-out", `keys${i}/copy.pem`);
-    writeFileSync(`${out}/keys${i}/ca.pem`, readFileSync(`${out}/ca.pem`));
-  });
-}
-
 // ---- the copies
-
-// ending ends the copy, if it runs, and waits for it. (/proc/PID/exe: the
-// number may be another program's after a restart of the machine.)
-const ending = (signal) =>
-  `p=$(cat pid 2>/dev/null); case "$(readlink /proc/$p/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*) kill -${signal} $p; while kill -0 $p 2>/dev/null; do sleep 0.05; done;; esac; rm -f pid`;
-const running = `p=$(cat pid 2>/dev/null); case "$(readlink /proc/$p/exe 2>/dev/null)" in "$PWD"/bin/raisinserve*) true;; *) false;; esac`;
 
 const startOne = (m) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
@@ -339,8 +190,7 @@ async function run(names) {
   console.log(`${trial.machines[from].ssh} leads. From it to the others, there and back:`);
   for (const m of trial.machines) {
     if (m === trial.machines[from]) continue;
-    const r = await remote(trial.machines[from], `ping -c 10 -i 0.2 -q ${m.address}`);
-    console.log(`  ${m.ssh}: ${r.stdout.match(/= [\d.]+\/([\d.]+)\//)?.[1] ?? "(no ping)"} ms`);
+    console.log(`  ${m.ssh}: ${await delay(trial.machines[from], m)}`);
   }
   for (const n of names.length ? names : Object.keys(steps)) await step(n);
   verdict();
@@ -367,8 +217,10 @@ function verdict() {
 }
 
 const [command, ...args] = process.argv.slice(2);
-if (command === "setup") await setup(args);
-else if (!["start", "run", "load", "status", "stop", "remove"].includes(command)) {
+if (command === "setup") {
+  await setup(args);
+  console.log(`ready. The machines must reach each other at ports ${trial.port} and ${trial.port + 1}. Next: node tools/copies/trial.mjs start`);
+} else if (!["start", "run", "load", "status", "stop", "remove"].includes(command)) {
   console.error("usage: node tools/copies/trial.mjs setup SSH[=ADDRESS] SSH[=ADDRESS] SSH[=ADDRESS] | start | run [STEP...] | load SECONDS | status | stop | remove");
   process.exit(2);
 } else {
@@ -383,10 +235,7 @@ else if (!["start", "run", "load", "status", "stop", "remove"].includes(command)
     for (const [i, s] of (await all(health)).entries()) console.log(`${trial.machines[i].ssh}: ${s.serves ? "serves" : "doesn't serve"}${s.leads ? ", leads" : ""}`);
   } else {
     await all((m) => must(m, "stopping it", `if cd ${quote(trial.dir)} 2>/dev/null; then ${ending("TERM")}; fi`));
-    if (command === "remove") {
-      await all((m) => must(m, "removing it", `if [ -e ${quote(`${trial.dir}/${marker}`)} ]; then rm -rf ${quote(trial.dir)}; fi`));
-      rmSync(out, { recursive: true });
-    }
+    if (command === "remove") await remove();
     console.log(command === "stop" ? "stopped" : "removed");
   }
 }
