@@ -1,0 +1,47 @@
+a : 5
+a : -5; s : struct(y = 'z', x = 2.5)
+a : 05
+a : 0
+a : 1e3
+a : 1_0
+a : 0x1f
+a : (1, 2)
+a : {1: 2}
+a : None
+s : struct(x = 1, x = 2)
+s : struct(in = 1)
+s : [7, "w",]
+s : struct(x = "a\nb", q = [1, None])
+l : [[1, [2.5]], True]; a : 3;
+l : .foo(1)
+l : "a" "b"
+l : """a"""
+l : struct()  # c
+b : 3
+a : 1; a : 2
+a 5
+l : "unterminated
+l : 123456789012345678901234567890
+l : -0.0
+l : .5
+l : [1 2]
+l : [,]
+l : struct(None = 1)
+a : 
+l : "é"
+  l :[ ]
+s : struct(id = 3, x = [1, struct(z = 1)])
+s : [1,2,3,4]
+l : .foo(1, 2)
+l : .foo
+l : [.foo("x"), . foo(3), .bar]
+c : struct(x = "bad", n = struct(k = 7))
+c : struct(x = 4, n = struct(k = "r"), side = .foo(9))
+c : struct(x = 4, n = struct(k = 1.5))
+c : [3, ["t"], .foo(1)]
+c : struct( x=4 , n=[8])
+log : 3
+l : ((1))
+	l	:	3
+s : struct(%x = 1)
+l : [[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[[1]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]]

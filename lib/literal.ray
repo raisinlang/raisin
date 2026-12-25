@@ -12,13 +12,20 @@
 # "name", values = (x, ...)), and a set, inf and nan aren't read
 # (compiler/reflect.ray's parse_value).
 #
+# rt_line(s, cases) reads a line of standard input, `name : value; ...`
+# (compiler/ext/reactive.ray's _r_line), in the same way: a list of (name,
+# where the value starts, the value); or None if it has something in it that
+# isn't read here, or that is wrong there: a None (which must know where it
+# was written), a tuple, a dict, an escape in a string, a comment, ... Its
+# case values are the program's (cases: lib/prelude.ray's _CASES).
+#
 # rt_data(v, 0) is the same value, not read from its text but made from v
 # itself, which another program holds (serve/serve.ray's test_data): the
 # types of values are the same in every program (lib/runtime.ray's
 # _declare). Null if there is something in it that rt_literal wouldn't read.
 
 load(
-    "dsl.ray", "and_", "arr_copy", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "eqz", "field",
+    "dsl.ray", "and_", "arr_copy", "arr_get", "arr_get_u", "arr_len", "arr_new_default", "arr_set", "as_", "call", "drop", "eqz", "field",
     "for_i32", "get", "gget", "i32", "i64", "if_", "inc", "is_", "is_null", "new", "null", "op", "or_", "ret", "seq", "seq_of", "set",
     "setfield", "while_",
 )
@@ -34,6 +41,8 @@ U8A = ref("U8")
 
 MAX_DEPTH = 500
 MAX_DIGITS = 1000  # (of an int: each costs the length of those before it)
+LINE_DEPTH = 50  # (of a line: less than _r_line allows, _R_MAX_DEPTH)
+KEYWORDS = ["and", "or", "not", "in", "if", "else", "for", "lambda", "None", "True", "False"]  # (_R_KEYWORDS)
 NAMES = 256  # how many fields' names are kept, to be one string each
 
 END = -1  # (no byte: the text is over)
@@ -47,6 +56,7 @@ def add_literal(m):
         ("bad", I32, True),  # not read here
         ("data", I32, False),
         ("names", VALS, False),
+        ("cases", ref("Dict", True), False),  # of a line (else null)
     ]))
 
     def R(f):
@@ -59,6 +69,7 @@ def add_literal(m):
         return go(op("i32.add", R("at"), i32(n)))
 
     bad = seq(setfield("Literal", "bad", r, i32(1)), ret(gget("None")))
+    line = eqz(is_null(R("cases")))  # is it a line of standard input?
 
     def is_c(c):
         return op("i32.eq", get("c"), i32(ord(c)))
@@ -136,6 +147,10 @@ def add_literal(m):
             set("c", byte(get("i"))),
         )),
         if_(op("i32.eq", get("i"), R("at")), bad),
+        if_(line, seq(
+            if_(get("own"), bad),
+            seq_of([if_(call("rt_lit_word", r, S(m, w), op("i32.sub", get("i"), R("at"))), bad) for w in KEYWORDS]),
+        )),
         set("h", op("i32.and", get("h"), i32(NAMES - 1))),
         set("w", arr_get("Vals", R("names"), get("h"))),
         if_(eqz(is_null(get("w"))), if_(call("rt_lit_word", r, as_("Str", get("w")), op("i32.sub", get("i"), R("at"))), seq(
@@ -180,6 +195,7 @@ def add_literal(m):
                 ret(call("rt_buf_to_str", as_("Buf", get("b")))),
             )),
             if_(eqz(is_c("\\")), inc("i"), seq(
+                if_(line, bad),
                 if_(is_null(get("b")), set("b", call("rt_buf_new"))),
                 call("rt_buf_bytes", as_("Buf", get("b")), R("a"), R("at"), op("i32.sub", get("i"), R("at"))),
                 set("c", byte(op("i32.add", get("i"), i32(1)))),
@@ -249,6 +265,7 @@ def add_literal(m):
         )),
         if_(eqz(get("digits")), bad),
         if_(eqz(get("point")), seq(
+            if_(line, if_(and_(op("i32.gt_s", get("digits"), i32(1)), op("i32.eq", byte(op("i32.sub", get("i"), get("digits"))), i32(ord("0")))), bad)),
             if_(op("i32.le_s", get("digits"), i32(18)), seq(
                 go(get("i")),
                 if_(get("neg"), set("x", op("i64.sub", i64(0), get("x")))),
@@ -316,6 +333,7 @@ def add_literal(m):
     ], body = seq(
         if_(op("i32.gt_s", get("depth"), i32(MAX_DEPTH)), bad),
         set("c", peek()),
+        if_(line, if_(or_(op("i32.gt_s", get("depth"), i32(LINE_DEPTH)), or_(is_c("("), is_c("{"))), bad)),
         if_(or_(is_c("\""), is_c("'")), ret(call("rt_lit_string", r, get("c")))),
         if_(or_(between(get("c"), "0", "9"), or_(is_c("-"), is_c("+"))), ret(call("rt_lit_number", r))),
         if_(or_(is_c("["), is_c("(")), seq(
@@ -343,7 +361,7 @@ def add_literal(m):
         )),
         if_(is_c("."), seq(
             # (a case value)
-            if_(eqz(R("data")), bad),
+            if_(and_(eqz(R("data")), eqz(line)), bad),
             step(),
             if_(op("i32.ne", peek(), byte(R("at"))), bad),
             set("k", call("rt_lit_name", r)),
@@ -353,6 +371,13 @@ def add_literal(m):
                 step(),
                 items(")", call("rt_list_append", as_("List", get("l")), value())),
             )),
+            if_(line, seq(
+                # (one that the program creates, with as many values)
+                set("before", call("rt_dict_get", as_("Dict", R("cases")), get("k"))),
+                if_(is_null(get("before")), bad),
+                if_(eqz(call("rt_in", op("ref.i31", field("List", "len", as_("List", get("l")))), get("before"))), bad),
+                ret(call("rt_obj_new", op("ref.i31", i32(CASE)), call("rt_lit_pair", get("k"), call("rt_lit_tuple", as_("List", get("l")))))),
+            )),
             set("d", call("rt_dict_new")),
             call("rt_dict_set", as_("Dict", get("d")), S(m, "case"), get("k")),
             call("rt_dict_set", as_("Dict", get("d")), S(m, "values"), call("rt_lit_tuple", as_("List", get("l")))),
@@ -360,7 +385,7 @@ def add_literal(m):
         )),
         set("i", R("at")),
         while_(call("rt_lit_wordy", byte(get("i"))), inc("i")),
-        word("None", seq(go(get("i")), ret(gget("None")))),
+        word("None", seq(if_(line, bad), go(get("i")), ret(gget("None")))),
         word("True", seq(go(get("i")), ret(gget("True")))),
         word("False", seq(go(get("i")), ret(gget("False")))),
         word("struct", seq(
@@ -396,13 +421,48 @@ def add_literal(m):
 
     add_func(m, "rt_literal", [("s", V), ("data", V)], [V], locals = [("r", ref("Literal", True)), ("v", V), ("a", VALS)], body = seq(
         if_(eqz(is_("Str", get("s"))), ret(gget("None"))),
-        set("r", new("Literal", field("Str", "b", as_("Str", get("s"))), i32(0), i32(0), call("rt_truth", get("data")), arr_new_default("Vals", i32(NAMES)))),
+        set("r", new("Literal", field("Str", "b", as_("Str", get("s"))), i32(0), i32(0), call("rt_truth", get("data")), arr_new_default("Vals", i32(NAMES)), null("Dict"))),
         set("v", call("rt_lit_value", as_("Literal", get("r")), i32(0))),
         if_(field("Literal", "bad", as_("Literal", get("r"))), ret(gget("None"))),
         if_(op("i32.ne", call("rt_lit_peek", as_("Literal", get("r"))), i32(END)), ret(gget("None"))),
         set("a", arr_new_default("Vals", i32(1))),
         arr_set("Vals", get("a"), i32(0), get("v")),
         new("List", i32(1), get("a"), i32(0), i32(0)),
+    ))
+
+    add_func(m, "rt_lit_pair", [("a", V), ("b", V)], [V], locals = [("t", VALS)], body = seq(
+        set("t", arr_new_default("Vals", i32(2))),
+        arr_set("Vals", get("t"), i32(0), get("a")),
+        arr_set("Vals", get("t"), i32(1), get("b")),
+        new("Tuple", get("t")),
+    ))
+    line_r = as_("Literal", get("r"))
+    add_func(m, "rt_line", [("s", V), ("cases", V)], [V], locals = [
+        ("r", ref("Literal", True)),
+        ("c", I32),
+        ("name", V),
+        ("a", VALS),
+        ("out", LIST),
+    ], body = seq(
+        set("r", new("Literal", field("Str", "b", as_("Str", get("s"))), i32(0), i32(0), i32(0), arr_new_default("Vals", i32(NAMES)), as_("Dict", get("cases")))),
+        set("out", call("rt_list_new", i32(4))),
+        while_(op("i32.ne", call("rt_lit_peek", line_r), i32(END)), seq(
+            set("name", call("rt_lit_name", line_r)),
+            if_(field("Literal", "bad", line_r), ret(gget("None"))),
+            if_(op("i32.ne", call("rt_lit_peek", line_r), i32(ord(":"))), ret(gget("None"))),
+            setfield("Literal", "at", line_r, op("i32.add", field("Literal", "at", line_r), i32(1))),
+            drop(call("rt_lit_peek", line_r)),
+            set("a", arr_new_default("Vals", i32(3))),
+            arr_set("Vals", get("a"), i32(0), get("name")),
+            arr_set("Vals", get("a"), i32(1), op("ref.i31", field("Literal", "at", line_r))),
+            arr_set("Vals", get("a"), i32(2), call("rt_lit_value", line_r, i32(0))),
+            if_(field("Literal", "bad", line_r), ret(gget("None"))),
+            call("rt_list_append", get("out"), new("Tuple", get("a"))),
+            set("c", call("rt_lit_peek", line_r)),
+            if_(is_c(";"), setfield("Literal", "at", line_r, op("i32.add", field("Literal", "at", line_r), i32(1))),
+                if_(op("i32.ne", get("c"), i32(END)), ret(gget("None")))),
+        )),
+        get("out"),
     ))
 
     # (True, False and None are each program's own, and what holds others

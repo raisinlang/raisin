@@ -1817,6 +1817,38 @@ after the other, took 0.8: a file system writes its own log for each file.
 - Whether something changed was found by comparing texts; now values are
   compared, and rows that are the same object aren't looked into.
 
+## Less work for each event (December 2026)
+
+Of an order of examples/exchange/ with 500 in the book, the program alone took
+0.9 ms (rest) and 1.58 (trade): 0.35 and 0.61 now, called in one thread, without
+a host's pipes or files. A profile had no single cause. What it was:
+
+- A relation's row was built again after each of its fields, so that the next
+  could read it (`order.qty` in `left: order.qty - ...`): for 20 fields, 20
+  structs, each sorted. It is now one that grows (`_r_so_far`, with
+  `_struct_put`). A field that hands the whole row on (`text(order)`) still
+  gets a copy of its own, as whoever takes it may keep it.
+- Making a struct was written in Starlark (sort the names, make a dict), and so
+  was `dict(d)`. Both are native, and use the hashes that are there.
+- `x.name` was a call of the prelude's `_attr`; now the call is only made if x
+  isn't a struct with that field.
+- Comparing two values tried the rare types first. Two strings or two small
+  ints, nearly all there are, are now looked at first; `in`, `<` and `d[k]`
+  the same.
+- An input line was read character by character in Starlark, 15% of what was
+  left. An ordinary one is read natively (`rt_line`, lib/literal.ray); one with
+  a None, an escape or a mistake still goes to `_r_line`, which has the
+  messages, and works out where on the line something is only if asked.
+
+- An error that becomes a None (`previous(order).version ?? 0` of a new order)
+  took a stack trace each time, 0.1 ms. Only its innermost frames are written
+  out now, and the rest if the error is shown (`caught`, host/wasmhost.mjs). An
+  order of examples/order/ went from 0.37 to 0.15 ms with all of this.
+
+What is left is spread thin: no function has more than a tenth of the time.
+Knowing at compile time which definitions an event reaches, which was the plan,
+would now gain little: finding them takes about 4%.
+
 ## Wasmtime's speed (December 2026)
 
 Would running everything in Go be faster? Programs were run by Node 22.24 and by
@@ -1846,8 +1878,8 @@ asked for. Outputs were the same. ms an event, on 4 cores; "copying" and
 - The program runs from its first line at full speed, and in the same memory as in Node (about 150 MB).
 - wasmtime-go 51 has only the counting collector, and can't pass our values
   to Go functions: a host needs its own calls to the C library.
-- `caught` is left out for examples/order: for each error that becomes None, Node takes
-  and reads a stack trace, 0.1 ms, which is a quarter of that program's update.
+- `caught` is left out for examples/order: for each error that becomes None, Node took
+  and read a whole stack trace, 0.1 ms, which was a quarter of that program's update.
   Wasmtime would need one too.
 
 ## Known deviations / not yet done

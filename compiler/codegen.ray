@@ -66,6 +66,7 @@ load(
     "i64",
     "if_",
     "inc",
+    "is_null",
     "loop",
     "new",
     "non_null",
@@ -258,8 +259,11 @@ BUILTINS = {
     "_hash_value": (1, 1),
     "_to_bytes": (1, 1),
     "_literal": (2, 2),
+    "_line": (2, 2),
     "_struct_new": (1, 1),
     "_struct_dict": (1, 1),
+    "_struct_put": (3, 3),
+    "_dict_copy": (1, 1),
     "_bound": (2, 2),
     "_nearest": (2, 2),
     # library objects and the proto module (lib/builtins.ray: _objects, _wire)
@@ -342,8 +346,11 @@ SIMPLE_BUILTINS = {
     "_hash_value": "rt_hash_value",
     "_to_bytes": "rt_to_bytes",
     "_literal": "rt_literal",
+    "_line": "rt_line",
     "_struct_new": "rt_struct_new",
     "_struct_dict": "rt_struct_dict",
+    "_struct_put": "rt_struct_put",
+    "_dict_copy": "rt_dict_copy_v",
     "_bound": "rt_bound",
     "_nearest": "rt_nearest_v",
     "_obj_new": "rt_obj_new",
@@ -711,7 +718,13 @@ def gen(mc, fc, e):
         # x.name: a struct field or a bound method; errors are reported
         # plainly, at the "."
         key = mc["prelude"]["funcs"]["_attr"]
-        return callmeth(mc, e["pos"], e["pos"], "", "f_" + key, gen(mc, fc, e["x"]), S(m, e["name"]))
+        t = temp(fc, V)
+        v = temp(fc, V)
+        return seq(
+            set(t, gen(mc, fc, e["x"])),
+            set(v, call("rt_field", get(t), S(m, e["name"]))),
+            if_(is_null(get(v)), callmeth(mc, e["pos"], e["pos"], "", "f_" + key, get(t), S(m, e["name"])), get(v), result = V),
+        )
     cerr(mc, e["pos"], "internal error: unknown expression kind " + _text(k))
 
 def float_const(mc, text):
