@@ -6,3 +6,5 @@ __wasmcache__/
 *.serve.ray
 *.ray_it
 *.journal.secret
+# what the examples were last run as, with a journal (EXTENSIONS.md, "Checking a release")
+examples/**/*.release

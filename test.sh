@@ -23,6 +23,7 @@ for t in tests/*_test.ray; do
 done
 
 mkdir -p out
+rm -f examples/*.release examples/*/*.release # (of a run with a journal: a changed example would have to be a release after it)
 fail=0
 run() { # run <name> <export> [args...]
   name=$1; shift
@@ -92,6 +93,11 @@ node tests/prompt.mjs || fail=1
 tests/releases.sh || fail=1
 tests/rollback.sh || fail=1
 tests/rollback_shards.sh || fail=1
+# Playing, what a release is checked against, upgrades from the state
+# against replays, and which releases are safe.
+tests/play.sh || fail=1
+node tests/upgrade_state.mjs || fail=1
+node tests/safe.mjs || fail=1
 # Backups, made beside a program and a server, and what is restored.
 tests/backup.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:
@@ -118,6 +124,8 @@ tests/rollback_grpc.sh || fail=1
 tests/rollback_grpc.sh --shards=2 || fail=1
 tests/upgrade.sh || fail=1
 tests/upgrade.sh --shards=2 || fail=1
+tests/upgrade.sh --replay || fail=1
+tests/upgrade.sh --replay --shards=2 || fail=1
 tests/upgrade_grpc.sh || fail=1
 tests/upgrade_grpc.sh --shards=2 || fail=1
 tests/grpc_once.sh || fail=1

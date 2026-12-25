@@ -80,6 +80,16 @@ node host/typecheck.mjs --mode=releasable $d/shop.ray > $d/out.txt 2>&1 || bad "
 play --fresh < /dev/null || bad "play after an upgrade"
 has "play after an upgrade" "%total = 5"
 
+# ---- the state isn't divided anew
+grep -v "^total" $d/shop1 > $d/apart.ray
+{ in_ 1 2; in_ 2 3; } | run --journal=$d/a --releases --changes --shards=2 $d/apart.ray || bad "--shards=2"
+sed -i 's/^    qty: .*/&\n    twice: order.qty * 2/' $d/apart.ray
+run --journal=$d/a --releases --shards=3 $d/apart.ray < /dev/null && bad "another number of --shards"
+has "another number of --shards" "ran with --shards=2, and this program with --shards=3"
+run --journal=$d/a --releases --changes --shards=2 $d/apart.ray < /dev/null || bad "the same --shards"
+has "the same --shards" "twice = 6"
+run --journal=$d/a --releases --changes --shards=3 --replay $d/apart.ray < /dev/null || bad "another number of --shards, with --replay"
+
 # ---- what is safe
 sed -i 's/^    dear: .*/&\n    tip: order_in.tip ?? 0/; s/^total: .*/total: sum([o.qty + o.tip for o in order])/' $d/shop.ray
 node host/typecheck.mjs --mode=safe $d/shop.ray > $d/out.txt 2>&1 || bad "a new field that adds nothing is safe"
