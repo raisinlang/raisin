@@ -87,7 +87,6 @@
 load(
     "../../lib/dsl.ray",
     "I",
-    "Ib",
     "and_",
     "arr_fixed",
     "arr_get",
@@ -117,6 +116,7 @@ load(
     "seq_of",
     "set",
     "setfield",
+    "try_",
     "while_",
 )
 load("../../lib/builtins.ray", "METHODS")
@@ -545,21 +545,21 @@ def _protect(cg, mc, fc, code, marked = [], result = V, strict = False):
         set(cd, gget("call_depth")),
         seq_of(saves),
         gset("catch_depth", op("i32.add", get(d), i32(1))),
-        Ib("try", result),
-        # strict: code is a comparison: a None met among the operands'
-        # elements is its result, as a None operand would be (none_strict
-        # in lib/runtime.ray: rt_eq_d and rt_lt_d throw it)
-        gset("none_strict", i32(1)) if strict else nothing(),
-        code,
-        gset("none_strict", i32(0)) if strict else nothing(),
-        I("catch", "caught"),
-        set(err, nothing()),
-        gset("none_strict", i32(0)),
-        gset("call_depth", get(cd)),
-        seq_of(restores),
-        # what was thrown: an error's entry, or (strict) a None
-        if_(_is_none(err), get(err), new("NoneType", get(err), NONE), result = V) if result == V else i32(0),
-        I("end"),
+        try_("caught", seq(
+            # strict: code is a comparison: a None met among the operands'
+            # elements is its result, as a None operand would be (none_strict
+            # in lib/runtime.ray: rt_eq_d and rt_lt_d throw it)
+            gset("none_strict", i32(1)) if strict else nothing(),
+            code,
+            gset("none_strict", i32(0)) if strict else nothing(),
+        ), seq(
+            set(err, nothing()),
+            gset("none_strict", i32(0)),
+            gset("call_depth", get(cd)),
+            seq_of(restores),
+            # what was thrown: an error's entry, or (strict) a None
+            if_(_is_none(err), get(err), new("NoneType", get(err), NONE), result = V) if result == V else i32(0),
+        ), result = result),
         gset("catch_depth", get(d)),
     )
 
@@ -1101,13 +1101,11 @@ def runtime(mc, m):
         set("cd", gget("call_depth")),
         gset("catch_depth", op("i32.add", get("d"), i32(1))),
         gset("catch_all", i32(1)),
-        Ib("try", V),
-        call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq")),
-        I("catch", "caught"),
-        set("r", nothing()),
-        gset("call_depth", get("cd")),
-        if_(_is_none("r"), get("r"), new("NoneType", get("r"), NONE), result = V),  # (a None: rt_none_pass)
-        I("end"),
+        try_("caught", call("rt_call", get("f"), arr_new_default("Vals", i32(0)), null("eq")), seq(
+            set("r", nothing()),
+            gset("call_depth", get("cd")),
+            if_(_is_none("r"), get("r"), new("NoneType", get("r"), NONE), result = V),  # (a None: rt_none_pass)
+        ), result = V),
         gset("catch_depth", get("d")),
         gset("catch_all", get("all")),
     ))

@@ -756,12 +756,21 @@ export function writeFiles(files) {
 
 // ---- Running
 
+// The smallest module with a try_table, which programs have (lib/dsl.ray's
+// try_): (func (block (try_table (catch_all 0)))).
+const TRY_TABLE = new Uint8Array([
+  0, 97, 115, 109, 1, 0, 0, 0, 1, 4, 1, 0x60, 0, 0, 3, 2, 1, 0,
+  10, 13, 1, 11, 0, 0x02, 0x40, 0x1f, 0x40, 1, 2, 0, 0x0b, 0x0b, 0x0b,
+]);
+
 /** Compile Wasm bytes; throws an Error("invalid module: ...") on failure. */
 export function loadModule(bytes) {
   try {
     return new WebAssembly.Module(bytes);
   } catch (e) {
-    throw new Error(`invalid module: ${e.message}`);
+    const old = WebAssembly.validate(TRY_TABLE) ? "" :
+      " (this engine lacks WebAssembly's try_table: Node needs to be 22.19+, 24.15+ or 25+)";
+    throw new Error(`invalid module: ${e.message}${old}`);
   }
 }
 

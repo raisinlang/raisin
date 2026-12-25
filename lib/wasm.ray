@@ -181,9 +181,9 @@ OPS = {
     "if": ([0x04], ["block"]),
     "else": ([0x05], []),
     "end": ([0x0b], []),
-    # exception handling (the legacy try/catch form): tags are add_tag's
-    "try": ([0x06], ["block"]),
-    "catch": ([0x07], ["tag"]),
+    # exception handling: tags are add_tag's; try_table is special-cased in
+    # _encode_instrs (the older try/catch, 0x06 and 0x07, isn't in the
+    # standard, and engines other than browsers' refuse it)
     "throw": ([0x08], ["tag"]),
     "br": ([0x0c], ["label"]),
     "br_if": ([0x0d], ["label"]),
@@ -327,7 +327,7 @@ OPS = {
     "i31.get_u": (_gc(30), []),
 }
 
-_BLOCK_OPS = ("block", "loop", "if", "try")
+_BLOCK_OPS = ("block", "loop", "if")
 _NUM_KINDS = ("s32", "s64", "u32", "mem0", "mem2", "mem3")
 
 # ---------------------------------------------------------------- module
@@ -519,6 +519,16 @@ def _encode_instrs(m, ctx, instrs):
             out.extend(_gc(24 if op == "br_on_cast" else 25) + [flags] +
                        uleb(_resolve_label(ctx, a, op)) +
                        _heaptype(m, t[2], what) + _heaptype(m, u[2], what))
+            continue
+
+        if op == "try_table":
+            # one clause: an exception with tag a branches to label b (as
+            # seen from outside the try_table) with what it carries
+            if a not in m["tag_index"]:
+                fail("%s: %s of unknown tag %r" % (what, op, a))
+            out.extend([0x1f] + _valtype(m, t, what) + uleb(1) + [0x00] +
+                       uleb(m["tag_index"][a]) + uleb(_resolve_label(ctx, b, op)))
+            ctx["labels"].append("")
             continue
 
         if op not in OPS:

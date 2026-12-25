@@ -1,7 +1,7 @@
 # Unit tests for lib/wasm.ray. Run: bin/raisinhost --recursion tests/wasm_test.ray
 
-load("../lib/wasm.ray", "EQREF", "I32", "I8", "NO_TYPE", "add_func", "add_type", "array_type", "encode", "instructions", "new_module", "ref", "sleb", "struct_type", "uleb")
-load("../lib/dsl.ray", "I", "In", "seq")
+load("../lib/wasm.ray", "EQREF", "I32", "I8", "NO_TYPE", "add_func", "add_tag", "add_type", "array_type", "encode", "instructions", "new_module", "ref", "sleb", "struct_type", "uleb")
+load("../lib/dsl.ray", "I", "In", "drop", "i32", "nothing", "seq", "try_")
 
 failures = []
 
@@ -55,6 +55,21 @@ check_eq("gc type section", encode(g, names = False), [
     0x4f, 0x00, 0x5f, 0x02, 0x7f, 0x01, 0x63, 0x00, 0x00,  # P: struct {mut i32, (ref null P)}
     0x4f, 0x00, 0x5e, 0x78, 0x01,  # B: array (mut i8)
     0x4f, 0x00, 0x5e, 0x6d, 0x00,  # V: array eqref
+])
+
+# Exceptions: the standard's try_table (0x1f), whose clause branches out of
+# the two blocks of try_ (labels are counted from outside the try_table).
+t = new_module()
+add_tag(t, "oops", [EQREF])
+add_func(t, "f", [], [I32], body = try_("oops", i32(1), seq(drop(nothing()), i32(2)), result = I32))
+check_eq("try_table", encode(t, names = False)[-26:], [
+    0x0a, 0x18, 0x01, 0x16, 0x00,  # code section: one function, no locals
+    0x02, 0x7f,  # block (result i32): %tried
+    0x02, 0x6d,  # block (result eqref): %caught
+    0x1f, 0x7f, 0x01, 0x00, 0x00, 0x00,  # try_table (result i32), 1 clause: catch tag 0, to label 0
+    0x41, 0x01, 0x0b,  # i32.const 1; end
+    0x0c, 0x01, 0x0b,  # br %tried; end
+    0x1a, 0x41, 0x02, 0x0b, 0x0b,  # drop; i32.const 2; end; end
 ])
 
 # Encoding is deterministic: same input, same bytes.

@@ -96,7 +96,7 @@ async function init(flags, journal, schema, file, tools) {
     post({
       type: "fatal",
       text: `Can't load the compiler: ${e.message}\n` +
-        "raisin needs WebAssembly GC (Chrome/Edge 119+, Firefox 120+, Safari 18.2+).\n",
+        "raisin needs WebAssembly GC and exceptions (Chrome/Edge 137+, Firefox 131+, Safari 18.4+).\n",
     });
     return;
   }

@@ -20,7 +20,7 @@
 # takes. So every fragment is of one type, and so is every instruction:
 # the type checker infers them without annotations.
 
-load("wasm.ray", "I32", "NO_TYPE", "OPS", "ref")
+load("wasm.ray", "EQREF", "I32", "NO_TYPE", "OPS", "ref")
 
 # ---- instructions
 
@@ -50,7 +50,7 @@ def Im(op, a, n):
     return _ins((op, a, "", n, NO_TYPE, NO_TYPE))
 
 def Ib(op, result, label = ""):
-    """A block instruction (block, loop, if, try): its result type (None:
+    """A block instruction (block, loop, if): its result type (None:
     none) and label ("": none)."""
     return _ins((op, label, "", 0, NO_TYPE if type(result) == "NoneType" else result, NO_TYPE))
 
@@ -152,6 +152,19 @@ def block(label, body, result = None):
 
 def loop(label, body, result = None):
     return seq(Ib("loop", result, label), body, I("end"))
+
+def try_(tag, body, handler, result = None):
+    """body; if it throws an exception with this tag, handler instead, which
+    starts with the value that the exception carries (an eqref) on the stack."""
+    return block("%tried", seq(
+        block("%caught", seq(
+            _ins(("try_table", tag, "%caught", 0, NO_TYPE if type(result) == "NoneType" else result, NO_TYPE)),
+            body,
+            I("end"),
+            br("%tried"),
+        ), result = EQREF),
+        handler,
+    ), result = result)
 
 def br(label):
     return I("br", label)
