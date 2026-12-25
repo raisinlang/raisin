@@ -45,8 +45,8 @@ export class SavedStates {
 
   // Have one made if it is due. The journal is size bytes after segment seq,
   // and the program is done with them (or will be: it says no more than the
-  // journal does).
-  save(size, seq) {
+  // journal does). settle, if given, first puts all of them on disk.
+  save(size, seq, settle = null) {
     if (this.making) {
       const status = Atomics.load(this.progress, 0);
       if (status === 1n) return;
@@ -57,6 +57,7 @@ export class SavedStates {
     // (loading and writing the last took cost: not more often than that,
     // so all of them take no more than a constant factor)
     if (size <= this.upTo || this.spent < (this.seconds && Math.max(this.seconds * 1000, this.cost))) return;
+    settle?.();
     this.worker ??= this.start();
     this.making = true;
     this.upTo = size;

@@ -513,6 +513,10 @@ def printed_for(server, lines, whole = False):
         got = converse(sync, to_send)
         to_send = []
         if got is None:
+            # (what it said last tells why)
+            for line in out:
+                if not line.startswith(MARK):
+                    print(line)
             fail("the program has stopped")
             break
         out += [line for line in got if not line.startswith(MARK + "sync ")]

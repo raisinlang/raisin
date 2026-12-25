@@ -109,6 +109,18 @@ echo "{" > $d/shop.release
 node host/typecheck.mjs --mode=safe $d/shop.ray > $d/out.txt 2>&1 && bad "a broken shop.release"
 has "a broken shop.release" "shop.release"
 rm $d/shop.release
+# (a field called as what the checker calls a place in the program)
+mkdir $d/at
+echo '<form method="post" action="/request"><input name="at"></form>' > $d/at/index.html
+cat > $d/at/at.ray <<'P'
+a booked from(request):
+    id request_id: request.id
+    what: request
+    when: request.at + ":00"
+P
+node host/typecheck.mjs --forms=$d/at --write_release $d/at/at.ray > $d/out.txt 2>&1 || bad "--write_release, of a field \`at\`"
+grep -q '"at":{' $d/at/at.release || bad "a field \`at\` isn't in at.release"
+node host/typecheck.mjs --forms=$d/at --mode=releasable $d/at/at.ray > $d/out.txt 2>&1 || bad "an unchanged program with a field \`at\`"
 
 # ---- a server
 if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
@@ -148,6 +160,12 @@ if [ -x bin/raisinserve ] && command -v curl > /dev/null; then
   [ "$(rows)" = "2.0 3.5 " ] || bad "a start with a changed program shows \"$(rows)\""
   stop
   # what is kept as it came may have had the field all along
+  serve > /dev/null && stop # (site/shop.release is there now)
+  rm -rf $d/s $d/s.*
+  sed -i 's/^    qty: .*/&\n    note: order_in.note/' $d/site/shop.ray
+  sed -i 's/ required>/&<input name="note">/' $d/site/index.html
+  serve && { bad "served, with a field that old rows can't have"; stop; }
+  has "a server that can't start its program says why" "order.note is new"
   { echo 'keep order_in.id'; cat $d/shop1; } > $d/kept.ray
   node host/typecheck.mjs --write_release $d/kept.ray > $d/out.txt 2>&1
   sed -i 's/^    qty: order_in.qty/& + (order_in.tip ?? 0)/' $d/kept.ray

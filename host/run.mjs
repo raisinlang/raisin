@@ -180,6 +180,7 @@ import {
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
+import { Syncer } from "./syncer.mjs";
 import { Times } from "./times.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
@@ -235,6 +236,14 @@ function stdinLines() {
 // the journal is cut back to its last valid line and the program stops
 // (an internal error) without applying it: an update applied but not
 // journaled would be lost on restart.
+//
+// A caller that knows when something leaves this process (called.mjs's,
+// given as late: {settle}) has the lines written at once, and synced by
+// another thread while the program works on them (syncer.mjs). late.settle()
+// waits for that, then writes and syncs what is noted as sent since. So one
+// sync is waited for, not two. What a crash before that loses, nobody was told of. The program's
+// files, a snapshot and a saved state wait for it too. If it fails, the
+// journal is cut back to its last synced line, and the program has to stop.
 //
 // Snapshots: a line `.snapshot` of readLine's (spaces around it allowed)
 // is not passed on, nor journaled. The journal so far becomes a segment,
@@ -377,9 +386,12 @@ function unjournaled(readLine, stderr) {
   };
 }
 
-function journaled(path, readLine, snap) {
+function journaled(path, readLine, snap, late = null) {
   let fd = -1;
   let size = 0; // bytes of valid lines in the journal
+  let synced = 0; // how many of them are on disk for sure, if late
+  let syncer = null; // syncs them meanwhile
+  let unsent = []; // sentLog's lines to write once they are
   let replay = [];
   let seq = 0; // the last segment's number
   let leftover = false; // segments not yet in a snapshot, found on start
@@ -430,6 +442,7 @@ function journaled(path, readLine, snap) {
       syncFd(fd);
     }
     if (created) syncDir(path); // make the new file's directory entry durable too
+    synced = size;
     restoring = !!state || (!!snapshot && !!recording?.continues());
     for (const line of validLines(data)) replay.push(line);
     replay.reverse(); // pop() takes the first
@@ -439,26 +452,51 @@ function journaled(path, readLine, snap) {
     times.note(seq, size);
     try {
       for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, size + off);
-      fsyncSync(fd);
+      if (late) (syncer ??= new Syncer()).begin(fd);
+      else fsyncSync(fd);
     } catch (e) {
-      try {
-        ftruncateSync(fd, size);
-        fsyncSync(fd);
-      } catch {} // the restart drops the tail anyway, unless it's complete
+      cutBack(size);
       throw new Error(`journal ${path}: ${e.message} (the line was not applied)`);
     }
     size += rec.length;
+    if (!late) synced = size;
   };
+  const cutBack = (to) => {
+    try {
+      ftruncateSync(fd, to);
+      fsyncSync(fd);
+    } catch {} // the restart drops the tail anyway, unless it's complete
+  };
+  const settle = () => {
+    if (synced < size) {
+      try {
+        syncer.wait(fd);
+      } catch (e) {
+        cutBack(synced);
+        size = synced;
+        unsent = [];
+        throw new Error(`journal ${path}: ${e.message} (its last lines are not kept, and were not answered)`);
+      }
+      synced = size;
+    }
+    if (unsent.length === 0) return;
+    const lines = unsent;
+    unsent = [];
+    sent ??= sentLog(recording.release);
+    sent.add(lines);
+  };
+  if (late) late.settle = settle;
   // .snapshot: the journal so far becomes segment seq + 1, and the
   // snapshots' thread is asked for a snapshot up to it
   const snapshot = () => {
     if (size === 0 && !leftover) return; // (nothing since the last one)
+    if (late) settle();
     seq++;
     closeSync(fd);
     fd = -1;
     renameSync(path, `${path}.${seq}`);
     fd = openSync(path, "wx+");
-    size = 0;
+    size = synced = 0;
     syncDir(path);
     leftover = false;
     worker ??= new Worker(new URL(import.meta.url), {
@@ -484,7 +522,7 @@ function journaled(path, readLine, snap) {
       recording.begin(seq, size);
       replacing.begin(recording.release);
     }
-    if (!worker) states?.save(size, seq);
+    if (!worker) states?.save(size, seq, late && settle);
     for (;;) {
       const line = readLine(before);
       const ask = askCommand(line) ?? changesLine(line);
@@ -494,8 +532,8 @@ function journaled(path, readLine, snap) {
         continue;
       }
       if (releases && line !== null && line.subarray(0, 6).equals(Buffer.from(".sent "))) {
-        sent ??= sentLog(recording.release);
-        sent.add(seq, size, line.subarray(6).toString());
+        unsent.push([seq, size, line.subarray(6).toString()]);
+        if (!late) settle();
         continue;
       }
       if (line !== null && line[0] === NUL) {
@@ -511,6 +549,14 @@ function journaled(path, readLine, snap) {
     }
   };
   reader.close = () => {
+    try {
+      if (late) settle();
+    } finally {
+      close();
+    }
+  };
+  const close = () => {
+    syncer?.close();
     sent?.close();
     times.close();
     worker?.postMessage(null);
@@ -522,6 +568,7 @@ function journaled(path, readLine, snap) {
     // files were written when they were computed.
     if (update && fd < 0) open();
     if (update && restoring && !begun) return false;
+    if (late) settle();
     if (recording) replacing.before(paths);
   };
   reader.replaying = () => replay.length > 0;
@@ -896,7 +943,7 @@ export function main(cli, called = null) {
   const stdin = echoing(called ? (before) => (before === 0 ? called.line() : null) : stdinLines(), (bytes) => write(1, bytes));
   const input = (before) => (before === 0 && told.length > 0 ? told.shift() : stdin(before));
   const capture = recorded && { ...recorded, ...capturing() };
-  const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save, releases: capture, resume }) : unjournaled(input, stderr);
+  const reader = journal ? journaled(journal, input, { bytes, progArgs, stderr, save, releases: capture, resume }, called?.late) : unjournaled(input, stderr);
   const out = feed ? changes((bytes) => write(1, bytes)) : null;
   let asked = !feed;
   const readLine = (before) => {

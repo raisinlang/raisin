@@ -1,6 +1,6 @@
 // Several servers that share the groups of a split program (groups.go), and
 // that others can join, and leave (--split with --join; EXTENSIONS.md,
-// "Groups on several servers"; design/groups.md).
+// "Groups on several servers"; design/load.md).
 //
 // The servers agree on one short list with Raft: who they are, and which of
 // them has which copies of each group (clusterState). The one that leads there

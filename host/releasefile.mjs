@@ -20,9 +20,10 @@ export const written = (file) => {
 };
 export const releaseFile = (file) => written(file).replace(/\.(ray|star)$/, "") + ".release";
 
-// (positions, and how many parentheses there were, mean nothing here)
+// (positions, and how many parentheses there were, mean nothing here; a field
+// that is called `at` does: its type is an object, or a string)
 const LEFT_OUT = new Set(["at", "paren", "oppos"]);
-const json = (x) => JSON.stringify(x, (k, v) => (LEFT_OUT.has(k) ? undefined : v));
+const json = (x) => JSON.stringify(x, (k, v) => (LEFT_OUT.has(k) && (Array.isArray(v) || typeof v === "boolean") ? undefined : v));
 
 function encode(data, sent) {
   const dir = dirname(resolve(data.path));
