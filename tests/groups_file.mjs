@@ -1,0 +1,103 @@
+// Test of what a server that is split needs not be told (EXTENSIONS.md, "Groups" and
+// "Groups on several servers"; host/serve/clusterfile.go):
+//
+//   node tests/groups_file.mjs
+//
+// The first of two servers makes the file raisin-cluster beside its program. With a copy
+// of it, the second joins without an option about that, and `--servers` finds them.
+// A server alone has a group for each core.
+import { copyFileSync, existsSync, mkdirSync, readFileSync, rmSync, statSync, writeFileSync } from "node:fs";
+import { spawnSync } from "node:child_process";
+import { availableParallelism } from "node:os";
+import { dirname } from "node:path";
+import { fileURLToPath } from "node:url";
+import { Server } from "./groups/exchange.mjs";
+
+process.chdir(dirname(dirname(fileURLToPath(import.meta.url))));
+const dir = "out/groups_file";
+rmSync(dir, { recursive: true, force: true });
+const base = Number(process.env.GROUPS_FILE_PORT ?? 18840);
+let failed = false;
+const bad = (text) => {
+  if (!failed) console.log(`groups' file: FAIL: ${text}`);
+  failed = true;
+};
+const same = (what, got, want) => {
+  if (JSON.stringify(got) !== JSON.stringify(want)) bad(`${what}: got ${JSON.stringify(got)}, not ${JSON.stringify(want)}`);
+};
+class Shop extends Server {
+  constructor(name, at, ...args) {
+    mkdirSync(`${dir}/${name}`, { recursive: true });
+    writeFileSync(`${dir}/${name}/shop.ray`, "keep order.id\n\na position:\n    id symbol: order.symbol\n    qty: order.qty\n");
+    writeFileSync(`${dir}/${name}/index.html`, `<i $for="order">$order.symbol</i><form method="post" action="/order"><input name="symbol" required><input name="qty"></form>`);
+    super(dir, name, at);
+    this.dir = `${dir}/${name}`;
+    this.args = [`--addr=localhost:${at}`, ...args, `${this.dir}/shop.ray`];
+  }
+  async get(path) {
+    const r = await fetch(this.web + path);
+    return [r.status, await r.text()];
+  }
+}
+const run = (...args) => {
+  const { status, stdout, stderr } = spawnSync("bin/raisinserve", args, { encoding: "utf8", timeout: 20000 });
+  return { status, text: stdout + stderr };
+};
+const log = (s) => readFileSync(s.log, "utf8").slice(-1000);
+const addresses = [`localhost:${base + 10}`, `localhost:${base + 11}`];
+
+// the first: the file, and the journal's name
+const a = new Shop("a", base, "--split=symbol", "--groups=2", `--join=${addresses[0]}`);
+if (!(await a.start())) {
+  bad(`the first doesn't start: ${log(a)}`);
+  process.exit(1);
+}
+const file = `${a.dir}/raisin-cluster`;
+const text = readFileSync(file, "utf8");
+if (!new RegExp(`^#[^\n]*\njoin = ${addresses[0]}\n\n#[^\n]*\nsecret = [0-9a-f]{64}\n$`).test(text)) bad(`the file: ${text}`);
+same("who can read the file", statSync(file).mode & 0o777, 0o600);
+same("the journal", existsSync(`${a.dir}/shop.journal.groups`), true);
+for (const path of ["/raisin-cluster", "/shop.journal.group1", "/shop.ray"]) same(`GET ${path}`, (await a.get(path))[0], 404);
+
+// a second, without the file, and with a copy of it (on another machine it would find out its address)
+const b = new Shop("b", base + 1, `--address=${addresses[1]}`);
+same("a server without the file", run(...b.args).status, 2);
+writeFileSync(`${b.dir}/raisin-cluster`, `join = ${addresses[0]}\n`);
+const without = run(...b.args);
+if (without.status !== 2 || !without.text.includes("has no secret")) bad(`a server without the secret: ${without.status} ${without.text}`);
+copyFileSync(file, `${b.dir}/raisin-cluster`);
+if (!(await b.start())) bad(`the second doesn't start: ${log(b)}`);
+let servers;
+for (let i = 0; i < 100 && !(/ leads \d /.test(servers?.text.split("\n")[2] ?? "") && !servers.text.includes("on the way")); i++) {
+  servers = run("--servers", `${b.dir}/shop.ray`);
+  await new Promise((r) => setTimeout(r, 200));
+}
+if (servers.status !== 0 || !/^2 servers, --split=symbol, 2 groups\n(\S+  leads \d .*\n){2}$/.test(servers.text)) bad(`--servers: ${servers.text}`);
+const symbols = ["ACME", "BOLT", "CORE", "DYNE", "EDGE"];
+for (const [i, symbol] of symbols.entries()) {
+  const r = await fetch(`${[a, b][i % 2].web}/order`, { method: "POST", redirect: "manual", body: new URLSearchParams({ symbol, qty: "1" }) });
+  if (r.status !== 303) bad(`an order: ${r.status} ${await r.text()}`);
+}
+for (const s of [a, b]) same("the orders", ((await s.get("/"))[1].match(/<i>\w+/g) ?? []).map((t) => t.slice(3)).sort(), symbols);
+
+// the file isn't used by one that is to be alone, or that only plays
+const alone = ["c", "d"].map((name, i) => new Shop(name, base + 2 + i, ...[["--join=none"], ["--mode=play"]][i]));
+for (const s of alone) {
+  writeFileSync(`${s.dir}/raisin-cluster`, text);
+  if (!(await s.start())) bad(`${s.args}: ${log(s)}`);
+  else same(`the orders with ${s.args[1]}`, ((await s.get("/"))[1].match(/<i>\w+/g) ?? []).length, 0);
+}
+writeFileSync(`${alone[0].dir}/raisin-cluster`, "jion = a:1\n");
+const typo = run(...alone[0].args.slice(0, 1), alone[0].args.at(-1));
+if (typo.status !== 2 || !typo.text.includes("raisin-cluster:1: ")) bad(`a wrong file: ${typo.text}`);
+await Promise.all([a, b, ...alone].map((s) => s.stop("SIGTERM")));
+
+// a server alone: a group for each core (with less memory, fewer)
+const cores = new Shop("e", base + 4, "--split=symbol", `--journal=${dir}/e/j`);
+if (!(await cores.start())) bad(`split without --groups: ${log(cores)}`);
+const { groups } = JSON.parse(readFileSync(`${dir}/e/j.groups`, "utf8"));
+if (groups < 1 || groups > availableParallelism()) bad(`${groups} groups on ${availableParallelism()} cores`);
+await cores.stop("SIGTERM");
+
+if (!failed) console.log(`groups' file: ok (${groups} groups on ${availableParallelism()} cores)`);
+process.exit(failed ? 1 : 0);

@@ -4667,7 +4667,7 @@ reads no other becomes a line of the program's standard input.
 
   | request | answer |
   | --- | --- |
-  | `GET /<page>` | the template file `<page>`, or `<page>.html` (`/` is `index.html`), with every reactive variable |
+  | `GET /<page>` | the template `<page>.html` (`/` is `index.html`), with every reactive variable. No other file beside it is served, but for those in the next lines |
   | `GET /<file>.css` (`.js`, images, ...; also `/static/...`) | that file of the templates' directory, as it is ("Static files") |
   | `POST /<name>` | a new value for reactive variable `<name>`, then a redirect back (303) |
 
@@ -5527,13 +5527,25 @@ A program that `--shards` can't split can often still be run once for each
 group of keys. An exchange is one: its book reads all orders, but no order trades
 with one for another symbol. With `--split=FIELD`, bin/raisinserve
 runs the whole program several times, each on a core of its own, and gives each
-event to the group of its FIELD. `--groups=N` says how many times (default 8: a group for
-each core is best for a server that stays alone):
+event to the group of its FIELD:
 
-    raisinserve --split=symbol --groups=3 --journal=exchange.journal \
+    raisinserve --split=symbol --journal=exchange.journal \
       --descriptor_set=examples/exchange/fix.binpb --grpc=:50071 \
       examples/exchange/exchange.ray
 
+- `--groups=N` says how many times. Without it, or with `--groups=auto`, it is one for each
+  core that the server may use, and no more than fit in the free memory at 700 MB
+  each (what one of the exchange takes under load). One group's work keeps about one
+  core busy. The exchange took the most orders so, or close to it, with the clients
+  on another core (orders a second, the best of one or two runs of 6 s):
+
+  | Cores | 1 group | 2 | 3 | 4 | 5 |
+  | --- | --- | --- | --- | --- | --- |
+  | 1 | 323 | 253 | 234 | | |
+  | 2 | 368 | 574 | 600 | 516 | |
+  | 3 | | 599 | 839 | 918 | 645 |
+
+  A journal keeps the number that it began with, also on a machine with more cores.
 - **It is for you to know that the keys don't meet.** The server doesn't check it. Each
   group has only its own events, so what the program counts, adds up, or keeps
   unique over everything (`report.id + 1`, a `sum` over all orders,
@@ -5597,12 +5609,16 @@ each core is best for a server that stays alone):
 
 ### Groups on several servers
 
-Servers share the groups when they are given `--join` too. Start the first, and
-then as many more as you like, at any time, each with the same command:
+Servers share the groups when they know of each other. Start the first:
 
-    raisinserve --split=symbol --join=a.example:7000 --secret=exchange.secret \
-      --journal=exchange.journal --descriptor_set=examples/exchange/fix.binpb \
-      --grpc=:50071 examples/exchange/exchange.ray
+    raisinserve --split=symbol --join=a.example:7000 --grpc=:50071 \
+      --descriptor_set=fix.binpb exchange.ray
+
+That one makes the file `raisin-cluster` beside the program. Copy the file to each other
+server, also beside the program, and `--split` and `--join` can be left out there, and
+from then on on the first too:
+
+    raisinserve --grpc=:50071 --descriptor_set=fix.binpb exchange.ray
 
 A server that joins takes over its share of the groups, a few at a time, while
 they go on taking events: nothing is refused, as long as each server answers the others within
@@ -5611,14 +5627,30 @@ it on to the group's. A client may use one, or all.
 
 - `--join=HOST:PORT,...` is where the servers are: the first one, or several, in
   case that one is away. The first server is the one that finds itself first in that list.
-- `--secret=FILE` is what lets a server in. The first one makes the file: copy
-  it to the others. All that the servers say to each other is encrypted (TLS 1.3) with
-  a key made from it, and whoever has it can write events.
+- The file `raisin-cluster` has both that and the secret that lets a server in:
+
+      # Where the servers of this cluster are: one, or several (HOST:PORT,HOST:PORT)
+      join = a.example:7000
+
+      # What lets a server in. Each has the same. Show it to nobody, and leave it as it is.
+      secret = 5e0c...
+
+  - It is used whenever it is beside the program. You can also write it
+    yourself, with the line `join` alone: the first server adds the secret.
+  - All that the servers say to each other is encrypted (TLS 1.3) with a key made from the
+    secret, and whoever has it can write events. So keep the file out of the program's
+    repository.
+  - `--join=HOST:PORT,...` is used instead of the file's line, and doesn't change it.
+    `--join=none` runs the program without the others, as does `--mode=play`.
+    `--cluster=FILE` is another file, as for several servers on one machine.
+- The journal is the program's name with `.journal` (exchange.journal, beside it), if
+  `--journal=FILE` doesn't say another. A server that isn't one of several
+  still keeps nothing without `--journal`.
 - Each server uses one port for the others, that of `--join`, and finds out its
   own address. `--address=HOST:PORT` says it instead, if the others can't reach it
   there, or if several servers are on one machine. A server's address can't change:
   remove it and let it join again.
-- `--groups=N` is only for the first server (default 8). It can't be changed, and is how
+- `--groups=N` is only for the first server (default: one for each of its cores, and at least 8). It can't be changed, and is how
   many servers can lead at most, so choose two or three for each that there
   may one day be. `--split` too is known to those that join.
 
@@ -5637,15 +5669,17 @@ it on to the group's. A client may use one, or all.
 
 **Which servers there are,** and which groups each has:
 
-    $ raisinserve --join=a.example:7000 --secret=exchange.secret --servers
+    $ raisinserve --servers exchange.ray
     3 servers, --split=symbol, 8 groups
     a.example:7000  leads 1,4,5  backs up 2,7,8  keeps the journal of 3,6
     10.0.0.6:7000  leads 2,3,6  backs up 1,4  keeps the journal of 5,7,8
     10.0.0.7:7000  leads 7,8  backs up 3,5,6  keeps the journal of 1,2,4
 
+The program only says where raisin-cluster is; without one, it is in the current directory.
+
 **Removing a server** has the others take over what it has, and then it ends:
 
-    raisinserve --join=a.example:7000 --secret=exchange.secret --remove=10.0.0.7:7000
+    raisinserve --remove=10.0.0.7:7000 exchange.ray
 
 - Stopping a server (SIGTERM) isn't leaving. It hands over the groups that it leads, and the
   clients of the others notice nothing, but it keeps its place, as for a new version of
@@ -5680,8 +5714,8 @@ it on to the group's. A client may use one, or all.
   others. If it is the first one of `--join` and all others are away, it
   begins anew, without events. So start the others first.
 - A server that ran alone with `--split` can be the first of several: start it with
-  `--join` and `--secret`, and it goes on from its journal.
-- A server that finds that it was given another `--split`, `--groups` or `--secret`
+  `--join`, and the same `--journal`, and it goes on from there.
+- A server that finds that it was given another `--split`, `--groups` or secret
   than the others stops, and says so. Whether the program is the same it can't tell at once:
   the copies compare what came of the events ("Several copies").
 - If both servers that run a group's program lose their disks, the third still has every
@@ -5697,7 +5731,8 @@ it on to the group's. A client may use one, or all.
 - Code: host/serve/cluster.go (who is there), placing.go (which server gets what),
   groupcopies.go (how a group moves), clustergroups.go and, for the third copy, keeper.go.
   Tests: tests/groups_servers.mjs, in which one server becomes four and then three
-  under load, on one machine, while others are stopped, killed and removed; host/serve/placing_test.go. It hasn't
+  under load, on one machine, while others are stopped, killed and removed; tests/groups_file.mjs, with
+  raisin-cluster (host/serve/clusterfile.go); host/serve/placing_test.go. It hasn't
   been run on several machines.
 
 ### Trying groups on several machines

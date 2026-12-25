@@ -89,16 +89,21 @@
 //	--readers=N        N more processes answer pages, each on a core
 //	                   (readers.go; EXTENSIONS.md, "Several cores")
 //	--split=FIELD      run the program once for each of --groups=N groups
-//	                   (default 8) of the values of FIELD, on a core each
-//	                   (groups.go; EXTENSIONS.md, "Groups")
+//	                   of the values of FIELD (groups.go; EXTENSIONS.md, "Groups").
+//	                   Default, --groups=auto: one for each core, as far as the
+//	                   memory goes, and at least 8 with --join
 //	--join=HOST:PORT,...  share the groups with the servers that are there
 //	                   already (cluster.go; EXTENSIONS.md, "Groups on several
-//	                   servers"). The first server names itself. --secret=FILE
-//	                   must hold the same key for all
+//	                   servers"). The first server names itself, and makes
+//	                   the file raisin-cluster beside the program (or
+//	                   --cluster=FILE), with these addresses and the servers'
+//	                   secret. A server that has that file needs no --join;
+//	                   --join=none: it runs alone all the same. The journal is
+//	                   then the program's name + ".journal", if not given
 //	--address=HOST:PORT  where the others reach this server (default: found out)
-//	--join=... --secret=FILE --servers  say which servers there are, and end
-//	--join=... --secret=FILE --remove=HOST:PORT  have the others take over what
-//	                   that server has, and end
+//	--servers          with that file: say which servers there are, and end
+//	--remove=HOST:PORT  with that file: have the others take over what that
+//	                   server has, and end
 //	--split=check:FIELD  serve nothing: say what of the journal would have
 //	                   been different, split
 //	--group=K/N, --copies_socket=PATH, --copies_founds, --copies_keep
@@ -169,12 +174,18 @@ func main() {
 	copiesFirst, copiesKeeps := false, ""
 	copySocket, copyFounds, copyKeeps := "", false, false // of a cluster's group
 	args := os.Args[1:]
+	alone := false // --join=none: not one of a cluster, though its program has the file for it
 	for _, a := range args {
-		if name, _, _ := strings.Cut(a, "="); slices.Contains([]string{"--split", "--groups", "--join", "--address", "--servers", "--remove"}, name) {
+		if name, _, _ := strings.Cut(a, "="); a == "--join=none" {
+			alone = true
+		} else if slices.Contains([]string{"--split", "--groups", "--join", "--cluster", "--address", "--servers", "--remove"}, name) {
 			runGroups(args)
 		} else if !strings.HasPrefix(a, "--") {
 			break
 		}
+	}
+	if !alone && inCluster(args) {
+		runGroups(args)
 	}
 	for ; len(args) > 0 && strings.HasPrefix(args[0], "--"); args = args[1:] {
 		a := args[0]
@@ -275,6 +286,7 @@ func main() {
 				os.Exit(2)
 			}
 			readers = n
+		case a == "--join=none":
 		case a == "--copies_first": // (the first copy leads when it can: for tests)
 			copiesFirst = true
 		case strings.HasPrefix(a, "--copies_keeps="): // (that one only keeps the journal: also)
@@ -356,14 +368,14 @@ func main() {
 		return
 	}
 	if len(args) != 1 {
-		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD [--groups=N] [--join=HOST:PORT,... --secret=FILE [--address=HOST:PORT]]] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
+		fmt.Fprintln(os.Stderr, "usage: raisinserve [--addr=HOST:PORT|none] [--templates=DIR] [--journal=FILE] [--shards=N] [--readers=N] [--split=FIELD [--groups=N|auto]] [--join=HOST:PORT,...|none] [--cluster=FILE] [--address=HOST:PORT] [--descriptor_set=FILE [--grpc=HOST:PORT] [--grpc_target=[SERVICE=]HOST:PORT]...] [--copies=HOST:PORT,... --copy=HOST:PORT [--copies_cert=FILE --copies_key=FILE --copies_ca=FILE]] [--release] [--mode=play|releasable|safe] [--replay] [compiler options] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --mode=play [--fresh] [--calls] ... <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --rollback[=check|=accept:LIST]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --upgrade[=check] [--templates=DIR] [--descriptor_set=FILE] [--mode=play|releasable|safe] [--replay] [--release] <program.ray>")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --backup=DIR")
 		fmt.Fprintln(os.Stderr, "       raisinserve --journal=FILE --restore=DIR [--until=TIME|--until=NUMBER]")
 		fmt.Fprintln(os.Stderr, "       raisinserve --backup=check:DIR")
-		fmt.Fprintln(os.Stderr, "       raisinserve --join=HOST:PORT,... --secret=FILE --servers|--remove=HOST:PORT")
+		fmt.Fprintln(os.Stderr, "       raisinserve [--cluster=FILE] [--join=HOST:PORT,...] --servers|--remove=HOST:PORT [<program.ray>]")
 		os.Exit(2)
 	}
 	quiet := false // are calls to other systems off

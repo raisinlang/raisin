@@ -46,7 +46,7 @@ function setups() {
 // about is what the servers say of themselves: for each machine, the groups that
 // it leads, backs up, and keeps the journal of (from 0); null: some are on their way.
 async function about({ machines }) {
-  const r = await remote(machines[0], `${inDir()}timeout 10 bin/raisinserve --join=${peer(machines[0])} --secret=secret --servers`);
+  const r = await remote(machines[0], `${inDir()}timeout 10 bin/raisinserve --cluster=cluster --servers`);
   if (r.status !== 0 || r.stdout.includes("on the way")) return null;
   const lines = r.stdout.split("\n");
   return machines.map((m) => {
@@ -71,7 +71,7 @@ const startOne = (m, { machines, groups, copies }) =>
   must(m, "starting it", `${inDir()}if ! { ${running}; }; then
     nohup setsid bin/raisinserve --addr=none --grpc=:${trial.port} --descriptor_set=examples/exchange/fix.binpb --journal=trial.journal \
       ${groups > 0 ? `--split=symbol --groups=${groups}` : ""} \
-      ${!copies ? "" : groups > 0 ? `--join=${peer(machines[0])} --address=${peer(m)} --secret=secret`
+      ${!copies ? "" : groups > 0 ? `--cluster=cluster --address=${peer(m)}`
         : `--copies=${machines.map(peer)} --copy=${peer(m)} --copies_cert=copy.pem --copies_key=copy.key --copies_ca=ca.pem --secret=secret`} \
       examples/exchange/exchange.ray > server.log 2>&1 < /dev/null &
     echo $! > pid
@@ -111,7 +111,7 @@ const down = (signal = "TERM") => all((m) => must(m, "stopping it", `${inDir()}$
 // clear ends what runs, and deletes its events.
 async function clear() {
   await down("KILL");
-  await all((m) => must(m, "clearing its files", `${inDir()}rm -rf trial.journal trial.journal.*; [ -e secret ] || echo ${"5e".repeat(32)} > secret`));
+  await all((m) => must(m, "clearing its files", `${inDir()}rm -rf trial.journal trial.journal.*; echo ${"5e".repeat(32)} > secret; printf 'join = %s\\nsecret = %s\\n' ${peer(trial.machines[0])} ${"5e".repeat(32)} > cluster`));
 }
 // begin starts the servers of s, with no events yet.
 async function begin(s, seconds) {
