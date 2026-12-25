@@ -95,7 +95,7 @@
 //   --mode=play|releasable|safe
 //                   what a program that isn't the one that was released last
 //                   has to meet (EXTENSIONS.md, "Checking a release";
-//                   compare.mjs). releasable, the default: it can go on from the
+//                   release/). releasable, the default: it can go on from the
 //                   state of the last release (of the journal, with
 //                   --releases, else of PROGRAM.release beside it:
 //                   releasefile.mjs). safe: also, it does the same as that with

@@ -1,0 +1,79 @@
+# Type annotations for facts.ray.
+type Node = dict[str, Any]
+type At = Any | None
+type Module = dict[defs: dict[str, Node], values: dict[str, list[Node]], loads: dict[str, tuple[str, str]]]
+type Field = struct[name: str, value: Node, at: At, id: bool]
+type On = struct[expr: Node, mode: str, events: list[str], maybe: list[str], ids: list[str], shared: dict[str, str], needs: list[list[str]]]
+type Known = struct[path: str, type: Any | None, none: bool]
+type Def = dict[name: str, node: Node, on: On | None, type: Any | None, at: At, values: list[Known], loop: bool,
+                relation: bool, source: bool, fields: dict[str, Field], cycles: dict[str, dict[str, bool]]]
+type Input = dict[type: Any | None, gone: bool, reads: list[str]]
+type Program = dict[path: str, modules: dict[str, Module], defs: dict[str, Def], inputs: dict[str, Input], marks: dict[str, Node], prints: dict[str, str]]
+type Meaning = struct[fn: Node | None, values: list[Node], path: str, name: str]
+type Value = struct[c: dict[str, Node], kind: str, parts: dict[str, Any], open: bool, extra: str, elem: Any | None, fresh: bool]
+type Place = struct[d: Def | None, field: str | None, sure: str, fresh: bool]
+type Facts = dict[p: Program, receives: dict[str, Value], state: dict[str, Value], alive: dict[str, bool], there: dict[str, bool], wholes: dict[str, str],
+                  top: bool, where: str, at: Place]
+type Context = struct[path: str, env: dict[str, Value], bound: dict[str, bool], calls: list[str], guarded: bool, stmts: list[Node]]
+type Left = struct[n: Node, v: Value]
+type Given = struct[value: Value, node: Node | None]
+type Special = struct[n: Node, v: Value, uses: dict[str, bool]]
+type Block = struct[out: list[Node], gives: Value, ends: bool, env: dict[str, Value]]
+
+def facts(p: Program, receives: dict[str, Value]) -> Facts
+def _place(d: Def | None, field: str | None = ..., sure: str = ..., fresh: bool = ...) -> Place
+def _context(path: str, env: dict[str, Value] = ..., bound: dict[str, bool] = ..., calls: list[str] = ..., guarded: bool = ..., stmts: list[Node] = ...) -> Context
+def _guard(cx: Context, guarded: bool) -> Context
+def _inner(cx: Context, more: dict[str, Value]) -> Context
+def _is_bool(e: Node) -> bool
+def _own(f: Facts, d: Def, field: str) -> dict[str, bool]
+def _known(f: Facts, name: str) -> bool
+def _read(f: Facts, name: str, iter: bool) -> Value
+def _sink(f: Facts, v: Value) -> None
+def _dot(v: Value, name: str) -> Value
+def _r(n: Node, v: Value) -> Left
+def _sure(f: Facts, n: Node, cx: Context) -> bool
+def _fold(f: Facts, r: Left, cx: Context) -> Left
+def go(f: Facts, e: Node, cx: Context) -> Left
+def _use(f: Facts, e: Node, cx: Context) -> Left
+def _step(f: Facts, e: Node, cx: Context) -> Left
+def _name_value(f: Facts, e: Node, cx: Context) -> Value
+def _constant(p: Program, name: str, path: str) -> Node | None
+def _is_upper(name: str) -> bool
+def _dotted(f: Facts, e: Node, cx: Context) -> Left
+def _index(f: Facts, e: Node, cx: Context) -> Left
+def _test(f: Facts, e: Node, cx: Context) -> Left
+def _both(f: Facts, e: Node, cx: Context, only: bool) -> Left
+def _binop(f: Facts, e: Node, cx: Context) -> Left
+def _bind(f: Facts, t: Node, v: Value) -> dict[str, Value]
+def _elements(f: Facts, whole: Value) -> Value
+def _comp(f: Facts, e: Node, cx: Context) -> Left
+def _lambda(f: Facts, e: Node, cx: Context, given: list[Value]) -> Left
+def _is_plain(a: Node) -> bool
+def _with_args(e: Node, args: list[Left]) -> Node
+def _any_failed(args: list[Left]) -> bool
+def _call(f: Facts, e: Node, cx: Context) -> Left
+def _case_call(f: Facts, e: Node, cx: Context, name: str) -> Left
+def _builtin(f: Facts, e: Node, cx: Context, name: str) -> Left
+def _given(v: Value, node: Node | None = ...) -> Given
+def _user(f: Facts, e: Node, cx: Context, m: Meaning, fn: Node) -> Left
+def _fields_of(e: Any | None, name: str) -> list[str | None]
+def special(f: Facts, m: Meaning, fn: Node, given: dict[int, Given], calls: list[str]) -> Special | None
+def _block(f: Facts, stmts: list[Node], cx: Context) -> Block
+def _target(f: Facts, t: Node, cx: Context) -> Node
+def _simple(e: Node) -> bool
+def _put(x: Any | None, n: str, e: Node) -> Any | None
+def _inline(stmts: list[Node], sets: list[str], used: list[str], sure: (Node) -> bool) -> list[Node]
+def _shorter(stmts: list[Node], sure: (Node) -> bool) -> list[Node]
+def _is_set(s: Node) -> bool
+def ask(f: Facts, m: Meaning, fn: Node, given: dict[int, Value], where: str) -> Special | None
+def simple(f: Facts, e: Node, d: Def, field: str | None = ..., sure: str = ..., fresh: bool = ...) -> Left
+def simple_test(f: Facts, e: Node, d: Def) -> Left
+def comes(f: Facts, name: str) -> bool
+def _live(f: Facts, d: Def) -> bool
+def _no_rows(v: Value) -> bool
+def type_of(d: Def, field: str | None) -> Known | None
+def typed(d: Def, field: str | None, v: Value) -> Value
+def _stored(f: Facts, old: Program, d: Def, field: str | None = ...) -> Value | None
+def settle(f: Facts, old: Program, is_extra: (str, str) -> bool) -> Facts
+def _value_of(f: Facts, old: Program, d: Def, before: Value | None, is_extra: (str, str) -> bool) -> Value

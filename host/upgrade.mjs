@@ -4,7 +4,7 @@
 // bin/raisinserve --upgrade has its server run: host/serve/rollback.go).
 //
 // The new program goes on from the state that the old one ended with, as
-// it was: what the two define is compared (compare.mjs), which gives a plan
+// it was: what the two define is compared (release/), which gives a plan
 // of what to keep and what to work out again, and the new program carries the
 // state over by it (carry(); "\0upgrade" in compiler/ext/reactive.ray). The
 // events aren't needed. The journal then goes on, empty, from that state, and
@@ -26,7 +26,7 @@ import { resolve } from "node:path";
 import { runApart, splitLines, stateOf } from "./apart.mjs";
 import { hostLines } from "./changes.mjs";
 import { definitionsOf } from "./check.mjs";
-import { Program, compare, located } from "./compare.mjs";
+import { compare, located } from "./compare.mjs";
 import { replaceFile } from "./files.mjs";
 import { fileKey, journalLines, readFrom, readSnapshot, readState, segments, snapshotThrough, validLines, wholeSize } from "./journal.mjs";
 import { Recording, capturing, programKey, releaseFields, sourceReader } from "./recording.mjs";
@@ -55,8 +55,8 @@ const PLAY = "(--mode=play tries it on a copy of the journal, and --replay works
 function planned(cur, { sources, publishes, recursion, sharded, mode }) {
   const names = (list) => (list ?? []).map((p) => p.split(":")[0]);
   const at = (o) => o.replace(/^(--(?:form|descriptor_set)=)(.*)$/s, (_, k, p) => k + resolve(cur.cwd ?? ".", p));
-  const old = new Program(definitionsOf(resolve(cur.cwd ?? ".", cur.sources.file), cur.sources.options.map(at), sourceReader(cur)));
-  const next = new Program(definitionsOf(sources.file, sources.options));
+  const old = definitionsOf(resolve(cur.cwd ?? ".", cur.sources.file), cur.sources.options.map(at), sourceReader(cur));
+  const next = definitionsOf(sources.file, sources.options);
   const { plan, errors, notes } = compare(old, next, new Set([...names(cur.publishes), ...names(publishes)]), { recursion, safe: mode === "safe" });
   if (errors.length > 0) throw new Refused([...errors.map((e) => located(sources.file, e)), `The program can't take the place of release ${cur.number} ${PLAY}`].join("\n"));
   parted(cur, sharded, old, next);
@@ -71,7 +71,7 @@ function parted(cur, sharded, old, next) {
   const why = (t) => new Refused(`${t}, and the state isn't divided anew ${PLAY}`);
   if (a?.n !== b?.n) throw why(`release ${cur.number} ran ${a ? `with --shards=${a.n}` : "as one"}, and this program ${b ? `with --shards=${b.n}` : "as one"}`);
   const [was, is] = [new Router(a), new Router(b)];
-  const both = (n) => (old.defs.has(n) || old.inputs.has(n)) && (next.defs.has(n) || next.inputs.has(n));
+  const both = (n) => [old, next].every((p) => p.defs.some((d) => d.node.name === n) || p.inputs.some((i) => i.name === n));
   for (const n of new Set([...Object.keys(was.keys), ...Object.keys(is.keys)])) {
     if (both(n) && (n in was.keys !== n in is.keys || was.roots[n] !== is.roots[n])) throw why(`with --shards, the rows of ${n} are in other copies than before`);
   }

@@ -1,12 +1,12 @@
 // upgrade_state.mjs — upgrades from the state, against replays: for pairs of
 // programs and random events, the new one's variables after "\0upgrade" with
-// the plan that host/compare.mjs makes, and after more events, are those that
+// the plan that release/compare.ray makes, and after more events, are those that
 // it (or, where facts are kept, a program that says so) has after all the
 // events. node tests/upgrade_state.mjs [pair] [how many runs] [seed]
 import { mkdirSync, writeFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import { definitionsOf } from "../host/check.mjs";
-import { Program, compare } from "../host/compare.mjs";
+import { compare } from "../host/compare.mjs";
 import { compileStar } from "../host/wasmcache.mjs";
 import { loadModule, runModule } from "../host/wasmhost.mjs";
 
@@ -452,7 +452,7 @@ an order from(order_in):
 
 function tryCase({ what, old, next, sent = [], before = [], want = {}, says = [], after = [], then = {}, errors: wrong = [], fails = null }, n) {
   const [a, b] = [program(`case${n}`, "old", old), program(`case${n}`, "new", next)];
-  const { plan, errors } = compare(new Program(definitionsOf(a.file)), new Program(definitionsOf(b.file)), new Set(sent));
+  const { plan, errors } = compare(definitionsOf(a.file), definitionsOf(b.file), new Set(sent));
   const not = (why) => {
     console.log(`upgrade_state: ${what}: ${why}`);
     return false;
@@ -511,7 +511,7 @@ function tryPair(name, runs) {
   const { old, next, replay, events } = PAIRS[name];
   const [a, b] = [program(name, "old", old), program(name, "new", next)];
   const c = replay ? program(name, "replay", replay) : b;
-  const { plan, errors } = compare(new Program(definitionsOf(a.file)), new Program(definitionsOf(b.file)));
+  const { plan, errors } = compare(definitionsOf(a.file), definitionsOf(b.file));
   if (errors.length) throw new Error(`${name}: not to be released: ${JSON.stringify(errors)}`);
   let bad = 0;
   let same = 0;

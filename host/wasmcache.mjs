@@ -297,3 +297,6 @@ export const compileServe = () => compileSystem("serve");
 
 /** The REPL's session (host/repl_core.mjs). */
 export const compileSession = () => compileSystem("session");
+
+/** What compares the releases of a program (host/compare.mjs). */
+export const compileRelease = () => compileSystem("release");

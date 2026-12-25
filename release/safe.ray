@@ -1,0 +1,469 @@
+# safe.ray — does a release do exactly what the last one did, as long as
+# nothing comes in that the last one couldn't receive (`--mode=safe`;
+# EXTENSIONS.md, "Checking a release")?
+#
+# Each program is simplified as if no new field, enum value or input ever
+# came (facts.ray). What is left of the two is then compared as it is
+# written, definition by definition. So a yes is certain, and a no means only
+# that it can't be told.
+
+load("facts.ray", "ask", "comes", "facts", "settle", "simple", "simple_test", "type_of", "typed")
+load("nodes.ray", "called", "count", "is_name", "is_struct_call", "kind", "names", "params", "plain", "said", "sub", "subs")
+load("program.ray", "derived", "fields_of", "is_relation", "is_rows", "may_fail", "meaning", "on_of", "refs", "text_of", "triggers", "whole")
+load("values.ray", "ANY", "NONE", "SOME", "UNKNOWN", "but_none", "cases", "changed_type", "con", "extra", "failed", "fields", "holds", "is_none", "is_open", "maybe_none",
+     "never", "part", "received", "record", "single", "value")
+
+_FILES = {n: True for n in ["write_file", "print", "eprint"]}
+
+def _why(said):
+    return " (" + "; ".join(list({t: True for t in said})) + ")" if said else ""
+
+def unsafe(old, next, sent):
+    """Why it can't be told that next does what old (programs) did for all
+    that old could receive: struct(at, text)s. sent: the names of what is sent
+    to other systems (a dict)."""
+    out = []
+
+    def bad(at, text):
+        out.append(struct(at = at, text = "not safe, as far as can be told: " + text))
+
+    # the old program, as it is
+    olds = {n: received(i["type"], i["type"]) for n, i in old["inputs"].items()}
+    was = settle(facts(old, olds), old, lambda name, field: False)
+
+    known = []  # cases (and fields) that aren't new, though the last release's .proto file didn't have them
+    news = _received_now(old, next, olds, known, bad)
+
+    def is_extra(name, field):
+        """Didn't the last release's variable name have the field?"""
+        if name not in old["defs"]:
+            return True
+        d = old["defs"][name]
+        had = d["fields"] if is_rows(d) else fields_of(sub(d["node"], "value"))
+        return field != "id" and field not in had
+
+    now = settle(facts(next, news), old, is_extra)
+    c = struct(old = old, next = next, sent = sent, was = was, now = now, known = known, is_extra = is_extra, bad = bad)
+
+    _started(c)
+    for name, d in old["defs"].items():
+        if name in next["defs"]:
+            _went_on(c, name, d, next["defs"][name])
+        elif name in was["alive"]:
+            bad(None, name + " is gone")
+    for name, d in next["defs"].items():
+        if name not in old["defs"] and not d["source"]:
+            _is_new(c, name, d)
+    _asked(c)
+    return out
+
+def _received_now(old, next, olds, known, bad):
+    """What next can receive of what old could: input -> value."""
+    required = []
+    news = {}
+
+    def added(input):
+        def is_added(path, case):
+            if len(path) == 1 and _refuses(old, olds, input, path[0]):
+                return True
+            known.append(".%s isn't new: the last release takes a %s.%s that it doesn't know" % (case, input, ".".join(path)))
+            return False
+        return is_added
+
+    for n, i in next["inputs"].items():
+        if n not in old["inputs"]:
+            continue
+        had = old["inputs"][n]
+        if had["gone"] != i["gone"]:
+            bad(None, "the events of %s are %s" % (n, "no longer kept" if i["gone"] else "kept now"))
+        was, now = fields(had["type"]), fields(i["type"])
+        if was is not None and now is not None and is_open(had["type"]):
+            # (without a schema: what the last release had, whatever it was, if it did nothing with it)
+            rec = {}
+            more = ""
+            all_used = not had["gone"] or _uses_whole(old, n)
+            for f, t in now.items():
+                is_new = f not in had["reads"] and f not in was and not all_used
+                if is_new:
+                    more = n
+                    if con(t) != "opt":
+                        required.append(n + "." + f)
+                elif f not in had["reads"]:
+                    known.append("%s.%s isn't new: the last release %s all of what it gets as %s" % (n, f, "uses" if had["gone"] else "keeps", n))
+                rec[f] = NONE if is_new else ANY
+            news[n] = record(rec, True, more)
+            continue
+        at = changed_type(had["type"], i["type"], n)
+        if at is not None:
+            bad(None, at + " is of another type now")
+        v = received(had["type"], i["type"], n, added(n))
+        news[n] = record(v.parts, v.open, n) if v.kind == "rec" and v.extra != "" else v
+    for f in required:
+        bad(None, "an event without %s, which is new, is refused now (read it as `%s ?? value`)" % (f, f))
+    for n in old["inputs"]:
+        if n not in next["inputs"]:
+            bad(None, n + " is no longer read")
+    return news
+
+def _started(c):
+    """`keep` and `once`, and what runs once at the start."""
+    old, next = c.old, c.next
+    for k, m in old["marks"].items():
+        if k not in next["marks"]:
+            c.bad(None, "`%s` has changed" % k)
+        elif text_of(next, next["marks"][k]) != text_of(old, m):
+            c.bad(next["marks"][k].get("at"), "`%s` has changed" % k)
+    for k, m in next["marks"].items():
+        if k not in old["marks"] and said(m, "name") in old["inputs"]:
+            c.bad(m.get("at"), "`%s` is new" % k)
+
+    def starts(p):
+        return {text_of(p, s, path): struct(at = s.get("at")) for path, m in p["modules"].items() for ss in m["values"].values() for s in ss if said(s, "kind") not in ("assign", "keep", "once")}
+
+    before, after = starts(old), starts(next)
+    for t, s in after.items():
+        if t not in before:
+            c.bad(s.at, "what the program does when it starts has changed")
+    if any([t not in after for t in before]):
+        c.bad(None, "what the program does when it starts has changed")
+
+# ---- a definition that was there
+
+def _share(on, t):
+    """Does a member share the id of event t: "yes", "no", "maybe"; or "" (ext/matching.ray)."""
+    return on.shared.get(t) ?? ""
+
+def _fires(f, d):
+    """Text that is the same where d changes, or gets members, at the same
+    times."""
+    p = f["p"]
+    node = d["node"]
+    if is_rows(d):
+        on = on_of(d)
+        shared = sorted([t + " " + _share(on, t) for t in on.events if comes(f, t)])
+        return text_of(p, {"on": simple_test(f, on.expr, d).n, "mode": on.mode, "ids": " ".join(sorted(on.ids)), "shared": " ".join(shared)})
+    rest = {k: v for k, v in node.items() if k not in ("value", "on", "on_expr", "cond", "name", "implicit_id", "at")}
+    cond = None
+    if node.get("cond") is not None:
+        r = simple_test(f, sub(node, "cond"), d)
+        cond = None if holds(r.v) and single(r.v) is not None else r.n
+    events = sorted([t for t in [plain(said(t, "id")).name for t in triggers(d)] if comes(f, t)])
+    return text_of(p, {"rest": rest, "on": " ".join(events), "on_expr": None if node.get("on_expr") is None else simple_test(f, sub(node, "on_expr"), d).n, "cond": cond})
+
+def _others(c, f, is_next, e, n):
+    """What else than what is left of e, n, makes the program work it out
+    again. is_next: is f of the next program?"""
+    p = f["p"]
+
+    def what(r):
+        # (an event comes as a whole)
+        return r.name if r.name in p["inputs"] else ".".join([r.name] + ([] if r.field is None else [r.field ?? ""]))
+
+    def is_unset(r):
+        """Is it a new field, which has always the same value?"""
+        field = r.field
+        if not is_next or field is None or r.name not in f["state"] or not c.is_extra(r.name, field):
+            return False
+        of = f["state"][r.name]
+        if of.kind != "rec" or field not in of.parts:
+            return False
+        v = but_none(part(of, field))
+        return len(v.c) <= 1 and (v.kind == "" or single(v) is not None)
+
+    left = {what(r): True for r in refs(p, n)}
+    return [what(r) for r in refs(p, e) if comes(f, r.name) and what(r) not in left and not is_unset(r)]
+
+def _level(p, d, n):
+    """Does n, of d, refer only to what is there, not to events?"""
+    for r in refs(p, n):
+        if r.before:
+            return False
+        if r.name == d["name"]:
+            fine = d["relation"] and r.field is not None and not r.iter
+        elif d["relation"]:
+            fine = is_relation(p, r.name) and not r.iter and not r.keyed
+        else:
+            fine = derived(p, r.name)
+        if not fine:
+            return False
+    return True
+
+def _same(c, d, now, a, b, field, at):
+    """Is b, of definition now (its field), what a was of d?"""
+    what = now["name"] if field is None else now["name"] + "." + field
+    x, y = simple(c.was, a, d, field), simple(c.now, b, now, field)
+    if what in c.now["wholes"]:
+        c.bad(at, "%s uses all of %s, which has new fields" % (what, c.now["wholes"][what]))
+        return
+    if text_of(c.old, x.n) != text_of(c.next, y.n):
+        c.bad(at, "%s is worked out in another way, also without anything new%s" % (what, _why(c.known)))
+        return
+    p, q = _others(c, c.was, False, a, x.n), _others(c, c.now, True, b, y.n)
+    more = [r for r in q if r not in p] + [r for r in p if r not in q]
+    if more and not _level(c.next, now, y.n):
+        c.bad(at, "%s is also worked out again when %s changes, and refers to events or to what it was before" % (what, more[0]))
+
+def _harmless(c, d, field, e, at):
+    """A field, or all of a variable, that the last release didn't have: what
+    simple says of it, or None if it isn't harmless."""
+    what = d["name"] if field is None else d["name"] + "." + field
+    r = simple(c.now, e, d, field)
+    v = typed(d, field, r.v)
+    why = may_fail(c.next, r.n)
+    t = type_of(d, field)
+    if failed(v) or why is not None:
+        c.bad(at, "%s is new, and an event for which it fails is refused now%s" % (what, _why([] if why is None else [why])))
+    elif single(v) is None and t is not None and t.none:
+        c.bad(at, "%s is new, and an event for which it is None is refused now" % what)
+    elif _writes(c.next, r.n, c.next["path"], {}):
+        c.bad(at, "%s is new, and writes a file" % what)
+    else:
+        return struct(n = r.n, v = v)
+    return None
+
+def _parts(d):
+    """The fields of d, a relation or a variable that is a block: name ->
+    struct(value, at, id), or None."""
+    if is_rows(d):
+        return d["fields"]
+    e = sub(d["node"], "value")
+    if d["loop"] or not is_struct_call(e) or not all([said(a, "name") != "" for a in subs(e, "args")]):
+        return None
+    return fields_of(e)
+
+def _went_on(c, name, d, now):
+    if d["relation"] != now["relation"] or d["loop"] != now["loop"] or d["source"] != now["source"]:
+        c.bad(now["at"], name + " is something else now")
+        return
+    rows = is_rows(now)
+    if _fires(c.was, d) != _fires(c.now, now):
+        c.bad(now["at"], "%s %s, also without anything new%s" % (name, "takes other events" if rows else "is worked out at other times", _why(c.known)))
+    had, has = _parts(d), _parts(now)
+    if had is None or has is None:
+        _same(c, d, now, sub(d["node"], "value"), sub(now["node"], "value"), None, now["at"])
+    else:
+        for f, a in had.items():
+            if f in has:
+                _same(c, d, now, a.value, has[f].value, f if rows else None, has[f].at ?? now["at"])
+            elif f != "del" or not never(simple(c.was, a.value, d, f).v):
+                c.bad(now["at"], "%s.%s is gone" % (name, f))
+        for f, a in has.items():
+            if f not in had:
+                _new_field(c, name, now, f, a, a.at ?? now["at"])
+    if name not in c.sent:
+        return
+    v = c.now["state"][name]
+    if not rows:
+        n = extra(v)
+        if n != "" and n != name:
+            c.bad(now["at"], "%s, which is sent to other systems, has all of %s, which has new fields" % (name, n))
+    elif v.kind == "rec":
+        for f in v.parts:
+            x = part(v, f)
+            if extra(x) != "":
+                c.bad(_at(now, f), "%s.%s, which is sent to other systems, has all of %s, which has new fields" % (name, f, extra(x)))
+
+def _at(d, field):
+    return (d["fields"][field].at if field in d["fields"] else None) ?? d["at"]
+
+def _new_field(c, name, d, f, a, at):
+    what = name + "." + f
+    r = _harmless(c, d, f if is_rows(d) else None, a.value, at)
+    if r is None:
+        return
+    if f == "del":
+        if not never(r.v):
+            c.bad(at, what + " is new, and may delete members")
+        return
+    if a.id:
+        c.bad(at, what + " is new, and an id field")
+    lit = single(r.v) is not None
+    unset = is_none(r.v) or (name.endswith("_call") or name.endswith("_response")) and lit and never(r.v)
+    if name in c.sent and not unset:
+        c.bad(at, what + " is new, and sent to other systems")
+    elif not lit and not _quiet(c.next, d, f, r.n, r.v):
+        by = _counts(c.next, name, {name: True})
+        if by is not None:
+            c.bad(at, "%s is new, and may change when nothing else of %s does, which %s would notice%s" % (what, name, by, _why(c.known)))
+
+# ---- a definition that is new
+
+def _is_new(c, name, d):
+    next = c.next
+    alive = name in c.now["alive"]
+    if not alive and (d["relation"] or d["loop"] or d["node"].get("on") is not None or d["node"].get("on_expr") is not None):
+        return
+    if name == "alarm":
+        c.bad(d["at"], "alarm is new, and wakes the program")
+    elif name in c.sent and alive:
+        c.bad(d["at"], name + " is new, and sent to other systems")
+    elif name in c.old["inputs"]:
+        c.bad(d["at"], name + " was an input")
+    elif not is_rows(d):
+        _harmless(c, d, None, sub(d["node"], "value"), d["at"])
+        if d["node"].get("on_expr") is not None:
+            _harmless(c, d, None, sub(d["node"], "on_expr"), d["at"])
+        if d["relation"]:
+            c.bad(d["at"], name + " is new, and may refuse an event whose elements have the same id")
+    else:
+        info = on_of(d)
+        on = simple_test(c.now, info.expr, d).n
+        ids = [f for f in info.ids if f != "id" or "id" in d["fields"]]
+        if may_fail(next, on) is not None:
+            c.bad(d["at"], name + " is new, and its `on` may fail")
+        if count(names(on), name) > count(called(on), "from"):
+            c.bad(d["at"], name + " is new, and its `on`, with new() or matching(), refuses the events that it isn't true for")
+        else:
+            shares = [(t, _share(info, t)) for t in info.events if comes(c.now, t)]
+            loose = [t for t, how in shares if how == "maybe"]
+            if loose:
+                c.bad(d["at"], "%s is new, and may refuse %s, which may not have the id field that the two have in common" % (name, loose[0]))
+            elif len(ids) > 1:
+                c.bad(d["at"], "%s is new, and refuses an event whose %s are those of two members" % (name, " and ".join(ids)))
+            elif len(ids) == 1 and any([how != "yes" for _, how in shares]):
+                c.bad(d["at"], "%s is new, and refuses an event with the %s of a member that is there" % (name, ids[0]))
+        for a in d["fields"].values():
+            _harmless(c, d, a.name, a.value, a.at)
+
+# ---- what pages, /api and the prompt ask
+
+def _asked(c):
+    now = c.next["modules"][c.next["path"]]["defs"]
+    for n, d in c.old["modules"][c.old["path"]]["defs"].items():
+        if "asked" not in d:  # (a component: typecheck/ says of it whether it can be asked)
+            continue
+        if n not in now or "asked" not in now[n]:
+            c.bad(now[n].get("at") if n in now else None, "%s, which pages can ask, is %s" % (n, "something else now" if n in now else "gone"))
+            continue
+        e = now[n]
+        a, b = _answer(c.was, n, d, params(d)), _answer(c.now, n, e, params(d))
+        given = len(params(d))
+        if params(e)[:given] != params(d)[:len(params(e))] or any([p.get("default") is None for p in subs(e, "params")[given:]]):
+            c.bad(e.get("at"), n + ", which pages can ask, has other parameters")
+        differs = None
+        if a.rest != b.rest:
+            differs = ""
+        else:
+            for f, x in a.fields.items():
+                if f not in b.fields or text_of(c.old, x) != text_of(c.next, b.fields[f]):
+                    differs = "." + f
+                    break
+        if differs is not None:
+            c.bad(e.get("at"), "%s%s, which pages can ask, is worked out in another way, also without anything new%s" % (n, differs, _why(c.known)))
+
+def _answer(f, name, fn, given):
+    """What component fn makes: struct(rest: text of its statements, fields).
+    given: the names of the parameters that the last release's had."""
+    m = struct(fn = fn, values = [], path = f["p"]["path"], name = name)
+    r = ask(f, m, fn, {i: ANY for i, p in enumerate(params(fn)) if p in given}, name + "()")
+    # (each field is set by a statement of its own, and the struct made of them)
+    stmts = subs(sub(r.n, "def"), "body") if r is not None else []
+    made = subs(sub(stmts[-1], "value"), "args") if stmts else []
+    stmts = stmts[:-1]
+    sets = {said(sub(s, "lhs"), "id"): sub(s, "rhs") for s in stmts if kind(s) == "assign" and kind(sub(s, "lhs")) == "name"}
+    fields = {said(a, "name"): sets[said(sub(a, "value"), "id")] if kind(sub(a, "value")) == "name" and said(sub(a, "value"), "id") in sets else sub(a, "value") for a in made}
+    return struct(rest = text_of(f["p"], {"body": [s for s in stmts if not (kind(s) == "assign" and kind(sub(s, "lhs")) == "name" and said(sub(s, "lhs"), "id") in fields)]}), fields = fields)
+
+# ---- questions about a program
+
+def _quiet(p, d, f, e, v):
+    """Does new field f of relation d, worked out as e, only change when the
+    member's others do, or never once it is there?"""
+    if kind(e) == "binop" and said(e, "op") == "??" and kind(sub(e, "x")) == "dot" and is_name(sub(sub(e, "x"), "x"), d["name"]) and said(sub(e, "x"), "name") == f and not maybe_none(v):
+        return True
+    return all([r.name == d["name"] and not r.before and not r.iter and r.field is not None and r.field != f for r in refs(p, e)])
+
+def _counts(p, name, seen):
+    """What counts how often relation name changes, or keeps what it once was:
+    a variable's name, or None."""
+    for d in p["defs"].values():
+        n = d["name"]
+        rows = is_rows(d)
+        es = [on_of(d).expr] + [a.value for a in d["fields"].values()] if rows else [whole(d)]
+        if n in seen or not any([r.name == name for e in es for r in refs(p, e)]):
+            continue
+        seen[n] = True
+        if rows:
+            pure = all([not r.before and not r.iter and (r.field is not None and r.field != a.name if r.name == n else is_relation(p, r.name)) for a in d["fields"].values() for r in refs(p, a.value)])
+        else:
+            pure = derived(p, n)
+        if not pure:
+            return n
+        more = _counts(p, n, seen)
+        if more is not None:
+            return more
+    return None
+
+def _writes(p, x, path, seen):
+    """Does x, or a function that it calls, write a file or print?"""
+    for n in {n: True for n in names(x)}:
+        if n in _FILES:
+            return True
+        m = meaning(p, n, path)
+        if m is None or m.fn is None or m.path + " " + m.name in seen:
+            continue
+        seen[m.path + " " + m.name] = True
+        if _writes(p, m.fn, m.path, seen):
+            return True
+    return False
+
+def _written(d, triggers_too):
+    """What d's value is given by: each field of a row, or all of it (None)."""
+    if not is_rows(d):
+        return [(None, whole(d) if triggers_too else sub(d["node"], "value"))]
+    return [(None if a.name == "" else a.name, a.value) for a in d["fields"].values()]
+
+def _uses_whole(p, name):
+    """Does anything in p use all of an event of input name, not only its
+    fields?"""
+    f = facts(p, {n: record({}, True, name) if n == name else ANY for n in p["inputs"]})
+    f["top"] = True
+    for d in p["defs"].values():
+        f["state"][d["name"]] = ANY
+        for field, e in _written(d, True):
+            if extra(simple(f, e, d, field).v) != "":
+                return True
+    return len(f["wholes"]) > 0
+
+def _refuses(p, receives, name, field):
+    """Does p refuse every event of input name with a value in enum field
+    `field` that it doesn't know?"""
+    if name not in receives or receives[name].kind != "rec":
+        return False
+    v = receives[name]
+    f = facts(p, receives | {name: value(v.c, "rec", v.parts | {field: cases({UNKNOWN: [SOME]})}, v.open, v.extra)})
+    f["top"] = True
+    for d in p["defs"].values():
+        e = on_of(d).expr if is_rows(d) else sub(d["node"], "on_expr")
+        how = "from"
+        if e:
+            how = _takes(d, e, name)
+            if how == "":
+                continue
+        elif d["node"].get("on") is not None:
+            if not any([said(t, "id") == name for t in triggers(d)]):
+                continue
+        elif d["node"].get("cond") is not None or not any([r.name == name and not r.before for r in refs(p, whole(d))]):
+            continue
+        for k, x in _written(d, False):
+            if failed(simple(f, x, d, k, name, how == "new").v):
+                return True
+    return False
+
+def _takes(d, e, name):
+    """How the `on` e of d takes every event of input name: "from", "new",
+    "matching", or "" if it may not."""
+    k = kind(e)
+    if k == "binop" and said(e, "op") == "or":
+        how = _takes(d, sub(e, "x"), name)
+        return how if how != "" else _takes(d, sub(e, "y"), name)
+    if k == "binop" and said(e, "op") == "and" and kind(sub(e, "x")) == "binop" and is_name(sub(sub(e, "x"), "x"), d["name"]) and is_name(sub(sub(e, "x"), "y"), "None") and _takes(d, sub(e, "y"), name) != "":
+        if said(sub(e, "x"), "op") == "is":
+            return "new"
+        return "matching" if _share(on_of(d), name) == "yes" else ""
+    if k == "call" and is_name(sub(e, "fn"), "from") and _names_it(sub(subs(e, "args")[-1], "value"), name):
+        return "from"
+    return ""
+
+def _names_it(e, name):
+    return kind(e) == "name" and plain(said(e, "id")).name == name

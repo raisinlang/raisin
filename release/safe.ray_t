@@ -1,0 +1,46 @@
+# Type annotations for safe.ray.
+type Node = dict[str, Any]
+type At = Any | None
+type Module = dict[defs: dict[str, Node], values: dict[str, list[Node]], loads: dict[str, tuple[str, str]]]
+type Field = struct[name: str, value: Node, at: At, id: bool]
+type On = struct[expr: Node, mode: str, events: list[str], maybe: list[str], ids: list[str], shared: dict[str, str], needs: list[list[str]]]
+type Known = struct[path: str, type: Any | None, none: bool]
+type Def = dict[name: str, node: Node, on: On | None, type: Any | None, at: At, values: list[Known], loop: bool,
+                relation: bool, source: bool, fields: dict[str, Field], cycles: dict[str, dict[str, bool]]]
+type Input = dict[type: Any | None, gone: bool, reads: list[str]]
+type Program = dict[path: str, modules: dict[str, Module], defs: dict[str, Def], inputs: dict[str, Input], marks: dict[str, Node], prints: dict[str, str]]
+type Meaning = struct[fn: Node | None, values: list[Node], path: str, name: str]
+type Value = struct[c: dict[str, Node], kind: str, parts: dict[str, Any], open: bool, extra: str, elem: Any | None, fresh: bool]
+type Place = struct[d: Def | None, field: str | None, sure: str, fresh: bool]
+type Facts = dict[p: Program, receives: dict[str, Value], state: dict[str, Value], alive: dict[str, bool], there: dict[str, bool], wholes: dict[str, str],
+                  top: bool, where: str, at: Place]
+type Ref = struct[name: str, before: bool, iter: bool, keyed: bool, field: str | None, at: At]
+type Message = struct[at: At, text: str]
+type Left = struct[n: Node, v: Value]
+type Both = struct[old: Program, next: Program, sent: dict[str, bool], was: Facts, now: Facts, known: list[str], is_extra: (str, str) -> bool, bad: (At, str) -> None]
+
+def _why(said: list[str]) -> str
+def unsafe(old: Program, next: Program, sent: dict[str, bool]) -> list[Message]
+def _received_now(old: Program, next: Program, olds: dict[str, Value], known: list[str], bad: (At, str) -> None) -> dict[str, Value]
+def _started(c: Both) -> None
+def _share(on: On, t: str) -> str
+def _fires(f: Facts, d: Def) -> str
+def _others(c: Both, f: Facts, is_next: bool, e: Node, n: Node) -> list[str]
+def _level(p: Program, d: Def, n: Node) -> bool
+def _same(c: Both, d: Def, now: Def, a: Node, b: Node, field: str | None, at: At) -> None
+def _harmless(c: Both, d: Def, field: str | None, e: Node, at: At) -> Left | None
+def _parts(d: Def) -> dict[str, Field] | None
+def _went_on(c: Both, name: str, d: Def, now: Def) -> None
+def _at(d: Def, field: str) -> At
+def _new_field(c: Both, name: str, d: Def, f: str, a: Field, at: At) -> None
+def _is_new(c: Both, name: str, d: Def) -> None
+def _asked(c: Both) -> None
+def _answer(f: Facts, name: str, fn: Node, given: list[str]) -> struct[rest: str, fields: dict[str, Node]]
+def _quiet(p: Program, d: Def, f: str, e: Node, v: Value) -> bool
+def _counts(p: Program, name: str, seen: dict[str, bool]) -> str | None
+def _writes(p: Program, x: Any | None, path: str, seen: dict[str, bool]) -> bool
+def _written(d: Def, triggers_too: bool) -> list[tuple[str | None, Node]]
+def _uses_whole(p: Program, name: str) -> bool
+def _refuses(p: Program, receives: dict[str, Value], name: str, field: str) -> bool
+def _takes(d: Def, e: Node, name: str) -> str
+def _names_it(e: Node, name: str) -> bool

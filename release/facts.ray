@@ -1,0 +1,895 @@
+# facts.ray — a program simplified as if nothing came in but what `receives`
+# says: what values each variable and field can then have is worked out
+# (values.ray), from the inputs into the stored rows and on, until nothing is
+# added (settle), and what follows from that is written in place of what is
+# there: a condition that can't hold goes away, with all that depends on it.
+#
+# What is left of an expression, and its value, are struct(n, v).
+
+load("nodes.ray", "as_node", "body", "children", "count", "flag", "is_name", "is_node", "is_struct_call", "kind", "name_node", "names", "params", "plain", "said", "sub", "subs", "targets", "written")
+load("program.ray", "clause", "derived", "is_relation", "is_rows", "is_source", "may_fail", "meaning", "on_of", "reactive", "refs", "triggers")
+load("values.ray", "ANY", "BOOL", "FAILS", "NONE", "NO_LIST", "SOME", "but_none", "cases", "con", "elem_of", "equal", "extra", "failed", "fields", "held", "holds", "is_", "is_empty", "is_none", "join",
+     "list_of", "literal", "maybe_none", "never", "number", "number_of", "part", "received", "record", "same", "single", "truth", "value")
+
+_ELEMENTS = {n: True for n in ["sorted", "reversed", "list", "tuple"]}
+_COMPARES = {n: True for n in ["==", "!=", "<", ">", "<=", ">=", "in", "not in", "is", "is not"]}
+_KNOWN = {n: True for n in ["len", "str", "int", "float", "abs", "sum", "repr", "type", "round", "range"]}  # never None
+
+def facts(p, receives):
+    """What is known of program p. receives: input -> the values that may
+    come, absent if none ever do."""
+    return {
+        "p": p,
+        "receives": receives,
+        "state": {},  # variable -> its value, or its members'
+        "alive": {},  # the ones that ever get one, or change
+        "there": {},  # the relations that may have rows from before
+        "wholes": {},  # where -> the relation used whole there
+        "top": False,  # is nothing known of the state?
+        "where": "",
+        "at": _place(None),
+    }
+
+def _place(d, field = None, sure = "", fresh = False):
+    """Where an expression is: in definition d's field. sure: the input that
+    has come there. fresh: is it of a member that isn't there yet?"""
+    return struct(d = d, field = field, sure = sure, fresh = fresh)
+
+def _context(path, env = {}, bound = {}, calls = [], guarded = False, stmts = []):
+    """Where an expression is read: the module at path, in a function with the
+    local names bound, whose values are env, and its statements stmts, called
+    from those of calls. guarded: does a `??` or an `is None` follow?"""
+    return struct(path = path, env = env, bound = bound, calls = calls, guarded = guarded, stmts = stmts)
+
+def _guard(cx, guarded):
+    return _context(cx.path, cx.env, cx.bound, cx.calls, guarded, cx.stmts)
+
+def _inner(cx, more):
+    env = cx.env | more
+    return _context(cx.path, env, {n: True for n in env}, cx.calls, cx.guarded, cx.stmts)
+
+def _is_bool(e):
+    k = kind(e)
+    if k == "binop":
+        return said(e, "op") in _COMPARES or said(e, "op") in ("and", "or") and _is_bool(sub(e, "x")) and _is_bool(sub(e, "y"))
+    if k == "unop":
+        return said(e, "op") == "not"
+    if k == "name":
+        return said(e, "id") in ("True", "False")
+    return k == "call" and kind(sub(e, "fn")) == "name" and said(sub(e, "fn"), "id") in ("from", "new", "matching", "bool")
+
+# ---- what a name is
+
+def _own(f, d, field):
+    """The fields that d's field is worked out from, over others."""
+    if not d["cycles"]:
+        # (a field that is worked out from itself, over others, reads what they were)
+        reads = {a.name: [r.field ?? "" for r in refs(f["p"], a.value) if r.name == d["name"] and not r.before and r.field is not None] for a in d["fields"].values()}
+        for a in d["fields"]:
+            seen = {}
+            todo = [a]
+            for _ in range(len(reads) + 1):
+                todo = [g for n in todo if n in reads for g in reads[n] if g not in seen]
+                for g in todo:
+                    seen[g] = True
+            d["cycles"][a] = seen
+    return d["cycles"].get(field) ?? {}
+
+def _known(f, name):
+    return name in f["alive"] or name in f["there"]
+
+def _read(f, name, iter):
+    """The value of variable name where the definition reads it."""
+    at = f["at"]
+    d = at.d
+    known = f["state"].get(name)
+    if iter:
+        if f["top"] or known is None:
+            return ANY
+        return list_of(but_none(known)) if _known(f, name) else NO_LIST
+    if d is not None and name == d["name"] and d["relation"]:
+        if at.fresh:
+            return NONE
+        return ANY if f["top"] or known is None else join(NONE, known)
+    if name in f["p"]["inputs"]:
+        if name not in f["receives"]:
+            return NONE
+        v = f["receives"][name]
+        return v if at.sure == name else join(NONE, v)
+    if f["top"] or known is None:
+        return ANY
+    if not _known(f, name) and (is_relation(f["p"], name) or d is not None and d["on"] is not None and (name in d["on"].events or name in d["on"].maybe)):
+        return NONE
+    return join(NONE, known)
+
+def _sink(f, v):
+    """v is used as it is, by what can tell what fields it has."""
+    n = extra(v)
+    if n != "":
+        f["wholes"][f["where"]] = n
+
+def _dot(v, name):
+    if failed(v):
+        return FAILS
+    if v.kind not in ("", "rec") or any([k != "None" for k in v.c]):
+        return ANY
+    of = NONE if v.kind == "" else part(v, name)
+    return join(NONE, of) if maybe_none(v) else of
+
+# ---- expressions
+
+def _r(n, v):
+    return struct(n = n, v = v)
+
+def _sure(f, n, cx):
+    """Can't n fail?"""
+    return may_fail(f["p"], n, cx.path, {}, cx.bound) is None
+
+def _fold(f, r, cx):
+    only = single(r.v)
+    if only is not None and (kind(r.n) == "name" and kind(only) == "name" or kind(r.n) != kind(only) and _sure(f, r.n, cx)):
+        return _r(only, r.v)
+    return r
+
+def go(f, e, cx):
+    return _fold(f, _step(f, e, cx), cx)
+
+def _use(f, e, cx):
+    r = go(f, e, cx)
+    _sink(f, r.v)
+    return r
+
+def _step(f, e, cx):
+    lit = literal(e)
+    if lit is not None:
+        return _r(e, lit)
+    k = kind(e)
+    if k == "name":
+        return _r(e, _name_value(f, e, cx))
+    if k == "dot":
+        return _dotted(f, e, cx)
+    if k == "binop":
+        return _binop(f, e, cx)
+    if k == "unop":
+        if said(e, "op") != "not":
+            x = _use(f, sub(e, "x"), cx)
+            return _r(e | {"x": x.n}, FAILS if failed(x.v) else SOME)
+        x = _test(f, sub(e, "x"), cx)
+        return _r(e | {"x": x.n}, FAILS if failed(x.v) else is_(False) if holds(x.v) else is_(True) if never(x.v) else BOOL)
+    if k == "cond":
+        t = _test(f, sub(e, "test"), cx)
+        if failed(t.v):
+            return _r(e | {"test": t.n}, FAILS)
+        yes = truth(t.v)
+        if yes is not None and _sure(f, t.n, cx):
+            return go(f, sub(e, "then") if yes else sub(e, "else_"), cx)
+        a, b = go(f, sub(e, "then"), cx), go(f, sub(e, "else_"), cx)
+        return _r(e | {"test": t.n, "then": a.n, "else_": b.n}, join(a.v, b.v))
+    if k == "call":
+        return _call(f, e, cx)
+    if k == "list" or k == "tuple":
+        xs = [go(f, x, cx) for x in subs(e, "elems")]
+        n = e | {"elems": [x.n for x in xs]}
+        if any([failed(x.v) for x in xs]):
+            return _r(n, FAILS)
+        if not xs:
+            return _r(n, list_of(SOME, True))
+        elem = xs[0].v
+        for x in xs[1:]:
+            elem = join(elem, x.v)
+        return _r(n, list_of(elem, k == "list"))
+    if k == "comp":
+        return _comp(f, e, cx)
+    if k == "index":
+        return _index(f, e, cx)
+    if k == "slice":
+        x = go(f, sub(e, "x"), cx)
+        n = e | {"x": x.n}
+        for part, y in children(e):
+            if part != "x" and is_node(y):
+                n[part] = _use(f, y, cx).n
+        return _r(n, list_of(elem_of(x.v), True) if x.v.kind == "list" else ANY)
+    if k == "lambda":
+        return _lambda(f, e, cx, [])
+
+    # (a dict, and what is only here: its parts, each used as it is)
+    def each(x):
+        if type(x) == "list":
+            return [each(y) for y in x]
+        return _use(f, as_node(x), cx).n if kind(x) != "" else x
+
+    return _r({part: x if part == "at" else each(x) for part, x in e.items()}, ANY)
+
+def _name_value(f, e, cx):
+    id = said(e, "id")
+    if id in cx.env:
+        return cx.env[id]
+    if id == "None":
+        return NONE
+    if id == "True" or id == "False":
+        return is_(id == "True")
+    p = f["p"]
+    name = plain(id).name
+    if cx.path == p["path"] and reactive(p, name):
+        return _read(f, name, flag(e, "iter") and not flag(e, "keyed"))
+    of = _constant(p, name, cx.path)
+    return ANY if of is None else literal(of) ?? ANY
+
+def _constant(p, name, path):
+    """What the one statement that sets the constant name gives it, or None."""
+    m = meaning(p, name, path)
+    if m is not None and len(m.values) == 1 and kind(m.values[0]) == "assign" and said(m.values[0], "op") == "=":
+        return sub(m.values[0], "rhs")
+    return None
+
+def _is_upper(name):
+    return name == name.upper()
+
+def _dotted(f, e, cx):
+    x = sub(e, "x")
+    name = said(e, "name")
+    if kind(x) == "name" and said(x, "id") not in cx.env and cx.path == f["p"]["path"]:
+        v = plain(said(x, "id"))
+        at = f["at"]
+        d = at.d
+        if d is not None and v.name == d["name"] and d["relation"] and not flag(x, "iter"):
+            # (its own value, as it was, reads as its type's zero where there is none, but before a `??`)
+            if v.before or at.fresh or f["top"] or (at.field ?? name) == name or (at.field ?? name) in _own(f, d, name) or name not in d["fields"]:
+                return _r(e, _dot(_read(f, v.name, False), name) if cx.guarded else ANY)
+            known = f["state"].get(v.name)
+            return _r(e, NONE if known is None or known.kind != "rec" else part(known, name) if name in known.parts else NONE)
+    # (an enum's value, by its name in the .proto file)
+    if kind(x) == "dot" and kind(sub(x, "x")) == "name" and said(sub(x, "x"), "id") not in cx.env and _is_upper(name) and name[:1] != "_" and not _is_upper(said(x, "name")):
+        of = _constant(f["p"], said(sub(x, "x"), "id"), cx.path) ?? {}
+        if kind(of) == "call" and kind(sub(of, "fn")) == "dot" and said(sub(of, "fn"), "name") == "file":
+            return _r(e, cases({name: []}))
+    r = go(f, x, _guard(cx, False))
+    return _r(e | {"x": r.n}, _dot(r.v, name))
+
+def _index(f, e, cx):
+    x, i = go(f, sub(e, "x"), cx), _use(f, sub(e, "i"), cx)
+    if x.v.kind != "list":
+        _sink(f, x.v)
+    if kind(sub(e, "x")) == "name" and flag(sub(e, "x"), "keyed") and said(sub(e, "x"), "id") not in cx.env:
+        name = plain(said(sub(e, "x"), "id")).name
+        v = ANY if f["top"] else join(NONE, f["state"].get(name) ?? ANY) if _known(f, name) else NONE
+        return _r(e | {"i": i.n}, v)
+    return _r(e | {"x": x.n, "i": i.n}, FAILS if failed(x.v) or failed(i.v) else elem_of(x.v) if x.v.kind == "list" else ANY)
+
+def _test(f, e, cx):
+    """e where only its truth counts."""
+    if kind(e) == "binop" and said(e, "op") in ("and", "or"):
+        return _fold(f, _both(f, e, cx, True), cx)
+    return go(f, e, cx)
+
+def _both(f, e, cx, only):
+    """`and` or `or`; only: does only its truth count?"""
+    either = said(e, "op") == "or"
+    x = _test(f, sub(e, "x"), cx) if only else go(f, sub(e, "x"), cx)
+    if failed(x.v):
+        return x
+    t = truth(x.v)
+    if t is not None and t == either:
+        return x
+    y = _test(f, sub(e, "y"), cx) if only else go(f, sub(e, "y"), cx)
+    if t is not None and _sure(f, x.n, cx):
+        return y
+    u = truth(y.v)
+    if u is not None and _sure(f, y.n, cx) and (only or _is_bool(x.n) and single(y.v) is not None):
+        if u != either:
+            return x
+        if _sure(f, x.n, cx):
+            return _r(name_node("True" if either else "False"), is_(either))
+    n = e | {"x": x.n, "y": y.n}
+    return _r(n, x.v if failed(y.v) else BOOL if only or _is_bool(n) else join(x.v, y.v))
+
+def _binop(f, e, cx):
+    op = said(e, "op")
+    if op == "and" or op == "or":
+        return _both(f, e, cx, False)
+    if op == "??":
+        x = go(f, sub(e, "x"), _guard(cx, True))
+        sure = _sure(f, x.n, cx)
+        if failed(x.v) or is_none(x.v) and sure:
+            return go(f, sub(e, "y"), cx)
+        if not maybe_none(x.v) and sure:
+            return x
+        y = go(f, sub(e, "y"), cx)
+        return _r(e | {"x": x.n, "y": y.n}, join(but_none(x.v), y.v))
+    if op == "is" or op == "is not":
+        x = go(f, sub(e, "x"), _guard(cx, True))
+        y = go(f, sub(e, "y"), cx)
+        if not is_none(y.v):
+            v = BOOL
+        elif failed(x.v):
+            v = FAILS
+        elif is_none(x.v):
+            v = is_(op == "is")
+        else:
+            v = BOOL if maybe_none(x.v) else is_(op != "is")
+        return _r(e | {"x": x.n, "y": y.n}, v)
+    if op in ("in", "not in") and kind(sub(e, "y")) in ("list", "tuple"):
+        x = _use(f, sub(e, "x"), cx)
+        ys = [_use(f, y, cx) for y in subs(sub(e, "y"), "elems")]
+        if failed(x.v) or any([failed(y.v) for y in ys]):
+            return _r(e | {"x": x.n}, FAILS)
+        left = [y for y in ys if (equal(x.v, y.v) ?? True) or not _sure(f, y.n, cx)]
+        v = is_(op != "in") if not left else is_(op == "in") if any([equal(x.v, y.v) ?? False for y in left]) else BOOL
+        if len(left) == 1:
+            return _r({"kind": "binop", "op": "==" if op == "in" else "!=", "x": x.n, "y": left[0].n}, v)
+        return _r(e | {"x": x.n, "y": sub(e, "y") | {"kind": "tuple", "elems": [y.n for y in left]}}, v)
+    x, y = go(f, sub(e, "x"), cx), go(f, sub(e, "y"), cx)
+    n = e | {"x": x.n, "y": y.n}
+    if failed(x.v) or failed(y.v):
+        return _r(n, FAILS)
+    if op == "+" and x.v.kind == "list" and y.v.kind == "list" and not x.v.c and not y.v.c:
+        return _r(n, list_of(join(elem_of(x.v), elem_of(y.v)), True))
+    _sink(f, x.v)
+    _sink(f, y.v)
+    if op == "==" or op == "!=":
+        eq = equal(x.v, y.v)
+        return _r(n, BOOL if eq is None else is_(eq == (op == "==")))
+    if op in _COMPARES:
+        a, b = number_of(x.v), number_of(y.v)
+        if a is None or b is None or op not in ("<", ">", "<=", ">="):
+            return _r(n, BOOL)
+        return _r(n, is_(a < b if op == "<" else a > b if op == ">" else a <= b if op == "<=" else a >= b))
+
+    # (x + 0, x - 0 and x * 1 are x, where the constant is an int, and as little a value where x is None)
+    def is_int(r, i):
+        return kind(r.n) == "int" and "num " + i in r.v.c
+
+    if (op in ("+", "-") and is_int(y, "0") or op == "*" and is_int(y, "1")) and _sure(f, x.n, cx):
+        return x
+    if (op == "+" and is_int(x, "0") or op == "*" and is_int(x, "1")) and _sure(f, y.n, cx):
+        return y
+    return _r(n, ANY if maybe_none(x.v) or maybe_none(y.v) else SOME)
+
+def _bind(f, t, v):
+    """The names that target t sets, with their values: a dict."""
+    if kind(t) == "name":
+        return {said(t, "id"): v}
+    _sink(f, v)
+    return {n: ANY for n in targets(t)}
+
+def _elements(f, whole):
+    """The elements of a value, where it is gone through."""
+    v = but_none(whole)  # (going through None fails)
+    if v.kind == "list" and all([k == "[]" for k in v.c]):
+        return elem_of(v)
+    if is_empty(v):
+        return FAILS
+    _sink(f, v)
+    return ANY
+
+def _comp(f, e, cx):
+    inner = cx
+    none = False  # is it sure to be empty?
+    clauses = []
+    for c in subs(e, "clauses"):
+        if kind(c) == "for":
+            it = go(f, sub(c, "iter"), inner)
+            of = _elements(f, it.v)
+            if failed(it.v):
+                return _r(e, FAILS)
+            none = none or failed(of)
+            inner = _inner(inner, _bind(f, sub(c, "target"), ANY if failed(of) else of))
+            clauses.append(c | {"iter": it.n})
+        else:
+            t = _test(f, sub(c, "test"), inner)
+            none = none or never(t.v)
+            if not holds(t.v) or not _sure(f, t.n, inner):
+                clauses.append(c | {"test": t.n})
+    if none and said(e, "comp") == "list" and all([_sure(f, clause(c), inner) for c in clauses]):
+        return _r({"kind": "list", "elems": []}, NO_LIST)
+    n = e | {"clauses": clauses}
+    if said(e, "comp") == "list" and kind(e.get("body")) != "":
+        b = go(f, sub(e, "body"), inner)
+        return _r(n | {"body": b.n}, list_of(ANY if failed(b.v) else b.v, True))
+    if type(e.get("body")) == "list":
+        n["body"] = [_use(f, b, inner).n for b in subs(e, "body")]
+    elif is_node(e.get("body")):
+        n["body"] = _use(f, sub(e, "body"), inner).n
+    return _r(n, SOME)
+
+def _lambda(f, e, cx, given):
+    again = written(cx.stmts)
+    env = {}
+    for n, v in cx.env.items():
+        if count(again, n) > 1:
+            _sink(f, v)
+            v = ANY
+        env[n] = v
+    for i, a in enumerate(subs(e, "params")):
+        env[said(a, "name")] = given[i] if _is_plain(a) and a.get("default") is None and i < len(given) else ANY
+    b = go(f, sub(e, "body"), _context(cx.path, env, {n: True for n in env}, cx.calls, cx.guarded, cx.stmts))
+    return _r(e | {"params": [a if a.get("default") is None else a | {"default": _use(f, sub(a, "default"), cx).n} for a in subs(e, "params")], "body": b.n}, SOME)
+
+def _is_plain(a):
+    """Has parameter or argument a no star?"""
+    return said(a, "star") == ""
+
+# ---- calls
+
+def _with_args(e, args):
+    """Call e with what is left of its arguments."""
+    return e | {"args": [a | {"value": args[i].n} for i, a in enumerate(subs(e, "args"))]}
+
+def _any_failed(args):
+    return any([failed(a.v) for a in args])
+
+def _call(f, e, cx):
+    of = sub(e, "fn")
+    if kind(of) == "name" and said(of, "id") not in cx.env:
+        name = plain(said(of, "id")).name
+        if name.startswith("_case_") or said(of, "id").startswith("%prelude._case_"):
+            return _case_call(f, e, cx, said(of, "id").removeprefix("%prelude."))
+        m = meaning(f["p"], name, cx.path)
+        if m is None:
+            return _builtin(f, e, cx, name)
+        fn = m.fn
+        if fn is not None:
+            return _user(f, e, cx, m, fn)
+    if kind(of) == "dot":
+        x = go(f, sub(of, "x"), cx)
+        args = [_use(f, sub(a, "value"), cx) for a in subs(e, "args")]
+        _sink(f, x.v)
+        return _r(_with_args(e, args) | {"fn": of | {"x": x.n}}, FAILS if failed(x.v) or _any_failed(args) else ANY)
+    x = _use(f, of, cx)
+    args = [_use(f, sub(a, "value"), cx) for a in subs(e, "args")]
+    return _r(_with_args(e, args) | {"fn": x.n}, FAILS if _any_failed(args) else ANY)
+
+def _case_call(f, e, cx, name):
+    args = [go(f, sub(a, "value"), cx) for a in subs(e, "args")]
+    n = _with_args(e, args)
+    # (which cases it has only counts for the text of its error)
+    if name == "_case_fail":
+        return _r(n | {"args": subs(n, "args")[:1]}, FAILS)
+    if _any_failed(args):
+        return _r(n, FAILS)
+    of = str(unrepr(said(sub(subs(e, "args")[0 if name == "_case_new" else 1], "value"), "val")))
+    if name == "_case_new":
+        return _r(n, cases({of: [a.v for a in args[1:]]}))
+    v = args[0].v
+    known = v.kind == "cases" and not v.open
+    if name == "_case_get":
+        had = held(v, of) if known else []
+        i = int(said(sub(subs(e, "args")[2], "value"), "val"))
+        return _r(n, had[i] if i < len(had) else ANY)
+    if is_none(v):
+        return _r(n, NONE)
+    is_of = BOOL if not known else is_(False) if of not in v.parts else is_(True) if len(v.parts) == 1 else BOOL
+    return _r(n, join(NONE, is_of) if maybe_none(v) else is_of)
+
+def _builtin(f, e, cx, name):
+    p = f["p"]
+    if name == "struct" and all([said(a, "name") != "" and _is_plain(a) for a in subs(e, "args")]):
+        args = [go(f, sub(a, "value"), cx) for a in subs(e, "args")]
+        return _r(_with_args(e, args), FAILS if _any_failed(args) else record({said(a, "name"): args[i].v for i, a in enumerate(subs(e, "args"))}))
+    if name in ("from", "new", "matching"):
+        by = sub(subs(e, "args")[-1], "value")
+        t = plain(said(by, "id")).name if kind(by) == "name" and said(by, "id") not in cx.env else ""
+        silent = t not in f["receives"] if t in p["inputs"] else t in p["defs"] and t not in f["alive"]
+        return _r(e, is_(False) if silent and not f["top"] else BOOL)
+    given = subs(e, "args")
+    has_first = len(given) > 0 and said(given[0], "name") == "" and _is_plain(given[0])
+    first = go(f, sub(given[0], "value"), cx).v if has_first else None
+    # (the elements of what is sorted, say, are used by no more than its key)
+    elem = None
+    if first is not None and (name in _ELEMENTS or name == "min" or name == "max") and all([said(a, "name") != "" for a in given[1:]]):
+        elem = elem_of(first) if first.kind == "list" else ANY if "[]" in first.c else None
+    keyed = False
+    args = []
+    for i, a in enumerate(given):
+        x = sub(a, "value")
+        if i == 0 and has_first:
+            args.append(go(f, x, cx))
+            continue
+        if elem is not None and said(a, "name") == "key":
+            keyed = True
+            if kind(x) == "lambda":
+                args.append(_lambda(f, x, cx, [elem]))
+                continue
+            m = meaning(p, said(x, "id"), cx.path) if kind(x) == "name" and said(x, "id") not in cx.env else None
+            fn = m.fn if m is not None else None
+            if m is not None and fn is not None:
+                s = special(f, m, fn, {0: _given(elem)}, cx.calls)
+                if s is None:
+                    _sink(f, elem)
+                args.append(_r(x if s is None else s.n, SOME))
+                continue
+            _sink(f, elem)
+        args.append(_use(f, x, cx))
+    n = _with_args(e, args)
+    if _any_failed(args) or name == "fail":
+        return _r(n, FAILS)
+    if first is not None and not (elem is not None and (keyed or name not in ("sorted", "min", "max"))) and name not in ("len", "bool", "hasattr", "type"):
+        _sink(f, first)
+    if name == "len" and first is not None and is_empty(first):
+        return _r(n, number(0))
+    if elem is not None:
+        if name in _ELEMENTS:
+            return _r(n, list_of(elem, True) if first is not None and first.kind == "list" else NO_LIST)
+        return _r(n, elem)
+    if name == "bool" and first is not None:
+        return _r(n, is_(True) if holds(first) else is_(False) if never(first) else BOOL)
+    return _r(n, SOME if name in _KNOWN else BOOL if name in ("any", "all", "hasattr") else ANY)
+
+def _given(v, node = None):
+    """What a parameter is given."""
+    return struct(value = v, node = node)
+
+def _user(f, e, cx, m, fn):
+    own = subs(fn, "params")
+    names_ = params(fn)
+    all_plain = all([_is_plain(a) for a in own]) and all([_is_plain(a) for a in subs(e, "args")])
+    given = {}
+    args = []
+    for i, a in enumerate(subs(e, "args")):
+        r = go(f, sub(a, "value"), cx)
+        args.append(r)
+        name = said(a, "name")
+        at = i if name == "" else names_.index(name) if name in names_ else -1
+        if all_plain and at >= 0 and at < len(own):
+            given[at] = _given(r.v, r.n)
+    s = special(f, m, fn, given, cx.calls) if all_plain else None
+    if s is None:
+        for r in args:
+            _sink(f, r.v)
+        return _r(_with_args(e, args), FAILS if _any_failed(args) else ANY)
+    kept = []
+    left = []
+    for i, a in enumerate(own):
+        node = given[i].node if i in given else None
+        if said(a, "name") not in s.uses and (node is None or _sure(f, node, cx)):
+            continue
+        left.append(a)
+        if node is not None:
+            if node.get("reads") is not None:  # (what is left of the function may read less)
+                read = _fields_of(sub(s.n, "def").get("body"), said(a, "name"))
+                if not any([x is None for x in read]):
+                    node = node | {"reads": list({x: True for x in read})}
+            kept.append({"name": said(a, "name"), "star": "", "value": node})
+    return _r(e | {"fn": s.n | {"def": sub(s.n, "def") | {"params": left}}, "args": kept}, FAILS if _any_failed(args) else s.v)
+
+def _fields_of(e, name):
+    """The fields that e reads of name, or None where it reads all of it."""
+    if type(e) == "list":
+        return [x for y in e for x in _fields_of(y, name)]
+    n = as_node(e)
+    if kind(n) == "dot" and is_name(sub(n, "x"), name):
+        return [said(n, "name")]
+    return [None] if is_name(n, name) else [x for _, y in children(n) for x in _fields_of(y, name)]
+
+def special(f, m, fn, given, calls):
+    """Function m, fn, with these values for its parameters (number -> _given):
+    struct(n, v, uses: the names in what is left of it); None if it can't be
+    told."""
+    key = m.path + " " + m.name
+    if key in calls or len(calls) > 12:
+        return None
+    calls = calls + [key]
+    sets = written(subs(fn, "body"))
+    env = {}
+    for i, a in enumerate(subs(fn, "params")):
+        if i in given:
+            v = given[i].value
+        elif a.get("default") is not None:
+            v = go(f, sub(a, "default"), _context(m.path, calls = calls, stmts = subs(fn, "body"))).v
+        else:
+            v = ANY
+        if v.fresh and said(a, "name") in sets:
+            _sink(f, v)
+            v = ANY
+        env[said(a, "name")] = v
+    local = {n: True for n in params(fn) + sets}
+    r = _block(f, body(fn), _context(m.path, env, local, calls, stmts = subs(fn, "body")))
+    stmts = _shorter(r.out, lambda x: may_fail(f["p"], x, m.path, {}, local) is None)
+    return struct(n = {"kind": "special", "path": m.path, "def": {"kind": "def", "name": m.name, "params": subs(fn, "params"), "body": stmts}},
+                  v = r.gives if r.ends else join(r.gives, NONE), uses = {n: True for n in names(stmts)})
+
+# ---- statements
+
+def _block(f, stmts, cx):
+    """Statements: struct(out: what is left, gives: what they return, ends: do
+    they always, env)."""
+    out = []
+    gives = FAILS
+    env = dict(cx.env)
+    here = _context(cx.path, env, cx.bound, cx.calls, cx.guarded, cx.stmts)
+
+    def forget(x):
+        # (after a loop, or what may change a list, nothing is known of what it sets)
+        for n in {n: True for n in written(x)}:
+            if n in cx.bound:
+                if n in env and count(names(cx.stmts), n) > count(names(x), n):
+                    _sink(f, env[n])
+                env[n] = ANY
+
+    def done(more, gives, ends = True):
+        return struct(out = out + more, gives = gives, ends = ends, env = env)
+
+    for s in stmts:
+        k = said(s, "kind")
+        if k == "return":
+            if s.get("value") is None:
+                return done([s], join(gives, NONE))
+            r = go(f, sub(s, "value"), here)
+            return done([s | {"value": r.n}], join(gives, r.v))
+        if k == "if":
+            t = _test(f, sub(s, "test"), here)
+            if failed(t.v):
+                return done([s | {"test": t.n}], gives)
+            else_ = subs(s, "else_")
+            a = None if never(t.v) else _block(f, subs(s, "body"), here)
+            b = None if holds(t.v) else _block(f, else_, here)
+            ways = [r for r in [a, b] if r is not None]
+            for w in ways:
+                gives = join(gives, w.gives)
+            if len(ways) == 1 and _sure(f, t.n, cx):
+                out.extend(ways[0].out)
+            else:
+                out.append(s | {"test": t.n, "body": subs(s, "body") if a is None else a.out, "else_": else_ if b is None else b.out})
+            left = [w.env for w in ways if not w.ends]
+            if not left:
+                return done([], gives)
+            merged = dict(left[0])
+            for other in left[1:]:
+                for n in merged | other:
+                    merged[n] = join(merged[n], other[n]) if n in merged and n in other else ANY
+            env.clear()
+            env.update(merged)
+        elif k == "for":
+            it = go(f, sub(s, "iter"), here)
+            if failed(it.v):
+                return done([s | {"iter": it.n}], gives)
+            of = _elements(f, it.v)
+            if failed(of) and _sure(f, it.n, cx):
+                continue
+            forget(s)
+            sets = written(subs(s, "body"))
+            for n, v in _bind(f, sub(s, "target"), ANY if failed(of) else of).items():
+                env[n] = ANY if n in sets else v
+            b = _block(f, subs(s, "body"), here)
+            gives = join(gives, b.gives)
+            out.append(s | {"iter": it.n, "body": b.out})
+            forget(s)
+        elif k == "while":
+            forget(s)
+            t = _test(f, sub(s, "test"), here)
+            b = _block(f, subs(s, "body"), here)
+            gives = join(gives, b.gives)
+            out.append(s | {"test": t.n, "body": b.out})
+            forget(s)
+        elif k == "assign":
+            r = go(f, sub(s, "rhs"), here)
+            alone = kind(sub(s, "lhs")) == "name"
+            out.append(s | {"lhs": sub(s, "lhs") if alone else _target(f, sub(s, "lhs"), here), "rhs": r.n})
+            if failed(r.v):
+                return done([], gives)
+            if alone and said(s, "op") == "=":
+                name = said(sub(s, "lhs"), "id")
+                changes = r.v.fresh and count(written(cx.stmts), name) > 1
+                if changes:
+                    _sink(f, r.v)
+                env[name] = ANY if changes else r.v
+            else:
+                _sink(f, r.v)
+                forget(s | {"rhs": None})
+            forget(sub(s, "rhs"))
+        elif k == "expr":
+            part = "x" if s.get("x") is not None else "value"
+            r = go(f, sub(s, part), here)
+            out.append(s | {part: r.n})
+            if failed(r.v):
+                return done([], gives)
+            forget(s)
+        elif k == "def":
+            for n in names(s):
+                if n in env:
+                    _sink(f, env[n])
+                    env[n] = ANY
+            out.append(s)
+            env[said(s, "name")] = ANY
+        else:
+            out.append(s)
+            if k not in ("pass", "break", "continue"):
+                forget(s)
+    return done([], gives, False)
+
+def _target(f, t, cx):
+    if kind(t) == "index":
+        return t | {"x": go(f, sub(t, "x"), cx).n, "i": _use(f, sub(t, "i"), cx).n}
+    if kind(t) == "dot":
+        return t | {"x": go(f, sub(t, "x"), cx).n}
+    return t
+
+def _simple(e):
+    k = kind(e)
+    if k in ("name", "int", "float", "string"):
+        return True
+    if k in ("dot", "unop"):
+        return _simple(sub(e, "x"))
+    if k == "binop":
+        return _simple(sub(e, "x")) and _simple(sub(e, "y"))
+    return k == "cond" and _simple(sub(e, "test")) and _simple(sub(e, "then")) and _simple(sub(e, "else_"))
+
+def _put(x, n, e):
+    """x with e in place of the name n."""
+    if type(x) == "list":
+        return [_put(v, n, e) for v in x]
+    if not is_node(x):
+        return x
+    return e if is_name(x, n) else {k: v if k == "at" else _put(v, n, e) for k, v in as_node(x).items()}
+
+def _shorter(stmts, sure):
+    """Statements without names for what is used once they are given (`x =
+    o.qty`, `return x + 1`), so that it doesn't count whether there is one."""
+    out = _inline(stmts, written(stmts), names(stmts), sure)
+    # (what is set and never read)
+    for _ in range(len(out)):
+        read = names(out)
+        left = [s for s in out if not (_is_set(s) and sure(sub(s, "rhs")) and count(read, said(sub(s, "lhs"), "id")) == 1)]
+        if len(left) == len(out):
+            break
+        out = left
+    return out
+
+def _inline(stmts, sets, used, sure):
+    """... which are set once: sets and used have the names that are set, and
+    used, in all of the function."""
+    rest = [s | {k: _inline(subs(s, k), sets, used, sure) for k in ("body", "else_") if type(s.get(k)) == "list"} for s in stmts]
+    i = 0
+    for _ in range(len(rest)):
+        s = rest[i]
+        i += 1
+        if not _is_set(s) or not _simple(sub(s, "rhs")) or not sure(sub(s, "rhs")):
+            continue
+        n = said(sub(s, "lhs"), "id")
+        later = rest[i:]
+        if count(sets, n) > 1 or count(used, n) != count(names(later), n) + 1 or any([kind(x) == "def" for x in later]):
+            continue
+        changes = written(later)
+        if any([m in changes for m in names(sub(s, "rhs"))]):
+            continue
+        i -= 1
+        rest = rest[:i] + [as_node(_put(x, n, sub(s, "rhs"))) for x in later]
+    return rest
+
+def _is_set(s):
+    return kind(s) == "assign" and said(s, "op") == "=" and kind(sub(s, "lhs")) == "name"
+
+# ---- definitions
+
+def ask(f, m, fn, given, where):
+    """special(), asked by a page: where is what it is."""
+    f["at"] = _place(None)
+    f["where"] = where
+    return special(f, m, fn, {i: _given(v) for i, v in given.items()}, [])
+
+def simple(f, e, d, field = None, sure = "", fresh = False):
+    """What is left of e, in d (its field), and its value."""
+    f["at"] = _place(d, field, sure, fresh)
+    f["where"] = d["name"] if field is None else d["name"] + "." + field
+    f["wholes"].pop(f["where"], None)
+    return go(f, e, _context(f["p"]["path"]))
+
+def simple_test(f, e, d):
+    """... where only its truth counts."""
+    f["at"] = _place(d)
+    f["where"] = d["name"]
+    if not e:
+        return _r(e, BOOL)  # (every change of what its fields read)
+    return _test(f, e, _context(f["p"]["path"]))
+
+def comes(f, name):
+    p = f["p"]
+    if name in p["inputs"]:
+        return name in f["receives"]
+    return name not in p["defs"] or name in f["alive"] or is_source(p, name)
+
+def _live(f, d):
+    """Does d ever change, or get a member?"""
+    node = d["node"]
+    if is_rows(d):
+        on = on_of(d)
+        return not never(simple_test(f, on.expr, d).v) and (not on.events or any([comes(f, t) for t in on.events]))
+    if d["loop"]:
+        return not _no_rows(simple(f, sub(node, "value"), d).v) and any([comes(f, r.name) for r in refs(f["p"], sub(node, "value"))])
+    if node.get("on_expr") is not None:
+        return not never(simple_test(f, sub(node, "on_expr"), d).v)
+    if node.get("on") is not None:
+        return any([comes(f, plain(said(t, "id")).name) for t in triggers(d)])
+    if node.get("cond") is not None and never(simple_test(f, sub(node, "cond"), d).v):
+        return False
+    reads = refs(f["p"], sub(node, "value"))
+    return not reads or any([r.name != d["name"] and comes(f, r.name) for r in reads])
+
+def _no_rows(v):
+    """Is v, a list, always empty (or None)?"""
+    return v.kind == "" and "[]" in v.c
+
+def type_of(d, field):
+    """What the checker says of d's value, or its field's: struct(path,
+    type, none: may it be None, or fail, where it may not), or None."""
+    for v in d["values"]:
+        if v.path == (field ?? ""):
+            return v
+    return None
+
+def typed(d, field, v):
+    """v, as the checker's type of d's field has it: with None or not (it is
+    refused then)."""
+    t = type_of(d, field)
+    if t is None or type(t.type) == "string" or con(t.type) in ("opt", "None"):
+        return v
+    return but_none(v)
+
+def _stored(f, old, d, field = None):
+    """What d's old value, or its rows' (field), may be: an older release may
+    have made it, so only its type tells; None if it is worked out again."""
+    if d["name"] not in old["defs"]:
+        return None
+    had = old["defs"][d["name"]]
+    if had["relation"] != d["relation"] or had["loop"] != d["loop"] or d["loop"] and not d["relation"]:
+        return None
+    t = had["type"]
+    if field is not None:
+        t = (fields(t) ?? {}).get(field)
+    elif not d["relation"] and derived(f["p"], d["name"]):
+        return None
+    return None if t is None else received(t, t)
+
+def settle(f, old, is_extra):
+    """Work out the values of all variables. old: the last release (this one,
+    or the one before it), whose values are there; is_extra(name, field):
+    didn't it have that?"""
+    defs = f["p"]["defs"]
+    state = f["state"]
+    for name, d in defs.items():
+        state[name] = NONE
+        if d["relation"] and is_relation(old, name):
+            f["there"][name] = True
+    for round in range(1000):
+        more = False
+        for name, d in defs.items():
+            if name not in f["alive"] and _live(f, d):
+                f["alive"][name] = True
+                more = True
+            node = d["node"]
+            waits = d["relation"] or d["loop"] or any([node.get(k) is not None for k in ("on", "on_expr", "cond")])
+            before = None if is_rows(d) else _stored(f, old, d)
+            if not _known(f, name) and before is None and waits:
+                continue
+            now = ANY if round > 60 else join(state[name], _value_of(f, old, d, before, is_extra))
+            if not same(now, state[name]):
+                state[name] = now
+                more = True
+        if not more:
+            return f
+    fail("settle: the values keep changing")
+
+def _value_of(f, old, d, before, is_extra):
+    name = d["name"]
+    if is_rows(d):
+        rec = {}
+        for a in d["fields"].values():
+            v = simple(f, a.value, d, a.name).v
+            rec[a.name] = _stored(f, old, d, a.name) ?? typed(d, a.name, v)
+        if "id" not in rec:
+            rec["id"] = SOME
+        return record(rec, False, name if any([is_extra(name, a) for a in d["fields"]]) else "")
+    if d["source"]:
+        return ANY
+    if d["loop"]:
+        if before is not None:
+            return before
+        l = simple(f, sub(d["node"], "value"), d).v
+        v = elem_of(l) if l.kind == "list" else ANY
+        return value(v.c, "rec", v.parts, True, v.extra) if v.kind == "rec" and "id" not in v.parts else v
+    v = simple(f, sub(d["node"], "value"), d).v
+    if v.kind == "rec" and any([is_extra(name, a) for a in v.parts]):
+        v = value(v.c, "rec", v.parts, v.open, name)
+    if before is not None:
+        return value(before.c, "rec", v.parts | before.parts, before.open, v.extra) if v.kind == "rec" and before.kind == "rec" else before
+    return v

@@ -2406,7 +2406,8 @@ diagnostics.
     a while some groups run the new version, and others the old. If one fails
     then (most of its servers are away, say), the command says which, and can be given
     again. A server shows the new version's pages once its groups have all gone over.
-  Code: host/compare.mjs (the rule, as a plan), `_r_upgrade` in
+  Code: release/compare.ray (the rule, as a plan; host/compare.mjs calls it),
+  `_r_upgrade` in
   compiler/ext/reactive.ray (`\0upgrade`, which carries it out),
   host/upgrade.mjs, `switchTo` in host/release.mjs, host/serve/rollback.go
   (the server's part), copyback.go (several copies), groupupgrade.go (groups),
@@ -2482,8 +2483,9 @@ diagnostics.
     something, and write no file. New fields may be seen where all of a row is
     shown: in `/api`, the change feed and `.print`ed rows. They may not be in what is
     sent by gRPC. The pages themselves (.html) aren't compared.
-  Code: host/compare.mjs, host/safe.mjs, typecheck/definitions.ray (what a
-  program defines, as data), host/releasefile.mjs; tests: tests/safe.mjs (which
+  Code: release/ (compare.ray; safe.ray, on what facts.ray can tell of a
+  program's values; host/compare.mjs calls it), typecheck/definitions.ray (what
+  a program defines, as data), host/releasefile.mjs; tests: tests/safe.mjs (which
   changes are safe, and that those are, on random events),
   tests/upgrade_state.mjs, tests/play.sh.
 - Trying things out: with `--mode=play` any program runs on any journal, also

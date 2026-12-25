@@ -1,0 +1,308 @@
+# values.ray — the values that something can have, as far as facts.ray tells.
+#
+# A value is a struct: "c", the constants that it may be (a key that is the
+# same for equal ones -> its node), and "kind", what else it may be:
+#   ""       nothing (with no constants: it fails)
+#   "any"    anything, but None, which is always in c
+#   "rec"    a struct of "parts" (field -> value), and maybe others, if
+#            "open"; "extra": the name of a variable that it is, if that has
+#            fields that the last release didn't have, or ""
+#   "list"   a list of "elem"; "fresh": one that nothing else has
+#   "cases"  a case: "parts" (its name -> [value]), and maybe others, if "open"
+
+load("nodes.ray", "as_node", "flag", "float_of", "kind", "name_node", "said", "sub")
+
+def value(c, kind = "", parts = {}, open = False, extra = "", elem = None, fresh = False):
+    return struct(c = c, kind = kind, parts = parts, open = open, extra = extra, elem = elem, fresh = fresh)
+
+def constant(key, node):
+    return value({key: node})
+
+def record(parts, open = False, extra = ""):
+    return value({}, "rec", parts, open, extra)
+
+def list_of(elem, fresh = False):
+    return value({}, "list", elem = elem, fresh = fresh)
+
+def cases(parts, open = False):
+    return value({}, "cases", parts, open)
+
+NONE = constant("None", name_node("None"))
+_TRUE = constant("True", name_node("True"))
+_FALSE = constant("False", name_node("False"))
+BOOL = value(_TRUE.c | _FALSE.c)
+SOME = value({}, "any")
+ANY = value(NONE.c, "any")
+FAILS = value({})
+NO_LIST = constant("[]", {"kind": "list", "elems": []})
+
+def is_(b):
+    """The value that is the bool b."""
+    return _TRUE if b else _FALSE
+
+def number(n):
+    return constant("num " + str(n), {"kind": "int", "val": str(n)})
+
+def literal(e):
+    """The value of the literal e, or None if it isn't one."""
+    k = kind(e)
+    if k == "int":
+        return constant("num " + said(e, "val"), e)
+    if k == "float":
+        x = float_of(e)
+        whole = -9007199254740992.0 < x and x < 9007199254740992.0 and float(int(x)) == x
+        return constant("num " + (str(int(x)) if whole else str(x)), e)
+    if k == "string":
+        return constant("str " + said(e, "val"), e)
+    return None
+
+def number_of(v):
+    """The number that v is, if that is known; or None."""
+    if v.kind != "" or len(v.c) != 1:
+        return None
+    key = list(v.c)[0]
+    if not key.startswith("num "):
+        return None
+    return int(key[4:]) if key[4:].isdigit() else float(key[4:])
+
+def part(v, name):
+    """The value of field name of v, a struct; anything if it isn't known."""
+    return v.parts.get(name) ?? ANY
+
+def held(v, name):
+    """The values that case name of v holds."""
+    return [x ?? ANY for x in cast(v.parts.get(name), list) ?? []]
+
+def elem_of(v):
+    """The elements of v, a list."""
+    return v.elem ?? ANY
+
+def failed(v):
+    return v.kind == "" and not v.c
+
+def maybe_none(v):
+    return "None" in v.c
+
+def is_none(v):
+    return v.kind == "" and len(v.c) == 1 and "None" in v.c
+
+def is_empty(v):
+    """Is v the empty list?"""
+    return v.kind == "" and len(v.c) == 1 and "[]" in v.c
+
+def but_none(v):
+    return value({k: e for k, e in v.c.items() if k != "None"}, v.kind, v.parts, v.open, v.extra, v.elem, v.fresh)
+
+def single(v):
+    """The node of the only thing that v can be, or None."""
+    if v.kind == "" and len(v.c) == 1:
+        return list(v.c.values())[0]
+    if not v.c and v.kind == "cases" and not v.open and len(v.parts) == 1:
+        name = list(v.parts)[0]
+        if not held(v, name):
+            return {"kind": "call", "fn": name_node("%prelude._case_new"), "args": [{"name": None, "star": "", "value": {"kind": "string", "val": repr(name)}}]}
+    return None
+
+def join(a, b, depth = 0):
+    """What is a or b."""
+    if failed(b):
+        return a
+    if failed(a):
+        return b
+    c = a.c | b.c
+    s = a if b.kind == "" else b if a.kind == "" else _meet(a, b, depth)
+    if s.kind == "any" or len(c) > 8 or depth > 6:
+        return ANY if "None" in c else SOME
+    return value(c, s.kind, s.parts, s.open, s.extra, s.elem, s.fresh)
+
+def _meet(a, b, depth):
+    if a.kind != b.kind or a.kind == "any":
+        return SOME
+    if a.kind == "list":
+        return list_of(join(elem_of(a), elem_of(b), depth + 1), a.fresh or b.fresh)
+    parts = {}
+    if a.kind == "rec":
+        for f in a.parts | b.parts:
+            parts[f] = join(part(a, f), part(b, f), depth + 1) if f in a.parts and f in b.parts else ANY
+        return record(parts, a.open or b.open, a.extra if a.extra != "" else b.extra)
+    parts = dict(a.parts)
+    for n in b.parts:
+        had = held(a, n)
+        parts[n] = [join(v, had[i] if i < len(had) else ANY, depth + 1) for i, v in enumerate(held(b, n))] if n in parts else held(b, n)
+    return cases(parts, a.open or b.open)
+
+def same(a, b):
+    """Are a and b the same values, written in the same way?"""
+    if a.kind != b.kind or a.open != b.open or a.extra != b.extra or a.fresh != b.fresh or len(a.c) != len(b.c) or len(a.parts) != len(b.parts):
+        return False
+    for k, e in a.c.items():
+        if k not in b.c or kind(e) != kind(b.c[k]) or said(e, "val") != said(b.c[k], "val"):
+            return False
+    for f in a.parts:
+        if f not in b.parts:
+            return False
+        if a.kind == "rec":
+            if not same(part(a, f), part(b, f)):
+                return False
+        elif len(held(a, f)) != len(held(b, f)) or not all([same(x, held(b, f)[i]) for i, x in enumerate(held(a, f))]):
+            return False
+    return a.kind != "list" or same(elem_of(a), elem_of(b))
+
+def extra(v, depth = 0):
+    """The name of a relation or variable in v, somewhere, that has fields the
+    last release didn't have; or ""."""
+    if depth > 8 or v.extra != "":
+        return v.extra
+    for x in [elem_of(v)] if v.kind == "list" else [part(v, f) for f in v.parts] if v.kind == "rec" else [x for n in v.parts for x in held(v, n)]:
+        n = extra(x, depth + 1)
+        if n != "":
+            return n
+    return ""
+
+_FALSES = {k: True for k in ["None", "False", "num 0", "str \"\"", "[]"]}
+
+def truth(v):
+    """Is v true? None where that isn't known."""
+    if failed(v) or v.kind == "any" or v.kind == "list":
+        return None
+    of = {k not in _FALSES: True for k in v.c}
+    if v.kind != "":
+        of[True] = True
+    return list(of)[0] if len(of) == 1 else None
+
+def holds(v):
+    """Is v sure to be true?"""
+    return truth(v) ?? False
+
+def never(v):
+    """Is v sure not to be true?"""
+    return not (truth(v) ?? True)
+
+def equal(a, b):
+    """Are a and b equal? None where that isn't known."""
+    if failed(a) or failed(b):
+        return None
+    if a.kind == "" and b.kind == "" and len(a.c) == 1 and len(b.c) == 1:
+        return list(a.c)[0] == list(b.c)[0]
+    if any([k in b.c for k in a.c]):
+        return None
+    if a.kind == "any" or b.kind == "any":
+        return False if a.kind == "any" and is_none(b) or b.kind == "any" and is_none(a) else None
+    if a.kind == "" or b.kind == "":
+        return None if a.kind == "list" and "[]" in b.c or b.kind == "list" and "[]" in a.c else False
+    if a.kind == "cases" and b.kind == "cases" and not a.open and not b.open:
+        if not any([n in b.parts for n in a.parts]):
+            return False
+        return True if not a.c and not b.c and single(a) is not None and single(b) is not None else None
+    return None
+
+# ---- what can come in
+
+UNKNOWN = "UNRECOGNIZED"  # the case of an enum's number that the .proto file doesn't have
+
+def is_any(t):
+    """Does type t (definitions.ray's) say nothing?"""
+    return type(t) != "dict" or "fn" in as_node(t)
+
+def con(t):
+    """The name of type t: "opt", "list", "int"..., or ""."""
+    return cast(as_node(t).get("con"), str) ?? ""
+
+def args(t):
+    return cast(as_node(t).get("args"), list) ?? []
+
+def arg(t):
+    """What type t, of an optional value or a list, is of."""
+    return args(t)[0] if args(t) else None
+
+def fields(t):
+    """The types of the fields of t, a struct's type: a dict, or None."""
+    return sub(as_node(t), "rec") if "rec" in as_node(t) else None
+
+def cases_of(t):
+    """The types of what the cases of t hold: a dict, or None."""
+    return sub(as_node(t), "cases") if "cases" in as_node(t) else None
+
+def parts_of(t):
+    """The types of the fields of t, or of what its cases hold; {} if it has
+    neither."""
+    return sub(as_node(t), "rec") | sub(as_node(t), "cases")
+
+def is_open(t):
+    """May a value of type t have other fields, or cases?"""
+    return flag(as_node(t), "open")
+
+def _unset(t):
+    """What a field of type t reads as where the sender didn't set it
+    (serve/grpc.ray)."""
+    k = con(t)
+    if k == "opt" or k == "None":
+        return NONE
+    if k == "int":
+        return number(0)
+    if k == "float":
+        return constant("num 0", {"kind": "float", "val": "\"0.0\""})
+    if k == "str":
+        return constant("str \"\"", {"kind": "string", "val": "\"\""})
+    if k == "bool":
+        return is_(False)
+    if k == "list":
+        return NO_LIST
+    of = sub(as_node(t), "cases")
+    return cases({list(of)[0]: []}) if UNKNOWN in of else ANY
+
+def _no_case(path, case):
+    return False
+
+def received(had, has, name = "", added = _no_case, path = []):
+    """What the last release could receive of what had type `had`, as the next
+    one has it, with type `has`: input `name`. added(path, case) says whether
+    a case is new."""
+    if is_any(had) or is_any(has):
+        return ANY
+    if con(had) == "opt" or con(has) == "opt":
+        return join(NONE, received(arg(had) if con(had) == "opt" else had, arg(has) if con(has) == "opt" else has, name, added, path))
+    was, now = fields(had), fields(has)
+    if was is not None and now is not None:
+        rec = {}
+        more = ""
+        for f, t in now.items():
+            if f in was:
+                rec[f] = received(was[f], t, name, added, path + [f])
+            elif is_open(had):
+                rec[f] = ANY
+            else:
+                rec[f] = _unset(t)
+                more = ".".join(path) if path else name
+        return record(rec, is_open(had) or is_open(has), more)
+    was, now = cases_of(had), cases_of(has)
+    if was is not None and now is not None:
+        parts = {}
+        for n, t in now.items():
+            if n in was or not added(path, n):
+                of = args(was.get(n))
+                parts[n] = [received(of[i], x, name, added, path + [n]) if i < len(of) else ANY for i, x in enumerate(args(t))]
+        return cases(parts, is_open(had) or is_open(has))
+    if con(had) == "list" and con(has) == "list":
+        return list_of(received(arg(had), arg(has), name, added, path + ["[]"]))
+    return BOOL if con(had) == "bool" else SOME
+
+def changed_type(had, has, path):
+    """Where the types of an input's fields differ, but for what is new: a
+    path, or None."""
+    was, now = fields(had), fields(has)
+    if was is not None and now is not None:
+        for f, t in was.items():
+            at = changed_type(t, now[f], path + "." + f) if f in now else path + "." + f
+            if at is not None:
+                return at
+        return None
+    was, now = cases_of(had), cases_of(has)
+    if was is not None and now is not None:
+        return path if any([n not in now or not same_type(t, now[n]) for n, t in was.items()]) else None
+    if con(had) != "" and con(had) == con(has) and len(args(had)) == len(args(has)):
+        return path if any([changed_type(t, args(has)[i], path) is not None for i, t in enumerate(args(had))]) else None
+    return None if same_type(had, has) else path
+
+def same_type(a, b):
+    return repr(a) == repr(b)

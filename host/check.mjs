@@ -68,7 +68,7 @@ export function runChecker(file, options, readFile = readFileSync, more = {}) {
 }
 
 /**
- * What program file defines (typecheck/definitions.ray), for compare.mjs.
+ * What program file defines (typecheck/definitions.ray), for compare.mjs (release/).
  * options, readFile: as runChecker's. Throws what is wrong with the program,
  * if anything is.
  */

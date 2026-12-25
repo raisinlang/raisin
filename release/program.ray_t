@@ -1,0 +1,48 @@
+# Type annotations for program.ray.
+type Node = dict[str, Any]
+type At = Any | None
+type Module = dict[defs: dict[str, Node], values: dict[str, list[Node]], loads: dict[str, tuple[str, str]]]
+type Field = struct[name: str, value: Node, at: At, id: bool]
+type On = struct[expr: Node, mode: str, events: list[str], maybe: list[str], ids: list[str], shared: dict[str, str], needs: list[list[str]]]
+type Def = dict[name: str, node: Node, on: On | None, type: Any | None, at: At, values: list[struct[path: str, type: Any | None, none: bool]], loop: bool,
+                relation: bool, source: bool, fields: dict[str, Field], cycles: dict[str, dict[str, bool]]]
+type Input = dict[type: Any | None, gone: bool, reads: list[str]]
+type Program = dict[path: str, modules: dict[str, Module], defs: dict[str, Def], inputs: dict[str, Input], marks: dict[str, Node], prints: dict[str, str]]
+type Ref = struct[name: str, before: bool, iter: bool, keyed: bool, field: str | None, at: At]
+type Meaning = struct[fn: Node | None, values: list[Node], path: str, name: str]
+
+def program(data: Node) -> Program
+def _texts(x: Node, name: str) -> list[str]
+def _is_set(x: Node, name: str) -> bool
+def _module(m: Node) -> Module
+def _on(on: Node) -> On
+def _typed(v: Any | None) -> struct[path: str, type: Any | None, none: bool]
+def fields_of(e: Node) -> dict[str, Field]
+def is_block(e: Node) -> bool
+def is_rows(d: Def) -> bool
+def on_of(d: Def) -> On
+def triggers(d: Def) -> list[Node]
+def whole(d: Def) -> Node
+def reactive(p: Program, name: str) -> bool
+def stored(p: Program, name: str) -> bool
+def is_relation(p: Program, name: str) -> bool
+def is_source(p: Program, name: str) -> bool
+def refs(p: Program, e: Any | None) -> list[Ref]:
+    def read(n: Node, field: str | None, bound: dict[str, bool]) -> None
+    def walk(e: Any | None, bound: dict[str, bool]) -> None
+def comp_targets(e: Node) -> list[str]
+def clause(c: Node) -> Node
+def meaning(p: Program, name: str, path: str) -> Meaning | None
+def text_of(p: Program, x: Any | None, path: str | None = ...) -> str
+def _numbered(bound: dict[str, str], names: list[str]) -> dict[str, str]
+def _text(p: Program, used: dict[str, int], parts: list[str], x: Any | None, at: str, bound: dict[str, str]) -> str
+def _name_text(p: Program, used: dict[str, int], parts: list[str], v: struct[name: str, before: bool], at: str) -> str
+def _is_empty(x: Any | None) -> bool
+def print_of(p: Program, d: Def, field: str | None = ...) -> str
+def derived(p: Program, name: str, seen: dict[str, bool] | None = ...) -> bool
+def may_fail(p: Program, x: Any | None, path: str | None = ..., calls: dict[str, bool] = ..., bound: dict[str, bool] = ...) -> str | None:
+    def first(xs: list[Any | None]) -> str | None
+    def go(x: Any | None) -> str | None
+def locals_of(fn: Node) -> dict[str, bool]
+def _filled(e: Node) -> bool
+def _call_fails(p: Program, e: Node, path: str, calls: dict[str, bool], bound: dict[str, bool]) -> str | None

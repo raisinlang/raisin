@@ -1,5 +1,5 @@
 # definitions.ray — what a reactive program defines, as data (main.ray's
-# --definitions): for host/compare.mjs, which compares two releases of a
+# --definitions): for release/, which compares two releases of a
 # program (EXTENSIONS.md, "Upgrading a server").
 #
 # One line of JSON: {
