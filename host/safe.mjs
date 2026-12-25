@@ -928,6 +928,7 @@ export function unsafe(old, next, sent = new Set()) {
       for (const [f, t] of Object.entries(i.type.rec)) {
         const isNew = !had.reads.includes(f) && had.type.rec[f] === undefined && !whole;
         if (isNew) more = n;
+        else if (!had.reads.includes(f)) known.push(`${n}.${f} isn't new: the last release ${had.gone ? "uses" : "keeps"} all of what it gets as ${n}`);
         if (isNew && t?.con !== "opt") required.push(`${n}.${f}`);
         rec.set(f, isNew ? none : any);
       }
