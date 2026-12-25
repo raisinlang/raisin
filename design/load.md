@@ -382,9 +382,13 @@ faster backup. So it isn't planned.
 
 ### Rolling back, backup, upgrades
 
-- **Rolling back** is done for each group, at its own event. All groups are
-  checked first, and if one can't be rolled back, none is. For about a second
-  some groups run the old release and others the new.
+- **Rolling back** is built: one command, beside any server. Each group goes back
+  at its own event. All groups are checked first, and if one can't be rolled
+  back, none is. For some seconds some groups run the old release and others the new.
+  A rollback asked for twice undoes itself, so each group is told which
+  release is to go; and if the groups run different releases, as after a failure
+  halfway, the command brings all to the one that was being gone back to, instead of
+  moving each one back.
 - **Backup:** one for each group. Restoring all to a time (`--until`) gives each
   group's last event before it.
 - **Upgrades** are built: one command, beside any server. As for rolling back,
@@ -419,8 +423,7 @@ tools/groups/trial.mjs does that, on machines that it is given.
 ## What is left
 
 1. **[Slower servers for reading](#slower-servers-for-reading).**
-2. **Rolling back and backup** of all groups with one command, and making groups
-   from a journal.
+2. **Backup** of all groups with one command, and making groups from a journal.
 3. **gRPC methods that only read,** answered by any copy without being journaled. Each request
    is an event now, even one that only asks. A `.proto` can mark such a method
    (`idempotency_level = NO_SIDE_EFFECTS`), but the program would have to
