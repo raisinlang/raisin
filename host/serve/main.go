@@ -9,9 +9,10 @@
 // serve/serve.ray, which is where the routes, the forms and the templates
 // are. serve.ray is compiled to Wasm (serve/main.ray is the program) and
 // run by Node (host/serve_node.mjs, a child process, ray.go), which asks
-// this process what serve/host.ray can't do itself: the time, the keys
-// (auth.go), and the reactive program, another child process (node
-// host/run.mjs), whose standard input it writes and whose output it reads.
+// this process what serve/host.ray can't do itself: the time and the keys
+// (auth.go). The reactive program runs there too, or, with several copies,
+// readers, groups or shards, as another child process (node host/run.mjs),
+// whose standard input this one writes and whose output it reads.
 //
 // Options:
 //
@@ -482,17 +483,29 @@ func main() {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		os.Exit(1)
 	}
-	sv, err := startServeRay(root, answers(prog, nowFn, sig))
+	// The program runs where serve.ray does, which calls it, unless something
+	// else here takes part in what it is given or prints: the other copies,
+	// the readers, the server in front of its group; or --shards, whose
+	// lines overlap.
+	together := copiesList == "" && readers == 0 && group == "" && shards == 0
+	sv, err := startServeRay(root, together, answers(prog, nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		prog.stop()
 		os.Exit(1)
 	}
+	stopProgram := prog.stop
+	if together {
+		stopProgram = func() {
+			sv.stopProgram()
+			prog.stop() // (one that couldn't run there)
+		}
+	}
 	back := &rollbacks{runMjs: runMjs, journal: journal}
 	die := func(err error) {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		back.close()
-		prog.stop()
+		stopProgram()
 		sv.stop()
 		os.Exit(1)
 	}
@@ -518,7 +531,7 @@ func main() {
 			mu.p, prog.said = g.many, g.many.said
 		}
 		// (a server whose program has ended can answer nothing)
-		prog.gone = g.health.Shutdown
+		prog.gone, sv.gone = g.health.Shutdown, g.health.Shutdown
 	}
 	if readers > 0 && addr != "none" {
 		if prog.readers, err = newReaders(root, readers, prog, &mu, answers(prog, nowFn, sig)); err != nil {
@@ -664,7 +677,7 @@ func main() {
 	}
 	if recording {
 		// a rollback may be asked for while the program is served
-		back.mu, back.stop, back.die, back.copies = &mu, prog.stop, die, several
+		back.mu, back.stop, back.die, back.copies = &mu, stopProgram, die, several
 		back.relaunch = func() error {
 			if err := prepare(true); err != nil {
 				return err
@@ -864,7 +877,7 @@ func main() {
 		}
 		mu.Lock()
 		back.close()
-		prog.stop()
+		stopProgram()
 		prog.readers.stop()
 		sv.stop()
 		os.Exit(0)
@@ -1085,7 +1098,7 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 	if err := typeCheck(root, program, templates, descriptorSet, out); err != nil {
 		return nil, err
 	}
-	sv, err := startServeRay(root, ask)
+	sv, err := startServeRay(root, false, ask)
 	if err != nil {
 		return nil, err
 	}
