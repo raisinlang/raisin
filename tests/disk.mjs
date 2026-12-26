@@ -201,6 +201,9 @@ export class Disk {
     this._write({ path: to }, all);
     return "";
   }
+  _given({ key, to }) {
+    this._write({ path: to }, Buffer.from(this.given[key]));
+  }
   _make({ path }, data) {
     if (this.at.has(path)) return null;
     this.made(path).now = data;

@@ -3,13 +3,12 @@
 // release.mjs says how the record is laid out), whether it runs as one
 // (journaled() in run.mjs) or partitioned (shards.mjs).
 import { createHash } from "node:crypto";
-import { existsSync, readFileSync, unlinkSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { inputsOf } from "./apart.mjs";
-import { replaceFile, syncDir } from "./files.mjs";
-import { segments, snapshotThrough } from "./journal.mjs";
+import { snapshotThrough } from "./journal.mjs";
 import {
-  addReplaced, beginRelease, checkAt, contentOf, contentsNow, currentRelease, endStatePath, forgetReleases, notRunning, nowRunning,
+  addReplaced, beginRelease, checkAt, contentOf, contentsNow, currentRelease, forgetReleases, notRunning, nowRunning,
   readFiles, readReplaced, releaseId, runningNow, sameJournal, updateRelease,
 } from "./release.mjs";
 import { withoutHeader } from "./wasmcache.mjs";
@@ -194,9 +193,10 @@ export class Recording {
       }
       return;
     }
+    let endState = null;
     if (this.release) {
       try {
-        replaceFile(endStatePath(this.release), run.endState(this.release, segment, size));
+        endState = run.endState(this.release, segment, size);
       } catch (e) {
         throw new Error(`journal ${path}: this program is another release, which couldn't be rolled back: the state of the one before it can't be saved: ${e.message} (to run it all the same, remove ${path}.releases)`);
       }
@@ -206,9 +206,7 @@ export class Recording {
     this.release = beginRelease(path, this.release, {
       date: new Date().toISOString(), id, program, args: run.progArgs, ...(run.shards && { shards: run.shards }), files, ...now,
       start: { segment, offset: size, check: checkAt(path, size) }, through,
-    }, run.bytes, contents);
-    for (const n of segments(path)) if (n <= through) unlinkSync(`${path}.${n}`); // (the release before it needed them)
-    syncDir(path);
+    }, run.bytes, contents, { endState }); // (this removes the segments that only the release before it needed)
     if (before) this.warn(before, this.release);
     run.releases.began?.(this.release);
   }

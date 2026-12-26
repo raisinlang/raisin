@@ -1,0 +1,11 @@
+# Type annotations for release.ray.
+type Began = struct[release: int, record: str, contents: list[str], start: str, through: int, aside: str, state: str, is_new: bool]
+
+def begin_release(path: str, number: int, record: str, contents: list[str], through: int, date: str, switches: bool) -> None
+def finish_switch(path: str, number: int, record: str, through: int, date: str) -> None
+def _aside(number: int, date: str) -> str
+def _began(path: str, began: Began) -> None
+def update_release(path: str, number: int, record: str, contents: list[str]) -> None
+def _missing(path: str, contents: list[str]) -> list[str]
+def add_replaced(path: str, number: int, contents: list[str], lines: list[str]) -> None
+def forget_releases(path: str) -> None
