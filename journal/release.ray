@@ -3,7 +3,7 @@
 # record's fields). The contents of files are given to the host, and only named
 # here (system/wanted.ray's given).
 
-load("../system/files.ray", "add", "close_log", "finish", "info", "names", "open_log", "sync")
+load("../system/files.ray", "add", "close_log", "finish", "hash", "info", "names", "open_log", "sync")
 load("../system/make.ray", "make_files", "run_files", "stop_files", "tell_files")
 load("../system/wanted.ray", "given", "gone", "text")
 load("journal.ray", "is_number", "last_segment", "segments", "snapshot_head")
@@ -67,6 +67,21 @@ def add_replaced(path, number, contents, lines):
     add(log, lines)
     sync(log)
     close_log(log)
+
+def check_at(path, offset):
+    """A hash of the last bytes (64 KiB at most) of the first offset ones of
+    the file at path, or None if it is shorter, or isn't there."""
+    return hash(path, offset, max(0, offset - 65536))
+
+def is_same_journal(path, segment, offset, check):
+    """Is the journal at path the one that a release began in, offset bytes
+    into the file after that segment: does it still have the bytes before
+    that, whose check_at is check? (At its very start there are none: then it is another if
+    there is no journal at all.)"""
+    last = last_segment(path)
+    if last < segment:
+        return False
+    return (check_at("%s.%d" % (path, segment + 1) if last > segment else path, offset) ?? "") == check
 
 def forget_releases(path):
     """The journal at path isn't the one that its releases saw. The lines

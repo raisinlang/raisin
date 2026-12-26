@@ -63,35 +63,51 @@ def hash(path, end, start = 0):
 
 # ---- one process at a time
 
+def this_process():
+    """"HOST PID START": tells this process from every other."""
+    return _ask("process", {}) ?? ""
+
+def is_running(process):
+    """Does the process that this_process said so run? ("": the power was cut
+    before that was on disk.)"""
+    return process != "" and _ask("runs", {"process": process}) is not None
+
+def note(path, what):
+    """Has the file at path say that this process does what, whole at once
+    (but not on disk for sure: a power cut ends the process, too)."""
+    mine = this_process()
+    aside = "%s.%s" % (path, "-".join(mine.split(" ")[1:]))
+    _write(aside, "%s\n%s\n" % (mine, what))
+    _move(aside, path)
+
+def unnote(path):
+    """Removes that file, if it is this process's."""
+    if (read(path) ?? "").startswith(this_process() + "\n"):
+        _remove(path)
+
 def lock(path):
     """Makes the file at path, which says which process has it, for this one:
     None, or the process that has it, if it still runs ("HOST PID")."""
-    mine = _ask("process", {}) ?? ""
+    mine = this_process()
     aside = "%s.%s" % (path, "-".join(mine.split(" ")[1:]))
     for _ in range(100):
         if _ask("make", {"path": path}, mine + "\n") is not None:
             return None
         held = (read(path) ?? "").strip()
-        if _runs(held):
+        if is_running(held):
             host, _, rest = held.partition(" ")
             return host + " " + rest.partition(" ")[0]
         # Its process was stopped. Of those that see that, one gets the file
         # by moving it. If it is another's by now, who was faster, it goes back.
         if _ask("take", {"path": path, "to": aside}) is not None:
             taken = (read(aside) ?? "").strip()
-            if _runs(taken):
+            if is_running(taken):
                 _ask("make", {"path": path}, taken + "\n")
             _remove(aside)
     return "another process"
 
-def _runs(process):
-    """Does the process that a lock names run? ("": the power was cut before
-    that was on disk.)"""
-    return process != "" and _ask("runs", {"process": process}) is not None
-
 def unlock(path):
-    if (read(path) ?? "").strip() == (_ask("process", {}) ?? ""):
-        _remove(path)
+    unnote(path)
 
 # ---- contents kept by their hash, compressed: DIR/<sha256>.gz
 
@@ -330,14 +346,14 @@ def open_log(path):
     _sync_dir(dir_of(path))
     return log
 
-def add(log, lines):
+def add(log, lines, begins = False):
     """Adds lines (without their "\\n") to log. They are on disk once sync
-    returns."""
+    returns. begins: as begin_sync, at once."""
     for l in lines:
         if "\n" in l:
             fail("%s: a line can't contain \"\\n\"" % log["path"])
     text = "".join([l + "\n" for l in lines])
-    _of_log(log, "add", text)
+    _of_log(log, "add_begin_sync" if begins else "add", text)
     log["size"] += len(text)
 
 def begin_sync(log):
@@ -346,7 +362,7 @@ def begin_sync(log):
 
 def sync(log):
     """Returns once all that was added is on disk."""
-    if log["synced"] < log["size"]:
+    if log["error"] != "" or log["synced"] < log["size"]:
         _of_log(log, "sync")
         log["synced"] = log["size"]
 

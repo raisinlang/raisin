@@ -18,10 +18,15 @@ const programs = new Programs({
 
 /** journal/main.ray's function fn. An Error has only what went wrong as its
  *  message, if the program says so itself (fail). */
-export function askJournal(fn, ...args) {
+export const askJournal = (fn, ...args) => asked((j) => j.call(fn, ...args));
+
+/** The same with two texts, of which the second may be bytes. */
+export const tellJournal = (fn, one, two) => asked((j) => j.tell(fn, one, two));
+
+function asked(ask) {
   journal ??= new Raisin(loadModule(compileJournal()), { files: disk, answer: (q, arg) => programs.answer(q, arg) ?? null });
   try {
-    return journal.call(fn, ...args);
+    return ask(journal);
   } catch (e) {
     const said = /\nError in fail: fail: ([^]*)$/.exec(e.message);
     if (said && !process.env.RAISIN_TRACE) throw new Error(said[1]);
@@ -44,7 +49,7 @@ export function giveJournal(contents, fn, ...args) {
  *  takes it back if it hadn't begun. If that leaves no journal, it was a restore:
  *  an Error says so, once, for else the program would begin a new one. */
 export function finishChange(path) {
-  const begun = ["", ".snapshot", ".state"].some((of) => existsSync(`${path}${of}.change`)); // (journal/states.ray's finish_all)
+  const begun = ["", ".snapshot", ".state", ".times"].some((of) => existsSync(`${path}${of}.change`)); // (journal/states.ray's finish_all)
   if (begun && askJournal("finish", path) === "taken back" && !existsSync(path)) {
     throw new Error("restoring it was cut short, and nothing is there yet: restore it again (or start once more, for a new journal)");
   }

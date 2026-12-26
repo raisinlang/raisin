@@ -3,7 +3,7 @@
 // so is marked, by a file FILE.mode that says so, and no release can be made
 // from it. A real one isn't touched: the program runs on a copy beside it,
 // FILE.play, which is marked.
-import { existsSync, readFileSync, rmSync, writeFileSync } from "node:fs";
+import { existsSync, readFileSync } from "node:fs";
 import { askJournal } from "./askjournal.mjs";
 import { runningNow } from "./release.mjs";
 
@@ -11,8 +11,6 @@ const markOf = (path) => `${path}.mode`;
 const there = (path) => existsSync(path) || existsSync(`${path}.snapshot`);
 export const played = (path) => existsSync(markOf(path)) && there(path);
 const copyOf = (path) => `${path}.play`;
-
-const mark = (path, from) => writeFileSync(markOf(path), `play ${from}\n`);
 
 /**
  * The journal that a program given the one at path plays on: path itself if it
@@ -26,7 +24,7 @@ export function playOn(path, fresh, say) {
     return { path, copy: from !== "" };
   }
   if (!there(path)) {
-    mark(path, "");
+    askJournal("mark_played", path, true);
     return { path, copy: false };
   }
   const to = copyOf(path);
@@ -44,5 +42,5 @@ export function playOn(path, fresh, say) {
 /** Refuses a journal that was run in play mode. */
 export function refusePlayed(path) {
   if (played(path)) throw new Error(`${path} was run in play mode, and no release can be made from it: go on with --mode=play, or start with another journal`);
-  rmSync(markOf(path), { force: true }); // (of one that was removed, or never made)
+  if (existsSync(markOf(path))) askJournal("mark_played", path, false); // (of one that was removed, or never made)
 }

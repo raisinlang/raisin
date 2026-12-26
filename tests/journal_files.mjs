@@ -198,7 +198,13 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   const parts = { "d/j": "c\n", "d/j.1": "a\n", "d/j.2": "b\n", "d/j.snapshot": "raisin snapshot 1 1\na\n", "d/j.state": "old" };
   const there = files(parts);
   const giving = (disk) => Object.assign(disk, { given: { state: "abc\n" } });
-  cutEverywhere("a segment", () => new Disk(parts), (disk) => on(disk).call("rotate", "d/j", 3), { j: "", ...Object.fromEntries(Object.entries({ ...there, "j.3": "c\n" }).filter(([p]) => p !== "j")) });
+  const running = (disk) => {
+    const j = on(disk);
+    j.call("open", "d/j", false);
+    return j;
+  };
+  const { "d/j.1": _held, ...unheld } = parts;
+  cutEverywhere("a segment", () => new Disk(unheld), (disk) => running(disk).call("rotate"), { j: "", "j.2": "b\n", "j.3": "c\n", "j.snapshot": there["j.snapshot"], "j.state": "old" });
   const snapshot = "raisin snapshot 1 2\nabc\n";
   const { "j.1": _1, "j.2": _2, ...rest } = there;
   cutEverywhere("a snapshot", () => new Disk(parts), (disk) => on(disk).call("take_snapshot", "d/j", 2, 0, false), { ...rest, "j.snapshot": snapshot }, giving, [{ ...there, "j.snapshot": snapshot }]);
@@ -234,7 +240,6 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
     assert.throws(() => on(cut).call("take_snapshot", "d/j", 2, 0, false));
     later = giving(cut.afterKill());
   }
-  on(later).call("rotate", "d/j", 3);
   save(later);
   assert(later.at.has("d/j.snapshot.change"));
   assert.equal(on(later).call("finish", "d/j"), "");
@@ -246,6 +251,87 @@ const cutEverywhere = (what, before, act, after, put = (disk) => disk, between =
   for (const bad of ["", "raisin snapshot 1 2", "raisin snapshot 1 x\n", "raisin snapshot 2 2\n", "raisin snapshot 1 02\n", "raisin shards snapshot 1 2\nx\n"]) {
     assert.throws(() => read_snapshot(bad), /is not a snapshot/, bad);
   }
+}
+
+// ---- a journal that is added to: what was acknowledged is there after any cut,
+// in order and once, and so is what was sent, never without its event
+{
+  const LINES = ["a : 1", "b : 2", "c : 3", "d : \0\xff", "e : 5", "f : 6"];
+  const text = (lines) => lines.map((l) => `${l}\n`).join("");
+  const REL = "d/j.releases/1";
+  // Adds LINES[from..], with what else there is meanwhile. acked: what is
+  // sure to be there, as told.
+  const go = (disk, from, waits, acked) => {
+    const j = on(disk);
+    j.call("open", "d/j", false);
+    for (let i = from; i < LINES.length; i++) {
+      j.tell(waits ? "add_waits" : "add", 1000000 + i, LINES[i]);
+      if (!waits) acked.lines = i + 1;
+      j.tell("sent", REL, `{"x":["${i}"]}`);
+      if (!waits || i % 2) {
+        j.call("settle");
+        acked.lines = acked.sent = i + 1;
+      }
+      if (i % 3 === 1) {
+        const segment = j.call("rotate");
+        disk.given = { state: text(LINES.slice(0, i + 1)) };
+        if (i > 1) j.call("take_snapshot", "d/j", segment, 0, false);
+      }
+    }
+    j.call("close");
+    acked.lines = acked.sent = LINES.length;
+  };
+  const held = (disk) => {
+    const j = on(disk);
+    j.call("finish", "d/j");
+    const { segment, later, size } = j.call("open", "d/j", false);
+    const files = disk.contents();
+    const snapshot = files["d/j.snapshot"]?.toString("latin1") ?? "\n";
+    return { segment, text: snapshot.slice(snapshot.indexOf("\n") + 1) + later.map((n) => files[`d/j.${n}`].toString("latin1")).join("") + files["d/j"].subarray(0, size).toString("latin1") };
+  };
+  const sentOf = (disk) => (disk.contents()[`${REL}/sent`] ?? Buffer.alloc(0)).toString().split("\n").slice(0, -1).map((l) => Number(JSON.parse(l).sent.x[0]));
+  const begin = () => new Disk({ [`${REL}/release.json`]: "{}" });
+  for (const waits of [false, true]) {
+    const whole = begin();
+    go(whole, 0, waits, {});
+    assert.equal(held(whole).text, text(LINES).replace("\xff", "\xc3\xbf"));
+    assert.deepEqual(sentOf(whole), LINES.map((_, i) => i));
+    for (let k = 1; k <= whole.asked; k++) {
+      let disk = begin();
+      const acked = { lines: 0, sent: 0 };
+      disk[k % 4 === 2 ? "failAt" : "cutAt"] = k;
+      let from = 0;
+      try {
+        go(disk, from, waits, acked);
+      } catch {}
+      disk = stopped(disk);
+      const got = held(disk);
+      const there = [...LINES.keys(), LINES.length].find((n) => got.text === text(LINES.slice(0, n)).replace("\xff", "\xc3\xbf"));
+      assert(there >= acked.lines, `adding cut at ${k}: ${acked.lines} events were acknowledged, and there is ${JSON.stringify(got.text)}`);
+      const sent = sentOf(disk);
+      assert(sent.length >= acked.sent && sent.length <= there && sent.every((n, i) => n === i), `adding cut at ${k}: ${there} events, ${acked.sent} noted as sent, and there is ${sent}`);
+      from = there;
+      go(disk, from, waits, acked);
+      assert.equal(held(disk).text, text(LINES).replace("\xff", "\xc3\xbf"), `the events after a cut at ${k}`);
+      cuts++;
+    }
+  }
+}
+
+// ---- which process runs a journal's program
+{
+  const disk = new Disk({ "d/j.releases/current": "1\n" });
+  const j = on(disk);
+  assert.equal(j.call("running", "d/j"), null);
+  j.call("note_running", "d/j", "run");
+  assert.equal(j.call("running", "d/j").what, "run");
+  const next = stopped(disk);
+  assert.equal(on(next).call("running", "d/j"), null);
+  on(next).call("stop_running", "d/j");
+  on(next).call("note_running", "d/j", "rollback");
+  assert.equal(on(next).call("running", "d/j").what, "rollback");
+  on(next).call("stop_running", "d/j");
+  assert.equal(on(next).call("running", "d/j"), null);
 }
 
 // ---- a copy to play on: of all events that ever came, in place of an older one

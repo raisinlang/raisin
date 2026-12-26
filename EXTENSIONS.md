@@ -2292,7 +2292,7 @@ diagnostics.
   - Of several copies ("Several copies"), any one can be backed up. To go on
     from a backup, restore it for each of them, before they start.
   Code: journal/backup.ray, whose header has the layout of DIR, host/backup.mjs
-  (the check) and host/times.mjs;
+  (the check) and journal/times.ray;
   tests: tests/backup.sh, tests/backup_serve.sh, tests/journal_files.mjs.
 - Upgrading a server: `bin/raisinserve --upgrade shop.ray`,
   run beside the server on the same journal, has it go on with that program, without a

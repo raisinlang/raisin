@@ -1,0 +1,16 @@
+# Type annotations for running.ray.
+type Log = dict[path: str, id: str, size: int, synced: int, error: str]
+type Run = dict[path: str, segment: int, later: list[int], log: Log, second: int, times: Log | None, unsent: list[tuple[str, str]], sent: Log | None]
+
+def open_running(path: str, releases: bool) -> Run
+def add_event(run: Run, line: str, second: int, waits: bool) -> int
+def note_sent(run: Run, dir: str, said: str) -> None
+def settle(run: Run) -> None
+def rotate_running(run: Run) -> int | None
+def close_running(run: Run) -> None
+def _close(run: Run, name: str) -> None
+def _note_time(run: Run, second: int) -> None
+def _open_times(path: str, segment: int, at: int) -> Log
+def note_running(path: str, what: str) -> None
+def running(path: str) -> dict[what: str, pid: int] | None
+def stop_running(path: str) -> None

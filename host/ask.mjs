@@ -84,7 +84,7 @@ const isRestore = (l) => l.subarray(0, 9).equals(restoreLine(NONE));
 function answer(job) {
   const { path, src, name, flags, templates, journal } = job;
   let rel = currentRelease(journal);
-  if (rel && (rel.pending || !sameJournal(journal, rel, snapshotThrough(journal)))) rel = null;
+  if (rel && (rel.pending || !sameJournal(journal, rel))) rel = null;
   // the files the program is made of, as they were when it began
   const made = new Map((rel?.files ?? []).map(([p, key]) => [resolve(rel.cwd ?? ".", p), key]));
   const readFile = (p) => {

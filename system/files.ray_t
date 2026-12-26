@@ -11,7 +11,10 @@ def is_writable(path: str) -> bool
 def whole_size(path: str) -> int
 def hash(path: str, end: int, start: int) -> str | None
 def lock(path: str) -> str | None
-def _runs(process: str) -> bool
+def is_running(process: str) -> bool
+def this_process() -> str
+def note(path: str, what: str) -> None
+def unnote(path: str) -> None
 def unlock(path: str) -> None
 def store(dir: str, path: str, start: int, end: int) -> struct[key: str, lines: int] | None
 def store_text(dir: str, text: str) -> struct[key: str, lines: int]
@@ -41,7 +44,7 @@ def _go_on(path: str, at: str) -> None
 def _make_dirs(top: str, path: str) -> None
 def _str(x: Any | None) -> str
 def open_log(path: str) -> Log
-def add(log: Log, lines: list[str]) -> None
+def add(log: Log, lines: list[str], begins: bool) -> None
 def begin_sync(log: Log) -> None
 def sync(log: Log) -> None
 def close_log(log: Log) -> None

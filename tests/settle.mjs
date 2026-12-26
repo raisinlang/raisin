@@ -67,7 +67,7 @@ double : amount * 2
     same("before settling", did, []); // (nothing is noted as sent before its line is on disk)
     same("settled", program.settle(), true);
     // (the first time, the thread may still be starting, and the file `sent` is made)
-    same("order", did.filter((d) => /^wait|sent$/.test(d)), ["wait events", "write sent", "sync sent"]);
+    same("order", did.filter((d) => /^wait|sent$/.test(d)), ["wait events", ...(line === lines[0] ? ["sync sent"] : []), "write sent", "sync sent"]);
     if (did.indexOf("sync events") > did.indexOf("write sent")) throw new Error(`the journal is synced late: ${did}`);
     did.length = 0;
     same("again", [program.settle(), did.length], [true, 0]);

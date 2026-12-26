@@ -158,10 +158,7 @@
 //
 // Programs with reactive variables read standard input line by line
 // (synchronously, from the worker: the module runs to completion in one call).
-import {
-  closeSync, existsSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync,
-  writeSync,
-} from "node:fs";
+import { existsSync, readFileSync, readSync, writeSync } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
 import { callable, loadModule, runModule } from "./wasmhost.mjs";
 import { CompileError, compileStar, readHeader } from "./wasmcache.mjs";
@@ -170,19 +167,14 @@ import { partitionPlan } from "./partition.mjs";
 import { shardsOf } from "./router.mjs";
 import { runSharded } from "./shards.mjs";
 import { changes, hostLines } from "./changes.mjs";
-import { syncDir, syncFd } from "./files.mjs";
-import {
-  journalLines, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, stateAfter, validLines,
-} from "./journal.mjs";
+import { journalLines, readFrom, readSnapshot, readState, restoreLine, segments, stateAfter, validLines } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
 import {
-  currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, runningNow, sameJournal, sentLog,
+  currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, runningNow, sameJournal,
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
-import { Syncer } from "./syncer.mjs";
-import { Times } from "./times.mjs";
-import { askJournal, finishChange, giveJournal } from "./askjournal.mjs";
+import { askJournal, finishChange, giveJournal, tellJournal } from "./askjournal.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
 import { Refused, atStart, upgrade } from "./upgrade.mjs";
@@ -244,10 +236,10 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 //
 // A caller that knows when something leaves this process (called.mjs's,
 // given as late: {settle}) has the lines written at once, and synced by
-// another thread while the program works on them (syncer.mjs). late.settle()
+// another thread while the program works on them (diskfiles.mjs). late.settle()
 // waits for that, then writes and syncs what is noted as sent since. So one
-// sync is waited for, not two. What a crash before that loses, nobody was told of. The program's
-// files, a snapshot and a saved state wait for it too. If it fails, the
+// sync is waited for, not two. What a crash before that loses, nobody was told
+// of. journal/running.ray keeps these files. The program's files, a snapshot and a saved state wait for it too. If it fails, the
 // journal is cut back to its last synced line, and the program has to stop.
 //
 // Snapshots: a line `.snapshot` of readLine's (spaces around it allowed)
@@ -290,7 +282,7 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 // none are made in the same run either.
 //
 // Times: when a line is appended in another second than the one before it,
-// FILE.times gets the second and where the line is (times.mjs): restoring a
+// FILE.times gets the second and where the line is (journal/times.ray): restoring a
 // backup up to a time goes by it, and nothing else does.
 //
 // Releases (--releases): a program run on the journal that isn't the one
@@ -392,14 +384,11 @@ function unjournaled(readLine, stderr) {
 }
 
 function journaled(path, readLine, snap, late = null) {
-  let fd = -1;
+  let open = false;
   let size = 0; // bytes of valid lines in the journal
-  let synced = 0; // how many of them are on disk for sure, if late
-  let syncer = null; // syncs them meanwhile
-  let unsent = []; // sentLog's lines to write once they are
+  let settled = true; // are they, and what was noted as sent, on disk for sure?
   let replay = [];
   let seq = 0; // the last segment's number
-  let leftover = false; // segments not yet in a snapshot, found on start
   let worker = null; // the snapshots' thread, once one is asked for
   const states = (snap?.save ?? null) === null ? null : new SavedStates(snap.save, { path, ...snap });
   let handed = null; // when the program was given the line it is at, if that counts
@@ -407,98 +396,51 @@ function journaled(path, readLine, snap, late = null) {
   const recording = releases && new Recording(path, { ...snap, endState: (rel, segment, bytes) => endState(path, rel, segment, bytes) });
   const replacing = new Replacing();
   let released = false; // is this run's program recorded as the current release?
-  let sent = null; // sentLog, once something is sent
   const resume = snap?.resume ?? null; // (run as recorded)
-  const times = new Times(path);
   let begun = false; // has it asked for its first line?
   let restoring = false; // does this program go on from a state of its own?
-  const open = () => {
-    const snapshot = readSnapshot(path);
-    const through = snapshot?.through ?? 0;
-    recording?.open(through);
-    if (snapshot) askJournal("drop_held", path, !!recording?.release); // (a crash came before their removal)
-    if (snapshot) replay.push(restoreLine(snapshot.text));
-    seq = through;
-    for (const n of segments(path)) {
-      if (n <= through) continue;
-      for (const line of validLines(readFileSync(`${path}.${n}`))) replay.push(line);
-      seq = n;
-      leftover = true;
-    }
-    let created = false;
+  // (journal/running.ray keeps the files; what goes wrong there is an Error
+  // that begins with the file's path)
+  const failing = (what, why) => {
     try {
-      fd = openSync(path, "r+");
+      return what();
     } catch (e) {
-      if (e.code !== "ENOENT") throw e;
-      fd = openSync(path, "wx+");
-      created = true;
+      settled = true; // (it takes no more)
+      throw new Error(`journal ${e.message} (${why})`);
     }
+  };
+  const begin = () => {
+    open = true;
+    const snapshot = readSnapshot(path);
+    recording?.open();
+    if (snapshot) replay.push(restoreLine(snapshot.text));
+    const found = askJournal("open", path, !!recording?.release);
+    ({ size, segment: seq } = found);
+    for (const n of found.later) for (const line of validLines(readFileSync(`${path}.${n}`))) replay.push(line);
     const state = states?.read(seq);
     if (state) replay = [restoreLine(state.text)]; // (in place of the lines it holds)
-    const saved = state?.offset ?? 0;
-    const data = readFrom(path, saved);
-    size = saved + data.lastIndexOf(10) + 1;
-    if (size < saved + data.length) {
-      ftruncateSync(fd, size);
-      syncFd(fd);
-    }
-    if (created) syncDir(path); // make the new file's directory entry durable too
-    synced = size;
     restoring = !!state || (!!snapshot && !!recording?.continues());
-    for (const line of validLines(data)) replay.push(line);
+    for (const line of validLines(readFrom(path, state?.offset ?? 0, size))) replay.push(line);
     replay.reverse(); // pop() takes the first
   };
   const append = (line) => {
-    const rec = Buffer.concat([line, Buffer.from("\n")]);
-    times.note(seq, size);
-    try {
-      for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off, size + off);
-      if (late) (syncer ??= new Syncer()).begin(fd);
-      else fsyncSync(fd);
-    } catch (e) {
-      cutBack(size);
-      throw new Error(`journal ${path}: ${e.message} (the line was not applied)`);
-    }
-    size += rec.length;
-    if (!late) synced = size;
-  };
-  const cutBack = (to) => {
-    try {
-      ftruncateSync(fd, to);
-      fsyncSync(fd);
-    } catch {} // the restart drops the tail anyway, unless it's complete
+    size = failing(() => tellJournal(late ? "add_waits" : "add", Math.floor(Date.now() / 1000), line), "the line was not applied");
+    if (late) settled = false;
   };
   const settle = () => {
-    if (synced < size) {
-      try {
-        syncer.wait(fd);
-      } catch (e) {
-        cutBack(synced);
-        size = synced;
-        unsent = [];
-        throw new Error(`journal ${path}: ${e.message} (its last lines are not kept, and were not answered)`);
-      }
-      synced = size;
-    }
-    if (unsent.length === 0) return;
-    const lines = unsent;
-    unsent = [];
-    sent ??= sentLog(recording.release);
-    sent.add(lines);
+    if (settled) return;
+    settled = true;
+    failing(() => tellJournal("settle", "", ""), "its last lines are not kept, and were not answered");
   };
   if (late) late.settle = settle;
   // .snapshot: the journal so far becomes segment seq + 1, and the
   // snapshots' thread is asked for a snapshot up to it
   const snapshot = () => {
-    if (size === 0 && !leftover) return; // (nothing since the last one)
-    if (late) settle();
-    seq++;
-    closeSync(fd);
-    fd = -1;
-    askJournal("rotate", path, seq);
-    fd = openSync(path, "r+");
-    size = synced = 0;
-    leftover = false;
+    const n = askJournal("rotate");
+    if (n === null) return; // (nothing since the last one)
+    seq = n;
+    size = 0;
+    settled = true;
     worker ??= new Worker(new URL(import.meta.url), {
       workerData: { role: "snapshot", path, bytes: snap.bytes, progArgs: snap.progArgs, releases: !!releases, resume },
       resourceLimits: { stackSizeMb: 256 }, // as the program's own thread
@@ -507,7 +449,7 @@ function journaled(path, readLine, snap, late = null) {
   };
   const reader = (before) => {
     if (before !== 0) return null; // nothing due at sync points
-    if (fd < 0) open();
+    if (!open) begin();
     begun = true;
     if (states && handed !== null) states.spent += performance.now() - handed;
     handed = null;
@@ -532,7 +474,8 @@ function journaled(path, readLine, snap, late = null) {
         continue;
       }
       if (releases && line !== null && line.subarray(0, 6).equals(Buffer.from(".sent "))) {
-        unsent.push([seq, size, line.subarray(6).toString()]);
+        tellJournal("sent", recording.release.dir, line.subarray(6));
+        settled = false;
         if (!late) settle();
         continue;
       }
@@ -541,7 +484,6 @@ function journaled(path, readLine, snap, late = null) {
         continue;
       }
       if (line !== null) {
-        if (line.includes(10)) throw new Error(`journal ${path}: a line can't contain "\\n"`);
         append(line);
         handed = performance.now();
       }
@@ -550,15 +492,13 @@ function journaled(path, readLine, snap, late = null) {
   };
   reader.close = () => {
     try {
-      if (late) settle();
+      settle();
+      if (open) askJournal("close");
     } finally {
       close();
     }
   };
   const close = () => {
-    syncer?.close();
-    sent?.close();
-    times.close();
     worker?.postMessage(null);
     states?.close();
     recording?.close();
@@ -566,14 +506,14 @@ function journaled(path, readLine, snap, late = null) {
   reader.beforeWrite = (paths, update) => {
     // What startup's values wrote: a state restored next has others, whose
     // files were written when they were computed.
-    if (update && fd < 0) open();
+    if (update && !open) begin();
     if (update && restoring && !begun) return false;
     if (late) settle();
     if (recording) replacing.before(paths);
   };
   reader.replaying = () => replay.length > 0;
   reader.toReplay = () => { // (as replaying, before the first line too)
-    if (fd < 0) open();
+    if (!open) begin();
     return replay.length > 0;
   };
   return reader;
@@ -589,7 +529,7 @@ function theirRelease(path) {
     if (why) writeSync(2, `run.mjs: ${rel.rolledBack ? "rolling back" : "upgrading"} ${path}: ${why}\n`);
     rel = currentRelease(path);
   }
-  return rel && sameJournal(path, rel, snapshotThrough(path)) ? rel : null;
+  return rel && sameJournal(path, rel) ? rel : null;
 }
 
 // What runs the program, for --live (rollback.mjs's server).

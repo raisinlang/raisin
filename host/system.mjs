@@ -61,13 +61,15 @@ export class Raisin {
     return this.ask(fn, JSON.stringify({ fn, args }));
   }
 
-  /** The same of two texts, which may be long: much faster to read. one has no tab. */
+  /** The same of two texts, which may be long: much faster to read. one has no
+   *  tab; two may be bytes. */
   tell(fn, one, two) {
-    return this.ask(fn, `!${fn}\t${one}\t${two}`);
+    const head = `!${fn}\t${one}\t`;
+    return this.ask(fn, typeof two === "string" ? head + two : concat([encoder.encode(head), two]));
   }
 
   ask(fn, request) {
-    this.request = encoder.encode(request);
+    this.request = typeof request === "string" ? encoder.encode(request) : request;
     this.response = null;
     this.err = "";
     const status = this.enter();

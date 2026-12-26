@@ -319,6 +319,11 @@ export class DiskFiles {
     writeAll(this.logs.get(id).fd, data, at);
   }
 
+  _add_begin_sync(about, data) {
+    this._add(about, data);
+    this._begin_sync(about);
+  }
+
   _begin_sync({ id }) {
     const log = this.logs.get(id);
     (log.syncer ??= new Syncer()).begin(log.fd);

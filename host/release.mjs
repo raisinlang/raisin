@@ -12,7 +12,7 @@
 //                              began, if there was one
 // FILE.releases/<n>/sent       what Raisin sent to other systems from the
 //                              program's state in release n, a JSON object
-//                              a line (`.sent`: SentLog below)
+//                              a line (`.sent`: readSent())
 // FILE.releases/<n>/state      the state release n ended with, once the
 //                              next one has begun (as FILE.snapshot, but
 //                              without its first line)
@@ -39,7 +39,7 @@
 //                              (host/serve/rollback.go)
 // FILE.releases/running        the process that runs the journal's program,
 //                              or rolls it back, now: which of the two ("run",
-//                              "rollback"), its number and when it started
+//                              "rollback"), which one it is and when it started
 //
 // The current release and the one before it are kept. journal/release.ray
 // writes them, and has the journal begin again (journal/releases.ray says which
@@ -80,13 +80,9 @@
 //                  the new one: {file, options: the type checker's, files:
 //                  [[path, sha256]]}, or null (it was run compiled)
 import { createHash } from "node:crypto";
-import {
-  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, writeSync,
-} from "node:fs";
+import { existsSync, mkdirSync, readFileSync, statSync, writeFileSync } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { askJournal, giveJournal } from "./askjournal.mjs";
-import { syncDir } from "./files.mjs";
-import { segments, snapshotThrough } from "./journal.mjs";
 import { writeFiles } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -140,28 +136,9 @@ export function releaseAt(path, n) {
 // Events that a rollback put aside stay.
 export const forgetReleases = (path) => askJournal("forget_releases", path);
 
-// A hash of the last bytes (64 KiB at most) of the first offset ones of
-// the file at path, or null if it is shorter than offset (or isn't there).
-export function checkAt(path, offset) {
-  const data = Buffer.alloc(Math.min(offset, 1 << 16));
-  let fd;
-  try {
-    fd = openSync(path, "r");
-  } catch (e) {
-    if (e.code === "ENOENT") return null;
-    throw e;
-  }
-  try {
-    for (let off = 0; off < data.length; ) {
-      const n = readSync(fd, data, off, data.length - off, offset - data.length + off);
-      if (n === 0) return null;
-      off += n;
-    }
-  } finally {
-    closeSync(fd);
-  }
-  return sha256(data);
-}
+// A hash of the last bytes of the first offset ones of the file at path, by
+// which it is known; null if it is shorter than that (or isn't there).
+export const checkAt = (path, offset) => askJournal("check_at", path, offset);
 
 // The files of release n that have the contents of files ([[path, key]]), of
 // contents (key -> data): what comes after the journal's path -> data.
@@ -188,16 +165,8 @@ export function beginRelease(path, before, rec, bytes, contents, { endState = nu
   return { number, ...rec, dir: dirOf(path, number) };
 }
 
-// Is the journal at path the one that release rel began in: does it still
-// have the bytes before the release's start? (through: the last segment in
-// its snapshot.) (At its very start there are
-// none: then it is another if there is no journal at all.)
-export function sameJournal(path, { start: { segment, offset, check } }, through) {
-  const last = Math.max(through, ...segments(path));
-  if (last < segment) return false;
-  if (last > segment) return checkAt(`${path}.${segment + 1}`, offset) === check;
-  return checkAt(path, offset) === check;
-}
+// Is the journal at path the one that release rel began in?
+export const sameJournal = (path, { start: { segment, offset, check } }) => askJournal("is_same_journal", path, segment, offset, check);
 
 const journalOf = (rel) => rel.dir.slice(0, rel.dir.lastIndexOf(".releases"));
 
@@ -245,17 +214,9 @@ function wholeLines(path) {
   return text.slice(0, text.lastIndexOf("\n") + 1).split("\n").slice(0, -1);
 }
 
-// The log at path, to append to: without a line cut short.
-function openLog(path) {
-  const fd = openSync(path, "a+");
-  syncDir(path);
-  const data = readFileSync(path);
-  const size = data.lastIndexOf(10) + 1;
-  if (size < data.length) ftruncateSync(fd, size);
-  return fd;
-}
-
-// What release rel sent: [{segment, offset, sent}], as sentLog wrote it.
+// What release rel sent: [{segment, offset, sent}]: the
+// journal was offset bytes into segment `segment` + 1 then, and sent is
+// {variable: [value]}, each value as source text.
 export function readSent(rel) {
   const path = join(rel.dir, "sent");
   return existsSync(path) ? wholeLines(path).map((l) => JSON.parse(l)) : [];
@@ -304,21 +265,8 @@ export function finishSwitch(path, rel) {
 }
 
 // The files that hold all the lines that the journal at path ever had, in
-// order, FILE last (it may not be there): also those that a rollback or an
-// upgrade put aside. null if some are gone (a `.snapshot` takes them out, and
-// a backup of a release that began later hasn't them).
-export function history(path) {
-  const last = Math.max(snapshotThrough(path), ...segments(path));
-  const root = rootOf(path);
-  const aside = existsSync(root) ? readdirSync(root).filter((d) => d.startsWith("events-")).map((d) => join(root, d)) : [];
-  const out = [];
-  for (let k = 1; k <= last; k++) {
-    const at = [`${path}.${k}`, ...aside.map((d) => join(d, String(k)))].find((p) => existsSync(p));
-    if (!at) return null;
-    out.push(at);
-  }
-  return [...out, path];
-}
+// order, FILE last (it may not be there); null if some are gone.
+export const history = (path) => askJournal("all_parts", path);
 
 // The files that a server serves release rel from (rel.site), put where it
 // can read them: {program, templates, descriptor}, their paths.
@@ -352,33 +300,13 @@ export function startOf(pid) {
   }
 }
 
-const runningPath = (path) => join(rootOf(path), "running");
-
 // Note that this process runs the journal's program (what: "run"), or
 // rolls it back ("rollback"), until notRunning.
-export function nowRunning(path, what) {
-  writeFileSync(runningPath(path), `${what} ${process.pid} ${startOf(process.pid)}\n`);
-}
-
-export function notRunning(path) {
-  if (runningNow(path)?.pid === process.pid) rmSync(runningPath(path), { force: true });
-}
+export const nowRunning = (path, what) => askJournal("note_running", path, what);
+export const notRunning = (path) => askJournal("stop_running", path);
 
 // The process that does either now, {what, pid}, or null.
-export function runningNow(path) {
-  let what, pid, start;
-  try {
-    [what, pid, start] = readFileSync(runningPath(path), "utf8").trim().split(" ");
-  } catch {
-    return null;
-  }
-  try {
-    process.kill(Number(pid), 0);
-  } catch (e) {
-    if (e.code !== "EPERM") return null;
-  }
-  return (start ?? "") === startOf(pid) ? { what, pid: Number(pid) } : null;
-}
+export const runningNow = (path) => askJournal("running", path);
 
 // What the release's top level read, for running it again apart
 // (runModule's options): the same files and times.
@@ -403,30 +331,3 @@ export function recordedKey(rel) {
 
 export const releaseProgram = (rel) => readFileSync(join(rel.dir, "program.wasm"));
 export const endStatePath = (rel) => join(rel.dir, "state");
-
-// What release rel sent, to add to: add(segment, offset, text) notes that
-// what text says (a JSON object: {variable: [value]}, each value as source
-// text) is about to be sent, the journal being offset bytes into segment
-// `segment` + 1; it returns once that is on disk.
-export function sentLog(rel) {
-  const path = join(rel.dir, "sent");
-  const fd = openLog(path); // (a line cut short by a crash wasn't sent)
-  let size = fstatSync(fd).size;
-  return {
-    // lines: [segment, offset, text] each
-    add(lines) {
-      const rec = Buffer.from(lines.map(([segment, offset, text]) => JSON.stringify({ segment, offset, sent: JSON.parse(text) }) + "\n").join(""));
-      try {
-        for (let off = 0; off < rec.length; ) off += writeSync(fd, rec, off, rec.length - off);
-        fsyncSync(fd);
-      } catch (e) {
-        try {
-          ftruncateSync(fd, size);
-        } catch {} // (the next start drops it, unless it's complete)
-        throw new Error(`${path}: ${e.message} (it was not sent)`);
-      }
-      size += rec.length;
-    },
-    close: () => closeSync(fd),
-  };
-}
