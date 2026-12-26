@@ -116,6 +116,8 @@ type copies struct {
 	keeps   string      // the copy that only keeps the journal, or "" (--copies_keeps; keeper.go)
 	quiet   func() bool // whether every request that this copy took has its answer
 	moves   *moves      // the copies change, as those of a cluster's groups (groupcopies.go); or nil
+	gives   sync.Mutex  // held while this copy has the first one lead (giveFirst)
+	kept    time.Time   // when that would have taken too long, last (under gives)
 	since   time.Time   // when this copy began to lead, or last tried to have first lead (watch's)
 
 	mu     sync.Locker // that of the program (main's)
@@ -696,16 +698,30 @@ func (c *copies) handOver(quiet func() bool, limit time.Time) {
 const (
 	// settled is how long a copy leads before it has the first one lead instead
 	settled = 5 * time.Second
-	// behind is how many entries that one may have to get first
+	// behind is how many entries a copy may lack that is to have a vote
 	behind = 200
+	// near is how many its program may have yet to take when it is to lead, or
+	// is one of those that make a group whole. The one that leads holds back
+	// requests until it has them, for catchUp at most: they are refused if they wait
+	// for longer than `holding`
+	near    = 20
+	catchUp = 800 * time.Millisecond
 )
 
 // giveFirst has the copy that is to (toLead) lead, if it is there and has nearly all.
-// Meanwhile this one holds back requests, which the other then answers.
+// Meanwhile this one holds back requests, which the other then answers. If that would
+// take too long, this one goes on, and tries again later.
 func (c *copies) giveFirst() {
+	if !c.gives.TryLock() { // (watch and arrange both ask for it)
+		return
+	}
+	defer c.gives.Unlock()
+	if time.Since(c.kept) < 2*time.Second {
+		return
+	}
 	first := c.toLead()
 	h, err := c.net.askHello(first, "")
-	if err != nil || h.Has+behind < c.raft.LastIndex() {
+	if err != nil || h.Has+near < c.reads.has() {
 		return
 	}
 	conf := c.raft.GetConfiguration()
@@ -723,14 +739,28 @@ func (c *copies) giveFirst() {
 	}
 	c.handing.Store(true)
 	defer c.handing.Store(false)
-	for end := time.Now().Add(time.Second); !c.quiet(); time.Sleep(2 * time.Millisecond) {
+	end := time.Now().Add(catchUp)
+	for ; !c.quiet(); time.Sleep(2 * time.Millisecond) {
 		if time.Now().After(end) || !c.leading.Load() || c.stopping.Load() {
+			c.kept = time.Now()
 			return
 		}
 	}
 	c.mu.Lock()
 	c.flushSent()
 	c.mu.Unlock()
+	// (Raft waits until the other has the log, but not until its program has
+	// run it, which it has to before it leads)
+	for {
+		if h, err := c.net.askHello(first, ""); err == nil && h.Has >= c.reads.has() {
+			break
+		}
+		if time.Now().After(end) || !c.leading.Load() || c.stopping.Load() {
+			c.kept = time.Now()
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
 	for range 2 * raftConns { // (as handOver)
 		if c.raft.LeadershipTransferToServer(to.ID, to.Address).Error() == nil || !c.leading.Load() {
 			break
