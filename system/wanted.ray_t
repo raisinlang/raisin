@@ -1,3 +1,5 @@
 # Type annotations for wanted.ray.
 def text(s: str) -> .text(str)
 def copy_of(path: str) -> .copy_of(str)
+def kept(dir: str, keys: list[str], size: int) -> .kept(str, list[str], int)
+def joined(parts: list[tuple[str, int]]) -> .joined(list[tuple[str, int]])

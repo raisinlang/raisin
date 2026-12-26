@@ -1,0 +1,64 @@
+# journal.ray — what a journal's files are (run.mjs's journaled(), and
+# release.mjs, have their forms).
+#
+#   FILE            the lines since the last segment
+#   FILE.<n>        its segments, that FILE.snapshot doesn't hold yet
+#   FILE.snapshot   the state after the segments up to one
+#   FILE.state, .times, .calls, .history, .releases/
+
+load("../system/files.ray", "dir_of", "info", "names", "read", "read_part")
+load("../system/host.ray", "json_decode")
+
+def segments(path):
+    """The numbers of the journal's segments that are there, ascending."""
+    base = path[path.rfind("/") + 1:] + "."
+    return sorted([int(n[len(base):]) for n in names(dir_of(path)) ?? [] if n.startswith(base) and is_number(n[len(base):])])
+
+def is_number(s):
+    return s.isdigit() and s[0] != "0"
+
+def snapshot_through(path):
+    """The last segment that the journal's snapshot holds, or 0."""
+    head = (read_part(path + ".snapshot", 0, 100) ?? "").partition("\n")[0].split(" ")
+    if head[:3] == ["raisin", "snapshot", "1"] and len(head) == 4 or head[:4] == ["raisin", "shards", "snapshot", "1"] and len(head) == 6:
+        n = head[-1] if len(head) == 4 else head[4]
+        return int(n) if n.isdigit() else 0
+    return 0
+
+def last_segment(path):
+    """The number of the segment that FILE comes after."""
+    return max([snapshot_through(path)] + segments(path)) ?? 0
+
+def record(text):
+    """The JSON object that text is, as a dict."""
+    return cast(json_decode(text), dict) ?? {}
+
+def current_release(path):
+    """The current release's release.json, or None if none is recorded."""
+    n = read(path + ".releases/current")
+    text = read("%s.releases/%s/release.json" % (path, n.strip())) if n is not None else None
+    return record(text) if text is not None else None
+
+def phase(path):
+    """struct(now: a text that is another one once the journal was begun
+    again, or its release was; settled: False while that is being done)."""
+    i = info(path)
+    pending = ((current_release(path) ?? {}).get("pending") ?? False) == True
+    now = "%s %d %s" % ("" if i is None else i.id, last_segment(path), read(path + ".releases/current") ?? "")
+    return struct(now = now, settled = i is not None and not pending and info(path + ".change") is None)
+
+# ---- text
+
+def int_of(x):
+    return cast(x, int) ?? 0
+
+def str_of(x):
+    return cast(x, str) ?? ""
+
+def number(n):
+    """n with commas: 12,345."""
+    s = str(n)
+    return s if len(s) <= 3 else number(int(s[:-3])) + "," + s[-3:]
+
+def events(n):
+    return "%s event%s" % (number(n), "" if n == 1 else "s")

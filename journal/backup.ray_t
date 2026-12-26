@@ -1,0 +1,54 @@
+# Type annotations for backup.ray.
+type Part = struct[start: int, end: int, lines: int, key: str]
+type Log = struct[size: int, parts: list[Part]]
+type File = struct[name: str, key: str, size: int, mtime: float]
+type Run = struct[segment: int, began: int, journal: Log, base: list[File], state: list[File], beside: list[File], times: Log, history: Log]
+type Backup = struct[dir: str, data: str, journal: str, at: int, runs: list[Run]]
+type Until = struct[event: int, second: int]
+type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .there | .gone
+
+def _megabytes(n: int) -> str
+def _log_of(x: Any | None) -> Log
+def _with(r: Run, journal: Log, times: Log) -> Run
+def _files_of(x: Any | None) -> list[File]
+def _time(x: Any | None) -> float
+def _run_of(x: Any | None) -> Run
+def _run_json(r: Run) -> dict[str, Any | None]
+def _opened(dir: str) -> Backup | None
+def _backup(dir: str) -> Backup
+def _keys(runs: list[Run]) -> list[str]
+def _text(data: str, log: Log) -> str
+def _added(data: str, log: Log, path: str, to: int) -> Log | None
+def _goes_on(data: str, log: Log, path: str) -> bool
+def _added_or_anew(data: str, log: Log, path: str) -> Log | None
+def _files_now(data: str, path: str, names: list[str], before: list[File]) -> list[File] | None
+def _base_names(path: str) -> list[str]
+def _release_names(path: str) -> list[str]
+def _files_in(path: str, dir: str) -> list[str]
+def _finished(data: str, path: str, run: Run, at: int) -> tuple[Run, bool]
+def _take(dir: str, data: str, path: str, runs: list[Run]) -> struct[run: Run, before: list[Run], fresh: int, said: str] | None
+def _began(path: str, segment: int) -> int
+def back_up(path: str, dir: str) -> str
+def _back_up(path: str, dir: str) -> str
+def _until(s: str) -> Until
+def _is_like(s: str, form: str) -> bool
+def _lines_to(data: str, log: Log, end: int) -> int
+def _line_at(data: str, log: Log, start: int) -> str
+def _line_before(data: str, log: Log, end: int) -> int
+def _nth_end(s: str, n: int) -> int
+def _place(b: Backup, until: Until | None) -> tuple[Run, int]
+def _marks(b: Backup, run: Run) -> list[tuple[int, int]]
+def _is_after(run: Run, end: int, position: Any | None) -> bool
+def _whole_lines(s: str) -> list[str]
+def _files_at(b: Backup, run: Run, end: int, second: int | None) -> struct[files: list[tuple[str, Holds]], release: int, is_newer: bool]
+def _came_since(time: Any | None, second: int) -> bool
+def _make(b: Backup, run: Run, end: int, files: list[tuple[str, Holds]], path: str) -> None
+def _first(xs: list[int]) -> int | None
+def _in_the_way(path: str) -> list[str]
+def _shown(line: str) -> str
+def _without_hashes(line: str) -> str
+def _after_hash(s: str) -> str
+def restore(path: str, dir: str, until: str | None) -> str
+def _restore(path: str, dir: str, until: str | None) -> str
+def check(dir: str, tmp: str) -> struct[path: str, segment: int, text: str]
+def _check(dir: str, tmp: str) -> struct[path: str, segment: int, text: str]

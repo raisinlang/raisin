@@ -1,6 +1,6 @@
 // times.mjs — when a journal's events came (FILE.times, beside FILE: see
 // run.mjs's "Times"). Restoring a backup up to a time goes by it
-// (backup.mjs); nothing that a program computes does.
+// (journal/backup.ray); nothing that a program computes does.
 //
 // Its first line says which of the journal's files it is about, by the number
 // of the segment before it: "raisin times 1 SEGMENT". Each other line,

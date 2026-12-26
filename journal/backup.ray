@@ -1,0 +1,591 @@
+# backup.ray — backups of a journal and what is beside it (host/run.mjs
+# --backup, --restore, which bin/raisinserve's run; EXTENSIONS.md, "Backup
+# and restore"). A backup is made beside the program that runs: its journal
+# is only ever added to, so that the lines there at one moment are all it
+# takes. A second one to the same directory adds what is new.
+#
+# DIR/backup.json    what the backup holds, replaced last, whole:
+#   version          1
+#   journal          the journal's name
+#   at               when it was made (Unix time)
+#   runs             [run]: a journal begins again at a `.snapshot`, and when
+#                    its program is rolled back or upgraded. The last run is the one that
+#                    was there; those before it are kept, for going back to a
+#                    time before that. Each run: {
+#     segment        the number of the journal's segment before it
+#     began          when a rollback or an upgrade began it (Unix time), or null
+#     journal        a log (below): FILE
+#     base           files: FILE.snapshot, FILE.<n>
+#     state          files: FILE.state, or none
+#     beside         files: FILE.releases/..., FILE.calls
+#     times          a log: FILE.times (times.ray)
+#     history }      a log: FILE.history
+# DIR/data/<sha256>.gz   contents, by their hash (before gzip)
+# DIR/lock           the process that adds to the backup now
+#
+# A log is a file that is only added to: {size, parts: [{from, to, lines,
+# key}]}, the parts in order, each a stretch of its bytes, with so many lines'
+# ends. What is new becomes a part,
+# taken together with those before it that aren't larger, so that there are
+# few of them however many backups are made. A file: {name: what comes after
+# FILE, key, size, mtime}, of which the last two tell whether it was changed.
+#
+# In here a run is a dict of those, a log struct(size, parts), a part
+# struct(start, end, lines, key) and a file struct(name, key, size, mtime).
+
+load("../system/clock.ray", "local_time", "now", "second_of", "wait")
+load("../system/files.ray", "dir_of", "finish", "info", "is_writable", "lock", "make_dirs", "names", "read", "read_part", "store", "store_text", "stored", "sync_store", "unlock", "whole_size")
+load("../system/host.ray", "json_encode")
+load("../system/make.ray", "make_files")
+load("../system/wanted.ray", "gone", "kept", "text")
+load("journal.ray", "current_release", "events", "int_of", "is_number", "last_segment", "number", "phase", "record", "segments", "snapshot_through", "str_of")
+load("times.ray", "parse_times", "times_text")
+
+_PART = 64 << 20  # bytes: a part that is this large is left as it is
+_END = 1 << 16  # bytes: how much of a log's end tells it from another
+
+def _megabytes(n):
+    if n < 100000:
+        return "%d KB" % ((n + 999) // 1000)
+    tenths = (n + 50000) // 100000
+    return "%d.%d MB" % (tenths // 10, tenths % 10)
+
+# ---- backup.json
+
+_NEW = struct(size = 0, parts = [])
+
+def _log_of(x):
+    x = cast(x, dict) ?? {}
+    parts = [cast(p, dict) ?? {} for p in cast(x.get("parts"), list) ?? []]
+    return struct(size = int_of(x.get("size")), parts = [
+        struct(start = int_of(p.get("from")), end = int_of(p.get("to")), lines = int_of(p.get("lines")), key = str_of(p.get("key"))) for p in parts
+    ])
+
+def _files_of(x):
+    files = [cast(f, dict) ?? {} for f in cast(x, list) ?? []]
+    return [struct(name = str_of(f.get("name")), key = str_of(f.get("key")), size = int_of(f.get("size")), mtime = _time(f.get("mtime"))) for f in files]
+
+def _time(x):
+    return cast(x, float) ?? float(cast(x, int) ?? 0)
+
+def _run_of(x):
+    x = cast(x, dict) ?? {}
+    return struct(segment = int_of(x.get("segment")), began = cast(x.get("began"), int) ?? -1, journal = _log_of(x.get("journal")), base = _files_of(x.get("base")),
+                  state = _files_of(x.get("state")), beside = _files_of(x.get("beside")), times = _log_of(x.get("times")), history = _log_of(x.get("history")))
+
+def _run_json(r):
+    def log(l):
+        return {"size": l.size, "parts": [{"from": p.start, "to": p.end, "lines": p.lines, "key": p.key} for p in l.parts]}
+
+    def files(fs):
+        return [{"name": f.name, "key": f.key, "size": f.size, "mtime": f.mtime} for f in fs]
+
+    return {"segment": r.segment, "began": r.began if r.began >= 0 else None, "journal": log(r.journal), "base": files(r.base), "state": files(r.state),
+            "beside": files(r.beside), "times": log(r.times), "history": log(r.history)}
+
+def _with(r, journal, times):
+    """The run r with another journal and other times."""
+    return struct(segment = r.segment, began = r.began, journal = journal, base = r.base, state = r.state, beside = r.beside, times = times, history = r.history)
+
+def _opened(dir):
+    """The backup in dir: struct(dir, data, journal, at, runs), or None."""
+    said = read(dir + "/backup.json")
+    if said is None:
+        return None
+    made = record(said)
+    if int_of(made.get("version")) != 1:
+        fail("%s is a backup of another version of raisin" % dir)
+    return struct(dir = dir, data = dir + "/data", journal = str_of(made.get("journal")), at = int_of(made.get("at")),
+                  runs = [_run_of(r) for r in cast(made.get("runs"), list) ?? []])
+
+def _backup(dir):
+    b = _opened(dir)
+    if b is None:
+        fail("%s is not a backup" % dir)
+    return b
+
+def _keys(runs):
+    out = {}
+    for r in runs:
+        for x in r.journal.parts + r.times.parts + r.history.parts:
+            out[x.key] = True
+        for f in r.base + r.state + r.beside:
+            out[f.key] = True
+    return list(out)
+
+def _text(data, log):
+    """The bytes of a log, all of them."""
+    return "".join([stored(data, p.key) for p in log.parts])
+
+# ---- backing up
+
+def _added(data, log, path, to):
+    """The log with what the file at path has more, up to `to`; None if the
+    file has gone."""
+    start, parts = log.size, list(log.parts)
+    if to == start:
+        return log
+    for p in reversed(log.parts):
+        if p.end - p.start >= min(_PART, 2 * (to - start)):
+            break
+        start = p.start
+        parts.pop()
+    for at in range(start, to, _PART):
+        end = min(to, at + _PART)
+        s = store(data, path, at, end)
+        if s is None:
+            return None
+        parts.append(struct(start = at, end = end, lines = s.lines, key = s.key))
+    return struct(size = to, parts = parts)
+
+def _goes_on(data, log, path):
+    """Does the file at path begin with the log? (Its last bytes tell.)"""
+    if log.size == 0:
+        return True
+    end = ""
+    for p in reversed(log.parts):
+        if len(end) < _END:
+            end = stored(data, p.key) + end
+    end = end[max(0, len(end) - _END):]
+    return (read_part(path, log.size - len(end), log.size) ?? "") == end
+
+def _added_or_anew(data, log, path):
+    """... of a file that may have been replaced by another."""
+    size = whole_size(path)
+    if size == 0:
+        return _NEW
+    return _added(data, log if size >= log.size and _goes_on(data, log, path) else _NEW, path, size)
+
+def _files_now(data, path, names, before):
+    """The files, by what comes after the journal's name, as they are now;
+    None if one has gone. before: as they were, of which those unchanged
+    aren't read again."""
+    had = {f.name: f for f in before}
+    out = []
+    for name in names:
+        i = info(path + name)
+        if i is None:
+            return None
+        old, mtime = had.get(name), float(i.time)
+        if old is not None and old.size == i.size and old.mtime == mtime:
+            out.append(old)
+            continue
+        # (a log's last line may be being written)
+        is_log = name == ".calls" or name.endswith("/sent") or name.endswith("/replaced")
+        s = store(data, path + name, 0, whole_size(path + name) if is_log else -1)
+        if s is None:
+            return None
+        out.append(struct(name = name, key = s.key, size = i.size, mtime = mtime))
+    return out
+
+def _base_names(path):
+    return ([".snapshot"] if info(path + ".snapshot") is not None else []) + ["." + str(n) for n in segments(path)]
+
+def _release_names(path):
+    """What the current release and the one before it have in FILE.releases,
+    and which one is current (but not what is made from it again)."""
+    root = path + ".releases"
+    if info(root + "/current") is None:
+        return []
+    out = [".releases/current"]
+    for n in names(root) ?? []:
+        if is_number(n):
+            out += _files_in(path, ".releases/" + n)
+    return out
+
+def _files_in(path, dir):
+    out = []
+    for n in names(path + dir) ?? []:
+        name = dir + "/" + n
+        i = info(path + name)
+        kind = i.kind if i is not None else ""
+        if kind == "dir" and n != "site":
+            out += _files_in(path, name)
+        elif kind == "file" and not n.endswith(".tmp"):
+            out.append(name)
+    return out
+
+def _finished(data, path, run, at):
+    """The run (of the backup) that the journal went on from, with the lines
+    that came after the last backup: they are where a `.snapshot` or a
+    rollback put them. Returns it, and whether they were found."""
+    n = str(run.segment + 1)
+    root = path + ".releases/"
+    places = [(path + "." + n, "")] + [(root + d + "/" + n, root + d + "/times") for d in names(path + ".releases") ?? [] if d.startswith("events-")]
+    for file, times in places:
+        if info(file) is None or not _goes_on(data, run.journal, file):
+            continue
+        journal = _added(data, run.journal, file, whole_size(file))
+        if journal is None:
+            continue
+        if times != "" and info(times) is not None:
+            return _with(run, journal, _added_or_anew(data, run.times, times) ?? _NEW), True
+        if journal.size == run.journal.size:
+            return run, True
+        # (when those came isn't known: by now)
+        marks = _text(data, run.times) + (times_text(run.segment, []) if run.times.size == 0 else "") + "%d %d\n" % (run.journal.size, at)
+        s = store_text(data, marks)
+        return _with(run, journal, struct(size = len(marks), parts = [struct(start = 0, end = len(marks), lines = s.lines, key = s.key)])), True
+    return run, False
+
+def _take(dir, data, path, runs):
+    """struct(run: what the last run is now, before: the ones before it,
+    fresh: how many bytes of the journal are new, said: what there is to say),
+    or None if a file went meanwhile."""
+    before, said, fresh = runs, "", 0
+    segment = last_segment(path)
+    run = runs[-1] if runs else None
+    if run is not None and segment <= run.segment and not (segment == run.segment and _goes_on(data, run.journal, path)):
+        fail("%s is a backup of another journal: its events aren't those of %s" % (dir, path))
+    if run is not None and run.segment == segment:
+        before = runs[:-1]
+    else:
+        history = _NEW
+        if run is not None:
+            done, found = _finished(data, path, run, now())
+            # (it may have begun again more than once, each time with another segment)
+            there = segments(path)
+            if not found or not all([n in there for n in range(run.segment + 2, segment + 1)]):
+                said = "The journal has begun again since the last backup, and not all events between the two were found: going back to a time then may give fewer.\n"
+            fresh += done.journal.size - run.journal.size
+            before, history = runs[:-1] + [done], run.history
+        run = struct(segment = segment, began = _began(path, segment), journal = _NEW, base = [], state = [], beside = [], times = _NEW, history = history)
+    # The state comes before the journal, which so has all that it holds. What
+    # is beside the journal comes after it: it may tell of later events, which
+    # restoring takes out.
+    state = _files_now(data, path, [".state"] if info(path + ".state") is not None else [], run.state)
+    journal = _added(data, run.journal, path, whole_size(path))
+    beside = _files_now(data, path, _release_names(path) + ([".calls"] if info(path + ".calls") is not None else []), run.beside)
+    base = _files_now(data, path, _base_names(path), run.base)
+    times = _added_or_anew(data, run.times, path + ".times")
+    history = _added_or_anew(data, run.history, path + ".history")
+    if state is None or journal is None or beside is None or base is None or times is None or history is None:
+        return None
+    fresh += journal.size - run.journal.size
+    return struct(before = before, fresh = fresh, said = said,
+                  run = struct(segment = segment, began = run.began, journal = journal, base = base, state = state, beside = beside, times = times, history = history))
+
+def _began(path, segment):
+    """When a rollback or an upgrade began the run after segment, or -1."""
+    rel = current_release(path) ?? {}
+    start = cast(rel.get("start"), dict) ?? {}
+    if (rel.get("rolledBack") is None and rel.get("upgraded") is None) or int_of(start.get("segment")) != segment:
+        return -1
+    return second_of(str_of(rel.get("date"))) ?? -1
+
+def back_up(path, dir):
+    """Backs up the journal at path to dir. Returns what there is to say."""
+    if info(path) is None:
+        fail("there is no journal " + path)
+    if info(dir + "/backup.json") is None:
+        # (one that was cut short has only its data)
+        for n in names(dir) ?? []:
+            if n not in ["data", "backup.json.tmp", ".change"] and not n.startswith("lock"):
+                fail("%s has files, but isn't a backup" % dir)
+    make_dirs(dir + "/data")
+    return _locked(dir, lambda: _back_up(path, dir))
+
+def _locked(dir, f):
+    """f(), with no other process adding to the backup in dir."""
+    other = lock(dir + "/lock")
+    if other is not None:
+        fail("another backup to it is being made (%s; if not, remove %s/lock)" % (other, dir))
+    finish(dir + "/")
+    out = f()
+    unlock(dir + "/lock")
+    return out
+
+def _back_up(path, dir):
+    b, data = _opened(dir), dir + "/data"
+    runs = b.runs if b is not None else []
+    taken = None
+    for tries in range(51):
+        before = phase(path)
+        if before.settled:
+            taken = _take(dir, data, path, runs)
+            if taken is not None and phase(path).now == before.now:
+                break
+            taken = None
+        if tries == 50:
+            fail("%s begins again all the time" % path if before.settled else "%s is being rolled back or upgraded, or that was cut short (then start its program first)" % path)
+        wait(200)
+    if taken is None:
+        return ""
+    at, runs = now(), taken.before + [taken.run]
+    sync_store(data)
+    made = {"version": 1, "journal": path[path.rfind("/") + 1:], "at": at, "runs": [_run_json(r) for r in runs]}
+    make_files(dir + "/", [("backup.json", text(json_encode(made) + "\n"))])
+    # (only now: until then the one before needed them)
+    keys = {k + ".gz": True for k in _keys(runs)}
+    make_files(dir + "/", [("data/" + n, gone()) for n in names(data) ?? [] if n not in keys and (n.endswith(".gz") or n.endswith(".tmp"))])
+    size = 0
+    for k in keys:
+        i = info(data + "/" + k)
+        size += i.size if i is not None else 0
+    out = "%s: %s is backed up to %s: %s, %s in all (%s there).\n%s" % (
+        local_time(at), path, dir, "no new events" if taken.fresh == 0 else _megabytes(taken.fresh) + " of new events",
+        number(sum([p.lines for p in taken.run.journal.parts])), _megabytes(size), taken.said,
+    )
+    if b is None:
+        out += "It has all that is in the program, so keep it as safe as %s.\n" % path
+        if info(path + ".secret") is not None:
+            out += "It leaves out %s.secret, the key that signs logins: after a restore, people log in again.\n" % path
+    return out
+
+# ---- restoring
+
+def _until(s):
+    """--until's text: struct(event: N, or 0, second)."""
+    if is_number(s):
+        return struct(event = int(s), second = 0)
+    day, clock = s[:10], s[11:]
+    zone = ""
+    if clock.endswith("Z"):
+        clock, zone = clock[:-1], "Z"
+    elif len(clock) > 6 and clock[-6] in "+-" and _is_like(clock[-5:], "00:00"):
+        clock, zone = clock[:-6], clock[-6:]
+    second = None
+    if s[10:11] in [" ", "T"] and _is_like(day, "0000-00-00") and (_is_like(clock, "00:00") or _is_like(clock, "00:00:00")):
+        second = second_of("%sT%s%s%s" % (day, clock, ":00" if len(clock) == 5 else "", zone))
+    if second is None:
+        fail("--until=%s: want a time, \"2026-12-24 14:05\" (this machine's; or with :SS, and Z or +HH:MM), or the number of an event" % s)
+    return struct(event = 0, second = second)
+
+def _is_like(s, form):
+    """Has s a digit wherever form has a 0, and else what that has?"""
+    return "".join(["0" if c.isdigit() else c for c in s.elems()]) == form
+
+def _lines_to(data, log, end):
+    """How many lines end in a log's first `end` bytes."""
+    return sum([p.lines if p.end <= end else stored(data, p.key).count("\n", 0, end - p.start) for p in log.parts if p.start < end])
+
+def _line_at(data, log, start):
+    """The line that begins at byte start of a log."""
+    out = ""
+    for p in log.parts:
+        if p.end > start:
+            line, nl, _ = stored(data, p.key)[max(0, start - p.start):].partition("\n")
+            out += line
+            if nl != "":
+                break
+    return out
+
+def _line_before(data, log, end):
+    """Where the line that ends at byte end of a log begins."""
+    for p in reversed(log.parts):
+        if p.start < end - 1:
+            nl = stored(data, p.key).rfind("\n", 0, end - 1 - p.start)
+            if nl >= 0:
+                return p.start + nl + 1
+    return 0
+
+def _nth_end(s, n):
+    """How many bytes the first n lines of s are; it has as many."""
+    at, end = 0, len(s)
+    for _ in range(64):
+        # (the nth line's end is after at, and before end)
+        if end - at <= 1:
+            break
+        mid = (at + end) // 2
+        k = s.count("\n", at, mid)
+        if k >= n:
+            end = mid
+        else:
+            at, n = mid, n - k
+    return end
+
+def _place(b, until):
+    """Which run to restore, and how many of its bytes. until: as _until
+    returns it, or None."""
+    last = b.runs[-1]
+    if until is None:
+        return last, last.journal.size
+    if until.event > 0:
+        left = until.event
+        for p in last.journal.parts:
+            if left <= p.lines:
+                return last, p.start + _nth_end(stored(b.data, p.key), left)
+            left -= p.lines
+        fail("the backup has only %s%s" % (events(until.event - left), " since its journal last began again (for one before that, give a time)" if len(b.runs) > 1 else ""))
+    for run in reversed(b.runs):
+        marks = _marks(b, run)
+        later = [at for at, second in marks if second >= until.second]
+        if marks and len(later) < len(marks):
+            return run, min(later[0] if later else run.journal.size, run.journal.size)
+        if run.began >= 0 and run.began < until.second:
+            return run, 0
+    first = b.runs[0]
+    if first.journal.size == 0:
+        return first, 0
+    marks = _marks(b, first)
+    known = marks[0][0] if marks else first.journal.size
+    if known > 0:
+        n = _lines_to(b.data, first.journal, known)
+        fail("when the first %s came isn't known (an older raisin took them)%s: give an event's number instead, --until=%d or less" % (
+            events(n), ", only that it was before " + local_time(marks[0][1]) if marks else "", n))
+    fail("the first event in the backup came at " + local_time(marks[0][1]))
+
+def _marks(b, run):
+    times = parse_times(_text(b.data, run.times))
+    return times.marks if times is not None else []
+
+def _is_after(run, end, position):
+    """Is a position ({segment, offset}) after byte end of the run?"""
+    p = cast(position, dict) ?? {}
+    segment = int_of(p.get("segment"))
+    return segment > run.segment or segment == run.segment and int_of(p.get("offset")) > end
+
+def _whole_lines(s):
+    return s.split("\n")[:-1]
+
+def _unlines(lines):
+    return text("".join([l + "\n" for l in lines]))
+
+_STATE_HEADER = "raisin state 2 "
+
+def _files_at(b, run, end, second):
+    """struct(files: [(what comes after FILE, what it holds)] of a run, as
+    they were at byte end of its journal, or nearly so; release: the current
+    one then, or 0; is_newer: has the backup a later one)."""
+    def kept_as_is(f):
+        return kept(b.data, [f.key], _ALL)
+
+    out = [(f.name, kept_as_is(f)) for f in run.base]
+    for f in run.state:
+        head = stored(b.data, f.key).partition("\n")[0]
+        if head.startswith(_STATE_HEADER) and not _is_after(run, end, record(head[len(_STATE_HEADER):])):
+            out.append((f.name, kept_as_is(f)))
+    beside = {f.name: f for f in run.beside}
+    # The releases that had begun by then. The one before the last is as it was
+    # once that is gone: what it ended with is still to come.
+    begun = []
+    for name, f in beside.items():
+        n = name[len(".releases/"):-len("/release.json")] if name.endswith("/release.json") else ""
+        if is_number(n) and not _is_after(run, end, record(stored(b.data, f.key)).get("start")):
+            begun.append(int(n))
+    current = max([0] + begun) ?? 0
+    last = 0
+    if ".releases/current" in beside:
+        last = int(stored(b.data, beside[".releases/current"].key).strip())
+    if current > 0:
+        out.append((".releases/current", text("%d\n" % current)))
+    for name, f in beside.items():
+        n, _, rest = name[len(".releases/"):].partition("/")
+        if not is_number(n) or int(n) not in begun or (rest == "state" and int(n) == current and current != last):
+            continue
+        if rest == "sent":
+            out.append((name, _unlines([l for l in _whole_lines(stored(b.data, f.key)) if not _is_after(run, end, record(l))])))
+        else:
+            out.append((name, kept_as_is(f)))
+    # A call whose reply is taken out had none: the program is told, as when a
+    # server was killed meanwhile (host/serve/calls.go).
+    if ".calls" in beside:
+        out.append((".calls", _unlines([l for l in _whole_lines(stored(b.data, beside[".calls"].key)) if int_of(record(l).get("at")) <= end])))
+    times = parse_times(_text(b.data, run.times))
+    if times is not None:
+        out.append((".times", text(times_text(times.segment, [(at, s) for at, s in times.marks if at < end]))))
+    if run.history.size > 0:
+        out.append((".history", _unlines([l for l in _whole_lines(_text(b.data, run.history)) if second is None or not _came_since(record(l).get("time"), second)])))
+    return struct(files = out, release = current, is_newer = last > 0 and current != last)
+
+_ALL = 1 << 50  # bytes: more than any file has
+
+def _came_since(time, second):
+    return _time(time) >= second
+
+def _make(b, run, end, files, path):
+    """Has run, up to byte end of its journal, be the journal at path, with
+    the files beside it: all of them, or none if that is cut short."""
+    make_files(path, files + [("", kept(b.data, [p.key for p in run.journal.parts if p.start < end], end))])
+
+def _first(xs):
+    return xs[0] if xs else None
+
+def _in_the_way(path):
+    """Which files of a journal at path are there."""
+    return [path + n for n in ["", ".state", ".calls", ".times", ".history", ".releases", ".copies"] + _base_names(path) if info(path + n) is not None]
+
+def _shown(line):
+    s = _without_hashes(line)
+    return s[:200] + "…" if len(s) > 200 else s
+
+def _without_hashes(line):
+    """line, without the hashes of users' passwords in it, wherever they were
+    copied to: what hash_password makes (host/serve/auth.go)."""
+    parts = line.split("pbkdf2_sha256$")
+    return "(hidden)".join([parts[0]] + [_after_hash(p) for p in parts[1:]])
+
+def _after_hash(s):
+    # (ROUNDS$SALT$HASH)
+    for chars in ["0123456789$", "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789_+/=-$"]:
+        s = s.lstrip(chars)
+    return s
+
+def restore(path, dir, until):
+    """Restores the backup in dir as the journal at path. until: --until's
+    text, or None. Returns what there is to say."""
+    _backup(dir)
+    return _still(dir, lambda: _restore(path, dir, until))
+
+def _still(dir, f):
+    """f(), with no process adding to the backup in dir meanwhile, unless this
+    one can only read it."""
+    return _locked(dir, f) if is_writable(dir) else f()
+
+def _restore(path, dir, until):
+    b, asked = _backup(dir), _until(until) if until is not None else None
+    if info(dir_of(path)) is None:
+        fail("there is no directory " + dir_of(path))
+    finish(path)
+    there = _in_the_way(path)
+    if there:
+        fail("%s is there, and restoring overwrites nothing: move it away%s, or give another --journal" % (there[0], ", and " + ", ".join(there[1:]) if len(there) > 1 else ""))
+    run, end = _place(b, asked)
+    marks = _marks(b, run)
+    second = None
+    if asked is not None:
+        second = asked.second if asked.event == 0 else _first([s for at, s in marks if at >= end])
+    then = _files_at(b, run, end, second)
+    _make(b, run, end, then.files, path)
+
+    n = _lines_to(b.data, run.journal, end)
+    left = _lines_to(b.data, run.journal, run.journal.size) - n
+    is_last = run.segment == b.runs[-1].segment
+
+    def event(start):
+        when = [s for at, s in marks if at <= start]
+        return "%s%s\n" % (local_time(when[-1]) + "  " if when else "", _shown(_line_at(b.data, run.journal, start)))
+
+    out = "%s is restored from %s: %s%s.\n" % (path, dir, "the first %s of %s" % (number(n), events(n + left)) if left > 0 else events(n),
+                                              " (and what came before the journal last began again)" if run.segment > 0 else "")
+    if n > 0:
+        out += "The last one:        " + event(_line_before(b.data, run.journal, end))
+    if left > 0:
+        out += "The first left out:  " + event(end)
+    if not is_last:
+        out += "That is from before its program was rolled back or upgraded, or a snapshot of it was taken.\n"
+    if asked is not None and asked.event == 0 and asked.second > b.at:
+        out += "The backup was made at %s, before the time you gave.\n" % local_time(b.at)
+    if then.is_newer:
+        name, note = ("Release %d" % then.release, "") if then.release > 0 else ("No release", " that is still kept")
+        out += "%s of the program had begun by then%s. Starting it with the program that you have now makes a new release.\n" % (name, note)
+    if left > 0 or not is_last:
+        out += "Back it up to another directory from now on: this one has the events left out.\n"
+    return out + "Start the program with --journal=%s. The key that signs logins isn't in a backup: people log in again.\n" % path
+
+def check(dir, tmp):
+    """Is the backup in dir whole? It fails if not. Restores it in the
+    directory tmp: struct(path, segment: of the journal there, text)."""
+    _backup(dir)
+    return _still(dir, lambda: _check(dir, tmp))
+
+def _check(dir, tmp):
+    b = _backup(dir)
+    keys = _keys(b.runs)
+    for key in keys:
+        stored(b.data, key)
+    run, end = _place(b, None)
+    path = tmp + "/" + b.journal
+    _make(b, run, end, _files_at(b, run, end, None).files, path)
+    return struct(path = path, segment = run.segment,
+                  text = "%s is whole: the %s files that it was made of at %s are as they were.\n" % (dir, number(len(keys)), local_time(b.at)))

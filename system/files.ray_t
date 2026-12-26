@@ -7,22 +7,34 @@ def read(path: str) -> str | None
 def read_part(path: str, start: int, end: int) -> str | None
 def info(path: str) -> struct[kind: str, size: int, time: str, id: str] | None
 def names(path: str) -> list[str] | None
+def is_writable(path: str) -> bool
 def whole_size(path: str) -> int
 def hash(path: str, size: int) -> str | None
+def lock(path: str) -> str | None
+def _runs(process: str) -> bool
+def unlock(path: str) -> None
+def store(dir: str, path: str, start: int, end: int) -> struct[key: str, lines: int] | None
+def store_text(dir: str, text: str) -> struct[key: str, lines: int]
+def _stored(dir: str, said: str | None) -> struct[key: str, lines: int] | None
+def sync_store(dir: str) -> None
+def stored(dir: str, key: str) -> str
 def _write(path: str, data: str) -> None
-def _copy(path: str, to: str) -> None
+def _copy(parts: list[Any | None], to: str) -> str | None
 def _move(path: str, to: str) -> None
 def _remove(path: str) -> None
-def _make_dir(path: str) -> None
+def _make_dir(path: str, private: bool = ...) -> None
 def _sync_dir(path: str) -> None
+def make_dirs(path: str) -> None
 def dir_of(path: str) -> str
 def put(name: str, data: str) -> Step
 def put_copy(name: str, source: str) -> Step
+def put_joined(name: str, parts: list[tuple[str, int]]) -> Step
+def put_stored(name: str, dir: str, keys: list[str], size: int) -> Step
 def move(source: str, name: str) -> Step
 def drop(name: str) -> Step
-def change(path: str, steps: list[Step]) -> None
+def change(path: str, steps: list[Step]) -> bool
 def is_changing(path: str) -> bool
-def finish(path: str) -> None
+def finish(path: str) -> str
 def _discard(at: str) -> None
 def _go_on(path: str) -> None
 def _make_dirs(top: str, path: str) -> None

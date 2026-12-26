@@ -1,0 +1,21 @@
+# times.ray — when a journal's events came: FILE.times (host/times.mjs
+# writes it, and has its form).
+
+def parse_times(text):
+    """The text of a times file: struct(segment, marks: [(offset, second)]):
+    the events from there on, up to the next mark, came in that second. None
+    if it isn't one."""
+    head, nl, rest = text.partition("\n")
+    if nl == "" or not head.startswith(_HEAD) or not head[len(_HEAD):].isdigit():
+        return None
+    marks = {}  # (of two with the same offset the last one counts)
+    for l in rest.split("\n")[:-1]:
+        offset, _, second = l.partition(" ")
+        if offset.isdigit() and second.isdigit():
+            marks[int(offset)] = int(second)
+    return struct(segment = int(head[len(_HEAD):]), marks = list(marks.items()))
+
+def times_text(segment, marks):
+    return "".join(["%s%d\n" % (_HEAD, segment)] + ["%d %d\n" % (at, second) for at, second in marks])
+
+_HEAD = "raisin times 1 "

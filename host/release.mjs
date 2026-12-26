@@ -32,7 +32,7 @@
 // FILE.releases/events-<n>-<date>/  the journal's segments up to when release
 //                              n was rolled back, or upgraded from its state,
 //                              and their FILE.times (`times`): only a backup
-//                              (backup.mjs) and a replay of all that ever came
+//                              (journal/backup.ray) and a replay of all that ever came
 //                              (history()) read them, and nothing removes them
 // FILE.releases/server         where the server that runs it can be asked for
 //                              a rollback: a Unix socket's path

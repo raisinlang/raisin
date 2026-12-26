@@ -1,0 +1,3 @@
+# Type annotations for times.ray.
+def parse_times(text: str) -> struct[segment: int, marks: list[tuple[int, int]]] | None
+def times_text(segment: int, marks: list[tuple[int, int]]) -> str

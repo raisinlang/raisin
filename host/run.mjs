@@ -73,7 +73,7 @@
 //                   that list of problems. Exit status 1 if the check fails
 //   --backup=DIR    with --journal alone: back up the journal, and what is
 //                   beside it, to DIR, while the program runs or not
-//                   (backup.mjs). --backup=check:DIR (no journal): is the
+//                   (journal/backup.ray). --backup=check:DIR (no journal): is the
 //                   backup there whole, and does the program come to its saved
 //                   state again?
 //   --restore=DIR   with --journal alone: make the journal, which isn't there,
@@ -176,12 +176,13 @@ import {
 } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
 import {
-  currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, sameJournal, sentLog,
+  currentRelease, finishSwitch, materialize, readFiles, recordedInputs, recordedKey, releaseId, releaseProgram, runningNow, sameJournal, sentLog,
 } from "./release.mjs";
 import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
 import { Syncer } from "./syncer.mjs";
 import { Times } from "./times.mjs";
+import { finishChange } from "./askjournal.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
 import { Refused, atStart, upgrade } from "./upgrade.mjs";
@@ -739,6 +740,7 @@ export function main(cli, called = null) {
   let replay = false;
   let fresh = false;
   let playing = false; // only say where
+  let finishing = false; // (a change of the journal's files that was cut short, and no more)
   let i = 0;
   for (; i < before.length && before[i].startsWith("--"); i++) {
     const a = before[i];
@@ -776,6 +778,7 @@ export function main(cli, called = null) {
     else if (a === "--replay") replay = true;
     else if (a === "--fresh") fresh = true;
     else if (a === "--play_on") playing = true;
+    else if (a === "--finish") finishing = true;
     else if (a === "--savestate") save = SAVE_SECONDS;
     else if (/^--savestate=[0-9]+$/.test(a)) save = Number(a.slice("--savestate=".length));
     else {
@@ -801,6 +804,16 @@ export function main(cli, called = null) {
     write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --copies): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies\n`);
     return 1;
   }
+  // A change of its files that was cut short, unless a program that runs makes it.
+  if (journal && !runningNow(journal)) {
+    try {
+      finishChange(journal);
+    } catch (e) {
+      write(2, `run.mjs: can't use ${journal}: ${e.message}\n`);
+      return 1;
+    }
+  }
+  if (finishing) return 0;
   if (back !== null) {
     if (!journal || i < before.length) {
       write(2, `run.mjs: --rollback needs a journal (--journal=FILE), and no program\n${USAGE}`);

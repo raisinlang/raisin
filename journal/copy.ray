@@ -1,0 +1,50 @@
+# copy.ray — a journal's copy, for playing on (host/play.mjs).
+
+load("../system/clock.ray", "wait")
+load("../system/files.ray", "dir_of", "finish", "info", "names", "whole_size")
+load("../system/make.ray", "make_files")
+load("../system/wanted.ray", "copy_of", "gone", "joined", "text")
+load("journal.ray", "last_segment", "phase", "segments", "snapshot_through")
+
+def all_parts(path):
+    """The files that have all the lines that ever came to the journal at
+    path, in order, FILE last: also those that a rollback or an upgrade put
+    aside. None if some are gone (a `.snapshot` takes them out, and a backup
+    of a release that began later hasn't them)."""
+    root = path + ".releases"
+    aside = [root + "/" + d for d in names(root) ?? [] if d.startswith("events-")]
+    out = []
+    for k in range(1, last_segment(path) + 1):
+        at = [p for p in ["%s.%d" % (path, k)] + ["%s/%d" % (d, k) for d in aside] if info(p) is not None]
+        if not at:
+            return None
+        out.append(at[0])
+    return out + [path]
+
+def copy_journal(path, to):
+    """Makes the journal at to a copy of the one at path, whose program may
+    be running, in place of what is there: with all the events that ever came
+    if they are there, else with what it goes on from, and those since."""
+    finish(to)
+    base = to[to.rfind("/") + 1:]
+    old = {n[len(base):]: gone() for n in names(dir_of(to)) ?? [] if n == base or n.startswith(base + ".")}
+    for tries in range(51):
+        if tries > 0:
+            wait(200)
+        before = phase(path)
+        if not before.settled:
+            continue
+        parts = all_parts(path)
+        files = dict(old)
+        files[".mode"] = text("play %s\n" % path[path.rfind("/") + 1:])
+        if parts is None:
+            files[".snapshot"] = copy_of(path + ".snapshot")
+            parts = ["%s.%d" % (path, n) for n in segments(path) if n > snapshot_through(path)] + [path]
+        files[""] = joined([(p, whole_size(p)) for p in parts])
+        if info(path + ".history") is not None:
+            files[".history"] = copy_of(path + ".history")
+        # (a file that was moved meanwhile isn't there; and if the journal began
+        # again, some may be other ones)
+        if make_files(to, list(files.items())) and phase(path).now == before.now:
+            return
+    fail("%s is being rolled back or upgraded, or that was cut short" % path)

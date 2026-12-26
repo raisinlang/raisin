@@ -1,5 +1,5 @@
 #!/bin/bash
-# Backups (host/backup.mjs; EXTENSIONS.md, "Backup and restore"): host/run.mjs
+# Backups (journal/backup.ray; EXTENSIONS.md, "Backup and restore"): host/run.mjs
 # --backup, --restore and --backup=check, beside a program that runs
 # (tests/backup_serve.sh: beside a server).
 cd "$(dirname "$0")/.."

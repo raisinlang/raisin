@@ -300,3 +300,6 @@ export const compileSession = () => compileSystem("session");
 
 /** What compares the releases of a program (host/compare.mjs). */
 export const compileRelease = () => compileSystem("release");
+
+/** What keeps the files of a journal (host/askjournal.mjs). */
+export const compileJournal = () => compileSystem("journal");

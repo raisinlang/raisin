@@ -48,6 +48,10 @@ def names(path):
         return None
     return sorted(text.split("\0")) if text != "" else []
 
+def is_writable(path):
+    """May this process change what is in the directory at path?"""
+    return _ask("writable", {"path": path}) is not None
+
 def whole_size(path):
     """How many bytes the file's whole lines are; 0 if it isn't there."""
     return int(_ask("whole", {"path": path}) ?? "0")
@@ -57,14 +61,77 @@ def hash(path, size):
     or isn't there."""
     return _ask("hash", {"path": path, "size": size})
 
+# ---- one process at a time
+
+def lock(path):
+    """Makes the file at path, which says which process has it, for this one:
+    None, or the process that has it, if it still runs ("HOST PID")."""
+    mine = _ask("process", {}) ?? ""
+    aside = "%s.%s" % (path, "-".join(mine.split(" ")[1:]))
+    for _ in range(100):
+        if _ask("make", {"path": path}, mine + "\n") is not None:
+            return None
+        held = (read(path) ?? "").strip()
+        if _runs(held):
+            host, _, rest = held.partition(" ")
+            return host + " " + rest.partition(" ")[0]
+        # Its process was stopped. Of those that see that, one gets the file
+        # by moving it. If it is another's by now, who was faster, it goes back.
+        if _ask("take", {"path": path, "to": aside}) is not None:
+            taken = (read(aside) ?? "").strip()
+            if _runs(taken):
+                _ask("make", {"path": path}, taken + "\n")
+            _remove(aside)
+    return "another process"
+
+def _runs(process):
+    """Does the process that a lock names run? ("": the power was cut before
+    that was on disk.)"""
+    return process != "" and _ask("runs", {"process": process}) is not None
+
+def unlock(path):
+    if (read(path) ?? "").strip() == (_ask("process", {}) ?? ""):
+        _remove(path)
+
+# ---- contents kept by their hash, compressed: DIR/<sha256>.gz
+
+def store(dir, path, start, end):
+    """Keeps the bytes of the file at path from start up to end (-1: its
+    end) in dir: struct(key: their hash, lines: how many "\n"s they have), or None if the
+    file isn't there. They are on disk once a change of dir's files is, or
+    sync_store returns."""
+    return _stored(dir, _ask("pack", {"path": path, "start": start, "end": end, "to": dir + "/new.tmp"}))
+
+def store_text(dir, text):
+    """The same of text."""
+    return _stored(dir, _ask("pack", {"to": dir + "/new.tmp"}, text)) ?? struct(key = "", lines = 0)
+
+def _stored(dir, said):
+    if said is None:
+        return None
+    key, lines = said.split(" ")
+    if info("%s/%s.gz" % (dir, key)) is None:
+        _move(dir + "/new.tmp", "%s/%s.gz" % (dir, key))
+    return struct(key = key, lines = int(lines))
+
+def sync_store(dir):
+    _sync_dir(dir)
+
+def stored(dir, key):
+    """What dir keeps by that hash. It fails if that is damaged."""
+    return _ask("unpack", {"dir": dir, "keys": [key]}) ?? ""
+
 # ---- the steps that changes are made of; each is one thing to the system
 
 def _write(path, data):
     """Makes the file at path anew, and syncs its contents."""
     _ask("write", {"path": path}, data)
 
-def _copy(path, to):
-    _ask("copy", {"path": path, "to": to})
+def _copy(parts, to):
+    """Makes the file at to anew, of parts one after the other, [(path, how
+    many of its first bytes, or -1: all)], and syncs its contents. None if one
+    isn't there."""
+    return _ask("copy", {"parts": parts, "to": to})
 
 def _move(path, to):
     _ask("move", {"path": path, "to": to})
@@ -73,13 +140,21 @@ def _remove(path):
     """Removes the file, or the directory with all that is in it."""
     _ask("remove", {"path": path})
 
-def _make_dir(path):
-    _ask("make_dir", {"path": path})
+def _make_dir(path, private = False):
+    """private: only this user can look into it."""
+    _ask("make_dir", {"path": path, "private": private})
 
 def _sync_dir(path):
     """Has what was made, moved and removed in the directory at path be on
     disk."""
     _ask("sync_dir", {"path": path})
+
+def make_dirs(path):
+    """Has the directory at path be there, for this user only if it is new."""
+    if info(path) is None:
+        make_dirs(dir_of(path))
+        _make_dir(path, True)
+        _sync_dir(dir_of(path))
 
 def dir_of(path):
     """The directory that path is in."""
@@ -94,7 +169,17 @@ def put(name, data):
 
 def put_copy(name, source):
     """... is a copy of the one at the path source, as it is now."""
-    return struct(what = "copy", name = name, data = "", source = source)
+    return put_joined(name, [(source, -1)])
+
+def put_joined(name, parts):
+    """... is the first bytes of the files at some paths, one after the
+    other: [(path, how many, or -1: all)]."""
+    return struct(what = "copy", name = name, data = json_encode(parts), source = "")
+
+def put_stored(name, dir, keys, size):
+    """... is the first size bytes of what dir keeps by keys, one after the
+    other."""
+    return struct(what = "stored", name = name, data = json_encode({"keys": keys, "end": size}), source = dir)
 
 def move(source, name):
     """... is the one that has the name source until now. (source is free
@@ -108,19 +193,25 @@ def drop(name):
 
 def change(path, steps):
     """Does all of steps, or none, whatever happens meanwhile (finish).
+    Returns False if it did none as a file that is to be copied isn't there.
     Their names are what comes after path. The files that steps move or drop
     are taken out first, and then all the others are put in: their order
     doesn't matter. Only one process may change what belongs to path at a
     time."""
     finish(path)
     at = path + ".change"
-    _make_dir(at)
+    _make_dir(at, True)
     plan = []
     for i, s in enumerate(steps):
         if s.what == "put":
             _write("%s/%d" % (at, i), s.data)
         elif s.what == "copy":
-            _copy(s.source, "%s/%d" % (at, i))
+            if _copy(cast(json_decode(s.data), list) ?? [], "%s/%d" % (at, i)) is None:
+                _discard(at)
+                return False
+        elif s.what == "stored":
+            about = cast(json_decode(s.data), dict) ?? {}
+            _ask("unpack", {"dir": s.source, "keys": about["keys"] ?? [], "end": about["end"] ?? 0, "to": "%s/%d" % (at, i)})
         elif s.what == "move" and info(path + s.source) is None:
             fail("%s: it isn't there" % (path + s.source))
         plan.append([s.what, s.name, s.source])
@@ -132,6 +223,7 @@ def change(path, steps):
     _move(at + "/plan.new", at + "/plan")
     _sync_dir(at)
     _go_on(path)
+    return True
 
 def is_changing(path):
     """Was a change of path cut short, or is one being made?"""
@@ -139,10 +231,10 @@ def is_changing(path):
 
 def finish(path):
     """Finishes the change of path that was cut short, or takes it back if it
-    hadn't begun yet."""
+    hadn't begun yet. Returns "", "made" or "taken back"."""
     at = path + ".change"
     if not is_changing(path):
-        return
+        return ""
     # What is there may only be so for programs, and not on disk yet: the one
     # that did it was stopped before it synced. So that comes first, here and
     # in _go_on: a plan that is there or not has to stay so.
@@ -150,8 +242,9 @@ def finish(path):
     _sync_dir(dir_of(at))
     if info(at + "/plan") is not None:
         _go_on(path)
-    else:
-        _discard(at)
+        return "made"
+    _discard(at)
+    return "taken back"
 
 def _discard(at):
     """Removes the directory of a change that has no plan, or none any more:

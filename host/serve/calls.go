@@ -26,7 +26,7 @@ type callRecord struct {
 	// to be the journal's next line, at At, and isn't there
 	Done string `json:"done,omitempty"`
 	// (that + 1; 0: no line). Of a known one too: restoring a backup up to
-	// an earlier event goes by it (host/backup.mjs)
+	// an earlier event goes by it (journal/backup.ray)
 	At int64 `json:"at,omitempty"`
 }
 

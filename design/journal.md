@@ -1,6 +1,6 @@
 # The journal's code in Raisin
 
-Status: proposed. What decides about a journal's files (appending events,
+Status: steps 1 and 2 are built. What decides about a journal's files (appending events,
 snapshots, saved states, releases, rollback, upgrades, backups) moves from
 JavaScript to Raisin, on a small layer for files and processes that is made
 so that a crash, or a failing disk, can't leave them half changed.
@@ -23,11 +23,7 @@ hold all that a program knows.
 
 - **Each place makes its own sequence of steps safe.** A rollback writes
   `pending` in the new release's record and can do its last steps again. A
-  snapshot counts on what its first line says. Restoring a backup has nothing
-  of the kind: if it is killed while it moves the files into place, some are
-  there without the journal itself. Starting the program then makes an empty
-  journal beside them, and goes on without a word: tried with a journal of
-  two events, one of them was gone.
+  snapshot counts on what its first line says.
 - **Nothing checks that systematically.** The tests stop a program at a few
   chosen moments. None loses what wasn't synced yet, as a power cut does.
 - **Errors are easy to miss.** Which errors a call can give, and that one may
@@ -58,8 +54,9 @@ current_file from(released):
 ```
 
 - `name` is what comes after the journal's path. `holds` is `text(s)`,
-  `copy_of(path)`, `there()` (whatever it has: it was there when the program
-  began) or `gone()`.
+  `copy_of(path)`, `joined(parts)` (stretches of files, one after the other),
+  `kept(dir, keys, size)` (what a backup has), `there()` (whatever it has: it was
+  there when the program began) or `gone()`.
 - **What one event changes is made on disk all together, or not at all**, and
   before the program's answer to that event is given on.
 - **A row that gets another name is its file moved**, with the lines that were
@@ -97,10 +94,10 @@ for the `None` to be handled.
 | `names(dir)` | what is in a directory, sorted, or `None` |
 | `whole_size(path)` | up to where its last whole line goes |
 | `hash(path, size)` | the SHA-256 of its first bytes |
-| `lock(path)`, `unlock(path)` | one process at a time |
+| `lock(path)`, `unlock(path)` | one process at a time (below) |
 | `open_log(path)` | a file that is only added to (below) |
 | `change(path, steps)`, `finish(path)` | several changes as one (below) |
-| `store(dir, path, from, to)`, `unstore(...)` | a stretch of a file, compressed, kept by its hash; checked when it is read |
+| `store(dir, path, from, to)`, `stored(dir, key)` | a stretch of a file, compressed, kept by its hash; checked when it is read |
 
 There is no plain "write", "rename" or "delete": files are changed only
 through a log or a `change`. Large contents (a journal, a state) aren't read
@@ -223,7 +220,7 @@ what it replaces stay as they are.
 
 1. `system/files.ray`, `wanted.ray` and `make.ray`, Node's answers, the
    pretend disk and its test.
-2. Backup, restore and play's copies. (Restoring gets safe.)
+2. Backup, restore and play's copies: `journal/`. (Restoring gets safe.)
 3. Releases: the record, a new release, rollback's and upgrades' switch. Go's
    code finishes changes that were cut short.
 4. Snapshots and saved states.
@@ -232,6 +229,10 @@ what it replaces stay as they are.
 
 ## Guessed decisions
 
+- **What is done once is a function, not a reactive program.** A backup or a
+  restore looks at what is there and says which files should be, with the same
+  `text`, `copy_of` and so on, and they are made all together. Variables would
+  only pass that on.
 - **Reactive variables for the files, but not for the journal's lines.** The
   lines are what every event waits for, and that would take up to ten times as
   long as adding them to a log.

@@ -1,0 +1,20 @@
+# main.ray — what a host asks about the files of a journal
+# (design/journal.md).
+
+load("../system/files.ray", "finish")
+load("../system/host.ray", "entry")
+load("backup.ray", "back_up", "check", "restore")
+load("copy.ray", "copy_journal")
+
+def _check(state, dir, tmp):
+    c = check(dir, tmp)
+    return {"path": c.path, "segment": c.segment, "text": c.text}, ""
+
+# (the host keeps what test_catch is given: system/host.ray's entry)
+_kept = test_catch(entry({
+    "finish": lambda state, path: (finish(path), ""),
+    "back_up": lambda state, path, dir: (back_up(path, dir), ""),
+    "restore": lambda state, path, dir, until: (restore(path, dir, until), ""),
+    "check": _check,
+    "copy_journal": lambda state, path, to: (copy_journal(path, to), ""),
+}))
