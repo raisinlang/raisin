@@ -1,7 +1,7 @@
 # Type annotations for release.ray.
-type Began = struct[release: int, record: str, contents: list[str], start: str, through: int, aside: str, state: str, is_new: bool]
+type Began = struct[release: int, record: str, contents: list[str], start: str, through: int, is_new: bool, head: str, aside: str]
 
-def begin_release(path: str, number: int, record: str, contents: list[str], through: int, date: str, switches: bool) -> None
+def begin_release(path: str, number: int, record: str, contents: list[str], through: int, date: str, shards: int | None) -> None
 def finish_switch(path: str, number: int, record: str, through: int, date: str) -> None
 def _aside(number: int, date: str) -> str
 def _began(path: str, began: Began) -> None

@@ -1,0 +1,99 @@
+# states.ray — a running journal's segments, snapshots and saved states
+# (host/run.mjs says what they are).
+#
+# They are made at the same time as each other, by several threads: so the
+# change that each makes has its own name (system/files.ray's change). They are
+# about different files.
+
+load("../system/files.ray", "finish", "hash", "info")
+load("../system/host.ray", "json_decode", "json_encode")
+load("../system/make.ray", "run_files", "stop_files", "tell_files")
+load("journal.ray", "current_release", "first_line", "int_of", "last_segment", "segments", "snapshot_head", "snapshot_info", "snapshot_through", "str_of")
+
+def _tell(path, of, events, last = None):
+    """Has the files be as parts.ray says after events. last: the number of
+    FILE's segment, if they are about it."""
+    files = run_files("parts", path, of)
+    for n in segments(path):
+        tell_files(files, "part : " + repr(struct(segment = n, name = "." + str(n))))
+    if last is not None:
+        tell_files(files, "part : " + repr(struct(segment = last, name = "")))
+    for e in events:
+        tell_files(files, e)
+    stop_files(files)
+
+def finish_all(path):
+    """Finishes what was cut short of path's changes, or takes it back.
+    Returns what finish does of the ones of all its files."""
+    finish(path, ".snapshot")
+    finish(path, ".state")
+    return finish(path)
+
+def rotate(path, segment):
+    """The journal's lines so far become that segment, and FILE is empty."""
+    _tell(path, "", ["rotated : " + repr(struct(segment = segment + 1))], segment)
+
+def take_snapshot(path, through, shards, releases):
+    """The state after the segments up to through, given as "state", becomes
+    the journal's snapshot, and the segments that it holds go."""
+    if snapshot_through(path) < through:
+        _tell(path, ".snapshot", ["saved : " + repr(struct(name = ".snapshot", head = snapshot_head(through, shards)))])
+    drop_held(path, releases)
+
+def drop_held(path, releases):
+    """Removes the segments that the snapshot holds. With releases, those
+    since the current one began stay: going back needs them."""
+    through = snapshot_through(path)
+    release = current_release(path) if releases else None
+    if release is not None:
+        through = min(through, int_of(release.get("through")))
+    if [n for n in segments(path) if n <= through]:
+        _tell(path, ".snapshot", ["held : " + repr(struct(through = through))])
+
+def read_snapshot(file):
+    """{through, shards, start: where its state starts, end}: the snapshot at
+    the path file; None if there is none. It fails if it isn't one."""
+    i = info(file)
+    if i is None:
+        return None
+    s = snapshot_info(file)
+    if s is None:
+        fail("%s is not a snapshot" % file)
+    return {"through": s.through, "shards": s.shards, "start": s.start, "end": i.size}
+
+# ---- saved states: FILE.state, "raisin state 2 {...}\n", then the state
+
+_HEAD = "raisin state 2 "
+
+def _size(file):
+    i = info(file)
+    return i.size if i is not None else 0
+
+def save_state(path, offset, segment, program, shards, reads, key):
+    """Saves the state given as "state", whose hash is key: the one after the
+    first offset bytes of FILE, which comes after that segment. program,
+    shards: what tells that it is the same program, partitioned the same way;
+    reads: [[path, hash]], what its top level read."""
+    head = {"offset": offset, "journal": hash(path, offset), "segment": segment, "program": program, "shards": shards, "reads": reads, "state": key}
+    _tell(path, ".state", ["saved : " + repr(struct(name = ".state", head = _HEAD + json_encode(head) + "\n"))])
+
+def read_state(path, segment, program, shards):
+    """{offset, reads, start: where it starts, end}: the journal's saved
+    state, if it can stand for a replay of the first offset bytes of FILE;
+    None if there is none, or it is of another program or journal, or
+    damaged."""
+    file = path + ".state"
+    line = first_line(file) ?? ""
+    if not line.startswith(_HEAD):
+        return None
+    head = cast(json_decode(line[len(_HEAD):], default = None), dict) ?? {}
+    offset = int_of(head.get("offset"))
+    if int_of(head.get("segment")) != segment or str_of(head.get("program")) != program or str_of(head.get("shards")) != (shards ?? ""):
+        return None
+    if (hash(path, offset) ?? "") != str_of(head.get("journal")):
+        return None
+    start = len(line) + 1
+    end = _size(file)
+    if (hash(file, end, start) ?? "") != str_of(head.get("state")):
+        return None
+    return {"offset": offset, "reads": head.get("reads"), "start": start, "end": end}

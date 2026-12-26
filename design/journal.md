@@ -1,6 +1,6 @@
 # The journal's code in Raisin
 
-Status: steps 1 to 3 are built. What decides about a journal's files
+Status: steps 1 to 4 are built. What decides about a journal's files
 (appending events, snapshots, saved states, releases, rollback, upgrades,
 backups) moves from JavaScript to Raisin, on a small layer for files and
 processes that is made so that a crash, or a failing disk, can't leave them
@@ -22,8 +22,8 @@ About 3,000 lines of JavaScript (`host/journal.mjs`, `savestate.mjs`,
 `play.mjs`, and parts of `run.mjs` and `shards.mjs`) change the files that
 hold all that a program knows.
 
-- **Each place makes its own sequence of steps safe.** A snapshot counts on
-  what its first line says; a saved state, on hashes of what it is about.
+- **Each place makes its own sequence of steps safe.** Opening the journal,
+  adding to it and noting what was sent each have one.
 - **Nothing checks that systematically.** The tests stop a program at a few
   chosen moments. None loses what wasn't synced yet, as a power cut does.
 - **Errors are easy to miss.** Which errors a call can give, and that one may
@@ -35,8 +35,9 @@ hold all that a program knows.
 
 A reactive variable whose name ends with `_file` is a file on disk, or a
 relation of them (`system/wanted.ray`). `journal/releases.ray` says so which
-files there are when a release begins, also by a rollback or an upgrade. A
-journal's rotation, and what a release begins with, look like this:
+files there are when a release begins, also by a rollback or an upgrade, and
+`journal/parts.ray` does for segments, snapshots and saved states. A journal's
+rotation, and what a release begins with, look like this:
 
 ```raisin
 a part_file on new(rotated) or (rotated is not None and is_open(part_file)):
@@ -56,7 +57,7 @@ current_file from(released):
 
 - `name` is what comes after the journal's path. `holds` is `text(s)`,
   `copy_of(path)`, `joined(parts)` (stretches of files, one after the other),
-  `kept(dir, keys, size)` (what a backup has), `given(key)` (contents that the
+  `kept(dir, keys, size)` (what a backup has), `given(key, head)` (`head`, and then contents that the
   host has in memory, as a program or its state: megabytes that the reactive
   program needn't see), `there()` (whatever it has: it was
   there when the program began) or `gone()`.
@@ -151,6 +152,13 @@ What opens a journal goes on with 3 to 5 if there is a list, and only removes
 `FILE.change` if there is none. So a snapshot, a new release, a rollback, an upgrade and a
 restore all use one way of being safe, in place of five. That costs about two
 more syncs for each, which happen rarely.
+
+Giving one file its name is all or nothing by itself. So a change that is only
+that has no list, and half the syncs.
+
+Snapshots and saved states are made by threads of their own while the journal
+goes on. So `change` takes a name for whose change it is: `.snapshot`'s is in
+`FILE.snapshot.change/`, and can be made at the same time as another one.
 
 The files keep their names and forms. `bin/raisinserve`'s own code in Go
 (copies, groups) reads and writes the same files: it finishes a change that

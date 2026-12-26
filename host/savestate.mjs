@@ -6,8 +6,8 @@ import { createHash } from "node:crypto";
 import { readFileSync, writeSync } from "node:fs";
 import { Worker, isMainThread, workerData, parentPort } from "node:worker_threads";
 import { shardsState } from "./apart.mjs";
-import { replaceFile } from "./files.mjs";
-import { STATE_HEADER, fileKey, journalLines, linesBefore, prefixKey, readFrom, readSnapshot, readState, restoreLine, shardsKey, stateAfter, validLines } from "./journal.mjs";
+import { giveJournal } from "./askjournal.mjs";
+import { fileKey, journalLines, linesBefore, readFrom, readSnapshot, readState, restoreLine, shardsKey, stateAfter, validLines } from "./journal.mjs";
 import { programKey } from "./recording.mjs";
 import { recordedInputs, recordedKey } from "./release.mjs";
 import { loadModule } from "./wasmhost.mjs";
@@ -148,8 +148,7 @@ function saveState(module, run, offset, seq) {
 // FILE, which comes after segment seq, of the program key (programKey()),
 // partitioned as sharded says; reads: [[path, hash]], what its top level read.
 export function writeState(path, { offset, seq, key, sharded, reads, text }) {
-  const head = { offset, journal: prefixKey(path, offset), segment: seq, program: key, shards: shardsKey(sharded), reads, state: sha256(text) };
-  replaceFile(`${path}.state`, Buffer.concat([Buffer.from(`${STATE_HEADER}${JSON.stringify(head)}\n`), text]));
+  giveJournal(new Map([["state", text]]), "save_state", path, offset, seq, key, shardsKey(sharded), reads, sha256(text));
 }
 
 // The worker thread: a state for each {offset, seq} it is sent.

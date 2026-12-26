@@ -56,10 +56,10 @@ def whole_size(path):
     """How many bytes the file's whole lines are; 0 if it isn't there."""
     return int(_ask("whole", {"path": path}) ?? "0")
 
-def hash(path, size):
-    """The SHA-256 of the file's first size bytes, or None if it has fewer,
-    or isn't there."""
-    return _ask("hash", {"path": path, "size": size})
+def hash(path, end, start = 0):
+    """The SHA-256 of the file's bytes from start up to end, or None if it
+    ends before, or isn't there."""
+    return _ask("hash", {"path": path, "start": start, "end": end})
 
 # ---- one process at a time
 
@@ -181,10 +181,10 @@ def put_stored(name, dir, keys, size):
     other."""
     return struct(what = "stored", name = name, data = json_encode({"keys": keys, "end": size}), source = dir)
 
-def put_given(name, key):
-    """... is what the host has been given by the name key: contents that the
-    program needn't see."""
-    return struct(what = "given", name = name, data = "", source = key)
+def put_given(name, key, head = ""):
+    """... is head, and then what the host has been given by the name key:
+    contents that the program needn't see."""
+    return struct(what = "given", name = name, data = head, source = key)
 
 def move(source, name):
     """... is the one that has the name source until now. (source is free
@@ -196,15 +196,15 @@ def drop(name):
     if it was."""
     return struct(what = "drop", name = name, data = "", source = name)
 
-def change(path, steps):
+def change(path, steps, of = ""):
     """Does all of steps, or none, whatever happens meanwhile (finish).
     Returns False if it did none as a file that is to be copied isn't there.
     Their names are what comes after path. The files that steps move or drop
     are taken out first, and then all the others are put in: their order
-    doesn't matter. Only one process may change what belongs to path at a
-    time."""
-    finish(path)
-    at = path + ".change"
+    doesn't matter. Only one change may be made of what belongs to path at a
+    time; but several with another of each, which are about other files."""
+    finish(path, of)
+    at = path + of + ".change"
     _make_dir(at, True)
     plan = []
     for i, s in enumerate(steps):
@@ -215,13 +215,20 @@ def change(path, steps):
                 _discard(at)
                 return False
         elif s.what == "given":
-            _ask("given", {"key": s.source, "to": "%s/%d" % (at, i)})
+            _ask("given", {"key": s.source, "to": "%s/%d" % (at, i)}, s.data)
         elif s.what == "stored":
             about = cast(json_decode(s.data), dict) ?? {}
             _ask("unpack", {"dir": s.source, "keys": about["keys"] ?? [], "end": about["end"] ?? 0, "to": "%s/%d" % (at, i)})
         elif s.what == "move" and info(path + s.source) is None:
             fail("%s: it isn't there" % (path + s.source))
         plan.append([s.what, s.name, s.source])
+    if len(steps) == 1 and steps[0].what not in ("move", "drop") and "/" not in steps[0].name:
+        # (giving a file its name is all or nothing by itself)
+        _move(at + "/0", path + steps[0].name)
+        _sync_dir(at)
+        _sync_dir(dir_of(at))
+        _discard(at)
+        return True
     _write(at + "/plan.new", json_encode(plan))
     # (what the plan needs is on disk before it is: names given in one
     # directory may get there in any order)
@@ -229,18 +236,18 @@ def change(path, steps):
     _sync_dir(dir_of(at))
     _move(at + "/plan.new", at + "/plan")
     _sync_dir(at)
-    _go_on(path)
+    _go_on(path, at)
     return True
 
 def is_changing(path):
     """Was a change of path cut short, or is one being made?"""
     return info(path + ".change") is not None
 
-def finish(path):
+def finish(path, of = ""):
     """Finishes the change of path that was cut short, or takes it back if it
     hadn't begun yet. Returns "", "made" or "taken back"."""
-    at = path + ".change"
-    if not is_changing(path):
+    at = path + of + ".change"
+    if info(at) is None:
         return ""
     # What is there may only be so for programs, and not on disk yet: the one
     # that did it was stopped before it synced. So that comes first, here and
@@ -248,7 +255,7 @@ def finish(path):
     _sync_dir(at)
     _sync_dir(dir_of(at))
     if info(at + "/plan") is not None:
-        _go_on(path)
+        _go_on(path, at)
         return "made"
     _discard(at)
     return "taken back"
@@ -259,10 +266,9 @@ def _discard(at):
     _remove(at)
     _sync_dir(dir_of(at))
 
-def _go_on(path):
+def _go_on(path, at):
     # Taking out is done when "taken" is there: then what has the name of
     # something taken out is what was put there. Until then nothing was put.
-    at = path + ".change"
     plan = [(_str(what), _str(name), _str(source)) for what, name, source in cast(json_decode(read(at + "/plan") ?? ""), list) ?? []]
     if info(at + "/taken") is None:
         dirs = {at: True}
