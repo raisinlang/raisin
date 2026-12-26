@@ -102,6 +102,7 @@ a group and when to say that there is no room.
 | --- | --- | --- | --- |
 | Events | Minute | The process of the group | Throughput |
 | Busy: the part of the time in which it works on an event | Minute | The process of the group | How near its limit it is |
+| Reading: the part of the time in which it answers what pages and `/api` ask of the program | Minute | The process of the group, in each copy | [How many copies only read](#copies-that-only-read) |
 | The longest that a client waited | Minute | The server that the request came to | Short bursts |
 | How long clients waited, as counts in about 40 steps from 0.1 ms to 100 s | Hour | The server that the request came to | Latency as a client has it, the way between servers included |
 | The 32 busiest keys, and about how many events each had, also in the hour's busiest minute | Hour | The process of the group | What to divide |
@@ -142,11 +143,13 @@ low. There are two levels:
 **Low memory.** The first of these that is enough:
 
 1. Fewer processes for pages on that server. Nothing moves.
-2. A backup there and a keeper elsewhere swap. That frees a whole program (about 450 MB for the exchange), and
+2. A copy there that [only reads](#copies-that-only-read) ends. No order needs it.
+3. A backup there and a keeper elsewhere swap. That frees a whole program (about 450 MB for the exchange), and
    the keeper has the journal already.
-3. A copy moves to another server.
+4. A copy moves to another server.
 
-**Low disk.** Swapping doesn't help, as the keeper's copy of the journal is as big as the backup's. So the copy
+**Low disk.** A copy that only reads ends first, and its files are deleted. For the others, swapping doesn't help, as
+the keeper's copy of the journal is as big as the backup's. So the copy
 with the biggest files moves to a server that has none of the group. What it leaves is put aside today and
 never deleted, so the move would free nothing. The job deletes it once the three copies elsewhere are complete and
 agree with it. With three servers every one has a copy of all, so nothing can move. Then a server more, or a
@@ -223,7 +226,9 @@ minutes have room anyway.
      one joins; only the choice becomes one by load instead of by number.
 3. Otherwise nothing.
 
-- **One change a night.** Then the next day shows what that one did. Only low disk or memory and lost copies add more.
+[Copies that only read](#copies-that-only-read) are counted apart from this, also at night.
+
+- **One change a night,** and one copy that only reads. Then the next day shows what that one did. Only low disk or memory and lost copies add more.
 - **It checks itself.** After a day it compares the bursts of that day with those of the same day a week before.
   If 99% of clients waited over 20% longer, with no more than 10% more events, it takes a move back
   and doesn't try it again for four weeks. A move that was for disk or memory isn't taken
@@ -252,6 +257,59 @@ or backup, and some for pages. The job changes both numbers.
 One group can't use more than about one core, so with fewer programs than cores the rest stay idle
 until a group is divided. A server alone with more cores than groups therefore divides
 its busiest group too, up to one for each core.
+
+## Copies that only read
+
+If a group is looked at a lot, it gets more copies, which only answer pages. **The job decides how many copies of each group only read,
+and not how many servers.** Which servers then do nothing else follows from that.
+
+**What limits reading** is the program. A page's rows and text can be made by any number of
+processes (`--readers`), but what a component answers has to come from a program that has the group's state. A
+group has two of those, the leader's and the backup's, with a core each, and they run the group's orders too.
+If many look at one book, these two are full while other cores are idle. Then another copy of that group helps: one that
+follows its journal, answers, and never leads or votes. The leader doesn't wait for it
+([load.md](load.md#slower-servers-for-reading), not built yet).
+
+**Such a copy isn't free.** It runs every order of its group, which is about 90% of the leader's work for the exchange. So it only
+helps with what its core has left after that, and a server that is kept for reading alone spends that
+on every group that it holds, while the others have no pages to fill their idle time. Simulated like the tables above, with
+servers of four cores ("slow": cores at 40% of the speed), the orders and pages that fit together, against no such copies:
+
+| Servers, groups | Symbols | Work for components, against the leaders' for orders | Copies that only read, wherever there is room | One server only reads | Two do |
+| --- | --- | --- | --- | --- | --- |
+| 5, 16 | flat | a quarter | 1.00 | 0.88 | 0.70 |
+| 5, 16 | flat | 4 times | 1.05 | 1.03 | 0.99 |
+| 5, 16 | steep | the same | 1.31 | 1.15 | 1.25 |
+| 5, 16 | steep | 4 times | 1.72 | 1.30 | 1.54 |
+| 7, 24 | flat | the same | 1.15 | 1.12 | 1.04 |
+| 7, 24 | steep | the same | 1.41 | 1.15 | 1.25 |
+| 7, 24 | steep | 4 times | 1.87 | 1.30 | 1.54 |
+| 3 and 2 slow, 16 | flat | 4 times | 1.00 | 0.98 | 0.95 |
+| 3 and 2 slow, 16 | steep | 4 times | 1.30 | 1.04 | 1.08 |
+
+(The median of 12 random cases each. The busier a symbol, the more it is looked at too. Pages without a component are left out.)
+Keeping servers for reading was never better than putting the copies where there is room, and with few pages it was worse than doing
+nothing. Where it helps, it is because of the few busy groups that get more copies.
+
+**How many, for each group,** once a night, from its bursts:
+
+- A copy has room for reading up to 60% busy, less what the group's orders take of it. The number of copies is the
+  reading that there is, divided by that, and at least the two that there are.
+  For example, orders take 20% and reading takes 1.5 cores: each copy has 40% for it, so four are needed, and two of them only read.
+- **It adds one** if that gives the group's reading at least 10% more room, and a server has a core and the
+  memory for it (about 450 MB for the exchange) in the same minutes. It goes to the one with the most cores idle then.
+- **It takes one away** if the rest would stay under 45% without it all week.
+- **If orders alone take over half** of a core, another copy has next to nothing left for reading. Then the group is divided instead.
+- One copy a night for the whole cluster. It moves no other copy and no order waits for it, so it can be the same night as another change.
+
+**The leader is asked last.** A group with such copies has them answer first, then the backup, and the leader only if none
+of them has caught up. So pages delay its orders less, which the table doesn't show.
+
+**A server ends up only reading** when its cores are too slow to run a group's orders and stay under 60% in bursts. It then
+gets copies that only read and keepers, as it can keep up with quiet groups at most. Nobody has to say so when it joins.
+
+**How many servers to have** is still yours to choose. `--load` says what one more would give, for orders and for
+pages apart: "one more server like a.example: no more orders, 1.4 times the pages".
 
 ## Who backs up what
 
@@ -319,7 +377,9 @@ group for each core, and get more when it needs them.
 7. Low disk or memory is acted on at once, also by day, though the copying costs some speed then.
 8. Files that a group leaves behind are deleted when its three copies elsewhere are complete. Today they stay.
 9. The levels for "low" and "critical" are guesses, and are the same for all.
-10. A lost server's copies are replaced after five minutes, without asking. Sooner would copy whole journals because of a restart,
+10. The number of copies that only read is decided for each group, and no server is kept for reading alone,
+    even if a cluster is mostly read.
+11. A lost server's copies are replaced after five minutes, without asking. Sooner would copy whole journals because of a restart,
     and later leaves the groups longer without a spare.
 
 ## Steps
@@ -334,6 +394,7 @@ group for each core, and get more when it needs them.
 5. **The job,** first for low disk and memory, then with backups and moves by load, and the processes for pages.
 6. **`--divide=K`** by hand, with the tests that a joining server has: under load, and with
    servers killed at each point. Then the job does it too.
-7. **`--backups=journal`.**
+7. **Copies that only read,** once a group can have them ([load.md](load.md#slower-servers-for-reading)): first by hand, then by the job.
+8. **`--backups=journal`.**
 
 The first three are useful by themselves, and the second shows on a real load whether the others are worth it.
