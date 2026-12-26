@@ -1,0 +1,35 @@
+# Type annotations for files.ray.
+type Step = struct[what: str, name: str, data: str, source: str]
+type Log = dict[path: str, id: str, size: int, synced: int, error: str]
+
+def _ask(question: str, about: dict[str, Any], data: str = ...) -> str | None
+def read(path: str) -> str | None
+def read_part(path: str, start: int, end: int) -> str | None
+def info(path: str) -> struct[kind: str, size: int, time: str, id: str] | None
+def names(path: str) -> list[str] | None
+def whole_size(path: str) -> int
+def hash(path: str, size: int) -> str | None
+def _write(path: str, data: str) -> None
+def _copy(path: str, to: str) -> None
+def _move(path: str, to: str) -> None
+def _remove(path: str) -> None
+def _make_dir(path: str) -> None
+def _sync_dir(path: str) -> None
+def dir_of(path: str) -> str
+def put(name: str, data: str) -> Step
+def put_copy(name: str, source: str) -> Step
+def move(source: str, name: str) -> Step
+def drop(name: str) -> Step
+def change(path: str, steps: list[Step]) -> None
+def is_changing(path: str) -> bool
+def finish(path: str) -> None
+def _discard(at: str) -> None
+def _go_on(path: str) -> None
+def _make_dirs(top: str, path: str) -> None
+def _str(x: Any | None) -> str
+def open_log(path: str) -> Log
+def add(log: Log, lines: list[str]) -> None
+def begin_sync(log: Log) -> None
+def sync(log: Log) -> None
+def close_log(log: Log) -> None
+def _of_log(log: Log, question: str, data: str = ...) -> None

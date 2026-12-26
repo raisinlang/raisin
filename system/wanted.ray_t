@@ -1,0 +1,3 @@
+# Type annotations for wanted.ray.
+def text(s: str) -> .text(str)
+def copy_of(path: str) -> .copy_of(str)

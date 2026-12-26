@@ -98,6 +98,7 @@ tests/rollback_shards.sh || fail=1
 tests/play.sh || fail=1
 node tests/upgrade_state.mjs || fail=1
 node tests/safe.mjs || fail=1
+node tests/files.mjs || fail=1
 # Backups, made beside a program and a server, and what is restored.
 tests/backup.sh || fail=1
 # The scenarios of "Functional Reactive Programming" as reactive programs:

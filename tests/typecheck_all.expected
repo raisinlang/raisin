@@ -1162,6 +1162,8 @@ tests/extensions/stalled_warning.ray: ok
 tests/extensions/sum.ray: ok
 tests/extensions/unrepr.ray: 12 type errors
 tests/extensions/unrepr_err.ray: 1 type error
+tests/files/main.ray: ok
+tests/files/rotate.ray: ok
 tests/frp/c01_airline.ray: ok
 tests/frp/c01_plague1_order.ray: ok
 tests/frp/c01_plague2_first.ray: ok

@@ -1,0 +1,36 @@
+# rotate.ray — a small journal's files, for tests/files.mjs: parts that are
+# only added to, a snapshot in place of the older ones, and releases. It is
+# told
+#
+#   found     a part that is there: part, name
+#   rotated   from now on lines go to another part: part
+#   snapshot  the state after the parts up to one: through, state
+#   released  number, record
+load("../../system/wanted.ray", "copy_of", "text", "there")
+
+def is_open(part_file):
+    return part_file is not None and part_file.name == ""
+
+a part_file on new(found) or new(rotated) or (rotated is not None and is_open(part_file)) or (snapshot is not None and part_file is not None and part_file.part <= snapshot.through):
+    id part: part_file.part if part_file is not None else (found ?? rotated).part
+    name: found.name if found is not None else "" if part_file is None else "." + str(part_file.part)
+    holds: part_file.holds if part_file is not None else there() if found is not None else text("")
+    del: part_file is not None and snapshot is not None and part_file.part <= snapshot.through
+
+snapshot_file from(snapshot):
+    name: ".snapshot"
+    holds: text(snapshot.state)
+
+a release_file from(released):
+    id number: released.number
+    name: ".releases/%d/release.json" % released.number
+    holds: text(released.record)
+
+a start_file from(released):
+    id number: released.number
+    name: ".releases/%d/start" % released.number
+    holds: copy_of("d/j.snapshot")
+
+current_file from(released):
+    name: ".releases/current"
+    holds: text(str(released.number) + "\n")

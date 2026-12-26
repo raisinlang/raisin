@@ -9,6 +9,11 @@ The layer is no part of the language. It is modules in `system/`, which only
 raisin's own programs load. A program that people write, and the REPL, can't
 use it (NOTES.md, "Host code in raisin").
 
+What decides is a reactive program like any other. It is told what happened,
+and its variables say which files should be there. No code of ours says in
+which order files are written, renamed and removed: that is worked out, in one
+place, from what changed.
+
 ## What is wrong now
 
 About 3,000 lines of JavaScript (`host/journal.mjs`, `savestate.mjs`,
@@ -30,6 +35,52 @@ hold all that a program knows.
 
 ## The layer
 
+### The files that should be there
+
+A reactive variable whose name ends with `_file` is a file on disk, or a
+relation of them (`system/wanted.ray`). This is all of a journal's rotation
+and its releases, but for what a release's record says:
+
+```raisin
+a part_file on new(rotated) or (rotated is not None and is_open(part_file)):
+    id part: part_file.part if part_file is not None else rotated.part
+    name: "" if part_file is None else "." + str(part_file.part)
+    holds: part_file.holds if part_file is not None else text("")
+
+a start_file from(released):
+    id number: released.number
+    name: ".releases/%d/start" % released.number
+    holds: copy_of("shop.journal.snapshot")
+
+current_file from(released):
+    name: ".releases/current"
+    holds: text(str(released.number) + "\n")
+```
+
+- `name` is what comes after the journal's path. `holds` is `text(s)`,
+  `copy_of(path)`, `there()` (whatever it has: it was there when the program
+  began) or `gone()`.
+- **What one event changes is made on disk all together, or not at all**, and
+  before the program's answer to that event is given on.
+- **A row that gets another name is its file moved**, with the lines that were
+  added to it. A row that goes is its file removed. So `rotated` above moves
+  the journal aside and begins another, though nothing says "move".
+- Two rows of one name are an error, and nothing is changed.
+- After a restart, the program is told what is there, and goes on from that.
+
+Such a program reads no files and no clock, and asks nothing of its host. So
+it can be tried by typing events at it with `run.mjs --changes`, which shows
+the files it wants.
+
+Lines aren't rows. An event's line goes straight to a log (below), and the
+reactive program hears of it when something is to be decided. The table under
+"What it costs" says why.
+
+### What makes them so
+
+`system/make.ray` turns what changed into steps, and gives them to
+`system/files.ray`, as one `change`. Only it calls that.
+
 A program asks its host questions through its files under `/%host/`
 (`system/host.ray`). `system/files.ray` adds those below. Each does one thing
 to the system and decides nothing.
@@ -48,7 +99,7 @@ for the `None` to be handled.
 | `hash(path, size)` | the SHA-256 of its first bytes |
 | `lock(path)`, `unlock(path)` | one process at a time |
 | `open_log(path)` | a file that is only added to (below) |
-| `change(path, steps)` | several changes as one (below) |
+| `change(path, steps)`, `finish(path)` | several changes as one (below) |
 | `store(dir, path, from, to)`, `unstore(...)` | a stretch of a file, compressed, kept by its hash; checked when it is read |
 
 There is no plain "write", "rename" or "delete": files are changed only
@@ -75,23 +126,29 @@ to.
 meanwhile:
 
     change("shop.journal", [
-        write("shop.journal.releases/3/release.json", record),
-        copy("shop.journal.snapshot", "shop.journal.releases/3/start"),
-        move("shop.journal", "shop.journal.4"),
-        write("shop.journal", ""),
-        write("shop.journal.releases/current", "3\n"),
-        remove("shop.journal.3"),
+        put(".releases/3/release.json", record),
+        put_copy(".releases/3/start", "shop.journal.snapshot"),
+        move("", ".4"),
+        put("", ""),
+        put(".releases/current", "3\n"),
+        drop(".3"),
     ])
 
 1. New contents are written to `FILE.change/`, and synced.
-2. The list of steps is written to `FILE.change/steps`, whole or not at all,
-   and synced. From here on the change counts as made.
-3. The steps are done, each so that doing it again is the same, and the
-   directories synced.
-4. `FILE.change` is removed.
+2. The list of steps gets its name there, `plan`, and is synced. From here on
+   the change counts as made.
+3. The files that are moved or dropped are taken out, into `FILE.change/`,
+   and a file `taken` says that this is done.
+4. All that is to be there is put in place.
+5. The list is removed, and then `FILE.change`.
 
-What opens a journal does 3 and 4 first if there is a list, and only 4 if
-there is none. So a snapshot, a new release, a rollback, an upgrade and a
+After each of these the directories are synced before the next one begins:
+names given in one directory may get to the disk in any order. As all is taken
+out before anything is put in, the order of the steps doesn't matter, and two
+files can trade places.
+
+What opens a journal goes on with 3 to 5 if there is a list, and only removes
+`FILE.change` if there is none. So a snapshot, a new release, a rollback, an upgrade and a
 restore all use one way of being safe, in place of five. That costs about two
 more syncs for each, which happen rarely.
 
@@ -155,12 +212,17 @@ So about 8 µs more for each event, beside a sync that takes 20 times as long.
 Several events that are synced together are given to the journal's program in
 one call, so that they share most of that.
 
+As a row of a relation, an event would take 50 to 100 µs. That is why lines go
+to a log directly. A change of files takes about eight syncs, so what the
+reactive program adds to it doesn't matter.
+
 ## Steps
 
 Each is a pull request on top of the one before it. The existing tests of
 what it replaces stay as they are.
 
-1. `system/files.ray`, Node's answers, the pretend disk and its test.
+1. `system/files.ray`, `wanted.ray` and `make.ray`, Node's answers, the
+   pretend disk and its test.
 2. Backup, restore and play's copies. (Restoring gets safe.)
 3. Releases: the record, a new release, rollback's and upgrades' switch. Go's
    code finishes changes that were cut short.
@@ -170,6 +232,12 @@ what it replaces stay as they are.
 
 ## Guessed decisions
 
+- **Reactive variables for the files, but not for the journal's lines.** The
+  lines are what every event waits for, and that would take up to ten times as
+  long as adding them to a log.
+- **A variable's name says that it is a file** (`..._file`). A keyword or a
+  declaration would be a change of the language, for raisin's own programs
+  only.
 - **One `change` for all, rather than each operation's own order of steps.**
   It costs a few syncs more, and gives one thing to get right.
 - **Node answers first, in JavaScript.** A separate process in Go could answer

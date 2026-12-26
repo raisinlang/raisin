@@ -23,7 +23,8 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           and a browser
     system/               what raisin's own programs (session/, serve/,
                           release/) ask of their host, apart from the language
-                          ("Host code in raisin"); host/system.mjs answers
+                          ("Host code in raisin"); host/system.mjs answers,
+                          and host/diskfiles.mjs for its files
     release/              what changed between two releases of a program, and
                           whether the new one can go on from the old one's
                           state, or is safe; what a rollback comes to;
@@ -541,6 +542,23 @@ serve/, session/ and release/.
 - system/programs.ray: running a compiled program with given input, and
   one that lives on to be given more. host/system.mjs answers it
   (Programs), and runs a raisin program for its host (Raisin).
+- Files that a crash can't leave half changed (design/journal.md):
+  - A reactive program says which files should be there, in variables whose
+    names end with _file (system/wanted.ray). system/make.ray runs it, and has
+    what one event changed be made on disk all together, before it returns
+    what else changed.
+  - system/files.ray does that (change), and has the files that lines are
+    added to (open_log). host/diskfiles.mjs answers it: each question is one
+    thing to the system.
+  - tests/files.mjs runs them on a pretend disk (tests/disk.mjs), whose power
+    it cuts at each question. What wasn't synced is then lost, kept or kept in
+    part, and each name on its own, whatever order they were given in. That
+    is stricter than ext4 or APFS are. What it found: a file's name may be on
+    disk before those of others given earlier in the same directory; a moved
+    file is only there for sure once both directories are synced; and a
+    directory has to be on disk before anything is moved into it. A program
+    that was stopped may also leave what was done but not synced, so what is
+    found has to be synced before anything counts on it.
 - What keeps a journal's files (host/journal.mjs, release.mjs, backup.mjs
   and others) is still JavaScript: design/journal.md has how it is to move.
 - A call's arguments are JSON, which the program reads at about 3 MB a
