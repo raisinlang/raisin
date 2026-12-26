@@ -1,0 +1,12 @@
+# Type annotations for journal.ray.
+def segments(path: str) -> list[int]
+def is_number(s: str) -> bool
+def snapshot_through(path: str) -> int
+def last_segment(path: str) -> int
+def record(text: str) -> dict[Any, Any]
+def current_release(path: str) -> dict[Any, Any] | None
+def phase(path: str) -> struct[now: str, settled: bool]
+def int_of(x: Any | None) -> int
+def str_of(x: Any | None) -> str
+def number(n: int) -> str
+def events(n: int) -> str

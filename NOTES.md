@@ -25,6 +25,9 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
                           release/) ask of their host, apart from the language
                           ("Host code in raisin"); host/system.mjs answers,
                           and host/diskfiles.mjs for its files
+    journal/              what keeps the files of a journal: backups,
+                          restoring, copies to play on (design/journal.md);
+                          host/askjournal.mjs calls it
     release/              what changed between two releases of a program, and
                           whether the new one can go on from the old one's
                           state, or is safe; what a rollback comes to;
@@ -528,7 +531,7 @@ needed), then `python3 -m http.server -d out/site`.
 
 What a host does around programs is written in raisin where it can be, so
 that each host (Node, a browser) only does what a program can't. So far:
-serve/, session/ and release/.
+serve/, session/, release/ and journal/.
 
 - Such a program has functions that its host calls by name
   (system/host.ray's `entry`; `test_catch`, which hands them over, is only
@@ -559,8 +562,13 @@ serve/, session/ and release/.
     directory has to be on disk before anything is moved into it. A program
     that was stopped may also leave what was done but not synced, so what is
     found has to be synced before anything counts on it.
-- What keeps a journal's files (host/journal.mjs, release.mjs, backup.mjs
-  and others) is still JavaScript: design/journal.md has how it is to move.
+- What keeps a journal's files moves from JavaScript to journal/, step by
+  step: design/journal.md says how. Backups, restoring and play's copies are
+  there (host/askjournal.mjs calls them). host/journal.mjs, release.mjs and
+  others are still JavaScript.
+- tests/journal_files.mjs cuts the power at each step of a backup and of a
+  restore, on the same pretend disk. A lock that a process made just before
+  the power was cut may be there and empty: it counts as nobody's.
 - A call's arguments are JSON, which the program reads at about 3 MB a
   second; as text (Raisin's tell) it splits them at 25. So release/ is given
   a rollback's events as text: 30,000 of them take about 1.5 s more than

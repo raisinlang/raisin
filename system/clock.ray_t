@@ -1,0 +1,6 @@
+# Type annotations for clock.ray.
+def _ask(question: str, about: dict[str, Any]) -> str | None
+def now() -> int
+def wait(ms: int) -> None
+def local_time(second: int) -> str
+def second_of(text: str) -> int | None

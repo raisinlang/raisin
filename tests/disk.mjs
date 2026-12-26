@@ -3,6 +3,7 @@
 // synced is there, or not, or in part. (What is on it: files by number, and
 // for each path the number of the file, or DIR.)
 import { createHash } from "node:crypto";
+import { gunzipSync, gzipSync } from "node:zlib";
 
 const DIR = -1;
 const dirOf = (path) => (path.includes("/") ? path.slice(0, path.lastIndexOf("/")) || "/" : ".");
@@ -34,6 +35,11 @@ export class Disk {
   /** What is there: path -> text (of a directory: null). */
   tree() {
     return Object.fromEntries([...this.at].filter(([p]) => p !== ".").sort(([a], [b]) => (a < b ? -1 : 1)).map(([p, f]) => [p, f === DIR ? null : this.files.get(f).now.toString()]));
+  }
+
+  /** Its files: path -> bytes. */
+  contents() {
+    return Object.fromEntries([...this.at].filter(([, f]) => f !== DIR).map(([p, f]) => [p, this.files.get(f).now]));
   }
 
   /** The disk as the next start finds it. random(n): a whole number below n. */
@@ -132,9 +138,10 @@ export class Disk {
     const f = this.file(path) ?? this.made(path);
     f.now = f.synced = data;
   }
-  _copy({ path, to }) {
-    if (!this.file(path)) throw new Error(`${path}: no such file`);
-    this._write({ path: to }, this.file(path).now);
+  _copy({ parts, to }) {
+    if (parts.some(([path]) => !this.file(path))) return null;
+    this._write({ path: to }, Buffer.concat(parts.map(([path, n]) => this.file(path).now.subarray(0, n < 0 ? Infinity : n))));
+    return "";
   }
   _move({ path, to }) {
     const f = this.at.get(path);
@@ -170,6 +177,58 @@ export class Disk {
       op.redo(this.durable);
       return false;
     });
+  }
+  _pack({ path, start = 0, end = 0, to }, given) {
+    const f = path === undefined ? { now: given } : this.file(path);
+    if (!f) return null;
+    const data = path === undefined ? given : f.now.subarray(start, end < 0 ? Infinity : end);
+    const key = createHash("sha256").update(data).digest("hex");
+    if (!this.at.has(`${dirOf(to)}/${key}.gz`)) this._write({ path: to }, gzipSync(data));
+    return `${key} ${data.toString("latin1").split("\n").length - 1}`;
+  }
+  _unpack({ dir, keys, end = Infinity, to }) {
+    const all = Buffer.concat(keys.map((key) => {
+      const f = this.file(`${dir}/${key}.gz`);
+      if (!f) throw new Error(`the backup is damaged: ${key} isn't there`);
+      let data = null;
+      try {
+        data = gunzipSync(f.now);
+      } catch {}
+      if (!data || createHash("sha256").update(data).digest("hex") !== key) throw new Error(`the backup is damaged: ${key}`);
+      return data;
+    })).subarray(0, end);
+    if (to === undefined) return all;
+    this._write({ path: to }, all);
+    return "";
+  }
+  _make({ path }, data) {
+    if (this.at.has(path)) return null;
+    this.made(path).now = data;
+    return "";
+  }
+  _take({ path, to }) {
+    if (!this.at.has(path)) return null;
+    this._move({ path, to });
+    return "";
+  }
+  _process() {
+    return `here ${this.process ?? 1} 0`;
+  }
+  _runs({ process }) {
+    return process === this._process() ? "" : null;
+  }
+  _writable() {
+    return "";
+  }
+  _now() {
+    return "1000000";
+  }
+  _wait() {}
+  _local_time({ second }) {
+    return `second ${second}`;
+  }
+  _second_of({ text }) {
+    return String(Date.parse(text) / 1000);
   }
   _open({ path }) {
     if (!this.file(path)) this.made(path);
