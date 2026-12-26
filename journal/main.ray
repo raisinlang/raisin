@@ -1,11 +1,12 @@
 # main.ray — what a host asks about the files of a journal
 # (design/journal.md).
 
-load("../system/files.ray", "finish")
 load("../system/host.ray", "entry")
 load("backup.ray", "back_up", "check", "restore")
 load("copy.ray", "copy_journal")
 load("release.ray", "add_replaced", "begin_release", "finish_switch", "forget_releases", "update_release")
+load("journal.ray", "segments", "snapshot_through")
+load("states.ray", "drop_held", "finish_all", "read_snapshot", "read_state", "rotate", "save_state", "take_snapshot")
 
 def _check(state, dir, tmp):
     c = check(dir, tmp)
@@ -13,7 +14,7 @@ def _check(state, dir, tmp):
 
 # (the host keeps what test_catch is given: system/host.ray's entry)
 _kept = test_catch(entry({
-    "finish": lambda state, path: (finish(path), ""),
+    "finish": lambda state, path: (finish_all(path), ""),
     "back_up": lambda state, path, dir: (back_up(path, dir), ""),
     "restore": lambda state, path, dir, until: (restore(path, dir, until), ""),
     "check": _check,
@@ -22,5 +23,13 @@ _kept = test_catch(entry({
     "update_release": lambda state, *args: (update_release(*args), ""),
     "add_replaced": lambda state, *args: (add_replaced(*args), ""),
     "forget_releases": lambda state, path: (forget_releases(path), ""),
+    "segments": lambda state, path: (segments(path), ""),
+    "snapshot_through": lambda state, path: (snapshot_through(path), ""),
+    "rotate": lambda state, *args: (rotate(*args), ""),
+    "take_snapshot": lambda state, *args: (take_snapshot(*args), ""),
+    "drop_held": lambda state, *args: (drop_held(*args), ""),
+    "read_snapshot": lambda state, file: (read_snapshot(file), ""),
+    "save_state": lambda state, *args: (save_state(*args), ""),
+    "read_state": lambda state, *args: (read_state(*args), ""),
     "copy_journal": lambda state, path, to: (copy_journal(path, to), ""),
 }))

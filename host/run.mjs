@@ -159,7 +159,7 @@
 // Programs with reactive variables read standard input line by line
 // (synchronously, from the worker: the module runs to completion in one call).
 import {
-  closeSync, existsSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync, renameSync, unlinkSync,
+  closeSync, existsSync, fsyncSync, ftruncateSync, openSync, readFileSync, readSync,
   writeSync,
 } from "node:fs";
 import { Worker, isMainThread, parentPort, workerData } from "node:worker_threads";
@@ -170,9 +170,9 @@ import { partitionPlan } from "./partition.mjs";
 import { shardsOf } from "./router.mjs";
 import { runSharded } from "./shards.mjs";
 import { changes, hostLines } from "./changes.mjs";
-import { replaceFile, syncDir, syncFd } from "./files.mjs";
+import { syncDir, syncFd } from "./files.mjs";
 import {
-  journalLines, readFrom, readSnapshot, readState, restoreLine, segments, snapshotHeader, snapshotThrough, stateAfter, validLines,
+  journalLines, readFrom, readSnapshot, readState, restoreLine, segments, snapshotThrough, stateAfter, validLines,
 } from "./journal.mjs";
 import { Recording, Replacing, capturing, contentsKey, isProgram, programKey, readSources } from "./recording.mjs";
 import {
@@ -182,7 +182,7 @@ import { runApart } from "./apart.mjs";
 import { SAVE_SECONDS, SavedStates } from "./savestate.mjs";
 import { Syncer } from "./syncer.mjs";
 import { Times } from "./times.mjs";
-import { finishChange } from "./askjournal.mjs";
+import { askJournal, finishChange, giveJournal } from "./askjournal.mjs";
 import { backUp, check, restore } from "./backup.mjs";
 import { rollback } from "./rollback.mjs";
 import { Refused, atStart, upgrade } from "./upgrade.mjs";
@@ -264,8 +264,8 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 // state from FILE.snapshot (the "\0restore" command), then the segments
 // it doesn't hold, in order, then FILE: the same state as with all the
 // lines replayed, and as without a restart. Each step can be cut short
-// by a crash: FILE.snapshot says which segments it holds (it is written
-// to FILE.snapshot.tmp, then renamed), so one it holds but not yet
+// by a crash: FILE.snapshot says which segments it holds
+// (journal/states.ray puts it there whole), so one it holds but not yet
 // removed is ignored (and removed) on start. A line of readLine's that
 // starts with a NUL byte is dropped (with a message on stderr): such lines
 // are the host's commands to the program.
@@ -416,16 +416,12 @@ function journaled(path, readLine, snap, late = null) {
     const snapshot = readSnapshot(path);
     const through = snapshot?.through ?? 0;
     recording?.open(through);
-    const release = recording?.release;
+    if (snapshot) askJournal("drop_held", path, !!recording?.release); // (a crash came before their removal)
     if (snapshot) replay.push(restoreLine(snapshot.text));
     seq = through;
     for (const n of segments(path)) {
-      const seg = `${path}.${n}`;
-      if (n <= through) {
-        if (!release || n <= release.through) unlinkSync(seg); // (in the snapshot already: a crash came before its removal)
-        continue;
-      }
-      for (const line of validLines(readFileSync(seg))) replay.push(line);
+      if (n <= through) continue;
+      for (const line of validLines(readFileSync(`${path}.${n}`))) replay.push(line);
       seq = n;
       leftover = true;
     }
@@ -499,10 +495,9 @@ function journaled(path, readLine, snap, late = null) {
     seq++;
     closeSync(fd);
     fd = -1;
-    renameSync(path, `${path}.${seq}`);
-    fd = openSync(path, "wx+");
+    askJournal("rotate", path, seq);
+    fd = openSync(path, "r+");
     size = synced = 0;
-    syncDir(path);
     leftover = false;
     worker ??= new Worker(new URL(import.meta.url), {
       workerData: { role: "snapshot", path, bytes: snap.bytes, progArgs: snap.progArgs, releases: !!releases, resume },
@@ -653,11 +648,7 @@ function takeSnapshot(module, path, progArgs, n, releases, inputs) {
   const lines = old ? [restoreLine(old.text)] : [];
   for (const k of segs) for (const line of validLines(readFileSync(`${path}.${k}`))) lines.push(line);
   const text = stateAfter(module, progArgs, lines, inputs);
-  replaceFile(`${path}.snapshot`, Buffer.concat([Buffer.from(snapshotHeader(n)), text]));
-  // (with releases, those since the current one began stay: "Releases")
-  const drop = releases ? currentRelease(path)?.through ?? 0 : n;
-  for (const k of segs) if (k <= drop) unlinkSync(`${path}.${k}`);
-  syncDir(path);
+  giveJournal(new Map([["state", text]]), "take_snapshot", path, n, 0, releases);
 }
 
 // Write all of data to fd. A pipe whose reader is slow (raisinserve, while

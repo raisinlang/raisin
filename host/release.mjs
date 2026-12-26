@@ -86,7 +86,7 @@ import {
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
 import { askJournal, giveJournal } from "./askjournal.mjs";
 import { syncDir } from "./files.mjs";
-import { segments, snapshotHeader, snapshotThrough } from "./journal.mjs";
+import { segments, snapshotThrough } from "./journal.mjs";
 import { writeFiles } from "./wasmhost.mjs";
 
 const sha256 = (data) => createHash("sha256").update(data).digest("hex");
@@ -173,22 +173,18 @@ const recordText = (rec) => JSON.stringify(rec, null, 1) + "\n";
 // Record that a release of the journal at path begins: rec, release.json's
 // fields but the number, bytes, the program, and contents, those of its
 // files by hash. endState: that of the release before it (or null). more: other
-// files of its directory, by name. Its `start` is FILE.snapshot; or, if
-// snapshot is given, the journal goes on empty from that one, a FILE.snapshot.
+// files of its directory, by name. Its `start` is FILE.snapshot; or, if state is
+// given, the journal goes on empty from that, one of shards copies (0: one).
 // All of that is on disk, or (after a crash) none of it.
-export function beginRelease(path, before, rec, bytes, contents, { endState = null, more = {}, snapshot = null } = {}) {
+export function beginRelease(path, before, rec, bytes, contents, { endState = null, more = {}, state = null, shards = 0 } = {}) {
   const number = (before?.number ?? 0) + 1;
   const files = contentFiles(number, [...rec.files, ...rec.reads, ...(rec.sources?.files ?? [])], contents);
   files.set(`.releases/${number}/program.wasm`, bytes);
   for (const [name, data] of Object.entries(more)) files.set(`.releases/${number}/${name}`, data);
   if (endState) files.set(`.releases/${before.number}/state`, endState);
   const names = [...files.keys()];
-  if (snapshot) {
-    files.set("snapshot", snapshot);
-    files.set(`.releases/${number}/start`, snapshot);
-    names.push(`.releases/${number}/start`);
-  }
-  giveJournal(files, "begin_release", path, number, recordText({ number, ...rec }), names, rec.through, rec.date, snapshot !== null);
+  if (state) files.set("state", state);
+  giveJournal(files, "begin_release", path, number, recordText({ number, ...rec }), names, rec.through, rec.date, state && shards);
   return { number, ...rec, dir: dirOf(path, number) };
 }
 
@@ -280,7 +276,7 @@ export function switchTo(path, cur, rec, bytes, contents, { last, state, shards 
   const held = writes.map(([p]) => [p, contentsNow(resolve(rec.cwd ?? ".", p))]);
   const release = beginRelease(path, cur, { ...rec, start: { segment: through, offset: 0, check: sha256("") }, through, pending: true }, bytes, contents, {
     endState,
-    snapshot: Buffer.concat([Buffer.from(snapshotHeader(through, shards)), state]),
+    state, shards,
     more: {
       ...more,
       writes: Buffer.from(JSON.stringify(writes.map(([p, data]) => [p, sha256(data)]))),

@@ -6,26 +6,27 @@
 load("../system/files.ray", "add", "close_log", "finish", "info", "names", "open_log", "sync")
 load("../system/make.ray", "make_files", "run_files", "stop_files", "tell_files")
 load("../system/wanted.ray", "given", "gone", "text")
-load("journal.ray", "is_number", "last_segment", "segments")
+load("journal.ray", "is_number", "last_segment", "segments", "snapshot_head")
 
-def begin_release(path, number, record, contents, through, date, switches):
+def begin_release(path, number, record, contents, through, date, shards):
     """Has release number of the journal at path begin: record is its
     release.json, contents the names of the files that are given, its own and
     others (what comes after path), and through the last segment that its
-    start holds. switches: a rollback or an upgrade begins it, and so the
-    journal goes on empty from the state given as "snapshot"; what was in it
-    is put aside. All of it is so on disk, or nothing."""
-    start = path + ".snapshot" if through > 0 and not switches else ""
-    _began(path, struct(release = number, record = record, contents = contents, start = start, through = through, aside = _aside(number, date) if switches else "",
-                        state = "", is_new = True))
+    start holds. shards: None, or if a rollback or an upgrade begins it, how
+    many copies the state is of that is given as "state" (0: one): the journal
+    goes on empty from it, and what was in it is put aside. All of it is so on
+    disk, or nothing."""
+    start = path + ".snapshot" if through > 0 and shards is None else ""
+    _began(path, struct(release = number, record = record, contents = contents, start = start, through = through, is_new = True,
+                        head = snapshot_head(through, shards) if shards is not None else "", aside = _aside(number, date) if shards is not None else ""))
 
 def finish_switch(path, number, record, through, date):
     """What an older raisin did after the release had begun: if it was cut
     short, the journal still has to go on from the release's start."""
     if last_segment(path) >= through and not [n for n in segments(path) if n <= through] and info(path) is not None:
         return
-    _began(path, struct(release = number, record = record, contents = [], start = "", through = through, aside = _aside(number, date),
-                        state = "%s.releases/%d/start" % (path, number), is_new = False))
+    _began(path, struct(release = number, record = record, contents = [], start = "%s.releases/%d/start" % (path, number), through = through,
+                        is_new = False, head = "", aside = _aside(number, date)))
 
 def _aside(number, date):
     """The directory for the journal's lines until release number began."""

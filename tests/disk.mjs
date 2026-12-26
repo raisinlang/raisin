@@ -130,9 +130,9 @@ export class Disk {
     const f = this.file(path);
     return f && String(f.now.lastIndexOf(10) + 1);
   }
-  _hash({ path, size }) {
+  _hash({ path, start, end }) {
     const f = this.file(path);
-    return f && f.now.length >= size ? createHash("sha256").update(f.now.subarray(0, size)).digest("hex") : null;
+    return f && f.now.length >= end ? createHash("sha256").update(f.now.subarray(start, end)).digest("hex") : null;
   }
   _write({ path }, data) {
     const f = this.file(path) ?? this.made(path);
@@ -201,8 +201,8 @@ export class Disk {
     this._write({ path: to }, all);
     return "";
   }
-  _given({ key, to }) {
-    this._write({ path: to }, Buffer.from(this.given[key]));
+  _given({ key, to }, head) {
+    this._write({ path: to }, Buffer.concat([head, Buffer.from(this.given[key])]));
   }
   _make({ path }, data) {
     if (this.at.has(path)) return null;

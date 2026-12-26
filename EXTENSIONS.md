@@ -2002,8 +2002,8 @@ diagnostics.
     segment, FILE.<n>, a new FILE takes the lines after it, and a worker
     thread runs the program's module again, apart (its output dropped,
     and no files written), on the old snapshot and the segments up to n,
-    then asks it for its state, writes that to FILE.snapshot.tmp, renames
-    it to FILE.snapshot and removes those segments. Meanwhile the program
+    then asks it for its state, has that be FILE.snapshot, whole at once, and
+    removes those segments. Meanwhile the program
     goes on reading and applying lines; snapshots asked for meanwhile are
     taken in turn. When standard input ends, the program waits for the
     snapshots asked for. A snapshot that fails is reported on stderr

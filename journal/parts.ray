@@ -1,0 +1,26 @@
+# parts.ray — a journal's files while its program runs: which should be there,
+# as reactive variables (system/wanted.ray). states.ray runs it. It is told,
+# first, what is there:
+#
+#   part     a file with lines of the journal: segment, its number (FILE's is the
+#            next one), and name
+#
+# and then
+#
+#   rotated  FILE becomes its segment, and an empty one takes the next lines,
+#            for that one: segment
+#   saved    a state, given as "state", is on disk as name (".snapshot", or
+#            ".state"), after the line head
+#   held     the segments up to one aren't needed any more: through
+
+load("../system/wanted.ray", "given", "text", "there")
+
+a part_file on new(part) or new(rotated) or (rotated is not None and part_file is not None and part_file.name == "") or (held is not None and part_file is not None and part_file.segment <= held.through):
+    id segment: (part_file ?? part ?? rotated).segment
+    name: part.name if part is not None else "" if part_file is None else "." + str(part_file.segment)
+    holds: part_file.holds if part_file is not None else there() if part is not None else text("")
+    del: part_file is not None and held is not None and part_file.segment <= held.through
+
+a state_file from(saved):
+    id name: saved.name
+    holds: given("state", saved.head)

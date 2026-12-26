@@ -44,7 +44,8 @@ export function giveJournal(contents, fn, ...args) {
  *  takes it back if it hadn't begun. If that leaves no journal, it was a restore:
  *  an Error says so, once, for else the program would begin a new one. */
 export function finishChange(path) {
-  if (existsSync(`${path}.change`) && askJournal("finish", path) === "taken back" && !existsSync(path)) {
+  const begun = ["", ".snapshot", ".state"].some((of) => existsSync(`${path}${of}.change`)); // (journal/states.ray's finish_all)
+  if (begun && askJournal("finish", path) === "taken back" && !existsSync(path)) {
     throw new Error("restoring it was cut short, and nothing is there yet: restore it again (or start once more, for a new journal)");
   }
 }
