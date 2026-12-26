@@ -27,7 +27,6 @@ import { existsSync, readFileSync } from "node:fs";
 import { join, resolve } from "node:path";
 import { reason, runApart } from "./apart.mjs";
 import { askRelease as ask } from "./compare.mjs";
-import { replaceFile } from "./files.mjs";
 import { parseSnapshot, segments, validLines } from "./journal.mjs";
 import {
   contentOf, contentsNow, currentRelease, endStatePath, finishSwitch, notRunning, nowRunning, readReplaced, readSent, releaseAt,
@@ -313,14 +312,13 @@ function report(r, mode, print, going = null) {
 // rollback can be rolled back. write: also write files as it says.
 function change(path, cur, r, say, write = true) {
   const prev = releaseBefore(path, cur);
-  if (r.theirs) replaceFile(endStatePath(cur), r.theirs);
   const contents = new Map();
   for (const [, key] of [...prev.files, ...prev.reads, ...(prev.sources?.files ?? [])]) if (key !== null) contents.set(key, contentOf(prev, key));
   const { dir, number, start, through, rolledBack, upgraded, pending, ...rec } = prev;
   const { release: next, why } = switchTo(path, cur, {
     ...rec, date: new Date().toISOString(), cwd: cur.cwd, rolledBack: { number: cur.number, id: cur.id, of: rolledBack?.of ?? prev.number },
   }, releaseProgram(prev), contents, {
-    last: r.last, state: r.state, shards: prev.shards?.n, writes: r.writes,
+    last: r.last, state: r.state, endState: r.theirs, shards: prev.shards?.n, writes: r.writes,
     more: { aside: Buffer.concat(r.aside.flatMap((l) => [l, Buffer.from("\n")])) },
   }, write);
   say(`Rolled back: ${day(next)} is release ${next.rolledBack.of}'s program. Starting release ${next.rolledBack.number}'s runs this one instead, until the program is changed (--release runs it as it is).`);

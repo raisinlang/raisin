@@ -1,5 +1,5 @@
 # Type annotations for make.ray.
-type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .there | .gone
+type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .given(str) | .there | .gone
 type Row = struct[name: str, holds: Holds]
 type Key = tuple[str, str]
 type Files = dict[id: int, path: str, rows: dict[Key, Row], error: str]

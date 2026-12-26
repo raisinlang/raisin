@@ -30,6 +30,7 @@ def put(name: str, data: str) -> Step
 def put_copy(name: str, source: str) -> Step
 def put_joined(name: str, parts: list[tuple[str, int]]) -> Step
 def put_stored(name: str, dir: str, keys: list[str], size: int) -> Step
+def put_given(name: str, key: str) -> Step
 def move(source: str, name: str) -> Step
 def drop(name: str) -> Step
 def change(path: str, steps: list[Step]) -> bool

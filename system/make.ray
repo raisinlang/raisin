@@ -1,7 +1,7 @@
 # make.ray — has the files be as a program says that they should be
 # (wanted.ray), from its change feed.
 
-load("files.ray", "change", "drop", "move", "put", "put_copy", "put_joined", "put_stored")
+load("files.ray", "change", "drop", "move", "put", "put_copy", "put_given", "put_joined", "put_stored")
 load("programs.ray", "send_lines", "start_program", "stop_program")
 load("wanted.ray", "gone")
 
@@ -108,6 +108,8 @@ def _put(name, holds):
             return [put_copy(name, path)]
         case .joined(parts):
             return [put_joined(name, parts)]
+        case .given(key):
+            return [put_given(name, key)]
         case .kept(dir, keys, size):
             return [put_stored(name, dir, keys, size)]
         case _:

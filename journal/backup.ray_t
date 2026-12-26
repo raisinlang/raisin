@@ -5,7 +5,7 @@ type File = struct[name: str, key: str, size: int, mtime: float]
 type Run = struct[segment: int, began: int, journal: Log, base: list[File], state: list[File], beside: list[File], times: Log, history: Log]
 type Backup = struct[dir: str, data: str, journal: str, at: int, runs: list[Run]]
 type Until = struct[event: int, second: int]
-type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .there | .gone
+type Holds = .text(str) | .copy_of(str) | .joined(list[tuple[str, int]]) | .kept(str, list[str], int) | .given(str) | .there | .gone
 
 def _megabytes(n: int) -> str
 def _log_of(x: Any | None) -> Log

@@ -5,6 +5,7 @@ load("../system/files.ray", "finish")
 load("../system/host.ray", "entry")
 load("backup.ray", "back_up", "check", "restore")
 load("copy.ray", "copy_journal")
+load("release.ray", "add_replaced", "begin_release", "finish_switch", "forget_releases", "update_release")
 
 def _check(state, dir, tmp):
     c = check(dir, tmp)
@@ -16,5 +17,10 @@ _kept = test_catch(entry({
     "back_up": lambda state, path, dir: (back_up(path, dir), ""),
     "restore": lambda state, path, dir, until: (restore(path, dir, until), ""),
     "check": _check,
+    "begin_release": lambda state, *args: (begin_release(*args), ""),
+    "finish_switch": lambda state, *args: (finish_switch(*args), ""),
+    "update_release": lambda state, *args: (update_release(*args), ""),
+    "add_replaced": lambda state, *args: (add_replaced(*args), ""),
+    "forget_releases": lambda state, path: (forget_releases(path), ""),
     "copy_journal": lambda state, path, to: (copy_journal(path, to), ""),
 }))

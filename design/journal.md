@@ -1,9 +1,10 @@
 # The journal's code in Raisin
 
-Status: steps 1 and 2 are built. What decides about a journal's files (appending events,
-snapshots, saved states, releases, rollback, upgrades, backups) moves from
-JavaScript to Raisin, on a small layer for files and processes that is made
-so that a crash, or a failing disk, can't leave them half changed.
+Status: steps 1 to 3 are built. What decides about a journal's files
+(appending events, snapshots, saved states, releases, rollback, upgrades,
+backups) moves from JavaScript to Raisin, on a small layer for files and
+processes that is made so that a crash, or a failing disk, can't leave them
+half changed.
 
 The layer is no part of the language. It is modules in `system/`, which only
 raisin's own programs load. A program that people write, and the REPL, can't
@@ -21,9 +22,8 @@ About 3,000 lines of JavaScript (`host/journal.mjs`, `savestate.mjs`,
 `play.mjs`, and parts of `run.mjs` and `shards.mjs`) change the files that
 hold all that a program knows.
 
-- **Each place makes its own sequence of steps safe.** A rollback writes
-  `pending` in the new release's record and can do its last steps again. A
-  snapshot counts on what its first line says.
+- **Each place makes its own sequence of steps safe.** A snapshot counts on
+  what its first line says; a saved state, on hashes of what it is about.
 - **Nothing checks that systematically.** The tests stop a program at a few
   chosen moments. None loses what wasn't synced yet, as a power cut does.
 - **Errors are easy to miss.** Which errors a call can give, and that one may
@@ -34,8 +34,9 @@ hold all that a program knows.
 ### The files that should be there
 
 A reactive variable whose name ends with `_file` is a file on disk, or a
-relation of them (`system/wanted.ray`). This is all of a journal's rotation
-and its releases, but for what a release's record says:
+relation of them (`system/wanted.ray`). `journal/releases.ray` says so which
+files there are when a release begins, also by a rollback or an upgrade. A
+journal's rotation, and what a release begins with, look like this:
 
 ```raisin
 a part_file on new(rotated) or (rotated is not None and is_open(part_file)):
@@ -55,7 +56,9 @@ current_file from(released):
 
 - `name` is what comes after the journal's path. `holds` is `text(s)`,
   `copy_of(path)`, `joined(parts)` (stretches of files, one after the other),
-  `kept(dir, keys, size)` (what a backup has), `there()` (whatever it has: it was
+  `kept(dir, keys, size)` (what a backup has), `given(key)` (contents that the
+  host has in memory, as a program or its state: megabytes that the reactive
+  program needn't see), `there()` (whatever it has: it was
   there when the program began) or `gone()`.
 - **What one event changes is made on disk all together, or not at all**, and
   before the program's answer to that event is given on.
@@ -236,6 +239,11 @@ what it replaces stay as they are.
 - **Reactive variables for the files, but not for the journal's lines.** The
   lines are what every event waits for, and that would take up to ten times as
   long as adding them to a log.
+- **Files that a program wrote stay outside.** After a rollback or an upgrade,
+  the files that the program would have written are written once the journal has
+  gone over. They can be anywhere, on other disks too, so they can't be part of
+  one `change`. The release's record says `pending` until they are written, and
+  the next start goes on with them.
 - **A variable's name says that it is a file** (`..._file`). A keyword or a
   declaration would be a change of the language, for raisin's own programs
   only.

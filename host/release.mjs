@@ -41,7 +41,10 @@
 //                              or rolls it back, now: which of the two ("run",
 //                              "rollback"), its number and when it started
 //
-// The current release and the one before it are kept. release.json:
+// The current release and the one before it are kept. journal/release.ray
+// writes them, and has the journal begin again (journal/releases.ray says which
+// files there are then), all at once: a crash leaves all of that, or none.
+// release.json:
 //   number, date   (when it was first run)
 //   id             tells releases apart: a hash of the program, its
 //                  arguments and the files of --release_with
@@ -71,18 +74,18 @@
 //                  runs the program of release `of`
 //   upgraded       true if an upgrade began it, with the state that the
 //                  release before it had, carried over (upgrade.mjs)
-//   pending        true until the last steps of the rollback, or of the
-//                  upgrade, are done (finishSwitch())
+//   pending        true until the files that a rollback, or an upgrade, is to
+//                  write (`writes`) are written (finishSwitch())
 //   sources        the program's source, which the next upgrade compares with
 //                  the new one: {file, options: the type checker's, files:
 //                  [[path, sha256]]}, or null (it was run compiled)
 import { createHash } from "node:crypto";
 import {
-  closeSync, copyFileSync, existsSync, fstatSync, fsyncSync, ftruncateSync, linkSync, mkdirSync, openSync,
-  readFileSync, readSync, readdirSync, renameSync, rmSync, statSync, writeFileSync, writeSync,
+  closeSync, existsSync, fstatSync, fsyncSync, ftruncateSync, mkdirSync, openSync, readFileSync, readSync, readdirSync, rmSync, statSync, writeFileSync, writeSync,
 } from "node:fs";
 import { basename, dirname, isAbsolute, join, relative, resolve } from "node:path";
-import { replaceFile, syncDir } from "./files.mjs";
+import { askJournal, giveJournal } from "./askjournal.mjs";
+import { syncDir } from "./files.mjs";
 import { segments, snapshotHeader, snapshotThrough } from "./journal.mjs";
 import { writeFiles } from "./wasmhost.mjs";
 
@@ -135,12 +138,7 @@ export function releaseAt(path, n) {
 
 // Forget the releases of the journal at path (it isn't the one they saw).
 // Events that a rollback put aside stay.
-export function forgetReleases(path) {
-  rmSync(join(rootOf(path), "current"), { force: true }); // (first: without it the rest is nothing)
-  for (const d of readdirSync(rootOf(path))) {
-    if (!d.startsWith("events-")) rmSync(join(rootOf(path), d), { recursive: true, force: true });
-  }
-}
+export const forgetReleases = (path) => askJournal("forget_releases", path);
 
 // A hash of the last bytes (64 KiB at most) of the first offset ones of
 // the file at path, or null if it is shorter than offset (or isn't there).
@@ -165,48 +163,33 @@ export function checkAt(path, offset) {
   return sha256(data);
 }
 
-function writeContents(dir, files, contents) {
-  mkdirSync(join(dir, "files"), { recursive: true });
-  const have = new Set(readdirSync(join(dir, "files")));
-  for (const [, key] of files) {
-    if (key === null || have.has(key)) continue;
-    replaceFile(join(dir, "files", key), contents.get(key));
-    have.add(key);
-  }
-}
+// The files of release n that have the contents of files ([[path, key]]), of
+// contents (key -> data): what comes after the journal's path -> data.
+const contentFiles = (n, files, contents) =>
+  new Map(files.filter(([, key]) => key !== null && contents.has(key)).map(([, key]) => [`.releases/${n}/files/${key}`, contents.get(key)]));
 
-const writeJson = (dir, rec) => replaceFile(join(dir, "release.json"), Buffer.from(JSON.stringify(rec, null, 1) + "\n"));
+const recordText = (rec) => JSON.stringify(rec, null, 1) + "\n";
 
 // Record that a release of the journal at path begins: rec, release.json's
 // fields but the number, bytes, the program, and contents, those of its
-// files by hash. more: other files of its directory, by name (a rollback's
-// `start` among them; else that is FILE.snapshot). It is the current one
-// once "current" says so, the last step; a crash before that leaves the one
-// before it.
-export function beginRelease(path, before, rec, bytes, contents, more = {}) {
+// files by hash. endState: that of the release before it (or null). more: other
+// files of its directory, by name. Its `start` is FILE.snapshot; or, if
+// snapshot is given, the journal goes on empty from that one, a FILE.snapshot.
+// All of that is on disk, or (after a crash) none of it.
+export function beginRelease(path, before, rec, bytes, contents, { endState = null, more = {}, snapshot = null } = {}) {
   const number = (before?.number ?? 0) + 1;
-  const dir = dirOf(path, number);
-  rmSync(dir, { recursive: true, force: true }); // (one cut short)
-  mkdirSync(dir, { recursive: true });
-  replaceFile(join(dir, "program.wasm"), bytes);
-  writeContents(dir, [...rec.files, ...rec.reads, ...(rec.sources?.files ?? [])], contents);
-  for (const [name, data] of Object.entries(more)) replaceFile(join(dir, name), data);
-  if (rec.through > 0 && !more.start) {
-    // (a link will do: FILE.snapshot is replaced, never changed)
-    try {
-      linkSync(`${path}.snapshot`, join(dir, "start"));
-    } catch {
-      copyFileSync(`${path}.snapshot`, join(dir, "start"));
-    }
+  const files = contentFiles(number, [...rec.files, ...rec.reads, ...(rec.sources?.files ?? [])], contents);
+  files.set(`.releases/${number}/program.wasm`, bytes);
+  for (const [name, data] of Object.entries(more)) files.set(`.releases/${number}/${name}`, data);
+  if (endState) files.set(`.releases/${before.number}/state`, endState);
+  const names = [...files.keys()];
+  if (snapshot) {
+    files.set("snapshot", snapshot);
+    files.set(`.releases/${number}/start`, snapshot);
+    names.push(`.releases/${number}/start`);
   }
-  writeJson(dir, { number, ...rec });
-  syncDir(dir);
-  syncDir(rootOf(path));
-  replaceFile(join(rootOf(path), "current"), Buffer.from(`${number}\n`));
-  for (const d of readdirSync(rootOf(path))) {
-    if (/^[0-9]+$/.test(d) && Number(d) < number - 1) rmSync(join(rootOf(path), d), { recursive: true, force: true });
-  }
-  return { number, ...rec, dir };
+  giveJournal(files, "begin_release", path, number, recordText({ number, ...rec }), names, rec.through, rec.date, snapshot !== null);
+  return { number, ...rec, dir: dirOf(path, number) };
 }
 
 // Is the journal at path the one that release rel began in: does it still
@@ -220,12 +203,14 @@ export function sameJournal(path, { start: { segment, offset, check } }, through
   return checkAt(path, offset) === check;
 }
 
+const journalOf = (rel) => rel.dir.slice(0, rel.dir.lastIndexOf(".releases"));
+
 // The current release was started again, and its top level read other
 // files, or another time, or it is run otherwise: note those fields.
-export function updateRelease(rel, fields, contents) {
+export function updateRelease(rel, fields, contents = new Map()) {
   const { dir, ...rec } = rel;
-  writeContents(dir, [...(fields.reads ?? []), ...(fields.sources?.files ?? [])], contents);
-  writeJson(dir, { ...rec, ...fields });
+  const files = contentFiles(rel.number, [...(fields.reads ?? []), ...(fields.sources?.files ?? [])], contents);
+  giveJournal(files, "update_release", journalOf(rel), rel.number, recordText({ ...rec, ...fields }), [...files.keys()]);
   return { ...rel, ...fields };
 }
 
@@ -241,14 +226,8 @@ export function readReplaced(rel) {
 export function addReplaced(rel, files) {
   if (files.length === 0) return;
   const recs = files.map(([path, data]) => [path, data === null ? null : sha256(data)]);
-  writeContents(rel.dir, recs, new Map(files.filter(([, d]) => d !== null).map(([, d]) => [sha256(d), d])));
-  const fd = openLog(join(rel.dir, "replaced"));
-  try {
-    writeSync(fd, recs.map(([path, key]) => JSON.stringify({ path, key }) + "\n").join(""));
-    fsyncSync(fd);
-  } finally {
-    closeSync(fd);
-  }
+  const contents = contentFiles(rel.number, recs, new Map(files.filter(([, d]) => d !== null).map(([, d]) => [sha256(d), d])));
+  giveJournal(contents, "add_replaced", journalOf(rel), rel.number, [...contents.keys()], recs.map(([path, key]) => JSON.stringify({ path, key })));
 }
 
 // What a file at path that is about to be written holds: its contents,
@@ -292,50 +271,35 @@ export const contentOf = (rel, key) => readFileSync(join(rel.dir, "files", key))
 // another release than its current one, cur: a rollback's, or an upgrade's.
 // rec, bytes, contents: as beginRelease's (but where it starts); last: the
 // journal's last segment before FILE; state: a Buffer; shards: how many copies
-// it is of (0: one); writes: the files to write then, [[path, contents]]; more:
-// other files of the release's directory. Returns the release, and why files
-// couldn't be written, or null. write: as finishSwitch's.
-export function switchTo(path, cur, rec, bytes, contents, { last, state, shards = 0, writes, more = {} }, write = true) {
+// it is of (0: one); endState: cur's; writes: the files to write then, [[path,
+// contents]]; more: other files of the release's directory. Returns the
+// release, and why files couldn't be written, or null. write: false leaves the
+// files to the next start.
+export function switchTo(path, cur, rec, bytes, contents, { last, state, shards = 0, endState, writes, more = {} }, write = true) {
   const through = last + 1;
   const held = writes.map(([p]) => [p, contentsNow(resolve(rec.cwd ?? ".", p))]);
   const release = beginRelease(path, cur, { ...rec, start: { segment: through, offset: 0, check: sha256("") }, through, pending: true }, bytes, contents, {
-    ...more,
-    start: Buffer.concat([Buffer.from(snapshotHeader(through, shards)), state]),
-    writes: Buffer.from(JSON.stringify(writes.map(([p, data]) => [p, sha256(data)]))),
-    replaced: Buffer.from(held.map(([p, d]) => JSON.stringify({ path: p, key: d && sha256(d) }) + "\n").join("")),
-    ...Object.fromEntries([...writes, ...held].filter(([, d]) => d).map(([, d]) => [`files/${sha256(d)}`, d])),
+    endState,
+    snapshot: Buffer.concat([Buffer.from(snapshotHeader(through, shards)), state]),
+    more: {
+      ...more,
+      writes: Buffer.from(JSON.stringify(writes.map(([p, data]) => [p, sha256(data)]))),
+      replaced: Buffer.from(held.map(([p, d]) => JSON.stringify({ path: p, key: d && sha256(d) }) + "\n").join("")),
+      ...Object.fromEntries([...writes, ...held].filter(([, d]) => d).map(([, d]) => [`files/${sha256(d)}`, d])),
+    },
   });
-  return { release, why: finishSwitch(path, release, write) };
+  return { release, why: write ? finishSwitch(path, release) : null };
 }
 
-// Its last steps, after `current` names the release that begins
-// (rel): the journal goes on, empty, from that release's `start`, what was
-// in it is put aside, and the files it is to have written are written.
-// Each step can be done again, so a crash between them does no harm: the
-// next start (or rollback, or upgrade) does them. Returns why files couldn't be
-// written, or null. write: false leaves the files, and so all this, to the
-// next start.
-export function finishSwitch(path, rel, write = true) {
-  const n = rel.through;
-  const old = `${path}.${n}`;
-  const kept = join(rootOf(path), `events-${rel.number - 1}-${rel.date.replace(/[^0-9T]/g, "")}`);
-  mkdirSync(kept, { recursive: true });
-  if (!existsSync(old) && !existsSync(join(kept, String(n))) && existsSync(path)) {
-    renameSync(path, old);
-    syncDir(path);
-  }
-  if (existsSync(`${path}.times`)) renameSync(`${path}.times`, join(kept, "times")); // (of those events)
-  replaceFile(`${path}.snapshot`, readFileSync(join(rel.dir, "start")));
-  if (!existsSync(path)) {
-    writeFileSync(path, "", { flag: "wx" });
-    syncDir(path);
-  }
-  for (const k of segments(path)) if (k <= n) renameSync(`${path}.${k}`, join(kept, String(k)));
-  syncDir(join(kept, "x"));
-  syncDir(path);
-  if (!write) return null;
+// Its last step, once the journal goes on from release rel: the files that it is
+// to have written are written. It can be done again, so a crash meanwhile does
+// no harm: the next start (or rollback, or upgrade) does it. Returns why files
+// couldn't be written, or null.
+export function finishSwitch(path, rel) {
+  const { dir, ...rec } = rel;
+  askJournal("finish_switch", path, rel.number, recordText(rec), rel.through, rel.date); // (if an older raisin began it)
   let why = null;
-  const files = JSON.parse(readFileSync(join(rel.dir, "writes"), "utf8"));
+  const files = JSON.parse(readFileSync(join(dir, "writes"), "utf8"));
   if (files.length > 0) {
     why = writeFiles(files.map(([p, key]) => [resolve(rel.cwd ?? ".", p), contentOf(rel, key)]));
   }

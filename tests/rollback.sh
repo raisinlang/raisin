@@ -145,7 +145,7 @@ cp -r j.releases k.releases; cp j k
 back > out.txt || bad "the rollback to cut short"
 r=j.releases/3; e=$(echo j.releases/events-2-*)
 sed -i 's/"pending": false/"pending": true/' $r/release.json
-mv "$e/1" j; rmdir "$e"; rm j.snapshot; echo "total 50 by new" > report.txt
+mv "$e/1" j; rm -r "$e"; rm j.snapshot; echo "total 50 by new" > report.txt
 start new --changes < /dev/null > out.txt 2>&1
 has "%total = 50" "a rollback cut short"
 [ "$(cat "$e/1")" = "$(cat k)" ] || bad "a rollback cut short: the events"

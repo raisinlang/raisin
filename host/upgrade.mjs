@@ -27,11 +27,10 @@ import { runApart, splitLines, stateOf } from "./apart.mjs";
 import { hostLines } from "./changes.mjs";
 import { definitionsOf } from "./check.mjs";
 import { compare, located } from "./compare.mjs";
-import { replaceFile } from "./files.mjs";
 import { fileKey, journalLines, readFrom, readSnapshot, readState, segments, snapshotThrough, validLines, wholeSize } from "./journal.mjs";
 import { Recording, capturing, programKey, releaseFields, sourceReader } from "./recording.mjs";
 import {
-  addReplaced, contentsNow, currentRelease, endStatePath, history, notRunning, nowRunning, readReplaced, runningNow, switchTo,
+  addReplaced, contentsNow, currentRelease, history, notRunning, nowRunning, readReplaced, runningNow, switchTo,
 } from "./release.mjs";
 import { Router } from "./router.mjs";
 import { writeState } from "./savestate.mjs";
@@ -236,13 +235,12 @@ class Upgrade {
       recording.record(segment, old.size);
       return this.settle(recording.release);
     }
-    replaceFile(endStatePath(cur), old.state);
     const contents = new Map(given.contents);
     const now = releaseFields(fields, contents);
     const writes = [...next.writes].filter(([p, data]) => !contentsNow(p)?.equals(data));
     const { release, why } = switchTo(path, cur, {
       date: new Date().toISOString(), id: given.id, program: given.program, args: progArgs, ...(sharded && { shards: sharded }), files: given.files, ...now, upgraded: true,
-    }, bytes, contents, { last: segment, state: next.state, shards: sharded?.n, writes }, !into);
+    }, bytes, contents, { last: segment, state: next.state, endState: old.state, shards: sharded?.n, writes }, !into);
     recording.warn(cur, release);
     releases.began?.(release);
     if (why) this.say(`Files not written: ${why}`);
