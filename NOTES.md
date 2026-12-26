@@ -562,15 +562,16 @@ serve/, session/, release/ and journal/.
     directory has to be on disk before anything is moved into it. A program
     that was stopped may also leave what was done but not synced, so what is
     found has to be synced before anything counts on it.
-- What keeps a journal's files moves from JavaScript to journal/, step by
-  step: design/journal.md says how. Backups, restoring, play's copies, and the
-  files of a release that begins (also by a rollback or an upgrade), segments,
-  snapshots and saved states are there (host/askjournal.mjs calls them).
-  Opening a journal and adding to it are still JavaScript (host/run.mjs).
-- Loading journal/main.ray takes about 55 ms at each start with --journal.
+- What keeps a journal's files is journal/ (design/journal.md), which
+  host/askjournal.mjs calls. It was about 1,900 lines of JavaScript that each
+  made their own sequence of steps safe. What runs programs is still
+  JavaScript. Loading journal/main.ray takes about 55 ms at each start with
+  --journal. Adding an event takes about 25 µs more than from JavaScript. Reading
+  a call's arguments as JSON takes 10 µs even if there are none, so the calls
+  that each event makes give them as text (tellJournal).
 - tests/journal_files.mjs cuts the power at each step of a backup, a restore, a
-  release that begins, a switch to one, a segment, a snapshot and a saved state,
-  on the same pretend disk. It also finishes switches that a raisin from before
+  release that begins, a switch to one, a segment, a snapshot, a saved state and
+  of adding events, on the same pretend disk. It also finishes switches that a raisin from before
   that left half done. A lock that a process made just before the power was cut
   may be there and empty: it counts as nobody's.
 - A call's arguments are JSON, which the program reads at about 3 MB a

@@ -235,12 +235,15 @@ export class Disk {
   }
   _open({ path }) {
     if (!this.file(path)) this.made(path);
-    this.logs.set(String(this.logs.size + 1), this.file(path));
-    return String(this.logs.size);
+    this.logs.set(String(++this.last), this.file(path));
+    return String(this.last);
   }
   _add({ id, at }, data) {
     const f = this.logs.get(id);
     f.now = Buffer.concat([f.now.subarray(0, at), data]);
+  }
+  _add_begin_sync(about, data) {
+    this._add(about, data);
   }
   _begin_sync() {}
   _sync({ id }) {

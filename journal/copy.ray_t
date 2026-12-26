@@ -1,3 +1,5 @@
 # Type annotations for copy.ray.
 def all_parts(path: str) -> list[str] | None
 def copy_journal(path: str, to: str) -> None
+def _played(of: str) -> .text(str)
+def mark_played(path: str, played: bool) -> None

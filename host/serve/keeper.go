@@ -42,7 +42,7 @@ type keeper struct {
 
 	f       *os.File // the journal
 	size    int64    // of its lines
-	segment int      // how many files came before it (host/times.mjs)
+	segment int      // how many files came before it (journal/times.ray)
 	times   *os.File // FILE.times; nil: it can't be written
 	second  int64    // that of its last line
 
@@ -182,7 +182,7 @@ func segmentsBefore(journal string) (int, error) {
 	return last, nil
 }
 
-// ---- when the events came (host/times.mjs, which says how the file is laid out)
+// ---- when the events came (journal/times.ray, which says how the file is laid out)
 
 func (k *keeper) openTimes() {
 	k.times, k.second = nil, 0

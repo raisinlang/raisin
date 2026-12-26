@@ -3,14 +3,20 @@
 
 load("../system/host.ray", "entry")
 load("backup.ray", "back_up", "check", "restore")
-load("copy.ray", "copy_journal")
-load("release.ray", "add_replaced", "begin_release", "finish_switch", "forget_releases", "update_release")
+load("copy.ray", "all_parts", "copy_journal", "mark_played")
+load("release.ray", "add_replaced", "begin_release", "check_at", "finish_switch", "forget_releases", "is_same_journal", "update_release")
+load("running.ray", "add_event", "close_running", "note_running", "note_sent", "open_running", "rotate_running", "running", "settle", "stop_running")
 load("journal.ray", "segments", "snapshot_through")
-load("states.ray", "drop_held", "finish_all", "read_snapshot", "read_state", "rotate", "save_state", "take_snapshot")
+load("states.ray", "drop_held", "finish_all", "read_snapshot", "read_state", "save_state", "take_snapshot")
 
 def _check(state, dir, tmp):
     c = check(dir, tmp)
     return {"path": c.path, "segment": c.segment, "text": c.text}, ""
+
+def _open(state, path, releases):
+    run = open_running(path, releases)
+    state["run"] = run
+    return {"segment": run["segment"], "later": run["later"], "size": run["log"]["size"]}, ""
 
 # (the host keeps what test_catch is given: system/host.ray's entry)
 _kept = test_catch(entry({
@@ -18,6 +24,20 @@ _kept = test_catch(entry({
     "back_up": lambda state, path, dir: (back_up(path, dir), ""),
     "restore": lambda state, path, dir, until: (restore(path, dir, until), ""),
     "check": _check,
+    # the journal whose program this process runs
+    "open": _open,
+    "add": lambda state, second, line: (add_event(state["run"], line, int(second), False), ""),
+    "add_waits": lambda state, second, line: (add_event(state["run"], line, int(second), True), ""),
+    "sent": lambda state, dir, said: (note_sent(state["run"], dir, said), ""),
+    "settle": lambda state, one = "", two = "": (settle(state["run"]), ""),
+    "rotate": lambda state: (rotate_running(state["run"]), ""),
+    "close": lambda state: (close_running(state.pop("run")), ""),
+    "note_running": lambda state, path, what: (note_running(path, what), ""),
+    "running": lambda state, path: (running(path), ""),
+    "stop_running": lambda state, path: (stop_running(path), ""),
+    "all_parts": lambda state, path: (all_parts(path), ""),
+    "check_at": lambda state, path, offset: (check_at(path, offset), ""),
+    "is_same_journal": lambda state, *args: (is_same_journal(*args), ""),
     "begin_release": lambda state, *args: (begin_release(*args), ""),
     "finish_switch": lambda state, *args: (finish_switch(*args), ""),
     "update_release": lambda state, *args: (update_release(*args), ""),
@@ -25,11 +45,11 @@ _kept = test_catch(entry({
     "forget_releases": lambda state, path: (forget_releases(path), ""),
     "segments": lambda state, path: (segments(path), ""),
     "snapshot_through": lambda state, path: (snapshot_through(path), ""),
-    "rotate": lambda state, *args: (rotate(*args), ""),
     "take_snapshot": lambda state, *args: (take_snapshot(*args), ""),
     "drop_held": lambda state, *args: (drop_held(*args), ""),
     "read_snapshot": lambda state, file: (read_snapshot(file), ""),
     "save_state": lambda state, *args: (save_state(*args), ""),
     "read_state": lambda state, *args: (read_state(*args), ""),
+    "mark_played": lambda state, *args: (mark_played(*args), ""),
     "copy_journal": lambda state, path, to: (copy_journal(path, to), ""),
 }))
