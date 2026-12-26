@@ -342,7 +342,8 @@ sequenceDiagram
   and no event waits for it: if those servers are away, the groups go on.
 - **Moving a group** is left to the group. The list says where its copies are to be, and the
   copy that leads brings that about: it adds the new ones, without a vote until they
-  have caught up, hands over the lead, and takes out the old ones last. So the group
+  have caught up, hands over the lead, and takes out the old ones last. It hands over only once
+  the other's program has run every event, as requests are held back meanwhile, and refused after 2 seconds. So the group
   always has as many copies as before. If a server fails halfway, the next leader goes on.
 - **Placing:** with one or two servers a group has one copy, with more three. With
   two copies either server's failure would stop the group, so they
