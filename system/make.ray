@@ -2,7 +2,39 @@
 # (wanted.ray), from its change feed.
 
 load("files.ray", "change", "drop", "move", "put", "put_copy")
+load("programs.ray", "send_lines", "start_program", "stop_program")
 load("wanted.ray", "gone")
+
+def run_files(program, path):
+    """Starts program (as start_program names it), whose variables say which
+    files of path should be there, for tell_files."""
+    files = {"id": 0, "path": path, "rows": {}, "error": ""}
+    _did(files, start_program(program, [("\0changes", 0)]))
+    return files
+
+def tell_files(files, event):
+    """Tells the program an event, a line of source text, and has the files be
+    as it says then. Returns what the event changed: lines of its change
+    feed. It fails if the program refuses the event, or the files can't be
+    made so. Then the program may be ahead of the disk, and takes no more."""
+    if files["error"] != "":
+        fail(files["error"])
+    files["error"] = "%s: a change of its files failed" % files["path"]  # (unless it returns)
+    said = _did(files, send_lines(files["id"], [event]))
+    files["error"] = ""
+    return said
+
+def _did(files, ran):
+    if ran.id == 0 or ran.err != "":
+        fail(ran.err.strip() if ran.err != "" else "the program ended (exit status %d)" % ran.status)
+    files["id"] = ran.id
+    lines = "".join([text for kind, text in ran.events if kind == "host"]).split("\n")[:-1]
+    make_wanted(files["rows"], files["path"], lines)
+    return lines
+
+def stop_files(files):
+    stop_program(files["id"])
+    files["error"] = "it was stopped"
 
 def make_wanted(rows, path, lines):
     """Has the files of path be as lines of a program's change feed say.
