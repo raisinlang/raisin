@@ -1,0 +1,14 @@
+# Type annotations for make.ray.
+type Holds = .text(str) | .copy_of(str) | .there | .gone
+type Row = struct[name: str, holds: Holds]
+type Key = tuple[str, str]
+type Files = dict[id: int, path: str, rows: dict[Key, Row], error: str]
+
+def run_files(program: str, path: str) -> Files
+def tell_files(files: Files, event: str) -> list[str]
+def stop_files(files: Files) -> None
+def _did(files: Files, ran: struct[id: int, status: int, err: str, events: list[tuple[str, str]]]) -> list[str]
+def make_wanted(rows: dict[Key, Row], path: str, lines: list[str]) -> None
+def _row(name: str, value: str) -> tuple[str, Row | None]
+def _steps(before: Row | None, after: Row | None) -> list[struct[what: str, name: str, data: str, source: str]]
+def _put(name: str, holds: Holds) -> list[struct[what: str, name: str, data: str, source: str]]

@@ -1,0 +1,100 @@
+# make.ray — has the files be as a program says that they should be
+# (wanted.ray), from its change feed.
+
+load("files.ray", "change", "drop", "move", "put", "put_copy")
+load("programs.ray", "send_lines", "start_program", "stop_program")
+load("wanted.ray", "gone")
+
+def run_files(program, path):
+    """Starts program (as start_program names it), whose variables say which
+    files of path should be there, for tell_files."""
+    files = {"id": 0, "path": path, "rows": {}, "error": ""}
+    _did(files, start_program(program, [("\0changes", 0)]))
+    return files
+
+def tell_files(files, event):
+    """Tells the program an event, a line of source text, and has the files be
+    as it says then. Returns what the event changed: lines of its change
+    feed. It fails if the program refuses the event, or the files can't be
+    made so. Then the program may be ahead of the disk, and takes no more."""
+    if files["error"] != "":
+        fail(files["error"])
+    files["error"] = "%s: a change of its files failed" % files["path"]  # (unless it returns)
+    said = _did(files, send_lines(files["id"], [event]))
+    files["error"] = ""
+    return said
+
+def _did(files, ran):
+    if ran.id == 0 or ran.err != "":
+        fail(ran.err.strip() if ran.err != "" else "the program ended (exit status %d)" % ran.status)
+    files["id"] = ran.id
+    lines = "".join([text for kind, text in ran.events if kind == "host"]).split("\n")[:-1]
+    make_wanted(files["rows"], files["path"], lines)
+    return lines
+
+def stop_files(files):
+    stop_program(files["id"])
+    files["error"] = "it was stopped"
+
+def make_wanted(rows, path, lines):
+    """Has the files of path be as lines of a program's change feed say.
+    rows: how they are now, (variable, id) -> its row; changed too."""
+    news = {}
+    for l in lines:
+        name, _, rest = l[1:].partition(" ")
+        if not l.startswith("%") or not name.endswith("_file"):
+            continue
+        how, _, value = rest.partition(" ")
+        if how == "-":
+            news[(name, value)] = None
+        elif how == "+":
+            id, row = _row(name, value)
+            news[(name, id)] = row
+        elif how == "=" and value == "None":
+            news[(name, "")] = None
+        elif how == "=" and value != "[]":  # (a relation's members, before there are any)
+            _, row = _row(name, value)
+            news[(name, "")] = row
+    now = dict(rows)
+    now.update(news)
+    names = {}
+    for (name, _), row in now.items():
+        if row is not None:
+            if row.name in names:
+                fail("%s and %s are both the file \"%s\"" % (names[row.name], name, row.name))
+            names[row.name] = name
+    steps = []
+    for key, row in news.items():
+        steps += _steps(rows.get(key), row)
+    if steps:
+        change(path, steps)
+    rows.clear()
+    rows.update({key: row for key, row in now.items() if row is not None})
+
+def _row(name, value):
+    """The id and the row that value, its source text, is; a None if there is
+    no file."""
+    row = unrepr(value)
+    where, holds = cast(getattr(row, "name", None), str), getattr(row, "holds", None)
+    if where is None or holds is None:
+        fail("%s has no name, or doesn't say what it holds: %s" % (name, value))
+    return str(getattr(row, "id", "")), None if holds == gone() else struct(name = where, holds = holds)
+
+def _steps(before, after):
+    """What makes the file of the row before the one of after."""
+    if after is None:
+        return [drop(before.name)] if before is not None else []
+    if before is None:
+        return _put(after.name, after.holds)
+    if before.holds == after.holds:
+        return [move(before.name, after.name)] if before.name != after.name else []
+    return ([drop(before.name)] if before.name != after.name else []) + _put(after.name, after.holds)
+
+def _put(name, holds):
+    match holds:
+        case .text(s):
+            return [put(name, s)]
+        case .copy_of(path):
+            return [put_copy(name, path)]
+        case _:
+            return []

@@ -7,6 +7,7 @@ import { loadModule, runModule } from "./wasmhost.mjs";
 const encoder = new TextEncoder();
 const decoder = new TextDecoder();
 const HOST = "/%host/";
+const FILES = HOST + "file/";
 
 const concat = (chunks) => {
   const out = new Uint8Array(chunks.reduce((n, c) => n + c.length, 0));
@@ -22,10 +23,11 @@ const concat = (chunks) => {
  * A raisin program whose functions are called by name (system/host.ray's
  * entry). module: its WebAssembly.Module, compiled with --test (wasmcache.mjs's
  * compileSystem). answer(question, arg): the answer to a question of its,
- * text or null. readFile, writeFile: as runModule's.
+ * text or null. files: what answers system/files.ray (diskfiles.mjs), if it
+ * may change files so. readFile, writeFile: as runModule's.
  */
 export class Raisin {
-  constructor(module, { answer = () => null, readFile, writeFile } = {}) {
+  constructor(module, { answer = () => null, files = null, readFile, writeFile } = {}) {
     const read = readFile ?? globalThis.process?.getBuiltinModule?.("node:fs").readFileSync;
     const write = writeFile ?? globalThis.process?.getBuiltinModule?.("node:fs").writeFileSync;
     const answers = new Map(); // question -> answer (bytes), until read
@@ -42,6 +44,7 @@ export class Raisin {
       writeFile: (p, data) => {
         if (p === HOST + "response") this.response = data;
         else if (p === HOST + "body") return;
+        else if (files && p.startsWith(FILES)) answers.set(p, files.answer(p.slice(FILES.length), data));
         else if (p.startsWith(HOST)) {
           const a = answer(p.slice(HOST.length), decoder.decode(data));
           answers.set(p, encoder.encode(a === null ? "-" : "+" + a));
