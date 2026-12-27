@@ -411,23 +411,16 @@ def start(config):
     _exchange(server, ["time : %r" % now()] if server["timed"] and not config.get("follows", False) else [])
     return server
 
-def follow(server, line):
-    """Gives the program the journal's next line, which another copy of the
-    server gave its own (host/serve/copies.go)."""
-    _agreed(server, line, whole = True)
-
-def _agreed(server, line, whole = False):
-    """_exchange of a line that the copies have agreed on."""
+def follow(server, lines):
+    """Gives the program the journal's next lines, which another copy of the
+    server gave its own (host/serve/copies.go). Among them are `.sent` lines: what that
+    copy's sending() recorded, before the line that follows."""
     agrees = server["agrees"]
     server["agrees"] = False
-    _exchange(server, [line], whole)
+    lines = [line for line in lines if server["records"] or not line.startswith(".sent ")]
+    for part in printed_each(server, lines, whole = True):
+        taken(server, part)
     server["agrees"] = agrees
-
-def sent(server, record):
-    """Records what another copy of the server, which leads, sent to other
-    systems from the program's values: what its sending() did."""
-    if server["records"]:
-        _agreed(server, ".sent " + record)
 
 def lead(server):
     """From now on this copy gives the program its lines: the time, first."""
@@ -517,11 +510,27 @@ def _exchange(server, lines, whole = False):
 def printed_for(server, lines, whole = False):
     """Sends lines to the program, as _exchange, and returns what it prints
     for them: serve.ray's state hasn't taken it in (taken)."""
-    server["seq"] += 1
-    server["idle"] += 1
+    return _printed(server, lines, whole, False)
+
+def printed_each(server, lines, whole = False):
+    """printed_for, but returns what it prints for each of the events among lines."""
+    out, part = [], []
+    for line in _printed(server, lines, whole, True) if lines else []:
+        if line == CUT:
+            out.append(part)
+            part = []
+        else:
+            part.append(line)
+    return out
+
+CUT = MARK + "cut"  # ends what is printed for one event (printed_each)
+
+def _printed(server, lines, whole, each):
     events = len([line for line in lines if not line.startswith(".")])
+    server["seq"] += 1
+    server["idle"] += max(events, 1)
     if events > 0:
-        server["events"] += 1
+        server["events"] += events if each else 1
     if server["untold"] and [line for line in lines if not line.startswith(".sent ")]:
         tell_all(server)
     sync = "%ssync %s.%d" % (MARK, server["run"], server["seq"])  # unlike any in a journal
@@ -534,12 +543,14 @@ def printed_for(server, lines, whole = False):
         to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
     if server["agrees"]:
         _agree(to_send)
+    if each:
+        to_send = [l for line in to_send for l in ([line] if line.startswith(".") else [line, ".echo " + CUT])]
     to_send.append(".echo " + sync)
     out = []
     for _ in range(1 << 30):
         got = converse(sync, to_send)
         to_send = []
-        if server["tells"] and got is not None:
+        if server["tells"] and got is not None and not each:
             _untold(server, lines, events, got, got[-1] == sync)
             events = 0
         if got is None:
@@ -552,6 +563,14 @@ def printed_for(server, lines, whole = False):
         out += [line for line in got if not line.startswith(MARK + "sync ")]
         if got[-1] == sync:
             break
+    if server["tells"] and each:
+        part = []
+        for line in out:
+            if line == CUT:
+                server["untold"].append((1, False, part))
+                part = []
+            else:
+                part.append(line)
     return out
 
 def _agree(lines):
@@ -1009,6 +1028,11 @@ def sending_text(server, name, given):
     """sending(), for one value, given as the program's line has it."""
     if server["records"]:
         _record_sent(server, {name: [_repr_of(given)]})
+
+def sending_texts(server, by_name):
+    """sending_text(), for several values, {variable: [value]}."""
+    if server["records"] and by_name:
+        _record_sent(server, {name: [_repr_of(v) for v in vs] for name, vs in by_name.items()})
 
 def _record_sent(server, by_name):
     repeated = server["repeated"]

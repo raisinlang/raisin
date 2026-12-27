@@ -123,6 +123,9 @@ type copies struct {
 
 	mu     sync.Locker // that of the program (main's)
 	follow func(e entry) error
+	// followLines is follow for several that have a line and no more than that,
+	// `sent` and `over` (nil: they come one at a time)
+	followLines func(es []entry) error
 	// followMany does follow's work without waiting for the program, or
 	// returns false: it can't for this entry (pipeline.go; nil: never)
 	followMany func(e entry) bool
@@ -621,6 +624,7 @@ func (c *copies) start() error {
 	conf.HeartbeatTimeout, conf.ElectionTimeout, conf.LeaderLeaseTimeout = c.silence, c.silence, c.silence/2
 	conf.NotifyCh = c.notify
 	conf.SnapshotThreshold, conf.TrailingLogs, conf.SnapshotInterval = c.keep, c.keep, 5*time.Second
+	conf.BatchApplyCh = true
 	conf.NoSnapshotRestoreOnStart = true // (goOn does it)
 	conf.Logger = hclog.New(&hclog.LoggerOptions{Name: "raisinserve: copies", Level: hclog.Error, Output: os.Stderr, DisableTime: true, Exclude: c.seldom()})
 	store, err := raftboltdb.NewBoltStore(filepath.Join(c.dir, "log"))
@@ -1032,6 +1036,60 @@ func (c *copies) Apply(l *raft.Log) any {
 	return nil
 }
 
+// ApplyBatch is given entries that are agreed on, in order (raft.BatchingFSM): lines that
+// other copies proposed go to the program in one call.
+func (c *copies) ApplyBatch(logs []*raft.Log) []any {
+	var lines []entry
+	last := uint64(0)
+	follow := func() {
+		if len(lines) == 0 {
+			return
+		}
+		c.leadsNoMore()
+		c.mu.Lock()
+		err := c.followLines(lines)
+		c.mu.Unlock()
+		if err != nil {
+			c.die(fmt.Errorf("copies: %v", err))
+		}
+		c.reads.passed(last)
+		lines = nil
+	}
+	for _, l := range logs {
+		if l.Type != raft.LogCommand {
+			continue
+		}
+		if e := c.anothersLine(l); e != nil {
+			c.count++
+			lines, last = append(lines, *e), l.Index
+			continue
+		}
+		follow()
+		c.Apply(l)
+	}
+	follow()
+	return make([]any, len(logs))
+}
+
+// anothersLine is the entry of l, if all that it takes is that the program follows it
+// (Apply); else nil.
+func (c *copies) anothersLine(l *raft.Log) *entry {
+	var e entry
+	if c.followLines == nil || c.followMany != nil || c.skip > 0 || json.Unmarshal(l.Data, &e) != nil ||
+		e.Line == nil || e.Begin || e.Check != nil || e.Adopt != nil {
+		return nil
+	}
+	c.smu.Lock()
+	past := l.Index <= c.state.Through
+	c.smu.Unlock()
+	c.pmu.Lock()
+	defer c.pmu.Unlock()
+	if past || len(c.waiting) > 0 && c.waiting[0].by == e.By {
+		return nil
+	}
+	return &e
+}
+
 // Snapshot says what the log has come to: the journal (raft.FSM).
 func (c *copies) Snapshot() (raft.FSMSnapshot, error) { return linesOf{c, c.count}, nil }
 
@@ -1071,7 +1129,17 @@ func (c *copies) propose(e entry) error { return c.proposeThen(e, nil) }
 // before it is, and calls then, if there is one, once most have it on disk:
 // in the order of the proposals, which is that of the log.
 func (c *copies) proposeThen(e entry, then func(entry)) error {
+	wait, err := c.proposed(e, then)
+	if err != nil {
+		return err
+	}
+	return wait()
+}
+
+// proposed is proposeThen, but doesn't wait: what it returns does.
+func (c *copies) proposed(e entry, then func(entry)) (wait func() error, err error) {
 	c.order.Lock()
+	defer c.order.Unlock()
 	c.sentMu.Lock()
 	e.Sent, c.sent = c.sent, nil
 	c.sentMu.Unlock()
@@ -1079,8 +1147,7 @@ func (c *copies) proposeThen(e entry, then func(entry)) error {
 	e.By = c.run + "." + strconv.Itoa(c.seq)
 	data, err := json.Marshal(e)
 	if err != nil {
-		c.order.Unlock()
-		return err
+		return nil, err
 	}
 	p := &proposal{by: e.By, came: make(chan bool, 1)}
 	if then != nil {
@@ -1089,35 +1156,35 @@ func (c *copies) proposeThen(e entry, then func(entry)) error {
 	c.pmu.Lock()
 	if !c.leading.Load() {
 		c.pmu.Unlock()
-		c.order.Unlock()
-		return errNotLeading
+		return nil, errNotLeading
 	}
 	c.waiting = append(c.waiting, p)
 	c.pmu.Unlock()
 	future := c.raft.Apply(data, 0)
-	c.order.Unlock()
 	failed := make(chan error, 1)
 	go func() {
 		if err := future.Error(); err != nil {
 			failed <- err
 		}
 	}()
-	came := false
-	select {
-	case came = <-p.came:
-	case <-failed:
-		c.pmu.Lock()
-		mine := slices.Contains(c.waiting, p)
-		c.pmu.Unlock()
-		if mine { // (if it is agreed on after all, it is followed)
-			c.leadsNoMore()
+	return func() error {
+		came := false
+		select {
+		case came = <-p.came:
+		case <-failed:
+			c.pmu.Lock()
+			mine := slices.Contains(c.waiting, p)
+			c.pmu.Unlock()
+			if mine { // (if it is agreed on after all, it is followed)
+				c.leadsNoMore()
+			}
+			came = <-p.came
 		}
-		came = <-p.came
-	}
-	if !came {
-		return errNotLeading
-	}
-	return nil
+		if !came {
+			return errNotLeading
+		}
+		return nil
+	}, nil
 }
 
 // leadsNoMore ends the wait for what was proposed: this copy doesn't lead.
@@ -1261,22 +1328,39 @@ func (c *copies) compare(k check) error {
 	return fmt.Errorf("the state of %s isn't that of the copy that leads, though they had the same %d lines: it takes no part any more. Remove its %s and %s, and it gets the others' (if it differs again, the program may not be the same everywhere)", c.name, k.At, c.journal, c.dir)
 }
 
-// agree has the copies agree on the journal's next lines, one after another, and
+// agree has the copies agree on the journal's next lines, each an entry of the log
+// (which Raft sends and syncs together, as they are proposed at once), and
 // says how many of them, the first ones, they did: fewer than all if this copy
 // leads no more. The program works on them meanwhile, so then it has gone too far, and
 // is started again (mend). Under mu.
 func (c *copies) agree(lines []string) int {
-	for i, l := range lines {
-		if c.line(l) != nil {
-			c.ahead = true
-			go func() { // (soon, if nobody needs it before)
-				c.mu.Lock()
-				c.mu.Unlock()
-			}()
-			return i
+	var waits []func() error
+	var es []entry
+	for i := range lines {
+		if c.moves != nil && c.moves.slows.Load() {
+			time.Sleep(slower)
 		}
+		e := entry{Line: &lines[i], Over: c.over}
+		c.over = ""
+		wait, err := c.proposed(e, nil)
+		if err != nil {
+			break
+		}
+		waits, es = append(waits, wait), append(es, e)
 	}
-	return len(lines)
+	n := 0
+	for n < len(waits) && waits[n]() == nil {
+		c.note(es[n])
+		n++
+	}
+	if n < len(lines) {
+		c.ahead = true
+		go func() { // (soon, if nobody needs it before)
+			c.mu.Lock()
+			c.mu.Unlock()
+		}()
+	}
+	return n
 }
 
 // mend starts the program again from its last saved state and the journal, if it
@@ -1341,20 +1425,32 @@ func (c *copies) serve(mu sync.Locker, sv *serveRay, g *grpcHost, prog *child, d
 			say("copies: %s goes over to another release, as the others do", c.name)
 			return c.adopt()
 		}
-		for _, sent := range e.Sent {
-			following = true
-			_, _, err := sv.call("sent", sent)
-			following = false
-			if err != nil {
-				return err
+		return c.followLines([]entry{e})
+	}
+	c.followLines = func(es []entry) error {
+		if g != nil && len(es) > 1 && g.callsOthers() { // (each call is noted, also of one that is gone at once)
+			for _, e := range es {
+				if err := c.followLines([]entry{e}); err != nil {
+					return err
+				}
+			}
+			return nil
+		}
+		lines := []string{}
+		for _, e := range es {
+			for _, sent := range e.Sent {
+				lines = append(lines, ".sent "+sent)
+			}
+			c.note(e)
+			if e.Line != nil {
+				lines = append(lines, *e.Line)
 			}
 		}
-		c.note(e)
-		if e.Line == nil {
+		if len(lines) == 0 {
 			return nil
 		}
 		following = true
-		_, _, err := sv.call("follow", *e.Line)
+		_, _, err := sv.call("follow", lines)
 		following = false
 		if err == nil && g != nil {
 			err = g.follow()

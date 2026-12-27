@@ -496,6 +496,10 @@ type grpcHost struct {
 	tells     map[string]bool // the inputs that the program reads
 	quick     map[string]bool // the methods whose requests request gives as text (serve/grpc.ray's now)
 	busy      int             // requests (but streams) not answered yet, and calls
+	qmu       sync.Mutex
+	queue     []*arrived      // the requests that the program hasn't been given (under qmu)
+	turn      chan struct{}   // full while somebody gives it some
+	each      time.Duration   // about how long it takes for one
 	health    *health.Server  // what load balancers ask (stop.go)
 	told      map[string]bool // the services that it knows
 	closing   chan struct{}   // closed when the server stops: the streams end
@@ -524,18 +528,205 @@ func (g *grpcHost) call(fn string, args ...any) (any, error) {
 // gives, what after does, and maybe if after is to be called again. Under the
 // lock.
 func (g *grpcHost) request(m *method, fields [][2]string) (any, error) {
-	parts := make([]string, len(fields))
-	quick := g.quick[m.name]
-	for i, f := range fields {
-		parts[i] = f[0] + " = " + f[1]
-		quick = quick && f[0] != "id"
-	}
-	text := strings.Join(parts, ", ")
-	if !quick || strings.Contains(text, "\n") {
+	text, plain := g.plain(m, fields)
+	if !plain {
 		return g.call("request", m.name, fields)
 	}
 	v, _, err := g.sv.callText("grpc.now", m.name, text)
 	return v, err
+}
+
+// plain is the fields as grpc.now and grpc.many have them, if it can be one of
+// those that gives the program such a request. Under the lock.
+func (g *grpcHost) plain(m *method, fields [][2]string) (text string, ok bool) {
+	parts := make([]string, len(fields))
+	ok = g.quick[m.name]
+	for i, f := range fields {
+		parts[i] = f[0] + " = " + f[1]
+		ok = ok && f[0] != "id"
+	}
+	text = strings.Join(parts, ", ")
+	return text, ok && !strings.Contains(text, "\n")
+}
+
+// ---- requests that wait for the program
+//
+// One that comes while the program is busy waits in line. Whoever has the turn
+// next gives the program those that came first, in one call if it can
+// (grpc.many): so they share a sync, or what the copies have to say to each other,
+// and one way from here to Node and back.
+
+const (
+	// together is how many requests one call is for at most, and
+	// longest about how long it may take: their answers all wait for its end
+	together = 64
+	longest  = 5 * time.Millisecond
+)
+
+// arrived is a request that waits, or what came of it once done is closed.
+type arrived struct {
+	m      *method
+	fields [][2]string
+	ch     chan answer // is given its answer, or answers
+	done   chan struct{}
+	id     any   // its key
+	err    error // it was refused
+	// elsewhere: this copy of the server doesn't take it (any more)
+	elsewhere bool
+	counted   bool // it is one of busy
+}
+
+// give has the program get r, after those that came before, and returns once it did.
+func (g *grpcHost) give(r *arrived) {
+	g.qmu.Lock()
+	g.queue = append(g.queue, r)
+	g.qmu.Unlock()
+	select {
+	case <-r.done:
+		return
+	case g.turn <- struct{}{}:
+	}
+	defer func() { <-g.turn }()
+	for {
+		select {
+		case <-r.done:
+			return
+		default:
+			g.giveNext()
+		}
+	}
+}
+
+// giveNext gives the program the requests that came first. By whoever has the turn.
+func (g *grpcHost) giveNext() {
+	g.mu.Lock()
+	defer g.mu.Unlock()
+	most := together
+	if g.each > 0 {
+		most = max(1, min(most, int(longest/g.each)))
+	}
+	g.qmu.Lock()
+	n := min(most, len(g.queue))
+	next := g.queue[:n:n]
+	g.queue = g.queue[n:]
+	g.qmu.Unlock()
+	defer func() {
+		for _, r := range next {
+			close(r.done)
+		}
+	}()
+	if g.copies != nil && !g.copies.takes() {
+		for _, r := range next {
+			r.elsewhere = true
+		}
+		return
+	}
+	began := time.Now()
+	var plain []*arrived
+	var texts [][2]string
+	giveMany := func() {
+		if len(plain) == 1 {
+			g.came(plain[0], g.request)
+		} else if len(plain) > 1 {
+			g.cameAll(plain, texts)
+		}
+		plain, texts = nil, nil
+	}
+	for _, r := range next {
+		if g.served[r.m.path] == nil { // (a rollback)
+			r.err = notServed(r.m.path)
+			continue
+		}
+		if !r.m.streaming {
+			g.busy++
+			r.counted = true
+		}
+		if text, ok := g.plain(r.m, r.fields); ok {
+			plain, texts = append(plain, r), append(texts, [2]string{r.m.name, text})
+			continue
+		}
+		giveMany()
+		g.came(r, g.request)
+	}
+	giveMany()
+	g.each = (3*g.each + time.Since(began)/time.Duration(max(1, n))) / 4
+}
+
+// came notes what came of r, which request gives the program. Under the lock.
+func (g *grpcHost) came(r *arrived, request func(*method, [][2]string) (any, error)) {
+	res, err := request(r.m, r.fields)
+	both := listOf(res)
+	if err != nil {
+		r.err = g.failed(err)
+		return
+	}
+	if len(both) < 2 {
+		return
+	}
+	g.wait(r, both[0])
+	g.did(both)
+}
+
+// cameAll is came, for several that are given in one call.
+func (g *grpcHost) cameAll(rs []*arrived, texts [][2]string) {
+	res, err := g.call("many", texts)
+	both := listOf(res)
+	ids := []any{}
+	if err == nil && len(both) == 3 {
+		ids = listOf(both[0])
+	}
+	if err == nil && len(ids) != len(rs) {
+		err = errors.New("serve/grpc.ray's many gave too few answers")
+	}
+	if err != nil {
+		for _, r := range rs {
+			r.err = g.failed(err)
+		}
+		return
+	}
+	for i, r := range rs {
+		g.wait(r, ids[i])
+	}
+	g.did(both)
+}
+
+// failed is why a request has no answer.
+func (g *grpcHost) failed(err error) error {
+	if !g.leads() {
+		return g.notLeading()
+	}
+	return internal(err)
+}
+
+// wait has r wait for its answer: id is its key, or (code, message), as it is refused.
+func (g *grpcHost) wait(r *arrived, id any) {
+	if e := listOf(id); e != nil {
+		c, _ := e[0].(string)
+		msg, _ := e[1].(string)
+		r.err = status.Error(codeOf(c), msg)
+		return
+	}
+	r.id = id
+	key := waitKey(r.m.name, id)
+	g.waiting[key] = append(g.waiting[key], r.ch)
+}
+
+// did delivers what requests did: res is what grpc.request, now or many gave.
+func (g *grpcHost) did(res []any) {
+	g.deliver(res[1])
+	if len(res) == 3 && res[2] == true { // (once they are answered)
+		g.busy++
+		go func() {
+			g.mu.Lock()
+			g.after()
+			g.mu.Unlock()
+			g.done()
+		}()
+	}
+}
+
+func notServed(path string) error {
+	return status.Errorf(codes.Unimplemented, "%s: the program serves no such method (it would define %s_response)", path, lastPart(path))
 }
 
 // waitKey: a request's, by its method's name and its id (JSON).
@@ -733,6 +924,16 @@ func (g *grpcHost) yield() {
 	}
 }
 
+// callsOthers says whether the program makes calls. Under the lock.
+func (g *grpcHost) callsOthers() bool {
+	for _, m := range g.byName {
+		if g.served[m.path] != m {
+			return true
+		}
+	}
+	return false
+}
+
 // follow notes what an update did that another copy of the server had this
 // one's program make too: the calls, which the other makes. Under the lock.
 func (g *grpcHost) follow() error {
@@ -912,14 +1113,11 @@ func (g *grpcHost) conn(service string) (*grpc.ClientConn, error) {
 // Unimplemented.
 func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 	path, _ := grpc.MethodFromServerStream(stream)
-	none := func() error {
-		return status.Errorf(codes.Unimplemented, "%s: the program serves no such method (it would define %s_response)", path, lastPart(path))
-	}
 	g.methodsMu.RLock() // (a rollback may change what is served)
 	m := g.served[path]
 	g.methodsMu.RUnlock()
 	if m == nil {
-		return none()
+		return notServed(path)
 	}
 	var in []byte
 	if err := stream.RecvMsg(&in); err != nil {
@@ -949,83 +1147,49 @@ func (g *grpcHost) handle(_ any, stream grpc.ServerStream) error {
 		}
 		return false, nil
 	}
-	for g.copies != nil {
-		here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
-			return g.forward(ctx, stream, m, in, to)
-		})
-		if err != nil && inner {
-			stream.SetTrailer(metadata.Pairs(notTaken, "1"))
-		}
-		if errors.Is(err, errNotLeading) {
-			return g.notLeading()
-		} else if err != nil {
-			return status.Convert(err).Err()
-		} else if !here {
-			return nil
+	r := &arrived{m: m, fields: fields(req, true), ch: ch, done: make(chan struct{})}
+	for {
+		if g.copies != nil {
+			here, err := g.copies.route(stream.Context(), inner, func(ctx context.Context, to string) (bool, error) {
+				return g.forward(ctx, stream, m, in, to)
+			})
+			if err != nil && inner {
+				stream.SetTrailer(metadata.Pairs(notTaken, "1"))
+			}
+			if errors.Is(err, errNotLeading) {
+				return g.notLeading()
+			} else if err != nil {
+				return status.Convert(err).Err()
+			} else if !here {
+				return nil
+			}
 		}
 		if taken, err := among(); taken {
 			return err
 		}
-		g.mu.Lock()
-		if g.copies.takes() {
+		if g.many != nil {
+			g.mu.Lock()
+			err := g.many.keyed(m.name)
+			g.mu.Unlock()
+			if err != nil {
+				return internal(err)
+			}
+		}
+		if g.give(r); !r.elsewhere {
 			break
 		}
-		g.mu.Unlock()
+		r.elsewhere, r.done = false, make(chan struct{})
 	}
-	if g.copies == nil {
-		if taken, err := among(); taken {
-			return err
-		}
-		g.mu.Lock()
-	}
-	if g.served[path] == nil {
-		g.mu.Unlock()
-		return none()
-	}
-	if !m.streaming {
-		g.busy++
+	if r.counted {
 		defer g.done()
 	}
-	if g.many != nil {
-		if err := g.many.keyed(m.name); err != nil {
-			g.mu.Unlock()
-			return internal(err)
-		}
-	}
-	res, err := g.request(m, fields(req, true))
-	var id any
-	if both := listOf(res); err == nil && len(both) >= 2 { // (what request gave, what after did)
-		if e := listOf(both[0]); e != nil { // (code, message): refused
-			c, _ := e[0].(string)
-			msg, _ := e[1].(string)
-			err = status.Error(codeOf(c), msg)
-		} else {
-			id = both[0]
-			g.waiting[waitKey(m.name, id)] = append(g.waiting[waitKey(m.name, id)], ch)
-		}
-		g.deliver(both[1])
-		if len(both) == 3 && both[2] == true { // (once this is answered)
-			g.busy++
-			go func() {
-				g.mu.Lock()
-				g.after()
-				g.mu.Unlock()
-				g.done()
-			}()
-		}
-	} else if err != nil && !g.leads() {
-		err = g.notLeading()
-	} else if err != nil {
-		err = status.Error(codes.Internal, err.Error())
-	}
-	g.mu.Unlock()
-	if err != nil {
-		return err
+	if r.err != nil {
+		return r.err
 	}
 	if m.streaming {
-		return g.stream(stream, m, id, ch)
+		return g.stream(stream, m, r.id, ch)
 	}
-	return g.await(stream, m, id, ch)
+	return g.await(stream, m, r.id, ch)
 }
 
 // settle has the server's state take in what was printed for a request whose
