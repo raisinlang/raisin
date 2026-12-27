@@ -184,7 +184,9 @@ func (c *cluster) ready() error {
 			any = any || there
 			mine := servedBy(g.Copies, c.name)
 			c.mu.Lock()
-			own := mine != nil && !mine.Keeps && g.Settled && !c.runs[i+1]
+			// (nobody else has a group that hasn't begun: it is there once it runs here)
+			begins := !g.Founded && g.Copies[0].Server == c.name
+			own := mine != nil && !mine.Keeps && (g.Settled || begins) && !c.runs[i+1]
 			c.mu.Unlock()
 			waits = waits || own || !there && time.Since(began) < 10*time.Second
 		}
