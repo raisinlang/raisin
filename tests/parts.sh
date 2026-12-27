@@ -121,24 +121,31 @@ stages() {
 # The self-compiled compiler must emit the same bytes (or the same compile
 # error) for every test program as the interpreted one. (So the tests run
 # with the compiler host/run.mjs builds, i.e. stage1, hold for both
-# compilers.)
+# compilers.) bootstrap I/N: only every Nth program, from the Ith (several
+# parts share them out, since each takes the interpreted compiler a while).
 bootstrap() {
+  slice=${1:-1/1}
+  i=${slice%/*} each=${slice#*/}
+  o=out/bs_$i
   n=0
   nerr=0
+  k=0
   for src in tests/compile/*.ray tests/compile_errors/*.ray tests/extensions/*.ray; do
+    k=$((k+1))
+    [ $(( (k - i) % each )) = 0 ] || continue
     gr="$(grep -q '^# option:globalreassign' "$src" && printf ' --globalreassign' || true)$(grep -q '^# option:globalredefine' "$src" && printf ' --globalredefine' || true)$(grep -q '^# option:recursion' "$src" && printf ' --recursion' || true)$(grep -q '^# option:starlarkcompat' "$src" && printf ' --starlarkcompat' || true)"
     case "$src" in tests/extensions/*) ;; *) gr="$gr --starlarkcompat" ;; esac  # (starlark-go's programs)
-    s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" out/bs_interp.wasm 2> out/bs_interp.err || s1=1
-    s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" out/bs_self.wasm 2> out/bs_self.err || s2=1
-    if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s out/bs_interp.wasm out/bs_self.wasm; then
+    s1=0; bin/raisinhost --recursion compiler/main.ray $gr "$src" ${o}_interp.wasm 2> ${o}_interp.err || s1=1
+    s2=0; node host/run.mjs out/stage2.wasm -- $gr "$src" ${o}_self.wasm 2> ${o}_self.err || s2=1
+    if [ $s1 = 0 ] && [ $s2 = 0 ] && cmp -s ${o}_interp.wasm ${o}_self.wasm; then
       n=$((n+1))
-    elif [ $s1 = 1 ] && [ $s2 = 1 ] && [ "$(tail -1 out/bs_interp.err)" = "$(tail -1 out/bs_self.err)" ]; then
+    elif [ $s1 = 1 ] && [ $s2 = 1 ] && [ "$(tail -1 ${o}_interp.err)" = "$(tail -1 ${o}_self.err)" ]; then
       nerr=$((nerr+1))
     else
       echo "bootstrap: self-compiled compiler differs from the interpreted one on $src"; fail=1
     fi
   done
-  echo "bootstrap: self-compiled compiler: identical output on $n programs, identical compile errors on $nerr"
+  echo "bootstrap: self-compiled compiler: identical output on $n programs, identical compile errors on $nerr${1:+ (programs $slice)}"
 }
 
 # A transcript test: the command (its last arguments: the files) must exit 0
@@ -249,7 +256,8 @@ validate() {
 }
 
 case ${1:-} in
-  unit|demo|runtime|extensions_reassign|upstream|frontend|stages|bootstrap|repl|github|site|validate) "$1" ;;
-  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|frontend|stages|bootstrap|repl|github|site|validate" >&2; exit 2 ;;
+  bootstrap) bootstrap ${2:-} ;;
+  unit|demo|runtime|extensions_reassign|upstream|frontend|stages|repl|github|site|validate) "$1" ;;
+  *) echo "usage: tests/parts.sh unit|demo|runtime|extensions_reassign|upstream|frontend|stages|bootstrap [I/N]|repl|github|site|validate" >&2; exit 2 ;;
 esac
 exit $fail

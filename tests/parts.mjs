@@ -118,7 +118,10 @@ function runPart(p) {
     // its own process group, so that what it leaves running can be stopped
     const child = spawn("sh", ["-c", p.command], { cwd: ROOT, detached: true, stdio: ["ignore", fd, fd] });
     running.add(child);
+    let ended = false;
     const end = (code, signal) => {
+      if (ended) return; // ("error", then "exit")
+      ended = true;
       running.delete(child);
       closeSync(fd);
       try { process.kill(-child.pid, "SIGTERM"); } catch {} // (servers a part didn't stop)
@@ -146,10 +149,19 @@ async function inTurn(list) {
   for (const p of list) await runPart(p);
 }
 
-// jobs at a time; a part with after: once those have passed. The parts
-// that took longest last time first (new ones before the rest).
+// jobs at a time; a part with after: once those have passed. First the
+// parts that took longest last time, with the parts that wait for them
+// (new ones before the rest).
 async function together(list) {
-  const waiting = [...list].sort((a, b) => (times[b.name] ?? Infinity) - (times[a.name] ?? Infinity));
+  const longest = new Map(); // name -> its time and the longest of those that wait for it
+  const chain = (p) => {
+    if (!longest.has(p.name)) {
+      const after = list.filter((q) => q.after.includes(p.name)).map(chain);
+      longest.set(p.name, (times[p.name] ?? Infinity) + Math.max(0, ...after));
+    }
+    return longest.get(p.name);
+  };
+  const waiting = [...list].sort((a, b) => (chain(a) === chain(b) ? 0 : chain(a) > chain(b) ? -1 : 1));
   let active = 0;
   await new Promise((allDone) => {
     const next = () => {
@@ -197,7 +209,7 @@ if (broken.length) {
   await inTurn(stage("last"));
 }
 const wallSeconds = Number(process.hrtime.bigint() - wall) / 1e9;
-writeFileSync(TIMES, JSON.stringify(times, null, 1) + "\n");
+writeFileSync(TIMES, JSON.stringify(Object.fromEntries(Object.entries(times).filter(([name]) => parts.has(name))), null, 1) + "\n");
 
 // ---- what came of it
 

@@ -99,9 +99,13 @@ upstream             together  tests/parts.sh upstream
 # The compiler's front end, compiled, against the interpreted one.
 frontend             together  tests/parts.sh frontend
 # Bootstrap: the compiler compiles itself, to a fixpoint (out/stage2.wasm);
-# the self-compiled compiler emits what the interpreted one does.
+# the self-compiled compiler emits what the interpreted one does, for each
+# test program (a quarter of them each: the slowest part, else).
 stages               together  tests/parts.sh stages
-bootstrap            after:stages  tests/parts.sh bootstrap
+bootstrap1           after:stages  tests/parts.sh bootstrap 1/4
+bootstrap2           after:stages  tests/parts.sh bootstrap 2/4
+bootstrap3           after:stages  tests/parts.sh bootstrap 3/4
+bootstrap4           after:stages  tests/parts.sh bootstrap 4/4
 # The REPL, on the self-compiled compiler; the browser REPL's files on
 # GitHub; and the pages of the repository's files (web/pages/).
 repl                 after:stages  tests/parts.sh repl
