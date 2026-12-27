@@ -2,3 +2,5 @@ a=None
 b=a.b
 print(b)
 c=None
+d=c[2]
+print(d)
