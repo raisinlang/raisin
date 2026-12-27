@@ -4,3 +4,4 @@ print(b)
 c=None
 d=c[2]
 print(d)
+def x(x): return x.x
