@@ -148,6 +148,7 @@ instruction-builder API (the Hoot / V8 CSA approach), not hand-written WAT.
     tests/grpc_stop.sh    test of its health checks, and of stopping it
     tests/grpc_cut.sh     test of the calls that are cut off when it is killed
     tests/copies.mjs      test of several copies of a server, killed and held
+    tests/join.mjs        test of a server alone that becomes the first of several, and back
     tests/groups_upgrade.mjs  test of upgrading groups, on one server and four
     tests/exchange.sh     test of examples/exchange/, and of gRPC's streams
     tests/types/          tests of the type checker: programs with their

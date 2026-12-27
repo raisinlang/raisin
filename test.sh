@@ -139,6 +139,8 @@ tests/exchange.sh || fail=1
 node tests/pages.mjs || fail=1
 # Several copies of a server, killed, stopped and held under load.
 node tests/copies.mjs || fail=1
+# A server alone that becomes the first of several, and back.
+node tests/join.mjs || fail=1
 
 # Many gRPC requests at once.
 node tests/many.mjs || fail=1

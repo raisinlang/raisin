@@ -218,7 +218,9 @@ func (c *copies) arranged(to *place, mayDrop bool) bool {
 			caught, late = false, true
 		}
 		if caught && s.Suffrage != raft.Voter {
-			caught = c.raft.AddVoter(s.ID, s.Address, 0, 5*time.Second).Error() == nil
+			if caught = c.raft.AddVoter(s.ID, s.Address, 0, 5*time.Second).Error() == nil; caught {
+				say("copies: %s has caught up, and has a vote", a.Server)
+			}
 		}
 		whole = whole && caught
 	}

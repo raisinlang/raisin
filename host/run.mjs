@@ -766,7 +766,7 @@ export function main(cli, called = null) {
     }
   }
   if (journal && !copy && existsSync(`${journal}.copies`)) {
-    write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --copies): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies\n`);
+    write(2, `run.mjs: ${journal} is that of one of several copies of a server (raisinserve --join): a line more here would make it differ from the others'. To go on with this one alone, stop them all and remove ${journal}.copies and ${journal}.cluster\n`);
     return 1;
   }
   // A change of its files that was cut short, unless a program that runs makes it.

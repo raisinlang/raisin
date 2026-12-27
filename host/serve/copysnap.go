@@ -557,7 +557,7 @@ func (c *copies) join() error {
 	}
 	for _, f := range append(names, c.journal) {
 		ext := strings.TrimPrefix(f, c.journal)
-		if ext == ".copies" || ext == ".secret" || ext == ".left" || strings.HasPrefix(ext, ".aside-") {
+		if ext == ".copies" || stays(ext) {
 			continue
 		}
 		if _, err := os.Lstat(f); err != nil {

@@ -32,6 +32,9 @@ func serverFile(journal string) string {
 	if _, err := os.Stat(journal + ".groups"); err == nil {
 		return journal + ".groups.server"
 	}
+	if _, err := os.Stat(journal + ".cluster"); err == nil { // (it may have no copy)
+		return filepath.Join(journal+".cluster", "server")
+	}
 	return filepath.Join(journal+".releases", "server")
 }
 

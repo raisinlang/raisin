@@ -296,7 +296,9 @@ func main() {
 			copyKeeps = true
 		case strings.HasPrefix(a, "--group="):
 			group = strings.TrimPrefix(a, "--group=")
-			run = append(run, "--keys="+group)
+			if strings.Contains(group, "/") {
+				run = append(run, "--keys="+group)
+			}
 		case strings.HasPrefix(a, "--shards="):
 			fmt.Fprintln(os.Stderr, "raisinserve: there is no --shards (only host/run.mjs has it): requests that wait are taken together without it, and --split=FIELD uses several cores")
 			os.Exit(2)
@@ -722,7 +724,7 @@ func main() {
 	if several != nil {
 		several.programIs(journal, config["feed"], run)
 		if readsClock(journal) {
-			die(fmt.Errorf("--copies: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
+			die(fmt.Errorf("--join: the program reads the clock when it starts, so the copies would differ: give it a source `time`"))
 		}
 		if err := several.start(); err != nil {
 			die(err)
@@ -769,7 +771,9 @@ func main() {
 				}
 			}
 		}
-		if err := back.listen(); err != nil {
+		if group == "1" {
+			// (the server that has this one is asked: groupupgrade.go)
+		} else if err := back.listen(); err != nil {
 			fmt.Fprintln(os.Stderr, "raisinserve: warning: --rollback will need the server stopped:", err)
 		}
 	}
