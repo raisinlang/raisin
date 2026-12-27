@@ -40,9 +40,20 @@ const (
 type programLock struct {
 	mu sync.Mutex
 	p  *pipeline // or nil
+	// mend (optional) puts right what is wrong with the program, before it is
+	// used (copies.mend)
+	mend func()
 }
 
 func (l *programLock) Lock() {
+	l.lockAsIs()
+	if l.mend != nil {
+		l.mend()
+	}
+}
+
+// lockAsIs is Lock, for who is about to stop the program.
+func (l *programLock) lockAsIs() {
 	l.mu.Lock()
 	if l.p != nil {
 		l.p.gate.Lock()
@@ -128,7 +139,7 @@ func newPipeline(g *grpcHost, prog *child, lock *programLock, root string, n int
 	all := make(chan started, n)
 	for range n {
 		go func() {
-			sv, err := startServeRay(root, false, nil, func(q, _ string) (*string, error) {
+			sv, err := startServeRay(root, false, false, nil, func(q, _ string) (*string, error) {
 				return nil, fmt.Errorf("a finder of answers asked %s", q)
 			})
 			all <- started{sv, err}

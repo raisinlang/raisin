@@ -532,9 +532,8 @@ def printed_for(server, lines, whole = False):
         # (not if the line gives time itself: a line gives a variable one value)
         gives_time = len([a for a in line.split(";") if a.strip().startswith("time :")]) > 0
         to_send.append(("time : %r; " % now() + line) if server["timed"] and not gives_time and not whole else line)
-    given = _agree(to_send) if server["agrees"] else to_send
-    short = len(given) < len(to_send)
-    to_send = list(given)
+    if server["agrees"]:
+        _agree(to_send)
     to_send.append(".echo " + sync)
     out = []
     for _ in range(1 << 30):
@@ -553,24 +552,17 @@ def printed_for(server, lines, whole = False):
         out += [line for line in got if not line.startswith(MARK + "sync ")]
         if got[-1] == sync:
             break
-    if short:
-        fail("this copy of the server doesn't lead any more")
     return out
 
 def _agree(lines):
     """Has the other copies agree on lines, which are about to be given to the
-    program. If this copy doesn't lead any more, those before the first that
-    they didn't agree on are returned, else all of them."""
-    asked = [i for i, line in enumerate(lines) if not line.startswith(".")]
-    n = agree([lines[i] for i in asked]) if asked else 0
-    if n < len(asked):
-        lines = lines[:asked[n]]
-        if n == 0:
-            fail("this copy of the server doesn't lead any more")
+    program, and tells them what is noted as sent."""
+    events = [line for line in lines if not line.startswith(".")]
+    if events:
+        agree(events)
     for line in lines:
         if line.startswith(".sent "):
             note_sent(line[len(".sent "):])
-    return lines
 
 # What the program prints is also for others: the processes that answer pages
 # (host/serve/readers.go), and the checks that the copies of a server make

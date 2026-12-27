@@ -25,16 +25,16 @@ def open_running(path, releases):
     # (later: the segments that no snapshot holds yet)
     return {"path": path, "segment": segment, "later": later, "log": open_log(path), "second": 0, "times": None, "unsent": [], "sent": None}
 
-def add_event(run, line, second, waits):
+def add_event(run, line, second, waits, begins = True):
     """Adds the line of an event that came in that second (Unix time). It is
-    on disk then, or, with waits, once settle returns. Returns how many bytes
-    FILE has."""
+    on disk then, or, with waits, once settle returns (begins: that is begun
+    now). Returns how many bytes FILE has."""
     if second != run["second"]:
         run["second"] = second
         if test_catch(lambda: _note_time(run, second)) is not None:
             run["times"] = None  # (a time that is missing is no reason to stop)
     log = run["log"]
-    add(log, [line], waits)
+    add(log, [line], waits and begins)
     if not waits:
         sync(log)
     return log["size"]
@@ -46,12 +46,13 @@ def note_sent(run, dir, said):
     line = '{"segment":%d,"offset":%d,"sent":%s}' % (run["segment"], run["log"]["size"], json_encode(json_decode(said)))
     run["unsent"].append((dir + "/sent", line))
 
-def settle(run):
-    """Returns once the events are on disk, and then what was noted as
-    sent for them."""
+def settle(run, events = True):
+    """Returns once the events are on disk (not events: they may wait, as
+    something else has them), and then what was noted as sent for them."""
     unsent = run["unsent"]
     run["unsent"] = []  # (also if that fails: then they are of no event)
-    sync(run["log"])
+    if events:
+        sync(run["log"])
     if unsent:
         log = run["sent"] ?? open_log(unsent[0][0])
         run["sent"] = log

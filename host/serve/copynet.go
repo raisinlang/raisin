@@ -239,7 +239,39 @@ func (n *copyNet) accept() {
 	}
 }
 
+// cutFile is for tests/copies.mjs: while there is such a file, this copy is cut
+// off from the others.
+var cutFile = os.Getenv("RAISINSERVE_CUT")
+
+type cuttable struct{ net.Conn }
+
+func (c cuttable) isCut() bool {
+	_, err := os.Stat(cutFile)
+	if err == nil {
+		c.Close()
+	}
+	return err == nil
+}
+
+func (c cuttable) Read(p []byte) (int, error) {
+	n, err := c.Conn.Read(p)
+	if c.isCut() {
+		return 0, net.ErrClosed
+	}
+	return n, err
+}
+
+func (c cuttable) Write(p []byte) (int, error) {
+	if c.isCut() {
+		return 0, net.ErrClosed
+	}
+	return c.Conn.Write(p)
+}
+
 func (n *copyNet) serve(conn net.Conn) {
+	if cutFile != "" {
+		conn = cuttable{conn}
+	}
 	if n.conf != nil && n.group == 0 {
 		conn = tls.Server(conn, n.conf)
 	}
@@ -363,6 +395,9 @@ func (n *copyNet) dial(name string, kind byte, timeout time.Duration) (net.Conn,
 	}
 	if err != nil {
 		return nil, err
+	}
+	if cutFile != "" {
+		conn = cuttable{conn}
 	}
 	first := []byte{kind}
 	if n.group > 0 {

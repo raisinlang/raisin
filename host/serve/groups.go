@@ -1276,7 +1276,7 @@ func (g *groups) newFronts(root string, n int, sig *signer, conf map[string]any)
 		go func() {
 			f := &front{g: g}
 			rest := answers(&child{}, nowFn, sig)
-			sv, err := startServeRay(root, false, nil, func(q, arg string) (*string, error) {
+			sv, err := startServeRay(root, false, false, nil, func(q, arg string) (*string, error) {
 				if a, err, ok := f.answer(q, arg); ok {
 					return a, err
 				}

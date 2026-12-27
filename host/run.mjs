@@ -242,6 +242,14 @@ const upgradeOf = (journal, program) => `${journal === `${program.replace(/\.ray
 // of. journal/running.ray keeps these files. The program's files, a snapshot and a saved state wait for it too. If it fails, the
 // journal is cut back to its last synced line, and the program has to stop.
 //
+// Of one of several copies of a server, late has agreed() too: it waits until the
+// other copies have agreed on the lines given so far, and returns how many of
+// them, the last ones, they didn't (host/serve/copies.go). The journal gets the
+// lines only then, in late.settle(), so it never has one that doesn't count, and they
+// aren't synced each: the copies' own log has them, and gives those again
+// that the journal lacks after a crash. If some don't count, the program has gone
+// too far: late.lost is set, and it has to be started again.
+//
 // Snapshots: a line `.snapshot` of readLine's (spaces around it allowed)
 // is not passed on, nor journaled. The journal so far becomes a segment,
 // FILE.<n> (renamed: n counts snapshots), and a new, empty FILE takes the
@@ -423,13 +431,38 @@ function journaled(path, readLine, snap, late = null) {
     for (const line of validLines(readFrom(path, state?.offset ?? 0, size))) replay.push(line);
     replay.reverse(); // pop() takes the first
   };
+  const unwritten = []; // (late.agreed) what it was given since: {line, second}, or {sent}
+  const write = () => {
+    const given = unwritten.splice(0);
+    let left = given.filter((x) => x.line).length;
+    const lost = late.agreed();
+    let sent = false;
+    for (const x of given) {
+      if (x.line && left-- === lost) break;
+      if (x.line) failing(() => tellJournal("add_kept", x.second, x.line), "the line was not kept");
+      else failing(() => tellJournal("sent", recording.release.dir, x.sent), "it was not noted as sent");
+      sent ||= !x.line;
+    }
+    if (sent) failing(() => tellJournal("settle_sent", "", ""), "it was not noted as sent");
+    late.lost = lost > 0;
+  };
   const append = (line) => {
+    if (late?.agreed) {
+      unwritten.push({ line, second: Math.floor(Date.now() / 1000) });
+      size += line.length + 1;
+      settled = false;
+      return;
+    }
     size = failing(() => tellJournal(late ? "add_waits" : "add", Math.floor(Date.now() / 1000), line), "the line was not applied");
     if (late) settled = false;
   };
   const settle = () => {
     if (settled) return;
     settled = true;
+    if (late?.agreed) write();
+    else synced();
+  };
+  const synced = () => {
     failing(() => tellJournal("settle", "", ""), "its last lines are not kept, and were not answered");
   };
   if (late) late.settle = settle;
@@ -464,7 +497,7 @@ function journaled(path, readLine, snap, late = null) {
       recording.begin(seq, size);
       replacing.begin(recording.release);
     }
-    if (!worker) states?.save(size, seq, late && settle);
+    if (!worker) states?.save(size, seq, late && (() => (settle(), synced())));
     for (;;) {
       const line = readLine(before);
       const ask = askCommand(line) ?? changesLine(line);
@@ -474,7 +507,8 @@ function journaled(path, readLine, snap, late = null) {
         continue;
       }
       if (releases && line !== null && line.subarray(0, 6).equals(Buffer.from(".sent "))) {
-        tellJournal("sent", recording.release.dir, line.subarray(6));
+        if (late?.agreed) unwritten.push({ sent: line.subarray(6) });
+        else tellJournal("sent", recording.release.dir, line.subarray(6));
         settled = false;
         if (!late) settle();
         continue;

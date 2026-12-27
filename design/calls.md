@@ -36,7 +36,8 @@ flowchart LR
   (host/syncer.mjs), and only the sync of `.sent` is waited for afterwards. So the event is applied
   before it is on disk for sure, but nothing that comes of it leaves the process until it is:
   no answer, page or file (`settled` in host/serve_node.mjs). If the disk fails, the event is
-  cut off the journal and the program ends. Where the program is a process of its own,
+  cut off the journal and the program ends. With several copies the event is
+  agreed on meanwhile, in place of synced ([calls_copies.md](calls_copies.md)). Where the program is a process of its own,
   each event is synced before it is applied.
 - **Pages cost nothing while no one asks for one.** Until then the program tells of
   the variables that gRPC needs only.

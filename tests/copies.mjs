@@ -2,7 +2,7 @@
 //
 //   node tests/copies.mjs [PART [OPTION...]]
 //
-// (PART: ledger, caller, keeper, checks, pages, rollback, upgrade or
+// (PART: ledger, caller, keeper, checks, cut, pages, rollback, upgrade or
 // shards; OPTION:
 // raisinserve's, for ledger and pages: --shards=2 has it take many orders at once)
 //
@@ -18,6 +18,7 @@
 // program, but that the third copy only keeps the journal (--copies_keeps, as in
 // a group on several servers): the others get what they lack from it. Then copies
 // that compare their states after every order, and start again. Then copies
+// whose leader is cut off from the others (RAISINSERVE_CUT) again and again. Then copies
 // that are asked for pages, each of which answers itself, while a form is posted
 // and they are killed, held and stopped: no page may lack what was posted before
 // it was asked for. Last, a
@@ -81,14 +82,14 @@ class Copies {
   log(i) {
     return readFileSync(`${dir}/${this.name}${i}.log`, "utf8");
   }
-  start(i, extra = []) {
+  start(i, extra = [], env = {}) {
     const log = openSync(`${dir}/${this.name}${i}.log`, "a");
     const p = spawn("bin/raisinserve", [
       `--addr=localhost:${this.http[i]}`, "--descriptor_set=examples/grpc/shop.binpb", `--journal=${this.journal(i)}`,
       `--copies=${this.peers.map((p) => `localhost:${p}`)}`, `--copy=localhost:${this.peers[i]}`,
       `--copies_cert=${dir}/copy.pem`, `--copies_key=${dir}/copy.key`, `--copies_ca=${dir}/ca.pem`,
       ...this.args(this, i), ...extra,
-    ], { stdio: ["ignore", log, log] });
+    ], { stdio: ["ignore", log, log], env: { ...process.env, ...env } });
     // (this.args ends with the program)
     p.from = this.log(i).length; // (what it says is after that)
     running.add(p);
@@ -500,6 +501,53 @@ async function checks() {
   same("checks: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
 }
 
+// The leader is cut off from the others at random moments, while clients
+// place orders: it may have worked on some that the others then never heard of
+// (host/serve/copies.go, mend), or that the next leader has too.
+async function cut() {
+  const c = new Copies("cut", base + 220, (c, i) => [`--grpc=localhost:${c.grpc[i]}`, "--copies_check=20", "--readers=1", "tests/copies/ledger.ray"]);
+  const file = (i) => `${dir}/cut${i}`;
+  [0, 1, 2].forEach((i) => c.start(i, [], { RAISINSERVE_CUT: file(i) }));
+  await c.up();
+  const load = client(c, "a", 6, 20);
+  let done = false;
+  load.then(() => (done = true));
+  let times = 0;
+  while (!done) {
+    await sleep(300 + 700 * Math.random());
+    const at = await c.leader();
+    writeFileSync(file(at), "");
+    await c.leader(at);
+    await sleep(300 * Math.random());
+    rmSync(file(at));
+    times++;
+    const page = await c.page(at);
+    if (page.status !== 200 && page.status !== 503) bad(`cut: a page: ${page.status}`);
+  }
+  const { answers, said } = await load;
+  const ns = numbers(answers);
+  same("cut: the orders' numbers", new Set(ns).size, answers.length);
+  const journal = await c.settled();
+  for (const l of answers) if (journal.split(`"${l.split(":")[0]}"`).length < 2) bad(`cut: an order that was answered is gone: ${l}`);
+  const pages = await Promise.all([0, 1, 2].map((i) => c.page(i)));
+  same("cut: the copies' pages", new Set(pages.map((p) => p.text)).size, 1);
+  const logs = [0, 1, 2].map((i) => c.log(i)).join("");
+  if (logs.includes("isn't that of the copy that leads")) bad(`cut: the copies differ: ${logs.slice(-2000)}`);
+  const again = logs.split("was started again without that").length - 1;
+  if (again === 0) bad(`cut: the leader was never in the middle of an event, in ${times} times`);
+  const stop = async () => same("cut: the exit statuses", await Promise.all([0, 1, 2].map((i) => c.stop(i, "SIGTERM"))), [0, 0, 0]);
+  await stop();
+  // as after a machine went down before the journal was on disk (only the
+  // copies' log is synced for each line): it lacks the last lines, or has something else there
+  const end = journal.length - 200;
+  writeFileSync(c.journal(0), journal.slice(0, end));
+  writeFileSync(c.journal(1), journal.slice(0, end) + "\0".repeat(150) + "\n" + "\0".repeat(49));
+  [0, 1, 2].forEach((i) => c.start(i));
+  if ((await c.settled()).slice(0, journal.length) !== journal) bad("cut: a journal that lost its end has another now");
+  await stop();
+  return `${answers.length} orders through ${times} cuts, ${again} in the middle of one (${said})`;
+}
+
 // Each copy answers pages (EXTENSIONS.md, "Several copies"): the template says
 // which did, as each has its own, which is changed after they started.
 async function pages() {
@@ -819,7 +867,7 @@ a Place_response:
   return `${answers.length} orders through ${v - 1} upgrades, ${went} of which survived a kill`;
 }
 
-const parts = { ledger, caller, keeper, checks, pages, upgrade, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
+const parts = { ledger, caller, keeper, checks, cut, pages, upgrade, rollback: () => rollback("rollback", base + 30), shards: () => rollback("shards", base + 40, "--shards=2") };
 const said = await Promise.all(Object.keys(parts).filter((k) => !only || k === only).map((k) => parts[k]()));
 if (!failed) console.log(`copies: ok (${said.filter((s) => s).join("; ")})`);
 process.exit(failed ? 1 : 0);

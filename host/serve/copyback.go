@@ -235,11 +235,11 @@ func (c *copies) adopt() error {
 }
 
 // counts has the checks go on from the log's first n lines (whole: copies.whole).
-// The program isn't running.
+// The program isn't running. Under mu, once it was.
 func (c *copies) counts(n int64, whole bool) {
 	c.cmu.Lock()
 	defer c.cmu.Unlock()
-	c.fed, c.whole, c.new, c.past = n, whole, false, false
+	c.had, c.fed, c.whole, c.new, c.past = n, n, whole, false, false
 	c.sum.Reset()
 }
 

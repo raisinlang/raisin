@@ -1,6 +1,6 @@
 # Calls with several cores and copies
 
-**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first three are.
+**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first four are.
 The [decisions](#decisions) are at the end. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
@@ -63,9 +63,8 @@ that, but then one group's failure is everyone's. I would leave it.
 
 ### The program works while the copies agree
 
-Now the leader waits until two copies have an event on disk, and only then gives it to its program. A server
-alone doesn't wait for its disk any more: it applies the event meanwhile, and lets nothing out until the event is safe. The same
-rule works for copies, with "agreed on" in place of "on disk":
+A server alone doesn't wait for its disk: its program applies an event meanwhile, and nothing gets out until the event is
+safe. The same rule works for copies, with "agreed on" in place of "on disk":
 
 ```mermaid
 sequenceDiagram
@@ -87,30 +86,29 @@ sequenceDiagram
     G->>C: answer
 ```
 
-Nothing leaves early: no answer, page, file or call to another server. Compared with waiting first, this gained 0.2 to 0.9 ms
-of 4.4 to 4.9. All copies were on one machine, so with a real network between them there is more to gain.
+Nothing leaves early: no answer, page, file or call to another server. All copies were on one machine when this was
+measured, so with a real network between them there is more to gain.
 
 ### If the leader loses the lead just then
 
-Then its program may have applied an event that the others never agreed on. This is the one new risk, and
-it needs care:
+Then its program may have applied an event that the others never agreed on. **It starts its program again,** from its saved
+state and the journal, as a copy that was away for long does. That takes a second or a few: it saves a state after every
+10 s of the program's work. Until then it answers no page, and can't lead.
 
-- The leader remembers the events that it applied but that aren't agreed on yet. Usually that is one call's.
-- **The next leader has them too** (they had reached another copy): they come back in the agreed order, and the old leader
-  skips them, as its program has them.
-- **Another event comes in their place:** the old leader starts its program again from its saved state and the journal, as a copy that was
-  away for long does now. That takes some seconds: it saves a state after every 10 s of the program's work.
-  Until then it passes pages on, and can't lead.
+- **The next leader may have the event too,** if it had reached another copy. Then it comes back in the agreed order, and
+  the program that was started again gets it as any other. (The old leader could notice that its program has it already, and go
+  on. That would save the start, for a case that is rare, and what its program printed would have to be held back meanwhile.)
 - **A planned change of leader** never leads to this, as it first waits until no request is open.
 
 The client sees what it sees today: `UNAVAILABLE`, and `once` makes it safe to send again.
 
 ### One synced file instead of two
 
-Each copy now syncs every line twice: in Raft's log, and in the journal. The journal
-is then written once a line is agreed on, so it never holds one that didn't count. It needn't be synced for each: after a
-crash, Raft's log has the lines that it lacks. It is synced before Raft drops old lines, and
-before a state is saved. When a copy starts, it compares the journal's last lines with the log's. (Not tried, so not in the figures.)
+Only Raft's log is synced for each line. The journal is written once a line is agreed on, so it never holds one that
+didn't count, and is synced before Raft drops old lines, and before a state is saved. When a copy starts, it compares the
+journal's last lines with the log's, cuts off what differs, and gets what is missing from the log.
+
+What was sent to other systems (`.sent`) is still synced before it leaves, as the log doesn't have it yet.
 
 ### The copies that don't lead
 
@@ -178,7 +176,8 @@ Each is a pull request, and useful without the next.
 3. **Copies** are called, and still agree first. This moves the checksums, joining, upgrades and rollbacks over
    Groups on several servers come with it. Built: an order with one client takes 5.0 to 5.2 ms (5.5 to 5.9 before, on the same day).
 4. **Working while the copies agree,** and one synced file instead of two. The test cuts the leader off from the others at random moments under
-   load, besides killing it, and checks that all copies end up the same and every answered order is there once.
+   load, besides killing it, and checks that all copies end up the same and every answered order is there once. Built: an order with
+   one client takes 3.3 ms (4.6 on main the same day), a simple request 2.6 (3.4); 12 clients get 213 orders a second (163).
 5. **Several requests in one call,** also as one entry in the copies' log.
 6. **Taking out** `--shards` from the server, and the program as a process.
 

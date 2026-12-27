@@ -535,18 +535,7 @@ func main() {
 	if several != nil {
 		prog.extra = append(prog.extra, several.lock)
 	}
-	asks := answers(prog, nowFn, sig)
-	if several != nil {
-		others := asks
-		asks = func(q, arg string) (*string, error) {
-			if q == "agree" {
-				n := strconv.Itoa(several.agree(strings.Split(arg, "\n")))
-				return &n, nil
-			}
-			return others(q, arg)
-		}
-	}
-	sv, err := startServeRay(root, together, prog.extra, asks)
+	sv, err := startServeRay(root, together, several != nil, prog.extra, answers(prog, nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)
 		prog.stop()
@@ -605,6 +594,7 @@ func main() {
 		}
 		several.keeps = copiesKeeps
 		several.serve(&mu, sv, g, prog, die)
+		mu.mend = several.mend
 		several.secret = func() string {
 			if secretGiven {
 				return ""
@@ -693,6 +683,13 @@ func main() {
 		die(err)
 	}
 	if several != nil {
+		relaunch := func() error {
+			if err := launch(false); err != nil {
+				return err
+			}
+			several.programIs(journal, config["feed"], run)
+			return nil
+		}
 		several.reload = func(rollback bool, change func() error) error {
 			stopProgram()
 			if err := change(); err != nil {
@@ -708,11 +705,18 @@ func main() {
 					return err
 				}
 			}
-			if err := launch(false); err != nil {
-				return err
+			return relaunch()
+		}
+		// (what runs goes on being that)
+		several.again = func() error {
+			stopProgram()
+			several.counts(several.had, several.had%several.every == 0)
+			if g != nil {
+				if g.calls, err = readCalls(journal); err != nil {
+					return err
+				}
 			}
-			several.programIs(journal, config["feed"], run)
-			return nil
+			return relaunch()
 		}
 	}
 
@@ -958,7 +962,7 @@ func main() {
 		if several != nil {
 			several.stop()
 		}
-		mu.Lock()
+		mu.lockAsIs()
 		back.close()
 		stopProgram()
 		prog.readers.stop()
@@ -1210,7 +1214,7 @@ func upgradeArgs(root, runMjs, program, templates, descriptorSet, journal string
 	if err := typeCheck(root, program, templates, descriptorSet, out); err != nil {
 		return nil, err
 	}
-	sv, err := startServeRay(root, false, nil, ask)
+	sv, err := startServeRay(root, false, false, nil, ask)
 	if err != nil {
 		return nil, err
 	}

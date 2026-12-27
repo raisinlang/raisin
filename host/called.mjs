@@ -16,7 +16,9 @@
 //   settle()                syncs its journal, with what is noted as sent. To be
 //                           called before anything that may come of its lines
 //                           leaves this process (run.mjs's "late"); false if it
-//                           can't be, and then the program has ended
+//                           can't be, and then the program has ended, or is lost()
+//   lost()                  has it worked on lines that don't count? Then it has to
+//                           be started again
 //   how()                   how it ended, by itself ("exit status 1"), or null
 import { Values } from "./wasmhost.mjs";
 import { APART, main } from "./run.mjs";
@@ -27,7 +29,8 @@ const MANY = 1 << 20; // about the most bytes that one answer holds
 // told (Values of wasmhost.mjs, or null) is given the values that the change
 // feed's lines are about, if the program has the types of the module that
 // reads them; they are there until it is given lines again (other than `.sent`).
-export function start(cli, told = null, reader = null) {
+// agreed (or null): of one of several copies of a server (run.mjs's "late").
+export function start(cli, told = null, reader = null, agreed = null) {
   let printed = []; // Buffers, not returned yet
   let due = []; // lines it hasn't been given
   let call = null; // applies the lines due
@@ -52,7 +55,7 @@ export function start(cli, told = null, reader = null) {
     close = null;
     if (closing) status(closing);
   };
-  const late = { settle: null };
+  const late = { settle: null, agreed, lost: false };
   const code = status(() => main(cli, {
     late,
     write: (fd, data) => print(data),
@@ -93,14 +96,16 @@ export function start(cli, told = null, reader = null) {
       return printed.length ? take(until) : null;
     },
     settle() {
+      if (late.lost) return false;
       if (!call || !late.settle) return true;
       const code = status(() => {
         late.settle();
         return 0;
       });
       if (code !== 0) end(code);
-      return code === 0;
+      return code === 0 && !late.lost;
     },
+    lost: () => late.lost,
     stop() {
       if (close) end(0);
       ended = null;

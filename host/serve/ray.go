@@ -38,6 +38,8 @@ type serveRay struct {
 	// told (optional) is given what the program that runs there prints, one
 	// after another, and for how many lines of its input that is; more: it isn't all
 	told func(text string, lines int, more bool)
+	// agree says how many of the journal's next lines count (copies.agree)
+	agree func(lines []string) int
 	// sent (optional) is given what the other copies are to know was sent
 	sent     func(record string)
 	stopping atomic.Bool
@@ -61,18 +63,19 @@ type message struct {
 	Gone    *string `json:"gone"`
 	Stopped bool    `json:"stopped"`
 	// what the program printed: to others
-	Told    *string `json:"told"`
-	Lines   int     `json:"lines"`
-	More    bool    `json:"more"`
-	Sent    *string `json:"sent"`
-	Telling bool    `json:"telling"`
-	Done    bool    `json:"done"`
+	Told    *string  `json:"told"`
+	Lines   int      `json:"lines"`
+	More    bool     `json:"more"`
+	Sent    *string  `json:"sent"`
+	Agree   []string `json:"agree"`
+	Telling bool     `json:"telling"`
+	Done    bool     `json:"done"`
 }
 
 // startServeRay starts it. together: it runs the program too, if it can, in
-// place of asking for a child (answers) that does. holds: files that it is to
-// keep open as long as it runs.
-func startServeRay(root string, together bool, holds []*os.File, ask func(q, arg string) (*string, error)) (*serveRay, error) {
+// place of asking for a child (answers) that does. copied: that is one of
+// several copies'. holds: files that it is to keep open as long as it runs.
+func startServeRay(root string, together, copied bool, holds []*os.File, ask func(q, arg string) (*string, error)) (*serveRay, error) {
 	toNode, inW, err := os.Pipe() // (node reads toNode, we write inW)
 	if err != nil {
 		return nil, err
@@ -84,6 +87,9 @@ func startServeRay(root string, together bool, holds []*os.File, ask func(q, arg
 	cmd := exec.Command("node", filepath.Join(root, "host", "serve_node.mjs"))
 	if together {
 		cmd.Args = append(cmd.Args, "--together")
+	}
+	if copied {
+		cmd.Args = append(cmd.Args, "--copy")
 	}
 	cmd.ExtraFiles = append([]*os.File{toNode, fromNode}, holds...) // (the first two are fds 3 and 4)
 	cmd.Stdout, cmd.Stderr = os.Stdout, os.Stderr
@@ -230,6 +236,10 @@ func (s *serveRay) result() (any, []byte, error) {
 				err = s.write(map[string]any{"answer": a})
 			}
 			if err != nil {
+				return nil, nil, err
+			}
+		case m.Agree != nil: // (the program works on them meanwhile)
+			if err := s.write(map[string]any{"agreed": s.agree(m.Agree)}); err != nil {
 				return nil, nil, err
 			}
 		case m.Print != nil:

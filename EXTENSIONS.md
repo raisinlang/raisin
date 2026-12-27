@@ -5891,9 +5891,10 @@ given `--copies`, and a program is the same for both.
       --copies_cert=a.pem --copies_key=a.key --copies_ca=ca.pem shop.ray
 
 - One of the copies leads: it answers requests, takes the forms and makes
-  the calls to other servers. It gives each line of the journal (a request,
-  a form, a reply) to its program only once two of the three have it on
-  disk, so what was answered is still there when any one machine is lost.
+  the calls to other servers. Its program works on each line of the journal (a request,
+  a form, a reply) while the copies are sent it, and nothing that comes of it leaves
+  the server (an answer, a page, a file, a call) until two of the three have it on
+  disk. So what was answered is still there when any one machine is lost.
   The others give the same lines to their own program, and so have the same
   state: definitions are deterministic.
 - When the leader fails, the others notice after 300 ms without a word from
@@ -5903,6 +5904,10 @@ given `--copies`, and a program is the same for both.
   copy, is safe if the program says `once` ("Repeated events"). Streams end
   with `UNAVAILABLE` too, and calls to other servers that had no reply fail
   (`M_failure`), as after a restart ("gRPC").
+- A leader that is cut off from the others in the middle of an event may have a
+  program that worked on an event that never counted. It starts its program again, from
+  the last saved state and the journal, which takes some seconds at most if the
+  program doesn't take long to start. Until then that copy answers no page, and doesn't lead.
 - When another copy fails, nothing happens. It catches up when it is back,
   also when it was away for so long that the others no longer have what it
   missed (`--copies_log=N`, default 10000 events): then it is sent the
@@ -5944,7 +5949,9 @@ given `--copies`, and a program is the same for both.
   gives the others its key for cookies (FILE.secret), unless `--secret` names
   one, which is then to be the same for each.
 - Each copy's log is in `FILE.copies`; its journal, FILE, has the same lines
-  as a server's that runs alone. To run one copy alone from then on, stop
+  as a server's that runs alone. Only the log is synced to disk for each line. After a
+  machine went down, a copy that starts compares the journal's end with the log,
+  and gets from there what the journal lacks. To run one copy alone from then on, stop
   them all and remove `FILE.copies`.
 - To replace a copy whose machine or disk is lost, start it at the same
   address, with no files: it is sent the others' journal, and takes the old
@@ -5986,8 +5993,8 @@ given `--copies`, and a program is the same for both.
   left, and nothing is taken.
 - All the copies share the pages, but each applies all the events. What sharing
   those would gain: [design/load.md](design/load.md).
-- Speed: on one 4-core machine with one disk, a request takes about 4.9 ms
-  with three copies, and 3.0 ms with one and a journal; between machines, add
+- Speed: on one 4-core machine with one disk, a simple request takes about 2.6 ms
+  with three copies, and 1.5 ms with one and a journal; between machines, add
   the network's round trip. Three copies answer about 2.5 times the pages of
   one. A page asked for right after a change, on a quiet server, takes about 9
   ms longer at a copy that doesn't lead, which first has to hear of the change.
@@ -5997,11 +6004,11 @@ given `--copies`, and a program is the same for both.
   (rolling back), host/serve/copynet.go
   (what they say to each other), host/serve/forward.go (requests passed on),
   host/serve/reads.go (pages from every copy),
-  serve/serve.ray (`follow`, `lead`, and `_agree`, with which it asks that a line be
-  agreed on before the program is called for it). Why it is
+  serve/serve.ray (`follow`, `lead`, and `_agree`, with which it has a line
+  agreed on as the program is called for it). Why it is
   so: [design/failover.md](design/failover.md). Test: tests/copies.mjs, which
-  kills, stops and holds copies while clients place orders and ask for pages,
-  has one lose its files, and rolls the program back.
+  kills, stops and holds copies while clients place orders and ask for pages, cuts
+  the leader off from the others, has one lose its files, and rolls the program back.
 
 ### Trying copies on three machines
 
