@@ -33,7 +33,8 @@ From a checkout, with Go ≥ 1.25 and Node 22.19+, 24.15+ or 25+ (and curl, for
 the tests), at the top of the checkout:
 
     (cd host && go build -o ../bin/raisinhost .)         # build the compiler
- 
+
+    # test 
     node host/repl.mjs                                   # the REPL in a terminal (.help, .quit)
     node host/run.mjs examples/hello.ray                 # run a program
     node host/typecheck.mjs examples/hello.ray           # check its types (writes examples/hello.ray_it)
