@@ -137,9 +137,11 @@ class Copies {
   async page(i) {
     try {
       const r = await fetch(`http://localhost:${this.http[i]}/`, { signal: AbortSignal.timeout(30000) });
-      return { status: r.status, text: await r.text() };
+      // (RAISINSERVE_TELLS_COPY: which copy answered it)
+      const by = this.peers.indexOf(Number(r.headers.get("answered-by")?.split(":")[1]));
+      return { status: r.status, text: await r.text(), by };
     } catch {
-      return { status: 0, text: "" };
+      return { status: 0, text: "", by: -1 };
     }
   }
   // the copy that says that it leads, but for not (an index), or -1
@@ -569,15 +571,15 @@ async function cut() {
   return `${answers.length} orders through ${times} cuts, ${again} in the middle of one (${said})`;
 }
 
-// Each copy answers pages (EXTENSIONS.md, "Several copies"): the template says
-// which did, as each has its own, which is changed after they started.
+// Each copy answers pages (EXTENSIONS.md, "Several copies"): an answer
+// says which did (RAISINSERVE_TELLS_COPY), and the template which release's it is.
 async function pages() {
   const at = (i) => `${dir}/pages${i}`;
-  const template = (i, by) => writeFileSync(`${at(i)}/index.html`, `<i>${by}</i><p>$note</p><b $for="noted(1)">$noted.text</b><form method="post" action="/note"><input name="note"></form>`);
+  const template = (i, says) => writeFileSync(`${at(i)}/index.html`, `<i>${says}</i><p>$note</p><b $for="noted(1)">$noted.text</b><form method="post" action="/note"><input name="note"></form>`);
   for (const i of [0, 1, 2]) {
     mkdirSync(at(i));
     writeFileSync(`${at(i)}/p.ray`, 'note : "0"\n\ndef noted(times = 1):\n    return:\n        text: note * times\n');
-    template(i, "");
+    template(i, "first");
   }
   const c = new Copies("pages", base + 60, (c, i) => ["--copies_log=200", ...options, `${at(i)}/p.ray`]);
   const post = async (i, note) => {
@@ -589,13 +591,13 @@ async function pages() {
     }
   };
   const read = async (i) => {
-    const { status, text } = await c.page(i);
+    const { status, text, by } = await c.page(i);
     if (status === 200 && text.match(/<p>(.*)<\/p>/)[1] !== text.match(/<b>(.*)<\/b>/)[1]) bad(`pages: a component asked on a page says another moment: ${text}`);
-    return status !== 200 ? null : { by: text.match(/<i>(.*)<\/i>/)[1], note: Number(text.match(/<p>(.*)<\/p>/)[1]) };
+    return status !== 200 ? null : { by, says: text.match(/<i>(.*)<\/i>/)[1], note: Number(text.match(/<p>(.*)<\/p>/)[1]) };
   };
-  await c.begin();
+  const tells = { RAISINSERVE_TELLS_COPY: "1" };
+  await c.begin([], () => tells);
   let { first: lead, backup, keeper } = await c.ordered();
-  [0, 1, 2].forEach((i) => template(i, i));
   let note = 0;
   // on a quiet server
   const slow = [];
@@ -603,7 +605,7 @@ async function pages() {
     const i = [backup, keeper][k % 2];
     if (!(await post(k % 3, ++note))) bad("pages: a post was refused");
     const from = performance.now();
-    same("pages: right after a post", await read(i), { by: `${i === keeper ? lead : i}`, note });
+    same("pages: right after a post", await read(i), { by: i === keeper ? lead : i, says: "first", note });
     slow.push(performance.now() - from);
     await sleep(k % 5 * 30);
   }
@@ -627,7 +629,7 @@ async function pages() {
       const got = await read(i);
       if (got === null) await sleep(20);
       else if (got.note < least && ++wrong < 5) bad(`pages: copy ${i} (${got.by} answered) showed ${got.note} after ${least} was posted`);
-      else if (got.by === `${i}`) seen[i]++;
+      else if (got.by === i) seen[i]++;
     }
   };
   const work = [writer(), ...[0, 1, 2, 0, 1, 2].map(reader)];
@@ -642,25 +644,21 @@ async function pages() {
   await c.stop(lead);
   await c.leader(lead);
   await sleep(1000);
-  template(lead, "");
-  c.start(lead);
+  c.start(lead, [], tells);
   await c.up();
-  template(lead, lead);
   await sleep(1000);
-  // one whose pages are another version's passes them on
+  // one that is started with other pages goes on with those that the others have
   ({ first: lead } = await c.ordered());
   await c.stop(backup, "SIGTERM");
   template(backup, "new");
-  c.start(backup);
+  c.start(backup, [], tells);
   await c.up();
   const newer = backup;
   done = true;
   await Promise.all(work);
-  // (one that was away for long goes on with the pages that the others recorded, so the page
-  // doesn't say that it answered)
-  const away = [0, 1, 2].filter((i) => c.log(i).includes("was away for long"));
-  if (seen.some((n, i) => i !== keeper && n < (away.includes(i) ? 1 : 50))) bad(`pages: the copies answered ${seen}, away for long: ${away}`);
-  same("pages: of another version", (await read(newer))?.by, `${lead}`);
+  if (seen.some((n, i) => i !== keeper && n < 50)) bad(`pages: the copies answered ${seen}`);
+  const { by, says } = await read(newer) ?? {};
+  same("pages: with other pages", { by, says }, { by: newer, says: "first" });
   await c.settled();
 
   // two of three gone: the one that is left can't know what was posted
