@@ -13,7 +13,7 @@ take more events than one core can work out.
 | --- | --- | --- |
 | No option: [several requests in one call](#several-requests-in-one-call) | 1.7 times the simple requests, and 3.2 times with three copies | All, but those with a source `time` |
 | `--readers=N`: [pages on every core](#pages-on-every-core) | 2.4 times the pages, and twice the events while pages are asked for | All |
-| `--copies`: [pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
+| `--join`: [pages from every copy](#pages-from-every-copy) | 2.5 times the pages, with three copies | All |
 | `--split=FIELD`: [groups](#groups), on one server or many | A core's worth of events for each core | Those that can handle each key on its own |
 
 With one machine of three down, the other two do its share. So plan for what

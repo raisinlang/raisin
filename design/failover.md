@@ -12,13 +12,13 @@ other two choose a new one, which already has the program's state in memory.
   leader took over 0.5 to 0.7 s after the old one was killed.
 - It costs about half a millisecond a request, plus the network's round trip
   between the machines.
-- Programs don't change, and a server that isn't given `--copies` works as it
+- Programs don't change, and a server that isn't given `--join` works as it
   did. Clients should retry on `UNAVAILABLE`, and the program should mark those
   requests with `once`, so that a retry isn't done twice.
 
 With two of the three machines down, the server refuses events: it never
-guesses which copy is right. Here the leader does all the work, and the other
-two repeat it; [load.md](load.md) says how to share it.
+guesses which copy is right. Here the leader does all the work. A second
+copy repeats it, and the third only keeps the journal; [load.md](load.md) says how to share it.
 
 ## How it works
 
@@ -32,12 +32,12 @@ flowchart LR
         journal["Journal on disk"] -- "3. once two have it" --> program["Program"]
     end
     journal <-- "2. event / on disk" --> b["Copy B<br>same journal, same state"]
-    journal <-- "2. event / on disk" --> c["Copy C<br>same journal, same state"]
+    journal <-- "2. event / on disk" --> c["Copy C<br>same journal"]
     program -- "4. answer" --> client
 ```
 
-The other copies give the same lines to their own copy of the program, so
-their state follows a moment behind. This works because definitions can't read
+The second copy gives the same lines to its own copy of the program, so
+its state follows a moment behind. The third runs no program ([load.md](load.md)). This works because definitions can't read
 the clock or files: the same journal always gives the same state. As a check,
 the exchange example's 507 journaled events were run in three separate copies:
 their states were identical to the byte, and so was that of a fourth that
@@ -62,10 +62,10 @@ The work is in `raisinserve`; the language and programs stay as they are.
 | Part | With three copies |
 | --- | --- |
 | Journal | [hashicorp/raft](https://github.com/hashicorp/raft) keeps the agreed order of lines and elects the leader. Each copy's journal file is written from it, so that saved states and replay work as with one server |
-| Between copies | Encrypted, with a certificate for each: whoever could connect there could write events |
+| Between copies | Encrypted, with a key made from the secret that all servers have (raisin-cluster): whoever could connect there could write events |
 | Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to 2 s while there is no leader |
 | Health checks | A copy is `SERVING` while it can reach a leader. The service name `raisin.leader` is `SERVING` only on the leader, for clients that want to skip the extra hop |
-| Web pages | Every copy answers them, once it has asked the leader how far it is and has got as far ([load.md](load.md)). Forms are passed on to the leader. The first leader gives the others its key for cookies, so that people stay signed in |
+| Web pages | Every copy answers them, once it has asked the leader how far it is and has got as far ([load.md](load.md)). Forms are passed on to the leader. The key for cookies is made from the servers' secret, so people stay signed in |
 | Calls to other servers | Only the leader makes them |
 | Files (`write_file`) and printed output | Every copy writes its own, on its own machine |
 | Streams | End with `UNAVAILABLE`, as at a restart; what was sent meanwhile isn't sent again |

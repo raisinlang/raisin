@@ -8,17 +8,17 @@ what happens when you run the command.
 The commands run `order.ray`, the example in [examples/order](examples/order).
 For your own program, put its name in place of `order`.
 
-**One server or a cluster?** Decide before you have data that matters: the
-events of a single server can't be moved to a cluster later.
+**One server or a cluster?** A cluster goes on when one of its machines fails. If the program can be
+split by a field, its servers also share the work.
 
-| | One server | Cluster |
-| --- | --- | --- |
-| Good for | most programs | programs that need more than one machine, or that must go on when one fails |
-| Your program | any | each value of one field, such as `symbol`, can be handled on its own ([is mine?](OPERATIONS_DETAILS.md#choosing-the-field-to-split-by)) |
-| When a machine fails | down until it is back | with three or more servers, another takes over within about a second |
+| | One server | Cluster | Cluster, split by a field |
+| --- | --- | --- | --- |
+| Good for | most programs | programs that must go on when a machine fails | also those that get more events than one machine can handle |
+| Your program | any | any | each value of the field, such as `symbol`, can be handled on its own ([is mine?](OPERATIONS_DETAILS.md#choosing-the-field-to-split-by)) |
+| When a machine fails | down until it is back | with three or more servers, another takes over within about a second | the same |
 
-If your program must survive a failed machine but can't be split by a field, run
-[three full copies](OPERATIONS_DETAILS.md#three-full-copies) instead.
+One server can become a cluster later, and a cluster one server again. But decide whether to split before you have
+data that matters: events that came without a split can't be split later.
 
 ## 1. The first time
 
@@ -61,8 +61,8 @@ Its data is kept in `order.journal`, beside the program, and is there again afte
 
 ### Start it: a cluster
 
-**On the first server**, name the field to split by, and this server's own
-address, which the others can reach:
+**On the first server**, give this server's own address, which the others can reach,
+and the field to split by, if there is one:
 
     cp -r ~/raisin/examples/order ~/order
     cd ~/order
@@ -77,19 +77,21 @@ The server makes a file `raisin-cluster` beside the program. Go on once it has p
     scp 10.0.0.1:order/raisin-cluster .
     raisinserve order.ray
 
-It joins, and takes its share of the work. From now on, the first server is
+It joins, and takes its share of the work. Without `--split`, one server handles all events, a second one
+follows it to take over, and a third keeps the events too. From now on, the first server is
 started with `raisinserve order.ray` too.
 
 **See who is there**, from any of them:
 
     raisinserve --servers order.ray
 
-- Use three servers or more if the cluster must survive losing one. With two,
-  they share the work, but there is no second copy.
+- Use three servers if the cluster must survive losing one. With two, there is no second copy. More than three only
+  help with `--split`.
 - `raisin-cluster` holds the cluster's secret. Keep it out of git.
 - Let the servers reach each other at port 7000, and nobody else.
-- In this example, the Cancel button is refused in a cluster, since its form
+- In this example, the Cancel button is refused with `--split=symbol`, since its form
   doesn't send `symbol`.
+- To make a server that you have the first of a cluster, stop it, and start it with `--join=10.0.0.1:7000` added.
 
 [Details: starting a cluster](OPERATIONS_DETAILS.md#starting-a-cluster)
 
@@ -235,7 +237,11 @@ add `--until="2026-12-24 14:05"` before the program.
 ### A cluster
 
 Three or more servers already keep each event on several machines, but that doesn't help
-against a mistake, or losing them all. There is no one command for a whole cluster yet: its events
+against a mistake, or losing them all.
+
+**Without `--split`,** back it up as [one server](#one-server), on any server that has a copy of the data.
+
+**With `--split`,** there is no one command for a whole cluster yet: its events
 are in groups, which are backed up one by one. With up to three servers, run this on any
 one of them, once `raisinserve --servers order.ray` shows no `away` and no `on the way`. With
 more, run it on each:

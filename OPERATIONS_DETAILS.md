@@ -8,7 +8,7 @@ what else you can tell it. Why things work as they do, and the finer points, are
 - [Starting one server](#starting-one-server)
 - [Starting a cluster](#starting-a-cluster)
   - [Choosing the field to split by](#choosing-the-field-to-split-by)
-  - [Three full copies](#three-full-copies)
+  - [Without a field to split by](#without-a-field-to-split-by)
 - [Modes](#modes)
 - [Addresses, HTTPS and gRPC](#addresses-https-and-grpc)
 - [Using more cores](#using-more-cores)
@@ -156,13 +156,16 @@ may stop, with `it can't be reached`. Start it again then, or let the
 
 | Option | Default | What it does |
 | --- | --- | --- |
-| `--split=FIELD` | what the cluster has | needed on the first server, the first time. `--split=symbol,Cancel.instrument` if a gRPC method calls the field something else |
+| `--split=FIELD` | what the cluster has | only on the first server, the first time. Without it, [nothing is split](#without-a-field-to-split-by). `--split=symbol,Cancel.instrument` if a gRPC method calls the field something else |
 | `--join=HOST:PORT,...` | the file's line `join` | where the servers are. The first server is the one that finds itself first in the list. `--join=none` runs without the others |
 | `--groups=N` | the first server's cores, at least 8 | only on the first server, the first time. It can't change later, and no more servers than that can lead. Choose two or three for each server that there may one day be |
 | `--address=HOST:PORT` | found out | where the others reach this server, if it finds the wrong one, or for several on one machine |
 | `--cluster=FILE` | `raisin-cluster` beside the program | another file |
 | `--journal=FILE` | `order.journal` for `order.ray` | the start of the names of its files. It can't be `none` |
 | `--copies_timeout=DURATION` | `300ms` | how long the others wait for a silent server before one takes over |
+
+| `--copies_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
+| `--copies_check=N` | `1000` | after how many events the copies compare their state. The same for each |
 
 Those of [one server](#starting-one-server) work too, but for `--secret`, as
 does `--readers`. A program with users (a form that posts to `/user`) can't be split yet.
@@ -172,7 +175,7 @@ alone: about 500 MB for a busy one like
 [the exchange](examples/exchange). A server with three or more in the cluster runs about two
 for each that it leads.
 
-**`--split` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server can
+**`--split` without `--join`** runs the groups on one machine only, to use more of its cores. Such a server, too, can
 become the first of a cluster later: start it again with `--join` added. The events of a server without `--split` can't be split later.
 
 More: [Groups](EXTENSIONS.md#groups), [Groups on several servers](EXTENSIONS.md#groups-on-several-servers).
@@ -193,41 +196,34 @@ changes nothing, and serves nothing:
 
     raisinserve --split=check:symbol order.ray
 
-### Three full copies
+### Without a field to split by
 
-For a program that can't be split, but must survive a failed machine. Each of three
-servers runs all of it. One leads, and the others take over when it fails.
-They answer pages together, but take no more events than one server does.
+    raisinserve --join=10.0.0.1:7000 order.ray      # the first server
+    raisinserve order.ray                           # any other, with raisin-cluster
 
-There is no `raisin-cluster` file here: each server is told all addresses, and
-needs a certificate. Make them once, on one machine, with your servers' addresses:
+Any program can run so. It is the same as above, but with one group, which has all events, so more
+servers take no more events than one.
 
-    openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-      -keyout ca.key -out ca.pem -subj "/CN=order copies"
-    for h in 10.0.0.1 10.0.0.2 10.0.0.3; do
-      openssl req -x509 -newkey ec -pkeyopt ec_paramgen_curve:prime256v1 -nodes -days 3650 \
-        -CA ca.pem -CAkey ca.key -keyout $h.key -out $h.pem -subj "/CN=$h" \
-        -addext "subjectAltName=IP:$h" -addext "basicConstraints=critical,CA:FALSE"
-    done
-
-(With host names, write `DNS:$h` in place of `IP:$h`. `-CA` needs OpenSSL 3.) Copy `ca.pem` and its own two files to
-each server, and keep `ca.key` somewhere safe. Then start each, with its own address in place of `10.0.0.1`:
-
-    raisinserve --copies=10.0.0.1:7000,10.0.0.2:7000,10.0.0.3:7000 --copy=10.0.0.1:7000 \
-      --copies_cert=10.0.0.1.pem --copies_key=10.0.0.1.key --copies_ca=ca.pem order.ray
-
-- The first time, they wait until all three are there. Later, two are enough.
-- The addresses can't change later. Five in place of three survive two failures.
-- Restarting, upgrading, rolling back and backing up are as for a cluster, but there is one journal, so
-  one backup is enough, beside any of them.
-- To begin with the data of a single server, stop it, and give each copy its
-  journal and all files that begin with the journal's name.
-
-| Option | Default | What it does |
+| Servers | What each does | If one fails |
 | --- | --- | --- |
-| `--copies_timeout=DURATION` | `300ms` | how long the others wait for a silent leader |
-| `--copies_log=N` | `10000` | how many events a server may miss and still catch up without getting the whole journal |
-| `--copies_check=N` | `1000` | after how many events the copies compare their state. The same for each |
+| 2 | one does everything, and the other passes requests on to it | if it is the first, the cluster stops until it is back |
+| 3 | one leads, one runs along and answers pages too, one only keeps the journal | another leads within about a second |
+| more | the others have no copy, and pass requests on | the same. One takes a place only when a server is removed |
+
+- The first server goes on from the journal that it has, `order.journal`. So **a single server becomes a cluster** by
+  adding `--join`. People who were logged in log in again.
+- What the other servers had in their own `order.journal` is put aside, in `order.journal.left`.
+- **To go back to a single server,** stop them all. On the one whose journal is the longest, remove
+  `raisin-cluster`, `order.journal.copies` and `order.journal.cluster`, and start it.
+- `--upgrade` has to be given on a server that runs the program, not the one that only keeps the journal. The
+  command says so there.
+
+`raisinserve --servers order.ray` shows who does what:
+
+    3 servers
+    10.0.0.1:7000  leads
+    10.0.0.2:7000  backs up
+    10.0.0.3:7000  keeps the journal
 
 More: [Several copies](EXTENSIONS.md#several-copies).
 
@@ -302,7 +298,7 @@ Give them at every start: they aren't remembered. For example, the stock exchang
 | --- | --- |
 | 8080, or that of `--addr` | visitors, or only the proxy |
 | that of `--grpc` | clients. There is no TLS and no authentication |
-| that of `--join` or `--copies` (7000 here) | the other servers, and nobody else |
+| that of `--join` (7000 here) | the other servers, and nobody else |
 
 - If the program has no users, whoever reaches the pages can use `/admin` too, and change
   all data there.
@@ -506,7 +502,7 @@ To choose the version, in place of `git pull`: `git fetch && git checkout COMMIT
 | `--rollback=accept:LIST` | goes back despite the problems. LIST is the id that the check printed. Events that the old version can't take are put aside, in `order.journal.releases/<n>/aside` |
 
 **If the server is stopped,** the same command works for one server. Start it afterwards. A
-cluster, or three full copies, have to run.
+cluster has to run.
 
 **In a cluster,** give it once, on any server. All groups are checked first, and if one has a
 problem, none goes back.
@@ -559,7 +555,11 @@ More: "Backup and restore" in [EXTENSIONS.md](EXTENSIONS.md).
 
 ## Backing up and restoring a cluster
 
-`--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
+**Without `--split`,** a server that has a copy (`--servers` says which) is backed up as [one server](#backing-up-and-restoring-one-server).
+To restore, stop all servers, and move away `raisin-cluster` and all files that begin with `order.journal` on each. Restore the
+backup on the first, start it with `--join`, and have the others join it as [the first time](#starting-a-cluster).
+
+**With `--split`,** `--backup` takes one journal, and a cluster has one for each group: `order.journal.group1` and so on.
 `--backup=DIR order.ray` finds none. So each group is backed up on its own, as in
 [one server's](#backing-up-and-restoring-one-server).
 
@@ -602,7 +602,7 @@ Every group has to be there: one that is missing would begin empty.
 
 ## The files beside a program
 
-For `order.ray` with the journal `order.journal`. In a cluster, each group has its own, beginning with
+For `order.ray` with the journal `order.journal`. With `--split`, each group has its own, beginning with
 `order.journal.group1` and so on.
 
 | File | What it is |
