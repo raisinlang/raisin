@@ -32,6 +32,9 @@ runtime              together  tests/parts.sh runtime
 # (tests/compile.sh runs them in parallel itself).
 compile              together  tests/compile.sh
 compile_errors       together  tests/compile_errors.sh
+# The type checker's hints make compiled code faster, never different, even
+# when they are wrong; and the prelude's (lib/hints.ray) are up to date.
+hints                together  node tests/hints.mjs
 # Extensions starlark-go lacks: compared against expected output files,
 # with GlobalReassign off (the default) and on.
 extensions           together  tests/extensions.sh

@@ -1234,6 +1234,10 @@ tests/grpc/quotes.ray: ok
 tests/grpc/refused.ray: ok
 tests/grpc_once/once.ray: ok
 tests/grpc_refire/refire.ray: ok
+tests/hints/err_field.ray: 1 type error
+tests/hints/err_index.ray: ok
+tests/hints/err_key.ray: ok
+tests/hints/typed.ray: ok
 tests/lexer_test.ray: ok
 tests/many/orders.ray: ok
 tests/parser_test.ray: ok

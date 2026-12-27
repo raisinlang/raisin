@@ -102,6 +102,8 @@
 //	                   (the server that has --split gives each group's)
 //	--globalreassign, --recursion, --starlarkcompat
 //	                   the compiler's
+//	--optimize         compile the program with the type checker's hints:
+//	                   faster, but bigger, and slower to compile (host/run.mjs)
 package main
 
 import (
@@ -263,7 +265,7 @@ func main() {
 		case a == "--release":
 			release = true
 			run = append(run, a)
-		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat":
+		case a == "--globalreassign", a == "--recursion", a == "--starlarkcompat", a == "--optimize":
 			run = append(run, a)
 		case strings.HasPrefix(a, "--readers="):
 			n, err := strconv.Atoi(strings.TrimPrefix(a, "--readers="))

@@ -1,0 +1,13 @@
+# A dict's key that isn't there, and a field that isn't
+# (tests/hints/typed.ray).
+# option:starlarkcompat (as it is compiled there)
+def at(d, k):
+    return d[k]
+
+def field(s):
+    return s.a
+
+print(at({"a": 1}, "a"))
+print(field(struct(a = 1)))
+print(field(struct(a = 2, b = 3)))
+print(at({"a": 1}, "b"))
