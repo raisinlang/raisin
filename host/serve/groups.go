@@ -1511,19 +1511,15 @@ func answerFront(w http.ResponseWriter, r *http.Request, takes func() bool, mu *
 // stateOf is what this server, a group, has of the relations names, and its
 // answers to the components asked.
 func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serveRay, prog *child) (*state, error) {
-	s := &state{Members: map[string]string{}, Said: map[string]string{}}
-	members := func(body []byte) {
-		if len(names) > 0 {
-			for i, text := range strings.Split(string(body), "\n") { // (each on a line of its own)
-				s.Members[names[i]] = text
-			}
+	for _, ask := range asked {
+		if !asks(ask) || strings.Contains(ask, "\n") {
+			return nil, errors.New("only a component can be asked")
 		}
 	}
+	names, asked = append([]string{}, names...), append([]string{}, asked...) // (not null, in JSON)
 	if len(asked) == 0 && takes() {
-		if _, body, at, done := prog.readers.callAt("members", names); done {
-			members(body)
-			s.At = fmt.Sprint(at)
-			return s, nil
+		if _, body, at, done := prog.readers.callAt("part", names, asked); done {
+			return partOf(names, asked, body, at)
 		}
 	}
 	mu.Lock()
@@ -1531,31 +1527,39 @@ func stateOf(names, asked []string, takes func() bool, mu *programLock, sv *serv
 	if !takes() {
 		return nil, errNotLeading
 	}
-	if len(names) > 0 {
-		_, body, err := sv.call("members", names)
-		if err != nil {
-			return nil, err
-		}
-		members(body)
+	at, body, err := sv.call("part", names, asked)
+	if err != nil {
+		return nil, err
 	}
-	for _, ask := range asked {
-		if !asks(ask) || strings.Contains(ask, "\n") {
-			return nil, errors.New("only a component can be asked")
-		}
-		prog.asks++
-		until := fmt.Sprintf("%%serve sync group.%d", prog.asks)
-		said, err := prog.asked(until, ask+"\n.echo "+until)
-		if err != nil {
-			return nil, err
-		}
-		s.Said[ask] = strings.TrimSuffix(said, until)
-	}
-	at := prog.given
 	if rs := prog.readers; rs != nil {
 		rs.mu.Lock()
 		at = rs.at // (as a reader counts)
 		rs.mu.Unlock()
 	}
-	s.At = fmt.Sprint(at)
+	return partOf(names, asked, body, at)
+}
+
+// partOf reads what serve/main.ray's part gave.
+func partOf(names, asked []string, body []byte, at any) (*state, error) {
+	s := &state{At: fmt.Sprint(at), Members: map[string]string{}, Said: map[string]string{}}
+	line := func() string {
+		text, rest, _ := bytes.Cut(body, []byte("\n"))
+		body = rest
+		return string(text)
+	}
+	for _, name := range names {
+		s.Members[name] = line()
+	}
+	for _, ask := range asked {
+		n, err := strconv.Atoi(line())
+		if err != nil {
+			return nil, err
+		}
+		var said strings.Builder
+		for range n {
+			said.WriteString(line() + "\n")
+		}
+		s.Said[ask] = said.String()
+	}
 	return s, nil
 }

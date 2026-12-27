@@ -1,7 +1,7 @@
 # Calls with several cores and copies
 
-**Status: proposed. Nothing of it is built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)), and the
-[decisions at the end](#decisions-i-guessed) are guesses that nobody has confirmed. It extends [calls.md](calls.md) to the servers that it leaves out: those with
+**Status: being built** ([issue 207](https://github.com/raisinlang/raisin/issues/207)): of the [steps](#steps), the first is.
+The [decisions at the end](#decisions-i-guessed) are guesses that nobody has confirmed. It extends [calls.md](calls.md) to the servers that it leaves out: those with
 `--split`, `--copies`, `--readers` and `--shards`. The main ideas were tried in throwaway code.
 
 A server that runs alone calls its program in the thread of `serve.ray`. With any of those four
@@ -172,7 +172,7 @@ between can go. Upgrading once gives a server a release that can be called.
 
 Each is a pull request, and useful without the next.
 
-1. **Groups on one server** are called. The smallest step, and a quarter more orders.
+1. **Groups on one server** are called: built. The smallest step, and a quarter more orders (527 a second before, 661 after).
 2. **Readers** get their text from Node.
 3. **Copies** are called, and still agree first. This moves the checksums, joining, upgrades and rollbacks over
    (4.4 to 4.9 ms instead of 5.2 to 5.6). Groups on several servers come with it.

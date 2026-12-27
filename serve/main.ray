@@ -8,7 +8,7 @@
 # it, and the text of an answer's body).
 
 load("../system/host.ray", "entry")
-load("serve.ray", "answered", "follow", "handle", "held_text", "lead", "release_args", "sent", "start", "taken", "tick")
+load("serve.ray", "answered", "follow", "handle", "lead", "part", "release_args", "sent", "start", "taken", "tick")
 load("grpc.ray", "after", "forget", "now", "plan", "quick", "reply", "request", "settle", "setup", "take", "top", "waiting")
 
 def _start(state, config):
@@ -53,10 +53,12 @@ def _hear(state, texts):
     server["changed"] = {}  # (grpc.ray's, which looks at it, isn't used here)
     return None, ""
 
-def _members(state, names):
-    """What a group of a split server has of the relations named: the body has
-    a line for each, its text."""
-    return None, "\n".join([held_text(state["server"], n) for n in names])
+def _part(state, names, asks):
+    """part(server, names, asks): after how many events; and in the body a line for
+    each of names, its text, and then the text said for each of asks, after a line
+    with how many lines that has."""
+    events, held, said = part(state["server"], names, asks)
+    return events, "".join([t + "\n" for t in held] + ["%d\n%s" % (t.count("\n"), t) for t in said])
 
 def _lead(state):
     lead(state["server"])
@@ -118,7 +120,7 @@ FUNCTIONS = {
     "tick": _tick,
     "follow": _follow,
     "hear": _hear,
-    "members": _members,
+    "part": _part,
     "sent": _sent,
     "lead": _lead,
     "grpc.plan": _plan,

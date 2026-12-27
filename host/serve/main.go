@@ -521,10 +521,9 @@ func main() {
 		os.Exit(1)
 	}
 	// The program runs where serve.ray does, which calls it, unless something
-	// else here takes part in what it is given or prints: the other copies,
-	// the readers, the server in front of its group; or --shards, whose
-	// lines overlap.
-	together := copiesList == "" && readers == 0 && group == "" && shards == 0
+	// else here takes part in what it is given or prints: the other copies, or
+	// the readers; or --shards, whose lines overlap.
+	together := !isCopy && readers == 0 && shards == 0
 	sv, err := startServeRay(root, together, answers(prog, nowFn, sig))
 	if err != nil {
 		fmt.Fprintln(os.Stderr, "raisinserve:", err)

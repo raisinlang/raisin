@@ -45,10 +45,10 @@ flowchart LR
 
 ## Where the program is a process of its own
 
-With `--copies`, `--readers`, `--groups` and `--shards`, Go or other processes take
+With `--copies`, `--join`, `--readers` and `--shards`, Go or other processes take
 part in what the program is given, or read what it prints. So it is also for a
 release compiled before programs could be called, after a rollback to it.
-[calls_copies.md](calls_copies.md) proposes to call the program there too.
+[calls_copies.md](calls_copies.md) says how the program is to be called there too, and how far that is.
 
 ## What it costs
 
