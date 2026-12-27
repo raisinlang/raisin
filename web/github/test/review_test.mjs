@@ -4,7 +4,7 @@
 import assert from "node:assert/strict";
 import { Api } from "../api.js";
 import { config } from "../config.js";
-import { clip, hunks, lineMap, Review, threadsOf } from "../review.js";
+import { clip, hunks, lineMap, Review, threadsOf, touched } from "../review.js";
 import { FakeGitHub } from "./fake_github.mjs";
 
 // ---- the lines that a diff shows
@@ -34,6 +34,12 @@ assert.deepEqual(threadsOf([c(6, { in_reply_to_id: 1 }), c(7, { in_reply_to_id: 
   assert.deepEqual([same.same, same.toNow(2), same.toOld(2)], [true, 2, 2]);
   assert.deepEqual([1, 2, 3].map(lineMap("a\nb\nc", "a\nc").toNow), [1, 1, 2]);
 }
+
+// ---- a change that lets GitHub take a comment: one that shows nothing
+assert.equal(touched("a\nb\nc", 2), "a\nb \nc");
+assert.equal(touched("a\nb \nc", 2), "a\nb\nc"); // (one space: taken away)
+assert.equal(touched("a\nhard break  \nc", 2), "a\nhard break   \nc"); // (still a line break)
+assert.equal(touched("a\r\nb\r\n", 2), "a\r\nb \r\n");
 
 // ---- against GitHub
 const hub = new FakeGitHub();
@@ -96,6 +102,22 @@ const open = (api, path) => new Review({ api: () => api, repo, pull, path, text:
   // (in pages of 100)
   for (let i = 0; i < 120; i++) await r.add(`more ${i}`, null);
   assert.equal((await nobody.reviewComments(repo, number)).length, 123);
+}
+// far from the changes: a change first, then the comment
+{
+  const b = await open(ann, "old.md");
+  const at = await ann.read(repo, "claude/doc", "old.md");
+  let waited = 0;
+  const made = await b.addChanged("far away", { from: 1, to: 2 }, async () => {
+    await ann.write(repo, "claude/doc", "old.md", touched(at.text, 2), at.sha, "touch");
+    return true;
+  }, async () => waited++);
+  assert.deepEqual([made.line, made.start_line, made.body], [2, 1, "far away"]);
+  assert.equal(made.commit_id, hub.repos.get(repo).branches.get("claude/doc"));
+  assert.equal(hub.text(repo, "claude/doc", "old.md").split("\n")[1], "line 2 ");
+  await assert.rejects(b.addChanged("x", { from: 2, to: 2 }, async () => false), /wasn't saved/);
+  // (nowhere near the change, still: GitHub doesn't take it)
+  await assert.rejects(b.addChanged("x", { from: 27, to: 27 }, async () => true, async () => waited++), /doesn't show the change/);
 }
 console.log("review comments: ok");
 hub.stop();

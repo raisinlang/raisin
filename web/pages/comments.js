@@ -4,7 +4,7 @@
 // rendered file, or in a block of code) can have a new one; the file too.
 // All of it is GitHub's (../github/review.js); README.md has how.
 import { config } from "../github/config.js";
-import { clip, lineMap, Review } from "../github/review.js";
+import { clip, lineMap, Review, touched } from "../github/review.js";
 import DOMPurify from "./vendor/purify.es.mjs";
 import { button, el } from "./dom.js";
 
@@ -100,7 +100,7 @@ export class Comments {
     const r = this.review;
     const count = r ? r.threads.reduce((n, t) => n + t.comments.length, 0) : 0;
     this.element.replaceChildren(...(this.error ? [el("span", { className: "err", textContent: this.error })]
-      : !r || (!r.changed && !count) ? []
+      : !r || (!r.changed && !count && !this.github.review.canChange()) ? []
       : [el("a", { href: `${r.pull.html_url}/files`, target: "_blank", rel: "noopener", textContent: `${count} comment${count === 1 ? "" : "s"}`, title: `In pull request #${r.pull.number}` }),
         ...(count ? [button(this.hidden ? "show" : "hide", "Show or hide the comments", () => { this.hidden = !this.hidden; this.show(); })] : []),
         ...(r.changed ? [button("comment on the file", "A comment on the whole file (select text to comment on it)", () => this.write(null))] : []),
@@ -192,8 +192,14 @@ export class Comments {
     try {
       await what();
     } catch (e) {
-      box.querySelector(".err")?.remove();
-      box.append(el("p", { className: "err", textContent: `not done: ${e.message}` }));
+      if (box.isConnected) {
+        box.querySelector(".err")?.remove();
+        box.append(el("p", { className: "err", textContent: `not done: ${e.message}` }));
+      } else {
+        // (the page was rendered again meanwhile)
+        this.error = `not done: ${e.message}`;
+        this.show();
+      }
       return false;
     }
     await this.load();
@@ -206,8 +212,15 @@ export class Comments {
     if (!this.review || (at && !at.lines)) return;
     this.hide();
     getSelection()?.removeAllRanges();
-    const form = this.form("Comment", "", (body) => this.review.add(body, at?.lines ?? null), () => this.show());
-    form.prepend(el("p", { className: "where", textContent: at ? `On ${lines(at.lines)}` : "On the file" }));
+    const send = async (body) => {
+      if (!at?.touch) return this.review.add(body, at?.lines ?? null);
+      // (as the pull request has it: so is the change)
+      const now = await this.github.files.read(this.path);
+      if (now === null || lf(now) !== this.review.text) throw new Error("the file changed in the pull request meanwhile: reload the page");
+      return this.review.addChanged(body, at.lines, () => this.github.review.change(this.path, touched(now, at.touch)));
+    };
+    const form = this.form("Comment", "", send, () => this.show());
+    form.prepend(el("p", { className: "where", textContent: !at ? "On the file" : `On ${lines(at.lines)}${at.touch ? ` (GitHub takes it once the pull request changes something near: a space at the end of line ${at.touch}, committed as you comment)` : ""}` }));
     if (at) this.put(form, at.here);
     else this.shown.article.prepend(form);
   }
@@ -215,7 +228,7 @@ export class Comments {
   // The selection moved: what a new comment would be on, and the button
   // for it by the selection.
   select() {
-    const can = this.shown && this.review?.changed && !this.hidden;
+    const can = this.shown && (this.review?.changed || this.github.review.canChange()) && !this.hidden;
     const at = can ? this.selection() : null;
     clearTimeout(this.hiding);
     if (!at) {
@@ -229,16 +242,22 @@ export class Comments {
     this.add.hidden = false;
     const r = this.review, user = this.github.review.user();
     let why = null; // [the button's words, its title]
+    let title = null;
     if (!user) why = null;
     else if (lf(this.text()) !== r.text) {
       why = this.github.files.isEdited(this.path) ? ["comment once your change is saved", `The file here has changes that pull request #${r.pull.number} doesn't have (yet): a comment goes on its lines as they are there`]
         : ["reload to comment", `Pull request #${r.pull.number} has changed since the page was opened: reload it to comment`];
     } else {
       at.lines = clip(at.from, at.to, r.ranges);
-      if (!at.lines) why = ["no comments here: not changed in the pull request", "GitHub takes comments only on the lines that the pull request changes, and a few around them"];
+      // (elsewhere: once a change is there, if the user may make one)
+      const touch = at.lines ? null : this.touchLine(at.to);
+      if (touch && this.github.review.canChange()) {
+        Object.assign(at, { lines: { from: Math.max(at.from, touch - 3), to: at.to }, touch });
+        title = `GitHub takes comments only near the pull request's changes: saving this one first commits a space at the end of line ${touch}`;
+      } else if (!at.lines) why = ["no comments here: not changed in the pull request", "GitHub takes comments only on the lines that the pull request changes, and a few around them"];
     }
     // (the reason is in the words too: a touch screen shows no title)
-    Object.assign(this.add, { disabled: why !== null, textContent: !user ? "sign in to comment" : why?.[0] ?? "comment", title: !user ? "Sign in (save on GitHub…) to comment" : why?.[1] ?? `Comment on ${lines(at.lines)}` });
+    Object.assign(this.add, { disabled: why !== null, textContent: !user ? "sign in to comment" : why?.[0] ?? "comment", title: !user ? "Sign in (save on GitHub…) to comment" : why?.[1] ?? title ?? `Comment on ${lines(at.lines)}` });
     // (below the selection's end, where a touch screen has the handle to drag
     // it by: further down there)
     const box = this.shown.article.parentElement.getBoundingClientRect();
@@ -246,6 +265,18 @@ export class Comments {
     this.add.style.top = `${at.rect.bottom - box.top + (touch ? 28 : 4)}px`;
     this.add.style.left = `${Math.max(0, Math.min(at.rect.right - box.left - (touch ? 40 : 70), box.width - this.add.offsetWidth - 4))}px`;
   }
+  // The line to change so that GitHub takes a comment on line (touched()),
+  // or null: the line, or for one in a block of code its closing ``` if that
+  // is near; not one of a block of what a program prints (```text), where a
+  // space would be a change.
+  touchLine(line) {
+    const b = this.blocks().find((b) => b.at && line > b.at.start && line <= b.at.start + b.at.count);
+    if (!b) return line;
+    const fence = b.at.start + b.at.count + 1;
+    if (b.fenced && fence - line <= 3) return fence;
+    return b.lang === "text" ? null : line;
+  }
+
   hide() {
     clearTimeout(this.hiding);
     this.selected = null;

@@ -413,6 +413,14 @@ export const review = {
   pull: () => reviewed ?? saver?.state.pull ?? viewedPull,
   api: () => api,
   user: () => user,
+  /** Whether a change to the files goes in that pull request (its branch is the user's to write to). */
+  canChange: () => !!(user && saver?.state.work && saver.state.pull && !saver.state.over && saver.state.pull.number === review.pull()?.number),
+  /** Make a change to a file there now: a promise of whether it was saved. */
+  async change(path, text) {
+    if (!review.canChange()) return false;
+    await files.edit(path, text);
+    return saver.save();
+  },
   /** {text, sha} of a file at a commit, or null. */
   at: (repo, sha, path) => (ofFile ? site.fetch({ repo, branch: sha }, path) : api.read(repo, sha, path)),
 };

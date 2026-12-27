@@ -8,6 +8,9 @@
 // takes a new one only on lines that the diff shows (hunks: those changed
 // and a few around them), or on the file as a whole (subject_type "file").
 // One whose lines are gone in a later commit has line null ("outdated").
+// Elsewhere, a page may first commit a change there that shows nothing (a
+// space at a line's end: touched() below), if the user can write to the
+// pull request's branch.
 
 /**
  * The ranges of lines (of the file as changed, from 1) that a file's diff
@@ -74,6 +77,18 @@ export function lineMap(old, now) {
 }
 
 /**
+ * The file's text with a change at line (from 1) that doesn't show in
+ * Markdown, nor in a program: a space at the end, or one taken away if it
+ * is there alone (two or more are a line break: one more there).
+ */
+export function touched(text, line) {
+  const lines = text.split("\n");
+  const l = lines[line - 1], cr = l.endsWith("\r") ? "\r" : "", bare = cr ? l.slice(0, -1) : l;
+  lines[line - 1] = (/[^ ] $/.test(bare) ? bare.slice(0, -1) : `${bare} `) + cr;
+  return lines.join("\n");
+}
+
+/**
  * A file's review in a pull request, from GitHub. api(): the Api to ask
  * (api.js; the user may sign out); repo: the pull request's repository;
  * pull: GitHub's ({number, head: {sha}, ...}); text(): a promise of the
@@ -104,6 +119,34 @@ export class Review {
     const at = { body, commit_id: this.pull.head.sha, path: this.path };
     if (!lines) return this.api().addComment(this.repo, this.pull.number, { ...at, subject_type: "file" });
     return this.api().addComment(this.repo, this.pull.number, { ...at, line: lines.to, side: "RIGHT", ...(lines.from < lines.to ? { start_line: lines.from, start_side: "RIGHT" } : {}) });
+  }
+  /**
+   * ... on lines that the diff doesn't show: change() first commits a change
+   * near them (README.md, "Comments"), a promise of whether it did; then the
+   * thread is on the lines of the head with it, when GitHub has it.
+   */
+  async addChanged(body, lines, change, wait = (ms) => new Promise((r) => setTimeout(r, ms))) {
+    if (!(await change())) throw new Error("the change that lets GitHub take the comment wasn't saved");
+    const { repo, ref } = { repo: this.pull.head.repo.full_name, ref: this.pull.head.ref };
+    const head = await this.api().head(repo, ref);
+    // (GitHub takes a moment to see the commit in the pull request)
+    for (let i = 0; ; i++) {
+      const p = await this.api().pull(this.repo, this.pull.number);
+      if (p.head.sha === head) {
+        this.pull = p;
+        const f = (await this.api().pullFiles(this.repo, p.number)).find((f) => f.filename === this.path);
+        const at = clip(lines.from, lines.to, hunks(f?.patch));
+        if (at) {
+          try {
+            return await this.add(body, at);
+          } catch (e) {
+            if (e.status !== 422 || i >= 5) throw e;
+          }
+        }
+      }
+      if (i >= 5) throw new Error("GitHub doesn't show the change in the pull request yet: try again in a minute");
+      await wait(1000 * (i + 1));
+    }
   }
   reply(thread, body) { return this.api().reply(this.repo, this.pull.number, thread.id, body); }
   edit(comment, body) { return this.api().editComment(this.repo, comment.id, body); }
