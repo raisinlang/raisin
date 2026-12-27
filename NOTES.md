@@ -2107,6 +2107,17 @@ What is left is spread thin, and most of it is the reactive runtime's own
 work on values of any type: rows of a relation in dicts, by the names of
 their fields, and lists of them.
 
+Then two small steps, which cost no code size and need no --optimize:
+`l.insert(i, x)` moves the list's items natively (rt_list_insert, through
+the prelude's _list_insert: _m_insert moved them one by one, in Starlark),
+and the host keeps the text of the last 4,096 floats it formatted
+(wasmhost.mjs's float_fmt: a program prints the same prices again and
+again). With --optimize, the same measure, 14 interleaved runs: rests about
+3% less (0.44 ms; within the runs' spread), trades about 4% less (0.98 ms).
+Fast paths for d.get, d.pop, l.append, d["literal"] (an inline cache) and
+d["literal"] = v were tried as well, and made nothing faster that the runs
+could tell, for more code: they were left out.
+
 ## Known deviations / not yet done
 
 - Lists, tuples and materialized ranges hold at most 134,217,724

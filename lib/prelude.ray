@@ -18,6 +18,7 @@ PRELUDE = r'''# lib/prelude.ray - builtins and methods written in Starlark.
 #   _set_new/_set_dict make a set and expose its element dict, _unhashable
 #   names what makes a value unhashable (or None), _to_bytes makes bytes,
 #   _struct_new/_struct_dict make a struct and expose its fields,
+#   _list_insert(l, i, x) inserts x at index i (0 to len(l)),
 #   _struct_put gives one that nothing else holds another field, in place,
 #   _dict_copy copies a dict, _literal and _line read values from text, and
 #   _bound(x, name) makes the bound method x.name.
@@ -1220,12 +1221,7 @@ def _m_insert(l, i, x):
         _error("insert: cannot insert into frozen list")
     if _iterating(l):
         _error("insert: cannot insert into list during iteration")
-    n = len(l)
-    i = _clamp(n, i, 0)
-    l.append(x)
-    for j in range(n, i, -1):
-        l[j] = l[j - 1]
-    l[i] = x
+    _list_insert(l, _clamp(len(l), i, 0), x)
 
 def _m_remove(l, x):
     if type(l) == "set":
