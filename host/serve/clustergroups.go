@@ -115,7 +115,7 @@ func (g *groups) firstIsUp() { g.up.Do(func() { close(g.first) }) }
 // files puts the group's files here aside, in FILE.groupK.left, if they aren't
 // those of the copy `is` (nil: there is to be none).
 func (gr *group) files(is *copyAt, founded bool) error {
-	journal := groupJournal(gr.g.journal, gr.number)
+	journal := gr.g.journalOf(gr.number)
 	note := filepath.Join(gr.g.cluster.dir, "group"+strconv.Itoa(gr.number))
 	since, err := os.ReadFile(note)
 	if err != nil && !os.IsNotExist(err) {
@@ -139,6 +139,12 @@ func (gr *group) files(is *copyAt, founded bool) error {
 	return writeSynced(note, []byte(strconv.Itoa(is.Since)))
 }
 
+// stays says whether a file beside a journal, by what follows its name, isn't of its
+// events: it is the server's, or was put aside.
+func stays(ext string) bool {
+	return slices.Contains([]string{".left", ".cluster", ".cluster.left", ".lock", ".secret"}, ext) || strings.HasPrefix(ext, ".aside-") || strings.HasPrefix(ext, ".play")
+}
+
 // putAside moves a journal, and what is beside it, to FILE.left, in place of
 // what is there.
 func putAside(journal string) error {
@@ -148,7 +154,7 @@ func putAside(journal string) error {
 	}
 	files = slices.DeleteFunc(append(files, journal), func(f string) bool {
 		_, err := os.Lstat(f)
-		return err != nil || f == journal+".left"
+		return err != nil || stays(strings.TrimPrefix(f, journal))
 	})
 	if len(files) == 0 {
 		return nil
@@ -178,7 +184,9 @@ func (c *cluster) ready() error {
 			any = any || there
 			mine := servedBy(g.Copies, c.name)
 			c.mu.Lock()
-			own := mine != nil && !mine.Keeps && g.Settled && !c.runs[i+1]
+			// (nobody else has a group that hasn't begun: it is there once it runs here)
+			begins := !g.Founded && g.Copies[0].Server == c.name
+			own := mine != nil && !mine.Keeps && (g.Settled || begins) && !c.runs[i+1]
 			c.mu.Unlock()
 			waits = waits || own || !there && time.Since(began) < 10*time.Second
 		}
@@ -247,7 +255,12 @@ func aboutServers(seeds []string, f *clusterFile, remove string) int {
 			return bad(fmt.Errorf("%s is being removed, but nobody says how far that is: %v", remove, err))
 		}
 		if a.State.member(remove) == nil {
-			fmt.Printf("%s is removed: %s have its groups\n", remove, strings.Join(addresses(a.State), ", "))
+			rest := strings.Join(addresses(a.State), ", ")
+			if a.State.Split == "" {
+				fmt.Printf("%s is removed: %s go on\n", remove, rest)
+			} else {
+				fmt.Printf("%s is removed: %s have its groups\n", remove, rest)
+			}
 			return 0
 		}
 		left := 0
@@ -256,7 +269,11 @@ func aboutServers(seeds []string, f *clusterFile, remove string) int {
 				left++
 			}
 		}
-		if text := fmt.Sprintf("%d groups still have a copy at %s", left, remove); text != said {
+		text := fmt.Sprintf("%d groups still have a copy at %s", left, remove)
+		if a.State.Split == "" {
+			text = fmt.Sprintf("%s still has a copy", remove)
+		}
+		if text != said {
 			fmt.Println(text)
 			said = text
 		}
@@ -274,7 +291,12 @@ func addresses(s *clusterState) []string {
 // serversText is the servers, a line each.
 func serversText(a *response) string {
 	var out strings.Builder
-	fmt.Fprintf(&out, "%d servers, --split=%s, %d groups\n", len(a.State.Servers), a.State.Split, len(a.State.Groups))
+	one := a.State.Split == ""
+	if one {
+		fmt.Fprintf(&out, "%d servers\n", len(a.State.Servers))
+	} else {
+		fmt.Fprintf(&out, "%d servers, --split=%s, %d groups\n", len(a.State.Servers), a.State.Split, len(a.State.Groups))
+	}
 	groups := func(is func(k int, g place) bool) string {
 		var ks []string
 		for i, g := range a.State.Groups {
@@ -295,6 +317,19 @@ func serversText(a *response) string {
 		if m.Leaving {
 			how += "  leaving"
 		}
+		if one {
+			does := "  has no copy"
+			switch c := servedBy(a.State.Groups[0].Copies, m.Address); {
+			case a.Leads[0] == m.Address:
+				does = "  leads"
+			case c != nil && c.Keeps:
+				does = "  keeps the journal"
+			case c != nil:
+				does = "  backs up"
+			}
+			fmt.Fprintf(&out, "%s%s%s\n", m.Address, does, how)
+			continue
+		}
 		fmt.Fprintf(&out, "%s  leads %s  backs up %s  keeps the journal of %s%s\n", m.Address,
 			groups(func(k int, _ place) bool { return a.Leads[k] == m.Address }),
 			groups(func(k int, g place) bool {
@@ -312,7 +347,9 @@ func serversText(a *response) string {
 			moving = append(moving, strconv.Itoa(i+1))
 		}
 	}
-	if moving != nil {
+	if moving != nil && one {
+		fmt.Fprintln(&out, "a copy is on the way to another server")
+	} else if moving != nil {
 		fmt.Fprintf(&out, "on the way to other servers: groups %s\n", strings.Join(moving, ","))
 	}
 	return out.String()

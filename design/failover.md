@@ -29,7 +29,7 @@ guesses which one is right.
 There are two ways to run them:
 
 - **`--copies`, one program on three (or five) machines.** All but the leader are full backups.
-- **Groups on three or more servers** (`--split` with `--join`). Each group has three copies of its own, on different
+- **`--join`, on three or more servers.** Without `--split` the whole program is one group. With it there are several, and each has three copies of its own, on different
   servers: a leader, a full backup, and one that only keeps the journal. The groups are spread, so each server leads some,
   backs up others, and keeps the journal of the rest. Any server can be asked for any page: it gets each group's
   part from a copy that runs the program. With one or two servers a group has only one copy, and there is no failover.
@@ -157,7 +157,7 @@ All of it is in `raisinserve`; the language and programs stay as they are.
 | Part | With copies |
 | --- | --- |
 | Journal | [hashicorp/raft](https://github.com/hashicorp/raft) keeps the agreed order of lines and elects the leader. Each copy's journal file is written from it, so that saved states and replay work as with one server |
-| Between copies | Encrypted, as whoever could connect there could write events. With `--copies` each has a certificate; servers with groups make a key from the secret in raisin-cluster |
+| Between copies | Encrypted, as whoever could connect there could write events. With `--copies` each has a certificate; servers with `--join` make a key from the secret in raisin-cluster |
 | Clients | Can connect to any copy. One that isn't the leader passes the request on, and holds it for up to 2 s while there is no leader |
 | Health checks | A copy is `SERVING` while it can reach a leader. The service name `raisin.leader` is `SERVING` only on the leader, for clients that want to skip the extra hop |
 | Web pages | Every copy that runs the program answers them ([below](#pages-from-every-copy)). Forms are passed on to the leader. The first leader gives the others its key for cookies, so that people stay signed in |

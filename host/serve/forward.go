@@ -13,6 +13,7 @@ import (
 	"io"
 	"net"
 	"net/http"
+	"os"
 	"time"
 
 	"google.golang.org/grpc"
@@ -219,11 +220,21 @@ func forwardWeb(ctx context.Context, t *http.Transport, w http.ResponseWriter, r
 	return true, nil
 }
 
+// tellsCopy is for tests/copies.mjs: each page says which copy answered it.
+var tellsCopy = os.Getenv("RAISINSERVE_TELLS_COPY") != ""
+
 // webHandler answers requests for pages: serve does, if this copy leads
 // (it returns false, having done nothing, if it doesn't take them after
 // all), or if it only reads and has what is asked for (reads.go).
 func (c *copies) webHandler(inner bool, serve func(w http.ResponseWriter, r *http.Request, read bool) bool) http.HandlerFunc {
 	t := webTransport(c.net)
+	if tellsCopy {
+		answer := serve
+		serve = func(w http.ResponseWriter, r *http.Request, read bool) bool {
+			w.Header().Set("Answered-By", c.name)
+			return answer(w, r, read)
+		}
+	}
 	return func(w http.ResponseWriter, r *http.Request) {
 		body, err := io.ReadAll(http.MaxBytesReader(w, r.Body, maxBody))
 		if err != nil {
